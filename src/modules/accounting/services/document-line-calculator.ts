@@ -4,6 +4,7 @@ import { addMinor, calculateTax, multiplyMoneyByQuantity, parseQuantityToMicros,
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { randomUUID } from "node:crypto";
+import { allocateCategoryVat, type VatGroupInfo } from "@/modules/accounting/calculations/category-vat";
 
 export type StoredLine = BaseStoredLine & {
   id: string;
@@ -24,13 +25,54 @@ export type StoredLine = BaseStoredLine & {
   customFields?: Record<string, string>;
 };
 
+/**
+ * How VAT is rounded (owner decision D3, E-invoicing plan 5.8):
+ * - 1: VAT rounded on each line and summed (documents created before v49).
+ * - 2: VAT computed once per VAT category and rate on the summed amounts, then
+ *      allocated to the lines (largest remainder). Required by the PINT AE rule
+ *      aligned-ibrp-s-09, which per-line rounding breaks on long invoices.
+ * Documents keep the version they were issued with, so they are never recomputed.
+ */
+export const CURRENT_CALCULATION_VERSION = 2;
+export type CalculationVersion = 1 | 2;
+
 type Config = {
   accountTypeFilter: "income" | "expense";
   taxDirection: "sales" | "purchases";
   supportItems: boolean;
   accountFieldOnLine: "salesAccountId" | "expenseAccountId";
   amountsIncludeTax: boolean;
+  /** Defaults to CURRENT_CALCULATION_VERSION (new documents). */
+  calculationVersion?: number;
 };
+
+/** Version to use when saving a document: drafts move to the current version; issued documents keep theirs. */
+export function calculationVersionFor(current: { documentStatus: string; calculationVersion?: number | null } | null | undefined): CalculationVersion {
+  if (!current || current.documentStatus === "draft" || current.documentStatus === "pending_approval") return CURRENT_CALCULATION_VERSION;
+  return current.calculationVersion === 1 ? 1 : 2;
+}
+
+/**
+ * Re-applies calculation-version-2 VAT to stored lines (e.g. after Find & Recode
+ * changes a tax code). Mutates and returns the lines.
+ */
+export function reallocateCategoryVat<T extends { id: string; taxCodeId: string; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number }>(
+  sqlite: any,
+  lines: T[],
+  options: { amountsIncludeTax: boolean; taxDirection: "sales" | "purchases" },
+): T[] {
+  const codes = new Map((sqlite.prepare("SELECT id, rate_basis_points, vat_category FROM tax_codes").all() as { id: string; rate_basis_points: number; vat_category: string | null }[]).map((code) => [code.id, code]));
+  const info = new Map<string, VatGroupInfo>();
+  for (const line of lines) {
+    const code = codes.get(line.taxCodeId);
+    if (!code) throw new Error("A line refers to an unknown tax code.");
+    const selfAssessed = code.vat_category === "reverse_charge"
+      || (options.taxDirection === "purchases" && Boolean(code.vat_category) && isSelfAssessedVatCategory(code.vat_category as never));
+    info.set(line.id, { key: `${code.vat_category}|${code.rate_basis_points}|${selfAssessed ? "self" : "charged"}`, rate: code.rate_basis_points, inclusive: options.amountsIncludeTax, selfAssessed });
+  }
+  allocateCategoryVat(lines, (line) => info.get(line.id)!);
+  return lines;
+}
 
 export function calculateLines(
   sqlite: any,
@@ -52,8 +94,9 @@ export function calculateLines(
     ? (sqlite.prepare(`SELECT id, ${config.accountFieldOnLine === "salesAccountId" ? "sales_account_id" : "inventory_asset_account_id"} AS account_id FROM inventory_items WHERE is_active = 1`).all() as { id: string; account_id: string }[])
     : [];
   const itemById = new Map(itemRows.map((item) => [item.id, item]));
+  const vatGroups = new Map<string, VatGroupInfo>();
 
-  return lines.map((line: any, position: number): StoredLine => {
+  const calculated = lines.map((line: any, position: number): StoredLine => {
     const item = config.supportItems && line.itemId ? itemById.get(line.itemId) : null;
     if (config.supportItems && line.itemId && !item) {
       throw new Error("Cannot save document because an inventory item is missing or inactive.");
@@ -108,8 +151,15 @@ export function calculateLines(
       grossAmountMinor = selfAssessed ? netAmountMinor : addMinor([netAmountMinor, taxAmountMinor]);
     }
 
+    const id = randomUUID();
+    vatGroups.set(id, {
+      key: `${taxCode.vat_category}|${taxCode.rate_basis_points}|${selfAssessed ? "self" : "charged"}`,
+      rate: taxCode.rate_basis_points,
+      inclusive: config.amountsIncludeTax,
+      selfAssessed,
+    });
     return {
-      id: randomUUID(),
+      id,
       itemId: config.supportItems ? line.itemId || null : null,
       description: line.description,
       quantityMicros,
@@ -127,6 +177,8 @@ export function calculateLines(
       customFields: line.customFields,
     };
   });
+  if ((config.calculationVersion ?? CURRENT_CALCULATION_VERSION) >= 2) allocateCategoryVat(calculated, (line) => vatGroups.get(line.id)!);
+  return calculated;
 }
 
 export function totalsForLines(lines: StoredLine[]) {

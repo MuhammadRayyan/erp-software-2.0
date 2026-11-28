@@ -3,9 +3,9 @@
 // Generates random sales invoices, runs them through the app's real line
 // calculator (calculateLines/totalsForLines on a freshly migrated database),
 // emits minimal PINT AE 1.0.4 UBL for the totals, and validates each document
-// with the official Schematron. Two VAT strategies are compared:
-//   A. per-line: category VAT = sum of the rounded line VAT (what the app stores)
-//   B. category: category VAT = round(taxable x rate) (remainder allocated to lines)
+// with the official Schematron. Both calculation versions of the app are compared:
+//   A. version 1: VAT rounded per line and summed (documents created before v49)
+//   B. version 2: VAT per category and rate, allocated to lines (decision D3, current)
 //
 //   npx tsx --import ./scripts/server-only-node.mjs scripts/einvoicing/spike-calculation.ts [count] [seed] [report.md]
 //
@@ -64,25 +64,6 @@ function randomLines(scenario: Scenario) {
       projectId: "",
     };
   });
-}
-
-/** Category VAT under strategy B and the per-line VAT re-allocated to sum to it (largest remainder). */
-function categoryLevelVat(lines: StoredLine[], rateOf: (line: StoredLine) => number) {
-  const groups = new Map<string, StoredLine[]>();
-  for (const line of lines) groups.set(line.taxCodeId, [...(groups.get(line.taxCodeId) ?? []), line]);
-  const lineVat = new Map<string, number>();
-  for (const group of groups.values()) {
-    const rate = rateOf(group[0]);
-    const taxable = group.reduce((sum, line) => sum + line.netAmountMinor, 0);
-    const total = Number(new Decimal(taxable).mul(rate).div(10000).toDecimalPlaces(0, Decimal.ROUND_HALF_UP));
-    const exact = group.map((line) => new Decimal(line.netAmountMinor).mul(rate).div(10000));
-    const floors = exact.map((value) => value.floor().toNumber());
-    let remainder = total - floors.reduce((a, b) => a + b, 0);
-    const order = exact.map((value, i) => ({ i, frac: value.minus(value.floor()).toNumber() })).sort((a, b) => b.frac - a.frac);
-    for (const { i } of order) { if (remainder <= 0) break; floors[i] += 1; remainder -= 1; }
-    group.forEach((line, i) => lineVat.set(line.id, floors[i]));
-  }
-  return lineVat;
 }
 
 function buildXml(id: number, lines: StoredLine[], inclusive: boolean, vatOf: (line: StoredLine) => number) {
@@ -155,20 +136,28 @@ let sample = "";
 const started = performance.now();
 for (let id = 1; id <= COUNT; id++) {
   const scenario = randomScenario();
-  const lines = calculateLines(sqlite, randomLines(scenario), 2, { accountTypeFilter: "income", taxDirection: "sales", supportItems: false, accountFieldOnLine: "salesAccountId", amountsIncludeTax: scenario.inclusive });
-  const totals = totalsForLines(lines);
-  if (totals.totalMinor !== totals.subtotalMinor + totals.taxMinor) throw new Error(`Invoice ${id}: total != subtotal + tax`);
+  const input = randomLines(scenario);
+  const config = { accountTypeFilter: "income", taxDirection: "sales", supportItems: false, accountFieldOnLine: "salesAccountId", amountsIncludeTax: scenario.inclusive } as const;
+  const byStrategy = {
+    A: calculateLines(sqlite, input, 2, { ...config, calculationVersion: 1 }),
+    B: calculateLines(sqlite, input, 2, { ...config, calculationVersion: 2 }),
+  };
+  const lines = byStrategy.A;
+  for (const calculated of Object.values(byStrategy)) {
+    const totals = totalsForLines(calculated);
+    if (totals.totalMinor !== totals.subtotalMinor + totals.taxMinor) throw new Error(`Invoice ${id}: total != subtotal + tax`);
+  }
+  if (scenario.inclusive && totalsForLines(byStrategy.A).totalMinor !== totalsForLines(byStrategy.B).totalMinor) throw new Error(`Invoice ${id}: tax-inclusive gross changed`);
   const rate = (line: StoredLine) => taxCodes.find((code) => code.id === line.taxCodeId)!.rate_basis_points;
-  const allocated = categoryLevelVat(lines, rate);
-  // Largest |sum of line VAT - taxable x rate| over the invoice's categories, in fils.
+  // Largest |sum of line VAT - taxable x rate| over the invoice's categories, in fils (version 1).
   const deltas = [...new Set(lines.map((l) => l.taxCodeId))].map((codeId) => {
     const group = lines.filter((l) => l.taxCodeId === codeId);
     const taxable = group.reduce((s, l) => s + l.netAmountMinor, 0);
     return Math.abs(group.reduce((s, l) => s + l.taxAmountMinor, 0) - taxable * rate(group[0]) / 10000);
   });
-  const storedVsB = lines.reduce((s, l) => s + l.taxAmountMinor, 0) - [...allocated.values()].reduce((a, b) => a + b, 0);
+  const storedVsB = totalsForLines(byStrategy.A).taxMinor - totalsForLines(byStrategy.B).taxMinor;
   for (const strategy of ["A", "B"] as const) {
-    const xml = buildXml(id, lines, scenario.inclusive, strategy === "A" ? (l) => l.taxAmountMinor : (l) => allocated.get(l.id)!);
+    const xml = buildXml(id, byStrategy[strategy], scenario.inclusive, (l) => l.taxAmountMinor);
     const result = validatePintAe104(xml);
     const rules = [...new Set(result.issues.filter((i) => i.flag === "fatal").map((i) => i.ruleId))];
     if (!sample && !result.valid) sample = `${strategy} #${id}: ${result.issues.filter((i) => i.flag === "fatal").slice(0, 3).map((i) => `${i.ruleId} ${i.message}`).join(" | ")}`;
@@ -204,8 +193,8 @@ Each invoice goes through the app's real \`calculateLines\` / \`totalsForLines\`
 
 | Strategy | Failing invoices | Failing rules |
 |---|---|---|
-| A. Sum of rounded line VAT (current app) | ${failRate(of("A"))} | ${ruleCounts(of("A"))} |
-| B. Category VAT = round(taxable x rate), remainder allocated to lines | ${failRate(of("B"))} | ${ruleCounts(of("B"))} |
+| A. Calculation version 1: VAT rounded per line and summed (documents before v49) | ${failRate(of("A"))} | ${ruleCounts(of("A"))} |
+| B. Calculation version 2: VAT per category, allocated to lines (current app) | ${failRate(of("B"))} | ${ruleCounts(of("B"))} |
 
 Strategy A failures by scenario:
 

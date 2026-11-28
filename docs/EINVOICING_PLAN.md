@@ -1,6 +1,6 @@
 # E-Invoicing (UAE PINT AE) — Phase 0 and Phase 1 Plan
 
-Status: Phase 0 implemented on branch `feat/einvoicing-phase-0` (2026-11-28), except decision D3 (see 5.8). Written 2026-11-27.
+Status: Phase 0 implemented on branch `feat/einvoicing-phase-0` (2026-11-28), including D3 (category-level VAT). Written 2026-11-27.
 Sources: OpenPeppol PINT AE 1.0.4 and 1.0.5 spec pages and `resources.zip`, MoF E-Invoicing Guidelines v1.0 (23 Feb 2026), Ministerial Decision 243/2025, a code trace of this repo, and the removed module at `git show 5cf329e^:src/modules/einvoicing/`.
 
 **How to use this plan.** This is a direction, not a set of hard rules. Before implementing any step, re-check the current code and the current spec, research how the step is best done for this app and its future, and choose the better approach if one is found. Where the implementation departs from this plan, update the plan and note why. The parts that are fixed are the recorded owner decisions in section 8 and the legal requirements of the spec; column names, file layout, step order and technical choices are proposals.
@@ -276,7 +276,9 @@ What was built, and where it departs from the steps above.
 | A. Category VAT = sum of rounded line VAT (current app) | 11/250 (1-5 lines 0/156, 6-25 lines 1/59, 26-100 lines 10/35) | aligned-ibrp-s-09 (S category tolerance ±0.02) |
 | B. Category VAT = round(taxable × rate), allocated to lines | 0/250 | — |
 
-Largest observed gap between summed line VAT and taxable × rate: 7.15 fils. Strategy B would change the total VAT of 100 of the 250 invoices by a fil or two.
+Largest observed gap between summed line VAT and taxable × rate: 7.15 fils. Strategy B changes the total VAT of about 100 of the 250 invoices by a fil or two.
+
+**D3 implementation (migration v49).** `calculation_version` on sales invoices, sales credit notes, purchase invoices and debit notes: existing documents were set to 1 (VAT rounded per line) and keep it when amended; new documents and drafts on their next save use 2 (VAT computed once per VAT category and rate on the summed amounts, allocated to lines by largest remainder; tax-inclusive groups keep their gross). Quotes and orders have no ledger effect and always use the current method. The rule lives in `accounting/calculations/category-vat.ts` and is shared by the server calculator and the form previews (parity test). Find & Recode re-allocates version-2 documents. Re-running the spike with the app's own calculator: version 1 fails 11/250, version 2 fails 0/250.
 
 **Phase 0 exit criteria**
 - No fact from section 4 is stored in two places; schema verification (`db:verify-schema`) and all test suites pass.
@@ -349,7 +351,7 @@ Owner's answers recorded 2026-11-28.
 |---|---|---|
 | D1 | Allocate invoice and credit note numbers at posting instead of at draft creation | **Decided: yes**, with a separate draft series (details below) |
 | D2 | Submission mode default | **Decided: `manual`** |
-| D3 | VAT rounding: keep per-line or move to category level | **Open: spike done (5.8).** Per-line rounding fails 11/250 generated invoices (29% of 26-100-line invoices); category level passes all. Recommendation: category level for new documents, stamped with a calculation version |
+| D3 | VAT rounding: keep per-line or move to category level | **Decided 2026-11-28: category level** for new documents (calculation version 2), after the spike (5.8) |
 | D4 | Drop free-text `billing_address` in favour of structured address fields | **Decided: yes**, after the reader audit |
 | D5 | Foreign-currency invoices in Phase 1 | **Decided: no.** Phase 1 is AED only; a foreign-currency document gets `NotApplicable`/"not supported yet". The canonical model still carries the FX block so Phase 2 needs no schema change |
 | D6 | Should posted-invoice amendments require approval again | **Decided: yes** when the total or tax changes |

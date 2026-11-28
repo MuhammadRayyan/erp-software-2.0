@@ -7,7 +7,7 @@ import { debitNotes, debitNoteLines } from "@/core/db/business-schema";
 import { getBusinessDb } from "@/core/db/business";
 import { DebitNoteInput } from "./debit-note-input";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
-import { calculateLines, totalsForLines } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionFor, totalsForLines } from "@/modules/accounting/services/document-line-calculator";
 import { resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
@@ -142,12 +142,12 @@ export function listDebitNotes(
 export function saveDebitNote(businessId: string, userId: string, data: DebitNoteInput, intent: DebitNoteIntent, noteId?: string) {
   assertSavePermission(businessId, userId, "purchases", noteId, intent);
   const context = getBusinessDb(businessId, userId);
-  if (noteId) {
-    const current = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
-    if (current?.documentStatus === "posted") {
-      assertDateNotLocked(context.sqlite, current.debitNoteDate, "Debit note");
-    }
+  const existingNote = noteId ? context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get() : undefined;
+  if (existingNote?.documentStatus === "posted") {
+    assertDateNotLocked(context.sqlite, existingNote.debitNoteDate, "Debit note");
   }
+  // Posted debit notes keep their VAT rounding method (D3); drafts and new notes use the current one.
+  const calculationVersion = calculationVersionFor(existingNote);
   const status = intent === "post" ? "posted" : "draft";
 
   const taxDate = data.taxDate || data.date;
@@ -165,6 +165,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     supportItems: false,
     accountFieldOnLine: "expenseAccountId",
     amountsIncludeTax: data.amountsIncludeTax ?? false,
+    calculationVersion,
   });
   const totals = totalsForLines(lines);
   const amounts = totals;
@@ -259,6 +260,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
  (data.purchaseInvoiceId || null) as string | null, data.amountsIncludeTax ? 1 : 0, data.date, taxDate, (data.reference ?? null) as string | null, // fix ref
  status, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, base.baseTotalMinor, now, noteId);
       context.sqlite.prepare("DELETE FROM debit_note_lines WHERE debit_note_id = ?").run(noteId);
+      context.sqlite.prepare("UPDATE debit_notes SET calculation_version = ? WHERE id = ?").run(calculationVersion, noteId);
     } else {
       number = allocateNumber(context.sqlite, "debitNote");
       context.sqlite.prepare(`

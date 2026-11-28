@@ -44,7 +44,7 @@ import {
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -1030,7 +1030,9 @@ export function updateInvoice(
   if (allocatedMinor > 0 && current.customerId !== data.customerId) {
     throw new Error("Cannot change the customer after receipts have been allocated.");
   }
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax });
+  // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.
+  const calculationVersion = calculationVersionFor(current);
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, calculationVersion });
   const totals = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
   if (totals.totalMinor < allocatedMinor) {
@@ -1200,6 +1202,7 @@ export function updateInvoice(
     ).map((r) => r.id);
     context.sqlite.prepare("DELETE FROM sales_invoice_lines WHERE invoice_id = ?").run(invoiceId);
     insertLines(context.db, invoiceId, lines);
+    context.sqlite.prepare("UPDATE sales_invoices SET calculation_version = ? WHERE id = ?").run(calculationVersion, invoiceId);
     // Callers that rebuild the input without payment fields keep the stored ones.
     if ("paymentMeansCode" in input || "paymentBankAccountId" in input) savePaymentInstructions(context.sqlite, invoiceId, data);
     saveLineCustomFieldValuesInTransaction(

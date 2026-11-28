@@ -12,6 +12,7 @@ import {
 } from "@/modules/accounting/calculations/money";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
+import { allocateCategoryVat } from "@/modules/accounting/calculations/category-vat";
 
 export interface DocumentLineTaxOption {
   id: string;
@@ -90,10 +91,33 @@ export function computeDocumentTotals(
   taxCodes: DocumentLineTaxOption[],
   minorUnit: number,
   amountsIncludeTax: boolean,
+  calculationVersion = 2,
 ) {
-  const previews = (lines ?? []).map((line) =>
-    previewDocumentLine(line, taxCodes, minorUnit, amountsIncludeTax)
-  );
+  const rows = (lines ?? []).map((line) => {
+    const preview = previewDocumentLine(line, taxCodes, minorUnit, amountsIncludeTax);
+    const taxOption = taxCodes.find((tax) => tax.id === line?.taxCodeId);
+    const selfAssessed = isSelfAssessedVatCategory(taxOption?.vatCategory);
+    return {
+      netAmountMinor: preview.netMinor,
+      taxAmountMinor: preview.taxMinor,
+      grossAmountMinor: preview.grossMinor,
+      info: {
+        key: `${taxOption?.vatCategory ?? "none"}|${taxOption?.rateBasisPoints ?? 0}|${selfAssessed ? "self" : "charged"}`,
+        rate: taxOption?.rateBasisPoints ?? 0,
+        inclusive: amountsIncludeTax,
+        selfAssessed,
+      },
+    };
+  });
+  // Same rule as the server calculator (calculation version 2): VAT once per category, allocated to lines.
+  if (calculationVersion >= 2) {
+    try {
+      allocateCategoryVat(rows, (row) => row.info);
+    } catch {
+      // Incomplete input while typing: keep the per-line preview.
+    }
+  }
+  const previews: DocumentLinePreview[] = rows.map((row) => ({ netMinor: row.netAmountMinor, taxMinor: row.taxAmountMinor, grossMinor: row.grossAmountMinor }));
   const subtotalMinor = previews.reduce((sum, row) => sum + row.netMinor, 0);
   const taxMinor = previews.reduce((sum, row) => sum + row.taxMinor, 0);
   const totalMinor = previews.reduce((sum, row) => sum + row.grossMinor, 0);

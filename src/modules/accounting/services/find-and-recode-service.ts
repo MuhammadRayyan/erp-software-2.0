@@ -2,6 +2,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { getBusinessDb } from "@/core/db/business";
 import { addMinor, calculateTax, splitTaxInclusive } from "@/modules/accounting/calculations/money";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
+import { reallocateCategoryVat } from "@/modules/accounting/services/document-line-calculator";
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
 import { assertFinancialLock } from "@/modules/accounting/services/financial-lock-service";
@@ -429,6 +430,28 @@ function assertRecodableTaxCodes(sqlite: ReturnType<typeof getBusinessDb>["sqlit
   }
 }
 
+/**
+ * Calculation version 2 documents allocate VAT per category, so after a tax-code
+ * change every line of the document is re-allocated and written back.
+ */
+function reallocateStoredVat(
+  sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
+  table: "sales_invoice_lines" | "purchase_invoice_lines",
+  lines: Array<{ id: string; tax_code_id: string; net_amount_minor: number; tax_amount_minor: number; gross_amount_minor: number }>,
+  amountsIncludeTax: boolean,
+  taxDirection: "sales" | "purchases",
+) {
+  const working = lines.map((line) => ({ id: line.id, taxCodeId: line.tax_code_id, netAmountMinor: line.net_amount_minor, taxAmountMinor: line.tax_amount_minor, grossAmountMinor: line.gross_amount_minor }));
+  reallocateCategoryVat(sqlite, working, { amountsIncludeTax, taxDirection });
+  const update = sqlite.prepare(`UPDATE ${table} SET net_amount_minor = ?, tax_amount_minor = ?, gross_amount_minor = ? WHERE id = ?`);
+  working.forEach((line, index) => {
+    update.run(line.netAmountMinor, line.taxAmountMinor, line.grossAmountMinor, line.id);
+    lines[index].net_amount_minor = line.netAmountMinor;
+    lines[index].tax_amount_minor = line.taxAmountMinor;
+    lines[index].gross_amount_minor = line.grossAmountMinor;
+  });
+}
+
 export function recodeSelectedLines(
   businessId: string,
   userId: string,
@@ -595,6 +618,9 @@ export function recodeSelectedLines(
 
       // Update invoice totals if tax was changed (base amounts converted at the document's rate)
       let invTotalMinor = inv.total_minor;
+      if (payload.action.type === "taxCode" && inv.calculation_version === 2) {
+        reallocateStoredVat(sqlite, "sales_invoice_lines", allLines, Boolean(inv.amounts_include_tax), "sales");
+      }
       if (payload.action.type === "taxCode") {
         const newSubtotal = addMinor(allLines.map((l) => l.net_amount_minor));
         const newTax = addMinor(allLines.map((l) => l.tax_amount_minor));
@@ -735,6 +761,9 @@ export function recodeSelectedLines(
       });
 
       let billTotalMinor = bill.total_minor;
+      if (payload.action.type === "taxCode" && bill.calculation_version === 2) {
+        reallocateStoredVat(sqlite, "purchase_invoice_lines", allLines, Boolean(bill.amounts_include_tax), "purchases");
+      }
       if (payload.action.type === "taxCode") {
         const newSubtotal = addMinor(allLines.map((l) => l.net_amount_minor));
         const newTax = addMinor(allLines.map((l) => l.tax_amount_minor));

@@ -515,6 +515,8 @@ export const salesInvoices = sqliteTable(
     customerLegalName: text("customer_legal_name"),
     customerTrn: text("customer_trn"),
     customerAddress: text("customer_address"),
+    /** VAT rounding method the document was calculated with (1 per line, 2 per category). */
+    calculationVersion: integer("calculation_version").notNull().default(2),
   },
   (table) => [
     uniqueIndex("sales_invoice_number_idx").on(table.invoiceNumber),
@@ -788,7 +790,10 @@ export const purchaseInvoices = sqliteTable(
     voidedAt: text("voided_at"),
     inboundEInvoiceDocumentId: text("inbound_einvoice_document_id"),
   
-    amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),},
+    amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
+    /** VAT rounding method the document was calculated with (1 per line, 2 per category). */
+    calculationVersion: integer("calculation_version").notNull().default(2),
+  },
   (table) => [
     unique("purchase_invoice_number_idx").on(table.internalNumber),
     index("purchase_invoice_supplier_idx").on(table.supplierId),
@@ -928,6 +933,8 @@ export const salesCreditNotes = sqliteTable(
     customerLegalName: text("customer_legal_name"),
     customerTrn: text("customer_trn"),
     customerAddress: text("customer_address"),
+    /** VAT rounding method the document was calculated with (1 per line, 2 per category). */
+    calculationVersion: integer("calculation_version").notNull().default(2),
   },
   (table) => [
     unique("sales_credit_note_number_idx").on(table.creditNoteNumber),
@@ -2129,6 +2136,8 @@ export const debitNotes = sqliteTable(
     updatedAt: text("updated_at").notNull(),
     postedAt: text("posted_at"),
     voidedAt: text("voided_at"),
+    /** VAT rounding method the document was calculated with (1 per line, 2 per category). */
+    calculationVersion: integer("calculation_version").notNull().default(2),
   },
   (table) => [
     uniqueIndex("debit_note_number_idx").on(table.debitNoteNumber),

@@ -15,7 +15,7 @@ import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input
 import { convertDocumentLinesToBase, convertToBase, minorToCurrencyInput,  proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import { storedRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
@@ -181,12 +181,12 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   assertSavePermission(businessId, userId, "sales", noteId, intent);
   const data = creditNoteInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
-  if (noteId) {
-    const current = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
-    if (current?.documentStatus === "posted") {
-      assertDateNotLocked(context.sqlite, current.date, "Sales credit note");
-    }
+  const existingNote = noteId ? context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get() : undefined;
+  if (existingNote?.documentStatus === "posted") {
+    assertDateNotLocked(context.sqlite, existingNote.date, "Sales credit note");
   }
+  // Issued credit notes keep their VAT rounding method (D3); drafts and new notes use the current one.
+  const calculationVersion = calculationVersionFor(existingNote);
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, data.sourceInvoiceId)).get();
   if (!invoice || invoice.documentStatus !== "posted" || invoice.customerId !== data.customerId) throw new Error("Choose a posted invoice belonging to this customer.");
   if (input.currencyCode && input.currencyCode.toUpperCase() !== invoice.currencyCode) {
@@ -194,7 +194,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   }
   const rate = storedRateSnapshot(context.sqlite, invoice);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true });
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: false, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax });
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: false, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, calculationVersion });
   // Credit notes do not move stock, so items are not "supported" by the calculator;
   // the item reference is still stored for the e-invoice line (name, unit, type).
   lines.forEach((line, index) => { line.itemId = data.lines[index]?.itemId || null; });
@@ -277,6 +277,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         postingChanged = before !== after;
       }
       context.sqlite.prepare("DELETE FROM sales_credit_note_lines WHERE credit_note_id = ?").run(noteId);
+      context.sqlite.prepare("UPDATE sales_credit_notes SET calculation_version = ? WHERE id = ?").run(calculationVersion, noteId);
       if ("einvoiceReasonCode" in input) {
         context.sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = ? WHERE id = ?").run(data.einvoiceReasonCode || null, noteId);
       }

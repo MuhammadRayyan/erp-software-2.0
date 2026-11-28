@@ -36,7 +36,7 @@ import {
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { getSupplierUnallocatedPrepayments, supplierPaymentConfig, type SupplierUnallocatedPrepayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -492,6 +492,8 @@ export function savePurchaseInvoice(
   if (currentHeader?.documentStatus === "posted") {
     assertDateNotLocked(context.sqlite, currentHeader.invoiceDate, "Purchase invoice");
   }
+  // Posted bills keep their VAT rounding method (D3); drafts and new bills use the current one.
+  const calculationVersion = calculationVersionFor(currentHeader);
   const taxDate = data.taxDate || data.invoiceDate;
   const resolvedRate = resolveRateSnapshot(context.sqlite, {
     currencyCode: input.currencyCode ?? supplier.defaultCurrencyCode ?? data.currencyCode,
@@ -520,7 +522,7 @@ export function savePurchaseInvoice(
     if (!order || order.supplier_id !== data.supplierId) throw new Error("Choose a purchase order for the selected supplier.");
     if (order.status === "cancelled") throw new Error("A cancelled purchase order cannot be billed.");
   }
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax });
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax, calculationVersion });
   const amounts = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
   const now = new Date().toISOString();
@@ -635,6 +637,7 @@ export function savePurchaseInvoice(
           base_tax_minor = ?, base_total_minor = ?, updated_at = ?, notes = ?, terms = ? WHERE id = ?
       `).run(data.supplierId, data.projectId || null, data.supplierInvoiceNumber, data.invoiceDate, taxDate, data.dueDate, data.reference || null, effectivePurchaseOrderId, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, base.baseTotalMinor, now, data.notes || null, data.terms || null, invoiceId);
       context.sqlite.prepare("DELETE FROM purchase_invoice_lines WHERE purchase_invoice_id = ?").run(invoiceId);
+      context.sqlite.prepare("UPDATE purchase_invoices SET calculation_version = ? WHERE id = ?").run(calculationVersion, invoiceId);
     } else {
       internalNumber = allocateNumber(context.sqlite, "purchaseInvoice");
       recordedNumber = internalNumber;

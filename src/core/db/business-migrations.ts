@@ -3479,6 +3479,21 @@ export const businessMigrations = [
       foreignKeys: "off",
       up: (sqlite) => migrateEInvoiceLifecycle(sqlite),
     },
+    {
+      version: 49,
+      name: "calculation_version_category_vat",
+      up: (sqlite) => {
+        // Owner decision D3: new documents compute VAT per category (version 2).
+        // Documents that already exist keep per-line rounding (version 1) and are
+        // never recomputed; drafts move to version 2 when they are next saved.
+        for (const table of ["sales_invoices", "sales_credit_notes", "purchase_invoices", "debit_notes"]) {
+          const columns = (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+          if (columns.includes("calculation_version")) continue;
+          sqlite.exec(`ALTER TABLE ${table} ADD COLUMN calculation_version INTEGER NOT NULL DEFAULT 2 CHECK (calculation_version IN (1, 2));`);
+          sqlite.exec(`UPDATE ${table} SET calculation_version = 1;`);
+        }
+      },
+    },
   ] satisfies readonly SqliteMigration[];
 
 // ---------------------------------------------------------------------------
