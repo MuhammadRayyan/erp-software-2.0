@@ -56,7 +56,8 @@ test("migration 25 installs business_profile table and extra numbering columns",
   const cols = (sqlite.prepare("PRAGMA table_info(business_profile)").all() as { name: string }[]).map((c) => c.name);
   assert.ok(cols.includes("legal_name"));
   assert.ok(cols.includes("trading_name"));
-  assert.ok(cols.includes("tax_id"));
+  // tax_id was dropped in v44: the TRN's single owner is business_tax_settings.
+  assert.ok(!cols.includes("tax_id"));
   assert.ok(cols.includes("date_format"));
   assert.ok(cols.includes("time_format"));
   assert.ok(cols.includes("logo_url"));

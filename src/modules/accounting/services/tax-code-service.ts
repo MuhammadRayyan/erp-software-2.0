@@ -78,6 +78,7 @@ export function createTaxCode(businessId: string, userId: string, input: TaxCode
       purchaseTaxAccountId,
       isRecoverable: data.isRecoverable,
       isActive: data.isActive,
+      exemptionReasonCode: data.vatCategory === "exempt" ? data.exemptionReasonCode || null : null,
       createdAt: now,
       updatedAt: now,
     })
@@ -125,6 +126,7 @@ export function updateTaxCode(
       purchaseTaxAccountId,
       isRecoverable: data.isRecoverable,
       isActive: data.isActive,
+      exemptionReasonCode: data.vatCategory === "exempt" ? data.exemptionReasonCode || null : null,
       updatedAt: new Date().toISOString(),
     })
     .where(eq(taxCodes.id, taxCodeId))

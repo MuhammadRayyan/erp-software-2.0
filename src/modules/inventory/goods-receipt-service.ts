@@ -268,7 +268,7 @@ export function getGoodsReceipt(businessId: string, userId: string, receiptId: s
   `).get(receiptId) as (Record<string, unknown> & { notes: string | null }) | undefined;
   if (!receipt) return null;
   const lines = sqlite.prepare(`
-    SELECT grl.*, i.sku, i.name AS item_name, i.unit_name,
+    SELECT grl.*, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
       COALESCE((
         SELECT value_delta_minor
         FROM inventory_movements im

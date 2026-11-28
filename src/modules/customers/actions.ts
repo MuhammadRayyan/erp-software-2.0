@@ -37,7 +37,6 @@ export async function quickCreateCustomerAction(
     email: input.email ?? "",
     phone: input.phone ?? "",
     trn: input.trn ?? "",
-    taxReference: input.trn ?? "",
     defaultCurrencyCode: input.defaultCurrencyCode || access.business.currency,
     isActive: true,
   });

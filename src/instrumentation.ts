@@ -17,6 +17,10 @@ export async function register() {
       Sentry.captureMessage(message, { level: "warning", extra: metadata });
     });
 
+    // Durable background jobs (e-invoice submission, retries). Disabled with ERP_BACKGROUND_JOBS=off.
+    const { startBackgroundRunner } = await import("@/core/jobs/runner");
+    startBackgroundRunner();
+
     // Loading puppeteer-core blocks the event loop for ~0.5 s. Do it once shortly
     // after startup instead of during the first custom-template PDF request.
     if (process.env.NODE_ENV === "production") {

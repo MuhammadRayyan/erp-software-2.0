@@ -261,7 +261,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       email: "original@cust.ae",
       defaultCurrencyCode: "AED",
       trn: "100987654321003",
-      billingAddress: "Suite 404, Silicon Oasis, Dubai",
       addressLine1: "Suite 404, Silicon Oasis",
       city: "Dubai",
       isActive: true,
@@ -309,7 +308,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       name: "Mutated Customer Name",
       email: "mutated@cust.ae",
       trn: "100777777777003",
-      billingAddress: "Al Ain Road, Al Ain",
       addressLine1: "Al Ain Road",
       city: "Al Ain",
       isActive: true,
@@ -780,7 +778,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       name: "Immutable Customer LLC",
       email: "immutable@client.ae",
       trn: "100111222333003",
-      billingAddress: "Al Saada Tower, Dubai",
+      addressLine1: "Al Saada Tower, Dubai",
       isActive: true,
     });
 
@@ -800,7 +798,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       name: "Radically Changed Customer Name",
       email: "changed@client.ae",
       trn: "100999999999003",
-      billingAddress: "Changed Address, Sharjah",
+      addressLine1: "Changed Address, Sharjah",
       isActive: true,
     });
 
@@ -835,6 +833,33 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     assert.equal(row.customer_legal_name, "Immutable Customer LLC", "Posted invoice customer legal name must remain immutable on edit");
     assert.equal(row.customer_trn, "100111222333003", "Posted invoice customer TRN must remain immutable on edit");
     assert.ok(row.customer_address.includes("Al Saada Tower"), "Posted invoice customer address must remain immutable on edit");
+
+    // Switching the posted invoice to a different customer takes that customer's snapshot.
+    const otherId = createCustomer(businessId, adminId, {
+      name: "Replacement Customer LLC",
+      trn: "100444555666003",
+      addressLine1: "Marina Plaza",
+      countryCode: "AE",
+      countrySubdivision: "dubai",
+      isActive: true,
+    });
+    const current = getInvoice(businessId, adminId, invId)!;
+    updateInvoice(businessId, adminId, invId, {
+      customerId: otherId,
+      currencyCode: current.invoice.currencyCode,
+      exchangeRateToBase: current.invoice.exchangeRateToBase,
+      exchangeRateDate: current.invoice.exchangeRateDate,
+      exchangeRateSource: current.invoice.exchangeRateSource as any,
+      invoiceDate: current.invoice.invoiceDate,
+      taxDate: current.invoice.taxDate,
+      dueDate: current.invoice.dueDate,
+      amountsIncludeTax: Boolean(current.invoice.amountsIncludeTax),
+      lines: current.lines.map((l) => ({ description: l.description, quantity: "1", unitPrice: "1500.00", salesAccountId: l.salesAccountId, taxCodeId: l.taxCodeId })),
+    }, "post");
+    const switched = context.sqlite.prepare("SELECT customer_legal_name, customer_trn, customer_address FROM sales_invoices WHERE id = ?").get(invId) as any;
+    assert.equal(switched.customer_legal_name, "Replacement Customer LLC");
+    assert.equal(switched.customer_trn, "100444555666003");
+    assert.equal(switched.customer_address, "Marina Plaza, Dubai, United Arab Emirates");
   });
 
   await suite.test("16. Chart of Accounts Protection for Bank Accounts, Settings & Debit Notes, plus Supplier Terms", () => {

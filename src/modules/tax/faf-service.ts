@@ -91,12 +91,12 @@ export function generateFtaAuditFile(
 
   // Suppliers master
   const supplierRows = sqlite
-    .prepare(`SELECT id, name, COALESCE(trn, tax_reference) AS trn, country_code FROM suppliers WHERE is_active = 1 ORDER BY name`)
+    .prepare(`SELECT id, name, trn, country_code FROM suppliers WHERE is_active = 1 ORDER BY name`)
     .all() as { id: string; name: string; trn: string | null; country_code: string | null }[];
 
   // Customers master
   const customerRows = sqlite
-    .prepare(`SELECT id, name, COALESCE(trn, tax_reference) AS trn, country_code FROM customers WHERE is_active = 1 ORDER BY name`)
+    .prepare(`SELECT id, name, trn, country_code FROM customers WHERE is_active = 1 ORDER BY name`)
     .all() as { id: string; name: string; trn: string | null; country_code: string | null }[];
 
   const suppliersWithInvalidTrn = supplierRows
@@ -137,9 +137,7 @@ export function generateFtaAuditFile(
           si.customer_trn,
           scn.customer_trn,
           cust.trn,
-          cust.tax_reference,
           sup.trn,
-          sup.tax_reference,
           ''
         ) AS party_trn,
         COALESCE(
@@ -159,13 +157,15 @@ export function generateFtaAuditFile(
         OR (te.source_type IN ('sales_invoice_superseded', 'sales_invoice_amendment') AND si.id = substr(te.source_id, 1, instr(te.source_id, ':') - 1))
       LEFT JOIN sales_invoice_lines sil ON te.source_type IN ('sales_invoice', 'sales_invoice_void') AND te.source_line_id = sil.id
       LEFT JOIN customers cust ON si.customer_id = cust.id
-      LEFT JOIN sales_credit_notes scn ON te.source_type IN ('sales_credit_note', 'sales_credit_note_void') AND te.source_id = scn.id
+      LEFT JOIN sales_credit_notes scn ON (te.source_type IN ('sales_credit_note', 'sales_credit_note_void') AND te.source_id = scn.id)
+        OR (te.source_type IN ('sales_credit_note_superseded', 'sales_credit_note_amendment') AND scn.id = substr(te.source_id, 1, instr(te.source_id, ':') - 1))
       LEFT JOIN sales_credit_note_lines scnl ON te.source_type IN ('sales_credit_note', 'sales_credit_note_void') AND te.source_line_id = scnl.id
       LEFT JOIN purchase_invoices pi ON (te.source_type IN ('purchase_invoice', 'purchase_invoice_void') AND te.source_id = pi.id)
         OR (te.source_type IN ('purchase_invoice_superseded', 'purchase_invoice_amendment') AND pi.id = substr(te.source_id, 1, instr(te.source_id, ':') - 1))
       LEFT JOIN purchase_invoice_lines pil ON te.source_type IN ('purchase_invoice', 'purchase_invoice_void') AND te.source_line_id = pil.id
       LEFT JOIN suppliers sup ON pi.supplier_id = sup.id
-      LEFT JOIN debit_notes dn ON te.source_type IN ('debit_note', 'debit_note_void') AND te.source_id = dn.id
+      LEFT JOIN debit_notes dn ON (te.source_type IN ('debit_note', 'debit_note_void') AND te.source_id = dn.id)
+        OR (te.source_type IN ('debit_note_superseded', 'debit_note_amendment') AND dn.id = substr(te.source_id, 1, instr(te.source_id, ':') - 1))
       LEFT JOIN debit_note_lines dnl ON te.source_type IN ('debit_note', 'debit_note_void') AND te.source_line_id = dnl.id
       WHERE te.tax_date BETWEEN ? AND ?
       ORDER BY te.tax_date ASC, te.source_number ASC, te.id ASC

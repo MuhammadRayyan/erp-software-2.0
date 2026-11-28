@@ -4,7 +4,7 @@ Multi-tenant ERP & UAE VAT/Payroll accounting monolith built with Next.js 16 (Ap
 
 ## Documentation Map
 
-Active living documentation follows a streamlined 5-document hierarchy:
+Active living documentation follows a streamlined hierarchy (five core documents plus the e-invoicing plan):
 
 | Document | Scope |
 | :--- | :--- |
@@ -13,6 +13,7 @@ Active living documentation follows a streamlined 5-document hierarchy:
 | **Design System** ([docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)) | CSS tokens, App Shell, `Ctrl/Cmd+K` Command Palette, Radix primitives, 3 table paradigms, and document/settlement UX |
 | **Deployment** ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)) | CI release gates, ARM64 Docker image, Caddy, OCI/Sentry read-only diagnostics, backups, recovery, and closed-UAT scope |
 | **Changelog** ([docs/CHANGELOG.md](docs/CHANGELOG.md)) | Chronological log across modernization sprints and feature waves |
+| **E-invoicing plan** ([docs/EINVOICING_PLAN.md](docs/EINVOICING_PLAN.md)) | UAE PINT AE design, owner decisions, Phase 0 record and the Phase 1 plan |
 
 Superseded point-in-time reviews, specs, and sprint planning artifacts are preserved in [docs/history/](docs/history/README.md).
 
@@ -46,9 +47,12 @@ Automated service/unit tests run in isolated temporary directories via [scripts/
 | `npm run typecheck` | Generate `.next` route types and check `tsconfig.json` |
 | `npm run typecheck:validate` | Isolated validation typecheck (`tsconfig.validate.json` against `.next-validate`) |
 | `npm run lint` | ESLint across source and test trees |
-| `npm run check:permissions` | Static verification that all 164 business command functions enforce RBAC guards |
+| `npm run check:permissions` | Static verification that all 185 business command functions enforce RBAC guards, and that every writer of sales invoices/credit notes calls `assertSourceMutable()` |
 | `npm run check:schema` | Migrate a fresh temporary data directory, seed a business, and fail on any drift between the Drizzle schema and SQLite (tables, columns, indexes, UNIQUE constraints, foreign keys); runs in CI |
 | `npm run db:verify-schema` | The same comparison against the databases under `ERP_DATA_DIR` |
+| `node scripts/einvoicing/fetch-pint-artefacts.mjs` | Download, hash-check and compile the official PINT AE 1.0.4 Schematron (not committed); enables the validator test |
+| `npx tsx --import ./scripts/server-only-node.mjs scripts/einvoicing/migration-report.ts <db>` | Before/after report of migrating a copy of a business database (identity, units, discarded values) |
+| `npx tsx --import ./scripts/server-only-node.mjs scripts/einvoicing/spike-calculation.ts [count]` | Validate generated invoices from the app's calculator against the official Schematron |
 | `NEXT_DIST_DIR=.next-validate npm run build` | Production validation build without overwriting `.next` or mutating `tsconfig.json` |
 
 ## Repository Rules

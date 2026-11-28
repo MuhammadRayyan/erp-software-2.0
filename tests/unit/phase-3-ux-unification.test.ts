@@ -185,7 +185,7 @@ test("quick-create input schemas validate minimal payloads and server actions gu
   assert.equal(
     inventoryItemInputSchema.safeParse({
       name: "Widget Pro",
-      unitName: "pcs",
+      unitId: "pcs",
       salesAccountId: "acct-sales",
       inventoryAssetAccountId: "acct-asset",
       costOfSalesAccountId: "acct-cogs",
@@ -195,7 +195,7 @@ test("quick-create input schemas validate minimal payloads and server actions gu
   assert.equal(
     inventoryItemInputSchema.safeParse({
       name: "",
-      unitName: "pcs",
+      unitId: "pcs",
       salesAccountId: "acct-sales",
       inventoryAssetAccountId: "acct-asset",
       costOfSalesAccountId: "acct-cogs",
@@ -270,8 +270,9 @@ test("Phase 3 UX declutter: admin-only settings, personal appearance route exemp
     path.join(process.cwd(), "src/modules/suppliers/supplier-service.ts"),
     "utf8",
   );
-  assert.match(supplierServiceSrc, /const trnValue\s*=/);
-  assert.match(supplierServiceSrc, /const addressValue\s*=/);
+  // E-invoicing Phase 0.1: one column per fact, no mirrored TRN/address writes.
+  assert.match(supplierServiceSrc, /partyIdentityColumns\(data\)/);
+  assert.doesNotMatch(supplierServiceSrc, /taxReference|registeredAddress/);
 
   const profileServiceSrc = readFileSync(
     path.join(process.cwd(), "src/modules/business-profile/business-profile-service.ts"),

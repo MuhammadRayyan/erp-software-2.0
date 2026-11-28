@@ -20,7 +20,7 @@ test.describe('Deep UI Testing', () => {
     // Fill form
     await page.getByLabel(/customer name/i).first().fill(customerName);
     await page.getByLabel(/email/i).first().fill(email);
-    await page.locator('#taxReference').fill('TAX-12345');
+    await page.locator('#trn').fill('100123456700003');
     
     // Click Save
     await page.getByRole('button', { name: /save customer/i }).click();
@@ -29,7 +29,7 @@ test.describe('Deep UI Testing', () => {
     await expect(page.getByRole('heading', { name: customerName, exact: true })).toBeVisible();
     
     // Verify a detail exists
-    await expect(page.getByText('TAX-12345')).toBeVisible();
+    await expect(page.getByText('100123456700003')).toBeVisible();
   });
 
   test('can fill out and save a new item', async ({ page }) => {

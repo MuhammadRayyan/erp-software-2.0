@@ -1,6 +1,10 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
-import { addMinor, calculateTax } from "@/modules/accounting/calculations/money";
+import { addMinor, calculateTax, splitTaxInclusive } from "@/modules/accounting/calculations/money";
+import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
+import { reallocateCategoryVat } from "@/modules/accounting/services/document-line-calculator";
+import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
+import { assertSourceMutable } from "@/modules/documents/source-mutability";
 import { assertFinancialLock } from "@/modules/accounting/services/financial-lock-service";
 import { foreignBankLedgers } from "@/modules/accounting/services/posting-service";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
@@ -403,6 +407,51 @@ export function findRecodableLines(
   });
 }
 
+/**
+ * Line amounts after a tax-code recode. Tax-exclusive lines keep their net and
+ * recompute tax; tax-inclusive lines keep the gross the customer agreed and
+ * split it again, so the document total does not move.
+ */
+function recodedLineAmounts(line: { net_amount_minor: number; gross_amount_minor: number }, rateBasisPoints: number, amountsIncludeTax: boolean) {
+  if (amountsIncludeTax) {
+    const { netMinor, taxMinor } = splitTaxInclusive(line.gross_amount_minor, rateBasisPoints);
+    return { net: netMinor, tax: taxMinor, gross: line.gross_amount_minor };
+  }
+  const tax = calculateTax(line.net_amount_minor, rateBasisPoints);
+  return { net: line.net_amount_minor, tax, gross: line.net_amount_minor + tax };
+}
+
+/** Self-assessed (reverse charge, import) lines carry tax outside the total; recoding them needs a document edit. */
+function assertRecodableTaxCodes(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], taxCodeIds: string[]) {
+  const placeholders = taxCodeIds.map(() => "?").join(",");
+  const rows = sqlite.prepare(`SELECT vat_category FROM tax_codes WHERE id IN (${placeholders})`).all(...taxCodeIds) as { vat_category: string | null }[];
+  if (rows.some((row) => row.vat_category && isSelfAssessedVatCategory(row.vat_category as never))) {
+    throw new Error("Reverse-charge and import tax codes cannot be recoded in bulk. Edit the document instead.");
+  }
+}
+
+/**
+ * Calculation version 2 documents allocate VAT per category, so after a tax-code
+ * change every line of the document is re-allocated and written back.
+ */
+function reallocateStoredVat(
+  sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
+  table: "sales_invoice_lines" | "purchase_invoice_lines",
+  lines: Array<{ id: string; tax_code_id: string; net_amount_minor: number; tax_amount_minor: number; gross_amount_minor: number }>,
+  amountsIncludeTax: boolean,
+  taxDirection: "sales" | "purchases",
+) {
+  const working = lines.map((line) => ({ id: line.id, taxCodeId: line.tax_code_id, netAmountMinor: line.net_amount_minor, taxAmountMinor: line.tax_amount_minor, grossAmountMinor: line.gross_amount_minor }));
+  reallocateCategoryVat(sqlite, working, { amountsIncludeTax, taxDirection });
+  const update = sqlite.prepare(`UPDATE ${table} SET net_amount_minor = ?, tax_amount_minor = ?, gross_amount_minor = ? WHERE id = ?`);
+  working.forEach((line, index) => {
+    update.run(line.netAmountMinor, line.taxAmountMinor, line.grossAmountMinor, line.id);
+    lines[index].net_amount_minor = line.netAmountMinor;
+    lines[index].tax_amount_minor = line.taxAmountMinor;
+    lines[index].gross_amount_minor = line.grossAmountMinor;
+  });
+}
+
 export function recodeSelectedLines(
   businessId: string,
   userId: string,
@@ -513,6 +562,8 @@ export function recodeSelectedLines(
       assertVatDateUnlocked(sqlite, inv.tax_date, invTaxCodeIds);
 
       const customer = sqlite.prepare("SELECT name FROM customers WHERE id = ?").get(inv.customer_id) as { name: string };
+      // Accounts and projects are internal; a tax-code change alters the issued document.
+      assertSourceMutable(sqlite, "sales_invoice", invoiceId, payload.action.type === "taxCode" ? "fiscal" : "internal");
 
       for (const lineId of lineIds) {
         if (payload.action.type === "account") {
@@ -526,16 +577,16 @@ export function recodeSelectedLines(
         } else if (payload.action.type === "taxCode") {
           // Recalculate line tax
           const targetTax = sqlite.prepare("SELECT rate_basis_points FROM tax_codes WHERE id = ?").get(payload.action.targetTaxCodeId) as { rate_basis_points: number };
-          const line = sqlite.prepare("SELECT net_amount_minor FROM sales_invoice_lines WHERE id = ?").get(lineId) as { net_amount_minor: number };
-          const newTaxMinor = calculateTax(line.net_amount_minor, targetTax.rate_basis_points);
-          const newGrossMinor = line.net_amount_minor + newTaxMinor;
+          const line = sqlite.prepare("SELECT tax_code_id, net_amount_minor, gross_amount_minor FROM sales_invoice_lines WHERE id = ?").get(lineId) as { tax_code_id: string; net_amount_minor: number; gross_amount_minor: number };
+          assertRecodableTaxCodes(sqlite, [line.tax_code_id, payload.action.targetTaxCodeId]);
+          const amounts = recodedLineAmounts(line, targetTax.rate_basis_points, Boolean(inv.amounts_include_tax));
           sqlite
             .prepare(`
               UPDATE sales_invoice_lines
-              SET tax_code_id = ?, tax_amount_minor = ?, gross_amount_minor = ?
+              SET tax_code_id = ?, net_amount_minor = ?, tax_amount_minor = ?, gross_amount_minor = ?
               WHERE id = ? AND invoice_id = ?
             `)
-            .run(payload.action.targetTaxCodeId, newTaxMinor, newGrossMinor, lineId, invoiceId);
+            .run(payload.action.targetTaxCodeId, amounts.net, amounts.tax, amounts.gross, lineId, invoiceId);
         }
         affectedLinesCount += 1;
       }
@@ -558,12 +609,32 @@ export function recodeSelectedLines(
         gross_amount_minor: number;
       }>;
 
-      // Update invoice totals if tax was changed
+      const rate = storedRateSnapshot(sqlite, {
+        currencyCode: inv.currency_code,
+        exchangeRateToBase: inv.exchange_rate_to_base,
+        exchangeRateDate: inv.exchange_rate_date,
+        exchangeRateSource: inv.exchange_rate_source,
+      });
+
+      // Update invoice totals if tax was changed (base amounts converted at the document's rate)
       let invTotalMinor = inv.total_minor;
+      if (payload.action.type === "taxCode" && inv.calculation_version === 2) {
+        reallocateStoredVat(sqlite, "sales_invoice_lines", allLines, Boolean(inv.amounts_include_tax), "sales");
+      }
       if (payload.action.type === "taxCode") {
         const newSubtotal = addMinor(allLines.map((l) => l.net_amount_minor));
         const newTax = addMinor(allLines.map((l) => l.tax_amount_minor));
         invTotalMinor = newSubtotal + newTax;
+        const allocated = (sqlite.prepare(`
+          SELECT COALESCE((SELECT SUM(ra.amount_minor) FROM receipt_allocations ra
+            INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted' WHERE ra.sales_invoice_id = ?), 0)
+          + COALESCE((SELECT SUM(a.amount_minor) FROM sales_credit_note_allocations a
+            INNER JOIN sales_credit_notes n ON n.id = a.credit_note_id AND n.document_status = 'posted' WHERE a.sales_invoice_id = ?), 0) AS allocated
+        `).get(invoiceId, invoiceId) as { allocated: number }).allocated;
+        if (invTotalMinor < allocated) {
+          throw new Error(`Recoding ${inv.invoice_number} would leave its total below the amount already received or credited.`);
+        }
+        const base = convertDocumentLinesToBase(allLines.map((l) => ({ netAmountMinor: l.net_amount_minor, taxAmountMinor: l.tax_amount_minor, grossAmountMinor: l.gross_amount_minor })), rate);
         sqlite
           .prepare(`
             UPDATE sales_invoices
@@ -572,15 +643,8 @@ export function recodeSelectedLines(
                 updated_at = ?
             WHERE id = ?
           `)
-          .run(newSubtotal, newTax, invTotalMinor, newSubtotal, newTax, invTotalMinor, new Date().toISOString(), invoiceId);
+          .run(newSubtotal, newTax, invTotalMinor, base.baseSubtotalMinor, base.baseTaxMinor, base.baseSubtotalMinor + base.baseTaxMinor, new Date().toISOString(), invoiceId);
       }
-
-      const rate = storedRateSnapshot(sqlite, {
-        currencyCode: inv.currency_code,
-        exchangeRateToBase: inv.exchange_rate_to_base,
-        exchangeRateDate: inv.exchange_rate_date,
-        exchangeRateSource: inv.exchange_rate_source,
-      });
 
       // Re-post journal entry with replace = true
       postSalesInvoice(
@@ -657,16 +721,16 @@ export function recodeSelectedLines(
             .run(payload.action.targetProjectId, lineId, billId);
         } else if (payload.action.type === "taxCode") {
           const targetTax = sqlite.prepare("SELECT rate_basis_points FROM tax_codes WHERE id = ?").get(payload.action.targetTaxCodeId) as { rate_basis_points: number };
-          const line = sqlite.prepare("SELECT net_amount_minor FROM purchase_invoice_lines WHERE id = ?").get(lineId) as { net_amount_minor: number };
-          const newTaxMinor = calculateTax(line.net_amount_minor, targetTax.rate_basis_points);
-          const newGrossMinor = line.net_amount_minor + newTaxMinor;
+          const line = sqlite.prepare("SELECT tax_code_id, net_amount_minor, gross_amount_minor FROM purchase_invoice_lines WHERE id = ?").get(lineId) as { tax_code_id: string; net_amount_minor: number; gross_amount_minor: number };
+          assertRecodableTaxCodes(sqlite, [line.tax_code_id, payload.action.targetTaxCodeId]);
+          const amounts = recodedLineAmounts(line, targetTax.rate_basis_points, Boolean(bill.amounts_include_tax));
           sqlite
             .prepare(`
               UPDATE purchase_invoice_lines
-              SET tax_code_id = ?, tax_amount_minor = ?, gross_amount_minor = ?
+              SET tax_code_id = ?, net_amount_minor = ?, tax_amount_minor = ?, gross_amount_minor = ?
               WHERE id = ? AND purchase_invoice_id = ?
             `)
-            .run(payload.action.targetTaxCodeId, newTaxMinor, newGrossMinor, lineId, billId);
+            .run(payload.action.targetTaxCodeId, amounts.net, amounts.tax, amounts.gross, lineId, billId);
         }
         affectedLinesCount += 1;
       }
@@ -689,11 +753,31 @@ export function recodeSelectedLines(
         gross_amount_minor: number;
       }>;
 
+      const rate = storedRateSnapshot(sqlite, {
+        currencyCode: bill.currency_code,
+        exchangeRateToBase: bill.exchange_rate_to_base,
+        exchangeRateDate: bill.exchange_rate_date,
+        exchangeRateSource: bill.exchange_rate_source,
+      });
+
       let billTotalMinor = bill.total_minor;
+      if (payload.action.type === "taxCode" && bill.calculation_version === 2) {
+        reallocateStoredVat(sqlite, "purchase_invoice_lines", allLines, Boolean(bill.amounts_include_tax), "purchases");
+      }
       if (payload.action.type === "taxCode") {
         const newSubtotal = addMinor(allLines.map((l) => l.net_amount_minor));
         const newTax = addMinor(allLines.map((l) => l.tax_amount_minor));
         billTotalMinor = newSubtotal + newTax;
+        const allocated = (sqlite.prepare(`
+          SELECT COALESCE((SELECT SUM(spa.amount_minor) FROM supplier_payment_allocations spa
+            INNER JOIN supplier_payments sp ON sp.id = spa.payment_id AND sp.document_status = 'posted' WHERE spa.purchase_invoice_id = ?), 0)
+          + COALESCE((SELECT SUM(a.amount_minor) FROM debit_note_allocations a
+            INNER JOIN debit_notes d ON d.id = a.debit_note_id AND d.document_status = 'posted' WHERE a.purchase_invoice_id = ?), 0) AS allocated
+        `).get(billId, billId) as { allocated: number }).allocated;
+        if (billTotalMinor < allocated) {
+          throw new Error(`Recoding ${bill.internal_number} would leave its total below the amount already paid or debited.`);
+        }
+        const base = convertDocumentLinesToBase(allLines.map((l) => ({ netAmountMinor: l.net_amount_minor, taxAmountMinor: l.tax_amount_minor, grossAmountMinor: l.gross_amount_minor })), rate);
         sqlite
           .prepare(`
             UPDATE purchase_invoices
@@ -702,15 +786,8 @@ export function recodeSelectedLines(
                 updated_at = ?
             WHERE id = ?
           `)
-          .run(newSubtotal, newTax, billTotalMinor, newSubtotal, newTax, billTotalMinor, new Date().toISOString(), billId);
+          .run(newSubtotal, newTax, billTotalMinor, base.baseSubtotalMinor, base.baseTaxMinor, base.baseSubtotalMinor + base.baseTaxMinor, new Date().toISOString(), billId);
       }
-
-      const rate = storedRateSnapshot(sqlite, {
-        currencyCode: bill.currency_code,
-        exchangeRateToBase: bill.exchange_rate_to_base,
-        exchangeRateDate: bill.exchange_rate_date,
-        exchangeRateSource: bill.exchange_rate_source,
-      });
 
       postPurchaseInvoice(
         sqlite,

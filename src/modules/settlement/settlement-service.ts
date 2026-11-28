@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { allocateNumber } from "@/modules/accounting/services/numbering-service";
+import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { parseCurrencyAmountToMinor, convertToBase } from "@/modules/currency/conversion";
@@ -186,7 +186,9 @@ export function createSettlement(
       ? options.resolveStatus(sumSettlementBase)
       : "posted";
 
-    const paymentNumber = allocateNumber(sqlite, config.partyType === "customer" ? "receipt" : "supplierPayment");
+    // D1: a receipt or payment gets its number when posted; one awaiting approval carries a draft reference.
+    const numberKind = config.partyType === "customer" ? "receipt" : "supplierPayment";
+    const paymentNumber = allocateDocumentNumber(sqlite, numberKind, targetStatus === "posted");
 
     sqlite.prepare(`
       INSERT INTO ${config.paymentTable} (
@@ -203,6 +205,9 @@ export function createSettlement(
       data.reference || null, data.description || null, targetStatus, userId, now,
       targetStatus === "posted" ? now : null
     );
+    if (targetStatus !== "posted") {
+      sqlite.prepare(`UPDATE ${config.paymentTable} SET draft_number = ? WHERE id = ?`).run(paymentNumber, id);
+    }
 
     for (const item of allocationsToInsert) {
       sqlite.prepare(`
@@ -334,6 +339,7 @@ export function postPendingSettlement(
     }
 
     const now = new Date().toISOString();
+    payment.payment_number = assignFiscalNumberAtPosting(sqlite, config.partyType === "customer" ? "receipt" : "supplierPayment", paymentId);
     sqlite.prepare(`
       UPDATE ${config.paymentTable}
       SET document_status = 'posted', posted_at = ?
@@ -406,6 +412,7 @@ export function submitOrPostDraftSettlement(
     const targetStatus = resolveStatus(Number(payment.base_amount_minor));
     if (targetStatus === "posted") {
       postPendingSettlement(sqlite, config, paymentId);
+      payment.payment_number = (sqlite.prepare(`SELECT ${config.paymentNumberColumn} AS n FROM ${config.paymentTable} WHERE id = ?`).get(paymentId) as { n: string }).n;
     } else {
       assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt" : "Payment");
       const plannedAllocations = sqlite.prepare(`

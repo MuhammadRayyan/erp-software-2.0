@@ -45,7 +45,7 @@ export async function quickCreateInventoryItemAction(
   const parsed = inventoryItemInputSchema.safeParse({
     name: input.name,
     sku: input.sku ?? "",
-    unitName: input.unitName?.trim() || "pcs",
+    unitId: input.unitName?.trim() || "pcs",
     salesPrice: input.salesPrice ?? "",
     purchasePrice: input.purchasePrice ?? "",
     salesAccountId,
@@ -72,7 +72,7 @@ export async function quickCreateInventoryItemAction(
       id,
       sku: parsed.data.sku || null,
       name: parsed.data.name,
-      unitName: parsed.data.unitName,
+      unitName: (input.unitName?.trim() || "pcs").toLowerCase(),
       salesPriceMinor: parsed.data.salesPrice ? parseCurrencyAmountToMinor(parsed.data.salesPrice, baseMinorUnit, "Sales price") : null,
       purchasePriceMinor: parsed.data.purchasePrice ? parseCurrencyAmountToMinor(parsed.data.purchasePrice, baseMinorUnit, "Purchase price") : null,
       salesAccountId: parsed.data.salesAccountId,

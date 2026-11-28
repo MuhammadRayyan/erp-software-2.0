@@ -15,7 +15,7 @@ export function getStockOnHandReport(businessId: string, userId: string, filters
   if (filters.locationId) { conditions.push("l.id = ?"); values.push(filters.locationId); }
   if (filters.activeOnly) { conditions.push("i.is_active = 1"); }
   const rows = sqlite.prepare(`
-    SELECT i.id AS item_id, i.sku, i.name AS item_name, i.unit_name, i.is_active,
+    SELECT i.id AS item_id, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name, i.is_active,
            l.id AS location_id, l.code AS location_code, l.name AS location_name,
            COALESCE(SUM(m.quantity_delta_micros), 0) AS quantity_micros,
            COALESCE(SUM(m.value_delta_minor), 0) AS value_minor
@@ -48,7 +48,7 @@ export function getInventoryMovementReport(businessId: string, userId: string, f
   if (filters.projectId) { outerConditions.push("movement.project_id = ?"); outerValues.push(filters.projectId); }
   return sqlite.prepare(`
     SELECT movement.* FROM (
-      SELECT m.*, i.sku, i.name AS item_name, i.unit_name,
+      SELECT m.*, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
              l.code AS location_code, l.name AS location_name,
              p.code AS project_code, p.name AS project_name,
              SUM(m.quantity_delta_micros) OVER (
@@ -70,7 +70,7 @@ export function getItemsToReceiveReport(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite.prepare(`
     SELECT pol.id AS purchase_order_line_id, po.id AS purchase_order_id, po.order_number, po.expected_date, s.name AS supplier_name,
-           i.id AS item_id, i.sku, i.name AS item_name, i.unit_name,
+           i.id AS item_id, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
            pol.quantity_micros AS ordered_micros,
            COALESCE(SUM(CASE WHEN gr.document_status = 'posted' THEN grl.quantity_micros ELSE 0 END), 0) AS received_micros
     FROM purchase_order_lines pol
@@ -90,7 +90,7 @@ export function getItemsToDeliverReport(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite.prepare(`
     SELECT sil.id AS sales_invoice_line_id, si.id AS sales_invoice_id, si.invoice_number, si.due_date, c.name AS customer_name,
-           i.id AS item_id, i.sku, i.name AS item_name, i.unit_name,
+           i.id AS item_id, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
            sil.quantity_micros AS required_micros,
            COALESCE(SUM(CASE WHEN dn.document_status = 'posted' THEN dnl.quantity_micros ELSE 0 END), 0) AS delivered_micros
     FROM sales_invoice_lines sil

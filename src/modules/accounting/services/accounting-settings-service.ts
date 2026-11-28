@@ -7,6 +7,7 @@ import {
   invoiceNumberingInputSchema,
   type InvoiceNumberingInput,
 } from "../numbering-input";
+import { highestIssuedNumber, POSTING_NUMBERED, type PostingNumberedKind } from "./numbering-service";
 
 export const getAccountingSettings = cache((businessId: string, userId: string) => {
   const settings = getBusinessDb(businessId, userId).db
@@ -25,9 +26,48 @@ export function updateInvoiceNumbering(
 ) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const data = invoiceNumberingInputSchema.parse(input);
-  getBusinessDb(businessId, userId).db
+  const { sqlite, db } = getBusinessDb(businessId, userId);
+  // D1: a fiscal series can never restart at or below a number already issued,
+  // and each draft series must be distinguishable from its fiscal series.
+  const postingSeries: { kind: PostingNumberedKind; prefix: string; next: number; draftPrefix: string }[] = [
+    { kind: "invoice", prefix: data.prefix, next: data.nextNumber, draftPrefix: data.invoiceDraftPrefix },
+    { kind: "creditNote", prefix: data.creditNotePrefix, next: data.creditNoteNextNumber, draftPrefix: data.creditNoteDraftPrefix },
+    { kind: "purchaseInvoice", prefix: data.purchaseInvoicePrefix, next: data.purchaseInvoiceNextNumber, draftPrefix: data.purchaseInvoiceDraftPrefix },
+    { kind: "debitNote", prefix: data.debitNotePrefix, next: data.debitNoteNextNumber, draftPrefix: data.debitNoteDraftPrefix },
+    { kind: "receipt", prefix: data.receiptPrefix, next: data.receiptNextNumber, draftPrefix: data.receiptDraftPrefix },
+    { kind: "supplierPayment", prefix: data.supplierPaymentPrefix, next: data.supplierPaymentNextNumber, draftPrefix: data.supplierPaymentDraftPrefix },
+  ];
+  for (const series of postingSeries) {
+    const label = POSTING_NUMBERED[series.kind].label;
+    const highest = highestIssuedNumber(sqlite, series.kind, series.prefix);
+    if (series.next <= highest) {
+      throw new Error(`The next ${label} number must be above ${highest}, the highest ${series.prefix} number already issued.`);
+    }
+    if (series.draftPrefix.startsWith(series.prefix) || series.prefix.startsWith(series.draftPrefix)) {
+      throw new Error(`The ${label} draft prefix must differ from the ${label} prefix.`);
+    }
+  }
+  db
     .update(accountingSettings)
     .set({
+      invoiceDraftPrefix: data.invoiceDraftPrefix,
+      invoiceDraftNextNumber: data.invoiceDraftNextNumber,
+      invoiceDraftPadding: data.invoiceDraftPadding,
+      creditNoteDraftPrefix: data.creditNoteDraftPrefix,
+      creditNoteDraftNextNumber: data.creditNoteDraftNextNumber,
+      creditNoteDraftPadding: data.creditNoteDraftPadding,
+      purchaseInvoiceDraftPrefix: data.purchaseInvoiceDraftPrefix,
+      purchaseInvoiceDraftNextNumber: data.purchaseInvoiceDraftNextNumber,
+      purchaseInvoiceDraftPadding: data.purchaseInvoiceDraftPadding,
+      debitNoteDraftPrefix: data.debitNoteDraftPrefix,
+      debitNoteDraftNextNumber: data.debitNoteDraftNextNumber,
+      debitNoteDraftPadding: data.debitNoteDraftPadding,
+      receiptDraftPrefix: data.receiptDraftPrefix,
+      receiptDraftNextNumber: data.receiptDraftNextNumber,
+      receiptDraftPadding: data.receiptDraftPadding,
+      supplierPaymentDraftPrefix: data.supplierPaymentDraftPrefix,
+      supplierPaymentDraftNextNumber: data.supplierPaymentDraftNextNumber,
+      supplierPaymentDraftPadding: data.supplierPaymentDraftPadding,
       invoicePrefix: data.prefix,
       invoiceNextNumber: data.nextNumber,
       invoicePadding: data.padding,

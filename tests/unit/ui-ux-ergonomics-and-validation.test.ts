@@ -148,67 +148,53 @@ test("UI/UX & Validation Suite", async (t) => {
     assert.equal(nameMatches[0].sku, "ACC-010");
   });
 
-  await t.test("Customer creation with TRN synchronizes both taxReference and trn columns", () => {
+  await t.test("Customer TRN is stored once, normalized to digits", () => {
     const custId = createCustomer(business.id, userId, {
       name: "Al Habtoor Contracting LLC",
-      taxReference: "100123456789003",
+      trn: "100-1234 5678 9003",
+      countryCode: "AE",
       defaultCurrencyCode: "AED",
     });
 
     const saved = getCustomer(business.id, userId, custId);
     assert.ok(saved);
-    assert.equal(saved.taxReference, "100123456789003", "taxReference must be populated");
-    assert.equal(saved.trn, "100123456789003", "trn column must be synchronized with taxReference");
+    assert.equal(saved.trn, "100123456789003");
+    assert.equal("taxReference" in saved, false, "the legacy tax_reference mirror is gone");
   });
 
-  await t.test("Customer update with new TRN synchronizes columns without stale legacy TRN shadowing", () => {
-    // 1. Create a customer with a legacy TRN directly in the DB
+  await t.test("Customer update replaces the TRN; a foreign tax id is free text", () => {
     const custId = createCustomer(business.id, userId, {
       name: "Legacy UAE Client LLC",
+      trn: "100111111111003",
       defaultCurrencyCode: "AED",
     });
-
-    const bDb = getBusinessDb(business.id, userId);
-    bDb.db
-      .update(customers)
-      .set({ trn: "100111111111111", taxReference: null })
-      .where(eq(customers.id, custId))
-      .run();
-
-    const legacy = getCustomer(business.id, userId, custId);
-    assert.equal(legacy?.trn, "100111111111111");
-    assert.equal(legacy?.taxReference, null);
-
-    // 2. Update via updateCustomer with a new TRN in taxReference
     updateCustomer(business.id, userId, custId, {
       name: "Legacy UAE Client LLC (Updated)",
-      taxReference: "100999999999999",
+      trn: "100999999999003",
       defaultCurrencyCode: "AED",
     });
+    assert.equal(getCustomer(business.id, userId, custId)?.trn, "100999999999003");
 
-    const updated = getCustomer(business.id, userId, custId);
-    assert.ok(updated);
-    assert.equal(updated.name, "Legacy UAE Client LLC (Updated)");
-    assert.equal(updated.taxReference, "100999999999999", "Updated taxReference must be persisted");
-    assert.equal(updated.trn, "100999999999999", "trn must be updated so obsolete TRN does not shadow on invoices");
+    assert.throws(() => updateCustomer(business.id, userId, custId, { name: "Legacy UAE Client LLC", trn: "DE123456789", countryCode: "AE", defaultCurrencyCode: "AED" }));
+    updateCustomer(business.id, userId, custId, { name: "Legacy UAE Client LLC", trn: "DE123456789", countryCode: "DE", defaultCurrencyCode: "AED" });
+    assert.equal(getCustomer(business.id, userId, custId)?.trn, "DE123456789");
   });
 
-  await t.test("Customer update with cleared TRN clears both columns", () => {
+  await t.test("Customer update with cleared TRN clears the column", () => {
     const custId = createCustomer(business.id, userId, {
       name: "Tax Exempt Entity",
-      taxReference: "100555555555003",
+      trn: "100555555555003",
       defaultCurrencyCode: "AED",
     });
 
     updateCustomer(business.id, userId, custId, {
       name: "Tax Exempt Entity",
-      taxReference: "",
+      trn: "",
       defaultCurrencyCode: "AED",
     });
 
     const cleared = getCustomer(business.id, userId, custId);
     assert.ok(cleared);
-    assert.equal(cleared.taxReference, null);
     assert.equal(cleared.trn, null);
   });
 });

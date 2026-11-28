@@ -1,3 +1,5 @@
+import { listPaymentBankAccounts } from "@/modules/banking/bank-account-service";
+import { getEInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import Link from "next/link";
 import { ContactRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,6 +22,8 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
+
+import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
 
 export default async function NewInvoicePage({
   params,
@@ -64,6 +68,9 @@ export default async function NewInvoicePage({
     }),
   );
   const currencySettings = getCurrencySettings(businessId, user.id);
+  const paymentBankAccounts = listPaymentBankAccounts(businessId, user.id);
+  const einvoiceSettings = getEInvoiceSettings(businessId, user.id);
+  const einvoiceDefaults = { default_payment_means_code: einvoiceSettings.defaultPaymentMeansCode, default_payment_bank_account_id: einvoiceSettings.defaultPaymentBankAccountId };
   const availableCustomerCredits = getAllCustomersUnallocatedCredit(businessId, user.id);
 
   const selectedProject =
@@ -101,9 +108,7 @@ export default async function NewInvoicePage({
   due.setDate(due.getDate() + termDays);
   const iso = (date: Date) => date.toISOString().slice(0, 10);
   const taxSettings = getTaxSettings(businessId, user.id);
-  const emirates = ["abu_dhabi", "dubai", "sharjah", "ajman", "umm_al_quwain", "ras_al_khaimah", "fujairah"] as const;
-  const rawSub = selectedCustomer?.countrySubdivision?.toLowerCase().trim().replace(/[\s-]+/g, "_");
-  const customerEmirate = emirates.find((e) => e === rawSub || (rawSub && rawSub.includes(e)));
+  const customerEmirate = parseEmirate(selectedCustomer?.countrySubdivision);
   const supplyEmirate = customerEmirate || (taxSettings.defaultSupplyEmirate as any) || "dubai";
   const defaultTaxCode =
     (formDefaults.defaultTaxCodeId ? taxCodes.find((t) => t.id === formDefaults.defaultTaxCodeId) : undefined) ??
@@ -183,6 +188,7 @@ export default async function NewInvoicePage({
           quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
           customFields={customFields}
           lineCustomFields={lineCustomFields}
+          bankAccounts={paymentBankAccounts}
           currency={access.business.currency}
           currencies={currencySettings.currencies
             .filter((entry) => entry.is_active)
@@ -214,6 +220,8 @@ export default async function NewInvoicePage({
             invoiceDate: iso(today),
             taxDate: iso(today),
             supplyEmirate,
+            paymentMeansCode: (einvoiceDefaults?.default_payment_means_code ?? "") as any,
+            paymentBankAccountId: einvoiceDefaults?.default_payment_bank_account_id ?? "",
             dueDate: iso(due),
             reference:
               sourceOrder?.order.orderNumber ??

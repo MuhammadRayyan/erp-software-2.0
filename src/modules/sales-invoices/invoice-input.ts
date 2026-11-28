@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PAYMENT_MEANS_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
 import { emirates } from "@/modules/tax/uae-vat-config";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
@@ -28,6 +29,10 @@ export const invoiceInputSchema = z.object({
   invoiceDate: z.iso.date("Enter a valid invoice date"),
   taxDate: z.union([z.literal(""), z.iso.date("Enter a valid VAT tax date")]).optional().default(""),
   supplyEmirate: z.union([z.literal(""), z.enum(emirates)]).optional().default(""),
+  /** Payment means (IBT-081): UNCL4461 code such as 30 credit transfer. */
+  paymentMeansCode: z.union([z.literal(""), z.enum(PAYMENT_MEANS_CODE_VALUES)]).optional().default(""),
+  /** Bank account the customer pays into; its IBAN is the payment account. */
+  paymentBankAccountId: z.string().trim().max(80).optional().default(""),
   amountsIncludeTax: amountsIncludeTaxSchema,
   dueDate: z.iso.date("Enter a valid due date"),
   reference: z.string().trim().max(100).optional().default(""),

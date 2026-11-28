@@ -12,6 +12,7 @@ export type BankAccountRow = {
   account_code: string | null;
   bank_name: string | null;
   account_number_masked: string | null;
+  iban: string | null;
   currency_code: string;
   ledger_account_id: string;
   ledger_name: string;
@@ -28,7 +29,7 @@ export type BankAccountRow = {
 // SQL fragment reused for both list and single-record queries — defined once
 // at module level to avoid rebuilding the string on every invocation.
 const ACCOUNT_SELECT = `
-    SELECT ba.id, ba.name, ba.account_code, ba.bank_name, ba.account_number_masked,
+    SELECT ba.id, ba.name, ba.account_code, ba.bank_name, ba.account_number_masked, ba.iban,
       ba.currency_code, ba.ledger_account_id, ba.is_cash_account, ba.is_active,
       a.name AS ledger_name,
       COALESCE((
@@ -157,19 +158,19 @@ export function saveBankAccount(
     }
     context.sqlite.prepare(`
       UPDATE bank_accounts SET name = ?, account_code = ?, bank_name = ?,
-        account_number_masked = ?, currency_code = ?, ledger_account_id = ?,
+        account_number_masked = ?, iban = ?, currency_code = ?, ledger_account_id = ?,
         is_cash_account = ?, is_active = ?, updated_at = ? WHERE id = ?
     `).run(data.name, data.accountCode || null, data.isCashAccount ? null : data.bankName || null,
-      data.isCashAccount ? null : data.accountNumberMasked || null, data.currencyCode, data.ledgerAccountId,
+      data.isCashAccount ? null : data.accountNumberMasked || null, data.isCashAccount ? null : data.iban || null, data.currencyCode, data.ledgerAccountId,
       data.isCashAccount ? 1 : 0, data.isActive ? 1 : 0, now, bankAccountId);
   } else {
     context.sqlite.prepare(`
       INSERT INTO bank_accounts (
-        id, name, account_code, bank_name, account_number_masked, currency_code,
+        id, name, account_code, bank_name, account_number_masked, iban, currency_code,
         ledger_account_id, is_cash_account, is_active, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(id, data.name, data.accountCode || null, data.isCashAccount ? null : data.bankName || null,
-      data.isCashAccount ? null : data.accountNumberMasked || null, data.currencyCode, data.ledgerAccountId,
+      data.isCashAccount ? null : data.accountNumberMasked || null, data.isCashAccount ? null : data.iban || null, data.currencyCode, data.ledgerAccountId,
       data.isCashAccount ? 1 : 0, data.isActive ? 1 : 0, now, now);
   }
   return id;
@@ -194,6 +195,7 @@ export function bankAccountToInput(account: BankAccountRow): BankAccountInput {
     accountCode: account.account_code ?? "",
     bankName: account.bank_name ?? "",
     accountNumberMasked: account.account_number_masked ?? "",
+    iban: account.iban ?? "",
     currencyCode: account.currency_code,
     ledgerAccountId: account.ledger_account_id,
     isCashAccount: Boolean(account.is_cash_account),
@@ -229,4 +231,11 @@ export function ensureDefaultDemoBankAccounts(businessId: string, userId: string
     });
   }
   return mainBank;
+}
+
+/** Active non-cash bank accounts a customer can pay into (invoice payment instructions). */
+export function listPaymentBankAccounts(businessId: string, userId: string) {
+  return getBusinessDb(businessId, userId).sqlite
+    .prepare("SELECT id, name, iban FROM bank_accounts WHERE is_active = 1 AND is_cash_account = 0 ORDER BY name")
+    .all() as { id: string; name: string; iban: string | null }[];
 }

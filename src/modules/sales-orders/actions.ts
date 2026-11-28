@@ -1,5 +1,7 @@
 "use server";
 
+import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
+
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { salesOrderInputSchema } from "./sales-order-input";
@@ -66,7 +68,6 @@ export async function deleteSalesOrderAction(businessId: string, orderId: string
   return runStatusAction(businessId, orderId, "delete");
 }
 
-const EMIRATES = ["abu_dhabi", "dubai", "sharjah", "ajman", "umm_al_quwain", "ras_al_khaimah", "fujairah"] as const;
 
 export async function convertSalesOrderToInvoiceAction(businessId: string, orderId: string) {
   const { user } = await requirePermission(businessId, "sales", "create");
@@ -85,9 +86,7 @@ export async function convertSalesOrderToInvoiceAction(businessId: string, order
     const customer = sqlite.prepare("SELECT payment_terms_days, country_subdivision FROM customers WHERE id = ?").get(order.customerId) as { payment_terms_days: number; country_subdivision: string } | undefined;
     const taxSettings = sqlite.prepare("SELECT default_supply_emirate FROM business_tax_settings WHERE id = 'default'").get() as { default_supply_emirate: string } | undefined;
 
-    const rawSub = customer?.country_subdivision?.toLowerCase().trim().replace(/[\s-]+/g, "_");
-    const customerEmirate = EMIRATES.find((e) => e === rawSub || (rawSub && rawSub.includes(e)));
-    const supplyEmirate = customerEmirate || (taxSettings?.default_supply_emirate as (typeof EMIRATES)[number] | undefined) || "dubai";
+    const supplyEmirate = parseEmirate(customer?.country_subdivision) || parseEmirate(taxSettings?.default_supply_emirate) || "dubai";
 
     const rawTerms = customer?.payment_terms_days;
     const daysToAdd = (rawTerms !== null && rawTerms !== undefined) ? Number(rawTerms) : 30;

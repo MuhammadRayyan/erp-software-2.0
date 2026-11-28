@@ -102,7 +102,7 @@ export function loadLineLookups(sqlite: Sqlite) {
     accountById: new Map(accounts.map((row) => [row.id, row])),
     taxById: new Map(taxes.map((row) => [row.id, row])),
     projectById: new Map((sqlite.prepare("SELECT id, code, name FROM projects").all() as ProjectRef[]).map((project) => [project.id, project])),
-    itemById: new Map((sqlite.prepare("SELECT id, sku, name, unit_name FROM inventory_items").all() as ItemRef[]).map((item) => [item.id, item])),
+    itemById: new Map((sqlite.prepare("SELECT id, sku, name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name FROM inventory_items").all() as ItemRef[]).map((item) => [item.id, item])),
   };
 }
 export type LineLookups = ReturnType<typeof loadLineLookups>;

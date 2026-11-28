@@ -153,7 +153,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     const itemId = saveInventoryItem(businessId, userId, {
       name: "Enterprise Server Node",
       sku: "SRV-NODE-01",
-      unitName: "unit",
+      unitId: "ea",
       salesAccountId: incomeAccount.id,
       inventoryAssetAccountId: assetAccount.id,
       costOfSalesAccountId: cogsAccount.id,
@@ -417,7 +417,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     const itemId = saveInventoryItem(businessId, userId, {
       name: "DDR5 ECC RAM 64GB",
       sku: "RAM-DDR5-64G",
-      unitName: "pcs",
+      unitId: "pcs",
       salesAccountId: incomeAccount.id,
       inventoryAssetAccountId: assetAccount.id,
       costOfSalesAccountId: expenseAccount.id,

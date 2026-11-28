@@ -1,3 +1,4 @@
+import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { getPurchaseSettlement } from "./purchase-balance";
@@ -6,7 +7,7 @@ import { asc, eq } from "drizzle-orm";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { purchaseInvoiceLines, purchaseInvoices, suppliers } from "@/core/db/business-schema";
 import {     quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { allocateNumber } from "@/modules/accounting/services/numbering-service";
+import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
 import {
   describeAmendment,
@@ -36,7 +37,7 @@ import {
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { getSupplierUnallocatedPrepayments, supplierPaymentConfig, type SupplierUnallocatedPrepayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -110,6 +111,7 @@ function insertLines(
     position: line.lineIndex,
   }));
   db.insert(purchaseInvoiceLines).values(linesArray).run();
+  assignLineUnits(db, "purchase_invoice_lines", "purchase_invoice_id", invoiceId);
 }
 
 
@@ -413,7 +415,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     ? context.sqlite.prepare(`SELECT id, code, name FROM projects WHERE id IN (${projectIds.map(() => '?').join(',')})`).all(...projectIds) as { id: string; code: string; name: string }[]
     : [];
   const itemRows = lineItemIds.length > 0
-    ? context.sqlite.prepare(`SELECT id, sku, name, unit_name FROM inventory_items WHERE id IN (${lineItemIds.map(() => '?').join(',')})`).all(...lineItemIds) as { id: string; sku: string | null; name: string; unit_name: string }[]
+    ? context.sqlite.prepare(`SELECT id, sku, name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name FROM inventory_items WHERE id IN (${lineItemIds.map(() => '?').join(',')})`).all(...lineItemIds) as { id: string; sku: string | null; name: string; unit_name: string }[]
     : [];
 
   const accountById = new Map(accounts.map((row) => [row.id, row]));
@@ -492,6 +494,8 @@ export function savePurchaseInvoice(
   if (currentHeader?.documentStatus === "posted") {
     assertDateNotLocked(context.sqlite, currentHeader.invoiceDate, "Purchase invoice");
   }
+  // Posted bills keep their VAT rounding method (D3); drafts and new bills use the current one.
+  const calculationVersion = calculationVersionFor(currentHeader);
   const taxDate = data.taxDate || data.invoiceDate;
   const resolvedRate = resolveRateSnapshot(context.sqlite, {
     currencyCode: input.currencyCode ?? supplier.defaultCurrencyCode ?? data.currencyCode,
@@ -520,7 +524,7 @@ export function savePurchaseInvoice(
     if (!order || order.supplier_id !== data.supplierId) throw new Error("Choose a purchase order for the selected supplier.");
     if (order.status === "cancelled") throw new Error("A cancelled purchase order cannot be billed.");
   }
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax });
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax, calculationVersion });
   const amounts = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
   const now = new Date().toISOString();
@@ -586,6 +590,16 @@ export function savePurchaseInvoice(
     currentHeader?.documentStatus === "posted" || intent === "draft" || options?.bypassApprovalPolicy
       ? { requiresApproval: false }
       : evaluateApprovalRequirement(businessId, userId, "purchase_invoice", base.baseTotalMinor, context.sqlite);
+  // D6 (applied to bills as well): changing the total or VAT of a posted bill follows
+  // the approval policy; a posted bill cannot return to "pending approval".
+  if (
+    currentHeader?.documentStatus === "posted"
+    && !options?.bypassApprovalPolicy
+    && (amounts.totalMinor !== currentHeader.totalMinor || amounts.taxMinor !== currentHeader.taxMinor)
+    && evaluateApprovalRequirement(businessId, userId, "purchase_invoice", Math.max(base.baseTotalMinor, currentHeader.baseTotalMinor), context.sqlite).requiresApproval
+  ) {
+    throw new Error("This change alters the total or VAT of a posted purchase invoice and needs approval. Ask an approver to make it, or record a debit note.");
+  }
   let finalStatus = "draft" as PurchaseInvoiceStatus;
   runImmediateTransaction(context.sqlite, () => {
     let internalNumber: string;
@@ -635,8 +649,10 @@ export function savePurchaseInvoice(
           base_tax_minor = ?, base_total_minor = ?, updated_at = ?, notes = ?, terms = ? WHERE id = ?
       `).run(data.supplierId, data.projectId || null, data.supplierInvoiceNumber, data.invoiceDate, taxDate, data.dueDate, data.reference || null, effectivePurchaseOrderId, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, base.baseTotalMinor, now, data.notes || null, data.terms || null, invoiceId);
       context.sqlite.prepare("DELETE FROM purchase_invoice_lines WHERE purchase_invoice_id = ?").run(invoiceId);
+      context.sqlite.prepare("UPDATE purchase_invoices SET calculation_version = ? WHERE id = ?").run(calculationVersion, invoiceId);
     } else {
-      internalNumber = allocateNumber(context.sqlite, "purchaseInvoice");
+      // D1: the internal number is allocated at posting; drafts and bills awaiting approval carry a draft reference.
+      internalNumber = allocateDocumentNumber(context.sqlite, "purchaseInvoice", shouldPost);
       recordedNumber = internalNumber;
       assertSupplierInvoiceNumberAvailable(context.sqlite, data.supplierId, data.supplierInvoiceNumber);
       const resolvedOrderId = data.purchaseOrderId || resolvePurchaseOrderIdFromReference(context.sqlite, data.reference, data.supplierId);
@@ -650,6 +666,7 @@ export function savePurchaseInvoice(
           exchange_rate_source, base_subtotal_minor, base_tax_minor, base_total_minor, notes, terms
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(id, internalNumber, data.supplierId, data.projectId || null, data.supplierInvoiceNumber, data.invoiceDate, taxDate, data.dueDate, data.reference || null, resolvedOrderId || null, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, userId, now, now, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, base.baseTotalMinor, data.notes || null, data.terms || null);
+      if (!shouldPost) context.sqlite.prepare("UPDATE purchase_invoices SET draft_number = ? WHERE id = ?").run(internalNumber, id);
     }
     insertLines(context.db, id, lines);
     saveLineCustomFieldValuesInTransaction(
@@ -682,6 +699,10 @@ export function savePurchaseInvoice(
       finalStatus = "pending_approval";
     }
     if (shouldPost) assertMutationPermission(businessId, userId, "purchases", "post");
+    if (shouldPost && !replace) {
+      internalNumber = assignFiscalNumberAtPosting(context.sqlite, "purchaseInvoice", id);
+      recordedNumber = internalNumber;
+    }
     if (shouldPost) {
       finalStatus = "posted";
       assertDateNotLocked(context.sqlite, data.invoiceDate, "Purchase invoice");
@@ -1113,9 +1134,10 @@ export function batchVoidPurchaseInvoices(businessId: string, userId: string, in
         result.successCount++;
         continue;
       }
-      if (record.invoice.documentStatus === "draft") {
-        deletePurchaseInvoice(businessId, userId, id);
-        result.successCount++;
+      if (record.invoice.documentStatus !== "posted") {
+        // Voiding never deletes: drafts and bills awaiting approval are removed only by an explicit Delete.
+        result.failedCount++;
+        result.errors.push({ id, number: record.invoice.internalNumber, error: "Only posted purchase invoices can be voided. Delete drafts instead." });
         continue;
       }
       voidPurchaseInvoice(businessId, userId, id);

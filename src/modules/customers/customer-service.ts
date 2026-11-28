@@ -5,6 +5,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { customers } from "@/core/db/business-schema";
 import { saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { customerInputSchema, type CustomerInput } from "./customer-input";
+import { partyIdentityColumns } from "@/core/validation/party-schemas";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import type { ListSortDir } from "@/lib/list-query-params";
@@ -160,6 +161,22 @@ export function getCustomer(businessId: string, userId: string, customerId: stri
     .get();
 }
 
+/** Maps parsed form input to customer columns (empty strings become NULL). */
+function customerColumns(data: ReturnType<typeof customerInputSchema.parse>) {
+  return {
+    name: data.name,
+    email: data.email || null,
+    phone: data.phone || null,
+    ...partyIdentityColumns(data),
+    buyerReference: data.buyerReference || null,
+    einvoicePartyKind: data.einvoicePartyKind,
+    deliveryAddress: data.deliveryAddress || null,
+    paymentTermsDays: data.paymentTermsDays,
+    creditLimitMinor: data.creditLimitMinor ?? null,
+    isActive: data.isActive,
+  };
+}
+
 export function createCustomer(
   businessId: string,
   userId: string,
@@ -173,15 +190,12 @@ export function createCustomer(
   getCurrency(context.sqlite, defaultCurrencyCode, true);
   const now = new Date().toISOString();
   const id = randomUUID();
-  const trnValue = data.taxReference?.trim() || data.trn?.trim() || null;
   const insertCustomer = () =>
     context.db
       .insert(customers)
       .values({
         id,
-        ...data,
-        taxReference: trnValue,
-        trn: trnValue,
+        ...customerColumns(data),
         defaultCurrencyCode,
         createdAt: now,
         updatedAt: now,
@@ -225,19 +239,11 @@ export function updateCustomer(
   getCurrency(context.sqlite, defaultCurrencyCode, true);
   const current = getCustomer(businessId, userId, customerId);
   if (!current) throw new Error("CUSTOMER_NOT_FOUND");
-  const trnValue =
-    "taxReference" in input && input.taxReference !== undefined
-      ? data.trn && data.trn.trim() !== (current.trn ?? "")
-        ? data.trn.trim()
-        : data.taxReference.trim() || null
-      : data.trn?.trim() || null;
   const updateCustomerRow = () =>
     context.db
       .update(customers)
       .set({
-        ...data,
-        taxReference: trnValue,
-        trn: trnValue,
+        ...customerColumns(data),
         defaultCurrencyCode,
         updatedAt: new Date().toISOString(),
       })

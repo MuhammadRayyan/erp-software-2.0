@@ -1,3 +1,4 @@
+import { listPaymentBankAccounts } from "@/modules/banking/bank-account-service";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
   const orders = listSalesOrders(businessId, user.id, { onlyLatest: true });
   const currencySettings = getCurrencySettings(businessId, user.id);
+  const paymentBankAccounts = listPaymentBankAccounts(businessId, user.id);
   const documentMinorUnit = currencySettings.currencies.find((entry) => entry.code === record.invoice.currencyCode)?.minor_unit ?? 2;
   const customFields = listCustomFieldDefinitions(businessId, user.id, "sales_invoice").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }));
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "sales_invoice_line").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }));
@@ -62,6 +64,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       customFields={customFields}
       customFieldValues={customFieldValues}
       lineCustomFields={lineCustomFields}
+      bankAccounts={paymentBankAccounts}
       customers={customers as any}
       salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
@@ -73,6 +76,8 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       currencies={currencySettings.currencies.filter((entry) => entry.is_active || entry.code === record.invoice.currencyCode).map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}
       rates={currencySettings.rates.map((entry) => ({ id: entry.id, currencyCode: entry.currency_code, rateDate: entry.rate_date, rateToBase: entry.rate_to_base, source: entry.source, sourceReference: entry.source_reference }))}
       initial={{
+        // Preview totals with the VAT method the posted document was calculated with (D3).
+        ...({ calculationVersion: record.invoice.documentStatus === "posted" ? record.invoice.calculationVersion : 2 } as object),
         currencyCode: record.invoice.currencyCode,
         exchangeRateToBase: record.invoice.exchangeRateToBase,
         exchangeRateDate: record.invoice.exchangeRateDate,
@@ -82,6 +87,8 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
         invoiceDate: record.invoice.invoiceDate,
         taxDate: record.invoice.taxDate,
         supplyEmirate: record.invoice.supplyEmirate ?? "",
+        paymentMeansCode: (record.invoice.paymentMeansCode ?? "") as any,
+        paymentBankAccountId: record.invoice.paymentBankAccountId ?? "",
         dueDate: record.invoice.dueDate,
         reference: record.invoice.reference ?? "",
         notes: record.invoice.notes ?? "",

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/core/auth/api-auth";
+import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { renderStatementPdf } from "@/modules/document-templates/template-registry";
@@ -48,8 +49,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
     const data: StatementTemplateData = {
       companyName: access.business.name,
       customerName: customer.name,
-      customerAddress: customer.billingAddress || [customer.addressLine1, customer.city, customer.countrySubdivision].filter(Boolean).join(", ") || undefined,
-      customerTrn: customer.taxReference || undefined,
+      customerAddress: formatPartyAddress(customer) || undefined,
+      customerTrn: customer.trn || undefined,
       statementDate: formatDate(asOfDate),
       fromDate: from ? formatDate(from) : undefined,
       toDate: to ? formatDate(to) : undefined,

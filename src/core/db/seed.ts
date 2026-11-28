@@ -43,7 +43,7 @@ async function ensureUser(name: string, email: string) {
 function ensureCustomer(
   businessId: string,
   userId: string,
-  input: { name: string; email: string; phone: string; taxReference: string },
+  input: { name: string; email: string; phone: string; trn: string },
 ) {
   const existing = listCustomers(businessId, userId).find((customer) => customer.name === input.name);
   if (existing) return existing.id;
@@ -107,25 +107,25 @@ export async function seedDemoData() {
     name: "Emberline Trading LLC",
     email: "accounts@emberline.example",
     phone: "+97145550142",
-    taxReference: "100000000000003",
+    trn: "100000000000003",
   });
   const abcId = ensureCustomer(business.id, admin.id, {
     name: "ABC Trading LLC",
     email: "finance@abctrading.example",
     phone: "+97145550188",
-    taxReference: "100000000000011",
+    trn: "100000000000011",
   });
   const duneId = ensureCustomer(business.id, admin.id, {
     name: "Dune Facilities Management",
     email: "payables@dunefm.example",
     phone: "+97125550170",
-    taxReference: "100000000000029",
+    trn: "100000000000029",
   });
   const deltaId = ensureCustomer(business.id, admin.id, {
     name: "Delta LLC",
     email: "accounts@delta.example",
     phone: "+97145550197",
-    taxReference: "100000000000061",
+    trn: "100000000000061",
   });
 
   function ensureProject(name: string, input: Parameters<typeof createProject>[2]) {
@@ -219,7 +219,6 @@ export async function seedDemoData() {
     name: "Emberline Trading LLC",
     email: "accounts@emberline.example",
     phone: "+97145550142",
-    taxReference: "100000000000003",
     legalName: "Emberline Trading LLC",
     trn: "134567890123003",
     legalRegistrationIdentifier: "112345679000001",
@@ -227,7 +226,7 @@ export async function seedDemoData() {
     electronicAddressScheme: "0235",
     addressLine1: "18 Creek Road",
     city: "Dubai",
-    countrySubdivision: "DXB",
+    countrySubdivision: "dubai",
     countryCode: "AE",
     buyerReference: "EMBER-AP",
   });
@@ -260,21 +259,21 @@ export async function seedDemoData() {
     });
   }
 
-  function ensureSupplier(name: string, email: string, phone: string, taxReference: string) {
+  function ensureSupplier(name: string, email: string, phone: string, trn: string) {
     const existing = listSuppliers(business.id, admin.id).find((supplier) => supplier.name === name);
-    return existing?.id ?? createSupplier(business.id, admin.id, { name, email, phone, taxReference, address: "Dubai, United Arab Emirates", notes: "", isActive: true });
+    return existing?.id ?? createSupplier(business.id, admin.id, { name, email, phone, trn, city: "Dubai", countrySubdivision: "dubai", countryCode: "AE", notes: "", isActive: true });
   }
   const atlasId = ensureSupplier("Atlas Industrial Supplies LLC", "accounts@atlas.example", "+971 4 555 0201", "100000000000037");
   const gulfId = ensureSupplier("Gulf Office Solutions", "billing@gulfoffice.example", "+971 4 555 0202", "100000000000045");
   const coastalId = ensureSupplier("Coastal Facility Materials", "finance@coastal.example", "+971 2 555 0203", "100000000000052");
   const updateSupplierIdentity = context.sqlite.prepare(`
     UPDATE suppliers SET legal_name = ?, trn = ?, legal_registration_identifier = ?,
-      electronic_address = ?, electronic_address_scheme = ?, registered_address = ?,
-      country_code = 'AE', updated_at = ? WHERE id = ?
+      electronic_address = ?, electronic_address_scheme = ?, legal_registration_type = 'TL',
+      city = ?, country_subdivision = ?, country_code = 'AE', updated_at = ? WHERE id = ?
   `);
-  updateSupplierIdentity.run("Atlas Industrial Supplies LLC", "100000000000003", "ATLAS-TL-1001", "1000000000", "0235", "Dubai, United Arab Emirates", new Date().toISOString(), atlasId);
-  updateSupplierIdentity.run("Gulf Office Solutions", "100000000000103", "GULF-TL-1002", "1000000001", "0235", "Dubai, United Arab Emirates", new Date().toISOString(), gulfId);
-  updateSupplierIdentity.run("Coastal Facility Materials", "100000000000203", "COASTAL-TL-1003", "1000000002", "0235", "Abu Dhabi, United Arab Emirates", new Date().toISOString(), coastalId);
+  updateSupplierIdentity.run("Atlas Industrial Supplies LLC", "100000000000003", "ATLAS-TL-1001", "1000000000", "0235", "Dubai", "dubai", new Date().toISOString(), atlasId);
+  updateSupplierIdentity.run("Gulf Office Solutions", "100000000000103", "GULF-TL-1002", "1000000001", "0235", "Dubai", "dubai", new Date().toISOString(), gulfId);
+  updateSupplierIdentity.run("Coastal Facility Materials", "100000000000203", "COASTAL-TL-1003", "1000000002", "0235", "Abu Dhabi", "abu_dhabi", new Date().toISOString(), coastalId);
 
   // Phase 9 demo rates are deliberately labelled as static demo data. They are not live CBUAE rates.
   const fxDate = isoOffset(0);
@@ -292,9 +291,9 @@ export async function seedDemoData() {
   });
 
   const foreignCustomerId = listCustomers(business.id, admin.id).find((customer) => customer.name === "Orion Export Services")?.id
-    ?? createCustomer(business.id, admin.id, { name: "Orion Export Services", email: "finance@orion.example", phone: "+15550100", taxReference: "", defaultCurrencyCode: "USD" });
+    ?? createCustomer(business.id, admin.id, { name: "Orion Export Services", email: "finance@orion.example", phone: "+15550100", countryCode: "US", defaultCurrencyCode: "USD" });
   const foreignSupplierId = listSuppliers(business.id, admin.id).find((supplier) => supplier.name === "Meridian Components Inc.")?.id
-    ?? createSupplier(business.id, admin.id, { name: "Meridian Components Inc.", email: "billing@meridian.example", phone: "+15550110", taxReference: "", address: "United States", notes: "Phase 9 foreign-currency demo Supplier", isActive: true, defaultCurrencyCode: "USD" });
+    ?? createSupplier(business.id, admin.id, { name: "Meridian Components Inc.", email: "billing@meridian.example", phone: "+15550110", countryCode: "US", notes: "Phase 9 foreign-currency demo Supplier", isActive: true, defaultCurrencyCode: "USD" });
   const foreignSalesReference = "DEMO-FX-USD-SALES";
   const foreignSalesInvoice = findInvoiceByReference(business.id, admin.id, foreignSalesReference);
   const foreignSalesInvoiceId = foreignSalesInvoice?.id ?? createInvoice(business.id, admin.id, {
@@ -368,7 +367,7 @@ export async function seedDemoData() {
     const existing = listInventoryItemOptions(business.id, admin.id).find((item) => item.sku === sku);
     if (existing) return existing.id;
     return saveInventoryItem(business.id, admin.id, {
-      sku, name, description: "Compact Phase 4 demo inventory item", unitName,
+      sku, name, description: "Compact Phase 4 demo inventory item", unitId: unitName,
       salesPrice, purchasePrice, salesAccountId: settings.defaultSalesAccountId,
       inventoryAssetAccountId: settings.defaultInventoryAssetAccountId,
       costOfSalesAccountId: settings.defaultCostOfSalesAccountId, isActive: true,
