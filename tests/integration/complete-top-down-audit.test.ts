@@ -382,7 +382,7 @@ test("Complete Top-Down ERP Architecture, Workflow & Financial Audit", async (su
       name: "Global Sovereign Systems FZCO",
       email: "finance@globalsovereign.ae",
       trn: "100200300400003",
-      billingAddress: "DIFC Gate Tower 4, Dubai, UAE",
+      addressLine1: "DIFC Gate Tower 4, Dubai, UAE",
     });
     assert.ok(customerId);
 

@@ -3422,7 +3422,259 @@ export const businessMigrations = [
         `);
       },
     },
+    {
+      version: 44,
+      name: "einvoicing_identity_consolidation",
+      up: (sqlite) => migrateIdentityConsolidation(sqlite),
+    },
   ] satisfies readonly SqliteMigration[];
+
+// ---------------------------------------------------------------------------
+// v44: one owner per identity fact (E-invoicing plan, Phase 0.1).
+//
+// Self-contained on purpose: migrations must not import application modules,
+// whose behaviour can change after the migration has shipped.
+// ---------------------------------------------------------------------------
+
+const V44_EMIRATES: Record<string, string> = {
+  abu_dhabi: "abu_dhabi", "abu dhabi": "abu_dhabi", abudhabi: "abu_dhabi", auh: "abu_dhabi",
+  dubai: "dubai", dxb: "dubai",
+  sharjah: "sharjah", shj: "sharjah",
+  ajman: "ajman", ajm: "ajman", aj: "ajman",
+  umm_al_quwain: "umm_al_quwain", "umm al quwain": "umm_al_quwain", "umm al-quwain": "umm_al_quwain", "umm al qaiwain": "umm_al_quwain", uaq: "umm_al_quwain",
+  ras_al_khaimah: "ras_al_khaimah", "ras al khaimah": "ras_al_khaimah", "ras al-khaimah": "ras_al_khaimah", rak: "ras_al_khaimah",
+  fujairah: "fujairah", "al fujairah": "fujairah", fuj: "fujairah",
+};
+const V44_EMIRATE_LABELS: Record<string, string> = {
+  abu_dhabi: "Abu Dhabi", dubai: "Dubai", sharjah: "Sharjah", ajman: "Ajman",
+  umm_al_quwain: "Umm Al Quwain", ras_al_khaimah: "Ras Al Khaimah", fujairah: "Fujairah",
+};
+
+function v44Emirate(value: string | null | undefined): string | null {
+  if (!value) return null;
+  return V44_EMIRATES[value.trim().toLowerCase().replace(/\s+/g, " ")] ?? null;
+}
+
+/** Emirate mentioned in a free-text address ("Office 4, Dubai, United Arab Emirates" → dubai). */
+function v44EmirateInText(text: string): string | null {
+  const lower = text.toLowerCase();
+  for (const [slug, label] of Object.entries(V44_EMIRATE_LABELS)) {
+    if (lower.includes(label.toLowerCase())) return slug;
+  }
+  return null;
+}
+
+function v44Blank(value: string | null | undefined) {
+  return !value || !value.trim();
+}
+
+/** Digits-only form of a value that looks like a UAE TRN typed with spaces or dashes. */
+function v44NormaliseTrn(value: string | null | undefined): string | null {
+  if (v44Blank(value)) return null;
+  const trimmed = value!.trim();
+  const compact = trimmed.replace(/[\s-]+/g, "");
+  return /^\d{15}$/.test(compact) ? compact : trimmed;
+}
+
+/** First line → line 1, the remaining lines → line 2 (comma separated). */
+function v44SplitAddress(text: string): { line1: string; line2: string | null } {
+  const lines = text.split(/\r?\n/).map((line) => line.trim().replace(/,$/, "")).filter(Boolean);
+  return { line1: (lines[0] ?? "").slice(0, 160), line2: lines.length > 1 ? lines.slice(1).join(", ").slice(0, 160) : null };
+}
+
+function migrateIdentityConsolidation(sqlite: Database.Database) {
+  const columns = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+  const addColumn = (table: string, column: string, definition: string) => {
+    if (!columns(table).includes(column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  };
+  const dropColumn = (table: string, column: string) => {
+    if (columns(table).includes(column)) sqlite.exec(`ALTER TABLE ${table} DROP COLUMN ${column};`);
+  };
+  const now = new Date().toISOString();
+
+  // Every value the consolidation discards is kept here, so nothing is lost
+  // silently and the before/after report can be produced from one table.
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS data_migration_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      migration_version INTEGER NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      field TEXT NOT NULL,
+      kept_value TEXT,
+      dropped_value TEXT,
+      note TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS data_migration_log_entity_idx ON data_migration_log(entity_type, entity_id);
+  `);
+  const log = sqlite.prepare(`
+    INSERT INTO data_migration_log (migration_version, entity_type, entity_id, field, kept_value, dropped_value, note, created_at)
+    VALUES (44, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const record = (entity: string, id: string, field: string, kept: string | null, dropped: string | null, note: string) =>
+    log.run(entity, id, field, kept, dropped, note, now);
+
+  /**
+   * The TRN lived in two columns. The edit forms showed `tax_reference` first,
+   * so the user-maintained value is kept when the two disagree.
+   */
+  const mergeTrn = (entity: string, id: string, taxReference: string | null, trn: string | null) => {
+    const preferred = v44NormaliseTrn(taxReference);
+    const other = v44NormaliseTrn(trn);
+    if (preferred && other && preferred !== other) {
+      record(entity, id, "trn", preferred, other, "tax_reference and trn differed; kept tax_reference (the field shown on the form)");
+    }
+    return preferred ?? other;
+  };
+
+  // --- Customers ----------------------------------------------------------
+  addColumn("customers", "address_line_2", "TEXT");
+  addColumn("customers", "postal_code", "TEXT");
+  addColumn("customers", "legal_registration_type", "TEXT");
+  addColumn("customers", "legal_registration_authority", "TEXT");
+  addColumn("customers", "einvoice_party_kind", "TEXT NOT NULL DEFAULT 'business' CHECK (einvoice_party_kind IN ('business', 'government', 'consumer'))");
+
+  const customerCols = columns("customers");
+  if (customerCols.includes("tax_reference") || customerCols.includes("billing_address")) {
+    const rows = sqlite.prepare(`
+      SELECT id, ${customerCols.includes("tax_reference") ? "tax_reference" : "NULL AS tax_reference"}, trn,
+        ${customerCols.includes("billing_address") ? "billing_address" : "NULL AS billing_address"},
+        address_line_1, address_line_2, city, country_subdivision, country_code
+      FROM customers
+    `).all() as {
+      id: string; tax_reference: string | null; trn: string | null; billing_address: string | null;
+      address_line_1: string | null; address_line_2: string | null; city: string | null;
+      country_subdivision: string | null; country_code: string | null;
+    }[];
+    const update = sqlite.prepare(`
+      UPDATE customers SET trn = ?, address_line_1 = ?, address_line_2 = ?, city = ?, country_subdivision = ?, country_code = ? WHERE id = ?
+    `);
+    for (const row of rows) {
+      const trn = mergeTrn("customer", row.id, row.tax_reference, row.trn);
+      let line1 = v44Blank(row.address_line_1) ? null : row.address_line_1!.trim();
+      let line2 = v44Blank(row.address_line_2) ? null : row.address_line_2!.trim();
+      let subdivision = v44Blank(row.country_subdivision) ? null : row.country_subdivision!.trim();
+      let country = v44Blank(row.country_code) ? null : row.country_code!.trim().toUpperCase();
+      const billing = v44Blank(row.billing_address) ? null : row.billing_address!.trim();
+      if (billing) {
+        if (!line1) {
+          const split = v44SplitAddress(billing);
+          line1 = split.line1 || null;
+          line2 = line2 ?? split.line2;
+          subdivision = subdivision ?? v44EmirateInText(billing);
+          if (/united arab emirates|\buae\b/i.test(billing) || v44EmirateInText(billing)) country = country ?? "AE";
+        } else if (billing !== [line1, line2].filter(Boolean).join("\n")) {
+          record("customer", row.id, "billing_address", [line1, line2, row.city].filter(Boolean).join(", "), billing, "structured address already present; free-text billing address dropped");
+        }
+      }
+      const emirate = v44Emirate(subdivision);
+      if (emirate) {
+        subdivision = emirate;
+        country = country ?? "AE";
+      }
+      if (!country && trn && /^1\d{14}$/.test(trn)) country = "AE";
+      update.run(trn, line1, line2, row.city, subdivision, country, row.id);
+    }
+  }
+  dropColumn("customers", "tax_reference");
+  dropColumn("customers", "billing_address");
+
+  // --- Suppliers ----------------------------------------------------------
+  addColumn("suppliers", "address_line_1", "TEXT");
+  addColumn("suppliers", "address_line_2", "TEXT");
+  addColumn("suppliers", "city", "TEXT");
+  addColumn("suppliers", "country_subdivision", "TEXT");
+  addColumn("suppliers", "postal_code", "TEXT");
+  addColumn("suppliers", "legal_registration_type", "TEXT");
+  addColumn("suppliers", "legal_registration_authority", "TEXT");
+
+  const supplierCols = columns("suppliers");
+  if (supplierCols.includes("tax_reference") || supplierCols.includes("address")) {
+    const has = (column: string) => supplierCols.includes(column) ? column : `NULL AS ${column}`;
+    const rows = sqlite.prepare(`
+      SELECT id, ${has("tax_reference")}, trn, ${has("address")}, ${has("registered_address")}, address_line_1, country_code FROM suppliers
+    `).all() as {
+      id: string; tax_reference: string | null; trn: string | null; address: string | null;
+      registered_address: string | null; address_line_1: string | null; country_code: string | null;
+    }[];
+    const update = sqlite.prepare(`
+      UPDATE suppliers SET trn = ?, address_line_1 = ?, address_line_2 = ?, city = ?, country_subdivision = ?, country_code = ? WHERE id = ?
+    `);
+    for (const row of rows) {
+      const trn = mergeTrn("supplier", row.id, row.tax_reference, row.trn);
+      const address = v44Blank(row.address) ? null : row.address!.trim();
+      const registered = v44Blank(row.registered_address) ? null : row.registered_address!.trim();
+      const text = address ?? registered;
+      if (address && registered && address !== registered) {
+        record("supplier", row.id, "registered_address", address, registered, "address and registered_address differed; kept address (the field shown on the form)");
+      }
+      let country = v44Blank(row.country_code) ? null : row.country_code!.trim().toUpperCase();
+      let line1: string | null = v44Blank(row.address_line_1) ? null : row.address_line_1!.trim();
+      let line2: string | null = null;
+      let city: string | null = null;
+      let subdivision: string | null = null;
+      if (text && !line1) {
+        subdivision = v44EmirateInText(text);
+        if (subdivision || /united arab emirates|\buae\b/i.test(text)) country = country ?? "AE";
+        // "Dubai, United Arab Emirates" carries only a city/emirate, not a street.
+        const rest = text.replace(/,?\s*(united arab emirates|uae)\.?\s*$/i, "").trim();
+        if (subdivision && rest.toLowerCase() === V44_EMIRATE_LABELS[subdivision].toLowerCase()) {
+          city = V44_EMIRATE_LABELS[subdivision];
+        } else if (rest) {
+          const split = v44SplitAddress(rest);
+          line1 = split.line1 || null;
+          line2 = split.line2;
+        }
+      }
+      if (!country && trn && /^1\d{14}$/.test(trn)) country = "AE";
+      update.run(trn, line1, line2, city, subdivision, country, row.id);
+    }
+  }
+  dropColumn("suppliers", "tax_reference");
+  dropColumn("suppliers", "address");
+  dropColumn("suppliers", "registered_address");
+
+  // --- Business identity --------------------------------------------------
+  const profileCols = columns("business_profile");
+  const profile = sqlite.prepare(`SELECT * FROM business_profile WHERE id = 'default'`).get() as Record<string, string | null> | undefined;
+  if (profile && profileCols.includes("tax_id")) {
+    const profileTrn = v44NormaliseTrn(profile.tax_id);
+    const tax = sqlite.prepare(`SELECT trn FROM business_tax_settings WHERE id = 'default'`).get() as { trn: string | null } | undefined;
+    if (!tax) {
+      sqlite.prepare(`INSERT INTO business_tax_settings (id, vat_registered, trn, created_at, updated_at) VALUES ('default', 0, ?, ?, ?)`).run(profileTrn, now, now);
+    } else if (v44Blank(tax.trn) && profileTrn) {
+      sqlite.prepare(`UPDATE business_tax_settings SET trn = ?, updated_at = ? WHERE id = 'default'`).run(profileTrn, now);
+    } else if (profileTrn && v44NormaliseTrn(tax.trn) !== profileTrn) {
+      record("business_profile", "default", "tax_id", tax.trn, profileTrn, "business_profile.tax_id differed from business_tax_settings.trn; kept the tax settings value");
+    }
+  }
+  if (profile) {
+    const emirate = v44Emirate(profile.state_or_emirate);
+    if (emirate && emirate !== profile.state_or_emirate) {
+      sqlite.prepare(`UPDATE business_profile SET state_or_emirate = ? WHERE id = 'default'`).run(emirate);
+    }
+  }
+  dropColumn("business_profile", "tax_id");
+
+  // --- E-invoice settings: only e-invoice-specific data remains ------------
+  const einvoiceCols = columns("business_einvoice_settings");
+  const einvoice = sqlite.prepare(`SELECT * FROM business_einvoice_settings WHERE id = 'default'`).get() as Record<string, string | null> | undefined;
+  if (einvoice && profile && einvoiceCols.includes("legal_registration_identifier")
+    && !v44Blank(einvoice.legal_registration_identifier) && v44Blank(profile.company_registration_number)) {
+    sqlite.prepare(`UPDATE business_profile SET company_registration_number = ? WHERE id = 'default'`).run(einvoice.legal_registration_identifier);
+  }
+  for (const column of [
+    "legal_name", "legal_registration_identifier", "address_line_1", "city", "country_subdivision",
+    "country_code", "participant_identifier", "participant_identifier_scheme", "endpoint_identifier_scheme",
+  ]) dropColumn("business_einvoice_settings", column);
+  addColumn("business_einvoice_settings", "asp_credentials", "TEXT");
+  addColumn("business_einvoice_settings", "legal_registration_type", "TEXT");
+  addColumn("business_einvoice_settings", "legal_registration_authority", "TEXT");
+  addColumn("business_einvoice_settings", "default_payment_means_code", "TEXT");
+  addColumn("business_einvoice_settings", "default_payment_bank_account_id", "TEXT REFERENCES bank_accounts(id)");
+  addColumn("business_einvoice_settings", "submission_mode", "TEXT NOT NULL DEFAULT 'manual' CHECK (submission_mode IN ('manual', 'auto_on_post'))");
+}
 
 
 

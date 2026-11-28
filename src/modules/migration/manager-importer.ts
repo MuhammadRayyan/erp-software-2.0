@@ -90,6 +90,15 @@ export interface ManagerImportResult {
 }
 
 // ---------------------------------------------------------------------------
+/** Manager keeps a free-text address; the first line becomes line 1, the rest line 2. */
+export function splitManagerAddress(text: string | null | undefined): { line1: string | null; line2: string | null } {
+  const lines = (text ?? "").split(/\r?\n/).map((line) => line.trim().replace(/,$/, "")).filter(Boolean);
+  return {
+    line1: lines[0]?.slice(0, 160) ?? null,
+    line2: lines.length > 1 ? lines.slice(1).join(", ").slice(0, 160) : null,
+  };
+}
+
 // Exact amount / quantity conversion helpers (exported for unit tests)
 // ---------------------------------------------------------------------------
 
@@ -506,16 +515,15 @@ export function importManagerBackupToNewBusiness(
         .prepare(
           `
         INSERT OR REPLACE INTO business_profile (
-          id, legal_name, trading_name, tax_id, phone, email, address_line_1, city, state_or_emirate, country, country_code, financial_year_start_month, created_at, updated_at
+          id, legal_name, trading_name, phone, email, address_line_1, city, state_or_emirate, country, country_code, financial_year_start_month, created_at, updated_at
         ) VALUES (
-          'default', ?, ?, ?, ?, ?, ?, ?, 'Dubai', 'United Arab Emirates', 'AE', ?, ?, ?
+          'default', ?, ?, ?, ?, ?, ?, 'dubai', 'United Arab Emirates', 'AE', ?, ?, ?
         )
       `,
         )
         .run(
           extracted.business.legalName || nameToUse,
           nameToUse,
-          extracted.business.trn || null,
           extracted.business.phone || null,
           extracted.business.email || null,
           extracted.business.address || null,
@@ -524,6 +532,15 @@ export function importManagerBackupToNewBusiness(
           now,
           now,
         );
+
+      // The TRN's single owner is business_tax_settings.
+      if (extracted.business.trn) {
+        context.sqlite.prepare(`
+          INSERT INTO business_tax_settings (id, vat_registered, trn, created_at, updated_at)
+          VALUES ('default', 0, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET trn = excluded.trn, updated_at = excluded.updated_at
+        `).run(extracted.business.trn, now, now);
+      }
 
       // 4.2 Insert Chart of Accounts
       const insertAccount = context.sqlite.prepare(`
@@ -559,10 +576,11 @@ export function importManagerBackupToNewBusiness(
       // 4.4 Insert Customers
       const insertCustomer = context.sqlite.prepare(`
         INSERT OR IGNORE INTO customers (
-          id, name, legal_name, trn, phone, email, address_line_1, default_currency_code, is_active, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+          id, name, legal_name, trn, phone, email, address_line_1, address_line_2, country_code, default_currency_code, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
       `);
       for (const cust of extracted.customers) {
+        const address = splitManagerAddress(cust.address);
         insertCustomer.run(
           cust.id,
           cust.name,
@@ -570,7 +588,9 @@ export function importManagerBackupToNewBusiness(
           cust.trn || null,
           cust.phone || null,
           cust.email || null,
-          cust.address || null,
+          address.line1,
+          address.line2,
+          cust.trn && /^1\d{14}$/.test(cust.trn) ? "AE" : null,
           extracted.business.currency,
           now,
           now,
@@ -580,10 +600,11 @@ export function importManagerBackupToNewBusiness(
       // 4.5 Insert Suppliers
       const insertSupplier = context.sqlite.prepare(`
         INSERT OR IGNORE INTO suppliers (
-          id, name, legal_name, trn, phone, email, address, default_currency_code, is_active, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+          id, name, legal_name, trn, phone, email, address_line_1, address_line_2, country_code, default_currency_code, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
       `);
       for (const supp of extracted.suppliers) {
+        const address = splitManagerAddress(supp.address);
         insertSupplier.run(
           supp.id,
           supp.name,
@@ -591,7 +612,9 @@ export function importManagerBackupToNewBusiness(
           supp.trn || null,
           supp.phone || null,
           supp.email || null,
-          supp.address || null,
+          address.line1,
+          address.line2,
+          supp.trn && /^1\d{14}$/.test(supp.trn) ? "AE" : null,
           extracted.business.currency,
           now,
           now,

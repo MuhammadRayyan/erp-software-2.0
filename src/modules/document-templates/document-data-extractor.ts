@@ -1,5 +1,6 @@
 import { formatDate, formatMajorMoney, formatMoney } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
+import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
 import { getCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
@@ -136,12 +137,9 @@ export function buildDocumentTemplateData(
     partyHref = `/b/${businessId}/customers/${record.customer.id}`;
     partyAddress =
       (record.invoice as any).customerAddress ||
-      record.customer.billingAddress ||
-      [record.customer.addressLine1, record.customer.city, record.customer.countrySubdivision, record.customer.countryCode]
-        .filter(Boolean)
-        .join(", ") ||
+      formatPartyAddress(record.customer) ||
       undefined;
-    partyTrn = (record.invoice as any).customerTrn || record.customer.taxReference || record.customer.trn || undefined;
+    partyTrn = (record.invoice as any).customerTrn || record.customer.trn || undefined;
     partyEmail = record.customer.email || undefined;
     partyPhone = record.customer.phone || undefined;
     docNotes = record.invoice.notes || undefined;
@@ -181,8 +179,8 @@ export function buildDocumentTemplateData(
     partyLabel = "SUPPLIER";
     partyName = record.supplier.name;
     partyHref = `/b/${businessId}/suppliers/${record.supplier.id}`;
-    partyAddress = record.supplier.address || undefined;
-    partyTrn = record.supplier.trn || record.supplier.taxReference || undefined;
+    partyAddress = formatPartyAddress(record.supplier) || undefined;
+    partyTrn = record.supplier.trn || undefined;
     partyEmail = record.supplier.email || undefined;
     partyPhone = record.supplier.phone || undefined;
     docNotes = (record.invoice as any).notes || undefined;
@@ -221,8 +219,8 @@ export function buildDocumentTemplateData(
     partyLabel = "SUPPLIER";
     partyName = record.supplier.name;
     partyHref = `/b/${businessId}/suppliers/${record.supplier.id}`;
-    partyAddress = record.supplier.address || undefined;
-    partyTrn = record.supplier.trn || record.supplier.taxReference || undefined;
+    partyAddress = formatPartyAddress(record.supplier) || undefined;
+    partyTrn = record.supplier.trn || undefined;
     partyEmail = record.supplier.email || undefined;
     partyPhone = record.supplier.phone || undefined;
     docNotes = (record.order as any).notes || undefined;
@@ -269,12 +267,9 @@ export function buildDocumentTemplateData(
     partyHref = `/b/${businessId}/customers/${record.customer.id}`;
     partyAddress =
       (record.note as any).customerAddress ||
-      record.customer.billingAddress ||
-      [record.customer.addressLine1, record.customer.city, record.customer.countrySubdivision, record.customer.countryCode]
-        .filter(Boolean)
-        .join(", ") ||
+      formatPartyAddress(record.customer) ||
       undefined;
-    partyTrn = (record.note as any).customerTrn || record.customer.taxReference || record.customer.trn || undefined;
+    partyTrn = (record.note as any).customerTrn || record.customer.trn || undefined;
     partyEmail = record.customer.email || undefined;
     partyPhone = record.customer.phone || undefined;
     docNotes = (record.note as any).notes || undefined;
@@ -345,12 +340,9 @@ export function buildDocumentTemplateData(
     partyName = record.customer.name;
     partyHref = `/b/${businessId}/customers/${record.customer.id}`;
     partyAddress =
-      record.customer.billingAddress ||
-      [record.customer.addressLine1, record.customer.city, record.customer.countrySubdivision, record.customer.countryCode]
-        .filter(Boolean)
-        .join(", ") ||
+      formatPartyAddress(record.customer) ||
       undefined;
-    partyTrn = record.customer.taxReference || record.customer.trn || undefined;
+    partyTrn = record.customer.trn || undefined;
     partyEmail = record.customer.email || undefined;
     partyPhone = record.customer.phone || undefined;
     docNotes = (record.quote as any).notes || undefined;
@@ -389,12 +381,9 @@ export function buildDocumentTemplateData(
     partyName = record.customer.name;
     partyHref = `/b/${businessId}/customers/${record.customer.id}`;
     partyAddress =
-      record.customer.billingAddress ||
-      [record.customer.addressLine1, record.customer.city, record.customer.countrySubdivision, record.customer.countryCode]
-        .filter(Boolean)
-        .join(", ") ||
+      formatPartyAddress(record.customer) ||
       undefined;
-    partyTrn = record.customer.taxReference || record.customer.trn || undefined;
+    partyTrn = record.customer.trn || undefined;
     partyEmail = record.customer.email || undefined;
     partyPhone = record.customer.phone || undefined;
     docNotes = (record.order as any).notes || undefined;
@@ -433,8 +422,8 @@ export function buildDocumentTemplateData(
     partyLabel = "SUPPLIER";
     partyName = record.supplier.name;
     partyHref = `/b/${businessId}/suppliers/${record.supplier.id}`;
-    partyAddress = record.supplier.address || undefined;
-    partyTrn = record.supplier.trn || record.supplier.taxReference || undefined;
+    partyAddress = formatPartyAddress(record.supplier) || undefined;
+    partyTrn = record.supplier.trn || undefined;
     partyEmail = record.supplier.email || undefined;
     partyPhone = record.supplier.phone || undefined;
     docNotes = (record.quote as any).notes || undefined;

@@ -20,6 +20,7 @@ import {
 } from "@/modules/custom-fields/custom-field-display";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { createSupplierAction, updateSupplierAction } from "./actions";
+import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields } from "@/modules/shared/party-identity-fields";
 import { supplierInputSchema, type SupplierInput } from "./supplier-input";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
@@ -64,8 +65,7 @@ export function SupplierForm({ businessId, supplierId, currencies, initial, cust
         <div className="space-y-1.5 md:col-span-2"><Label htmlFor="name">Supplier name</Label><Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="email">Email <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="email" type="email" {...register("email")} {...fieldErrorProps("email", errors.email)} /><FieldError name="email" message={errors.email?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="phone">Phone <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="phone" type="tel" placeholder="+971 50 123 4567" {...register("phone")} {...fieldErrorProps("phone", errors.phone)} /><FieldError name="phone" message={errors.phone?.message} /></div>
-        <div className="space-y-1.5"><Label htmlFor="taxReference">TRN / tax reference <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="taxReference" {...register("taxReference")} {...fieldErrorProps("taxReference", errors.taxReference)} /><FieldError name="taxReference" message={errors.taxReference?.message} /></div>
-        <div className="space-y-1.5"><Label htmlFor="address">Address <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="address" {...register("address")} {...fieldErrorProps("address", errors.address)} /><FieldError name="address" message={errors.address?.message} /></div>
+        <PartyTaxFields form={form} />
         <div className="space-y-1.5"><Label htmlFor="defaultCurrencyCode">Default document currency</Label><SelectNative id="defaultCurrencyCode" {...register("defaultCurrencyCode")}>{currencies.map((currency) => <option key={currency.code} value={currency.code}>{currency.code} — {currency.name}</option>)}</SelectNative></div>
         <div className="space-y-1.5">
           <Label htmlFor="paymentTermsDays">Payment terms (days) <span className="font-normal text-muted-foreground">(optional)</span></Label>
@@ -76,26 +76,18 @@ export function SupplierForm({ businessId, supplierId, currencies, initial, cust
         <label className="flex min-h-9 items-center gap-2 text-sm cursor-pointer select-none"><Controller control={control} name="isActive" render={({ field }) => <Checkbox checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(Boolean(c))} aria-label="Active supplier" />} /> Active supplier</label>
       </div>
     </section>
+    <section className="border-b border-border pb-7">
+      <h2 className="text-base font-semibold">Address</h2>
+      <div className="mt-5"><PartyAddressFields form={form} /></div>
+    </section>
     <details
-      open={Boolean(
-        initial.legalName ||
-          initial.legalRegistrationIdentifier ||
-          initial.countryCode ||
-          initial.electronicAddress ||
-          initial.electronicAddressScheme,
-      )}
+      open={Boolean(initial.legalRegistrationIdentifier || initial.electronicAddress || initial.electronicAddressScheme)}
       className="group border-b border-border pb-7"
     >
       <summary className="cursor-pointer text-base font-semibold text-foreground select-none">
-        Legal &amp; E-Invoicing Identifiers <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+        E-invoicing <span className="text-xs font-normal text-muted-foreground">(UAE PINT AE, optional)</span>
       </summary>
-      <div className="mt-5 grid gap-5 md:grid-cols-2">
-        <div className="space-y-1.5 md:col-span-2"><Label htmlFor="legalName">Legal name <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="legalName" {...register("legalName")} {...fieldErrorProps("legalName", errors.legalName)} /><FieldError name="legalName" message={errors.legalName?.message} /></div>
-        <div className="space-y-1.5"><Label htmlFor="legalRegistrationIdentifier">Legal registration ID <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="legalRegistrationIdentifier" {...register("legalRegistrationIdentifier")} {...fieldErrorProps("legalRegistrationIdentifier", errors.legalRegistrationIdentifier)} /><FieldError name="legalRegistrationIdentifier" message={errors.legalRegistrationIdentifier?.message} /></div>
-        <div className="space-y-1.5"><Label htmlFor="countryCode">Country code <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="countryCode" maxLength={2} placeholder="AE" {...register("countryCode")} {...fieldErrorProps("countryCode", errors.countryCode)} /><FieldError name="countryCode" message={errors.countryCode?.message} /></div>
-        <div className="space-y-1.5"><Label htmlFor="electronicAddress">Electronic address <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="electronicAddress" {...register("electronicAddress")} {...fieldErrorProps("electronicAddress", errors.electronicAddress)} /><FieldError name="electronicAddress" message={errors.electronicAddress?.message} /></div>
-        <div className="space-y-1.5"><Label htmlFor="electronicAddressScheme">Address scheme <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="electronicAddressScheme" placeholder="0235" {...register("electronicAddressScheme")} {...fieldErrorProps("electronicAddressScheme", errors.electronicAddressScheme)} /><FieldError name="electronicAddressScheme" message={errors.electronicAddressScheme?.message} /></div>
-      </div>
+      <div className="mt-5"><PartyEInvoicingFields form={form} party="supplier" /></div>
     </details>
     {customFields.length > 0 && (
       <section className="border-b border-border pb-7">

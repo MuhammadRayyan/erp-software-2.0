@@ -91,12 +91,12 @@ export function generateFtaAuditFile(
 
   // Suppliers master
   const supplierRows = sqlite
-    .prepare(`SELECT id, name, COALESCE(trn, tax_reference) AS trn, country_code FROM suppliers WHERE is_active = 1 ORDER BY name`)
+    .prepare(`SELECT id, name, trn, country_code FROM suppliers WHERE is_active = 1 ORDER BY name`)
     .all() as { id: string; name: string; trn: string | null; country_code: string | null }[];
 
   // Customers master
   const customerRows = sqlite
-    .prepare(`SELECT id, name, COALESCE(trn, tax_reference) AS trn, country_code FROM customers WHERE is_active = 1 ORDER BY name`)
+    .prepare(`SELECT id, name, trn, country_code FROM customers WHERE is_active = 1 ORDER BY name`)
     .all() as { id: string; name: string; trn: string | null; country_code: string | null }[];
 
   const suppliersWithInvalidTrn = supplierRows
@@ -137,9 +137,7 @@ export function generateFtaAuditFile(
           si.customer_trn,
           scn.customer_trn,
           cust.trn,
-          cust.tax_reference,
           sup.trn,
-          sup.tax_reference,
           ''
         ) AS party_trn,
         COALESCE(

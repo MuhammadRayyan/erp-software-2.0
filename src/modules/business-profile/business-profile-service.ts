@@ -120,7 +120,8 @@ export const getBusinessProfile = cache((businessId: string, userId: string): Re
     legalName: row.legalName || sysName,
     tradingName: row.tradingName || sysName,
     companyRegistrationNumber: row.companyRegistrationNumber || "",
-    taxId: row.taxId || taxTrn || "",
+    // The TRN has one owner (business_tax_settings); the profile only reads it.
+    taxId: taxTrn,
     email: row.email || "",
     phone: row.phone || "",
     website: row.website || "",
@@ -159,8 +160,9 @@ export function updateBusinessProfile(
   const now = new Date().toISOString();
 
   const normalizedTaxId = hasTaxId ? normalizeTrnInput(data.taxId ?? "") || null : undefined;
-  const normalizedEmirateTitle = hasEmirate
-    ? normalizeEmirateToTitle(data.stateOrEmirate) || (data.stateOrEmirate.trim() || null)
+  // Stored as the emirate slug when it names an emirate, free text otherwise (non-UAE regions).
+  const normalizedEmirate = hasEmirate
+    ? normalizeEmirateToSlug(data.stateOrEmirate) || (data.stateOrEmirate.trim() || null)
     : undefined;
 
   sqlite.transaction(() => {
@@ -184,8 +186,8 @@ export function updateBusinessProfile(
       }
     }
 
-    const effectiveTaxId = hasTaxId ? (normalizedTaxId ?? null) : (existing?.taxId || taxRow?.trn || null);
-    const effectiveEmirate = hasEmirate ? (normalizedEmirateTitle ?? null) : (existing?.stateOrEmirate || null);
+    const effectiveTaxId = hasTaxId ? (normalizedTaxId ?? null) : (taxRow?.trn ?? null);
+    const effectiveEmirate = hasEmirate ? (normalizedEmirate ?? null) : (existing?.stateOrEmirate || null);
 
     if (existing) {
       sqlite
@@ -194,7 +196,6 @@ export function updateBusinessProfile(
             legal_name = ?,
             trading_name = ?,
             company_registration_number = ?,
-            tax_id = ?,
             email = ?,
             phone = ?,
             website = ?,
@@ -215,7 +216,6 @@ export function updateBusinessProfile(
           data.legalName || null,
           data.tradingName || null,
           data.companyRegistrationNumber || null,
-          effectiveTaxId,
           data.email || null,
           data.phone || null,
           data.website || null,
@@ -235,14 +235,14 @@ export function updateBusinessProfile(
       sqlite
         .prepare(`
           INSERT INTO business_profile (
-            id, legal_name, trading_name, company_registration_number, tax_id,
+            id, legal_name, trading_name, company_registration_number,
             email, phone, website, address_line_1, address_line_2,
             city, state_or_emirate, postal_code, country, country_code,
             logo_url, mol_establishment_id, wps_bank_routing_code,
             date_format, time_format, financial_year_start_month,
             created_at, updated_at
           ) VALUES (
-            'default', ?, ?, ?, ?,
+            'default', ?, ?, ?,
             ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?,
             ?, ?, ?,
@@ -254,7 +254,6 @@ export function updateBusinessProfile(
           data.legalName || null,
           data.tradingName || null,
           data.companyRegistrationNumber || null,
-          effectiveTaxId,
           data.email || null,
           data.phone || null,
           data.website || null,
@@ -273,11 +272,13 @@ export function updateBusinessProfile(
         );
     }
 
-    // 2. Bidirectional sync with businessTaxSettings when taxId or stateOrEmirate is provided
+    // 2. The TRN is written to its single owner, business_tax_settings. The
+    //    emirate also seeds the default VAT supply emirate.
     if (hasTaxId || hasEmirate) {
       const nextTrn = hasTaxId ? (normalizedTaxId ?? null) : (taxRow?.trn ?? null);
       const emirateSlug = hasEmirate ? normalizeEmirateToSlug(data.stateOrEmirate) : undefined;
-      const nextSupplyEmirate = hasEmirate ? (emirateSlug ?? null) : (taxRow?.default_supply_emirate ?? null);
+      // A non-emirate region (foreign address) leaves the supply emirate unchanged.
+      const nextSupplyEmirate = hasEmirate ? (emirateSlug ?? taxRow?.default_supply_emirate ?? null) : (taxRow?.default_supply_emirate ?? null);
       try {
         sqlite
           .prepare(`
@@ -292,29 +293,6 @@ export function updateBusinessProfile(
           .run(nextTrn, nextSupplyEmirate, now, now);
       } catch { /* ignore if schema missing */ }
     }
-
-    // 3. Sync with businessEInvoiceSettings if present
-    try {
-      sqlite
-        .prepare(`
-          UPDATE business_einvoice_settings SET
-            legal_name = COALESCE(?, legal_name),
-            legal_registration_identifier = COALESCE(?, legal_registration_identifier),
-            address_line_1 = COALESCE(?, address_line_1),
-            city = COALESCE(?, city),
-            country_subdivision = COALESCE(?, country_subdivision),
-            country_code = COALESCE(?, country_code)
-          WHERE id = 'default'
-        `)
-        .run(
-          data.legalName || null,
-          data.companyRegistrationNumber || null,
-          data.addressLine1 || null,
-          data.city || null,
-          effectiveEmirate,
-          data.countryCode || null,
-        );
-    } catch { /* ignore */ }
 
     try {
       recordActivity(businessId, {
@@ -373,16 +351,15 @@ export function updateLocalization(
     sqlite
       .prepare(`
         INSERT INTO business_profile (
-          id, legal_name, trading_name, tax_id, state_or_emirate, country, country_code,
+          id, legal_name, trading_name, state_or_emirate, country, country_code,
           date_format, time_format, financial_year_start_month,
           created_at, updated_at
-        ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         current.legalName || null,
         current.tradingName || null,
-        current.taxId || null,
-        current.stateOrEmirate || null,
+        normalizeEmirateToSlug(current.stateOrEmirate) || current.stateOrEmirate || null,
         current.country,
         current.countryCode,
         data.dateFormat,

@@ -247,7 +247,7 @@ test("Top-Down Verification: Comprehensive PDF Generation & Formatting Across Al
     name: "PDF Test Enterprise Customer",
     email: "customer@pdftest.local",
     phone: "+97141112222",
-    taxReference: "100222333444003",
+    trn: "100222333444003",
   });
 
   // Test across all 3 visual template layouts: classic, minimal, modern

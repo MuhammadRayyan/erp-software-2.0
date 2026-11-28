@@ -190,7 +190,7 @@ test("3. Complete Sales Cycle Audit: Revision Lifecycle & Downstream Transformat
     name: "Apex Trading FZCO",
     email: "procurement@apex-trading.ae",
     phone: "+97145551234",
-    billingAddress: "Dubai Silicon Oasis, Dubai, UAE",
+    addressLine1: "Dubai Silicon Oasis, Dubai, UAE",
     trn: "100456789000003",
   });
 
@@ -422,7 +422,7 @@ test("4. Complete Purchases Cycle Audit: RFQ -> PO -> Invoice -> Debit Note -> P
     name: "Gulf Infrastructure Solutions",
     email: "accounts@gulf-infra.ae",
     phone: "+97148887766",
-    address: "Sharjah Industrial Area 3, UAE",
+    addressLine1: "Sharjah Industrial Area 3, UAE",
     trn: "100987654321003",
   });
 

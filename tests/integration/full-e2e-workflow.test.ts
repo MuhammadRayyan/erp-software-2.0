@@ -88,20 +88,21 @@ test("Comprehensive ERP Full In-Depth Functional & Financial Verification", asyn
     customerId = createCustomer(businessId, adminId, {
       name: "Global Tech Solutions LLC",
       email: "billing@globaltech.ae",
-      taxReference: "100999888777003",
+      trn: "100999888777003",
       defaultCurrencyCode: "AED",
       isActive: true,
-      billingAddress: "Downtown Burj, Dubai, UAE",
+      addressLine1: "Downtown Burj, Dubai, UAE",
     });
     assert.ok(customerId);
 
     foreignCustomerId = createCustomer(businessId, adminId, {
       name: "Acme International Inc",
       email: "finance@acme-global.us",
-      taxReference: "US-999-1234",
+      trn: "US-999-1234",
+      countryCode: "US",
       defaultCurrencyCode: "USD",
       isActive: true,
-      billingAddress: "123 Market St, San Francisco, CA, USA",
+      addressLine1: "123 Market St, San Francisco, CA, USA",
     });
     assert.ok(foreignCustomerId);
 
@@ -109,10 +110,10 @@ test("Comprehensive ERP Full In-Depth Functional & Financial Verification", asyn
     supplierId = createSupplier(businessId, adminId, {
       name: "Apex Heavy Machinery Supplies",
       email: "orders@apexmachinery.ae",
-      taxReference: "100111222333003",
+      trn: "100111222333003",
       defaultCurrencyCode: "AED",
       isActive: true,
-      address: "Industrial Area 1, Sharjah, UAE",
+      addressLine1: "Industrial Area 1, Sharjah, UAE",
     });
     assert.ok(supplierId);
 

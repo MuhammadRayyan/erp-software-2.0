@@ -7,6 +7,17 @@ export interface TrnValidationResult {
   validChecksum: boolean;
   status: TrnValidationStatus;
   message: string;
+  /**
+   * PINT AE rule ibr-132-ae: a UAE VAT identifier is 15 digits, starts with "1"
+   * and ends with "03". The spec has no checksum; the Luhn check above is the
+   * app's own heuristic. Used by e-invoicing readiness, not by form validation.
+   */
+  meetsPintAeRule: boolean;
+}
+
+/** ibr-132-ae: 15 digits, starting with 1 and ending with 03. */
+export function meetsPintAeTrnRule(raw: string | null | undefined): boolean {
+  return /^1\d{12}03$/.test(normalizeTrnInput(raw));
 }
 
 export function normalizeTrnInput(raw: string | null | undefined): string {
@@ -62,6 +73,7 @@ export function validateUaeTrn(raw: string | null | undefined): TrnValidationRes
       validChecksum: false,
       status: "empty",
       message: "No TRN configured",
+      meetsPintAeRule: false,
     };
   }
 
@@ -74,6 +86,7 @@ export function validateUaeTrn(raw: string | null | undefined): TrnValidationRes
       validChecksum: false,
       status: "invalid",
       message: "UAE TRN must be exactly 15 digits starting with 1",
+      meetsPintAeRule: false,
     };
   }
 
@@ -86,6 +99,7 @@ export function validateUaeTrn(raw: string | null | undefined): TrnValidationRes
       validChecksum: false,
       status: "format_only",
       message: "15-digit format valid, but mod-10 check digit does not verify",
+      meetsPintAeRule: meetsPintAeTrnRule(normalized),
     };
   }
 
@@ -96,5 +110,6 @@ export function validateUaeTrn(raw: string | null | undefined): TrnValidationRes
     validChecksum: true,
     status: "verified",
     message: "15-digit UAE TRN format and check digit verified",
+    meetsPintAeRule: meetsPintAeTrnRule(normalized),
   };
 }

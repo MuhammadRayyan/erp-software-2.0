@@ -17,6 +17,7 @@ import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import { storedRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 
 export type CreditNoteStatus = "draft" | "posted" | "void";
@@ -212,23 +213,8 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   const taxDate = data.taxDate || data.date;
   const customer = context.sqlite.prepare("SELECT name FROM customers WHERE id = ?").get(data.customerId) as { name: string };
 
-  const profileRow = context.sqlite.prepare("SELECT * FROM business_profile WHERE id = 'default'").get() as any;
-  const profile = getBusinessProfile(businessId, userId);
-  const taxSettings = context.db.select().from(businessTaxSettings).where(eq(businessTaxSettings.id, "default")).get();
-  const sellerLegalName = profileRow?.legal_name || profileRow?.trading_name || profile.legalName || profile.tradingName || "";
-  const sellerTrn = taxSettings?.trn || profileRow?.tax_id || profile.taxId || "";
-  const sellerAddress = [
-    profileRow?.address_line_1 ?? profile.addressLine1,
-    profileRow?.address_line_2 ?? profile.addressLine2,
-    profileRow?.city ?? profile.city,
-    profileRow?.state_or_emirate ?? profile.stateOrEmirate,
-    profileRow?.country ?? profile.country,
-  ].filter(Boolean).join(", ");
-
-  const customerRecord = context.db.select().from(customers).where(eq(customers.id, data.customerId)).get();
-  const customerLegalName = customerRecord?.legalName || customerRecord?.name || "";
-  const customerTrn = customerRecord?.trn || customerRecord?.taxReference || "";
-  const customerAddress = customerRecord?.billingAddress || [customerRecord?.addressLine1, customerRecord?.city, customerRecord?.countrySubdivision, customerRecord?.countryCode].filter(Boolean).join(", ");
+  const { legalName: sellerLegalName, trn: sellerTrn, address: sellerAddress } = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
+  const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = customerSnapshot(context.sqlite, data.customerId);
 
   context.sqlite.transaction(() => {
     let number: string; let shouldPost = intent === "post"; let replace = false;

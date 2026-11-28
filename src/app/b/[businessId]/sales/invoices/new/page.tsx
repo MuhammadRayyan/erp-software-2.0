@@ -21,6 +21,8 @@ import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 
+import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
+
 export default async function NewInvoicePage({
   params,
   searchParams,
@@ -101,9 +103,7 @@ export default async function NewInvoicePage({
   due.setDate(due.getDate() + termDays);
   const iso = (date: Date) => date.toISOString().slice(0, 10);
   const taxSettings = getTaxSettings(businessId, user.id);
-  const emirates = ["abu_dhabi", "dubai", "sharjah", "ajman", "umm_al_quwain", "ras_al_khaimah", "fujairah"] as const;
-  const rawSub = selectedCustomer?.countrySubdivision?.toLowerCase().trim().replace(/[\s-]+/g, "_");
-  const customerEmirate = emirates.find((e) => e === rawSub || (rawSub && rawSub.includes(e)));
+  const customerEmirate = parseEmirate(selectedCustomer?.countrySubdivision);
   const supplyEmirate = customerEmirate || (taxSettings.defaultSupplyEmirate as any) || "dubai";
   const defaultTaxCode =
     (formDefaults.defaultTaxCodeId ? taxCodes.find((t) => t.id === formDefaults.defaultTaxCodeId) : undefined) ??

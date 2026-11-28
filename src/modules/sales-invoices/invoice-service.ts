@@ -48,6 +48,7 @@ import { calculateLines, totalsForLines, type StoredLine } from "@/modules/accou
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 
@@ -771,22 +772,10 @@ export function createInvoice(
   const effectiveSalesOrderId = data.salesOrderId || autoRefs.orderId || null;
   const effectiveQuoteId = data.quoteId || autoRefs.quoteId || null;
 
-  const profileRow = context.sqlite.prepare("SELECT * FROM business_profile WHERE id = 'default'").get() as any;
-  const profile = getBusinessProfile(businessId, userId);
-  const taxSettings = context.db.select().from(businessTaxSettings).where(eq(businessTaxSettings.id, "default")).get();
-  const sellerLegalName = profileRow?.legal_name || profileRow?.trading_name || profile.legalName || profile.tradingName || "";
-  const sellerTrn = taxSettings?.trn || profileRow?.tax_id || profile.taxId || "";
-  const sellerAddress = [
-    profileRow?.address_line_1 ?? profile.addressLine1,
-    profileRow?.address_line_2 ?? profile.addressLine2,
-    profileRow?.city ?? profile.city,
-    profileRow?.state_or_emirate ?? profile.stateOrEmirate,
-    profileRow?.country ?? profile.country,
-  ].filter(Boolean).join(", ");
-
-  const customerLegalName = customer.legalName || customer.name || "";
-  const customerTrn = customer.trn || customer.taxReference || "";
-  const customerAddress = customer.billingAddress || [customer.addressLine1, customer.city, customer.countrySubdivision, customer.countryCode].filter(Boolean).join(", ");
+  const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
+  const buyer = customerSnapshot(context.sqlite, data.customerId);
+  const { legalName: sellerLegalName, trn: sellerTrn, address: sellerAddress } = seller;
+  const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
 
   context.sqlite.transaction(() => {
     if (effectiveIntent === "post") assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
@@ -1110,22 +1099,10 @@ export function updateInvoice(
     const effectiveSalesOrderId = data.salesOrderId || autoRefs.orderId || ("salesOrderId" in input ? null : current.salesOrderId) || null;
     const effectiveQuoteId = data.quoteId || autoRefs.quoteId || ("quoteId" in input ? null : current.quoteId) || null;
 
-    const profileRow = context.sqlite.prepare("SELECT * FROM business_profile WHERE id = 'default'").get() as any;
-    const profile = getBusinessProfile(businessId, userId);
-    const taxSettings = context.db.select().from(businessTaxSettings).where(eq(businessTaxSettings.id, "default")).get();
-    const sellerLegalName = profileRow?.legal_name || profileRow?.trading_name || profile.legalName || profile.tradingName || "";
-    const sellerTrn = taxSettings?.trn || profileRow?.tax_id || profile.taxId || "";
-    const sellerAddress = [
-      profileRow?.address_line_1 ?? profile.addressLine1,
-      profileRow?.address_line_2 ?? profile.addressLine2,
-      profileRow?.city ?? profile.city,
-      profileRow?.state_or_emirate ?? profile.stateOrEmirate,
-      profileRow?.country ?? profile.country,
-    ].filter(Boolean).join(", ");
-
-    const customerLegalName = customer.legalName || customer.name || "";
-    const customerTrn = customer.trn || customer.taxReference || "";
-    const customerAddress = customer.billingAddress || [customer.addressLine1, customer.city, customer.countrySubdivision, customer.countryCode].filter(Boolean).join(", ");
+    const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
+    const buyer = customerSnapshot(context.sqlite, data.customerId);
+    const { legalName: sellerLegalName, trn: sellerTrn, address: sellerAddress } = seller;
+    const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
 
     context.sqlite
       .prepare(`
@@ -1138,9 +1115,11 @@ export function updateInvoice(
             seller_legal_name = CASE WHEN document_status = 'posted' AND seller_legal_name IS NOT NULL THEN seller_legal_name ELSE ? END,
             seller_trn = CASE WHEN document_status = 'posted' AND seller_trn IS NOT NULL THEN seller_trn ELSE ? END,
             seller_address = CASE WHEN document_status = 'posted' AND seller_address IS NOT NULL THEN seller_address ELSE ? END,
-            customer_legal_name = CASE WHEN document_status = 'posted' AND customer_legal_name IS NOT NULL THEN customer_legal_name ELSE ? END,
-            customer_trn = CASE WHEN document_status = 'posted' AND customer_trn IS NOT NULL THEN customer_trn ELSE ? END,
-            customer_address = CASE WHEN document_status = 'posted' AND customer_address IS NOT NULL THEN customer_address ELSE ? END,
+            -- A posted invoice keeps its customer snapshot unless the customer itself
+            -- is changed (SET expressions read the row before the update).
+            customer_legal_name = CASE WHEN document_status = 'posted' AND customer_id = ? AND customer_legal_name IS NOT NULL THEN customer_legal_name ELSE ? END,
+            customer_trn = CASE WHEN document_status = 'posted' AND customer_id = ? AND customer_trn IS NOT NULL THEN customer_trn ELSE ? END,
+            customer_address = CASE WHEN document_status = 'posted' AND customer_id = ? AND customer_address IS NOT NULL THEN customer_address ELSE ? END,
             updated_at = ?
         WHERE id = ?
       `)
@@ -1170,8 +1149,11 @@ export function updateInvoice(
         sellerLegalName || null,
         sellerTrn || null,
         sellerAddress || null,
+        data.customerId,
         customerLegalName || null,
+        data.customerId,
         customerTrn || null,
+        data.customerId,
         customerAddress || null,
         now,
         invoiceId,
