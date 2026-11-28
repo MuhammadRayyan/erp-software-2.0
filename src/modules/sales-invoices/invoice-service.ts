@@ -19,7 +19,7 @@ import {
   supersedePosting,
   type DocumentSnapshot,
 } from "@/modules/accounting/services/posting-amendment-service";
-import { allocateNumber } from "@/modules/accounting/services/numbering-service";
+import { allocateNumber, hasDraftReference } from "@/modules/accounting/services/numbering-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { effectiveProjectId, validateProjectReferences } from "@/modules/projects/project-validation";
 import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
@@ -796,7 +796,10 @@ export function createInvoice(
 
   context.sqlite.transaction(() => {
     if (effectiveIntent === "post") assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
-    const invoiceNumber = allocateNumber(context.sqlite, "invoice");
+    // D1: only a posted invoice takes a fiscal number; drafts and invoices awaiting
+    // approval carry a draft reference until they are posted.
+    const isDraftReference = effectiveIntent !== "post";
+    const invoiceNumber = allocateNumber(context.sqlite, isDraftReference ? "invoiceDraft" : "invoice");
     recordedInvoiceNumber = invoiceNumber;
     context.sqlite
       .prepare(`
@@ -846,6 +849,7 @@ export function createInvoice(
         now,
         now,
       );
+    if (isDraftReference) context.sqlite.prepare("UPDATE sales_invoices SET draft_number = ? WHERE id = ?").run(invoiceNumber, id);
     insertLines(context.db, id, lines);
     savePaymentInstructions(context.sqlite, id, data);
     saveLineCustomFieldValuesInTransaction(
@@ -1114,6 +1118,9 @@ export function updateInvoice(
     !shouldPost &&
     (intent === "submit_approval" || (intent === "post" && approvalEval.requiresApproval));
 
+  // The invoice keeps its number, except that a draft reference is replaced by
+  // the next fiscal number when the invoice is posted (D1).
+  let documentNumber = current.invoiceNumber;
   runImmediateTransaction(context.sqlite, () => {
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal");
     if (current.documentStatus === "posted") {
@@ -1233,12 +1240,16 @@ export function updateInvoice(
       });
     }
     if (shouldPost) {
+      if (current.documentStatus !== "posted" && hasDraftReference({ draftNumber: current.draftNumber, number: current.invoiceNumber })) {
+        documentNumber = allocateNumber(context.sqlite, "invoice");
+        context.sqlite.prepare("UPDATE sales_invoices SET invoice_number = ? WHERE id = ?").run(documentNumber, invoiceId);
+      }
       if (postingChanged) {
         amendment = supersedePosting(context.sqlite, {
           sourceType: "sales_invoice",
           documentId: invoiceId,
           documentLabel: "Sales Invoice",
-          documentNumber: current.invoiceNumber,
+          documentNumber,
           taxDate: current.taxDate,
         });
       }
@@ -1247,7 +1258,7 @@ export function updateInvoice(
           context.sqlite,
           {
             id: invoiceId,
-            invoiceNumber: current.invoiceNumber,
+            invoiceNumber: documentNumber,
             customerId: data.customerId,
             invoiceDate: data.invoiceDate,
             totalMinor: totals.totalMinor,
@@ -1257,7 +1268,7 @@ export function updateInvoice(
         ).entryNumber;
       }
       replaceTaxEntries(context.sqlite, {
-        sourceType: "sales_invoice", sourceId: invoiceId, sourceNumber: current.invoiceNumber,
+        sourceType: "sales_invoice", sourceId: invoiceId, sourceNumber: documentNumber,
         partyName: customer.name, taxDate, direction: "sales",
         supplyEmirate: data.supplyEmirate || null,
         rate,
@@ -1328,8 +1339,8 @@ export function updateInvoice(
     action,
     entityType: "sales_invoice",
     entityId: invoiceId,
-    entityNumber: current.invoiceNumber,
-    summary: `${action === "posted" ? "Posted" : shouldSubmitApproval ? "Submitted for approval" : "Updated"} sales invoice ${current.invoiceNumber} for ${rate.currencyCode} ${formattedTotal}`,
+    entityNumber: documentNumber,
+    summary: `${action === "posted" ? "Posted" : shouldSubmitApproval ? "Submitted for approval" : "Updated"} sales invoice ${documentNumber}${documentNumber !== current.invoiceNumber ? ` (draft ${current.invoiceNumber})` : ""} for ${rate.currencyCode} ${formattedTotal}`,
     details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: finalStatus },
   });
 }
@@ -1635,7 +1646,13 @@ export function batchPostInvoices(
     failedCount: 0,
     errors: [],
   };
-  for (const id of invoiceIds) {
+  // Fiscal numbers are allocated in posting order, so post in a deterministic
+  // order: invoice date, then creation time (D1).
+  const order = new Map((getBusinessDb(businessId, userId).sqlite.prepare(
+    `SELECT id FROM sales_invoices WHERE id IN (${invoiceIds.map(() => "?").join(",") || "''"}) ORDER BY invoice_date, created_at, id`,
+  ).all(...invoiceIds) as { id: string }[]).map((row, index) => [row.id, index]));
+  const orderedIds = [...invoiceIds].sort((a, b) => (order.get(a) ?? Number.MAX_SAFE_INTEGER) - (order.get(b) ?? Number.MAX_SAFE_INTEGER));
+  for (const id of orderedIds) {
     let invoiceNumber: string | undefined;
     try {
       const record = getInvoice(businessId, userId, id);

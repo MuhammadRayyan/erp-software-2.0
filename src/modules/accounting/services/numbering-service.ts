@@ -2,6 +2,8 @@ import type Database from "better-sqlite3";
 
 export type NumberKind =
   | "invoice"
+  | "invoiceDraft"
+  | "creditNoteDraft"
   | "receipt"
   | "creditNote"
   | "purchaseOrder"
@@ -23,6 +25,8 @@ export type NumberKind =
 
 const columns: Record<NumberKind, { prefix: string; next: string; padding?: string }> = {
   invoice: { prefix: "invoice_prefix", next: "invoice_next_number", padding: "invoice_padding" },
+  invoiceDraft: { prefix: "invoice_draft_prefix", next: "invoice_draft_next_number", padding: "invoice_draft_padding" },
+  creditNoteDraft: { prefix: "credit_note_draft_prefix", next: "credit_note_draft_next_number", padding: "credit_note_draft_padding" },
   receipt: { prefix: "receipt_prefix", next: "receipt_next_number", padding: "receipt_padding" },
   creditNote: { prefix: "credit_note_prefix", next: "credit_note_next_number", padding: "credit_note_padding" },
   purchaseOrder: { prefix: "purchase_order_prefix", next: "purchase_order_next_number", padding: "purchase_order_padding" },
@@ -66,6 +70,8 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
     const padding = row.padding ?? 5;
     const uniqueness = {
       invoice: { table: "sales_invoices", column: "invoice_number" },
+      invoiceDraft: { table: "sales_invoices", column: "invoice_number" },
+      creditNoteDraft: { table: "sales_credit_notes", column: "credit_note_number" },
       receipt: { table: "receipts", column: "receipt_number" },
       creditNote: { table: "sales_credit_notes", column: "credit_note_number" },
       purchaseOrder: { table: "purchase_orders", column: "order_number" },
@@ -87,11 +93,14 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
     }[kind];
     let nextNumber = row.next_number;
     let number = `${row.prefix}${String(nextNumber).padStart(padding, "0")}`;
-    while (
-      sqlite
-        .prepare(`SELECT 1 FROM ${uniqueness.table} WHERE ${uniqueness.column} = ? LIMIT 1`)
-        .get(number)
-    ) {
+    // Draft references must also differ from those kept on already-posted documents.
+    const taken = kind === "invoiceDraft" || kind === "creditNoteDraft"
+      ? `SELECT 1 FROM ${uniqueness.table} WHERE ${uniqueness.column} = ? OR draft_number = ? LIMIT 1`
+      : `SELECT 1 FROM ${uniqueness.table} WHERE ${uniqueness.column} = ? LIMIT 1`;
+    const isTaken = (candidate: string) => kind === "invoiceDraft" || kind === "creditNoteDraft"
+      ? sqlite.prepare(taken).get(candidate, candidate)
+      : sqlite.prepare(taken).get(candidate);
+    while (isTaken(number)) {
       nextNumber += 1;
       number = `${row.prefix}${String(nextNumber).padStart(padding, "0")}`;
     }
@@ -107,4 +116,30 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
     return allocate();
   }
   return sqlite.transaction(allocate)();
+}
+
+
+/**
+ * Highest numeric suffix among issued (fiscal) numbers that use `prefix`.
+ * The next number of a fiscal series may not be set at or below it (D1).
+ */
+export function highestIssuedNumber(sqlite: Database.Database, kind: "invoice" | "creditNote", prefix: string) {
+  const { table, column } = kind === "invoice"
+    ? { table: "sales_invoices", column: "invoice_number" }
+    : { table: "sales_credit_notes", column: "credit_note_number" };
+  const rows = sqlite.prepare(`
+    SELECT ${column} AS number FROM ${table}
+    WHERE substr(${column}, 1, ?) = ? AND (draft_number IS NULL OR draft_number <> ${column})
+  `).all(prefix.length, prefix) as { number: string }[];
+  let highest = 0;
+  for (const row of rows) {
+    const suffix = row.number.slice(prefix.length);
+    if (/^\d+$/.test(suffix)) highest = Math.max(highest, Number(suffix));
+  }
+  return highest;
+}
+
+/** True while a document still carries its draft reference (no fiscal number yet). */
+export function hasDraftReference(document: { draftNumber?: string | null; number: string }) {
+  return Boolean(document.draftNumber) && document.draftNumber === document.number;
 }

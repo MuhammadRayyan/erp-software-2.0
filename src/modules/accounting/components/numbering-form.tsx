@@ -32,8 +32,10 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
       title: "Sales & Customers",
       description: "Document sequences for receivables, quotes, and customer orders.",
       items: [
-        { label: "Sales Invoices", prefixKey: "prefix", nextKey: "nextNumber", paddingKey: "padding" },
-        { label: "Sales Credit Notes", prefixKey: "creditNotePrefix", nextKey: "creditNoteNextNumber", paddingKey: "creditNotePadding" },
+        { label: "Sales Invoices (issued at posting)", prefixKey: "prefix", nextKey: "nextNumber", paddingKey: "padding" },
+        { label: "Sales Invoice drafts", prefixKey: "invoiceDraftPrefix", nextKey: "invoiceDraftNextNumber", paddingKey: "invoiceDraftPadding" },
+        { label: "Sales Credit Notes (issued at posting)", prefixKey: "creditNotePrefix", nextKey: "creditNoteNextNumber", paddingKey: "creditNotePadding" },
+        { label: "Sales Credit Note drafts", prefixKey: "creditNoteDraftPrefix", nextKey: "creditNoteDraftNextNumber", paddingKey: "creditNoteDraftPadding" },
         { label: "Sales Quotes", prefixKey: "salesQuotePrefix", nextKey: "salesQuoteNextNumber", paddingKey: "salesQuotePadding" },
         { label: "Sales Orders", prefixKey: "salesOrderPrefix", nextKey: "salesOrderNextNumber", paddingKey: "salesOrderPadding" },
         { label: "Customer Receipts", prefixKey: "receiptPrefix", nextKey: "receiptNextNumber", paddingKey: "receiptPadding" },
@@ -75,7 +77,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
   return (
     <div className="max-w-4xl space-y-8">
       <div className="rounded-lg border border-border bg-surface p-4 text-sm text-muted-foreground">
-        Sequence prefixes and next numbers are allocated atomically by the server on document creation. Adjusting the next number does not alter existing historical records.
+        Sequence prefixes and next numbers are allocated atomically by the server on document creation. Sales invoices and credit notes are different: drafts get a draft reference, and the invoice or credit note number is allocated when the document is posted, so deleted drafts leave no gaps. Their next number cannot be set at or below a number already issued. Adjusting a next number does not alter existing records.
       </div>
 
       {groups.map((group) => (

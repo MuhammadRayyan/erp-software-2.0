@@ -18,6 +18,8 @@ const { saveCreditNote, getCreditNote, cancelInvoiceWithCreditNote } = await imp
 const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
 const { saveApprovalRules } = await import("../../src/modules/approvals/approval-policy");
+const { updateInvoiceNumbering, getAccountingSettings } = await import("../../src/modules/accounting/services/accounting-settings-service");
+const { postInvoice, deleteInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 
 test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
@@ -129,5 +131,61 @@ test("E-invoicing Phase 0.4 lifecycle hardening", async (t) => {
     assert.equal(note.note.eInvoiceReasonCode, "DL8.61.1.A");
     assert.equal(getInvoice(businessId, adminId, id)?.balanceMinor, 0);
     assert.throws(() => cancelInvoiceWithCreditNote(businessId, adminId, id), /already has credit notes/);
+  });
+
+  await t.test("D1: drafts carry a draft reference; the fiscal number is allocated at posting", () => {
+    const draftInput = (description: string) => ({
+      customerId, invoiceDate: "2026-11-10", dueDate: "2026-12-10", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
+      lines: [{ description, quantity: "1", unitPrice: "10.00", salesAccountId: salesAccount, taxCodeId: vat5 }],
+    }) as never;
+    const fiscalBefore = getAccountingSettings(businessId, adminId).invoiceNextNumber;
+    const a = createInvoice(businessId, adminId, draftInput("A"), "draft");
+    const b = createInvoice(businessId, adminId, draftInput("B"), "draft");
+    const draftA = header(a);
+    assert.match(String(draftA.invoice_number), /^DRAFT-INV-\d+$/);
+    assert.equal(draftA.draft_number, draftA.invoice_number);
+    deleteInvoice(businessId, adminId, b);
+    postInvoice(businessId, adminId, a, "post");
+    const postedA = header(a);
+    const settings = getAccountingSettings(businessId, adminId);
+    assert.equal(postedA.invoice_number, `${settings.invoicePrefix}${String(fiscalBefore).padStart(settings.invoicePadding, "0")}`, "a deleted draft leaves no gap in the fiscal series");
+    assert.equal(postedA.draft_number, draftA.invoice_number, "the draft reference is kept for traceability");
+    const journal = sqlite.prepare("SELECT description FROM journal_entries WHERE source_type = 'sales_invoice' AND source_id = ?").get(a) as { description: string };
+    assert.match(journal.description, new RegExp(String(postedA.invoice_number)));
+
+    // An invoice posted directly never has a draft reference.
+    const direct = invoice([{ unitPrice: "10.00" }]);
+    assert.equal(header(direct).draft_number, null);
+
+    // Legacy drafts created before D1 keep the fiscal number they already hold.
+    const legacy = createInvoice(businessId, adminId, draftInput("Legacy"), "draft");
+    sqlite.prepare("UPDATE sales_invoices SET invoice_number = 'LEGACY-0001', draft_number = NULL WHERE id = ?").run(legacy);
+    postInvoice(businessId, adminId, legacy, "post");
+    assert.equal(header(legacy).invoice_number, "LEGACY-0001");
+  });
+
+  await t.test("D1: the fiscal counter cannot be set at or below an issued number", () => {
+    const settings = getAccountingSettings(businessId, adminId);
+    const input = {
+      ...settings,
+      prefix: settings.invoicePrefix, nextNumber: 1, padding: settings.invoicePadding,
+    } as never;
+    assert.throws(() => updateInvoiceNumbering(businessId, adminId, input), /must be above/);
+    assert.throws(() => updateInvoiceNumbering(businessId, adminId, { ...(input as object), nextNumber: settings.invoiceNextNumber, invoiceDraftPrefix: settings.invoicePrefix } as never), /draft prefix must differ/);
+  });
+
+  await t.test("D1: credit notes follow the same draft series rule", () => {
+    const id = invoice([{ unitPrice: "50.00" }]);
+    const input = {
+      customerId, sourceInvoiceId: id, date: "2026-11-11", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
+      lines: [{ description: "Partial", quantity: "1", unitPrice: "10.00", salesAccountId: salesAccount, taxCodeId: vat5 }],
+    } as never;
+    const noteId = saveCreditNote(businessId, adminId, input, "draft");
+    const draft = getCreditNote(businessId, adminId, noteId)!.note;
+    assert.match(draft.creditNoteNumber, /^DRAFT-CN-\d+$/);
+    saveCreditNote(businessId, adminId, input, "post", noteId);
+    const posted = getCreditNote(businessId, adminId, noteId)!.note;
+    assert.doesNotMatch(posted.creditNoteNumber, /^DRAFT-/);
+    assert.equal(posted.draftNumber, draft.creditNoteNumber);
   });
 });

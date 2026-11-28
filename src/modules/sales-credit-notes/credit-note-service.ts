@@ -5,7 +5,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { businessTaxSettings, customers, salesCreditNoteLines, salesCreditNotes, salesInvoices } from "@/core/db/business-schema";
 import {     quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { postCreditNote } from "@/modules/accounting/services/credit-note-posting-service";
-import { allocateNumber } from "@/modules/accounting/services/numbering-service";
+import { allocateNumber, hasDraftReference } from "@/modules/accounting/services/numbering-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { effectiveProjectId, validateProjectReferences } from "@/modules/projects/project-validation";
 import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
@@ -281,7 +281,8 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         context.sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = ? WHERE id = ?").run(data.einvoiceReasonCode || null, noteId);
       }
     } else {
-      number = allocateNumber(context.sqlite, "creditNote");
+      // D1: a credit note takes its fiscal number only when posted.
+      number = allocateNumber(context.sqlite, shouldPost ? "creditNote" : "creditNoteDraft");
       context.sqlite.prepare(`
         INSERT INTO sales_credit_notes (
           id, credit_note_number, customer_id, project_id, source_invoice_id, date,
@@ -311,10 +312,17 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         customerLegalName || null, customerTrn || null, customerAddress || null,
         userId, now, now
       );
-      context.sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = ? WHERE id = ?").run(data.einvoiceReasonCode || null, id);
+      context.sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = ?, draft_number = ? WHERE id = ?").run(data.einvoiceReasonCode || null, shouldPost ? null : number, id);
     }
     insertLines(context.db, id, lines);
     if (shouldPost) assertMutationPermission(businessId, userId, "sales", "post");
+    if (shouldPost && !replace && noteId) {
+      const stored = context.sqlite.prepare("SELECT credit_note_number, draft_number FROM sales_credit_notes WHERE id = ?").get(noteId) as { credit_note_number: string; draft_number: string | null };
+      if (hasDraftReference({ draftNumber: stored.draft_number, number: stored.credit_note_number })) {
+        number = allocateNumber(context.sqlite, "creditNote");
+        context.sqlite.prepare("UPDATE sales_credit_notes SET credit_note_number = ? WHERE id = ?").run(number, noteId);
+      }
+    }
     if (shouldPost) {
       assertDateNotLocked(context.sqlite, data.date, "Sales credit note");
       assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));

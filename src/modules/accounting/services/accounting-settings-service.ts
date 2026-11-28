@@ -7,6 +7,7 @@ import {
   invoiceNumberingInputSchema,
   type InvoiceNumberingInput,
 } from "../numbering-input";
+import { highestIssuedNumber } from "./numbering-service";
 
 export const getAccountingSettings = cache((businessId: string, userId: string) => {
   const settings = getBusinessDb(businessId, userId).db
@@ -25,9 +26,32 @@ export function updateInvoiceNumbering(
 ) {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const data = invoiceNumberingInputSchema.parse(input);
-  getBusinessDb(businessId, userId).db
+  const { sqlite, db } = getBusinessDb(businessId, userId);
+  // D1: a fiscal series can never restart below a number already issued, and the
+  // draft series must be distinguishable from it.
+  const invoiceHighest = highestIssuedNumber(sqlite, "invoice", data.prefix);
+  if (data.nextNumber <= invoiceHighest) {
+    throw new Error(`The next invoice number must be above ${invoiceHighest}, the highest ${data.prefix} number already issued.`);
+  }
+  const creditNoteHighest = highestIssuedNumber(sqlite, "creditNote", data.creditNotePrefix);
+  if (data.creditNoteNextNumber <= creditNoteHighest) {
+    throw new Error(`The next credit note number must be above ${creditNoteHighest}, the highest ${data.creditNotePrefix} number already issued.`);
+  }
+  if (data.invoiceDraftPrefix.startsWith(data.prefix) || data.prefix.startsWith(data.invoiceDraftPrefix)) {
+    throw new Error("The invoice draft prefix must differ from the invoice prefix.");
+  }
+  if (data.creditNoteDraftPrefix.startsWith(data.creditNotePrefix) || data.creditNotePrefix.startsWith(data.creditNoteDraftPrefix)) {
+    throw new Error("The credit note draft prefix must differ from the credit note prefix.");
+  }
+  db
     .update(accountingSettings)
     .set({
+      invoiceDraftPrefix: data.invoiceDraftPrefix,
+      invoiceDraftNextNumber: data.invoiceDraftNextNumber,
+      invoiceDraftPadding: data.invoiceDraftPadding,
+      creditNoteDraftPrefix: data.creditNoteDraftPrefix,
+      creditNoteDraftNextNumber: data.creditNoteDraftNextNumber,
+      creditNoteDraftPadding: data.creditNoteDraftPadding,
       invoicePrefix: data.prefix,
       invoiceNextNumber: data.nextNumber,
       invoicePadding: data.padding,

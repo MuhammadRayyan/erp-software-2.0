@@ -3447,6 +3447,32 @@ export const businessMigrations = [
         addColumn("sales_invoices", "payment_bank_account_id", "TEXT REFERENCES bank_accounts(id)");
       },
     },
+    {
+      version: 47,
+      name: "einvoicing_draft_number_series",
+      up: (sqlite) => {
+        // Owner decision D1: sales invoices and credit notes get their fiscal
+        // number at posting. Drafts carry a reference from their own series,
+        // kept in draft_number after posting for traceability. Existing drafts
+        // keep the number they already hold, so no fiscal number goes unused.
+        const columns = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+        const addColumn = (table: string, column: string, definition: string) => {
+          if (!columns(table).includes(column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+        };
+        addColumn("business_accounting_settings", "invoice_draft_prefix", "TEXT NOT NULL DEFAULT 'DRAFT-INV-'");
+        addColumn("business_accounting_settings", "invoice_draft_next_number", "INTEGER NOT NULL DEFAULT 1");
+        addColumn("business_accounting_settings", "invoice_draft_padding", "INTEGER NOT NULL DEFAULT 4");
+        addColumn("business_accounting_settings", "credit_note_draft_prefix", "TEXT NOT NULL DEFAULT 'DRAFT-CN-'");
+        addColumn("business_accounting_settings", "credit_note_draft_next_number", "INTEGER NOT NULL DEFAULT 1");
+        addColumn("business_accounting_settings", "credit_note_draft_padding", "INTEGER NOT NULL DEFAULT 4");
+        addColumn("sales_invoices", "draft_number", "TEXT");
+        addColumn("sales_credit_notes", "draft_number", "TEXT");
+        sqlite.exec(`
+          CREATE UNIQUE INDEX IF NOT EXISTS sales_invoice_draft_number_idx ON sales_invoices(draft_number) WHERE draft_number IS NOT NULL;
+          CREATE UNIQUE INDEX IF NOT EXISTS sales_credit_note_draft_number_idx ON sales_credit_notes(draft_number) WHERE draft_number IS NOT NULL;
+        `);
+      },
+    },
   ] satisfies readonly SqliteMigration[];
 
 // ---------------------------------------------------------------------------

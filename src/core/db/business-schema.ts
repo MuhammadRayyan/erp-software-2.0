@@ -176,6 +176,13 @@ export const accountingSettings = sqliteTable("business_accounting_settings", {
   defaultPurchaseExpenseAccountId: text("default_purchase_expense_account_id")
     .notNull()
     .references(() => accounts.id),
+  /** Draft reference series (D1): drafts are numbered here; the fiscal number is allocated at posting. */
+  invoiceDraftPrefix: text("invoice_draft_prefix").notNull().default("DRAFT-INV-"),
+  invoiceDraftNextNumber: integer("invoice_draft_next_number").notNull().default(1),
+  invoiceDraftPadding: integer("invoice_draft_padding").notNull().default(4),
+  creditNoteDraftPrefix: text("credit_note_draft_prefix").notNull().default("DRAFT-CN-"),
+  creditNoteDraftNextNumber: integer("credit_note_draft_next_number").notNull().default(1),
+  creditNoteDraftPadding: integer("credit_note_draft_padding").notNull().default(4),
   invoicePrefix: text("invoice_prefix").notNull(),
   invoiceNextNumber: integer("invoice_next_number").notNull(),
   invoicePadding: integer("invoice_padding").notNull(),
@@ -469,6 +476,8 @@ export const salesInvoices = sqliteTable(
     }),
     dueDate: text("due_date").notNull(),
     reference: text("reference"),
+    /** Draft reference the invoice carried before posting (D1); null for invoices posted directly. */
+    draftNumber: text("draft_number"),
     /** Payment means code (IBT-081, UNCL4461), e.g. 30 credit transfer. */
     paymentMeansCode: text("payment_means_code"),
     /** Bank account the customer pays into (IBT-084 from its IBAN). */
@@ -509,6 +518,7 @@ export const salesInvoices = sqliteTable(
   },
   (table) => [
     uniqueIndex("sales_invoice_number_idx").on(table.invoiceNumber),
+    uniqueIndex("sales_invoice_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     unique().on(table.invoiceNumber), // inline UNIQUE in CREATE TABLE (duplicates sales_invoice_number_idx)
     index("sales_invoice_customer_idx").on(table.customerId),
     index("sales_invoice_project_idx").on(table.projectId),
@@ -876,6 +886,8 @@ export const salesCreditNotes = sqliteTable(
   {
     id: text("id").primaryKey(),
     creditNoteNumber: text("credit_note_number").notNull(),
+    /** Draft reference the credit note carried before posting (D1). */
+    draftNumber: text("draft_number"),
     customerId: text("customer_id").notNull().references(() => customers.id),
     projectId: text("project_id").references(() => projects.id),
     sourceInvoiceId: text("source_invoice_id").notNull().references(() => salesInvoices.id),
@@ -919,6 +931,7 @@ export const salesCreditNotes = sqliteTable(
   },
   (table) => [
     unique("sales_credit_note_number_idx").on(table.creditNoteNumber),
+    uniqueIndex("sales_credit_note_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     index("sales_credit_note_customer_idx").on(table.customerId),
     index("sales_credit_note_invoice_idx").on(table.sourceInvoiceId),
     index("sales_credit_note_project_idx").on(table.projectId),
