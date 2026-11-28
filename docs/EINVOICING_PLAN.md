@@ -1,6 +1,6 @@
 # E-Invoicing (UAE PINT AE) — Phase 0 and Phase 1 Plan
 
-Status: Phase 0 implemented on branch `feat/einvoicing-phase-0` (2026-11-28), including D3 (category-level VAT). Written 2026-11-27.
+Status: Phase 0 complete (2026-11-28), including D3 (category-level VAT) and the quality changes applied across modules; verified by the owner and released to production. Phase 1 is next (section 6). Written 2026-11-27.
 Sources: OpenPeppol PINT AE 1.0.4 spec pages and `resources.zip`, MoF E-Invoicing Guidelines v1.0 (23 Feb 2026), Ministerial Decision 243/2025, a code trace of this repo, and the removed module at `git show 5cf329e^:src/modules/einvoicing/`.
 
 **How to use this plan.** This is a direction, not a set of hard rules. Before implementing any step, re-check the current code and the current spec, research how the step is best done for this app and its future, and choose the better approach if one is found. Where the implementation departs from this plan, update the plan and note why. The parts that are fixed are the recorded owner decisions in section 8 and the legal requirements of the spec; column names, file layout, step order and technical choices are proposals.
@@ -281,6 +281,41 @@ Largest observed gap between summed line VAT and taxable × rate: 7.15 fils. Str
 **D3 implementation (migration v49).** `calculation_version` on sales invoices, sales credit notes, purchase invoices and debit notes: existing documents were set to 1 (VAT rounded per line) and keep it when amended; new documents and drafts on their next save use 2 (VAT computed once per VAT category and rate on the summed amounts, allocated to lines by largest remainder; tax-inclusive groups keep their gross). Quotes and orders have no ledger effect and always use the current method. The rule lives in `accounting/calculations/category-vat.ts` and is shared by the server calculator and the form previews (parity test). Find & Recode re-allocates version-2 documents. Re-running the spike with the app's own calculator: version 1 fails 11/250, version 2 fails 0/250.
 
 **Applied across modules (2026-11-28, migration v50).** At the owner's request, the Phase 0 quality changes that are not e-invoicing-specific now apply app-wide: numbering at posting also for purchase invoices, debit notes, receipts and supplier payments (quotes, orders and stock documents keep numbering at creation); debit-note amendments supersede; D6 and the batch-void fix also cover purchase invoices; every document line stores its unit and PDFs show it; edit forms preview older posted documents with their stored calculation version. E-invoicing-specific pieces stay sales-only: the source-mutability guard, Cancel with credit note and payment means. Locking supplier bills and a supplier snapshot belong to Phase 3 (inbound).
+
+### 5.9 User-visible changes and verification checklist (Phase 0)
+
+Phase 0 shows no e-invoicing feature yet, but it changes everyday screens. Check these after each deployment of this work (verified by the owner on the dev server, 2026-11-28).
+
+**Settings**
+- [ ] *Business profile*: country is a picker; the emirate is a picker when the country is the UAE (free text otherwise). The TRN field edits the single TRN stored in tax settings (the same value shows in *Tax settings*).
+- [ ] *Numbering*: draft series appear next to each posting-numbered document (sales invoice, credit note, purchase invoice, debit note, receipt, supplier payment). Lowering a "next number" to or below an issued number is refused; a draft prefix equal to its document prefix is refused.
+- [ ] *Units of Measure*: each unit has an e-invoice (UN/ECE) code picker and a "Needs code" badge when missing; one unit is the default (`ea`); a unit without a code cannot be activated; a used or default unit cannot be deleted.
+- [ ] *Tax codes*: exempt codes offer an exemption reason (DL8.46.x).
+- [ ] *Bank accounts*: IBAN field, validated (UAE: AE + 21 digits).
+- [ ] *Users & access*: the new module "E-Invoicing" with View / Submit / Configure appears in permission editing.
+
+**Customers and suppliers**
+- [ ] Forms: TRN (validated for the UAE, free text for foreign tax ids), legal name, structured address (lines, city, country, emirate, postal code), delivery address shown only when different, collapsible *E-invoicing* section (registration number/type/authority, electronic address with "auto from TRN" and quick choices, buyer reference and customer type for customers).
+- [ ] Detail pages show the formatted address and TRN; statements and PDFs print the structured address.
+
+**Items**
+- [ ] Unit is a picker from Units of Measure; item type (goods/services/both) and HS code in an *E-invoicing* section.
+
+**Documents (all modules)**
+- [ ] Draft numbers: saving a draft (or submitting for approval) gives `DRAFT-…`; posting gives the next real number; deleting a draft leaves no gap. Applies to sales invoices, credit notes, purchase invoices, debit notes, receipts and supplier payments. Quotes, orders, delivery notes and goods receipts are unchanged.
+- [ ] VAT: new documents compute VAT per tax rate (e.g. 30 lines of 0.10 at 5% = 0.15 VAT); form totals equal saved totals; editing a document posted before the change keeps its old per-line VAT.
+- [ ] Line units: every document's PDF shows the unit after the quantity ("2 pcs"); free-text lines show `ea`.
+- [ ] Sales invoice form: *Payment method* and *Pay into* (bank account with IBAN).
+- [ ] Credit note form: *Credit reason code* (DL8.61.1.A–E, VD); creating a credit note from an invoice carries the items.
+- [ ] Posted sales invoice: *Cancel with Credit Note* issues and posts a full credit note (reason DL8.61.1.A).
+- [ ] Editing a posted credit note or debit note: the journal shows the original as "superseded", a reversal and the new version (no in-place rewrite); a notes-only edit adds nothing.
+- [ ] A user who needs approval cannot change the total or VAT of a posted sales or purchase invoice; an approver can.
+- [ ] Batch void (sales and purchase invoices) voids only posted documents and leaves drafts untouched.
+- [ ] Find & Recode (tax code): foreign-currency documents keep correct base totals; tax-inclusive documents keep their gross; a change that would drop a total below the paid amount is refused.
+
+**Data and operations**
+- [ ] After migration, `data_migration_log` lists any value the identity migration discarded (for example a supplier TRN that differed between the two old columns); review them with the business.
+- [ ] Restoring a backup creates a business with e-invoicing disabled and an activity-log note (with a warning if the TRN is used by another business).
 
 **Phase 0 exit criteria**
 - No fact from section 4 is stored in two places; schema verification (`db:verify-schema`) and all test suites pass.

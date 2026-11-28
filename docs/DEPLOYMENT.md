@@ -51,7 +51,7 @@ docker exec modern-erp curl -s localhost:3000/api/health
 
 Caddy writes an access log to `/data/access.log` in the Caddy volume (rotated at 10 MB, 5 files kept); `Cookie` and `Authorization` headers are redacted.
 
-## E-invoicing foundations (business schema v44–v49)
+## E-invoicing foundations (business schema v44–v50)
 
 The E-invoicing Phase 0 release ([EINVOICING_PLAN.md](EINVOICING_PLAN.md), [CHANGELOG](CHANGELOG.md)) changes customer, supplier, business, unit and item data. Before deploying it:
 
@@ -61,6 +61,8 @@ The E-invoicing Phase 0 release ([EINVOICING_PLAN.md](EINVOICING_PLAN.md), [CHAN
    ```
    It exits non-zero if rows are lost, the integrity check fails or foreign keys break. Review the listed `data_migration_log` entries (values the migration discarded, such as a supplier TRN that differed between the two old columns) with the business owner.
 2. The migrations run automatically at deploy like any other. They are one-way: rolling back the image after v44 needs the pre-deploy backup.
+
+After the deployment, walk through the user-visible checklist in [EINVOICING_PLAN.md section 5.9](EINVOICING_PLAN.md#59-user-visible-changes-and-verification-checklist-phase-0) (settings, parties, items, draft numbering, VAT, units on PDFs, credit/debit-note amendments, batch void).
 
 Runtime changes:
 
