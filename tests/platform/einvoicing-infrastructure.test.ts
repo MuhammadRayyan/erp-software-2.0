@@ -134,3 +134,11 @@ test("official PINT AE 1.0.4 validator accepts a minimal invoice and reports bro
   assert.equal(broken.valid, false);
   assert.ok(broken.issues.some((issue) => issue.flag === "fatal"));
 });
+
+test("stored quantities convert at the real 10^4 scale", async () => {
+  const { storedQuantityToDecimal } = await import("../../src/modules/einvoicing/domain/quantity");
+  const { parseQuantityToMicros } = await import("../../src/modules/accounting/calculations/money");
+  assert.equal(storedQuantityToDecimal(parseQuantityToMicros("2")), "2");
+  assert.equal(storedQuantityToDecimal(parseQuantityToMicros("1.2345")), "1.2345");
+  assert.equal(storedQuantityToDecimal(1), "0.0001");
+});

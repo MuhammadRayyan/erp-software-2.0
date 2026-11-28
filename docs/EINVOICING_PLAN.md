@@ -1,6 +1,6 @@
 # E-Invoicing (UAE PINT AE) — Phase 0 and Phase 1 Plan
 
-Status: plan only, nothing implemented. Written 2026-11-27.
+Status: Phase 0 implemented on branch `feat/einvoicing-phase-0` (2026-11-28), except decision D3 (see 5.8). Written 2026-11-27.
 Sources: OpenPeppol PINT AE 1.0.4 and 1.0.5 spec pages and `resources.zip`, MoF E-Invoicing Guidelines v1.0 (23 Feb 2026), Ministerial Decision 243/2025, a code trace of this repo, and the removed module at `git show 5cf329e^:src/modules/einvoicing/`.
 
 **How to use this plan.** This is a direction, not a set of hard rules. Before implementing any step, re-check the current code and the current spec, research how the step is best done for this app and its future, and choose the better approach if one is found. Where the implementation departs from this plan, update the plan and note why. The parts that are fixed are the recorded owner decisions in section 8 and the legal requirements of the spec; column names, file layout, step order and technical choices are proposals.
@@ -36,7 +36,9 @@ Worth carrying over as ideas (re-typed into the new structure, not restored as f
 
 ---
 
-## 2. What PINT AE needs from us (target: 1.0.5)
+## 2. What PINT AE needs from us (target: 1.0.4)
+
+> **Correction (2026-11-28).** No PINT AE 1.0.5 is published. docs.peppol.eu (including `/poac/ae/upcoming/`) serves 1.0.4, released 2026-06-02; its `resources.zip` has sha256 `1e8b0bd5…e491f`. Phase 0 targets 1.0.4. A later release is a new `pint-ae/vX.Y.Z/` folder plus regenerated code lists (principle 7).
 
 Identifiers: CustomizationID `urn:peppol:pint:billing-1@ae-1`, ProfileID `urn:peppol:bis:billing`, UBL 2.1. Type codes: 380 tax invoice, 381 tax credit note, 480 / 81 out-of-scope invoice / credit note.
 
@@ -68,7 +70,7 @@ Identifiers: CustomizationID `urn:peppol:pint:billing-1@ae-1`, ProfileID `urn:pe
 | | BTAE-16 id type, BTAE-11 authority | — | **New** |
 | | IBT-050/052/054/055 address | `customers.address_line_1`, `city`, `country_subdivision`, `country_code` | Exists, hidden; form writes free-text `billing_address` instead |
 | Payment | IBT-081 payment means code | — | **New** (mandatory on invoices) |
-| | IBT-084 account (when code 30) | `bank_accounts` | **[RESEARCH]** confirm an IBAN/account-number column exists |
+| | IBT-084 account (when code 30) | `bank_accounts.iban` via `sales_invoices.payment_bank_account_id` | **New** (Phase 0.3; bank accounts only had a masked number) |
 | | IBT-020 payment terms text | `payment_terms` / `terms` | Exists |
 | Totals | IBT-106/109/110/112/115 | `subtotal_minor`, `tax_minor`, `total_minor`, allocations | Exists |
 | FX | IBT-006 = AED, BTAE-04 rate, IBT-111 VAT in AED, BTAE-20 total in AED | `exchange_rate_to_base`, `base_tax_minor`, `base_total_minor` | Exists |
@@ -82,7 +84,7 @@ Identifiers: CustomizationID `urn:peppol:pint:billing-1@ae-1`, ProfileID `urn:pe
 | | IBT-136 line allowance | `discount_type`, `discount_value` | Exists |
 | | IBT-153 item name, IBT-154 description | Item name; line `description` | Exists; rule needed for lines without an item |
 | | IBT-151/152 category, rate | `tax_entries` snapshot of the tax code | Exists |
-| | BTAE-10 line amount AED, BTAE-08 line VAT AED | `tax_entries.base_net_minor`, `base_vat_minor` | Exists |
+| | BTAE-10 line amount AED, BTAE-08 line VAT AED | `tax_entries.base_net_minor + base_vat_minor`, `base_vat_minor` | Exists. **BTAE-10 is the line amount including VAT** (official example: 10486 + 524.3 = 11010.3), not the net |
 | | BTAE-13 item type (G/S/B), IBT-158 HS code | — | **New** on items and lines |
 | Credit note | BTAE-03 reason code | `sales_credit_notes.einvoice_reason_code` | Exists, never read or written |
 | | IBT-025 preceding invoice | `source_invoice_id` (NOT NULL) | Exists |
@@ -103,7 +105,12 @@ Identifiers: CustomizationID `urn:peppol:pint:billing-1@ae-1`, ProfileID `urn:pe
   - category tax = category taxable × rate ÷ 100, ±0.02;
   - unit price and quantity decimals are unrestricted; exchange rate max 6 decimals.
 - **Storage**: e-invoices and associated data must be kept for the Tax Procedures Law period (5 years, 7 for real estate), retrievable for the FTA.
-- **Timing**: 14 days from the transaction (a later decision reportedly makes it 14 business days — **[RESEARCH]** read Ministerial Decision 197/2026).
+- **Timing**: Ministerial Decision 197/2026 (in force 1 Oct 2026) sets **14 business days**; it also excludes transactions within a tax group for 24 months from 1 Jan 2027.
+- **TRN** (ibr-132-ae): 15 digits, starts with 1, **ends with 03**, no checksum. The app keeps its Luhn check as a heuristic only; `meetsPintAeTrnRule()` is the e-invoicing rule. Endpoint = first 10 digits (the TIN); a tax-group member uses its own TRN.
+- **Item type** (BTAE-13) is `CommodityClassification/CommodityCode`; goods (G) need an HS code (`ItemClassificationCode listID="HS"`), whose length is not enforced (ibr-187-ae is `true()`).
+- **Price** (ibr-126-ae): every line needs IBT-148 gross price and IBT-149 base quantity, i.e. a price `AllowanceCharge` with `BaseAmount`, even when the price discount is 0.
+- **Tax invoice content** (ibr-151-ae): a 380/381 document may not consist of E/O lines only.
+- **Code list quirk**: `Aligned-TaxCategoryCodes.gc` spells the margin-scheme code with a Greek capital Nu; the generator normalises it to Latin N.
 
 ---
 
@@ -248,6 +255,29 @@ These are needed regardless of e-invoicing and are the largest behavioural chang
 ### 0.7 Remove leftovers
 - Demo e-invoice seed rows (`core/db/seed.ts:225–271`), dropped columns from 4.1–4.3, the profile sync, hidden form defaults that round-trip empty strings.
 
+### 5.8 Phase 0 implementation record (2026-11-28)
+
+What was built, and where it departs from the steps above.
+
+| Step | Implemented | Notes / departures |
+|---|---|---|
+| 0.1 | Migration v44; shared party schema and form sections; snapshot helper; posted-invoice customer switch takes the new snapshot | TRN conflicts kept the form-visible `tax_reference`; every discarded value is in `data_migration_log`. The business-profile emirate still seeds the default VAT supply emirate (a tested feature); only the TRN sync was removed. Supplier `address`/`registered_address` became structured columns like customers. |
+| 0.2 | Code lists generated from the 1.0.4 zip (`scripts/einvoicing/generate-codelists.mjs`); emirate slug/code/label module; v45 units with UN/ECE code and a default unit (`ea`/C62), `inventory_items.unit_id`, item type, HS code, tax-code exemption reason | Unknown unit spellings become units flagged "needs code"; a unit cannot be activated without a code. |
+| 0.3 | v45 line `unit_id` (sales invoice and credit note lines) and credit-note `item_id`; v46 IBAN and invoice payment means; credit-note reason code on the form | The line unit is derived (item unit, else the default unit) rather than chosen per line, following "derive, don't ask". `unit_id` on quote, order and purchase lines is deferred until a document that needs it is e-invoiced. Identical item name and description pass the validator (spike). |
+| 0.4 | `assertSourceMutable` + `scripts/check-source-mutability.mjs` (CI via `check:permissions`); Cancel with credit note (DL8.61.1.A); credit-note amendments supersede; D6; Find & Recode fixes; batch void no longer deletes drafts; D1 numbering (v47) | D1 shape: `invoice_number` / `credit_note_number` stay NOT NULL and hold the draft reference while a draft (so every list, search and PDF keeps working); posting replaces it with the fiscal number; `draft_number` keeps the draft reference. Existing drafts keep their number. D6: a posted change to total/VAT is refused for users who would need approval (a posted document cannot go back to "pending approval"); approvers can make it. Numbering research: MoF documents require a unique number; "sequential" comes from VAT Executive Regulation Art. 59; no explicit gap-free rule was found, and D1 removes draft gaps anyway. |
+| 0.5 | Spike `scripts/einvoicing/spike-calculation.ts` (results below); quantity helper `storedQuantityToDecimal` | Tax-inclusive lines are emitted tax-exclusive with a derived net price (12 decimals) and the discount converted to an allowance; this passes. Reverse-charge sales lines (`total ≠ subtotal + tax`) remain out of scope until AE support. |
+| 0.6 | v48: `einvoice_documents` rebuilt with the 4.5 statuses plus `Held`, outbox columns, triggers for immutability and append-only attempts; `background_jobs` + runner (`src/core/jobs`); restore sanitiser; permission module `einvoicing` (view, submit, configure); saxon-js validator | Validator artefacts are **not committed**: OpenPeppol states the documents may not be redistributed without consent and the zip carries no licence. `scripts/einvoicing/fetch-pint-artefacts.mjs` downloads, verifies hashes and compiles SEF into a gitignored folder; the validator test skips when they are absent. saxon-js/xslt3 2.7.0 licence permits binary redistribution inside an application. Validation costs 90–330 ms and ~440 MB RSS per process, so Phase 1 runs it in the worker pool. Nav and settings entries arrive with the Phase 1 pages. `Held` is the state of documents in a restored copy. |
+| 0.7 | Duplicated columns and the profile→e-invoice sync removed; hidden empty form fields gone | The seed's DEMO-EINVOICE invoice/credit note are ordinary documents and were kept. |
+
+**Calculation spike (250 invoices, official 1.0.4 Schematron, 2026-11-28):**
+
+| Strategy | Failing | Rule |
+|---|---|---|
+| A. Category VAT = sum of rounded line VAT (current app) | 11/250 (1-5 lines 0/156, 6-25 lines 1/59, 26-100 lines 10/35) | aligned-ibrp-s-09 (S category tolerance ±0.02) |
+| B. Category VAT = round(taxable × rate), allocated to lines | 0/250 | — |
+
+Largest observed gap between summed line VAT and taxable × rate: 7.15 fils. Strategy B would change the total VAT of 100 of the 250 invoices by a fil or two.
+
 **Phase 0 exit criteria**
 - No fact from section 4 is stored in two places; schema verification (`db:verify-schema`) and all test suites pass.
 - A copy of a real business database migrates with no data loss (before/after report of party and item fields).
@@ -319,7 +349,7 @@ Owner's answers recorded 2026-11-28.
 |---|---|---|
 | D1 | Allocate invoice and credit note numbers at posting instead of at draft creation | **Decided: yes**, with a separate draft series (details below) |
 | D2 | Submission mode default | **Decided: `manual`** |
-| D3 | VAT rounding: keep per-line or move to category level | **Decided: decide after the 0.5 spike** |
+| D3 | VAT rounding: keep per-line or move to category level | **Open: spike done (5.8).** Per-line rounding fails 11/250 generated invoices (29% of 26-100-line invoices); category level passes all. Recommendation: category level for new documents, stamped with a calculation version |
 | D4 | Drop free-text `billing_address` in favour of structured address fields | **Decided: yes**, after the reader audit |
 | D5 | Foreign-currency invoices in Phase 1 | **Decided: no.** Phase 1 is AED only; a foreign-currency document gets `NotApplicable`/"not supported yet". The canonical model still carries the FX block so Phase 2 needs no schema change |
 | D6 | Should posted-invoice amendments require approval again | **Decided: yes** when the total or tax changes |
@@ -350,21 +380,21 @@ Implementation notes for step 0.4:
 
 | Topic | Step | What to find out |
 |---|---|---|
-| 1.0.5 effective date | 1.4 | When providers and the FTA enforce 1.0.5 versus 1.0.4; whether both must be supported |
+| 1.0.5 effective date | 1.4 | **Answered:** no 1.0.5 is published; target 1.0.4 |
 | MoF "Mandatory Fields" document and Decision 244/2025 | 0.2 | Not read; cross-check against section 2.1 |
-| Decision 197/2026 | 0.4 | 14 days versus 14 business days; system-failure notification duties |
+| Decision 197/2026 | 0.4 | **Answered:** 14 business days; tax-group transactions excluded for 24 months from 2027-01-01. System-failure duties still to read |
 | Rejection semantics | 1.6 | Which rejections happen before FTA reporting (document may be edited and resent with the same number) and which after (credit note required) |
 | Buyer subdivision for non-AE addresses | Phase 2 | IBT-054 is mandatory; expected value for foreign buyers |
-| Tax-group endpoint | 0.1 | Whether a tax-group member's endpoint always derives from its own TRN |
+| Tax-group endpoint | 0.1 | **Answered:** the member's own TRN (MoF guidelines §1); `endpoint_identifier` override kept for exceptions |
 | B2C identification | 0.1 | How B2C exclusion is evidenced; whether a simplified tax invoice flag is needed |
 | Out-of-scope documents (480/81) | 1.1 | Exactly when a non-VAT-registered business or an all-`O` invoice must use 480 |
-| Sequential numbering | 0.4 | Gap-free requirement or uniqueness only |
-| HS code length | 0.2 | Minimum digits (the validator rule is a placeholder) |
-| Bank account data for IBT-084 | 0.3 | Whether `bank_accounts` holds an IBAN usable for payment means 30 |
+| Sequential numbering | 0.4 | **Answered:** unique number required; no explicit gap-free rule found; D1 removes draft gaps |
+| HS code length | 0.2 | **Answered:** not enforced (ibr-187-ae is `true()`); the app accepts 4-12 digits |
+| Bank account data for IBT-084 | 0.3 | **Answered:** it did not; `bank_accounts.iban` added (v46) |
 | ASP API shapes | Phase 2 | Do real ASPs accept UBL XML or their own JSON; sync or async status; webhooks or polling; idempotency support. Compare at least two before fixing the provider interface |
 | Archive form | Phase 4 | Whether the XML itself must be retained and whether the ASP's archive satisfies the rule |
 | How comparable products model it | 0.1 | Odoo `account_edi_ubl_cii` / `l10n_ae` and ERPNext UAE e-invoicing: where they store party identifiers and unit codes, how they lock submitted invoices |
-| Artefact licences | 0.6 | saxon-js and Peppol Schematron redistribution inside a self-hosted product |
+| Artefact licences | 0.6 | **Partly answered:** saxon-js may be redistributed in binary form within an application; Peppol artefacts have no licence file and the BIS text forbids redistribution without consent, so they are fetched at setup, not committed. Ask OpenPeppol before shipping them inside the product |
 
 ---
 
