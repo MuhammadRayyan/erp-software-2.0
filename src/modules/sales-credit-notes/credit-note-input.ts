@@ -2,6 +2,7 @@ import { z } from "zod";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import { emirates } from "@/modules/tax/uae-vat-config";
 import {
+  itemIdField,
   moneySchema,
   projectIdField,
   quantitySchema,
@@ -16,6 +17,8 @@ export const creditNoteLineSchema = z.object({
   salesAccountId: z.string().min(1, "Choose a sales account"),
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,
+  /** The credited invoice line's item, kept for the e-invoice line (no stock effect). */
+  itemId: itemIdField,
 });
 
 export const creditNoteInputSchema = z.object({

@@ -149,6 +149,8 @@ export const taxCodes = sqliteTable("tax_codes", {
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
+  /** PINT AE exemption reason (DL8.46.x), required for exempt codes on e-invoices. */
+  exemptionReasonCode: text("exemption_reason_code"),
 });
 
 export const accountingSettings = sqliteTable("business_accounting_settings", {
@@ -261,7 +263,13 @@ export const unitsOfMeasure = sqliteTable("units_of_measure", {
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-});
+  /** UN/ECE Recommendation 20 code (IBT-130), required for active units. */
+  uneceCode: text("unece_code"),
+  /** The unit used for lines without an inventory item. Exactly one. */
+  isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+}, (table) => [
+  uniqueIndex("units_of_measure_default_idx").on(table.isDefault).where(sql`${table.isDefault} = 1`),
+]);
 
 export const paymentTerms = sqliteTable("payment_terms", {
   id: text("id").primaryKey(),
@@ -409,7 +417,6 @@ export const inventoryItems = sqliteTable(
     sku: text("sku"),
     name: text("name").notNull(),
     description: text("description"),
-    unitName: text("unit_name").notNull(),
     salesPriceMinor: integer("sales_price_minor"),
     purchasePriceMinor: integer("purchase_price_minor"),
     salesAccountId: text("sales_account_id").notNull().references(() => accounts.id),
@@ -418,10 +425,16 @@ export const inventoryItems = sqliteTable(
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
+    /** PINT AE item type (BTAE-13): G goods, S services, B both. */
+    itemType: text("item_type", { enum: ["G", "S", "B"] }).notNull().default("G"),
+    /** Harmonized System code (IBT-158, listID HS), required for goods on e-invoices. */
+    hsCode: text("hs_code"),
   },
   (table) => [
     uniqueIndex("inventory_item_sku_idx").on(table.sku).where(sql`${table.sku} IS NOT NULL`),
     index("inventory_item_name_idx").on(table.name),
+    index("inventory_item_unit_idx").on(table.unitId),
   ],
 );
 
@@ -527,7 +540,10 @@ export const salesInvoiceLines = sqliteTable(
     position: integer("position").notNull(),
   
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
-    discountValue: text("discount_value").notNull().default("0"),},
+    discountValue: text("discount_value").notNull().default("0"),
+    /** Unit of measure (IBT-130): the item's unit, or the default unit for free-text lines. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
+  },
   (table) => [
     index("sales_invoice_lines_invoice_idx").on(table.invoiceId),
     index("sales_invoice_lines_project_idx").on(table.projectId),
@@ -924,10 +940,14 @@ export const salesCreditNoteLines = sqliteTable(
     position: integer("position").notNull(),
   
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
-    discountValue: text("discount_value").notNull().default("0"),},
+    discountValue: text("discount_value").notNull().default("0"),
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
+    itemId: text("item_id").references(() => inventoryItems.id),
+  },
   (table) => [
     index("sales_credit_note_lines_note_idx").on(table.creditNoteId),
     index("sales_credit_note_lines_project_idx").on(table.projectId),
+    index("sales_credit_note_lines_item_idx").on(table.itemId),
   ],
 );
 

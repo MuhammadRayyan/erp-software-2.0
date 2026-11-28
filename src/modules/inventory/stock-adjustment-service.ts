@@ -52,7 +52,7 @@ function parseSignedQuantity(value: string) {
 
 export function listStockAdjustments(businessId: string, userId: string) {
   return getBusinessDb(businessId, userId).sqlite.prepare(`
-    SELECT sa.*, i.name AS item_name, i.sku, i.unit_name, l.code AS location_code,
+    SELECT sa.*, i.name AS item_name, i.sku, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name, l.code AS location_code,
       COALESCE((
         SELECT value_delta_minor
         FROM inventory_movements m
@@ -72,7 +72,7 @@ export function getStockAdjustment(
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const adjustment = sqlite.prepare(`
-    SELECT sa.*, i.name AS item_name, i.sku, i.unit_name,
+    SELECT sa.*, i.name AS item_name, i.sku, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
       i.inventory_asset_account_id, l.code AS location_code, l.name AS location_name,
       COALESCE((
         SELECT value_delta_minor
@@ -110,7 +110,7 @@ function postAdjustment(
   replace: boolean,
 ) {
   const item = sqlite.prepare(`
-    SELECT name, unit_name, inventory_asset_account_id
+    SELECT name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name, inventory_asset_account_id
     FROM inventory_items
     WHERE id = ?
   `).get(adjustment.itemId) as {

@@ -1,3 +1,4 @@
+import { resolveUnitId } from "@/modules/units-of-measure/uom-service";
 import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -90,6 +91,24 @@ export interface ManagerImportResult {
 }
 
 // ---------------------------------------------------------------------------
+/**
+ * Manager stores the unit as free text. Known spellings map to an existing unit;
+ * anything else becomes a new inactive unit flagged "needs code" in Settings.
+ */
+function importUnitId(sqlite: Database.Database, raw: string | null | undefined, now: string): string {
+  const text = (raw ?? "").trim();
+  const generic = !text || /^(units?|each|ea|nos?)$/i.test(text);
+  const existing = generic
+    ? (sqlite.prepare("SELECT id FROM units_of_measure WHERE is_default = 1").get() as { id: string } | undefined)?.id
+    : resolveUnitId(sqlite, text);
+  if (existing) return existing;
+  const code = text.toLowerCase().replace(/\s+/g, "-").slice(0, 30);
+  const id = `uom_import_${code.replace(/[^a-z0-9]+/g, "_")}`;
+  sqlite.prepare("INSERT OR IGNORE INTO units_of_measure (id, code, name, unece_code, is_active, created_at, updated_at) VALUES (?, ?, ?, NULL, 0, ?, ?)")
+    .run(id, code, text.slice(0, 60), now, now);
+  return resolveUnitId(sqlite, code) ?? id;
+}
+
 /** Manager keeps a free-text address; the first line becomes line 1, the rest line 2. */
 export function splitManagerAddress(text: string | null | undefined): { line1: string | null; line2: string | null } {
   const lines = (text ?? "").split(/\r?\n/).map((line) => line.trim().replace(/,$/, "")).filter(Boolean);
@@ -641,7 +660,7 @@ export function importManagerBackupToNewBusiness(
       // 4.7 Insert Inventory Items
       const insertItem = context.sqlite.prepare(`
         INSERT OR IGNORE INTO inventory_items (
-          id, sku, name, description, unit_name, sales_price_minor, purchase_price_minor,
+          id, sku, name, description, unit_id, sales_price_minor, purchase_price_minor,
           sales_account_id, inventory_asset_account_id, cost_of_sales_account_id, is_active, created_at, updated_at
         ) VALUES (
           ?, ?, ?, ?, ?, ?, ?,
@@ -664,7 +683,7 @@ export function importManagerBackupToNewBusiness(
           sku,
           item.name,
           null,
-          item.unitOfMeasure || "Units",
+          importUnitId(context.sqlite, item.unitOfMeasure, now),
           Math.max(0, managerAmountToMinor(item.salesUnitPrice || 0, itemMinorUnit, "Item sales price")),
           Math.max(0, managerAmountToMinor(item.purchaseUnitPrice || 0, itemMinorUnit, "Item purchase price")),
           now,
@@ -679,7 +698,7 @@ export function importManagerBackupToNewBusiness(
           null,
           `${asset.name}${asset.category ? ` (${asset.category})` : ""}`,
           "Fixed Asset / Workshop Equipment",
-          "Units",
+          importUnitId(context.sqlite, "Units", now),
           0,
           0,
           now,
@@ -1481,6 +1500,18 @@ export function importManagerBackupToNewBusiness(
         });
         ledgerStats.journalsPosted += 1;
       }
+
+      // Imported lines take their item's unit, or the default unit for free-text lines.
+      context.sqlite.exec(`
+        UPDATE sales_invoice_lines SET unit_id = COALESCE(
+          (SELECT i.unit_id FROM inventory_items i WHERE i.id = sales_invoice_lines.item_id),
+          (SELECT u.id FROM units_of_measure u WHERE u.is_default = 1)
+        ) WHERE unit_id IS NULL;
+        UPDATE sales_credit_note_lines SET unit_id = COALESCE(
+          (SELECT i.unit_id FROM inventory_items i WHERE i.id = sales_credit_note_lines.item_id),
+          (SELECT u.id FROM units_of_measure u WHERE u.is_default = 1)
+        ) WHERE unit_id IS NULL;
+      `);
     })();
 
     // 5. Restore SQLite pragmas to runtime defaults

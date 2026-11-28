@@ -87,3 +87,36 @@ test("v44 consolidates party and business identity into single columns without l
   migrateBusinessDatabase(sqlite, "v44 test");
   assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM data_migration_log").get() as { n: number }).n, 4);
 });
+
+test("v45 turns free-text item units into unit references with UN/ECE codes", () => {
+  const sqlite = new Database(":memory:");
+  sqlite.pragma("foreign_keys = ON");
+  runMigrations(sqlite, { label: "v44", migrations: businessMigrations.filter((m) => m.version <= 44) });
+  const now = "2026-01-01T00:00:00.000Z";
+  const account = (sqlite.prepare("SELECT id FROM accounts LIMIT 1").get() as { id: string }).id;
+  const taxCode = (sqlite.prepare("SELECT id FROM tax_codes LIMIT 1").get() as { id: string }).id;
+  sqlite.prepare(`INSERT INTO customers (id, name, created_at, updated_at) VALUES ('c1', 'Customer', ?, ?)`).run(now, now);
+  sqlite.prepare(`INSERT INTO sales_invoices (id, invoice_number, customer_id, invoice_date, due_date, subtotal_minor, tax_minor, total_minor, created_by, created_at, updated_at, exchange_rate_date) VALUES ('x', 'INV-1', 'c1', '2026-01-01', '2026-01-01', 0, 0, 0, 'u', ?, ?, '2026-01-01')`).run(now, now);
+  const item = sqlite.prepare(`INSERT INTO inventory_items (id, sku, name, unit_name, sales_account_id, inventory_asset_account_id, cost_of_sales_account_id, created_at, updated_at) VALUES (?, ?, ?, ?, '${account}', '${account}', '${account}', ?, ?)`);
+  item.run("i-pcs", "A", "Widget", "pcs", now, now);
+  item.run("i-units", "B", "Gadget", "Units", now, now);
+  item.run("i-kgs", "C", "Flour", "Kgs", now, now);
+  item.run("i-pallet", "D", "Pallet goods", "Pallets", now, now);
+  sqlite.prepare(`INSERT INTO sales_invoice_lines (id, invoice_id, description, quantity_micros, unit_price_minor, sales_account_id, tax_code_id, item_id, net_amount_minor, tax_amount_minor, gross_amount_minor, position) VALUES ('l-item', 'x', 'w', 10000, 100, ?, ?, 'i-pcs', 100, 5, 105, 0), ('l-free', 'x', 'service', 10000, 100, ?, ?, NULL, 100, 5, 105, 1)`).run(account, taxCode, account, taxCode);
+
+  migrateBusinessDatabase(sqlite, "v45 test");
+
+  assert.ok(!columns(sqlite, "inventory_items").includes("unit_name"));
+  assert.ok(!columns(sqlite, "sales_invoice_lines").includes("unit_of_measure"));
+  const unitOf = (id: string) => sqlite.prepare("SELECT u.code, u.unece_code AS unece FROM inventory_items i JOIN units_of_measure u ON u.id = i.unit_id WHERE i.id = ?").get(id) as { code: string; unece: string | null };
+  assert.deepEqual(unitOf("i-pcs"), { code: "pcs", unece: "H87" });
+  assert.deepEqual(unitOf("i-units"), { code: "ea", unece: "C62" }, "generic spellings map to the C62 unit");
+  assert.deepEqual(unitOf("i-kgs"), { code: "kg", unece: "KGM" });
+  assert.deepEqual(unitOf("i-pallet"), { code: "pallets", unece: null }, "unknown spellings become a unit that needs a code");
+  const defaultUnit = sqlite.prepare("SELECT code FROM units_of_measure WHERE is_default = 1").get() as { code: string };
+  assert.equal(defaultUnit.code, "ea");
+  const lineUnit = (id: string) => (sqlite.prepare("SELECT u.code FROM sales_invoice_lines l JOIN units_of_measure u ON u.id = l.unit_id WHERE l.id = ?").get(id) as { code: string }).code;
+  assert.equal(lineUnit("l-item"), "pcs");
+  assert.equal(lineUnit("l-free"), "ea");
+  assert.deepEqual(sqlite.prepare("PRAGMA foreign_key_check(inventory_items)").all(), []);
+});

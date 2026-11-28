@@ -20,7 +20,7 @@ export default async function UnitsOfMeasurePage({
     <SettingsShell
       businessId={businessId}
       title="Units of Measure"
-      description="Maintain standard packaging and quantity units (pcs, hrs, kg, boxes) for products and commercial documents."
+      description="Units for items and document lines. Each unit carries the UN/ECE code used on e-invoices; the default unit applies to lines without an item."
     >
       <UomManager businessId={businessId} units={units} />
     </SettingsShell>

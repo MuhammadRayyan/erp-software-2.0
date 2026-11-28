@@ -17,6 +17,7 @@ import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import { storedRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 
@@ -102,12 +103,14 @@ function insertLines(
     salesAccountId: line.salesAccountId,
     taxCodeId: line.taxCodeId,
     projectId: line.projectId || null,
+    itemId: line.itemId || null,
     netAmountMinor: line.netAmountMinor,
     taxAmountMinor: line.taxAmountMinor,
     grossAmountMinor: line.grossAmountMinor,
     position: line.lineIndex,
   }));
   db.insert(salesCreditNoteLines).values(linesArray).run();
+  assignLineUnits(db, "sales_credit_note_lines", "credit_note_id", noteId);
 }
 
 
@@ -190,6 +193,9 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   const rate = storedRateSnapshot(context.sqlite, invoice);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true });
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: false, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax });
+  // Credit notes do not move stock, so items are not "supported" by the calculator;
+  // the item reference is still stored for the e-invoice line (name, unit, type).
+  lines.forEach((line, index) => { line.itemId = data.lines[index]?.itemId || null; });
   const amounts = totalsForLines(lines);
   const creditable = creditableInvoiceAmount(context.sqlite, invoice.id, noteId);
   if (amounts.totalMinor > creditable) {

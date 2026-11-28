@@ -185,7 +185,7 @@ test("quick-create input schemas validate minimal payloads and server actions gu
   assert.equal(
     inventoryItemInputSchema.safeParse({
       name: "Widget Pro",
-      unitName: "pcs",
+      unitId: "pcs",
       salesAccountId: "acct-sales",
       inventoryAssetAccountId: "acct-asset",
       costOfSalesAccountId: "acct-cogs",
@@ -195,7 +195,7 @@ test("quick-create input schemas validate minimal payloads and server actions gu
   assert.equal(
     inventoryItemInputSchema.safeParse({
       name: "",
-      unitName: "pcs",
+      unitId: "pcs",
       salesAccountId: "acct-sales",
       inventoryAssetAccountId: "acct-asset",
       costOfSalesAccountId: "acct-cogs",

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
+import { selectComboboxOption } from './helpers/combobox';
 
 test.describe('Settings Reactivity, PDF Generations, and System Health Flows', () => {
   test.beforeEach(async ({ page }) => {
@@ -47,6 +48,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
     const uomCode = `bx${Date.now().toString().slice(-4)}`;
     await page.locator('#uom-code').fill(uomCode);
     await page.locator('#uom-name').fill('Master Carton of 50');
+    await selectComboboxOption(page, page.locator('#uom-unece'), 'XBX — Box');
     await page.getByRole('button', { name: /add unit/i }).click();
     await expect(page.getByText(uomCode).first()).toBeVisible({ timeout: 10000 });
   });

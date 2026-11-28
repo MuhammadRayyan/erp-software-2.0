@@ -3427,6 +3427,11 @@ export const businessMigrations = [
       name: "einvoicing_identity_consolidation",
       up: (sqlite) => migrateIdentityConsolidation(sqlite),
     },
+    {
+      version: 45,
+      name: "einvoicing_units_items_tax_codes",
+      up: (sqlite) => migrateUnitsItemsTaxCodes(sqlite),
+    },
   ] satisfies readonly SqliteMigration[];
 
 // ---------------------------------------------------------------------------
@@ -3679,6 +3684,110 @@ function migrateIdentityConsolidation(sqlite: Database.Database) {
 
 
 
+
+// ---------------------------------------------------------------------------
+// v45: UN/ECE unit codes, item unit as a reference, item type / HS code,
+// exemption reason on tax codes, line units (E-invoicing plan, Phase 0.2/0.3).
+// ---------------------------------------------------------------------------
+
+/** UN/ECE Rec 20 code for the units the app seeds and common free-text spellings. */
+const V45_UNECE: Record<string, string> = {
+  pcs: "H87", pc: "H87", piece: "H87", pieces: "H87",
+  ea: "C62", each: "C62", unit: "C62", units: "C62", nos: "C62", no: "C62",
+  hrs: "HUR", hr: "HUR", hour: "HUR", hours: "HUR",
+  days: "DAY", day: "DAY",
+  kg: "KGM", kgs: "KGM", kilogram: "KGM", kilograms: "KGM",
+  g: "GRM", gram: "GRM", grams: "GRM",
+  m: "MTR", meter: "MTR", meters: "MTR", metre: "MTR", metres: "MTR",
+  box: "XBX", boxes: "XBX",
+  set: "SET", sets: "SET",
+  ltr: "LTR", l: "LTR", liter: "LTR", liters: "LTR", litre: "LTR", litres: "LTR",
+  ton: "TNE", tons: "TNE", tonne: "TNE", tonnes: "TNE",
+  sqm: "MTK", m2: "MTK",
+  month: "MON", months: "MON",
+  pack: "XPK", packs: "XPK",
+};
+
+function migrateUnitsItemsTaxCodes(sqlite: Database.Database) {
+  const columns = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+  const tableExists = (table: string) => Boolean(sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
+  const addColumn = (table: string, column: string, definition: string) => {
+    if (tableExists(table) && !columns(table).includes(column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  };
+  const dropColumn = (table: string, column: string) => {
+    if (tableExists(table) && columns(table).includes(column)) sqlite.exec(`ALTER TABLE ${table} DROP COLUMN ${column};`);
+  };
+  const now = new Date().toISOString();
+
+  // --- Units: UN/ECE code and one default unit for free-text lines ----------
+  addColumn("units_of_measure", "unece_code", "TEXT");
+  addColumn("units_of_measure", "is_default", "INTEGER NOT NULL DEFAULT 0");
+  sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS units_of_measure_default_idx ON units_of_measure(is_default) WHERE is_default = 1;`);
+  const setCode = sqlite.prepare("UPDATE units_of_measure SET unece_code = ? WHERE id = ? AND unece_code IS NULL");
+  for (const unit of sqlite.prepare("SELECT id, code, name FROM units_of_measure").all() as { id: string; code: string; name: string }[]) {
+    const code = V45_UNECE[unit.code.trim().toLowerCase()] ?? V45_UNECE[unit.name.trim().toLowerCase()];
+    if (code) setCode.run(code, unit.id);
+  }
+  sqlite.prepare(`INSERT OR IGNORE INTO units_of_measure (id, code, name, unece_code, is_active, created_at, updated_at) VALUES ('uom_ea', 'ea', 'Each', 'C62', 1, ?, ?)`).run(now, now);
+  if (!sqlite.prepare("SELECT 1 FROM units_of_measure WHERE is_default = 1").get()) {
+    sqlite.exec(`UPDATE units_of_measure SET is_default = 1 WHERE id = (SELECT id FROM units_of_measure WHERE code = 'ea' ORDER BY created_at LIMIT 1);`);
+  }
+
+  // --- Items: unit reference instead of free text --------------------------
+  addColumn("inventory_items", "unit_id", "TEXT REFERENCES units_of_measure(id)");
+  addColumn("inventory_items", "item_type", "TEXT NOT NULL DEFAULT 'G' CHECK (item_type IN ('G', 'S', 'B'))");
+  addColumn("inventory_items", "hs_code", "TEXT");
+  if (columns("inventory_items").includes("unit_name")) {
+    const units = sqlite.prepare("SELECT id, code, name FROM units_of_measure").all() as { id: string; code: string; name: string }[];
+    const byKey = new Map<string, string>();
+    for (const unit of units) {
+      byKey.set(unit.code.trim().toLowerCase(), unit.id);
+      if (!byKey.has(unit.name.trim().toLowerCase())) byKey.set(unit.name.trim().toLowerCase(), unit.id);
+    }
+    // Spellings of the same UN/ECE unit resolve to the unit that already carries that code.
+    const byUnece = new Map((sqlite.prepare("SELECT id, unece_code FROM units_of_measure WHERE unece_code IS NOT NULL ORDER BY created_at").all() as { id: string; unece_code: string }[])
+      .reverse().map((unit) => [unit.unece_code, unit.id]));
+    const insertUnit = sqlite.prepare("INSERT INTO units_of_measure (id, code, name, unece_code, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)");
+    const setUnit = sqlite.prepare("UPDATE inventory_items SET unit_id = ? WHERE id = ?");
+    const items = sqlite.prepare("SELECT id, unit_name FROM inventory_items WHERE unit_id IS NULL").all() as { id: string; unit_name: string | null }[];
+    for (const item of items) {
+      const raw = (item.unit_name ?? "").trim() || "ea";
+      const key = raw.toLowerCase();
+      let unitId = byKey.get(key) ?? (V45_UNECE[key] ? byUnece.get(V45_UNECE[key]) : undefined);
+      if (!unitId) {
+        // Unknown spelling: a new unit without a UN/ECE code ("needs code" in Settings > Units).
+        unitId = `uom_${key.replace(/[^a-z0-9]+/g, "_").slice(0, 24)}_${item.id.slice(0, 8)}`;
+        insertUnit.run(unitId, key.slice(0, 30), raw.slice(0, 60), V45_UNECE[key] ?? null, now, now);
+        byKey.set(key, unitId);
+      }
+      setUnit.run(unitId, item.id);
+    }
+  }
+  sqlite.exec(`CREATE INDEX IF NOT EXISTS inventory_item_unit_idx ON inventory_items(unit_id);`);
+  dropColumn("inventory_items", "unit_name");
+  dropColumn("inventory_items", "unit_of_measure");
+
+  // --- Document lines -------------------------------------------------------
+  // The v27 unit_of_measure text columns were never read or written.
+  for (const table of [
+    "sales_invoice_lines", "sales_quote_lines", "sales_order_lines", "purchase_invoice_lines",
+    "purchase_quote_lines", "purchase_order_lines", "delivery_note_lines", "goods_receipt_lines",
+  ]) dropColumn(table, "unit_of_measure");
+  addColumn("sales_invoice_lines", "unit_id", "TEXT REFERENCES units_of_measure(id)");
+  addColumn("sales_credit_note_lines", "unit_id", "TEXT REFERENCES units_of_measure(id)");
+  addColumn("sales_credit_note_lines", "item_id", "TEXT REFERENCES inventory_items(id)");
+  sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS sales_credit_note_lines_item_idx ON sales_credit_note_lines(item_id);
+    UPDATE sales_invoice_lines SET unit_id = COALESCE(
+      (SELECT i.unit_id FROM inventory_items i WHERE i.id = sales_invoice_lines.item_id),
+      (SELECT id FROM units_of_measure WHERE is_default = 1)
+    ) WHERE unit_id IS NULL;
+    UPDATE sales_credit_note_lines SET unit_id = (SELECT id FROM units_of_measure WHERE is_default = 1) WHERE unit_id IS NULL;
+  `);
+
+  // --- Tax codes ------------------------------------------------------------
+  addColumn("tax_codes", "exemption_reason_code", "TEXT");
+}
 
 export function upgradeToPhase15(db: Database.Database) {
   db.exec(`

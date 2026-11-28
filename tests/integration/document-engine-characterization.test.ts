@@ -76,15 +76,15 @@ const customer2Id = createCustomer(businessId, adminId, { name: "Characterizatio
 const supplierId = createSupplier(businessId, adminId, { name: "Characterization Supplier FZE", defaultCurrencyCode: "AED", isActive: true });
 const projectId = createProject(businessId, adminId, { code: "CHAR-PRJ", name: "Characterization Project", customerId, status: "active" });
 const itemA = saveInventoryItem(businessId, adminId, {
-  sku: "CHAR-A", name: "Characterization Widget A", unitName: "pcs", salesPrice: "50.00", purchasePrice: "20.00",
+  sku: "CHAR-A", name: "Characterization Widget A", unitId: "pcs", salesPrice: "50.00", purchasePrice: "20.00",
   salesAccountId: seedItem.sales_account_id, inventoryAssetAccountId: seedItem.inventory_asset_account_id, costOfSalesAccountId: seedItem.cost_of_sales_account_id,
 });
 const itemB = saveInventoryItem(businessId, adminId, {
-  sku: "CHAR-B", name: "Characterization Widget B", unitName: "box", salesPrice: "80.00", purchasePrice: "30.00",
+  sku: "CHAR-B", name: "Characterization Widget B", unitId: "box", salesPrice: "80.00", purchasePrice: "30.00",
   salesAccountId: seedItem.sales_account_id, inventoryAssetAccountId: seedItem.inventory_asset_account_id, costOfSalesAccountId: seedItem.cost_of_sales_account_id,
 });
 const itemC = saveInventoryItem(businessId, adminId, {
-  sku: "CHAR-C", name: "Characterization Widget C", unitName: "kg", salesPrice: "", purchasePrice: "",
+  sku: "CHAR-C", name: "Characterization Widget C", unitId: "kg", salesPrice: "", purchasePrice: "",
   salesAccountId: seedItem.sales_account_id, inventoryAssetAccountId: seedItem.inventory_asset_account_id, costOfSalesAccountId: seedItem.cost_of_sales_account_id,
 });
 const locationId = saveInventoryLocation(businessId, adminId, { code: "CHAR", name: "Characterization Store", isActive: true });

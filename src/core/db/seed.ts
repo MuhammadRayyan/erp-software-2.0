@@ -367,7 +367,7 @@ export async function seedDemoData() {
     const existing = listInventoryItemOptions(business.id, admin.id).find((item) => item.sku === sku);
     if (existing) return existing.id;
     return saveInventoryItem(business.id, admin.id, {
-      sku, name, description: "Compact Phase 4 demo inventory item", unitName,
+      sku, name, description: "Compact Phase 4 demo inventory item", unitId: unitName,
       salesPrice, purchasePrice, salesAccountId: settings.defaultSalesAccountId,
       inventoryAssetAccountId: settings.defaultInventoryAssetAccountId,
       costOfSalesAccountId: settings.defaultCostOfSalesAccountId, isActive: true,

@@ -202,7 +202,7 @@ test("3. Complete Sales Cycle Audit: Revision Lifecycle & Downstream Transformat
   const itemId = saveInventoryItem(businessId, adminId, {
     name: "Enterprise Cloud Hosting Subscription",
     sku: "SRV-CLOUD-01",
-    unitName: "unit",
+    unitId: "ea",
     salesPrice: "500.00",
     purchasePrice: "250.00",
     inventoryAssetAccountId: assetAccount,

@@ -146,7 +146,7 @@ test("Comprehensive ERP Full In-Depth Functional & Financial Verification", asyn
       name: "High Performance Server Blade X10",
       sku: "SRV-X10",
       description: "Enterprise Server Blade",
-      unitName: "unit",
+      unitId: "ea",
       purchasePrice: "10000.00",
       salesPrice: "15000.00",
       inventoryAssetAccountId: assetAccount,

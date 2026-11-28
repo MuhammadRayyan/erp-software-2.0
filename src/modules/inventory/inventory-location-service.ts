@@ -22,7 +22,7 @@ export function getInventoryLocation(businessId: string, userId: string, locatio
   const { sqlite } = getBusinessDb(businessId, userId);
   const location = sqlite.prepare("SELECT * FROM inventory_locations WHERE id = ?").get(locationId) as Record<string, unknown> | undefined;
   if (!location) return null;
-  const stock = sqlite.prepare(`SELECT i.id, i.sku, i.name, i.unit_name,
+  const stock = sqlite.prepare(`SELECT i.id, i.sku, i.name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
     SUM(m.quantity_delta_micros) AS quantity_micros, SUM(m.value_delta_minor) AS value_minor
     FROM inventory_movements m INNER JOIN inventory_items i ON i.id = m.item_id
     WHERE m.location_id = ? GROUP BY i.id HAVING quantity_micros <> 0 OR value_minor <> 0 ORDER BY i.name`)

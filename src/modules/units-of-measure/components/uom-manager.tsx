@@ -11,7 +11,11 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { FormError } from "@/components/form-error";
 import type { UnitOfMeasure } from "../uom-service";
-import { createUnitOfMeasureAction, deleteUnitOfMeasureAction, toggleUnitOfMeasureAction } from "../actions";
+import { createUnitOfMeasureAction, deleteUnitOfMeasureAction, setDefaultUnitAction, setUnitUneceCodeAction, toggleUnitOfMeasureAction } from "../actions";
+import { Combobox } from "@/components/ui/combobox";
+import { UNECE_UNITS } from "@/modules/einvoicing/domain/codelists/generated/units";
+
+const UNECE_OPTIONS = UNECE_UNITS.map((unit) => ({ value: unit.code, label: `${unit.code} — ${unit.name}`, keywords: [unit.name] }));
 
 export function UomManager({
   businessId,
@@ -24,17 +28,18 @@ export function UomManager({
   const canEdit = useActionPermission("edit");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
+  const [uneceCode, setUneceCode] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
   async function handleAdd() {
-    if (!code.trim() || !name.trim()) {
-      setError("Please provide both unit code (e.g. 'box') and name (e.g. 'Boxes').");
+    if (!code.trim() || !name.trim() || !uneceCode) {
+      setError("Provide the unit code (e.g. 'box'), name (e.g. 'Boxes') and its UN/ECE code.");
       return;
     }
     setPending(true);
     setError("");
-    const res = await createUnitOfMeasureAction(businessId, code, name);
+    const res = await createUnitOfMeasureAction(businessId, code, name, uneceCode);
     setPending(false);
     if (res.error) {
       setError(res.error);
@@ -42,6 +47,7 @@ export function UomManager({
     }
     setCode("");
     setName("");
+    setUneceCode("");
     toast.success("Unit of measure added.");
     router.refresh();
   }
@@ -55,6 +61,27 @@ export function UomManager({
       return;
     }
     toast.success("Unit of measure removed.");
+    router.refresh();
+  }
+
+  async function handleUneceChange(id: string, value: string) {
+    if (!value) return;
+    const res = await setUnitUneceCodeAction(businessId, id, value);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("E-invoice unit code saved.");
+    router.refresh();
+  }
+
+  async function handleMakeDefault(id: string) {
+    const res = await setDefaultUnitAction(businessId, id);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Default unit changed.");
     router.refresh();
   }
 
@@ -99,7 +126,19 @@ export function UomManager({
               className="h-9"
             />
           </div>
-          <Button permission="edit" onClick={handleAdd} disabled={pending || !code.trim() || !name.trim()}>
+          <div className="w-72 space-y-1.5">
+            <Label htmlFor="uom-unece">E-invoice code (UN/ECE)</Label>
+            <Combobox
+              id="uom-unece"
+              value={uneceCode}
+              onValueChange={setUneceCode}
+              options={UNECE_OPTIONS}
+              placeholder="Search e.g. box, piece, hour…"
+              searchPlaceholder="Search UN/ECE units…"
+              disabled={!canEdit || pending}
+            />
+          </div>
+          <Button permission="edit" onClick={handleAdd} disabled={pending || !code.trim() || !name.trim() || !uneceCode}>
             <Plus className="size-4" /> Add Unit
           </Button>
         </div>
@@ -118,6 +157,8 @@ export function UomManager({
               <tr>
                 <th className="w-24">Code</th>
                 <th>Unit Name</th>
+                <th className="w-72">E-invoice code</th>
+                <th className="w-28">Default</th>
                 <th className="w-28">Status</th>
                 <th className="w-24 text-right!">Action</th>
               </tr>
@@ -131,6 +172,30 @@ export function UomManager({
                     </Badge>
                   </td>
                   <td className="font-medium">{u.name}</td>
+                  <td>
+                    <div className="flex items-center gap-2">
+                      <Combobox
+                        size="sm"
+                        ariaLabel={`UN/ECE code for ${u.name}`}
+                        value={u.uneceCode ?? ""}
+                        onValueChange={(value) => handleUneceChange(u.id, value)}
+                        options={UNECE_OPTIONS}
+                        placeholder="Choose code"
+                        searchPlaceholder="Search UN/ECE units…"
+                        disabled={!canEdit || pending}
+                      />
+                      {!u.uneceCode && <Badge tone="warning">Needs code</Badge>}
+                    </div>
+                  </td>
+                  <td>
+                    {u.isDefault ? (
+                      <Badge tone="info">Default</Badge>
+                    ) : (
+                      <Button permission="edit" variant="ghost" size="sm" onClick={() => handleMakeDefault(u.id)} disabled={!u.isActive || pending}>
+                        Make default
+                      </Button>
+                    )}
+                  </td>
                   <td>
                     <button
                       type="button"

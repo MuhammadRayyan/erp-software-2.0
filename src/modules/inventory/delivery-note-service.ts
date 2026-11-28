@@ -69,7 +69,7 @@ function postDelivery(
 
   for (const line of lines) {
     const item = sqlite.prepare(`
-      SELECT name, unit_name, inventory_asset_account_id, cost_of_sales_account_id
+      SELECT name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name, inventory_asset_account_id, cost_of_sales_account_id
       FROM inventory_items
       WHERE id = ?
     `).get(line.itemId) as ItemAccounts | undefined;
@@ -271,7 +271,7 @@ export function getDeliveryNote(businessId: string, userId: string, deliveryId: 
   `).get(deliveryId) as (Record<string, unknown> & { notes: string | null }) | undefined;
   if (!delivery) return null;
   const lines = sqlite.prepare(`
-    SELECT dnl.*, i.sku, i.name AS item_name, i.unit_name,
+    SELECT dnl.*, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
       COALESCE(-(
         SELECT value_delta_minor
         FROM inventory_movements im
