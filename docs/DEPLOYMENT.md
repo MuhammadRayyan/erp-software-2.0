@@ -51,6 +51,23 @@ docker exec modern-erp curl -s localhost:3000/api/health
 
 Caddy writes an access log to `/data/access.log` in the Caddy volume (rotated at 10 MB, 5 files kept); `Cookie` and `Authorization` headers are redacted.
 
+## E-invoicing foundations (business schema v44–v49)
+
+The E-invoicing Phase 0 release ([EINVOICING_PLAN.md](EINVOICING_PLAN.md), [CHANGELOG](CHANGELOG.md)) changes customer, supplier, business, unit and item data. Before deploying it:
+
+1. Take the usual pre-deploy backup, then run the migration report on a **copy** of each production business database; the source file is opened read-only and never changed:
+   ```bash
+   npx tsx --import ./scripts/server-only-node.mjs scripts/einvoicing/migration-report.ts /path/to/copy/business.sqlite
+   ```
+   It exits non-zero if rows are lost, the integrity check fails or foreign keys break. Review the listed `data_migration_log` entries (values the migration discarded, such as a supplier TRN that differed between the two old columns) with the business owner.
+2. The migrations run automatically at deploy like any other. They are one-way: rolling back the image after v44 needs the pre-deploy backup.
+
+Runtime changes:
+
+- **Background jobs**: a job runner starts with the server (one 15-second timer, a read-only scan of every business file every 10 minutes). Nothing enqueues jobs until Phase 1. Set `ERP_BACKGROUND_JOBS=off` to disable it.
+- **Restored backups** arrive with e-invoicing disabled, provider credentials removed and unsent e-invoices held; the activity log notes it and warns when another business uses the same TRN.
+- **PINT AE validator**: `saxon-js` is bundled, but the OpenPeppol artefacts are not in the repository or the image (their redistribution terms are unclear). Phase 0 never validates in production. Phase 1 must decide whether the image build fetches them (`scripts/einvoicing/fetch-pint-artefacts.mjs`, hash-pinned) or they are fetched on first use. Validation needs roughly 440 MB per process; with `mem_limit: 3g` it must run in the worker pool.
+
 ## Runtime secrets
 
 Production credentials live in `/opt/modern-erp/runtime.env`, mode 0600. They are injected at runtime and excluded from Docker's build context. The image must contain no `.env`, local keys, or business backup. Authentication refuses missing, short, and known placeholder secrets. Trusted origins come only from explicit configured origins, with HTTPS required for public production hosts.

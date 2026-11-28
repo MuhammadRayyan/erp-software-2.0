@@ -1,7 +1,7 @@
 # E-Invoicing (UAE PINT AE) — Phase 0 and Phase 1 Plan
 
 Status: Phase 0 implemented on branch `feat/einvoicing-phase-0` (2026-11-28), including D3 (category-level VAT). Written 2026-11-27.
-Sources: OpenPeppol PINT AE 1.0.4 and 1.0.5 spec pages and `resources.zip`, MoF E-Invoicing Guidelines v1.0 (23 Feb 2026), Ministerial Decision 243/2025, a code trace of this repo, and the removed module at `git show 5cf329e^:src/modules/einvoicing/`.
+Sources: OpenPeppol PINT AE 1.0.4 spec pages and `resources.zip`, MoF E-Invoicing Guidelines v1.0 (23 Feb 2026), Ministerial Decision 243/2025, a code trace of this repo, and the removed module at `git show 5cf329e^:src/modules/einvoicing/`.
 
 **How to use this plan.** This is a direction, not a set of hard rules. Before implementing any step, re-check the current code and the current spec, research how the step is best done for this app and its future, and choose the better approach if one is found. Where the implementation departs from this plan, update the plan and note why. The parts that are fixed are the recorded owner decisions in section 8 and the legal requirements of the spec; column names, file layout, step order and technical choices are proposals.
 
@@ -17,8 +17,8 @@ Do not restore `src/modules/einvoicing` wholesale. It was a narrow prototype and
 |---|---|
 | Seller identity lived in `business_einvoice_settings` (legal name, address, city, emirate, country, registration id), synced from `business_profile` | Duplicate fields; the sync still runs today (`business-profile-service.ts:296`) and writes the emirate as "Dubai" instead of a code |
 | Buyer data was read live from `customers` at prepare time | Editing a customer after posting changed the e-invoice; nothing was frozen |
-| Targeted PINT AE 1.0.4 | 1.0.5 was released 17 Nov 2026 with 34 changes |
-| Emirate code list had `AJ` | Spec value is `AJM`; rule ibr-128-ae is enforced in 1.0.5 |
+| Hard-wired to PINT AE 1.0.4 file paths | Versions must be data (principle 7); 1.0.4 is still the current release (see 2) |
+| Emirate code list had `AJ` | Spec value is `AJM` (rule ibr-128-ae) |
 | Only VAT categories S and Z, AED only, all transaction flags rejected, discounts ignored | Exempt, out-of-scope, FX and discounted invoices could never be sent |
 | Missing mandatory terms: payment means (IBT-081), gross price and base quantity (IBT-148/149), line amount in AED (BTAE-10), line VAT in AED (BTAE-08), registration id type (BTAE-15/16) | Output would fail the official validator on normal invoices |
 | Units guessed from the free-text `inventory_items.unit_name` | Unmapped names blocked the invoice; non-item lines defaulted silently to C62 |
@@ -100,7 +100,7 @@ Identifiers: CustomizationID `urn:peppol:pint:billing-1@ae-1`, ProfileID `urn:pe
 - **Payment means**: 1, 10 cash, 20 cheque, 21 draft, 30 credit transfer, 49 direct debit, 54 credit card, 55 debit card, 68 online service.
 - **Flag consequences**: free zone needs a beneficiary id; margin scheme forces category N; summary invoice needs an invoicing period; disclosed agent needs the principal's TRN; e-commerce and export need a deliver-to address (export: country not AE).
 - **Arithmetic** (enforced by Schematron):
-  - line net = quantity × (net price ÷ base quantity) + charges − allowances, ±0.02 in 1.0.5;
+  - line net = quantity × (net price ÷ base quantity) + charges − allowances, compared after rounding to 2 decimals with no tolerance (ibr-147-ae, 1.0.4);
   - IBT-106 = Σ line net, IBT-110 = Σ category tax, IBT-112 = IBT-109 + IBT-110, all exact at 2 decimals;
   - category tax = category taxable × rate ÷ 100, ±0.02;
   - unit price and quantity decimals are unrestricted; exchange rate max 6 decimals.
@@ -217,7 +217,7 @@ Each step is independently shippable and leaves the app working. Order matters w
 - **[RESEARCH]** list every reader of `tax_reference`, `billing_address`, `registered_address`, `business_profile.tax_id` and `inventory_items.unit_name` before dropping them (grep plus the document-template extractor and saved reports).
 
 ### 0.2 Code lists and master data
-- New `src/modules/einvoicing/domain/codelists/` holding emirates, units, VAT categories, exemption reasons, credit note reasons, payment means, registration types — generated from the genericode files in the 1.0.5 `resources.zip`, with the zip hash recorded.
+- New `src/modules/einvoicing/domain/codelists/` holding emirates, units, VAT categories, exemption reasons, credit note reasons, payment means, registration types — generated from the genericode files in the 1.0.4 `resources.zip`, with the zip hash recorded.
 - Units, items and tax-code changes from 4.3.
 - Replace the three hard-coded emirate arrays (for example `sales/invoices/new/page.tsx:104`) with the shared mapping.
 
@@ -238,7 +238,7 @@ These are needed regardless of e-invoicing and are the largest behavioural chang
 - **Numbering [DECISION]**: numbers are allocated at draft creation, so deleted drafts leave gaps, and an admin can lower the counter. Recommended: allocate at posting for sales invoices and credit notes, show drafts as "Draft", and forbid lowering the counter below the highest issued number. **[RESEARCH]** whether FTA guidance requires gap-free sequences or only uniqueness.
 
 ### 0.5 Calculation conformance
-- **Spike first**: build a throwaway generator for totals only and run 200+ generated invoices (many lines, mixed rates, discounts, tax-inclusive, FX) through the 1.0.5 Schematron.
+- **Spike first**: build a throwaway generator for totals only and run 200+ generated invoices (many lines, mixed rates, discounts, tax-inclusive, FX) through the 1.0.4 Schematron.
 - Known risk: VAT is rounded per line and summed. The validator checks category tax = taxable × rate within ±0.02, so an invoice with many lines can fail. **[DECISION]** after the spike: keep per-line rounding and block the rare failing invoice at readiness, or move to category-level VAT with remainder allocation to lines for new documents (touches `document-line-calculator.ts`, journals and VAT return; needs a calculation-version stamp so old documents are not recomputed).
 - Tax-inclusive documents: emit tax-exclusive amounts with a high-precision net unit price (price decimals are unrestricted). Verify in the spike.
 - Line discounts: emit as a line allowance (reason code 95) so line net = quantity × price − allowance.
@@ -250,7 +250,7 @@ These are needed regardless of e-invoicing and are the largest behavioural chang
 - **Background runner.** The app has no persistent queue, scheduler or retry; email is sent in-request. Add a small ticker started from `instrumentation.ts` that, per business database, picks due outbox rows with a lease. **[RESEARCH]**: how to enumerate businesses and open their SQLite files safely alongside the idle-close logic (`core/db/business.ts:71`); behaviour with more than one Node process; whether to make it a generic `background_jobs` table that email can later use.
 - **Restore sanitisation hook.** `importBusinessBackup` copies the file verbatim, including provider environment, credentials and document statuses, into a new business. Add a post-restore step: set `asp_environment = 'disabled'`, clear credentials, move `Queued/Submitting/Failed` rows to a held state, and warn that another business with the same TRN exists.
 - **Permissions.** Register module key `einvoicing` with actions `view`, `submit`, `configure` in `core/permissions/module-access.ts`, nav and settings registry.
-- **Validator runtime.** Re-add `saxon-js` and compile the 1.0.5 Schematron to SEF with `xslt3`. **[RESEARCH]**: transform time and memory per invoice (run inside the existing worker-thread pool if slow); licence terms of saxon-js and of the Peppol artefacts for redistribution; whether `phive-rules` (Java) is useful as a second opinion in CI only.
+- **Validator runtime.** Re-add `saxon-js` and compile the 1.0.4 Schematron to SEF with `xslt3`. **[RESEARCH]**: transform time and memory per invoice (run inside the existing worker-thread pool if slow); licence terms of saxon-js and of the Peppol artefacts for redistribution; whether `phive-rules` (Java) is useful as a second opinion in CI only.
 
 ### 0.7 Remove leftovers
 - Demo e-invoice seed rows (`core/db/seed.ts:225–271`), dropped columns from 4.1–4.3, the profile sync, hidden form defaults that round-trip empty strings.
@@ -273,8 +273,8 @@ What was built, and where it departs from the steps above.
 
 | Strategy | Failing | Rule |
 |---|---|---|
-| A. Category VAT = sum of rounded line VAT (current app) | 11/250 (1-5 lines 0/156, 6-25 lines 1/59, 26-100 lines 10/35) | aligned-ibrp-s-09 (S category tolerance ±0.02) |
-| B. Category VAT = round(taxable × rate), allocated to lines | 0/250 | — |
+| A. VAT rounded per line and summed (calculation version 1, the app before D3) | 11/250 (1-5 lines 0/156, 6-25 lines 1/59, 26-100 lines 10/35) | aligned-ibrp-s-09 (S category tolerance ±0.02) |
+| B. VAT per category and rate, allocated to lines (calculation version 2, chosen) | 0/250 | — |
 
 Largest observed gap between summed line VAT and taxable × rate: 7.15 fils. Strategy B changes the total VAT of about 100 of the 250 invoices by a fil or two.
 
@@ -290,50 +290,85 @@ Largest observed gap between summed line VAT and taxable × rate: 7.15 fils. Str
 
 ## 6. Phase 1 — e-invoicing core, mock provider only
 
-Scope in: sales invoices and sales credit notes; type codes 380/381/480/81; categories S, Z, E, O; AED only; line discounts; standard transactions (`00000000`); buyers on Peppol, buyers not on e-invoicing (`…98`) and B2C exclusion.
-Scope out (clear "not supported yet" readiness message, model already carries the fields): foreign currency, transaction flags, reverse charge, margin scheme, exports, self-billing, document-level allowances, inbound, real ASP.
+Revised 2026-11-28 after Phase 0. Target: **PINT AE 1.0.4**. Phase 1 builds on what Phase 0 left in place; it adds no new master data except where noted.
+
+Scope in: sales invoices and sales credit notes; type codes 380/381 (480/81 for out-of-scope documents); categories S, Z, E, O; AED only (D5); line discounts; standard transactions (`00000000`); buyers on Peppol (endpoint from TRN), buyers not on e-invoicing (`9900000098`) and B2C exclusion (`einvoice_party_kind = consumer`); submission mode `manual` by default (D2), `auto_on_post` optional.
+Scope out (clear "not supported yet" readiness message; the canonical model already carries the fields): foreign currency, transaction flags, reverse charge (AE) and margin scheme (N), exports and deemed supply endpoints `…97`/`…99`, self-billing, document-level allowances and charges, inbound, a real ASP.
+
+### 6.0 What Phase 0 already provides
+
+| Need | Where it is now |
+|---|---|
+| Seller identity | `business_profile` (name, address, emirate slug, registration number) + `business_tax_settings.trn`; e-invoice-only fields in `business_einvoice_settings` (`legal_registration_type/authority`, `default_payment_means_code`, `default_payment_bank_account_id`, `submission_mode`, `asp_*`, `endpoint_identifier` override) read by `einvoicing/settings-service.ts` |
+| Buyer identity | `customers`: `legal_name`, `trn`, structured address, `country_subdivision` (emirate slug), `legal_registration_*`, `electronic_address(_scheme)`, `buyer_reference`, `einvoice_party_kind` |
+| Frozen party snapshot | `sales_invoices` / `sales_credit_notes` `seller_*` / `customer_*` columns (text) via `shared/document-party-snapshot.ts`; Phase 1 adds the structured snapshot in `canonical_json` |
+| Code lists and mappings | `einvoicing/domain/codelists` (generated from the 1.0.4 zip; emirate slug ↔ `DXB`; `pintVatCategory()`; `endpointFromTrn()`; registration types; payment means; credit reasons; exemption reasons; UN/ECE units) |
+| Lines | `unit_id` (→ `units_of_measure.unece_code`), `item_id` (→ `item_type`, `hs_code`), tax code (→ `vat_category`, `exemption_reason_code`), quantity via `storedQuantityToDecimal()` |
+| Payment | `sales_invoices.payment_means_code`, `payment_bank_account_id` → `bank_accounts.iban` |
+| Credit notes | `einvoice_reason_code`, `source_invoice_id`; "Cancel with credit note" (DL8.61.1.A) |
+| Amounts | Calculation version 2: category VAT equals taxable × rate exactly (D3); tax-inclusive lines emitted tax-exclusive with a derived net price (proven in the spike) |
+| Numbers | Fiscal number allocated at posting (D1); drafts never reach e-invoicing |
+| Document table | `einvoice_documents` with statuses `NotApplicable · NeedsData · Ready · Queued · Submitting · Submitted · Accepted · Rejected · Failed · Held`, outbox columns, DB immutability triggers; `einvoice_submissions` append-only |
+| Lock seam | `assertSourceMutable()` called by every writer (CI-enforced); `einvoicing/guard.ts` returns null today |
+| Queue | `background_jobs` + `src/core/jobs` runner (lease, backoff, dead letter), started from `instrumentation.ts` |
+| Validator | `pint-ae/v1.0.4/validator.ts` (saxon-js); artefacts fetched by `scripts/einvoicing/fetch-pint-artefacts.mjs` |
+| Restore safety | `restore-sanitizer.ts` disables the provider and holds unsent documents in a restored copy |
+| Permissions | module `einvoicing`: `view`, `submit`, `configure` |
 
 ### 6.1 Module layout
 
 ```
 src/modules/einvoicing/
-  domain/          canonical model, code lists, flag helpers, emirate/unit/tax mapping
-  readiness/       party, item and document checks (pure functions, shared with forms)
-  mapping/         posted source → canonical snapshot
-  pint-ae/v1.0.5/  xml generator, validator, artefacts + README with hashes
-  providers/       AspProvider interface, mock provider, registry
-  outbox/          state machine, queue pick/lease/retry, ticker handler
-  guard.ts         plugs e-invoice status into assertSourceMutable
-  ui/              settings form, status badge, document panel, register
+  domain/           code lists (done), canonical model, flags, quantity (done)
+  readiness/        party, item, document checks (pure; shared by forms, posting and the register)
+  mapping/          posted source → canonical snapshot
+  pint-ae/v1.0.4/   xml generator, validator (done), artefacts (fetched, gitignored)
+  providers/        AspProvider interface, mock provider, registry
+  outbox/           state machine, job handlers (einvoice.submit, einvoice.poll)
+  guard.ts          e-invoice status → assertSourceMutable (stub today)
+  restore-sanitizer.ts (done)
+  settings-service.ts (reader done; writer + form in Phase 1)
+  ui/               settings form, status badge, document panel, register
 ```
 
 ### 6.2 Steps
-1. **Canonical model** covering everything in 2.1 (parties with id types, payment, FX block, allowances, line item type and HS, AED line amounts). Versioned and JSON-serialisable.
-2. **Readiness rules** with stable rule ids and field paths; surfaced on customer, item and invoice forms as warnings and at posting as the document status.
-3. **Mapper** run inside the posting transaction: creates or replaces the `einvoice_documents` row with the snapshot; status `NotApplicable`, `NeedsData` or `Ready`. A mapper failure must never roll back posting.
-4. **XML generator 1.0.5** for Invoice and CreditNote, tested against the ~30 example XMLs shipped in `resources.zip`.
-5. **Validator** (PINT shared rules + AE rules), result stored in `validation_json`.
-6. **State machine and outbox**: `Ready → Queued → Submitting → Submitted → Accepted | Rejected`, `Failed` with backoff; idempotency key = UUID + payload hash; one submission row per attempt.
-7. **Mock provider** with scenarios, including delayed acceptance so the polling path is exercised.
-8. **Guard activation**: statuses from 4.5 lock the source; "Cancel with credit note" becomes the offered action.
-9. **UI**: E-invoicing settings page (only the fields in 4.1), status badge and panel on invoice and credit note pages, register with filters for `NeedsData`, `Rejected`, `Failed`, XML download, manual submit and retry, submission mode setting.
-10. **Environment rules**: every document records its environment. Leaving `mock` or `sandbox` resets non-production documents to `Ready` and keeps the attempt log; production statuses can never be reset.
-11. **Activity log** entries for submit, accept, reject, reset.
+
+1. **Canonical model** (`domain/canonical.ts`): seller, buyer (with registration type/authority, endpoint), payment (means, IBAN), totals, VAT breakdown, lines (unit code, item type, HS, exemption reason, allowance), credit-note reference and reason, FX block (unused in Phase 1). Versioned (`canonicalVersion`) and JSON-serialisable. Amounts as decimal strings, never floats.
+2. **Readiness rules** (`readiness/`): stable rule ids and field paths, e.g. seller TRN meets ibr-132-ae (`meetsPintAeTrnRule`), seller registration type, emirate present for AE addresses, buyer TRN or a predefined endpoint, unit has a UN/ECE code, goods have an HS code, exempt tax codes have an exemption reason, credit note has a reason, payment means 30 has an IBAN, AED only, invoice not only E/O lines (otherwise 480/81). Surfaced as warnings on the customer, item, tax-code and invoice forms and as `NeedsData` at posting.
+3. **Mapper** (`mapping/`), run inside the posting transaction of invoices and credit notes: creates or replaces the `einvoice_documents` row with `canonical_json` and status `NotApplicable` (disabled, consumer, out of Phase 1 scope — with `not_applicable_reason`), `NeedsData` or `Ready`. It reads master data once, at posting; XML is built only from the snapshot. A mapper failure is caught and recorded; it never rolls back posting. Amendments of a document that is still `Ready`/`NeedsData` rebuild the snapshot. Line ids are `position` + 1. Item name rule: item name, else the first line of the description.
+4. **XML generator 1.0.4** (`pint-ae/v1.0.4/xml-generator.ts`) for Invoice and CreditNote from the canonical model. Rules learnt in the spike: price `AllowanceCharge` with `BaseAmount` on every line (ibr-126-ae); `CommodityCode` for BTAE-13 and `ItemClassificationCode listID="HS"`; BTAE-10 is the line amount *including* VAT; E lines carry no line VAT; discounts as line allowances (reason 95); tax-inclusive lines emitted tax-exclusive. Golden tests against the official example XMLs (local, from the fetched zip) and committed fixtures we build ourselves.
+5. **Validation**: run the validator in the worker pool (`src/core/workers`; 90–330 ms and ~440 MB per process), store the result in `validation_json`; fatal issues → `NeedsData` with the rule ids mapped to readiness messages.
+6. **State machine and outbox** (`outbox/`): `Ready → Queued → Submitting → Submitted → Accepted | Rejected`, `Failed` with the queue's backoff and dead letter. Job kinds `einvoice.submit` and `einvoice.poll` on `background_jobs` (dedupe key = document id). Idempotency key = UUID + payload hash. One `einvoice_submissions` row per attempt. `Submitting` is entered inside the job's lease, so a crash leaves a reclaimable job, never a double send.
+7. **Mock provider** (`providers/mock`) with scenarios: accepted, provider rejected, exchange rejected, reporting rejected, transport error, delayed acceptance (exercises polling).
+8. **Guard activation** (`guard.ts`): `Queued`, `Submitting`, `Submitted`, `Accepted` and `Failed` block `fiscal`, `void` and `delete`; `internal` (accounts, projects) stays allowed; the error offers "Cancel with credit note". `Rejected`: editable only for validation rejections before reporting (see 9, rejection semantics).
+9. **UI**: Settings › E-invoicing page (`configure`): enable, environment (`mock` only in Phase 1), submission mode, seller registration type/authority, default payment means and bank account, endpoint override; nav entry and settings registry (`view`). Status badge and panel on invoice and credit-note pages (snapshot, validation issues, attempts, XML download, submit/retry with `submit`). Register page with filters for `NeedsData`, `Rejected`, `Failed`, `Held`. Readiness warnings on the party, item and tax-code forms.
+10. **Environment rules**: every document records its `environment`. Leaving `mock`/`sandbox` resets non-production documents to `Ready` and keeps the attempt log; production statuses are never reset. `Held` documents (restored copies) need an explicit release by a `configure` user.
+11. **Activity log** entries for queue, submit, accept, reject, retry, reset and release.
+12. **Deadline tracking**: show the due date per document as 14 **business** days from the transaction (MD 197/2026) and flag overdue documents in the register.
 
 ### 6.3 Tests
-- Unit: mapping functions, code list conversions, flag string, endpoint derivation, readiness rules.
-- Golden files: canonical JSON → XML for each supported scenario, validated by the official Schematron in CI.
-- Property test: random invoices through calculator → mapper → validator (extends the Phase 0 spike).
-- Integration: post → snapshot → queue → mock accept; reject; transport failure and retry; edit blocked after submit; restore does not resubmit; customer edit after posting does not change the XML.
-- E2E: one Playwright flow for readiness warning → fix → submit → accepted badge.
+- Unit: canonical mapping, code-list conversions, flag string, endpoint derivation, readiness rules, state transitions.
+- Golden files: canonical JSON → XML for each supported scenario, validated by the official Schematron (skipped where artefacts are not fetched; see 6.5).
+- Property test: random invoices through calculator → mapper → generator → validator (extends `scripts/einvoicing/spike-calculation.ts`).
+- Integration: post → snapshot → queue → mock accept; reject; transport failure and retry; edit blocked after submit (service guard and DB trigger); restore does not resubmit; customer edit after posting does not change the XML; amendment while `Ready` rebuilds the snapshot.
+- E2E: readiness warning → fix → submit → accepted badge.
 
-**Phase 1 exit criteria**
-- Every supported scenario produces XML with zero Schematron failures on 1.0.5.
+### 6.4 Exit criteria
+- Every supported scenario produces XML with zero fatal Schematron failures on 1.0.4.
 - No path can modify a `Submitted` or `Accepted` document (service guard and DB trigger both tested).
 - Killing the server mid-submission and restarting neither loses nor double-sends a document.
 - Switching `mock → sandbox` needs only settings and a provider adapter, no schema change.
 
----
+### 6.5 Open items carried into Phase 1
+
+| Item | Needed by | Note |
+|---|---|---|
+| Peppol artefact redistribution | step 5, CI | Ask OpenPeppol, or keep fetching at setup. Production needs a decision: fetch during the image build (hash-verified) or on first use. CI currently skips the validator test. |
+| Rejection semantics | steps 6, 8 | Which rejections happen before FTA reporting (resend with the same number) and which after (credit note required). |
+| Out-of-scope documents (480/81) | steps 2, 4 | Exactly when a non-VAT-registered business or an all-`O` invoice must use 480/81. |
+| B2C evidence | step 3 | Whether `einvoice_party_kind = consumer` is enough or a per-invoice override is needed. |
+| MD 197/2026 system-failure duties | step 12 | Notification duties when the system or ASP is down. |
+| Line unit override | step 9 | Lines take the item's unit or the default; add a per-line choice only if users need it. |
 
 ## 7. Later phases (outline only)
 
@@ -406,5 +441,7 @@ Implementation notes for step 0.4:
 - Any new code path that writes posted sales invoices or credit notes must call `assertSourceMutable`; CI enforces it.
 - New units, tax codes and items must carry their codes (UN/ECE unit, exemption reason, item type/HS) at creation.
 - Never read party or business identity from master data when rendering or transmitting a posted document; use the snapshot.
-- New PINT version: add `pint-ae/vX.Y.Z/`, regenerate code lists, run the golden suite, switch the default in settings. Existing documents keep their version.
-- Calculation changes need a calculation-version stamp so issued documents are never recomputed.
+- New PINT version: add `pint-ae/vX.Y.Z/`, regenerate code lists (`scripts/einvoicing/generate-codelists.mjs`), pin the new zip hash in `scripts/einvoicing/fetch-pint-artefacts.mjs`, run the golden suite, switch the default in settings. Existing documents keep their version.
+- Calculation changes need a new `calculation_version` (see `document-line-calculator.ts`) so issued documents are never recomputed; form previews must use the same shared rule (`accounting/calculations/category-vat.ts`).
+- Sales invoice and credit note numbers come from the draft series until posting; never assume a draft carries its fiscal number.
+- Party addresses are structured; build display text with `formatPartyAddress()` / `partyAddressLines()`, never by concatenating columns.
