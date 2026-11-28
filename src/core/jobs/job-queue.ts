@@ -1,0 +1,109 @@
+import { randomUUID } from "node:crypto";
+import type Database from "better-sqlite3";
+
+/**
+ * Durable per-business job queue (table background_jobs). Jobs are claimed with
+ * a lease inside an IMMEDIATE transaction, so two processes sharing a database
+ * file never run the same job twice; an expired lease (crashed worker) makes
+ * the job claimable again.
+ */
+export type JobInput = {
+  kind: string;
+  payload?: unknown;
+  /** ISO time the job becomes due (default: now). */
+  runAt?: string;
+  /** At most one live job per (kind, dedupeKey). Enqueueing a duplicate returns the live job. */
+  dedupeKey?: string;
+  maxAttempts?: number;
+};
+
+export type ClaimedJob = {
+  id: string;
+  kind: string;
+  payload: unknown;
+  attempts: number;
+  maxAttempts: number;
+};
+
+type JobRow = { id: string; kind: string; payload_json: string; attempts: number; max_attempts: number };
+
+/** Backoff after a failed attempt: 1, 2, 4 … minutes, capped at one hour. */
+export function retryDelayMs(attempt: number) {
+  return Math.min(60 * 60_000, 60_000 * 2 ** Math.max(0, attempt - 1));
+}
+
+export function enqueueJob(sqlite: Database.Database, input: JobInput, now = new Date()) {
+  const nowIso = now.toISOString();
+  if (input.dedupeKey) {
+    const live = sqlite.prepare(`
+      SELECT id FROM background_jobs WHERE kind = ? AND dedupe_key = ? AND status IN ('pending', 'running', 'failed')
+    `).get(input.kind, input.dedupeKey) as { id: string } | undefined;
+    if (live) return live.id;
+  }
+  const id = randomUUID();
+  sqlite.prepare(`
+    INSERT INTO background_jobs (id, kind, payload_json, dedupe_key, status, run_at, max_attempts, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?)
+  `).run(id, input.kind, JSON.stringify(input.payload ?? {}), input.dedupeKey ?? null, input.runAt ?? nowIso, input.maxAttempts ?? 8, nowIso, nowIso);
+  return id;
+}
+
+/** Earliest time any job in this database becomes due, or null when nothing is pending. */
+export function nextDueAt(sqlite: Database.Database): string | null {
+  const row = sqlite.prepare(`
+    SELECT MIN(CASE WHEN status = 'running' THEN lease_until ELSE run_at END) AS due
+    FROM background_jobs WHERE status IN ('pending', 'failed', 'running')
+  `).get() as { due: string | null };
+  return row.due;
+}
+
+export function claimDueJobs(sqlite: Database.Database, owner: string, options: { limit?: number; leaseMs?: number; now?: Date } = {}): ClaimedJob[] {
+  const now = options.now ?? new Date();
+  const nowIso = now.toISOString();
+  const leaseUntil = new Date(now.getTime() + (options.leaseMs ?? 5 * 60_000)).toISOString();
+  return sqlite.transaction(() => {
+    const rows = sqlite.prepare(`
+      SELECT id, kind, payload_json, attempts, max_attempts FROM background_jobs
+      WHERE (status IN ('pending', 'failed') AND run_at <= ?)
+         OR (status = 'running' AND lease_until <= ?)
+      ORDER BY run_at, created_at
+      LIMIT ?
+    `).all(nowIso, nowIso, options.limit ?? 10) as JobRow[];
+    const claim = sqlite.prepare(`
+      UPDATE background_jobs SET status = 'running', lease_owner = ?, lease_until = ?, attempts = attempts + 1, updated_at = ?
+      WHERE id = ?
+    `);
+    return rows.map((row) => {
+      claim.run(owner, leaseUntil, nowIso, row.id);
+      return { id: row.id, kind: row.kind, payload: JSON.parse(row.payload_json), attempts: row.attempts + 1, maxAttempts: row.max_attempts };
+    });
+  }).immediate();
+}
+
+export function completeJob(sqlite: Database.Database, jobId: string, owner: string, now = new Date()) {
+  const nowIso = now.toISOString();
+  sqlite.prepare(`
+    UPDATE background_jobs SET status = 'done', lease_owner = NULL, lease_until = NULL, last_error = NULL, updated_at = ?, finished_at = ?
+    WHERE id = ? AND lease_owner = ?
+  `).run(nowIso, nowIso, jobId, owner);
+}
+
+/** Schedules a retry with backoff, or marks the job dead after its last attempt. */
+export function failJob(sqlite: Database.Database, job: ClaimedJob, owner: string, error: unknown, now = new Date()) {
+  const nowIso = now.toISOString();
+  const message = error instanceof Error ? error.message : String(error);
+  const dead = job.attempts >= job.maxAttempts;
+  sqlite.prepare(`
+    UPDATE background_jobs
+    SET status = ?, run_at = ?, lease_owner = NULL, lease_until = NULL, last_error = ?, updated_at = ?, finished_at = ?
+    WHERE id = ? AND lease_owner = ?
+  `).run(
+    dead ? "dead" : "failed",
+    dead ? nowIso : new Date(now.getTime() + retryDelayMs(job.attempts)).toISOString(),
+    message.slice(0, 2000),
+    nowIso,
+    dead ? nowIso : null,
+    job.id,
+    owner,
+  );
+}

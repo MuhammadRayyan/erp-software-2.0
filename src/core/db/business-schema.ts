@@ -1554,16 +1554,22 @@ export const eInvoiceDocuments = sqliteTable(
     uuid: text("uuid").notNull(),
     specificationVersion: text("specification_version").notNull(),
     status: text("status", {
-      enum: ["NotPrepared", "NeedsData", "ValidationFailed", "Ready", "Submitted", "Accepted", "Rejected"],
-    }).notNull().default("NotPrepared"),
+      enum: ["NotApplicable", "NeedsData", "Ready", "Queued", "Submitting", "Submitted", "Accepted", "Rejected", "Failed", "Held"],
+    }).notNull().default("NotApplicable"),
+    notApplicableReason: text("not_applicable_reason"),
+    environment: text("environment", { enum: ["disabled", "mock", "sandbox", "production"] }).notNull().default("disabled"),
     canonicalJson: text("canonical_json"),
     xmlPayload: text("xml_payload"),
     payloadHash: text("payload_hash"),
     validationJson: text("validation_json"),
     providerKey: text("provider_key"),
     providerEnvironment: text("provider_environment"),
+    providerDocumentId: text("provider_document_id"),
     exchangeStatus: text("exchange_status"),
     reportingStatus: text("reporting_status"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    nextAttemptAt: text("next_attempt_at"),
+    leaseUntil: text("lease_until"),
     lastError: text("last_error"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
@@ -1576,6 +1582,32 @@ export const eInvoiceDocuments = sqliteTable(
     uniqueIndex("einvoice_document_source_idx").on(table.sourceType, table.sourceId),
     uniqueIndex("einvoice_document_uuid_idx").on(table.uuid),
     index("einvoice_document_status_idx").on(table.status, table.updatedAt),
+    index("einvoice_document_due_idx").on(table.status, table.nextAttemptAt).where(sql`${table.status} IN ('Queued', 'Failed')`),
+  ],
+);
+
+/** Durable per-business job queue processed by the background runner. */
+export const backgroundJobs = sqliteTable(
+  "background_jobs",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    payloadJson: text("payload_json").notNull().default("{}"),
+    dedupeKey: text("dedupe_key"),
+    status: text("status", { enum: ["pending", "running", "done", "failed", "dead"] }).notNull().default("pending"),
+    runAt: text("run_at").notNull(),
+    leaseOwner: text("lease_owner"),
+    leaseUntil: text("lease_until"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(8),
+    lastError: text("last_error"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    finishedAt: text("finished_at"),
+  },
+  (table) => [
+    uniqueIndex("background_job_dedupe_idx").on(table.kind, table.dedupeKey).where(sql`${table.dedupeKey} IS NOT NULL AND ${table.status} IN ('pending', 'running', 'failed')`),
+    index("background_job_due_idx").on(table.status, table.runAt),
   ],
 );
 

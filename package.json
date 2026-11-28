@@ -60,6 +60,7 @@
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "react-hook-form": "7.85.0",
+    "saxon-js": "2.7.0",
     "server-only": "0.0.1",
     "sonner": "2.0.7",
     "tailwind-merge": "3.6.0",
@@ -80,7 +81,8 @@
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
     "tsx": "4.23.11",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "xslt3": "2.7.0"
   },
   "_comment_puppeteer": "puppeteer-core renders custom-HTML templates with the system Chromium (PUPPETEER_EXECUTABLE_PATH)",
   "engines": {

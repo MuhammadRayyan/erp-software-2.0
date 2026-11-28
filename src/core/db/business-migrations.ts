@@ -3473,6 +3473,12 @@ export const businessMigrations = [
         `);
       },
     },
+    {
+      version: 48,
+      name: "einvoicing_document_lifecycle_and_background_jobs",
+      foreignKeys: "off",
+      up: (sqlite) => migrateEInvoiceLifecycle(sqlite),
+    },
   ] satisfies readonly SqliteMigration[];
 
 // ---------------------------------------------------------------------------
@@ -3828,6 +3834,114 @@ function migrateUnitsItemsTaxCodes(sqlite: Database.Database) {
 
   // --- Tax codes ------------------------------------------------------------
   addColumn("tax_codes", "exemption_reason_code", "TEXT");
+}
+
+// ---------------------------------------------------------------------------
+// v48: e-invoice document lifecycle (plan 4.5) and the background job queue (0.6).
+// einvoice_documents holds no production data yet, so it is rebuilt to change
+// its status CHECK. Statuses map: NotPrepared -> NotApplicable,
+// ValidationFailed -> NeedsData.
+// ---------------------------------------------------------------------------
+function migrateEInvoiceLifecycle(sqlite: Database.Database) {
+  const columns = (sqlite.prepare("PRAGMA table_info(einvoice_documents)").all() as { name: string }[]).map((c) => c.name);
+  if (!columns.includes("attempt_count")) {
+    sqlite.exec(`
+      CREATE TABLE einvoice_documents_v48 (
+        id TEXT PRIMARY KEY NOT NULL,
+        source_type TEXT NOT NULL CHECK (source_type IN ('sales_invoice', 'sales_credit_note')),
+        source_id TEXT NOT NULL,
+        document_type TEXT NOT NULL CHECK (document_type IN ('invoice', 'credit_note')),
+        uuid TEXT NOT NULL,
+        specification_version TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'NotApplicable'
+          CHECK (status IN ('NotApplicable', 'NeedsData', 'Ready', 'Queued', 'Submitting', 'Submitted', 'Accepted', 'Rejected', 'Failed', 'Held')),
+        not_applicable_reason TEXT,
+        environment TEXT NOT NULL DEFAULT 'disabled' CHECK (environment IN ('disabled', 'mock', 'sandbox', 'production')),
+        canonical_json TEXT,
+        xml_payload TEXT,
+        payload_hash TEXT,
+        validation_json TEXT,
+        provider_key TEXT,
+        provider_environment TEXT,
+        provider_document_id TEXT,
+        exchange_status TEXT,
+        reporting_status TEXT,
+        attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+        next_attempt_at TEXT,
+        lease_until TEXT,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        validated_at TEXT,
+        submitted_at TEXT,
+        accepted_at TEXT,
+        rejected_at TEXT
+      );
+      INSERT INTO einvoice_documents_v48 (
+        id, source_type, source_id, document_type, uuid, specification_version, status,
+        canonical_json, xml_payload, payload_hash, validation_json, provider_key, provider_environment,
+        exchange_status, reporting_status, last_error, created_at, updated_at, validated_at,
+        submitted_at, accepted_at, rejected_at
+      )
+      SELECT id, source_type, source_id, document_type, uuid, specification_version,
+        CASE status WHEN 'NotPrepared' THEN 'NotApplicable' WHEN 'ValidationFailed' THEN 'NeedsData' ELSE status END,
+        canonical_json, xml_payload, payload_hash, validation_json, provider_key, provider_environment,
+        exchange_status, reporting_status, last_error, created_at, updated_at, validated_at,
+        submitted_at, accepted_at, rejected_at
+      FROM einvoice_documents;
+      DROP TABLE einvoice_documents;
+      ALTER TABLE einvoice_documents_v48 RENAME TO einvoice_documents;
+      CREATE UNIQUE INDEX einvoice_document_source_idx ON einvoice_documents(source_type, source_id);
+      CREATE UNIQUE INDEX einvoice_document_uuid_idx ON einvoice_documents(uuid);
+      CREATE INDEX einvoice_document_status_idx ON einvoice_documents(status, updated_at);
+      CREATE INDEX einvoice_document_due_idx ON einvoice_documents(status, next_attempt_at) WHERE status IN ('Queued', 'Failed');
+    `);
+  }
+  // A submitted or accepted e-invoice is immutable (plan principle 8); the service
+  // guard (assertSourceMutable) and these triggers enforce it independently.
+  sqlite.exec(`
+    CREATE TRIGGER IF NOT EXISTS einvoice_document_submitted_immutable
+    BEFORE UPDATE OF uuid, xml_payload, payload_hash, canonical_json, source_type, source_id, document_type, specification_version
+    ON einvoice_documents
+    WHEN OLD.status IN ('Submitted', 'Accepted')
+    BEGIN SELECT RAISE(ABORT, 'A submitted e-invoice cannot be changed'); END;
+
+    CREATE TRIGGER IF NOT EXISTS einvoice_document_submitted_undeletable
+    BEFORE DELETE ON einvoice_documents
+    WHEN OLD.status IN ('Submitting', 'Submitted', 'Accepted')
+    BEGIN SELECT RAISE(ABORT, 'A submitted e-invoice cannot be deleted'); END;
+
+    CREATE TRIGGER IF NOT EXISTS einvoice_submission_append_only
+    BEFORE UPDATE OF document_id, attempt_number, provider_key, provider_environment, submitted_at ON einvoice_submissions
+    BEGIN SELECT RAISE(ABORT, 'E-invoice submission attempts are append-only'); END;
+
+    CREATE TRIGGER IF NOT EXISTS einvoice_submission_undeletable
+    BEFORE DELETE ON einvoice_submissions
+    BEGIN SELECT RAISE(ABORT, 'E-invoice submission attempts cannot be deleted'); END;
+  `);
+
+  // Per-business durable job queue picked up by the background runner
+  // (src/core/jobs). Email and other slow work can move onto it later.
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS background_jobs (
+      id TEXT PRIMARY KEY NOT NULL,
+      kind TEXT NOT NULL,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      dedupe_key TEXT,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'done', 'failed', 'dead')),
+      run_at TEXT NOT NULL,
+      lease_owner TEXT,
+      lease_until TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      max_attempts INTEGER NOT NULL DEFAULT 8,
+      last_error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      finished_at TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS background_job_dedupe_idx ON background_jobs(kind, dedupe_key) WHERE dedupe_key IS NOT NULL AND status IN ('pending', 'running', 'failed');
+    CREATE INDEX IF NOT EXISTS background_job_due_idx ON background_jobs(status, run_at);
+  `);
 }
 
 export function upgradeToPhase15(db: Database.Database) {
