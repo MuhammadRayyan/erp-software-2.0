@@ -17,6 +17,8 @@ import { businesses, memberships } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
 import { runInWorker } from "@/core/workers/run-in-worker";
 import { getBusinessForUser } from "./business-service";
+import { sanitizeRestoredEInvoicing } from "@/modules/einvoicing/restore-sanitizer";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import {
   BACKUP_ZIP_LIMITS,
   assertZipWithinDeclaredLimits,
@@ -290,6 +292,7 @@ export async function importBusinessBackup(buffer: ArrayBuffer | Buffer, userId:
         throw new Error("Backup base-currency metadata does not match its business database.");
       }
     }
+    const einvoicing = sanitizeRestoredEInvoicing(context.sqlite, id);
     for (const [name, entry] of Object.entries(zip.files)) {
       if (entry.dir) continue;
       if (name === "manifest.json" || name === "business.sqlite") continue;
@@ -340,6 +343,15 @@ export async function importBusinessBackup(buffer: ArrayBuffer | Buffer, userId:
       tx.insert(memberships)
         .values({ id: randomUUID(), businessId: id, userId, role: "administrator", modulesJson: "[]", createdAt: now })
         .run();
+    });
+    recordActivity(id, {
+      userId,
+      action: "settings_changed",
+      entityType: "einvoicing",
+      entityId: "default",
+      summary: `Restored from a backup: e-invoicing disabled and provider credentials removed${einvoicing.heldDocuments ? `; ${einvoicing.heldDocuments} unsent e-invoice(s) held` : ""}${einvoicing.sameTrnBusinesses.length ? `. Warning: the same TRN is used by ${einvoicing.sameTrnBusinesses.join(", ")}` : ""}.`,
+      details: einvoicing,
+      sqlite: context.sqlite,
     });
     return id;
   } catch (error) {

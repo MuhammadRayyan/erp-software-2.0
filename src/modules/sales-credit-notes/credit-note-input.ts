@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { CREDIT_NOTE_REASON_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import { emirates } from "@/modules/tax/uae-vat-config";
 import {
+  itemIdField,
   moneySchema,
   projectIdField,
   quantitySchema,
@@ -16,6 +18,8 @@ export const creditNoteLineSchema = z.object({
   salesAccountId: z.string().min(1, "Choose a sales account"),
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,
+  /** The credited invoice line's item, kept for the e-invoice line (no stock effect). */
+  itemId: itemIdField,
 });
 
 export const creditNoteInputSchema = z.object({
@@ -29,6 +33,8 @@ export const creditNoteInputSchema = z.object({
   supplyEmirate: z.union([z.literal(""), z.enum(emirates)]).optional().default(""),
   reference: z.string().trim().max(100).optional().default(""),
   reason: z.string().trim().max(500).optional().default(""),
+  /** Credit note reason code (BTAE-03): DL8.61.1.A–E or VD (volume discount). */
+  einvoiceReasonCode: z.union([z.literal(""), z.enum(CREDIT_NOTE_REASON_CODE_VALUES)]).optional().default(""),
   notes: z.string().trim().max(2000).optional().default(""),
   terms: z.string().trim().max(10_000).optional().default(""),
   lines: z.array(creditNoteLineSchema).min(1, "Add at least one line").max(100),

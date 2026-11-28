@@ -1,3 +1,4 @@
+import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
@@ -6,8 +7,9 @@ import * as businessSchema from "@/core/db/business-schema";
 import { debitNotes, debitNoteLines } from "@/core/db/business-schema";
 import { getBusinessDb } from "@/core/db/business";
 import { DebitNoteInput } from "./debit-note-input";
-import { allocateNumber } from "@/modules/accounting/services/numbering-service";
-import { calculateLines, totalsForLines } from "@/modules/accounting/services/document-line-calculator";
+import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
+import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
+import { calculateLines, calculationVersionFor, totalsForLines } from "@/modules/accounting/services/document-line-calculator";
 import { resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
@@ -142,12 +144,12 @@ export function listDebitNotes(
 export function saveDebitNote(businessId: string, userId: string, data: DebitNoteInput, intent: DebitNoteIntent, noteId?: string) {
   assertSavePermission(businessId, userId, "purchases", noteId, intent);
   const context = getBusinessDb(businessId, userId);
-  if (noteId) {
-    const current = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
-    if (current?.documentStatus === "posted") {
-      assertDateNotLocked(context.sqlite, current.debitNoteDate, "Debit note");
-    }
+  const existingNote = noteId ? context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get() : undefined;
+  if (existingNote?.documentStatus === "posted") {
+    assertDateNotLocked(context.sqlite, existingNote.debitNoteDate, "Debit note");
   }
+  // Posted debit notes keep their VAT rounding method (D3); drafts and new notes use the current one.
+  const calculationVersion = calculationVersionFor(existingNote);
   const status = intent === "post" ? "posted" : "draft";
 
   const taxDate = data.taxDate || data.date;
@@ -165,6 +167,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     supportItems: false,
     accountFieldOnLine: "expenseAccountId",
     amountsIncludeTax: data.amountsIncludeTax ?? false,
+    calculationVersion,
   });
   const totals = totalsForLines(lines);
   const amounts = totals;
@@ -201,6 +204,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       position: line.lineIndex,
     }));
     db.insert(debitNoteLines).values(linesArray).run();
+    assignLineUnits(db, "debit_note_lines", "debit_note_id", debitNoteId);
   }
 
   const now = new Date().toISOString();
@@ -235,6 +239,8 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     let number: string;
     let shouldPost = intent === "post";
     let replace = false;
+    let postingChanged = true;
+    let previousTaxDate: string | null = null;
     
     if (noteId) {
       const current = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
@@ -254,13 +260,27 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       number = current.debitNoteNumber;
       shouldPost = current.documentStatus === "posted" || intent === "post";
       replace = current.documentStatus === "posted";
+      previousTaxDate = current.taxDate;
+      if (replace) {
+        // An edit that changes nothing in the ledger keeps the existing posting.
+        const previousLines = context.sqlite.prepare("SELECT expense_account_id, tax_code_id, project_id, net_amount_minor, tax_amount_minor FROM debit_note_lines WHERE debit_note_id = ?").all(noteId) as { expense_account_id: string; tax_code_id: string; project_id: string | null; net_amount_minor: number; tax_amount_minor: number }[];
+        postingChanged = postingFingerprint({
+          partyId: current.supplierId, date: current.debitNoteDate, taxDate: current.taxDate,
+          lines: previousLines.map((line) => ({ accountId: line.expense_account_id, taxCodeId: line.tax_code_id, projectId: line.project_id, netAmountMinor: line.net_amount_minor, taxAmountMinor: line.tax_amount_minor })),
+        }) !== postingFingerprint({
+          partyId: data.supplierId, date: data.date, taxDate,
+          lines: lines.map((line: any) => ({ accountId: line.expenseAccountId, taxCodeId: line.taxCodeId, projectId: effectiveProjectId(line.projectId || null, data.projectId || null), netAmountMinor: line.netAmountMinor, taxAmountMinor: line.taxAmountMinor })),
+        });
+      }
       
       context.sqlite.prepare(`UPDATE debit_notes SET supplier_id = ?, project_id = ?, purchase_invoice_id = ?, amounts_include_tax = ?, debit_note_date = ?, tax_date = ?, reference = ?, document_status = ?, subtotal_minor = ?, tax_minor = ?, total_minor = ?, currency_code = ?, exchange_rate_to_base = ?, exchange_rate_date = ?, exchange_rate_source = ?, base_subtotal_minor = ?, base_tax_minor = ?, base_total_minor = ?, updated_at = ? WHERE id = ?`).run(data.supplierId, data.projectId || null, // fix string | undefined
  (data.purchaseInvoiceId || null) as string | null, data.amountsIncludeTax ? 1 : 0, data.date, taxDate, (data.reference ?? null) as string | null, // fix ref
  status, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, base.baseTotalMinor, now, noteId);
       context.sqlite.prepare("DELETE FROM debit_note_lines WHERE debit_note_id = ?").run(noteId);
+      context.sqlite.prepare("UPDATE debit_notes SET calculation_version = ? WHERE id = ?").run(calculationVersion, noteId);
     } else {
-      number = allocateNumber(context.sqlite, "debitNote");
+      // D1: the debit note number is allocated at posting; a draft carries a draft reference.
+      number = allocateDocumentNumber(context.sqlite, "debitNote", shouldPost);
       context.sqlite.prepare(`
         INSERT INTO debit_notes (
           id, debit_note_number, supplier_id, project_id, purchase_invoice_id, amounts_include_tax, debit_note_date,
@@ -274,16 +294,25 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       `).run(id, number, data.supplierId, data.projectId || null, // fix string | undefined
  (data.purchaseInvoiceId || null) as string | null, data.amountsIncludeTax ? 1 : 0, data.date, taxDate, (data.reference ?? null) as string | null, // fix ref
  status, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, base.baseTotalMinor, userId, now, now);
+      if (!shouldPost) context.sqlite.prepare("UPDATE debit_notes SET draft_number = ? WHERE id = ?").run(number, id);
     }
     
     insertLines(context.db, id, lines);
     
     if (shouldPost) assertMutationPermission(businessId, userId, "purchases", "post");
+    if (shouldPost && !replace && noteId) number = assignFiscalNumberAtPosting(context.sqlite, "debitNote", noteId);
     if (shouldPost) {
       assertDateNotLocked(context.sqlite, data.date, "Debit note");
       assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
       const postingLines = lines.map((line: any) => ({ ...line, projectId: effectiveProjectId(line.projectId || null, data.projectId || null) }));
-      postDebitNote(context.sqlite, { id, debitNoteNumber: number, supplierId: data.supplierId, date: data.date, totalMinor: amounts.totalMinor, rate }, postingLines, replace);
+      // Like invoices and credit notes, an amendment never rewrites ledger history:
+      // the old journal and VAT rows are superseded and reversed, then reposted.
+      if (replace && postingChanged) {
+        supersedePosting(context.sqlite, { sourceType: "debit_note", documentId: id, documentLabel: "Debit Note", documentNumber: number, taxDate: previousTaxDate ?? taxDate });
+      }
+      if (!replace || postingChanged) {
+        postDebitNote(context.sqlite, { id, debitNoteNumber: number, supplierId: data.supplierId, date: data.date, totalMinor: amounts.totalMinor, rate }, postingLines, false);
+      }
       replaceTaxEntries(context.sqlite, {
         sourceType: "debit_note", sourceId: id, sourceNumber: number,
         partyName: supplier.name, taxDate, direction: "purchases",
@@ -459,6 +488,8 @@ export function getDebitNote(businessId: string, userId: string, noteId: string)
       exchangeRateToBase: header.exchange_rate_to_base,
       exchangeRateDate: header.exchange_rate_date,
       exchangeRateSource: header.exchange_rate_source,
+      calculationVersion: Number(header.calculation_version ?? 2),
+      draftNumber: (header.draft_number ?? null) as string | null,
     },
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     lines: lines.map((line: any) => ({

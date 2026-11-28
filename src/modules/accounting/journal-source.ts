@@ -8,6 +8,8 @@ export function journalSourceLabel(sourceType: string) {
     receipt_void: "Receipt Reversal",
     sales_credit_note: "Sales Credit Note",
     sales_credit_note_void: "Sales Credit Note Void",
+    sales_credit_note_superseded: "Sales Credit Note (superseded version)",
+    sales_credit_note_amendment: "Sales Credit Note Amendment Reversal",
     purchase_invoice: "Purchase Invoice",
     purchase_invoice_void: "Purchase Invoice Void",
     purchase_invoice_superseded: "Purchase Invoice (superseded version)",
@@ -24,6 +26,8 @@ export function journalSourceLabel(sourceType: string) {
     delivery_note_void: "Delivery Note Void",
     debit_note: "Debit Note",
     debit_note_void: "Debit Note Void",
+    debit_note_superseded: "Debit Note (superseded version)",
+    debit_note_amendment: "Debit Note Amendment Reversal",
     stock_adjustment: "Stock Adjustment",
     stock_adjustment_void: "Stock Adjustment Void",
     bank_transaction: "Bank Transaction",
@@ -56,6 +60,12 @@ export function journalSourceHref(businessId: string, sourceType: string, source
   // Amendment entries use `<documentId>:<revision>` as their source id.
   if (sourceType === "sales_invoice_superseded" || sourceType === "sales_invoice_amendment") {
     return `/b/${businessId}/sales/invoices/${sourceId.split(":")[0]}`;
+  }
+  if (sourceType === "sales_credit_note_superseded" || sourceType === "sales_credit_note_amendment") {
+    return `/b/${businessId}/sales/credit-notes/${sourceId.split(":")[0]}`;
+  }
+  if (sourceType === "debit_note_superseded" || sourceType === "debit_note_amendment") {
+    return `/b/${businessId}/purchases/debit-notes/${sourceId.split(":")[0]}`;
   }
   if (sourceType === "purchase_invoice_superseded" || sourceType === "purchase_invoice_amendment") {
     return `/b/${businessId}/purchases/invoices/${sourceId.split(":")[0]}`;

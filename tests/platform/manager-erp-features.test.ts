@@ -163,7 +163,7 @@ test("Manager.io & Modern ERP Feature Suite", async (suite) => {
     assert.ok(uoms.some((u) => u.code === "box"));
 
     // Create a new custom unit of measure
-    createUnitOfMeasure(businessId, userId, "drum", "55 Gal Drum");
+    createUnitOfMeasure(businessId, userId, "drum", "55 Gal Drum", "XDR");
     const drum = listUnitsOfMeasure(businessId, userId).find((u) => u.code === "drum");
     assert.ok(drum);
     assert.equal(drum.name, "55 Gal Drum");

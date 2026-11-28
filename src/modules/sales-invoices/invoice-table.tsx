@@ -475,6 +475,7 @@ export function InvoiceTable({
     {(() => {
       const selectedInvoices: InvoiceRow[] = table.getSelectedRowModel().rows.map((r: any) => r.original);
       const selectedDrafts = selectedInvoices.filter((i) => i.documentStatus === "draft");
+      const selectedPosted = selectedInvoices.filter((i) => i.documentStatus === "posted");
       const selectedCount = selectedInvoices.length;
 
       const handleBatchPost = () => {
@@ -545,7 +546,7 @@ export function InvoiceTable({
       };
 
       const handleBatchVoid = () =>
-        batchRunner.run(() => batchVoidInvoicesAction(businessId, selectedInvoices.map((i) => i.id)), {
+        batchRunner.run(() => batchVoidInvoicesAction(businessId, selectedPosted.map((i) => i.id)), {
           noun: { one: "invoice", many: "invoices" },
           done: "Voided",
           verb: "void",
@@ -635,7 +636,7 @@ export function InvoiceTable({
               variant="secondary"
               size="sm"
               onClick={() => setConfirmModal({ type: "void", open: true })}
-              disabled={isPending}
+              disabled={isPending || selectedPosted.length === 0}
               className="h-8 gap-1.5 text-xs text-danger hover:text-danger hover:bg-danger/10"
             >
               <Ban className="size-3.5" /> Void Selected
@@ -662,10 +663,10 @@ export function InvoiceTable({
               open={confirmModal.open}
               onOpenChange={(open) => setConfirmModal(open ? confirmModal : null)}
               title="Void Selected Invoices"
-              description="Are you sure you want to void the selected invoices? Any posted invoices will have their General Ledger entries and tax records reversed atomically. Invoices with payment allocations cannot be voided."
+              description="Posted invoices among the selection will have their General Ledger entries and tax records reversed. Drafts are not affected (delete them separately). Invoices with payment allocations cannot be voided."
               confirmLabel="Void Invoices"
               confirmTone="danger"
-              itemCount={selectedCount}
+              itemCount={selectedPosted.length}
               itemLabel="invoices"
               onConfirm={handleBatchVoid}
               isPending={isPending || batchRunner.pending}

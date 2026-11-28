@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EXEMPTION_REASON_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
 
 export const taxCodeInputSchema = z.object({
   name: z.string().trim().min(2, "Enter a tax code name").max(80),
@@ -9,6 +10,8 @@ export const taxCodeInputSchema = z.object({
   purchaseTaxAccountId: z.string().optional().default(""),
   isRecoverable: z.boolean().optional().default(false),
   isActive: z.boolean().default(true),
+  /** PINT AE exemption reason (DL8.46.x); only kept for exempt codes. */
+  exemptionReasonCode: z.union([z.literal(""), z.enum(EXEMPTION_REASON_CODE_VALUES)]).optional().default(""),
 });
 
 export type TaxCodeInput = z.input<typeof taxCodeInputSchema>;

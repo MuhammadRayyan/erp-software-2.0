@@ -478,6 +478,7 @@ export function PurchaseInvoiceTable({
         const selectedBills = table.getSelectedRowModel().rows.map((r: any) => r.original as Row);
         const selectedCount = selectedBills.length;
         const selectedDrafts = selectedBills.filter((b) => b.document_status === "draft");
+        const selectedPosted = selectedBills.filter((b) => b.document_status === "posted");
 
         const handleBatchPost = () => {
           startTransition(async () => {
@@ -547,7 +548,7 @@ export function PurchaseInvoiceTable({
         };
 
         const handleBatchVoid = () =>
-          batchRunner.run(() => batchVoidPurchaseInvoicesAction(businessId, selectedBills.map((b) => b.id)), {
+          batchRunner.run(() => batchVoidPurchaseInvoicesAction(businessId, selectedPosted.map((b) => b.id)), {
             noun: { one: "bill", many: "bills" },
             done: "Voided",
             verb: "void",
@@ -626,7 +627,7 @@ export function PurchaseInvoiceTable({
                 variant="secondary"
                 size="sm"
                 onClick={() => setConfirmModal({ type: "void", open: true })}
-                disabled={isPending}
+                disabled={isPending || selectedPosted.length === 0}
                 className="h-8 gap-1.5 text-xs text-danger hover:text-danger hover:bg-danger/10"
               >
                 <Ban className="size-3.5" /> Void Selected
@@ -638,10 +639,10 @@ export function PurchaseInvoiceTable({
                 open={confirmModal.open}
                 onOpenChange={(open) => setConfirmModal(open ? confirmModal : null)}
                 title="Void Selected Bills"
-                description="Are you sure you want to void the selected purchase bills? Any posted bills will have their General Ledger entries reversed atomically. Bills with payment allocations cannot be voided."
+                description="Posted bills among the selection will have their General Ledger entries reversed. Drafts are not affected (delete them separately). Bills with payment allocations cannot be voided."
                 confirmLabel="Void Bills"
                 confirmTone="danger"
-                itemCount={selectedCount}
+                itemCount={selectedPosted.length}
                 itemLabel="purchase bills"
                 onConfirm={handleBatchVoid}
                 isPending={isPending || batchRunner.pending}

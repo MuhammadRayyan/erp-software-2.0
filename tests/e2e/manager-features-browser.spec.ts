@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
+import { selectComboboxOption } from './helpers/combobox';
 
 test.describe('Manager.io ERP Features & Interactive Flows', () => {
   test.beforeEach(async ({ page }) => {
@@ -75,6 +76,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     const testName = `Carton Container ${Date.now().toString().slice(-4)}`;
     await page.locator('#uom-code').fill(testCode);
     await page.locator('#uom-name').fill(testName);
+    await selectComboboxOption(page, page.locator('#uom-unece'), 'XBX — Box');
     await page.getByRole('button', { name: 'Add Unit', exact: true }).click();
 
     // Verify added

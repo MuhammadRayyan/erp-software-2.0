@@ -149,7 +149,7 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
                 )}
               </View>
               {hasProject && <Text style={[localStyles.tableCell, { flex: 1.5, fontSize: fontScale.table, color: "#71717a" }]}>{line.project || "-"}</Text>}
-              <Text style={[localStyles.tableCell, { flex: 1, textAlign: "right", fontSize: fontScale.table }]}>{line.quantity}</Text>
+              <Text style={[localStyles.tableCell, { flex: 1, textAlign: "right", fontSize: fontScale.table }]}>{line.unit ? `${line.quantity} ${line.unit}` : line.quantity}</Text>
               <Text style={[localStyles.tableCell, { flex: 1.4, textAlign: "right", fontSize: fontScale.table }]}>{line.unitPrice}</Text>
               {hasDiscount && <Text style={[localStyles.tableCell, { flex: 1.2, textAlign: "right", fontSize: fontScale.table }]}>{line.discount || "-"}</Text>}
               {hasTax && <Text style={[localStyles.tableCell, { flex: 1.2, textAlign: "right", fontSize: fontScale.table }]}>{line.tax || "-"}</Text>}

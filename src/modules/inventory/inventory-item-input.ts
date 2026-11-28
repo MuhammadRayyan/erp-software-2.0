@@ -9,7 +9,12 @@ export const inventoryItemInputSchema = z.object({
   sku: z.string().trim().max(60).optional().default(""),
   name: z.string().trim().min(1, "Enter an item name").max(160),
   description: z.string().trim().max(1_000).optional().default(""),
-  unitName: z.string().trim().min(1, "Enter a unit").max(30),
+  /** Unit id; a unit code or name is also accepted and resolved by the service. */
+  unitId: z.string().trim().min(1, "Choose a unit").max(80),
+  /** PINT AE item type: G goods, S services, B both. */
+  itemType: z.enum(["G", "S", "B"]).optional().default("G"),
+  /** Harmonized System code, digits only (dots and spaces are removed). */
+  hsCode: z.string().trim().transform((value) => value.replace(/[\s.]/g, "")).pipe(z.union([z.literal(""), z.string().regex(/^\d{4,12}$/, "Enter a 4 to 12 digit HS code")])).optional().default(""),
   salesPrice: optionalMoney,
   purchasePrice: optionalMoney,
   salesAccountId: z.string().min(1, "Choose a sales account"),

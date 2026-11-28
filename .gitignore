@@ -93,3 +93,6 @@ tests/integration/fixtures/*.actual.txt
 
 # worker-thread bundles (scripts/build-workers.mjs)
 /dist-workers/
+
+# PINT AE validation artefacts (fetched and compiled by scripts/einvoicing/fetch-pint-artefacts.mjs)
+/src/modules/einvoicing/pint-ae/*/artefacts/

@@ -2,10 +2,10 @@
 import { FormError } from "@/components/form-error";
 
 import Link from "next/link";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { LoaderCircle } from "lucide-react";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,7 @@ import {
 } from "@/modules/custom-fields/custom-field-display";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { createCustomerAction, updateCustomerAction } from "./actions";
+import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields } from "@/modules/shared/party-identity-fields";
 import { customerInputSchema, type CustomerInput } from "./customer-input";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
@@ -42,14 +43,7 @@ export function CustomerForm({
   customFieldValues?: Record<string, string>;
 }) {
   const [serverError, setServerError] = useState("");
-  const {
-    register,
-    handleSubmit,
-    setError,
-    control,
-    setValue,
-    formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
-  } = useForm<Values>({
+  const form = useForm<Values>({
     resolver: zodResolver(customerInputSchema),
     // Validate on submit, then live as the user corrects fields. Blur validation
     // inserted error text that shifted the Save button mid-click.
@@ -59,32 +53,39 @@ export function CustomerForm({
       name: "",
       email: "",
       phone: "",
-      taxReference: "",
       legalName: "",
       trn: "",
       legalRegistrationIdentifier: "",
+      legalRegistrationType: "",
+      legalRegistrationAuthority: "",
       electronicAddress: "",
       electronicAddressScheme: "",
       addressLine1: "",
+      addressLine2: "",
       city: "",
       countrySubdivision: "",
+      postalCode: "",
       countryCode: "AE",
       buyerReference: "",
+      einvoicePartyKind: "business",
       defaultCurrencyCode: currencies[0]?.code ?? "AED",
       paymentTermsDays: 0,
       creditLimitMinor: "",
-      billingAddress: "",
       deliveryAddress: "",
       isActive: true,
     },
   });
+  const {
+    register,
+    handleSubmit,
+    setError,
+    control,
+    formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
+  } = form;
 
-  const [sameAsBilling, setSameAsBilling] = useState(() => {
-    if (!initial) return true;
-    return (initial.billingAddress || "") === (initial.deliveryAddress || "");
-  });
-
-  const billingAddress = useWatch({ control, name: "billingAddress" });
+  // The delivery address is free text; it is shown only when it differs from the
+  // structured address (empty means "deliver to the address above").
+  const [separateDelivery, setSeparateDelivery] = useState(() => Boolean(initial?.deliveryAddress));
 
   const initialCustomValues = useMemo(
     () => buildInitialCustomFieldValues(customFields, customFieldValues),
@@ -93,12 +94,6 @@ export function CustomerForm({
   const [customValues, setCustomValues] = useState<Record<string, string>>(initialCustomValues);
   const customDirty = haveCustomFieldValuesChanged(initialCustomValues, customValues);
   useUnsavedChanges((isDirty || customDirty) && !isSubmitSuccessful);
-
-  useEffect(() => {
-    if (sameAsBilling) {
-      setValue("deliveryAddress", billingAddress || "");
-    }
-  }, [sameAsBilling, billingAddress, setValue]);
 
   async function submit(values: Values) {
     setServerError("");
@@ -146,32 +141,28 @@ export function CustomerForm({
             <FieldError name="phone" message={errors.phone?.message} />
           </div>
 
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="billingAddress">Billing Address <span className="font-normal text-muted-foreground">(optional)</span></Label>
-            <Textarea
-              id="billingAddress"
-              rows={3}
-              placeholder="Building, street, area, city, P.O. Box..."
-              {...register("billingAddress")}
-              {...fieldErrorProps("billingAddress", errors.billingAddress)}
+          <PartyTaxFields form={form} />
+        </div>
+      </section>
+
+      <section className="border-b border-border pb-7">
+        <h2 className="text-base font-semibold">Address</h2>
+        <div className="mt-5 space-y-5">
+          <PartyAddressFields form={form} />
+          <label className="flex items-center gap-2 text-sm font-medium leading-none cursor-pointer select-none">
+            <Checkbox
+              checked={!separateDelivery}
+              onCheckedChange={(checked) => {
+                setSeparateDelivery(!checked);
+                if (checked) form.setValue("deliveryAddress", "", { shouldDirty: true });
+              }}
+              aria-label="Deliver to the address above"
             />
-            <FieldError name="billingAddress" message={errors.billingAddress?.message} />
-          </div>
-
-          <div className="space-y-1.5 sm:col-span-2">
-            <label className="flex items-center gap-2 text-sm font-medium leading-none cursor-pointer select-none">
-              <Checkbox
-                checked={sameAsBilling}
-                onCheckedChange={(checked) => setSameAsBilling(Boolean(checked))}
-                aria-label="Delivery address same as billing address"
-              />
-              Delivery address same as billing address
-            </label>
-          </div>
-
-          {!sameAsBilling && (
-            <div className="space-y-1.5 sm:col-span-2 animate-in fade-in slide-in-from-top-1">
-              <Label htmlFor="deliveryAddress">Delivery Address</Label>
+            Deliver to the address above
+          </label>
+          {separateDelivery && (
+            <div className="space-y-1.5 animate-in fade-in slide-in-from-top-1">
+              <Label htmlFor="deliveryAddress">Delivery address</Label>
               <Textarea
                 id="deliveryAddress"
                 rows={3}
@@ -189,17 +180,6 @@ export function CustomerForm({
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Additional options</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="taxReference">TRN <span className="font-normal text-muted-foreground">(optional)</span></Label>
-            <Input
-              id="taxReference"
-              placeholder="e.g. 100xxxxxxxxxxxx"
-              {...register("taxReference")}
-              {...fieldErrorProps("taxReference", errors.taxReference)}
-            />
-            <FieldError name="taxReference" message={errors.taxReference?.message} />
-          </div>
-
           <div className="space-y-1.5">
             <Label htmlFor="defaultCurrencyCode">Document Currency</Label>
             <SelectNative
@@ -259,6 +239,30 @@ export function CustomerForm({
           </div>
         </div>
       </section>
+
+      <details open={Boolean(initial?.legalRegistrationIdentifier || initial?.electronicAddress || initial?.buyerReference || (initial?.einvoicePartyKind && initial.einvoicePartyKind !== "business"))} className="group border-b border-border pb-7">
+        <summary className="cursor-pointer text-base font-semibold text-foreground select-none">
+          E-invoicing <span className="text-xs font-normal text-muted-foreground">(UAE PINT AE, optional)</span>
+        </summary>
+        <div className="mt-5 space-y-5">
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="einvoicePartyKind">Customer type</Label>
+              <SelectNative id="einvoicePartyKind" {...register("einvoicePartyKind")}>
+                <option value="business">Business</option>
+                <option value="government">Government entity</option>
+                <option value="consumer">Consumer (no e-invoice)</option>
+              </SelectNative>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="buyerReference">Buyer reference <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Input id="buyerReference" placeholder="Reference the customer asks you to quote" {...register("buyerReference")} {...fieldErrorProps("buyerReference", errors.buyerReference)} />
+              <FieldError name="buyerReference" message={errors.buyerReference?.message} />
+            </div>
+          </div>
+          <PartyEInvoicingFields form={form} party="customer" />
+        </div>
+      </details>
 
       {/* Custom Fields Section */}
       {customFields.length > 0 && (

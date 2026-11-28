@@ -73,6 +73,7 @@ const HTML_VARIABLES = [
   "{{#each lines}}",
   "{{this.description}}",
   "{{this.quantity}}",
+  "{{this.unit}}",
   "{{this.unitPrice}}",
   "{{this.amount}}",
   "{{/each}}",

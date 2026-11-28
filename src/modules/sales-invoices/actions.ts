@@ -1,5 +1,7 @@
 "use server";
 
+import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
+
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -160,6 +162,18 @@ export async function voidInvoiceAction(businessId: string, invoiceId: string) {
     return {};
   } catch (error) {
     return { error: error instanceof Error ? error.message : "The invoice could not be voided." };
+  }
+}
+
+export async function cancelInvoiceWithCreditNoteAction(businessId: string, invoiceId: string): Promise<{ error?: string; creditNoteId?: string }> {
+  const { user } = await requirePermission(businessId, "sales", "post");
+  try {
+    const creditNoteId = cancelInvoiceWithCreditNote(businessId, user.id, invoiceId);
+    revalidatePath(`/b/${businessId}/sales/invoices/${invoiceId}`);
+    revalidatePath(`/b/${businessId}/sales/credit-notes`);
+    return { creditNoteId };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "The invoice could not be cancelled." };
   }
 }
 

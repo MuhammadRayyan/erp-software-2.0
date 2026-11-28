@@ -32,22 +32,28 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
       title: "Sales & Customers",
       description: "Document sequences for receivables, quotes, and customer orders.",
       items: [
-        { label: "Sales Invoices", prefixKey: "prefix", nextKey: "nextNumber", paddingKey: "padding" },
-        { label: "Sales Credit Notes", prefixKey: "creditNotePrefix", nextKey: "creditNoteNextNumber", paddingKey: "creditNotePadding" },
+        { label: "Sales Invoices (issued at posting)", prefixKey: "prefix", nextKey: "nextNumber", paddingKey: "padding" },
+        { label: "Sales Invoice drafts", prefixKey: "invoiceDraftPrefix", nextKey: "invoiceDraftNextNumber", paddingKey: "invoiceDraftPadding" },
+        { label: "Sales Credit Notes (issued at posting)", prefixKey: "creditNotePrefix", nextKey: "creditNoteNextNumber", paddingKey: "creditNotePadding" },
+        { label: "Sales Credit Note drafts", prefixKey: "creditNoteDraftPrefix", nextKey: "creditNoteDraftNextNumber", paddingKey: "creditNoteDraftPadding" },
         { label: "Sales Quotes", prefixKey: "salesQuotePrefix", nextKey: "salesQuoteNextNumber", paddingKey: "salesQuotePadding" },
         { label: "Sales Orders", prefixKey: "salesOrderPrefix", nextKey: "salesOrderNextNumber", paddingKey: "salesOrderPadding" },
-        { label: "Customer Receipts", prefixKey: "receiptPrefix", nextKey: "receiptNextNumber", paddingKey: "receiptPadding" },
+        { label: "Customer Receipts (issued at posting)", prefixKey: "receiptPrefix", nextKey: "receiptNextNumber", paddingKey: "receiptPadding" },
+        { label: "Customer Receipt drafts", prefixKey: "receiptDraftPrefix", nextKey: "receiptDraftNextNumber", paddingKey: "receiptDraftPadding" },
       ],
     },
     {
       title: "Purchases & Suppliers",
       description: "Document sequences for payables, purchase quotes, and purchase orders.",
       items: [
-        { label: "Purchase Invoices", prefixKey: "purchaseInvoicePrefix", nextKey: "purchaseInvoiceNextNumber", paddingKey: "purchaseInvoicePadding" },
-        { label: "Supplier Debit Notes", prefixKey: "debitNotePrefix", nextKey: "debitNoteNextNumber", paddingKey: "debitNotePadding" },
+        { label: "Purchase Invoices (issued at posting)", prefixKey: "purchaseInvoicePrefix", nextKey: "purchaseInvoiceNextNumber", paddingKey: "purchaseInvoicePadding" },
+        { label: "Purchase Invoice drafts", prefixKey: "purchaseInvoiceDraftPrefix", nextKey: "purchaseInvoiceDraftNextNumber", paddingKey: "purchaseInvoiceDraftPadding" },
+        { label: "Supplier Debit Notes (issued at posting)", prefixKey: "debitNotePrefix", nextKey: "debitNoteNextNumber", paddingKey: "debitNotePadding" },
+        { label: "Supplier Debit Note drafts", prefixKey: "debitNoteDraftPrefix", nextKey: "debitNoteDraftNextNumber", paddingKey: "debitNoteDraftPadding" },
         { label: "Purchase Orders", prefixKey: "purchaseOrderPrefix", nextKey: "purchaseOrderNextNumber", paddingKey: "purchaseOrderPadding" },
         { label: "Purchase Quotes", prefixKey: "purchaseQuotePrefix", nextKey: "purchaseQuoteNextNumber", paddingKey: "purchaseQuotePadding" },
-        { label: "Supplier Payments", prefixKey: "supplierPaymentPrefix", nextKey: "supplierPaymentNextNumber", paddingKey: "supplierPaymentPadding" },
+        { label: "Supplier Payments (issued at posting)", prefixKey: "supplierPaymentPrefix", nextKey: "supplierPaymentNextNumber", paddingKey: "supplierPaymentPadding" },
+        { label: "Supplier Payment drafts", prefixKey: "supplierPaymentDraftPrefix", nextKey: "supplierPaymentDraftNextNumber", paddingKey: "supplierPaymentDraftPadding" },
       ],
     },
     {
@@ -75,7 +81,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
   return (
     <div className="max-w-4xl space-y-8">
       <div className="rounded-lg border border-border bg-surface p-4 text-sm text-muted-foreground">
-        Sequence prefixes and next numbers are allocated atomically by the server on document creation. Adjusting the next number does not alter existing historical records.
+        Sequence prefixes and next numbers are allocated atomically by the server on document creation. Documents that post to the ledger (sales and purchase invoices, credit and debit notes, receipts, supplier payments) are different: drafts and documents awaiting approval get a draft reference, and the real number is allocated when the document is posted, so deleted drafts leave no gaps. Their next number cannot be set at or below a number already issued. Adjusting a next number does not alter existing records.
       </div>
 
       {groups.map((group) => (

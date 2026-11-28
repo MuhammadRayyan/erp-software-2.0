@@ -92,6 +92,8 @@ export default async function EditDebitNotePage({
         }))}
         currency={access.business.currency}
         initial={{
+          // Preview totals with the VAT method the posted document was calculated with (D3).
+          ...({ calculationVersion: record.note.documentStatus === "posted" ? record.note.calculationVersion : 2 } as object),
           currencyCode: record.note.currencyCode,
           exchangeRateToBase: record.note.exchangeRateToBase,
           exchangeRateDate: record.note.exchangeRateDate,

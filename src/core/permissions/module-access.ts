@@ -7,6 +7,7 @@ export const moduleKeys = [
   "accounting",
   "reports",
   "payroll",
+  "einvoicing",
   "settings",
 ] as const;
 export type ModuleKey = (typeof moduleKeys)[number];
@@ -29,6 +30,12 @@ export interface ActionDefinition {
   description: string;
 }
 
+/** Module-specific actions outside the standard set. */
+export const EXTRA_ACTION_DEFINITIONS: Record<string, { label: string; description: string }> = {
+  submit: { label: "Submit", description: "Send e-invoices to the service provider and retry failed ones" },
+  configure: { label: "Configure", description: "Change e-invoicing settings and provider credentials" },
+};
+
 export const ACTION_DEFINITIONS: Record<StandardAction, ActionDefinition> = {
   view: { key: "view", label: "View", description: "Read and browse records" },
   create: { key: "create", label: "Create", description: "Create new records & drafts" },
@@ -40,11 +47,12 @@ export const ACTION_DEFINITIONS: Record<StandardAction, ActionDefinition> = {
 };
 
 export function getActionDefinition(action: ActionKey): ActionDefinition {
+  const extra = EXTRA_ACTION_DEFINITIONS[action];
   return (
     ACTION_DEFINITIONS[action as StandardAction] ?? {
       key: action as StandardAction,
-      label: action.charAt(0).toUpperCase() + action.slice(1),
-      description: `Perform ${action} action`,
+      label: extra?.label ?? action.charAt(0).toUpperCase() + action.slice(1),
+      description: extra?.description ?? `Perform ${action} action`,
     }
   );
 }
@@ -105,6 +113,12 @@ export const MODULE_DEFINITIONS: Record<ModuleKey, ModuleDefinition> = {
     description: "Employees, pay runs, payslips, deductions, and salary advances",
     actions: ["view", "create", "edit", "delete", "post", "approve", "export"],
   },
+  einvoicing: {
+    key: "einvoicing",
+    label: "E-Invoicing",
+    description: "UAE e-invoice status, submission to the service provider, and e-invoicing settings",
+    actions: ["view", "submit", "configure"],
+  },
   settings: {
     key: "settings",
     label: "Settings & Administration",
@@ -160,7 +174,9 @@ export function moduleForBusinessPath(pathname: string): { businessId: string; m
   if (section === "purchases") {
     return { businessId, module: subsection === "goods-receipts" ? "inventory" : "purchases" };
   }
+  if (section === "einvoicing") return { businessId, module: "einvoicing" };
   if (section === "settings") {
+    if (subsection === "einvoicing") return { businessId, module: "einvoicing" };
     if (subsection === "activity-log" || subsection === "profile" || subsection === "appearance" || subsection === "preferences") return null;
     return { businessId, module: "settings" };
   }

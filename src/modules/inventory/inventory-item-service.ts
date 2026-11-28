@@ -1,5 +1,6 @@
 import { assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { cache } from "react";
+import { resolveUnitId } from "@/modules/units-of-measure/uom-service";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { minorToInput, parseMoneyToMinor } from "@/modules/accounting/calculations/money";
@@ -30,7 +31,7 @@ export function listInventoryItems(businessId: string, userId: string, options?:
     values.push(`%${options.search.trim()}%`, `%${options.search.trim()}%`);
   }
   const rows = sqlite.prepare(`
-    SELECT i.*,
+    SELECT i.*, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
       COALESCE(SUM(m.quantity_delta_micros), 0) AS quantity_micros,
       COALESCE(SUM(m.value_delta_minor), 0) AS value_minor,
       COALESCE((SELECT SUM(pol.quantity_micros - COALESCE((SELECT SUM(grl.quantity_micros)
@@ -71,7 +72,7 @@ export const listInventoryItemOptions = cache((businessId: string, userId: strin
 export function getInventoryItem(businessId: string, userId: string, itemId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const item = sqlite.prepare(`
-    SELECT i.*, sa.name AS sales_account_name,
+    SELECT i.*, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name, sa.name AS sales_account_name,
       ia.name AS asset_account_name,
       cs.name AS cogs_account_name
     FROM inventory_items i
@@ -141,22 +142,24 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
   const duplicate = sqlite.prepare("SELECT id FROM inventory_items WHERE sku = ? COLLATE NOCASE AND id <> ?")
     .get(data.sku || null, itemId ?? "") as { id: string } | undefined;
   if (data.sku && duplicate) throw new Error("SKU already exists.");
+  const unitId = resolveUnitId(sqlite, data.unitId);
+  if (!unitId) throw new Error(`Unknown unit "${data.unitId}". Add it in Settings > Units of Measure.`);
   const now = new Date().toISOString();
   const id = itemId ?? randomUUID();
   if (itemId) {
     const current = sqlite.prepare("SELECT id FROM inventory_items WHERE id = ?").get(itemId);
     if (!current) throw new Error("Inventory item not found.");
-    sqlite.prepare(`UPDATE inventory_items SET sku = ?, name = ?, description = ?, unit_name = ?,
+    sqlite.prepare(`UPDATE inventory_items SET sku = ?, name = ?, description = ?, unit_id = ?, item_type = ?, hs_code = ?,
       sales_price_minor = ?, purchase_price_minor = ?, sales_account_id = ?, inventory_asset_account_id = ?,
       cost_of_sales_account_id = ?, is_active = ?, updated_at = ? WHERE id = ?`)
-      .run(data.sku || null, data.name, data.description || null, data.unitName, price(data.salesPrice, "Sales price"),
+      .run(data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, price(data.salesPrice, "Sales price"),
         price(data.purchasePrice, "Purchase price"), data.salesAccountId, data.inventoryAssetAccountId,
         data.costOfSalesAccountId, data.isActive ? 1 : 0, now, itemId);
   } else {
-    sqlite.prepare(`INSERT INTO inventory_items (id, sku, name, description, unit_name, sales_price_minor,
+    sqlite.prepare(`INSERT INTO inventory_items (id, sku, name, description, unit_id, item_type, hs_code, sales_price_minor,
       purchase_price_minor, sales_account_id, inventory_asset_account_id, cost_of_sales_account_id,
-      is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, data.sku || null, data.name, data.description || null, data.unitName, price(data.salesPrice, "Sales price"),
+      is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, price(data.salesPrice, "Sales price"),
         price(data.purchasePrice, "Purchase price"), data.salesAccountId, data.inventoryAssetAccountId,
         data.costOfSalesAccountId, data.isActive ? 1 : 0, now, now);
   }
@@ -169,7 +172,7 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
       entityId: id,
       entityNumber: data.sku || data.name,
       summary: `${itemId ? "Updated" : "Created"} inventory item "${data.name}"${data.sku ? ` (SKU: ${data.sku})` : ""}`,
-      details: { name: data.name, sku: data.sku || null, unitName: data.unitName, salesPrice: data.salesPrice, purchasePrice: data.purchasePrice },
+      details: { name: data.name, sku: data.sku || null, unitId, salesPrice: data.salesPrice, purchasePrice: data.purchasePrice },
       sqlite,
     });
   } catch (e) {
@@ -182,7 +185,7 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
 export function inventoryItemToInput(item: Record<string, unknown>): InventoryItemInput {
   return {
     sku: (item.sku as string | null) ?? "", name: String(item.name), description: (item.description as string | null) ?? "",
-    unitName: String(item.unit_name), salesPrice: item.sales_price_minor == null ? "" : minorToInput(Number(item.sales_price_minor)),
+    unitId: String(item.unit_id ?? ""), itemType: (item.item_type as "G" | "S" | "B" | undefined) ?? "G", hsCode: (item.hs_code as string | null) ?? "", salesPrice: item.sales_price_minor == null ? "" : minorToInput(Number(item.sales_price_minor)),
     purchasePrice: item.purchase_price_minor == null ? "" : minorToInput(Number(item.purchase_price_minor)),
     salesAccountId: String(item.sales_account_id), inventoryAssetAccountId: String(item.inventory_asset_account_id),
     costOfSalesAccountId: String(item.cost_of_sales_account_id), isActive: Boolean(item.is_active),

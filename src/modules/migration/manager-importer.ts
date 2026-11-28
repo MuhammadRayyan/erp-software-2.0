@@ -1,3 +1,5 @@
+import { LINE_TABLES } from "@/modules/units-of-measure/line-units";
+import { resolveUnitId } from "@/modules/units-of-measure/uom-service";
 import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -90,6 +92,33 @@ export interface ManagerImportResult {
 }
 
 // ---------------------------------------------------------------------------
+/**
+ * Manager stores the unit as free text. Known spellings map to an existing unit;
+ * anything else becomes a new inactive unit flagged "needs code" in Settings.
+ */
+function importUnitId(sqlite: Database.Database, raw: string | null | undefined, now: string): string {
+  const text = (raw ?? "").trim();
+  const generic = !text || /^(units?|each|ea|nos?)$/i.test(text);
+  const existing = generic
+    ? (sqlite.prepare("SELECT id FROM units_of_measure WHERE is_default = 1").get() as { id: string } | undefined)?.id
+    : resolveUnitId(sqlite, text);
+  if (existing) return existing;
+  const code = text.toLowerCase().replace(/\s+/g, "-").slice(0, 30);
+  const id = `uom_import_${code.replace(/[^a-z0-9]+/g, "_")}`;
+  sqlite.prepare("INSERT OR IGNORE INTO units_of_measure (id, code, name, unece_code, is_active, created_at, updated_at) VALUES (?, ?, ?, NULL, 0, ?, ?)")
+    .run(id, code, text.slice(0, 60), now, now);
+  return resolveUnitId(sqlite, code) ?? id;
+}
+
+/** Manager keeps a free-text address; the first line becomes line 1, the rest line 2. */
+export function splitManagerAddress(text: string | null | undefined): { line1: string | null; line2: string | null } {
+  const lines = (text ?? "").split(/\r?\n/).map((line) => line.trim().replace(/,$/, "")).filter(Boolean);
+  return {
+    line1: lines[0]?.slice(0, 160) ?? null,
+    line2: lines.length > 1 ? lines.slice(1).join(", ").slice(0, 160) : null,
+  };
+}
+
 // Exact amount / quantity conversion helpers (exported for unit tests)
 // ---------------------------------------------------------------------------
 
@@ -506,16 +535,15 @@ export function importManagerBackupToNewBusiness(
         .prepare(
           `
         INSERT OR REPLACE INTO business_profile (
-          id, legal_name, trading_name, tax_id, phone, email, address_line_1, city, state_or_emirate, country, country_code, financial_year_start_month, created_at, updated_at
+          id, legal_name, trading_name, phone, email, address_line_1, city, state_or_emirate, country, country_code, financial_year_start_month, created_at, updated_at
         ) VALUES (
-          'default', ?, ?, ?, ?, ?, ?, ?, 'Dubai', 'United Arab Emirates', 'AE', ?, ?, ?
+          'default', ?, ?, ?, ?, ?, ?, 'dubai', 'United Arab Emirates', 'AE', ?, ?, ?
         )
       `,
         )
         .run(
           extracted.business.legalName || nameToUse,
           nameToUse,
-          extracted.business.trn || null,
           extracted.business.phone || null,
           extracted.business.email || null,
           extracted.business.address || null,
@@ -524,6 +552,15 @@ export function importManagerBackupToNewBusiness(
           now,
           now,
         );
+
+      // The TRN's single owner is business_tax_settings.
+      if (extracted.business.trn) {
+        context.sqlite.prepare(`
+          INSERT INTO business_tax_settings (id, vat_registered, trn, created_at, updated_at)
+          VALUES ('default', 0, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET trn = excluded.trn, updated_at = excluded.updated_at
+        `).run(extracted.business.trn, now, now);
+      }
 
       // 4.2 Insert Chart of Accounts
       const insertAccount = context.sqlite.prepare(`
@@ -559,10 +596,11 @@ export function importManagerBackupToNewBusiness(
       // 4.4 Insert Customers
       const insertCustomer = context.sqlite.prepare(`
         INSERT OR IGNORE INTO customers (
-          id, name, legal_name, trn, phone, email, address_line_1, default_currency_code, is_active, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+          id, name, legal_name, trn, phone, email, address_line_1, address_line_2, country_code, default_currency_code, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
       `);
       for (const cust of extracted.customers) {
+        const address = splitManagerAddress(cust.address);
         insertCustomer.run(
           cust.id,
           cust.name,
@@ -570,7 +608,9 @@ export function importManagerBackupToNewBusiness(
           cust.trn || null,
           cust.phone || null,
           cust.email || null,
-          cust.address || null,
+          address.line1,
+          address.line2,
+          cust.trn && /^1\d{14}$/.test(cust.trn) ? "AE" : null,
           extracted.business.currency,
           now,
           now,
@@ -580,10 +620,11 @@ export function importManagerBackupToNewBusiness(
       // 4.5 Insert Suppliers
       const insertSupplier = context.sqlite.prepare(`
         INSERT OR IGNORE INTO suppliers (
-          id, name, legal_name, trn, phone, email, address, default_currency_code, is_active, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+          id, name, legal_name, trn, phone, email, address_line_1, address_line_2, country_code, default_currency_code, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
       `);
       for (const supp of extracted.suppliers) {
+        const address = splitManagerAddress(supp.address);
         insertSupplier.run(
           supp.id,
           supp.name,
@@ -591,7 +632,9 @@ export function importManagerBackupToNewBusiness(
           supp.trn || null,
           supp.phone || null,
           supp.email || null,
-          supp.address || null,
+          address.line1,
+          address.line2,
+          supp.trn && /^1\d{14}$/.test(supp.trn) ? "AE" : null,
           extracted.business.currency,
           now,
           now,
@@ -618,7 +661,7 @@ export function importManagerBackupToNewBusiness(
       // 4.7 Insert Inventory Items
       const insertItem = context.sqlite.prepare(`
         INSERT OR IGNORE INTO inventory_items (
-          id, sku, name, description, unit_name, sales_price_minor, purchase_price_minor,
+          id, sku, name, description, unit_id, sales_price_minor, purchase_price_minor,
           sales_account_id, inventory_asset_account_id, cost_of_sales_account_id, is_active, created_at, updated_at
         ) VALUES (
           ?, ?, ?, ?, ?, ?, ?,
@@ -641,7 +684,7 @@ export function importManagerBackupToNewBusiness(
           sku,
           item.name,
           null,
-          item.unitOfMeasure || "Units",
+          importUnitId(context.sqlite, item.unitOfMeasure, now),
           Math.max(0, managerAmountToMinor(item.salesUnitPrice || 0, itemMinorUnit, "Item sales price")),
           Math.max(0, managerAmountToMinor(item.purchaseUnitPrice || 0, itemMinorUnit, "Item purchase price")),
           now,
@@ -656,7 +699,7 @@ export function importManagerBackupToNewBusiness(
           null,
           `${asset.name}${asset.category ? ` (${asset.category})` : ""}`,
           "Fixed Asset / Workshop Equipment",
-          "Units",
+          importUnitId(context.sqlite, "Units", now),
           0,
           0,
           now,
@@ -1457,6 +1500,16 @@ export function importManagerBackupToNewBusiness(
           }),
         });
         ledgerStats.journalsPosted += 1;
+      }
+
+      // Imported lines take their item's unit, or the default unit for free-text lines.
+      for (const table of Object.keys(LINE_TABLES)) {
+        context.sqlite.exec(`
+          UPDATE ${table} SET unit_id = COALESCE(
+            (SELECT i.unit_id FROM inventory_items i WHERE i.id = ${table}.item_id),
+            (SELECT u.id FROM units_of_measure u WHERE u.is_default = 1)
+          ) WHERE unit_id IS NULL;
+        `);
       }
     })();
 

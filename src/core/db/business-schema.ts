@@ -63,23 +63,26 @@ export const customers = sqliteTable("customers", {
   name: text("name").notNull(),
   email: text("email"),
   phone: text("phone"),
-  taxReference: text("tax_reference"),
   legalName: text("legal_name"),
   trn: text("trn"),
   legalRegistrationIdentifier: text("legal_registration_identifier"),
+  legalRegistrationType: text("legal_registration_type"),
+  legalRegistrationAuthority: text("legal_registration_authority"),
   electronicAddress: text("electronic_address"),
   electronicAddressScheme: text("electronic_address_scheme"),
   addressLine1: text("address_line_1"),
+  addressLine2: text("address_line_2"),
   city: text("city"),
   countrySubdivision: text("country_subdivision"),
+  postalCode: text("postal_code"),
   countryCode: text("country_code"),
   buyerReference: text("buyer_reference"),
+  einvoicePartyKind: text("einvoice_party_kind", { enum: ["business", "government", "consumer"] }).notNull().default("business"),
   defaultCurrencyCode: text("default_currency_code").notNull().default("AED").references(() => currencies.code),
   paymentTermsDays: integer("payment_terms_days").notNull().default(0),
   paymentTermsId: text("payment_terms_id"),
   creditLimitMinor: integer("credit_limit_minor"),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
-  billingAddress: text("billing_address"),
   deliveryAddress: text("delivery_address"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
@@ -90,14 +93,18 @@ export const suppliers = sqliteTable("suppliers", {
   name: text("name").notNull(),
   email: text("email"),
   phone: text("phone"),
-  taxReference: text("tax_reference"),
-  address: text("address"),
   legalName: text("legal_name"),
   trn: text("trn"),
   legalRegistrationIdentifier: text("legal_registration_identifier"),
+  legalRegistrationType: text("legal_registration_type"),
+  legalRegistrationAuthority: text("legal_registration_authority"),
   electronicAddress: text("electronic_address"),
   electronicAddressScheme: text("electronic_address_scheme"),
-  registeredAddress: text("registered_address"),
+  addressLine1: text("address_line_1"),
+  addressLine2: text("address_line_2"),
+  city: text("city"),
+  countrySubdivision: text("country_subdivision"),
+  postalCode: text("postal_code"),
   countryCode: text("country_code"),
   notes: text("notes"),
   defaultCurrencyCode: text("default_currency_code").notNull().default("AED").references(() => currencies.code),
@@ -142,6 +149,8 @@ export const taxCodes = sqliteTable("tax_codes", {
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
+  /** PINT AE exemption reason (DL8.46.x), required for exempt codes on e-invoices. */
+  exemptionReasonCode: text("exemption_reason_code"),
 });
 
 export const accountingSettings = sqliteTable("business_accounting_settings", {
@@ -167,6 +176,25 @@ export const accountingSettings = sqliteTable("business_accounting_settings", {
   defaultPurchaseExpenseAccountId: text("default_purchase_expense_account_id")
     .notNull()
     .references(() => accounts.id),
+  /** Draft reference series (D1): drafts are numbered here; the fiscal number is allocated at posting. */
+  purchaseInvoiceDraftPrefix: text("purchase_invoice_draft_prefix").notNull().default("DRAFT-PI-"),
+  purchaseInvoiceDraftNextNumber: integer("purchase_invoice_draft_next_number").notNull().default(1),
+  purchaseInvoiceDraftPadding: integer("purchase_invoice_draft_padding").notNull().default(4),
+  debitNoteDraftPrefix: text("debit_note_draft_prefix").notNull().default("DRAFT-DN-"),
+  debitNoteDraftNextNumber: integer("debit_note_draft_next_number").notNull().default(1),
+  debitNoteDraftPadding: integer("debit_note_draft_padding").notNull().default(4),
+  receiptDraftPrefix: text("receipt_draft_prefix").notNull().default("DRAFT-RCT-"),
+  receiptDraftNextNumber: integer("receipt_draft_next_number").notNull().default(1),
+  receiptDraftPadding: integer("receipt_draft_padding").notNull().default(4),
+  supplierPaymentDraftPrefix: text("supplier_payment_draft_prefix").notNull().default("DRAFT-PAY-"),
+  supplierPaymentDraftNextNumber: integer("supplier_payment_draft_next_number").notNull().default(1),
+  supplierPaymentDraftPadding: integer("supplier_payment_draft_padding").notNull().default(4),
+  invoiceDraftPrefix: text("invoice_draft_prefix").notNull().default("DRAFT-INV-"),
+  invoiceDraftNextNumber: integer("invoice_draft_next_number").notNull().default(1),
+  invoiceDraftPadding: integer("invoice_draft_padding").notNull().default(4),
+  creditNoteDraftPrefix: text("credit_note_draft_prefix").notNull().default("DRAFT-CN-"),
+  creditNoteDraftNextNumber: integer("credit_note_draft_next_number").notNull().default(1),
+  creditNoteDraftPadding: integer("credit_note_draft_padding").notNull().default(4),
   invoicePrefix: text("invoice_prefix").notNull(),
   invoiceNextNumber: integer("invoice_next_number").notNull(),
   invoicePadding: integer("invoice_padding").notNull(),
@@ -254,7 +282,13 @@ export const unitsOfMeasure = sqliteTable("units_of_measure", {
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-});
+  /** UN/ECE Recommendation 20 code (IBT-130), required for active units. */
+  uneceCode: text("unece_code"),
+  /** The unit used for lines without an inventory item. Exactly one. */
+  isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+}, (table) => [
+  uniqueIndex("units_of_measure_default_idx").on(table.isDefault).where(sql`${table.isDefault} = 1`),
+]);
 
 export const paymentTerms = sqliteTable("payment_terms", {
   id: text("id").primaryKey(),
@@ -282,7 +316,6 @@ export const businessProfile = sqliteTable("business_profile", {
   legalName: text("legal_name"),
   tradingName: text("trading_name"),
   companyRegistrationNumber: text("company_registration_number"),
-  taxId: text("tax_id"),
   email: text("email"),
   phone: text("phone"),
   website: text("website"),
@@ -403,7 +436,6 @@ export const inventoryItems = sqliteTable(
     sku: text("sku"),
     name: text("name").notNull(),
     description: text("description"),
-    unitName: text("unit_name").notNull(),
     salesPriceMinor: integer("sales_price_minor"),
     purchasePriceMinor: integer("purchase_price_minor"),
     salesAccountId: text("sales_account_id").notNull().references(() => accounts.id),
@@ -412,10 +444,16 @@ export const inventoryItems = sqliteTable(
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
+    /** PINT AE item type (BTAE-13): G goods, S services, B both. */
+    itemType: text("item_type", { enum: ["G", "S", "B"] }).notNull().default("G"),
+    /** Harmonized System code (IBT-158, listID HS), required for goods on e-invoices. */
+    hsCode: text("hs_code"),
   },
   (table) => [
     uniqueIndex("inventory_item_sku_idx").on(table.sku).where(sql`${table.sku} IS NOT NULL`),
     index("inventory_item_name_idx").on(table.name),
+    index("inventory_item_unit_idx").on(table.unitId),
   ],
 );
 
@@ -450,6 +488,12 @@ export const salesInvoices = sqliteTable(
     }),
     dueDate: text("due_date").notNull(),
     reference: text("reference"),
+    /** Draft reference the invoice carried before posting (D1); null for invoices posted directly. */
+    draftNumber: text("draft_number"),
+    /** Payment means code (IBT-081, UNCL4461), e.g. 30 credit transfer. */
+    paymentMeansCode: text("payment_means_code"),
+    /** Bank account the customer pays into (IBT-084 from its IBAN). */
+    paymentBankAccountId: text("payment_bank_account_id").references(() => bankAccounts.id),
     eInvoiceTransactionFlagsJson: text("einvoice_transaction_flags_json")
       .notNull()
       .default('{"freeTradeZone":false,"deemedSupply":false,"marginScheme":false,"summaryInvoice":false,"continuousSupply":false,"agentBilling":false,"eCommerce":false,"export":false}'),
@@ -483,9 +527,12 @@ export const salesInvoices = sqliteTable(
     customerLegalName: text("customer_legal_name"),
     customerTrn: text("customer_trn"),
     customerAddress: text("customer_address"),
+    /** VAT rounding method the document was calculated with (1 per line, 2 per category). */
+    calculationVersion: integer("calculation_version").notNull().default(2),
   },
   (table) => [
     uniqueIndex("sales_invoice_number_idx").on(table.invoiceNumber),
+    uniqueIndex("sales_invoice_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     unique().on(table.invoiceNumber), // inline UNIQUE in CREATE TABLE (duplicates sales_invoice_number_idx)
     index("sales_invoice_customer_idx").on(table.customerId),
     index("sales_invoice_project_idx").on(table.projectId),
@@ -521,7 +568,10 @@ export const salesInvoiceLines = sqliteTable(
     position: integer("position").notNull(),
   
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
-    discountValue: text("discount_value").notNull().default("0"),},
+    discountValue: text("discount_value").notNull().default("0"),
+    /** Unit of measure (IBT-130): the item's unit, or the default unit for free-text lines. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
+  },
   (table) => [
     index("sales_invoice_lines_invoice_idx").on(table.invoiceId),
     index("sales_invoice_lines_project_idx").on(table.projectId),
@@ -614,8 +664,12 @@ export const receipts = sqliteTable(
     createdAt: text("created_at").notNull(),
     postedAt: text("posted_at"),
     voidedAt: text("voided_at"),
+  
+    /** Draft reference held before posting (D1). */
+    draftNumber: text("draft_number"),
   },
   (table) => [
+    uniqueIndex("receipts_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     unique("receipt_number_idx").on(table.receiptNumber),
     index("receipt_customer_idx").on(table.customerId),
     index("receipt_date_idx").on(table.date),
@@ -711,7 +765,10 @@ export const purchaseOrderLines = sqliteTable(
     position: integer("position").notNull(),
   
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
-    discountValue: text("discount_value").notNull().default("0"),},
+    discountValue: text("discount_value").notNull().default("0"),
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
+  },
   (table) => [
     index("purchase_order_lines_order_idx").on(table.purchaseOrderId),
     index("purchase_order_lines_project_idx").on(table.projectId),
@@ -752,8 +809,15 @@ export const purchaseInvoices = sqliteTable(
     voidedAt: text("voided_at"),
     inboundEInvoiceDocumentId: text("inbound_einvoice_document_id"),
   
-    amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),},
+    amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
+    /** VAT rounding method the document was calculated with (1 per line, 2 per category). */
+    calculationVersion: integer("calculation_version").notNull().default(2),
+  
+    /** Draft reference held before posting (D1). */
+    draftNumber: text("draft_number"),
+  },
   (table) => [
+    uniqueIndex("purchase_invoices_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     unique("purchase_invoice_number_idx").on(table.internalNumber),
     index("purchase_invoice_supplier_idx").on(table.supplierId),
     index("purchase_invoice_order_idx").on(table.purchaseOrderId),
@@ -785,7 +849,10 @@ export const purchaseInvoiceLines = sqliteTable(
     position: integer("position").notNull(),
   
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
-    discountValue: text("discount_value").notNull().default("0"),},
+    discountValue: text("discount_value").notNull().default("0"),
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
+  },
   (table) => [
     index("purchase_invoice_lines_invoice_idx").on(table.purchaseInvoiceId),
     index("purchase_invoice_lines_project_idx").on(table.projectId),
@@ -816,8 +883,12 @@ export const supplierPayments = sqliteTable(
     createdAt: text("created_at").notNull(),
     postedAt: text("posted_at"),
     voidedAt: text("voided_at"),
+  
+    /** Draft reference held before posting (D1). */
+    draftNumber: text("draft_number"),
   },
   (table) => [
+    uniqueIndex("supplier_payments_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     unique("supplier_payment_number_idx").on(table.paymentNumber),
     index("supplier_payment_supplier_idx").on(table.supplierId),
     index("supplier_payment_date_idx").on(table.date),
@@ -850,6 +921,8 @@ export const salesCreditNotes = sqliteTable(
   {
     id: text("id").primaryKey(),
     creditNoteNumber: text("credit_note_number").notNull(),
+    /** Draft reference the credit note carried before posting (D1). */
+    draftNumber: text("draft_number"),
     customerId: text("customer_id").notNull().references(() => customers.id),
     projectId: text("project_id").references(() => projects.id),
     sourceInvoiceId: text("source_invoice_id").notNull().references(() => salesInvoices.id),
@@ -890,9 +963,12 @@ export const salesCreditNotes = sqliteTable(
     customerLegalName: text("customer_legal_name"),
     customerTrn: text("customer_trn"),
     customerAddress: text("customer_address"),
+    /** VAT rounding method the document was calculated with (1 per line, 2 per category). */
+    calculationVersion: integer("calculation_version").notNull().default(2),
   },
   (table) => [
     unique("sales_credit_note_number_idx").on(table.creditNoteNumber),
+    uniqueIndex("sales_credit_note_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     index("sales_credit_note_customer_idx").on(table.customerId),
     index("sales_credit_note_invoice_idx").on(table.sourceInvoiceId),
     index("sales_credit_note_project_idx").on(table.projectId),
@@ -918,10 +994,14 @@ export const salesCreditNoteLines = sqliteTable(
     position: integer("position").notNull(),
   
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
-    discountValue: text("discount_value").notNull().default("0"),},
+    discountValue: text("discount_value").notNull().default("0"),
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
+    itemId: text("item_id").references(() => inventoryItems.id),
+  },
   (table) => [
     index("sales_credit_note_lines_note_idx").on(table.creditNoteId),
     index("sales_credit_note_lines_project_idx").on(table.projectId),
+    index("sales_credit_note_lines_item_idx").on(table.itemId),
   ],
 );
 
@@ -986,6 +1066,9 @@ export const goodsReceiptLines = sqliteTable(
     purchaseOrderLineId: text("purchase_order_line_id").references(() => purchaseOrderLines.id),
     purchaseInvoiceLineId: text("purchase_invoice_line_id").references(() => purchaseInvoiceLines.id),
     position: integer("position").notNull(),
+  
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
   },
   (table) => [
     index("goods_receipt_lines_receipt_idx").on(table.goodsReceiptId),
@@ -1031,6 +1114,9 @@ export const deliveryNoteLines = sqliteTable(
     projectId: text("project_id").references(() => projects.id),
     salesInvoiceLineId: text("sales_invoice_line_id").references(() => salesInvoiceLines.id),
     position: integer("position").notNull(),
+  
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
   },
   (table) => [
     index("delivery_note_lines_note_idx").on(table.deliveryNoteId),
@@ -1099,6 +1185,8 @@ export const bankAccounts = sqliteTable(
     accountCode: text("account_code"),
     bankName: text("bank_name"),
     accountNumberMasked: text("account_number_masked"),
+    /** Full IBAN, printed on invoices as the payment account (IBT-084). */
+    iban: text("iban"),
     currencyCode: text("currency_code").notNull(),
     ledgerAccountId: text("ledger_account_id").notNull().references(() => accounts.id),
     isCashAccount: integer("is_cash_account", { mode: "boolean" }).notNull().default(false),
@@ -1464,16 +1552,8 @@ export const vatDataReview = sqliteTable(
 export const businessEInvoiceSettings = sqliteTable("business_einvoice_settings", {
   id: text("id").primaryKey(),
   enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
-  legalName: text("legal_name"),
-  legalRegistrationIdentifier: text("legal_registration_identifier"),
-  addressLine1: text("address_line_1"),
-  city: text("city"),
-  countrySubdivision: text("country_subdivision"),
-  countryCode: text("country_code").notNull().default("AE"),
-  participantIdentifier: text("participant_identifier"),
-  participantIdentifierScheme: text("participant_identifier_scheme"),
+  /** Optional override of the endpoint derived from the TRN (tax-group edge cases). */
   endpointIdentifier: text("endpoint_identifier"),
-  endpointIdentifierScheme: text("endpoint_identifier_scheme"),
   aspProviderKey: text("asp_provider_key"),
   aspEnvironment: text("asp_environment", {
     enum: ["disabled", "mock", "sandbox", "production"],
@@ -1481,7 +1561,31 @@ export const businessEInvoiceSettings = sqliteTable("business_einvoice_settings"
   specificationVersion: text("specification_version").notNull().default("1.0.4"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
+  /** Provider credentials sealed with core/security/secret-box. */
+  aspCredentials: text("asp_credentials"),
+  legalRegistrationType: text("legal_registration_type"),
+  legalRegistrationAuthority: text("legal_registration_authority"),
+  defaultPaymentMeansCode: text("default_payment_means_code"),
+  defaultPaymentBankAccountId: text("default_payment_bank_account_id").references(() => bankAccounts.id),
+  submissionMode: text("submission_mode", { enum: ["manual", "auto_on_post"] }).notNull().default("manual"),
 });
+
+/** Values discarded by data migrations (kept for audit and the before/after report). */
+export const dataMigrationLog = sqliteTable(
+  "data_migration_log",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    migrationVersion: integer("migration_version").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    field: text("field").notNull(),
+    keptValue: text("kept_value"),
+    droppedValue: text("dropped_value"),
+    note: text("note"),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [index("data_migration_log_entity_idx").on(table.entityType, table.entityId)],
+);
 
 export const eInvoiceDocuments = sqliteTable(
   "einvoice_documents",
@@ -1493,16 +1597,22 @@ export const eInvoiceDocuments = sqliteTable(
     uuid: text("uuid").notNull(),
     specificationVersion: text("specification_version").notNull(),
     status: text("status", {
-      enum: ["NotPrepared", "NeedsData", "ValidationFailed", "Ready", "Submitted", "Accepted", "Rejected"],
-    }).notNull().default("NotPrepared"),
+      enum: ["NotApplicable", "NeedsData", "Ready", "Queued", "Submitting", "Submitted", "Accepted", "Rejected", "Failed", "Held"],
+    }).notNull().default("NotApplicable"),
+    notApplicableReason: text("not_applicable_reason"),
+    environment: text("environment", { enum: ["disabled", "mock", "sandbox", "production"] }).notNull().default("disabled"),
     canonicalJson: text("canonical_json"),
     xmlPayload: text("xml_payload"),
     payloadHash: text("payload_hash"),
     validationJson: text("validation_json"),
     providerKey: text("provider_key"),
     providerEnvironment: text("provider_environment"),
+    providerDocumentId: text("provider_document_id"),
     exchangeStatus: text("exchange_status"),
     reportingStatus: text("reporting_status"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    nextAttemptAt: text("next_attempt_at"),
+    leaseUntil: text("lease_until"),
     lastError: text("last_error"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
@@ -1515,6 +1625,32 @@ export const eInvoiceDocuments = sqliteTable(
     uniqueIndex("einvoice_document_source_idx").on(table.sourceType, table.sourceId),
     uniqueIndex("einvoice_document_uuid_idx").on(table.uuid),
     index("einvoice_document_status_idx").on(table.status, table.updatedAt),
+    index("einvoice_document_due_idx").on(table.status, table.nextAttemptAt).where(sql`${table.status} IN ('Queued', 'Failed')`),
+  ],
+);
+
+/** Durable per-business job queue processed by the background runner. */
+export const backgroundJobs = sqliteTable(
+  "background_jobs",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    payloadJson: text("payload_json").notNull().default("{}"),
+    dedupeKey: text("dedupe_key"),
+    status: text("status", { enum: ["pending", "running", "done", "failed", "dead"] }).notNull().default("pending"),
+    runAt: text("run_at").notNull(),
+    leaseOwner: text("lease_owner"),
+    leaseUntil: text("lease_until"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(8),
+    lastError: text("last_error"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    finishedAt: text("finished_at"),
+  },
+  (table) => [
+    uniqueIndex("background_job_dedupe_idx").on(table.kind, table.dedupeKey).where(sql`${table.dedupeKey} IS NOT NULL AND ${table.status} IN ('pending', 'running', 'failed')`),
+    index("background_job_due_idx").on(table.status, table.runAt),
   ],
 );
 
@@ -1921,6 +2057,9 @@ export const salesQuoteLines = sqliteTable(
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
+  
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
   },
   (table) => [
     index("sales_quote_lines_quote_idx").on(table.quoteId),
@@ -1996,6 +2135,9 @@ export const salesOrderLines = sqliteTable(
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
+  
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
   },
   (table) => [
     index("sales_order_lines_order_idx").on(table.orderId),
@@ -2036,8 +2178,14 @@ export const debitNotes = sqliteTable(
     updatedAt: text("updated_at").notNull(),
     postedAt: text("posted_at"),
     voidedAt: text("voided_at"),
+    /** VAT rounding method the document was calculated with (1 per line, 2 per category). */
+    calculationVersion: integer("calculation_version").notNull().default(2),
+  
+    /** Draft reference held before posting (D1). */
+    draftNumber: text("draft_number"),
   },
   (table) => [
+    uniqueIndex("debit_notes_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     uniqueIndex("debit_note_number_idx").on(table.debitNoteNumber),
     index("debit_note_supplier_idx").on(table.supplierId),
     index("debit_note_project_idx").on(table.projectId),
@@ -2141,6 +2289,9 @@ export const debitNoteLines = sqliteTable(
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
+  
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
   },
   (table) => [
     index("debit_note_lines_note_idx").on(table.debitNoteId),
@@ -2225,6 +2376,9 @@ export const purchaseQuoteLines = sqliteTable(
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
+  
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
   },
   (table) => [
     index("purchase_quote_lines_quote_idx").on(table.quoteId),

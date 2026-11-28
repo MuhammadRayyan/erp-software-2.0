@@ -24,6 +24,7 @@ import { createInvoiceAction, updateInvoiceAction } from "./actions";
 import { invoiceInputSchema, type InvoiceInput } from "./invoice-input";
 import type { DocumentStatus, InvoiceSaveIntent } from "./invoice-service";
 import { emirateLabels, emirates } from "@/modules/tax/uae-vat-config";
+import { PAYMENT_MEANS_CODES } from "@/modules/einvoicing/domain/codelists";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { SelectNative } from "@/components/ui/select-native";
 import {
@@ -75,6 +76,7 @@ export function InvoiceForm({
   customFields = [],
   customFieldValues,
   lineCustomFields = [],
+  bankAccounts = [],
 }: {
   onDefaultSave?: (values: any, customValues: Record<string, string>) => Promise<{ error?: string; fieldErrors?: any } | undefined>;
   businessId: string;
@@ -96,6 +98,8 @@ export function InvoiceForm({
   customFields?: CustomFieldInputDefinition[];
   customFieldValues?: Record<string, string>;
   lineCustomFields?: CustomFieldInputDefinition[];
+  /** Active non-cash bank accounts the customer can pay into. */
+  bankAccounts?: { id: string; name: string; iban: string | null }[];
 }) {
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
@@ -506,6 +510,28 @@ export function InvoiceForm({
             </SelectNative>
             <p className="text-xs text-muted-foreground">Reviewed for standard-rated Sales reporting.</p>
           </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="paymentMeansCode">Payment method <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <SelectNative id="paymentMeansCode" {...register("paymentMeansCode")}>
+              <option value="">Not specified</option>
+              {PAYMENT_MEANS_CODES.map((means) => (
+                <option key={means.code} value={means.code}>{means.name}</option>
+              ))}
+            </SelectNative>
+          </div>
+
+          {bankAccounts.length > 0 && (
+            <div className="space-y-1.5">
+              <Label htmlFor="paymentBankAccountId">Pay into <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <SelectNative id="paymentBankAccountId" {...register("paymentBankAccountId")}>
+                <option value="">Not specified</option>
+                {bankAccounts.map((account) => (
+                  <option key={account.id} value={account.id}>{account.name}{account.iban ? ` — ${account.iban}` : ""}</option>
+                ))}
+              </SelectNative>
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="projectId">Project <span className="font-normal text-muted-foreground">(optional)</span></Label>

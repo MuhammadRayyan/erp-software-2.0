@@ -1,5 +1,7 @@
+import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMajorMoney, formatMoney } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
+import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
 import { getCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
@@ -107,9 +109,17 @@ export function buildDocumentTemplateData(
   let subtotalMinor = 0;
   let taxMinor = 0;
   let totalMinor = 0;
+  // Unit codes for line units (unit_id on every document line table).
+  const unitCodes = new Map((getBusinessDb(businessId, userId).sqlite.prepare("SELECT id, code FROM units_of_measure").all() as { id: string; code: string }[]).map((unit) => [unit.id, unit.code]));
+  const unitCodeOf = (line: unknown) => {
+    const record = line as { unitId?: string | null; unit_id?: string | null };
+    const unitId = record.unitId ?? record.unit_id;
+    return unitId ? unitCodes.get(unitId) : undefined;
+  };
   let rows: Array<{
     description: string;
     quantity: string;
+    unit?: string;
     unitPrice: string;
     amount: string;
     discount?: string;
@@ -136,12 +146,9 @@ export function buildDocumentTemplateData(
     partyHref = `/b/${businessId}/customers/${record.customer.id}`;
     partyAddress =
       (record.invoice as any).customerAddress ||
-      record.customer.billingAddress ||
-      [record.customer.addressLine1, record.customer.city, record.customer.countrySubdivision, record.customer.countryCode]
-        .filter(Boolean)
-        .join(", ") ||
+      formatPartyAddress(record.customer) ||
       undefined;
-    partyTrn = (record.invoice as any).customerTrn || record.customer.taxReference || record.customer.trn || undefined;
+    partyTrn = (record.invoice as any).customerTrn || record.customer.trn || undefined;
     partyEmail = record.customer.email || undefined;
     partyPhone = record.customer.phone || undefined;
     docNotes = record.invoice.notes || undefined;
@@ -158,6 +165,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -181,8 +189,8 @@ export function buildDocumentTemplateData(
     partyLabel = "SUPPLIER";
     partyName = record.supplier.name;
     partyHref = `/b/${businessId}/suppliers/${record.supplier.id}`;
-    partyAddress = record.supplier.address || undefined;
-    partyTrn = record.supplier.trn || record.supplier.taxReference || undefined;
+    partyAddress = formatPartyAddress(record.supplier) || undefined;
+    partyTrn = record.supplier.trn || undefined;
     partyEmail = record.supplier.email || undefined;
     partyPhone = record.supplier.phone || undefined;
     docNotes = (record.invoice as any).notes || undefined;
@@ -199,6 +207,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -221,8 +230,8 @@ export function buildDocumentTemplateData(
     partyLabel = "SUPPLIER";
     partyName = record.supplier.name;
     partyHref = `/b/${businessId}/suppliers/${record.supplier.id}`;
-    partyAddress = record.supplier.address || undefined;
-    partyTrn = record.supplier.trn || record.supplier.taxReference || undefined;
+    partyAddress = formatPartyAddress(record.supplier) || undefined;
+    partyTrn = record.supplier.trn || undefined;
     partyEmail = record.supplier.email || undefined;
     partyPhone = record.supplier.phone || undefined;
     docNotes = (record.order as any).notes || undefined;
@@ -243,6 +252,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -269,12 +279,9 @@ export function buildDocumentTemplateData(
     partyHref = `/b/${businessId}/customers/${record.customer.id}`;
     partyAddress =
       (record.note as any).customerAddress ||
-      record.customer.billingAddress ||
-      [record.customer.addressLine1, record.customer.city, record.customer.countrySubdivision, record.customer.countryCode]
-        .filter(Boolean)
-        .join(", ") ||
+      formatPartyAddress(record.customer) ||
       undefined;
-    partyTrn = (record.note as any).customerTrn || record.customer.taxReference || record.customer.trn || undefined;
+    partyTrn = (record.note as any).customerTrn || record.customer.trn || undefined;
     partyEmail = record.customer.email || undefined;
     partyPhone = record.customer.phone || undefined;
     docNotes = (record.note as any).notes || undefined;
@@ -290,6 +297,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -325,6 +333,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description || "-",
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -345,12 +354,9 @@ export function buildDocumentTemplateData(
     partyName = record.customer.name;
     partyHref = `/b/${businessId}/customers/${record.customer.id}`;
     partyAddress =
-      record.customer.billingAddress ||
-      [record.customer.addressLine1, record.customer.city, record.customer.countrySubdivision, record.customer.countryCode]
-        .filter(Boolean)
-        .join(", ") ||
+      formatPartyAddress(record.customer) ||
       undefined;
-    partyTrn = record.customer.taxReference || record.customer.trn || undefined;
+    partyTrn = record.customer.trn || undefined;
     partyEmail = record.customer.email || undefined;
     partyPhone = record.customer.phone || undefined;
     docNotes = (record.quote as any).notes || undefined;
@@ -367,6 +373,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -389,12 +396,9 @@ export function buildDocumentTemplateData(
     partyName = record.customer.name;
     partyHref = `/b/${businessId}/customers/${record.customer.id}`;
     partyAddress =
-      record.customer.billingAddress ||
-      [record.customer.addressLine1, record.customer.city, record.customer.countrySubdivision, record.customer.countryCode]
-        .filter(Boolean)
-        .join(", ") ||
+      formatPartyAddress(record.customer) ||
       undefined;
-    partyTrn = record.customer.taxReference || record.customer.trn || undefined;
+    partyTrn = record.customer.trn || undefined;
     partyEmail = record.customer.email || undefined;
     partyPhone = record.customer.phone || undefined;
     docNotes = (record.order as any).notes || undefined;
@@ -411,6 +415,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -433,8 +438,8 @@ export function buildDocumentTemplateData(
     partyLabel = "SUPPLIER";
     partyName = record.supplier.name;
     partyHref = `/b/${businessId}/suppliers/${record.supplier.id}`;
-    partyAddress = record.supplier.address || undefined;
-    partyTrn = record.supplier.trn || record.supplier.taxReference || undefined;
+    partyAddress = formatPartyAddress(record.supplier) || undefined;
+    partyTrn = record.supplier.trn || undefined;
     partyEmail = record.supplier.email || undefined;
     partyPhone = record.supplier.phone || undefined;
     docNotes = (record.quote as any).notes || undefined;
@@ -451,6 +456,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -479,6 +485,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: `${String(line.sku ?? "")} ${String(line.item_name)}`.trim(),
       quantity: quantityMicrosToInput(Number(line.quantity_micros)),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(Number(line.unit_cost_minor), currency),
       amount: formatMoney(Number(line.value_minor), currency),
     }));
@@ -499,6 +506,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: `${String(line.sku ?? "")} ${String(line.item_name)}`.trim(),
       quantity: quantityMicrosToInput(Number(line.quantity_micros)),
+      unit: unitCodeOf(line),
       unitPrice: formatUnitCostMicros(
         averageUnitCostMicros(Number(line.value_minor), Number(line.quantity_micros)),
         currency

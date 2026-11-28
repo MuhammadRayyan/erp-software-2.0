@@ -356,7 +356,7 @@ test("Complete Top-Down ERP Architecture, Workflow & Financial Audit", async (su
     assert.ok(term.id);
 
     // 2.2 Unit of Measure
-    createUnitOfMeasure(businessId, userId, "titan-hr", "Consulting Hours");
+    createUnitOfMeasure(businessId, userId, "titan-hr", "Consulting Hours", "HUR");
 
     // 2.3 Custom Field Definition on Sales Invoices
     customFieldDefId = createCustomFieldDefinition(businessId, userId, {
@@ -382,7 +382,7 @@ test("Complete Top-Down ERP Architecture, Workflow & Financial Audit", async (su
       name: "Global Sovereign Systems FZCO",
       email: "finance@globalsovereign.ae",
       trn: "100200300400003",
-      billingAddress: "DIFC Gate Tower 4, Dubai, UAE",
+      addressLine1: "DIFC Gate Tower 4, Dubai, UAE",
     });
     assert.ok(customerId);
 
@@ -405,7 +405,7 @@ test("Complete Top-Down ERP Architecture, Workflow & Financial Audit", async (su
     itemId = saveInventoryItem(businessId, userId, {
       name: "Enterprise Blade Server Titan",
       sku: "BLADE-TITAN-X1",
-      unitName: "unit",
+      unitId: "ea",
       salesPrice: "18000.00",
       purchasePrice: "11000.00",
       salesAccountId: customIncomeAccountId,

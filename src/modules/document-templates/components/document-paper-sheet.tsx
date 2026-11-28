@@ -259,7 +259,7 @@ export function DocumentPaperSheet({
                     </td>
                   )}
                   <td className="py-3 px-3 align-top text-right font-mono text-slate-700">
-                    {line.quantity}
+                    {line.quantity}{line.unit ? ` ${line.unit}` : ""}
                   </td>
                   <td className="py-3 px-3 align-top text-right font-mono text-slate-700">
                     {line.unitPrice}

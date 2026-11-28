@@ -1,61 +1,128 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { randomUUID } from "node:crypto";
+import type Database from "better-sqlite3";
+import { unitCodes } from "@/modules/einvoicing/domain/codelists";
 
 export type UnitOfMeasure = {
   id: string;
   code: string;
   name: string;
+  /** UN/ECE Recommendation 20 code (e-invoice IBT-130); null means "needs code". */
+  uneceCode: string | null;
+  isDefault: boolean;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
 };
 
+type UnitRow = { id: string; code: string; name: string; uneceCode: string | null; isDefault: number; isActive: number; createdAt: string; updatedAt: string };
+
+const UNIT_COLUMNS = "id, code, name, unece_code AS uneceCode, is_default AS isDefault, is_active AS isActive, created_at AS createdAt, updated_at AS updatedAt";
+
+const toUnit = (row: UnitRow): UnitOfMeasure => ({ ...row, isDefault: Boolean(row.isDefault), isActive: Boolean(row.isActive) });
+
 export function listUnitsOfMeasure(businessId: string, userId: string): UnitOfMeasure[] {
   const { sqlite } = getBusinessDb(businessId, userId);
-  try {
-    const rows = sqlite
-      .prepare("SELECT id, code, name, is_active as isActive, created_at as createdAt, updated_at as updatedAt FROM units_of_measure ORDER BY name ASC")
-      .all() as { id: string; code: string; name: string; isActive: number; createdAt: string; updatedAt: string }[];
-    return rows.map((r) => ({
-      ...r,
-      isActive: Boolean(r.isActive),
-    }));
-  } catch {
-    return [
-      { id: "uom_pcs", code: "pcs", name: "Pieces", isActive: true, createdAt: "", updatedAt: "" },
-      { id: "uom_hrs", code: "hrs", name: "Hours", isActive: true, createdAt: "", updatedAt: "" },
-      { id: "uom_days", code: "days", name: "Days", isActive: true, createdAt: "", updatedAt: "" },
-      { id: "uom_kg", code: "kg", name: "Kilograms", isActive: true, createdAt: "", updatedAt: "" },
-      { id: "uom_m", code: "m", name: "Meters", isActive: true, createdAt: "", updatedAt: "" },
-      { id: "uom_box", code: "box", name: "Boxes", isActive: true, createdAt: "", updatedAt: "" },
-    ];
-  }
+  return (sqlite.prepare(`SELECT ${UNIT_COLUMNS} FROM units_of_measure ORDER BY name ASC`).all() as UnitRow[]).map(toUnit);
 }
 
-export function createUnitOfMeasure(businessId: string, userId: string, code: string, name: string): void {
+/** Active units for pickers. */
+export function listActiveUnitOptions(businessId: string, userId: string) {
+  return listUnitsOfMeasure(businessId, userId)
+    .filter((unit) => unit.isActive)
+    .map((unit) => ({ id: unit.id, code: unit.code, name: unit.name, isDefault: unit.isDefault }));
+}
+
+/** The unit applied to document lines that have no inventory item. */
+export function defaultUnitId(sqlite: Database.Database): string | null {
+  return (sqlite.prepare("SELECT id FROM units_of_measure WHERE is_default = 1").get() as { id: string } | undefined)?.id ?? null;
+}
+
+/**
+ * Resolves a unit given as its id, code or name (case-insensitive).
+ * Returns null when no unit matches.
+ */
+export function resolveUnitId(sqlite: Database.Database, value: string | null | undefined): string | null {
+  const key = (value ?? "").trim();
+  if (!key) return null;
+  const row = sqlite.prepare(`
+    SELECT id FROM units_of_measure
+    WHERE id = ? OR lower(code) = lower(?) OR lower(name) = lower(?)
+    ORDER BY (id = ?) DESC, (lower(code) = lower(?)) DESC, is_active DESC
+    LIMIT 1
+  `).get(key, key, key, key, key) as { id: string } | undefined;
+  return row?.id ?? null;
+}
+
+function assertUneceCode(uneceCode: string) {
+  if (!unitCodes.has(uneceCode)) throw new Error(`"${uneceCode}" is not a UN/ECE Recommendation 20 unit code.`);
+}
+
+export function createUnitOfMeasure(businessId: string, userId: string, code: string, name: string, uneceCode: string): void {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
   const trimmedCode = code.trim().toLowerCase();
   const trimmedName = name.trim();
+  const trimmedUnece = uneceCode.trim().toUpperCase();
   if (!trimmedCode) throw new Error("Unit code is required.");
   if (!trimmedName) throw new Error("Unit name is required.");
-
+  if (!trimmedUnece) throw new Error("Choose the UN/ECE unit code used on e-invoices.");
+  assertUneceCode(trimmedUnece);
+  if (sqlite.prepare("SELECT 1 FROM units_of_measure WHERE lower(code) = ?").get(trimmedCode)) {
+    throw new Error(`A unit with code "${trimmedCode}" already exists.`);
+  }
   sqlite
-    .prepare("INSERT INTO units_of_measure (id, code, name, is_active, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)")
-    .run(randomUUID(), trimmedCode, trimmedName, now, now);
+    .prepare("INSERT INTO units_of_measure (id, code, name, unece_code, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)")
+    .run(randomUUID(), trimmedCode, trimmedName, trimmedUnece, now, now);
 }
+
+export function setUnitUneceCode(businessId: string, userId: string, id: string, uneceCode: string): void {
+  assertMutationPermission(businessId, userId, "settings", "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const trimmed = uneceCode.trim().toUpperCase();
+  assertUneceCode(trimmed);
+  sqlite.prepare("UPDATE units_of_measure SET unece_code = ?, updated_at = ? WHERE id = ?").run(trimmed, new Date().toISOString(), id);
+}
+
+export function setDefaultUnit(businessId: string, userId: string, id: string): void {
+  assertMutationPermission(businessId, userId, "settings", "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const unit = sqlite.prepare("SELECT is_active FROM units_of_measure WHERE id = ?").get(id) as { is_active: number } | undefined;
+  if (!unit) throw new Error("Unit not found.");
+  if (!unit.is_active) throw new Error("Activate the unit before making it the default.");
+  sqlite.transaction(() => {
+    sqlite.prepare("UPDATE units_of_measure SET is_default = 0 WHERE is_default = 1").run();
+    sqlite.prepare("UPDATE units_of_measure SET is_default = 1, updated_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+  }).immediate();
+}
+
+const UNIT_REFERENCES = [
+  "SELECT 1 FROM inventory_items WHERE unit_id = ?",
+  "SELECT 1 FROM sales_invoice_lines WHERE unit_id = ?",
+  "SELECT 1 FROM sales_credit_note_lines WHERE unit_id = ?",
+];
 
 export function deleteUnitOfMeasure(businessId: string, userId: string, id: string): void {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
+  const unit = sqlite.prepare("SELECT is_default FROM units_of_measure WHERE id = ?").get(id) as { is_default: number } | undefined;
+  if (!unit) return;
+  if (unit.is_default) throw new Error("The default unit cannot be deleted. Choose another default first.");
+  if (UNIT_REFERENCES.some((query) => sqlite.prepare(`${query} LIMIT 1`).get(id))) {
+    throw new Error("This unit is used by items or documents. Deactivate it instead.");
+  }
   sqlite.prepare("DELETE FROM units_of_measure WHERE id = ?").run(id);
 }
 
 export function toggleUnitOfMeasure(businessId: string, userId: string, id: string, isActive: boolean): void {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
+  const unit = sqlite.prepare("SELECT unece_code, is_default FROM units_of_measure WHERE id = ?").get(id) as { unece_code: string | null; is_default: number } | undefined;
+  if (!unit) throw new Error("Unit not found.");
+  if (isActive && !unit.unece_code) throw new Error("Set the UN/ECE code before activating this unit.");
+  if (!isActive && unit.is_default) throw new Error("The default unit cannot be deactivated.");
   const now = new Date().toISOString();
   sqlite.prepare("UPDATE units_of_measure SET is_active = ?, updated_at = ? WHERE id = ?").run(isActive ? 1 : 0, now, id);
 }

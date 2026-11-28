@@ -19,7 +19,7 @@ import {
   supersedePosting,
   type DocumentSnapshot,
 } from "@/modules/accounting/services/posting-amendment-service";
-import { allocateNumber } from "@/modules/accounting/services/numbering-service";
+import { allocateNumber, hasDraftReference } from "@/modules/accounting/services/numbering-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { effectiveProjectId, validateProjectReferences } from "@/modules/projects/project-validation";
 import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
@@ -44,10 +44,13 @@ import {
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { assertSourceMutable } from "@/modules/documents/source-mutability";
+import { assignLineUnits } from "@/modules/units-of-measure/line-units";
+import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 
@@ -88,6 +91,20 @@ function allocatedForInvoice(sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as businessSchema from "@/core/db/business-schema";
 
+/**
+ * Stores the payment instructions (payment means and the receiving bank
+ * account). Runs inside the caller's transaction after the header is written.
+ */
+function savePaymentInstructions(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string, data: { paymentMeansCode?: string; paymentBankAccountId?: string }) {
+  const bankAccountId = data.paymentBankAccountId || null;
+  if (bankAccountId) {
+    const account = sqlite.prepare("SELECT is_active, is_cash_account FROM bank_accounts WHERE id = ?").get(bankAccountId) as { is_active: number; is_cash_account: number } | undefined;
+    if (!account || !account.is_active || account.is_cash_account) throw new Error("Choose an active bank account to receive the payment.");
+  }
+  sqlite.prepare("UPDATE sales_invoices SET payment_means_code = ?, payment_bank_account_id = ? WHERE id = ?")
+    .run(data.paymentMeansCode || null, bankAccountId, invoiceId);
+}
+
 function insertLines(
   dbOrSqlite: ReturnType<typeof getBusinessDb>["db"] | ReturnType<typeof getBusinessDb>["sqlite"],
   invoiceId: string,
@@ -113,6 +130,7 @@ function insertLines(
     position: line.lineIndex,
   }));
   db.insert(salesInvoiceLines).values(linesArray).run();
+  assignLineUnits(db, "sales_invoice_lines", "invoice_id", invoiceId);
 }
 
 
@@ -585,7 +603,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
     ? context.sqlite.prepare(`SELECT id, code, name FROM projects WHERE id IN (${projectIds.map(() => '?').join(',')})`).all(...projectIds) as { id: string; code: string; name: string }[]
     : [];
   const itemRows = lineItemIds.length > 0
-    ? context.sqlite.prepare(`SELECT id, sku, name, unit_name FROM inventory_items WHERE id IN (${lineItemIds.map(() => '?').join(',')})`).all(...lineItemIds) as { id: string; sku: string | null; name: string; unit_name: string }[]
+    ? context.sqlite.prepare(`SELECT id, sku, name, (SELECT u.code FROM units_of_measure u WHERE u.id = inventory_items.unit_id) AS unit_name FROM inventory_items WHERE id IN (${lineItemIds.map(() => '?').join(',')})`).all(...lineItemIds) as { id: string; sku: string | null; name: string; unit_name: string }[]
     : [];
 
   const accountById = new Map(accountRows.map((account) => [account.id, account]));
@@ -771,26 +789,17 @@ export function createInvoice(
   const effectiveSalesOrderId = data.salesOrderId || autoRefs.orderId || null;
   const effectiveQuoteId = data.quoteId || autoRefs.quoteId || null;
 
-  const profileRow = context.sqlite.prepare("SELECT * FROM business_profile WHERE id = 'default'").get() as any;
-  const profile = getBusinessProfile(businessId, userId);
-  const taxSettings = context.db.select().from(businessTaxSettings).where(eq(businessTaxSettings.id, "default")).get();
-  const sellerLegalName = profileRow?.legal_name || profileRow?.trading_name || profile.legalName || profile.tradingName || "";
-  const sellerTrn = taxSettings?.trn || profileRow?.tax_id || profile.taxId || "";
-  const sellerAddress = [
-    profileRow?.address_line_1 ?? profile.addressLine1,
-    profileRow?.address_line_2 ?? profile.addressLine2,
-    profileRow?.city ?? profile.city,
-    profileRow?.state_or_emirate ?? profile.stateOrEmirate,
-    profileRow?.country ?? profile.country,
-  ].filter(Boolean).join(", ");
-
-  const customerLegalName = customer.legalName || customer.name || "";
-  const customerTrn = customer.trn || customer.taxReference || "";
-  const customerAddress = customer.billingAddress || [customer.addressLine1, customer.city, customer.countrySubdivision, customer.countryCode].filter(Boolean).join(", ");
+  const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
+  const buyer = customerSnapshot(context.sqlite, data.customerId);
+  const { legalName: sellerLegalName, trn: sellerTrn, address: sellerAddress } = seller;
+  const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
 
   context.sqlite.transaction(() => {
     if (effectiveIntent === "post") assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
-    const invoiceNumber = allocateNumber(context.sqlite, "invoice");
+    // D1: only a posted invoice takes a fiscal number; drafts and invoices awaiting
+    // approval carry a draft reference until they are posted.
+    const isDraftReference = effectiveIntent !== "post";
+    const invoiceNumber = allocateNumber(context.sqlite, isDraftReference ? "invoiceDraft" : "invoice");
     recordedInvoiceNumber = invoiceNumber;
     context.sqlite
       .prepare(`
@@ -840,7 +849,9 @@ export function createInvoice(
         now,
         now,
       );
+    if (isDraftReference) context.sqlite.prepare("UPDATE sales_invoices SET draft_number = ? WHERE id = ?").run(invoiceNumber, id);
     insertLines(context.db, id, lines);
+    savePaymentInstructions(context.sqlite, id, data);
     saveLineCustomFieldValuesInTransaction(
       context.sqlite,
       "sales_invoice_line",
@@ -1019,7 +1030,9 @@ export function updateInvoice(
   if (allocatedMinor > 0 && current.customerId !== data.customerId) {
     throw new Error("Cannot change the customer after receipts have been allocated.");
   }
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax });
+  // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.
+  const calculationVersion = calculationVersionFor(current);
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, calculationVersion });
   const totals = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
   if (totals.totalMinor < allocatedMinor) {
@@ -1090,13 +1103,28 @@ export function updateInvoice(
     current.documentStatus === "posted" || intent === "draft" || options?.bypassApprovalPolicy
       ? { requiresApproval: false }
       : evaluateApprovalRequirement(businessId, userId, "sales_invoice", base.baseTotalMinor, context.sqlite);
+  // Owner decision D6: amending a posted invoice's total or VAT is subject to the
+  // same approval policy as posting it. A posted document cannot return to
+  // "pending approval", so a user who would need approval cannot make the change.
+  if (
+    current.documentStatus === "posted"
+    && !options?.bypassApprovalPolicy
+    && (totals.totalMinor !== current.totalMinor || totals.taxMinor !== current.taxMinor)
+    && evaluateApprovalRequirement(businessId, userId, "sales_invoice", Math.max(base.baseTotalMinor, current.baseTotalMinor), context.sqlite).requiresApproval
+  ) {
+    throw new Error("This change alters the total or VAT of a posted invoice and needs approval. Ask an approver to make it, or issue a credit note.");
+  }
   const shouldPost =
     current.documentStatus === "posted" || (intent === "post" && !approvalEval.requiresApproval);
   const shouldSubmitApproval =
     !shouldPost &&
     (intent === "submit_approval" || (intent === "post" && approvalEval.requiresApproval));
 
+  // The invoice keeps its number, except that a draft reference is replaced by
+  // the next fiscal number when the invoice is posted (D1).
+  let documentNumber = current.invoiceNumber;
   runImmediateTransaction(context.sqlite, () => {
+    assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal");
     if (current.documentStatus === "posted") {
       assertDateNotLocked(context.sqlite, current.invoiceDate, "Sales invoice");
       assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, current.taxDate);
@@ -1110,22 +1138,10 @@ export function updateInvoice(
     const effectiveSalesOrderId = data.salesOrderId || autoRefs.orderId || ("salesOrderId" in input ? null : current.salesOrderId) || null;
     const effectiveQuoteId = data.quoteId || autoRefs.quoteId || ("quoteId" in input ? null : current.quoteId) || null;
 
-    const profileRow = context.sqlite.prepare("SELECT * FROM business_profile WHERE id = 'default'").get() as any;
-    const profile = getBusinessProfile(businessId, userId);
-    const taxSettings = context.db.select().from(businessTaxSettings).where(eq(businessTaxSettings.id, "default")).get();
-    const sellerLegalName = profileRow?.legal_name || profileRow?.trading_name || profile.legalName || profile.tradingName || "";
-    const sellerTrn = taxSettings?.trn || profileRow?.tax_id || profile.taxId || "";
-    const sellerAddress = [
-      profileRow?.address_line_1 ?? profile.addressLine1,
-      profileRow?.address_line_2 ?? profile.addressLine2,
-      profileRow?.city ?? profile.city,
-      profileRow?.state_or_emirate ?? profile.stateOrEmirate,
-      profileRow?.country ?? profile.country,
-    ].filter(Boolean).join(", ");
-
-    const customerLegalName = customer.legalName || customer.name || "";
-    const customerTrn = customer.trn || customer.taxReference || "";
-    const customerAddress = customer.billingAddress || [customer.addressLine1, customer.city, customer.countrySubdivision, customer.countryCode].filter(Boolean).join(", ");
+    const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
+    const buyer = customerSnapshot(context.sqlite, data.customerId);
+    const { legalName: sellerLegalName, trn: sellerTrn, address: sellerAddress } = seller;
+    const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = buyer;
 
     context.sqlite
       .prepare(`
@@ -1138,9 +1154,11 @@ export function updateInvoice(
             seller_legal_name = CASE WHEN document_status = 'posted' AND seller_legal_name IS NOT NULL THEN seller_legal_name ELSE ? END,
             seller_trn = CASE WHEN document_status = 'posted' AND seller_trn IS NOT NULL THEN seller_trn ELSE ? END,
             seller_address = CASE WHEN document_status = 'posted' AND seller_address IS NOT NULL THEN seller_address ELSE ? END,
-            customer_legal_name = CASE WHEN document_status = 'posted' AND customer_legal_name IS NOT NULL THEN customer_legal_name ELSE ? END,
-            customer_trn = CASE WHEN document_status = 'posted' AND customer_trn IS NOT NULL THEN customer_trn ELSE ? END,
-            customer_address = CASE WHEN document_status = 'posted' AND customer_address IS NOT NULL THEN customer_address ELSE ? END,
+            -- A posted invoice keeps its customer snapshot unless the customer itself
+            -- is changed (SET expressions read the row before the update).
+            customer_legal_name = CASE WHEN document_status = 'posted' AND customer_id = ? AND customer_legal_name IS NOT NULL THEN customer_legal_name ELSE ? END,
+            customer_trn = CASE WHEN document_status = 'posted' AND customer_id = ? AND customer_trn IS NOT NULL THEN customer_trn ELSE ? END,
+            customer_address = CASE WHEN document_status = 'posted' AND customer_id = ? AND customer_address IS NOT NULL THEN customer_address ELSE ? END,
             updated_at = ?
         WHERE id = ?
       `)
@@ -1170,8 +1188,11 @@ export function updateInvoice(
         sellerLegalName || null,
         sellerTrn || null,
         sellerAddress || null,
+        data.customerId,
         customerLegalName || null,
+        data.customerId,
         customerTrn || null,
+        data.customerId,
         customerAddress || null,
         now,
         invoiceId,
@@ -1181,6 +1202,9 @@ export function updateInvoice(
     ).map((r) => r.id);
     context.sqlite.prepare("DELETE FROM sales_invoice_lines WHERE invoice_id = ?").run(invoiceId);
     insertLines(context.db, invoiceId, lines);
+    context.sqlite.prepare("UPDATE sales_invoices SET calculation_version = ? WHERE id = ?").run(calculationVersion, invoiceId);
+    // Callers that rebuild the input without payment fields keep the stored ones.
+    if ("paymentMeansCode" in input || "paymentBankAccountId" in input) savePaymentInstructions(context.sqlite, invoiceId, data);
     saveLineCustomFieldValuesInTransaction(
       context.sqlite,
       "sales_invoice_line",
@@ -1219,12 +1243,16 @@ export function updateInvoice(
       });
     }
     if (shouldPost) {
+      if (current.documentStatus !== "posted" && hasDraftReference({ draftNumber: current.draftNumber, number: current.invoiceNumber })) {
+        documentNumber = allocateNumber(context.sqlite, "invoice");
+        context.sqlite.prepare("UPDATE sales_invoices SET invoice_number = ? WHERE id = ?").run(documentNumber, invoiceId);
+      }
       if (postingChanged) {
         amendment = supersedePosting(context.sqlite, {
           sourceType: "sales_invoice",
           documentId: invoiceId,
           documentLabel: "Sales Invoice",
-          documentNumber: current.invoiceNumber,
+          documentNumber,
           taxDate: current.taxDate,
         });
       }
@@ -1233,7 +1261,7 @@ export function updateInvoice(
           context.sqlite,
           {
             id: invoiceId,
-            invoiceNumber: current.invoiceNumber,
+            invoiceNumber: documentNumber,
             customerId: data.customerId,
             invoiceDate: data.invoiceDate,
             totalMinor: totals.totalMinor,
@@ -1243,7 +1271,7 @@ export function updateInvoice(
         ).entryNumber;
       }
       replaceTaxEntries(context.sqlite, {
-        sourceType: "sales_invoice", sourceId: invoiceId, sourceNumber: current.invoiceNumber,
+        sourceType: "sales_invoice", sourceId: invoiceId, sourceNumber: documentNumber,
         partyName: customer.name, taxDate, direction: "sales",
         supplyEmirate: data.supplyEmirate || null,
         rate,
@@ -1314,8 +1342,8 @@ export function updateInvoice(
     action,
     entityType: "sales_invoice",
     entityId: invoiceId,
-    entityNumber: current.invoiceNumber,
-    summary: `${action === "posted" ? "Posted" : shouldSubmitApproval ? "Submitted for approval" : "Updated"} sales invoice ${current.invoiceNumber} for ${rate.currencyCode} ${formattedTotal}`,
+    entityNumber: documentNumber,
+    summary: `${action === "posted" ? "Posted" : shouldSubmitApproval ? "Submitted for approval" : "Updated"} sales invoice ${documentNumber}${documentNumber !== current.invoiceNumber ? ` (draft ${current.invoiceNumber})` : ""} for ${rate.currencyCode} ${formattedTotal}`,
     details: { customerId: data.customerId, totalMinor: totals.totalMinor, currency: rate.currencyCode, status: finalStatus },
   });
 }
@@ -1328,6 +1356,7 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
   if (invoice.documentStatus !== "draft") throw new Error("Only draft invoices can be deleted.");
 
   context.sqlite.transaction(() => {
+    assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "delete");
     context.db.delete(salesInvoices).where(eq(salesInvoices.id, invoiceId)).run();
 
     if (invoice.salesOrderId) {
@@ -1391,6 +1420,8 @@ export function duplicateInvoice(businessId: string, userId: string, invoiceId: 
       invoiceDate: today,
       taxDate: today,
       supplyEmirate: record.invoice.supplyEmirate ?? "",
+      paymentMeansCode: (record.invoice.paymentMeansCode ?? "") as InvoiceInput["paymentMeansCode"],
+      paymentBankAccountId: record.invoice.paymentBankAccountId ?? "",
       dueDate,
       reference: record.invoice.reference ?? "",
       notes: record.invoice.notes ?? "",
@@ -1426,6 +1457,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   }
   const now = new Date().toISOString();
   context.sqlite.transaction(() => {
+    assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "void");
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales invoice void");
     assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate);
@@ -1496,6 +1528,8 @@ function buildInvoiceInputFromRecord(
     invoiceDate: record.invoice.invoiceDate,
     taxDate: record.invoice.taxDate,
     supplyEmirate: record.invoice.supplyEmirate ?? "",
+    paymentMeansCode: (record.invoice.paymentMeansCode ?? "") as InvoiceInput["paymentMeansCode"],
+    paymentBankAccountId: record.invoice.paymentBankAccountId ?? "",
     dueDate: record.invoice.dueDate,
     reference: record.invoice.reference ?? "",
     notes: record.invoice.notes ?? "",
@@ -1585,6 +1619,7 @@ export function revertSalesInvoiceToDraft(businessId: string, userId: string, in
   if (row.document_status !== "pending_approval") {
     throw new Error(`Cannot return invoice in "${row.document_status}" status to draft.`);
   }
+  assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal");
   context.sqlite
     .prepare("UPDATE sales_invoices SET document_status = 'draft', updated_at = ? WHERE id = ?")
     .run(new Date().toISOString(), invoiceId);
@@ -1614,7 +1649,13 @@ export function batchPostInvoices(
     failedCount: 0,
     errors: [],
   };
-  for (const id of invoiceIds) {
+  // Fiscal numbers are allocated in posting order, so post in a deterministic
+  // order: invoice date, then creation time (D1).
+  const order = new Map((getBusinessDb(businessId, userId).sqlite.prepare(
+    `SELECT id FROM sales_invoices WHERE id IN (${invoiceIds.map(() => "?").join(",") || "''"}) ORDER BY invoice_date, created_at, id`,
+  ).all(...invoiceIds) as { id: string }[]).map((row, index) => [row.id, index]));
+  const orderedIds = [...invoiceIds].sort((a, b) => (order.get(a) ?? Number.MAX_SAFE_INTEGER) - (order.get(b) ?? Number.MAX_SAFE_INTEGER));
+  for (const id of orderedIds) {
     let invoiceNumber: string | undefined;
     try {
       const record = getInvoice(businessId, userId, id);
@@ -1664,9 +1705,10 @@ export function batchVoidInvoices(businessId: string, userId: string, invoiceIds
         result.successCount++;
         continue;
       }
-      if (record.invoice.documentStatus === "draft") {
-        deleteInvoice(businessId, userId, id);
-        result.successCount++;
+      if (record.invoice.documentStatus !== "posted") {
+        // Voiding never deletes: drafts and pending invoices are removed only by an explicit Delete.
+        result.failedCount++;
+        result.errors.push({ id, number: record.invoice.invoiceNumber, error: "Only posted invoices can be voided. Delete drafts instead." });
         continue;
       }
       voidInvoice(businessId, userId, id);

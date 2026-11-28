@@ -199,7 +199,7 @@ test("Top-Down Verification: Settings Changes Trigger Downstream Business Logic 
   assert.equal(calculatedDue, "2026-07-15", "end_of_month should accurately project end of month plus offset");
 
   // 6. Units of Measure Catalog
-  createUnitOfMeasure(businessId, adminId, "BOX24", "Box of 24 units");
+  createUnitOfMeasure(businessId, adminId, "BOX24", "Box of 24 units", "XBX");
   const uoms = listUnitsOfMeasure(businessId, adminId);
   const foundUom = uoms.find((u) => u.code === "box24");
   assert.ok(foundUom, "Created UOM should appear in catalog");
@@ -247,7 +247,7 @@ test("Top-Down Verification: Comprehensive PDF Generation & Formatting Across Al
     name: "PDF Test Enterprise Customer",
     email: "customer@pdftest.local",
     phone: "+97141112222",
-    taxReference: "100222333444003",
+    trn: "100222333444003",
   });
 
   // Test across all 3 visual template layouts: classic, minimal, modern

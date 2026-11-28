@@ -6,6 +6,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { suppliers } from "@/core/db/business-schema";
 import { saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { supplierInputSchema, type SupplierInput } from "./supplier-input";
+import { partyIdentityColumns } from "@/core/validation/party-schemas";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import type { ListSortDir } from "@/lib/list-query-params";
@@ -38,8 +39,8 @@ export interface SupplierListRow {
   name: string;
   email: string | null;
   phone: string | null;
-  tax_reference: string | null;
-  address: string | null;
+  trn: string | null;
+  city: string | null;
   notes: string | null;
   is_active: number;
   payment_terms_days: number;
@@ -198,23 +199,13 @@ export function createSupplier(
   getCurrency(context.sqlite, defaultCurrencyCode, true);
   const id = randomUUID();
   const now = new Date().toISOString();
-  const trnValue = data.taxReference?.trim() || data.trn?.trim() || null;
-  const addressValue = data.address?.trim() || data.registeredAddress?.trim() || null;
   const insertSupplier = () =>
     context.db.insert(suppliers).values({
       id,
       name: data.name,
       email: data.email || null,
       phone: data.phone || null,
-      taxReference: trnValue,
-      address: addressValue,
-      legalName: data.legalName || null,
-      trn: trnValue,
-      legalRegistrationIdentifier: data.legalRegistrationIdentifier || null,
-      electronicAddress: data.electronicAddress || null,
-      electronicAddressScheme: data.electronicAddressScheme || null,
-      registeredAddress: addressValue,
-      countryCode: data.countryCode || null,
+      ...partyIdentityColumns(data),
       defaultCurrencyCode,
       paymentTermsDays: data.paymentTermsDays ?? 0,
       notes: data.notes || null,
@@ -260,32 +251,12 @@ export function updateSupplier(
   getCurrency(context.sqlite, defaultCurrencyCode, true);
   const current = context.db.select().from(suppliers).where(eq(suppliers.id, supplierId)).get();
   if (!current) throw new Error("Supplier not found.");
-  const trnValue =
-    "taxReference" in input && input.taxReference !== undefined
-      ? data.trn && data.trn.trim() !== (current.trn ?? "")
-        ? data.trn.trim()
-        : data.taxReference.trim() || null
-      : data.trn?.trim() || null;
-  const addressValue =
-    "address" in input && input.address !== undefined
-      ? data.registeredAddress && data.registeredAddress.trim() !== (current.registeredAddress ?? "")
-        ? data.registeredAddress.trim()
-        : data.address.trim() || null
-      : data.registeredAddress?.trim() || null;
   const updateSupplierRow = () =>
     context.db.update(suppliers).set({
       name: data.name,
       email: data.email || null,
       phone: data.phone || null,
-      taxReference: trnValue,
-      address: addressValue,
-      legalName: data.legalName || null,
-      trn: trnValue,
-      legalRegistrationIdentifier: data.legalRegistrationIdentifier || null,
-      electronicAddress: data.electronicAddress || null,
-      electronicAddressScheme: data.electronicAddressScheme || null,
-      registeredAddress: addressValue,
-      countryCode: data.countryCode || null,
+      ...partyIdentityColumns(data),
       defaultCurrencyCode,
       paymentTermsDays: data.paymentTermsDays !== undefined ? data.paymentTermsDays : current.paymentTermsDays,
       notes: data.notes || null,

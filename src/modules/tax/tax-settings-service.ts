@@ -1,7 +1,6 @@
 import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { normalizeEmirateToTitle } from "@/modules/business-profile/business-profile-service";
 import { taxSettingsInputSchema, type TaxSettingsInput } from "./tax-settings-input";
 
 export function getTaxSettings(businessId: string, userId: string) {
@@ -51,7 +50,6 @@ export function updateTaxSettings(
   const normalizedSupplyEmirate = data.vatRegistered
     ? (data.defaultSupplyEmirate || null)
     : (data.defaultSupplyEmirate || null);
-  const emirateTitle = normalizedSupplyEmirate ? (normalizeEmirateToTitle(normalizedSupplyEmirate) || null) : null;
 
   sqlite.transaction(() => {
     sqlite.prepare(`
@@ -83,23 +81,22 @@ export function updateTaxSettings(
     if (existingProfile) {
       sqlite
         .prepare(
-          `UPDATE business_profile SET tax_id = ?, state_or_emirate = COALESCE(?, state_or_emirate), updated_at = ? WHERE id = 'default'`,
+          `UPDATE business_profile SET state_or_emirate = COALESCE(?, state_or_emirate), updated_at = ? WHERE id = 'default'`,
         )
-        .run(normalizedTrn, emirateTitle, now);
+        .run(normalizedSupplyEmirate, now);
     } else {
       sqlite
         .prepare(`
           INSERT INTO business_profile (
-            id, legal_name, trading_name, tax_id, state_or_emirate,
+            id, legal_name, trading_name, state_or_emirate,
             country, country_code, date_format, time_format, financial_year_start_month,
             created_at, updated_at
-          ) VALUES ('default', ?, ?, ?, ?, ?, 'AE', 'DD/MM/YYYY', '12h', ?, ?, ?)
+          ) VALUES ('default', ?, ?, ?, ?, 'AE', 'DD/MM/YYYY', '12h', ?, ?, ?)
         `)
         .run(
           business.name || null,
           business.name || null,
-          normalizedTrn,
-          emirateTitle,
+          normalizedSupplyEmirate,
           business.country || "United Arab Emirates",
           business.financialYearStartMonth || 1,
           now,

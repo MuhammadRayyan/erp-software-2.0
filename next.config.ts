@@ -46,7 +46,7 @@ const nextConfig: NextConfig = {
   ...(process.env.NEXT_DIST_DIR === ".next-validate"
     ? { typescript: { tsconfigPath: "tsconfig.validate.json" } }
     : {}),
-  serverExternalPackages: ["better-sqlite3", "puppeteer-core", "yazl"],
+  serverExternalPackages: ["better-sqlite3", "puppeteer-core", "yazl", "saxon-js"],
   // Worker-thread bundles (scripts/build-workers.mjs, run by `npm run build`)
   // are loaded by path at runtime, so tracing cannot see them. better-sqlite3
   // and puppeteer-core, which they require, are already traced as externals.

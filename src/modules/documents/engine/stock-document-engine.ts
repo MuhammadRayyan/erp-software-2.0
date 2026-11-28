@@ -1,3 +1,4 @@
+import { assignLineUnitsSql, type LineTable } from "@/modules/units-of-measure/line-units";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { z } from "zod";
@@ -204,6 +205,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       [config.lines.parentColumn]: () => id,
       ...config.lines.columns,
     });
+    assignLineUnitsSql(sqlite as never, config.lines.table as LineTable, id);
     if (shouldPost) {
       config.post(sqlite, { id, number, date: data.date, locationId: data.locationId, projectId: data.projectId || null, createdAt: now }, lines, wasPosted);
       sqlite.prepare(`UPDATE ${config.table} SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?`).run(now, id);
