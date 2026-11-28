@@ -469,6 +469,10 @@ export const salesInvoices = sqliteTable(
     }),
     dueDate: text("due_date").notNull(),
     reference: text("reference"),
+    /** Payment means code (IBT-081, UNCL4461), e.g. 30 credit transfer. */
+    paymentMeansCode: text("payment_means_code"),
+    /** Bank account the customer pays into (IBT-084 from its IBAN). */
+    paymentBankAccountId: text("payment_bank_account_id").references(() => bankAccounts.id),
     eInvoiceTransactionFlagsJson: text("einvoice_transaction_flags_json")
       .notNull()
       .default('{"freeTradeZone":false,"deemedSupply":false,"marginScheme":false,"summaryInvoice":false,"continuousSupply":false,"agentBilling":false,"eCommerce":false,"export":false}'),
@@ -1125,6 +1129,8 @@ export const bankAccounts = sqliteTable(
     accountCode: text("account_code"),
     bankName: text("bank_name"),
     accountNumberMasked: text("account_number_masked"),
+    /** Full IBAN, printed on invoices as the payment account (IBT-084). */
+    iban: text("iban"),
     currencyCode: text("currency_code").notNull(),
     ledgerAccountId: text("ledger_account_id").notNull().references(() => accounts.id),
     isCashAccount: integer("is_cash_account", { mode: "boolean" }).notNull().default(false),

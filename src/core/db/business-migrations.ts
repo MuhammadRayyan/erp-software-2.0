@@ -3432,6 +3432,21 @@ export const businessMigrations = [
       name: "einvoicing_units_items_tax_codes",
       up: (sqlite) => migrateUnitsItemsTaxCodes(sqlite),
     },
+    {
+      version: 46,
+      name: "einvoicing_payment_means",
+      up: (sqlite) => {
+        const columns = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+        const addColumn = (table: string, column: string, definition: string) => {
+          if (!columns(table).includes(column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+        };
+        // Full IBAN for payment instructions (IBT-084 when paying by credit transfer).
+        addColumn("bank_accounts", "iban", "TEXT");
+        // Payment means (IBT-081, UNCL4461) and the account the customer pays into.
+        addColumn("sales_invoices", "payment_means_code", "TEXT");
+        addColumn("sales_invoices", "payment_bank_account_id", "TEXT REFERENCES bank_accounts(id)");
+      },
+    },
   ] satisfies readonly SqliteMigration[];
 
 // ---------------------------------------------------------------------------

@@ -16,6 +16,7 @@ import {
 } from "./credit-note-input";
 import type { CreditNoteStatus } from "./credit-note-service";
 import { emirateLabels, emirates } from "@/modules/tax/uae-vat-config";
+import { CREDIT_NOTE_REASON_CODES } from "@/modules/einvoicing/domain/codelists";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { SelectNative } from "@/components/ui/select-native";
 import {
@@ -452,6 +453,17 @@ export function CreditNoteForm({
                 Reason <span className="font-normal text-muted-foreground">(optional)</span>
               </Label>
               <Input id="reason" {...register("reason")} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="einvoiceReasonCode">
+                Credit reason code <span className="font-normal text-muted-foreground">(for e-invoices)</span>
+              </Label>
+              <SelectNative id="einvoiceReasonCode" {...register("einvoiceReasonCode")}>
+                <option value="">Not specified</option>
+                {CREDIT_NOTE_REASON_CODES.map((reason) => (
+                  <option key={reason.code} value={reason.code}>{reason.code} — {reason.name}</option>
+                ))}
+              </SelectNative>
             </div>
           </div>
         </>

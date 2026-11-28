@@ -90,6 +90,20 @@ function allocatedForInvoice(sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as businessSchema from "@/core/db/business-schema";
 
+/**
+ * Stores the payment instructions (payment means and the receiving bank
+ * account). Runs inside the caller's transaction after the header is written.
+ */
+function savePaymentInstructions(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string, data: { paymentMeansCode?: string; paymentBankAccountId?: string }) {
+  const bankAccountId = data.paymentBankAccountId || null;
+  if (bankAccountId) {
+    const account = sqlite.prepare("SELECT is_active, is_cash_account FROM bank_accounts WHERE id = ?").get(bankAccountId) as { is_active: number; is_cash_account: number } | undefined;
+    if (!account || !account.is_active || account.is_cash_account) throw new Error("Choose an active bank account to receive the payment.");
+  }
+  sqlite.prepare("UPDATE sales_invoices SET payment_means_code = ?, payment_bank_account_id = ? WHERE id = ?")
+    .run(data.paymentMeansCode || null, bankAccountId, invoiceId);
+}
+
 function insertLines(
   dbOrSqlite: ReturnType<typeof getBusinessDb>["db"] | ReturnType<typeof getBusinessDb>["sqlite"],
   invoiceId: string,
@@ -832,6 +846,7 @@ export function createInvoice(
         now,
       );
     insertLines(context.db, id, lines);
+    savePaymentInstructions(context.sqlite, id, data);
     saveLineCustomFieldValuesInTransaction(
       context.sqlite,
       "sales_invoice_line",
@@ -1165,6 +1180,8 @@ export function updateInvoice(
     ).map((r) => r.id);
     context.sqlite.prepare("DELETE FROM sales_invoice_lines WHERE invoice_id = ?").run(invoiceId);
     insertLines(context.db, invoiceId, lines);
+    // Callers that rebuild the input without payment fields keep the stored ones.
+    if ("paymentMeansCode" in input || "paymentBankAccountId" in input) savePaymentInstructions(context.sqlite, invoiceId, data);
     saveLineCustomFieldValuesInTransaction(
       context.sqlite,
       "sales_invoice_line",
@@ -1375,6 +1392,8 @@ export function duplicateInvoice(businessId: string, userId: string, invoiceId: 
       invoiceDate: today,
       taxDate: today,
       supplyEmirate: record.invoice.supplyEmirate ?? "",
+      paymentMeansCode: (record.invoice.paymentMeansCode ?? "") as InvoiceInput["paymentMeansCode"],
+      paymentBankAccountId: record.invoice.paymentBankAccountId ?? "",
       dueDate,
       reference: record.invoice.reference ?? "",
       notes: record.invoice.notes ?? "",
@@ -1480,6 +1499,8 @@ function buildInvoiceInputFromRecord(
     invoiceDate: record.invoice.invoiceDate,
     taxDate: record.invoice.taxDate,
     supplyEmirate: record.invoice.supplyEmirate ?? "",
+    paymentMeansCode: (record.invoice.paymentMeansCode ?? "") as InvoiceInput["paymentMeansCode"],
+    paymentBankAccountId: record.invoice.paymentBankAccountId ?? "",
     dueDate: record.invoice.dueDate,
     reference: record.invoice.reference ?? "",
     notes: record.invoice.notes ?? "",

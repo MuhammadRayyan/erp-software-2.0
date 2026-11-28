@@ -61,6 +61,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
         supplyEmirate: record.note.supplyEmirate ?? "",
         reference: record.note.reference ?? "",
         reason: record.note.reason ?? "",
+        einvoiceReasonCode: (record.note.eInvoiceReasonCode ?? "") as any,
         notes: record.note.notes ?? "",
         terms: record.note.terms ?? "",
         lines: record.lines.map((line) => ({

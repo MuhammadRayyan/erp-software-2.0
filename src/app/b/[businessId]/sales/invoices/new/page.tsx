@@ -1,3 +1,5 @@
+import { listPaymentBankAccounts } from "@/modules/banking/bank-account-service";
+import { getEInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import Link from "next/link";
 import { ContactRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -66,6 +68,9 @@ export default async function NewInvoicePage({
     }),
   );
   const currencySettings = getCurrencySettings(businessId, user.id);
+  const paymentBankAccounts = listPaymentBankAccounts(businessId, user.id);
+  const einvoiceSettings = getEInvoiceSettings(businessId, user.id);
+  const einvoiceDefaults = { default_payment_means_code: einvoiceSettings.defaultPaymentMeansCode, default_payment_bank_account_id: einvoiceSettings.defaultPaymentBankAccountId };
   const availableCustomerCredits = getAllCustomersUnallocatedCredit(businessId, user.id);
 
   const selectedProject =
@@ -183,6 +188,7 @@ export default async function NewInvoicePage({
           quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
           customFields={customFields}
           lineCustomFields={lineCustomFields}
+          bankAccounts={paymentBankAccounts}
           currency={access.business.currency}
           currencies={currencySettings.currencies
             .filter((entry) => entry.is_active)
@@ -214,6 +220,8 @@ export default async function NewInvoicePage({
             invoiceDate: iso(today),
             taxDate: iso(today),
             supplyEmirate,
+            paymentMeansCode: (einvoiceDefaults?.default_payment_means_code ?? "") as any,
+            paymentBankAccountId: einvoiceDefaults?.default_payment_bank_account_id ?? "",
             dueDate: iso(due),
             reference:
               sourceOrder?.order.orderNumber ??

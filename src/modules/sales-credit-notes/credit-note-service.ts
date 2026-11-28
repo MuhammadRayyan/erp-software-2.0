@@ -261,6 +261,9 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         now, noteId
       );
       context.sqlite.prepare("DELETE FROM sales_credit_note_lines WHERE credit_note_id = ?").run(noteId);
+      if ("einvoiceReasonCode" in input) {
+        context.sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = ? WHERE id = ?").run(data.einvoiceReasonCode || null, noteId);
+      }
     } else {
       number = allocateNumber(context.sqlite, "creditNote");
       context.sqlite.prepare(`
@@ -292,6 +295,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         customerLegalName || null, customerTrn || null, customerAddress || null,
         userId, now, now
       );
+      context.sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = ? WHERE id = ?").run(data.einvoiceReasonCode || null, id);
     }
     insertLines(context.db, id, lines);
     if (shouldPost) assertMutationPermission(businessId, userId, "sales", "post");
@@ -351,6 +355,7 @@ export function duplicateCreditNote(businessId: string, userId: string, noteId: 
     supplyEmirate: record.note.supplyEmirate ?? "",
     reference: record.note.reference ?? "",
     reason: record.note.reason ?? "",
+    einvoiceReasonCode: (record.note.eInvoiceReasonCode ?? "") as any,
     lines: record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
