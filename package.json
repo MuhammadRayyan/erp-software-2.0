@@ -26,7 +26,7 @@
     "test:e2e:gate": "playwright test --project gate",
     "build:ops": "node scripts/build-ops.mjs",
     "test:hardening": "tsx --import ./scripts/server-only-node.mjs --test-force-exit --test tests/platform/production-hardening.test.ts",
-    "check:permissions": "node scripts/check-permissions.mjs",
+    "check:permissions": "node scripts/check-permissions.mjs && node scripts/check-source-mutability.mjs",
     "check:schema": "node --import tsx --import ./scripts/server-only-node.mjs scripts/check-schema.ts"
   },
   "dependencies": {

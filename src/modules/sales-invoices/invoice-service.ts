@@ -48,6 +48,7 @@ import { calculateLines, totalsForLines, type StoredLine } from "@/modules/accou
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { assertSourceMutable } from "@/modules/documents/source-mutability";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
@@ -1096,6 +1097,17 @@ export function updateInvoice(
     current.documentStatus === "posted" || intent === "draft" || options?.bypassApprovalPolicy
       ? { requiresApproval: false }
       : evaluateApprovalRequirement(businessId, userId, "sales_invoice", base.baseTotalMinor, context.sqlite);
+  // Owner decision D6: amending a posted invoice's total or VAT is subject to the
+  // same approval policy as posting it. A posted document cannot return to
+  // "pending approval", so a user who would need approval cannot make the change.
+  if (
+    current.documentStatus === "posted"
+    && !options?.bypassApprovalPolicy
+    && (totals.totalMinor !== current.totalMinor || totals.taxMinor !== current.taxMinor)
+    && evaluateApprovalRequirement(businessId, userId, "sales_invoice", Math.max(base.baseTotalMinor, current.baseTotalMinor), context.sqlite).requiresApproval
+  ) {
+    throw new Error("This change alters the total or VAT of a posted invoice and needs approval. Ask an approver to make it, or issue a credit note.");
+  }
   const shouldPost =
     current.documentStatus === "posted" || (intent === "post" && !approvalEval.requiresApproval);
   const shouldSubmitApproval =
@@ -1103,6 +1115,7 @@ export function updateInvoice(
     (intent === "submit_approval" || (intent === "post" && approvalEval.requiresApproval));
 
   runImmediateTransaction(context.sqlite, () => {
+    assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal");
     if (current.documentStatus === "posted") {
       assertDateNotLocked(context.sqlite, current.invoiceDate, "Sales invoice");
       assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, current.taxDate);
@@ -1329,6 +1342,7 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
   if (invoice.documentStatus !== "draft") throw new Error("Only draft invoices can be deleted.");
 
   context.sqlite.transaction(() => {
+    assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "delete");
     context.db.delete(salesInvoices).where(eq(salesInvoices.id, invoiceId)).run();
 
     if (invoice.salesOrderId) {
@@ -1429,6 +1443,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   }
   const now = new Date().toISOString();
   context.sqlite.transaction(() => {
+    assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "void");
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales invoice void");
     assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate);
@@ -1590,6 +1605,7 @@ export function revertSalesInvoiceToDraft(businessId: string, userId: string, in
   if (row.document_status !== "pending_approval") {
     throw new Error(`Cannot return invoice in "${row.document_status}" status to draft.`);
   }
+  assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal");
   context.sqlite
     .prepare("UPDATE sales_invoices SET document_status = 'draft', updated_at = ? WHERE id = ?")
     .run(new Date().toISOString(), invoiceId);
@@ -1669,9 +1685,10 @@ export function batchVoidInvoices(businessId: string, userId: string, invoiceIds
         result.successCount++;
         continue;
       }
-      if (record.invoice.documentStatus === "draft") {
-        deleteInvoice(businessId, userId, id);
-        result.successCount++;
+      if (record.invoice.documentStatus !== "posted") {
+        // Voiding never deletes: drafts and pending invoices are removed only by an explicit Delete.
+        result.failedCount++;
+        result.errors.push({ id, number: record.invoice.invoiceNumber, error: "Only posted invoices can be voided. Delete drafts instead." });
         continue;
       }
       voidInvoice(businessId, userId, id);

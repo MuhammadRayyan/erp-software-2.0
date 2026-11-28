@@ -12,7 +12,7 @@ import { supersedeTaxEntries } from "@/modules/tax/tax-entry-service";
  * Superseded and amendment entries share the source id `<documentId>:<revision>`
  * because journal entries are unique per (source_type, source_id).
  */
-export type AmendableSourceType = "sales_invoice" | "purchase_invoice";
+export type AmendableSourceType = "sales_invoice" | "purchase_invoice" | "sales_credit_note";
 
 export function revisionSourceId(documentId: string, revision: number) {
   return `${documentId}:${revision}`;

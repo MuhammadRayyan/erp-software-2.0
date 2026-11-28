@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { BookOpenText, CheckCircle2, CircleDollarSign, FileMinus2, PackageCheck } from "lucide-react";
+import { BookOpenText, CheckCircle2, CircleDollarSign, FileMinus2, FileX2, PackageCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { deleteInvoiceAction, duplicateInvoiceAction, postInvoiceAction, voidInvoiceAction } from "./actions";
+import { cancelInvoiceWithCreditNoteAction, deleteInvoiceAction, duplicateInvoiceAction, postInvoiceAction, voidInvoiceAction } from "./actions";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { DocumentStatus } from "./invoice-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
@@ -29,6 +30,7 @@ export function InvoiceViewActions({
   hasDeliverableItems,
   emailDefaults,
   autoOpenEmail,
+  hasCredits = false,
 }: {
   businessId: string;
   invoiceId: string;
@@ -43,6 +45,8 @@ export function InvoiceViewActions({
   hasDeliverableItems: boolean;
   emailDefaults: DocumentEmailDefaults;
   autoOpenEmail?: boolean;
+  /** True when a posted credit note already references this invoice. */
+  hasCredits?: boolean;
 }) {
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
@@ -55,15 +59,21 @@ export function InvoiceViewActions({
   const [emailOpen, setEmailOpen] = useState(false);
   const [posting, setPosting] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelPending, setCancelPending] = useState(false);
+  const [cancelError, setCancelError] = useState("");
   const canReceive = documentStatus === "posted" && balanceMinor > 0;
   const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !hasDeliveryNotes;
   const canVoid = documentStatus === "posted" && (totalMinor === undefined || balanceMinor === totalMinor);
   const showCreditNote = documentStatus === "posted" && canCreate;
+  // A full credit note (reason DL8.61.1.A) is the correction for an issued invoice;
+  // offered only while nothing has been credited yet.
+  const showCancel = documentStatus === "posted" && canPost && !hasCredits;
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
   const showDelivery = inventoryEnabled && hasDeliverableItems && documentStatus === "posted" && canCreateInventory;
   const showReceive = canReceive && canCreate;
   const hasExtraPrimary = showPost || showDelivery || showReceive;
-  const hasExtraActions = Boolean(showCreditNote || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
+  const hasExtraActions = Boolean(showCreditNote || showCancel || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
 
   const handlePost = async () => {
     setPosting(true);
@@ -153,6 +163,11 @@ export function InvoiceViewActions({
                   </Link>
                 </DropdownMenuItem>
               )}
+              {showCancel && (
+                <DropdownMenuItem permission="post" onSelect={() => { setCancelError(""); setCancelOpen(true); }}>
+                  <FileX2 className="size-4" /> Cancel with Credit Note
+                </DropdownMenuItem>
+              )}
               {canViewAccounting && journalEntryId && (
                 <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
                   <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View Journal Entry</Link>
@@ -166,6 +181,26 @@ export function InvoiceViewActions({
             </>
           ) : undefined
         }
+      />
+      <ConfirmDialog
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        title={`Cancel invoice ${invoiceNumber}?`}
+        description="A credit note for the full invoice is issued and posted today with the reason “supply cancelled” (DL8.61.1.A). The invoice stays on record; any payment received becomes customer credit."
+        confirmLabel="Issue credit note"
+        tone="warning"
+        pending={cancelPending}
+        error={cancelError}
+        onConfirm={async () => {
+          setCancelPending(true);
+          const result = await cancelInvoiceWithCreditNoteAction(businessId, invoiceId);
+          setCancelPending(false);
+          if (result.error) { setCancelError(result.error); return; }
+          setCancelOpen(false);
+          toast.success("Credit note issued for the full invoice.");
+          broadcastLiveRefresh();
+          router.push(`/b/${businessId}/sales/credit-notes/${result.creditNoteId}`);
+        }}
       />
       <DocumentEmailDialog
         open={emailOpen}
