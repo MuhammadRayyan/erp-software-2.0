@@ -1,3 +1,4 @@
+import { assignLineUnitsSql, type LineTable } from "@/modules/units-of-measure/line-units";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { z } from "zod";
@@ -175,6 +176,7 @@ function insertTradeLines(sqlite: Sqlite, config: TradeDocumentConfig, documentI
     gross_amount_minor: (line) => line.grossAmountMinor,
     position: (line) => line.lineIndex,
   });
+  assignLineUnitsSql(sqlite as never, config.lines.table as LineTable, documentId);
 }
 
 /**

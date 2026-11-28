@@ -177,6 +177,18 @@ export const accountingSettings = sqliteTable("business_accounting_settings", {
     .notNull()
     .references(() => accounts.id),
   /** Draft reference series (D1): drafts are numbered here; the fiscal number is allocated at posting. */
+  purchaseInvoiceDraftPrefix: text("purchase_invoice_draft_prefix").notNull().default("DRAFT-PI-"),
+  purchaseInvoiceDraftNextNumber: integer("purchase_invoice_draft_next_number").notNull().default(1),
+  purchaseInvoiceDraftPadding: integer("purchase_invoice_draft_padding").notNull().default(4),
+  debitNoteDraftPrefix: text("debit_note_draft_prefix").notNull().default("DRAFT-DN-"),
+  debitNoteDraftNextNumber: integer("debit_note_draft_next_number").notNull().default(1),
+  debitNoteDraftPadding: integer("debit_note_draft_padding").notNull().default(4),
+  receiptDraftPrefix: text("receipt_draft_prefix").notNull().default("DRAFT-RCT-"),
+  receiptDraftNextNumber: integer("receipt_draft_next_number").notNull().default(1),
+  receiptDraftPadding: integer("receipt_draft_padding").notNull().default(4),
+  supplierPaymentDraftPrefix: text("supplier_payment_draft_prefix").notNull().default("DRAFT-PAY-"),
+  supplierPaymentDraftNextNumber: integer("supplier_payment_draft_next_number").notNull().default(1),
+  supplierPaymentDraftPadding: integer("supplier_payment_draft_padding").notNull().default(4),
   invoiceDraftPrefix: text("invoice_draft_prefix").notNull().default("DRAFT-INV-"),
   invoiceDraftNextNumber: integer("invoice_draft_next_number").notNull().default(1),
   invoiceDraftPadding: integer("invoice_draft_padding").notNull().default(4),
@@ -652,8 +664,12 @@ export const receipts = sqliteTable(
     createdAt: text("created_at").notNull(),
     postedAt: text("posted_at"),
     voidedAt: text("voided_at"),
+  
+    /** Draft reference held before posting (D1). */
+    draftNumber: text("draft_number"),
   },
   (table) => [
+    uniqueIndex("receipts_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     unique("receipt_number_idx").on(table.receiptNumber),
     index("receipt_customer_idx").on(table.customerId),
     index("receipt_date_idx").on(table.date),
@@ -749,7 +765,10 @@ export const purchaseOrderLines = sqliteTable(
     position: integer("position").notNull(),
   
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
-    discountValue: text("discount_value").notNull().default("0"),},
+    discountValue: text("discount_value").notNull().default("0"),
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
+  },
   (table) => [
     index("purchase_order_lines_order_idx").on(table.purchaseOrderId),
     index("purchase_order_lines_project_idx").on(table.projectId),
@@ -793,8 +812,12 @@ export const purchaseInvoices = sqliteTable(
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
     /** VAT rounding method the document was calculated with (1 per line, 2 per category). */
     calculationVersion: integer("calculation_version").notNull().default(2),
+  
+    /** Draft reference held before posting (D1). */
+    draftNumber: text("draft_number"),
   },
   (table) => [
+    uniqueIndex("purchase_invoices_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     unique("purchase_invoice_number_idx").on(table.internalNumber),
     index("purchase_invoice_supplier_idx").on(table.supplierId),
     index("purchase_invoice_order_idx").on(table.purchaseOrderId),
@@ -826,7 +849,10 @@ export const purchaseInvoiceLines = sqliteTable(
     position: integer("position").notNull(),
   
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
-    discountValue: text("discount_value").notNull().default("0"),},
+    discountValue: text("discount_value").notNull().default("0"),
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
+  },
   (table) => [
     index("purchase_invoice_lines_invoice_idx").on(table.purchaseInvoiceId),
     index("purchase_invoice_lines_project_idx").on(table.projectId),
@@ -857,8 +883,12 @@ export const supplierPayments = sqliteTable(
     createdAt: text("created_at").notNull(),
     postedAt: text("posted_at"),
     voidedAt: text("voided_at"),
+  
+    /** Draft reference held before posting (D1). */
+    draftNumber: text("draft_number"),
   },
   (table) => [
+    uniqueIndex("supplier_payments_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     unique("supplier_payment_number_idx").on(table.paymentNumber),
     index("supplier_payment_supplier_idx").on(table.supplierId),
     index("supplier_payment_date_idx").on(table.date),
@@ -1036,6 +1066,9 @@ export const goodsReceiptLines = sqliteTable(
     purchaseOrderLineId: text("purchase_order_line_id").references(() => purchaseOrderLines.id),
     purchaseInvoiceLineId: text("purchase_invoice_line_id").references(() => purchaseInvoiceLines.id),
     position: integer("position").notNull(),
+  
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
   },
   (table) => [
     index("goods_receipt_lines_receipt_idx").on(table.goodsReceiptId),
@@ -1081,6 +1114,9 @@ export const deliveryNoteLines = sqliteTable(
     projectId: text("project_id").references(() => projects.id),
     salesInvoiceLineId: text("sales_invoice_line_id").references(() => salesInvoiceLines.id),
     position: integer("position").notNull(),
+  
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
   },
   (table) => [
     index("delivery_note_lines_note_idx").on(table.deliveryNoteId),
@@ -2021,6 +2057,9 @@ export const salesQuoteLines = sqliteTable(
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
+  
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
   },
   (table) => [
     index("sales_quote_lines_quote_idx").on(table.quoteId),
@@ -2096,6 +2135,9 @@ export const salesOrderLines = sqliteTable(
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
+  
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
   },
   (table) => [
     index("sales_order_lines_order_idx").on(table.orderId),
@@ -2138,8 +2180,12 @@ export const debitNotes = sqliteTable(
     voidedAt: text("voided_at"),
     /** VAT rounding method the document was calculated with (1 per line, 2 per category). */
     calculationVersion: integer("calculation_version").notNull().default(2),
+  
+    /** Draft reference held before posting (D1). */
+    draftNumber: text("draft_number"),
   },
   (table) => [
+    uniqueIndex("debit_notes_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     uniqueIndex("debit_note_number_idx").on(table.debitNoteNumber),
     index("debit_note_supplier_idx").on(table.supplierId),
     index("debit_note_project_idx").on(table.projectId),
@@ -2243,6 +2289,9 @@ export const debitNoteLines = sqliteTable(
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
+  
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
   },
   (table) => [
     index("debit_note_lines_note_idx").on(table.debitNoteId),
@@ -2327,6 +2376,9 @@ export const purchaseQuoteLines = sqliteTable(
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
+  
+    /** Unit of measure: the item's unit, else the default unit. */
+    unitId: text("unit_id").references(() => unitsOfMeasure.id),
   },
   (table) => [
     index("purchase_quote_lines_quote_idx").on(table.quoteId),

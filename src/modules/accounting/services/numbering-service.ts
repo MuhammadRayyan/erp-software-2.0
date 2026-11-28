@@ -4,6 +4,10 @@ export type NumberKind =
   | "invoice"
   | "invoiceDraft"
   | "creditNoteDraft"
+  | "purchaseInvoiceDraft"
+  | "debitNoteDraft"
+  | "receiptDraft"
+  | "supplierPaymentDraft"
   | "receipt"
   | "creditNote"
   | "purchaseOrder"
@@ -27,6 +31,10 @@ const columns: Record<NumberKind, { prefix: string; next: string; padding?: stri
   invoice: { prefix: "invoice_prefix", next: "invoice_next_number", padding: "invoice_padding" },
   invoiceDraft: { prefix: "invoice_draft_prefix", next: "invoice_draft_next_number", padding: "invoice_draft_padding" },
   creditNoteDraft: { prefix: "credit_note_draft_prefix", next: "credit_note_draft_next_number", padding: "credit_note_draft_padding" },
+  purchaseInvoiceDraft: { prefix: "purchase_invoice_draft_prefix", next: "purchase_invoice_draft_next_number", padding: "purchase_invoice_draft_padding" },
+  debitNoteDraft: { prefix: "debit_note_draft_prefix", next: "debit_note_draft_next_number", padding: "debit_note_draft_padding" },
+  receiptDraft: { prefix: "receipt_draft_prefix", next: "receipt_draft_next_number", padding: "receipt_draft_padding" },
+  supplierPaymentDraft: { prefix: "supplier_payment_draft_prefix", next: "supplier_payment_draft_next_number", padding: "supplier_payment_draft_padding" },
   receipt: { prefix: "receipt_prefix", next: "receipt_next_number", padding: "receipt_padding" },
   creditNote: { prefix: "credit_note_prefix", next: "credit_note_next_number", padding: "credit_note_padding" },
   purchaseOrder: { prefix: "purchase_order_prefix", next: "purchase_order_next_number", padding: "purchase_order_padding" },
@@ -72,6 +80,10 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
       invoice: { table: "sales_invoices", column: "invoice_number" },
       invoiceDraft: { table: "sales_invoices", column: "invoice_number" },
       creditNoteDraft: { table: "sales_credit_notes", column: "credit_note_number" },
+      purchaseInvoiceDraft: { table: "purchase_invoices", column: "internal_number" },
+      debitNoteDraft: { table: "debit_notes", column: "debit_note_number" },
+      receiptDraft: { table: "receipts", column: "receipt_number" },
+      supplierPaymentDraft: { table: "supplier_payments", column: "payment_number" },
       receipt: { table: "receipts", column: "receipt_number" },
       creditNote: { table: "sales_credit_notes", column: "credit_note_number" },
       purchaseOrder: { table: "purchase_orders", column: "order_number" },
@@ -94,10 +106,11 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
     let nextNumber = row.next_number;
     let number = `${row.prefix}${String(nextNumber).padStart(padding, "0")}`;
     // Draft references must also differ from those kept on already-posted documents.
-    const taken = kind === "invoiceDraft" || kind === "creditNoteDraft"
+    const isDraftKind = kind.endsWith("Draft");
+    const taken = isDraftKind
       ? `SELECT 1 FROM ${uniqueness.table} WHERE ${uniqueness.column} = ? OR draft_number = ? LIMIT 1`
       : `SELECT 1 FROM ${uniqueness.table} WHERE ${uniqueness.column} = ? LIMIT 1`;
-    const isTaken = (candidate: string) => kind === "invoiceDraft" || kind === "creditNoteDraft"
+    const isTaken = (candidate: string) => isDraftKind
       ? sqlite.prepare(taken).get(candidate, candidate)
       : sqlite.prepare(taken).get(candidate);
     while (isTaken(number)) {
@@ -120,13 +133,42 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
 
 
 /**
- * Highest numeric suffix among issued (fiscal) numbers that use `prefix`.
- * The next number of a fiscal series may not be set at or below it (D1).
+ * Documents whose number is allocated at posting (D1), with the draft series
+ * they carry before that. Their fiscal next number may not be set at or below
+ * an issued number.
  */
-export function highestIssuedNumber(sqlite: Database.Database, kind: "invoice" | "creditNote", prefix: string) {
-  const { table, column } = kind === "invoice"
-    ? { table: "sales_invoices", column: "invoice_number" }
-    : { table: "sales_credit_notes", column: "credit_note_number" };
+export const POSTING_NUMBERED = {
+  invoice: { draftKind: "invoiceDraft", table: "sales_invoices", column: "invoice_number", label: "invoice" },
+  creditNote: { draftKind: "creditNoteDraft", table: "sales_credit_notes", column: "credit_note_number", label: "credit note" },
+  purchaseInvoice: { draftKind: "purchaseInvoiceDraft", table: "purchase_invoices", column: "internal_number", label: "purchase invoice" },
+  debitNote: { draftKind: "debitNoteDraft", table: "debit_notes", column: "debit_note_number", label: "debit note" },
+  receipt: { draftKind: "receiptDraft", table: "receipts", column: "receipt_number", label: "receipt" },
+  supplierPayment: { draftKind: "supplierPaymentDraft", table: "supplier_payments", column: "payment_number", label: "supplier payment" },
+} as const satisfies Record<string, { draftKind: NumberKind; table: string; column: string; label: string }>;
+export type PostingNumberedKind = keyof typeof POSTING_NUMBERED;
+
+/** Number for a document being saved: the fiscal number when it posts now, a draft reference otherwise. */
+export function allocateDocumentNumber(sqlite: Database.Database, kind: PostingNumberedKind, postsNow: boolean) {
+  return allocateNumber(sqlite, postsNow ? kind : POSTING_NUMBERED[kind].draftKind);
+}
+
+/**
+ * At posting: replaces a draft reference with the next fiscal number and keeps
+ * the draft reference in draft_number. Returns the document's number.
+ */
+export function assignFiscalNumberAtPosting(sqlite: Database.Database, kind: PostingNumberedKind, documentId: string) {
+  const { table, column } = POSTING_NUMBERED[kind];
+  const row = sqlite.prepare(`SELECT ${column} AS number, draft_number FROM ${table} WHERE id = ?`).get(documentId) as { number: string; draft_number: string | null } | undefined;
+  if (!row) throw new Error("Document not found.");
+  if (!hasDraftReference({ draftNumber: row.draft_number, number: row.number })) return row.number;
+  const number = allocateNumber(sqlite, kind);
+  sqlite.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`).run(number, documentId);
+  return number;
+}
+
+/** Highest numeric suffix among issued (fiscal) numbers that use `prefix`. */
+export function highestIssuedNumber(sqlite: Database.Database, kind: PostingNumberedKind, prefix: string) {
+  const { table, column } = POSTING_NUMBERED[kind];
   const rows = sqlite.prepare(`
     SELECT ${column} AS number FROM ${table}
     WHERE substr(${column}, 1, ?) = ? AND (draft_number IS NULL OR draft_number <> ${column})

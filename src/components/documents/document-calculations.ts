@@ -137,10 +137,12 @@ export function useDocumentTotals<TFieldValues extends FieldValues = any>({
   const lines = useMemo(() => (watchedLines ?? []) as any[], [watchedLines]);
   const amountsIncludeTax =
     (useWatch({ control, name: "amountsIncludeTax" as any }) as boolean) ?? false;
+  // Edit forms of posted documents carry the stored calculation version (D3); new documents use 2.
+  const calculationVersion = (useWatch({ control, name: "calculationVersion" as any }) as unknown as number | undefined) ?? 2;
 
   const { previews, subtotalMinor, taxMinor, totalMinor } = useMemo(
-    () => computeDocumentTotals(lines, taxCodes, minorUnit, amountsIncludeTax),
-    [lines, taxCodes, minorUnit, amountsIncludeTax]
+    () => computeDocumentTotals(lines, taxCodes, minorUnit, amountsIncludeTax, calculationVersion),
+    [lines, taxCodes, minorUnit, amountsIncludeTax, calculationVersion]
   );
 
   return {

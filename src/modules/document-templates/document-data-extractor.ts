@@ -1,3 +1,4 @@
+import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMajorMoney, formatMoney } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { formatPartyAddress } from "@/modules/shared/party-identity";
@@ -108,9 +109,17 @@ export function buildDocumentTemplateData(
   let subtotalMinor = 0;
   let taxMinor = 0;
   let totalMinor = 0;
+  // Unit codes for line units (unit_id on every document line table).
+  const unitCodes = new Map((getBusinessDb(businessId, userId).sqlite.prepare("SELECT id, code FROM units_of_measure").all() as { id: string; code: string }[]).map((unit) => [unit.id, unit.code]));
+  const unitCodeOf = (line: unknown) => {
+    const record = line as { unitId?: string | null; unit_id?: string | null };
+    const unitId = record.unitId ?? record.unit_id;
+    return unitId ? unitCodes.get(unitId) : undefined;
+  };
   let rows: Array<{
     description: string;
     quantity: string;
+    unit?: string;
     unitPrice: string;
     amount: string;
     discount?: string;
@@ -156,6 +165,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -197,6 +207,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -241,6 +252,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -285,6 +297,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -320,6 +333,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description || "-",
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -359,6 +373,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -400,6 +415,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -440,6 +456,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor, currency),
       discount:
@@ -468,6 +485,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: `${String(line.sku ?? "")} ${String(line.item_name)}`.trim(),
       quantity: quantityMicrosToInput(Number(line.quantity_micros)),
+      unit: unitCodeOf(line),
       unitPrice: formatMoney(Number(line.unit_cost_minor), currency),
       amount: formatMoney(Number(line.value_minor), currency),
     }));
@@ -488,6 +506,7 @@ export function buildDocumentTemplateData(
     rows = record.lines.map((line) => ({
       description: `${String(line.sku ?? "")} ${String(line.item_name)}`.trim(),
       quantity: quantityMicrosToInput(Number(line.quantity_micros)),
+      unit: unitCodeOf(line),
       unitPrice: formatUnitCostMicros(
         averageUnitCostMicros(Number(line.value_minor), Number(line.quantity_micros)),
         currency

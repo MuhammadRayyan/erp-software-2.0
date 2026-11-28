@@ -164,7 +164,8 @@ export function generateFtaAuditFile(
         OR (te.source_type IN ('purchase_invoice_superseded', 'purchase_invoice_amendment') AND pi.id = substr(te.source_id, 1, instr(te.source_id, ':') - 1))
       LEFT JOIN purchase_invoice_lines pil ON te.source_type IN ('purchase_invoice', 'purchase_invoice_void') AND te.source_line_id = pil.id
       LEFT JOIN suppliers sup ON pi.supplier_id = sup.id
-      LEFT JOIN debit_notes dn ON te.source_type IN ('debit_note', 'debit_note_void') AND te.source_id = dn.id
+      LEFT JOIN debit_notes dn ON (te.source_type IN ('debit_note', 'debit_note_void') AND te.source_id = dn.id)
+        OR (te.source_type IN ('debit_note_superseded', 'debit_note_amendment') AND dn.id = substr(te.source_id, 1, instr(te.source_id, ':') - 1))
       LEFT JOIN debit_note_lines dnl ON te.source_type IN ('debit_note', 'debit_note_void') AND te.source_line_id = dnl.id
       WHERE te.tax_date BETWEEN ? AND ?
       ORDER BY te.tax_date ASC, te.source_number ASC, te.id ASC

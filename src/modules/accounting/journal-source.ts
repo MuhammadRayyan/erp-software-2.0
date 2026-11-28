@@ -26,6 +26,8 @@ export function journalSourceLabel(sourceType: string) {
     delivery_note_void: "Delivery Note Void",
     debit_note: "Debit Note",
     debit_note_void: "Debit Note Void",
+    debit_note_superseded: "Debit Note (superseded version)",
+    debit_note_amendment: "Debit Note Amendment Reversal",
     stock_adjustment: "Stock Adjustment",
     stock_adjustment_void: "Stock Adjustment Void",
     bank_transaction: "Bank Transaction",
@@ -61,6 +63,9 @@ export function journalSourceHref(businessId: string, sourceType: string, source
   }
   if (sourceType === "sales_credit_note_superseded" || sourceType === "sales_credit_note_amendment") {
     return `/b/${businessId}/sales/credit-notes/${sourceId.split(":")[0]}`;
+  }
+  if (sourceType === "debit_note_superseded" || sourceType === "debit_note_amendment") {
+    return `/b/${businessId}/purchases/debit-notes/${sourceId.split(":")[0]}`;
   }
   if (sourceType === "purchase_invoice_superseded" || sourceType === "purchase_invoice_amendment") {
     return `/b/${businessId}/purchases/invoices/${sourceId.split(":")[0]}`;

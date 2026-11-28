@@ -1,6 +1,8 @@
 export interface DocumentTemplateLine {
   description: string;
   quantity: string;
+  /** Unit of measure code (e.g. pcs, hrs), shown after the quantity. */
+  unit?: string;
   unitPrice: string;
   amount: string;
   discount?: string;

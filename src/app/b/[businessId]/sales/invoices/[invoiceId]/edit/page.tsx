@@ -76,6 +76,8 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       currencies={currencySettings.currencies.filter((entry) => entry.is_active || entry.code === record.invoice.currencyCode).map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}
       rates={currencySettings.rates.map((entry) => ({ id: entry.id, currencyCode: entry.currency_code, rateDate: entry.rate_date, rateToBase: entry.rate_to_base, source: entry.source, sourceReference: entry.source_reference }))}
       initial={{
+        // Preview totals with the VAT method the posted document was calculated with (D3).
+        ...({ calculationVersion: record.invoice.documentStatus === "posted" ? record.invoice.calculationVersion : 2 } as object),
         currencyCode: record.invoice.currencyCode,
         exchangeRateToBase: record.invoice.exchangeRateToBase,
         exchangeRateDate: record.invoice.exchangeRateDate,

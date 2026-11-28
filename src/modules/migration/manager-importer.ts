@@ -1,3 +1,4 @@
+import { LINE_TABLES } from "@/modules/units-of-measure/line-units";
 import { resolveUnitId } from "@/modules/units-of-measure/uom-service";
 import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -1502,16 +1503,14 @@ export function importManagerBackupToNewBusiness(
       }
 
       // Imported lines take their item's unit, or the default unit for free-text lines.
-      context.sqlite.exec(`
-        UPDATE sales_invoice_lines SET unit_id = COALESCE(
-          (SELECT i.unit_id FROM inventory_items i WHERE i.id = sales_invoice_lines.item_id),
-          (SELECT u.id FROM units_of_measure u WHERE u.is_default = 1)
-        ) WHERE unit_id IS NULL;
-        UPDATE sales_credit_note_lines SET unit_id = COALESCE(
-          (SELECT i.unit_id FROM inventory_items i WHERE i.id = sales_credit_note_lines.item_id),
-          (SELECT u.id FROM units_of_measure u WHERE u.is_default = 1)
-        ) WHERE unit_id IS NULL;
-      `);
+      for (const table of Object.keys(LINE_TABLES)) {
+        context.sqlite.exec(`
+          UPDATE ${table} SET unit_id = COALESCE(
+            (SELECT i.unit_id FROM inventory_items i WHERE i.id = ${table}.item_id),
+            (SELECT u.id FROM units_of_measure u WHERE u.is_default = 1)
+          ) WHERE unit_id IS NULL;
+        `);
+      }
     })();
 
     // 5. Restore SQLite pragmas to runtime defaults

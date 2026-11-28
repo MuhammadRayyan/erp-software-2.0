@@ -3494,6 +3494,48 @@ export const businessMigrations = [
         }
       },
     },
+    {
+      version: 50,
+      name: "draft_series_and_line_units_across_documents",
+      up: (sqlite) => {
+        const columns = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+        const addColumn = (table: string, column: string, definition: string) => {
+          if (!columns(table).includes(column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+        };
+        // D1 extended to every posted ledger document with a draft or approval
+        // state: purchase invoices, debit notes, receipts and supplier payments get
+        // a draft reference until posting. Existing drafts keep their number.
+        for (const [prefixColumn, prefix] of [
+          ["purchase_invoice_draft", "DRAFT-PI-"],
+          ["debit_note_draft", "DRAFT-DN-"],
+          ["receipt_draft", "DRAFT-RCT-"],
+          ["supplier_payment_draft", "DRAFT-PAY-"],
+        ] as const) {
+          addColumn("business_accounting_settings", `${prefixColumn}_prefix`, `TEXT NOT NULL DEFAULT '${prefix}'`);
+          addColumn("business_accounting_settings", `${prefixColumn}_next_number`, "INTEGER NOT NULL DEFAULT 1");
+          addColumn("business_accounting_settings", `${prefixColumn}_padding`, "INTEGER NOT NULL DEFAULT 4");
+        }
+        for (const table of ["purchase_invoices", "debit_notes", "receipts", "supplier_payments"]) {
+          addColumn(table, "draft_number", "TEXT");
+          sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${table}_draft_number_idx ON ${table}(draft_number) WHERE draft_number IS NOT NULL;`);
+        }
+        // Every document line stores its unit (the item's, else the default unit),
+        // so the unit carries from quote to order to invoice and onto PDFs.
+        for (const table of [
+          "sales_quote_lines", "sales_order_lines", "purchase_quote_lines", "purchase_order_lines",
+          "purchase_invoice_lines", "debit_note_lines", "delivery_note_lines", "goods_receipt_lines",
+        ]) {
+          addColumn(table, "unit_id", "TEXT REFERENCES units_of_measure(id)");
+          const hasItem = columns(table).includes("item_id");
+          sqlite.exec(`
+            UPDATE ${table} SET unit_id = COALESCE(
+              ${hasItem ? `(SELECT i.unit_id FROM inventory_items i WHERE i.id = ${table}.item_id),` : ""}
+              (SELECT u.id FROM units_of_measure u WHERE u.is_default = 1)
+            ) WHERE unit_id IS NULL;
+          `);
+        }
+      },
+    },
   ] satisfies readonly SqliteMigration[];
 
 // ---------------------------------------------------------------------------

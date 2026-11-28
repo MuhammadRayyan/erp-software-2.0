@@ -280,6 +280,8 @@ Largest observed gap between summed line VAT and taxable × rate: 7.15 fils. Str
 
 **D3 implementation (migration v49).** `calculation_version` on sales invoices, sales credit notes, purchase invoices and debit notes: existing documents were set to 1 (VAT rounded per line) and keep it when amended; new documents and drafts on their next save use 2 (VAT computed once per VAT category and rate on the summed amounts, allocated to lines by largest remainder; tax-inclusive groups keep their gross). Quotes and orders have no ledger effect and always use the current method. The rule lives in `accounting/calculations/category-vat.ts` and is shared by the server calculator and the form previews (parity test). Find & Recode re-allocates version-2 documents. Re-running the spike with the app's own calculator: version 1 fails 11/250, version 2 fails 0/250.
 
+**Applied across modules (2026-11-28, migration v50).** At the owner's request, the Phase 0 quality changes that are not e-invoicing-specific now apply app-wide: numbering at posting also for purchase invoices, debit notes, receipts and supplier payments (quotes, orders and stock documents keep numbering at creation); debit-note amendments supersede; D6 and the batch-void fix also cover purchase invoices; every document line stores its unit and PDFs show it; edit forms preview older posted documents with their stored calculation version. E-invoicing-specific pieces stay sales-only: the source-mutability guard, Cancel with credit note and payment means. Locking supplier bills and a supplier snapshot belong to Phase 3 (inbound).
+
 **Phase 0 exit criteria**
 - No fact from section 4 is stored in two places; schema verification (`db:verify-schema`) and all test suites pass.
 - A copy of a real business database migrates with no data loss (before/after report of party and item fields).
@@ -368,7 +370,7 @@ src/modules/einvoicing/
 | Out-of-scope documents (480/81) | steps 2, 4 | Exactly when a non-VAT-registered business or an all-`O` invoice must use 480/81. |
 | B2C evidence | step 3 | Whether `einvoice_party_kind = consumer` is enough or a per-invoice override is needed. |
 | MD 197/2026 system-failure duties | step 12 | Notification duties when the system or ASP is down. |
-| Line unit override | step 9 | Lines take the item's unit or the default; add a per-line choice only if users need it. |
+| Line unit override | step 9 | Every line takes the item's unit or the default (all document types since v50); add a per-line choice only if users need it. |
 
 ## 7. Later phases (outline only)
 

@@ -85,12 +85,13 @@ function DocumentGridRowInner<TLine = any>({
   // VAT is allocated per category across the whole document (calculation version 2),
   // so a row's VAT depends on the other rows; take it from the document totals.
   const watchedLines = useWatch({ control, name: "lines" as any }) as any[] | undefined;
+  const calculationVersion = (useWatch({ control, name: "calculationVersion" as any }) as unknown as number | undefined) ?? 2;
   const calculatedPreview = useMemo(() => {
     if (control && Array.isArray(watchedLines) && watchedLines.length > index) {
-      return computeDocumentTotals(watchedLines, taxCodes, minorUnit, effectiveAmountsIncludeTax).previews[index];
+      return computeDocumentTotals(watchedLines, taxCodes, minorUnit, effectiveAmountsIncludeTax, calculationVersion).previews[index];
     }
     return previewDocumentLine(line as any, taxCodes, minorUnit, effectiveAmountsIncludeTax);
-  }, [control, watchedLines, index, line, taxCodes, minorUnit, effectiveAmountsIncludeTax]);
+  }, [control, watchedLines, calculationVersion, index, line, taxCodes, minorUnit, effectiveAmountsIncludeTax]);
 
   const preview = control ? calculatedPreview : (fallbackPreview ?? calculatedPreview);
 

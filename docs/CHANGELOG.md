@@ -4,6 +4,14 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-11-28 (Phase 0 quality changes applied across all modules — schema v50)
+
+- **Numbering at posting for every ledger document with drafts**: purchase invoices (`DRAFT-PI-`), debit notes (`DRAFT-DN-`), receipts (`DRAFT-RCT-`) and supplier payments (`DRAFT-PAY-`) now carry a draft reference while draft or awaiting approval; the real number is allocated when posted and the draft reference is kept. Each series is in Settings › Numbering, and no fiscal next number can be set at or below an issued one. Quotes, orders, delivery notes and goods receipts keep numbering at creation (they are sent under their number while still open).
+- **Debit-note amendments** supersede and reverse the old journal and VAT rows like invoices and credit notes.
+- **Purchase invoices**: changing the total or VAT of a posted bill follows the approval policy; batch void no longer deletes drafts.
+- **Line units everywhere**: quotes, orders, purchase invoices, debit notes, delivery notes and goods receipts store each line's unit (the item's, else the default unit); PDFs, the preview and custom templates (`{{this.unit}}`) show it after the quantity.
+- **VAT preview of older documents**: editing a document posted before category-level VAT previews the per-line method it was calculated with, so the form matches what is saved.
+
 ## 2026-11-28 (E-invoicing Phase 0 foundations — schema v44–v49)
 
 Plan, decisions and research: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) (section 5.8 records what was built). Target spec: PINT AE 1.0.4 (no 1.0.5 is published).
