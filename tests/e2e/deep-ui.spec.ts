@@ -29,7 +29,7 @@ test.describe('Deep UI Testing', () => {
     await expect(page.getByRole('heading', { name: customerName, exact: true })).toBeVisible();
     
     // Verify a detail exists
-    await expect(page.getByText('TAX-12345')).toBeVisible();
+    await expect(page.getByText('100123456700003')).toBeVisible();
   });
 
   test('can fill out and save a new item', async ({ page }) => {
