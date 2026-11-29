@@ -3,6 +3,7 @@ import { Document, Page, Text, View, StyleSheet, Image } from "@react-pdf/render
 import { sharedStyles, colors, getLogoDimensions, getFontScale } from "./primitives";
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant, DocumentTemplateLine } from "../types";
+import { taxIdLabel } from "@/modules/tax/trn-validation";
 
 export type { DocumentTemplateData, DocumentTemplateVariant, DocumentTemplateLine };
 
@@ -121,7 +122,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
             </Text>
           )}
           {variant.showBuyerTrn && settings.showCustomerTrn !== false && data.customerTrn && (
-            <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 1 }}>TRN: {data.customerTrn}</Text>
+            <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 1 }}>{taxIdLabel(data.customerTrn)}: {data.customerTrn}</Text>
           )}
           {data.customerEmail && (
             <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 1 }}>{data.customerEmail}</Text>

@@ -1,6 +1,7 @@
 import { Document, Page, Text, View, Image } from "@react-pdf/renderer";
 import { classicStyles as styles, colors } from "./primitives";
 import type { TemplateSettings } from "../template-settings";
+import { taxIdLabel } from "@/modules/tax/trn-validation";
 
 export type StatementTemplateData = {
   companyName: string;
@@ -84,7 +85,7 @@ export function ClassicStatementDocument({ data, settings }: { data: StatementTe
           <Text style={{ fontSize: 12, fontWeight: "heavy", marginBottom: 2 }}>{name}</Text>
           {address && <Text style={{ fontSize: 9, color: colors.text, marginBottom: 2 }}>{address}</Text>}
           {settings.showCustomerTrn && trn && (
-            <Text style={{ fontSize: 9, color: colors.text }}>TRN: {trn}</Text>
+            <Text style={{ fontSize: 9, color: colors.text }}>{taxIdLabel(trn)}: {trn}</Text>
           )}
         </View>
 

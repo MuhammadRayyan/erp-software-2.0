@@ -12,6 +12,7 @@ import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invo
 import { postBankTransaction } from "@/modules/banking/bank-transaction-posting";
 import { storedRateSnapshot } from "@/modules/currency/validation";
 import { replaceTaxEntries } from "@/modules/tax/tax-entry-service";
+import { supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertVatDateUnlocked } from "@/modules/tax/tax-lock-service";
 
 export type RecodableSourceType =
@@ -646,7 +647,15 @@ export function recodeSelectedLines(
           .run(newSubtotal, newTax, invTotalMinor, base.baseSubtotalMinor, base.baseTaxMinor, base.baseSubtotalMinor + base.baseTaxMinor, new Date().toISOString(), invoiceId);
       }
 
-      // Re-post journal entry with replace = true
+      // Same audit trail as editing a posted invoice: the old journal is kept as
+      // a superseded version, reversed, and the recoded version is posted.
+      supersedePosting(sqlite, {
+        sourceType: "sales_invoice",
+        documentId: inv.id,
+        documentLabel: "Sales Invoice",
+        documentNumber: inv.invoice_number,
+        taxDate: inv.tax_date,
+      });
       postSalesInvoice(
         sqlite,
         {
@@ -664,7 +673,6 @@ export function recodeSelectedLines(
           netAmountMinor: l.net_amount_minor,
           taxAmountMinor: l.tax_amount_minor,
         })),
-        true, // replace
       );
 
       // Re-replace tax entries
@@ -789,6 +797,13 @@ export function recodeSelectedLines(
           .run(newSubtotal, newTax, billTotalMinor, base.baseSubtotalMinor, base.baseTaxMinor, base.baseSubtotalMinor + base.baseTaxMinor, new Date().toISOString(), billId);
       }
 
+      supersedePosting(sqlite, {
+        sourceType: "purchase_invoice",
+        documentId: bill.id,
+        documentLabel: "Purchase Invoice",
+        documentNumber: bill.internal_number,
+        taxDate: bill.tax_date,
+      });
       postPurchaseInvoice(
         sqlite,
         {
@@ -808,7 +823,6 @@ export function recodeSelectedLines(
           taxAmountMinor: l.tax_amount_minor,
           grossAmountMinor: l.gross_amount_minor,
         })),
-        true, // replace
       );
 
       replaceTaxEntries(

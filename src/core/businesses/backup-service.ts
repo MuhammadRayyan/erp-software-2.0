@@ -292,6 +292,10 @@ export async function importBusinessBackup(buffer: ArrayBuffer | Buffer, userId:
         throw new Error("Backup base-currency metadata does not match its business database.");
       }
     }
+    // The restored copy is a new business: re-key its history so the activity
+    // log (which filters by business id) shows what happened before the backup.
+    context.sqlite.prepare("UPDATE activity_logs SET business_id = ?").run(id);
+    context.sqlite.prepare("UPDATE activity_log_settings SET business_id = ?").run(id);
     const einvoicing = sanitizeRestoredEInvoicing(context.sqlite, id);
     for (const [name, entry] of Object.entries(zip.files)) {
       if (entry.dir) continue;

@@ -16,6 +16,7 @@ import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { getAllSuppliersUnallocatedPrepayments } from "@/modules/supplier-payments/supplier-payment-service";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
+import { getBusinessTodayIso } from "@/core/format";
 
 export default async function NewPurchaseInvoicePage({
   params,
@@ -50,7 +51,8 @@ export default async function NewPurchaseInvoicePage({
     sourceQuote?.quote.supplierId ??
     (suppliers.some((supplier) => supplier.id === query.supplierId) ? query.supplierId! : "");
 
-  const today = new Date();
+  // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
+  const today = new Date(`${getBusinessTodayIso()}T00:00:00Z`);
   const selectedSupplier = suppliers.find((supplier) => supplier.id === supplierId);
   const rawSuppTerms = selectedSupplier?.paymentTermsDays ?? (selectedSupplier as any)?.payment_terms_days;
   const rawDefTerms = formDefaults.defaultPaymentTermsDays;
@@ -60,7 +62,7 @@ export default async function NewPurchaseInvoicePage({
       ? Number(rawDefTerms)
       : 30;
   const due = new Date(today);
-  due.setDate(due.getDate() + termDays);
+  due.setUTCDate(due.getUTCDate() + termDays);
   const iso = (date: Date) => date.toISOString().slice(0, 10);
   const defaultTax =
     (formDefaults.defaultTaxCodeId ? taxes.find((t) => t.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??

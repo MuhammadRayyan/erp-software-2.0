@@ -15,6 +15,7 @@ import { DebitNoteForm } from "@/modules/debit-notes/debit-note-form";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
+import { getBusinessTodayIso } from "@/core/format";
 
 export default async function NewDebitNotePage({
   params,
@@ -60,7 +61,8 @@ export default async function NewDebitNotePage({
   const documentMinorUnit =
     currencySettings.currencies.find((c) => c.code === documentCurrency)?.minor_unit ?? 2;
 
-  const today = new Date();
+  // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
+  const today = new Date(`${getBusinessTodayIso()}T00:00:00Z`);
   const iso = (date: Date) => date.toISOString().slice(0, 10);
   const defaultTaxCode =
     (formDefaults.defaultTaxCodeId ? taxCodes.find((tc) => tc.id === formDefaults.defaultTaxCodeId) : undefined) ??

@@ -113,3 +113,11 @@ export function validateUaeTrn(raw: string | null | undefined): TrnValidationRes
     meetsPintAeRule: meetsPintAeTrnRule(normalized),
   };
 }
+
+/**
+ * Label for a party's tax identifier: "TRN" for a UAE TRN (15 digits starting
+ * with 1), "Tax ID" for anything else, such as a foreign VAT number.
+ */
+export function taxIdLabel(value: string | null | undefined): "TRN" | "Tax ID" {
+  return /^1\d{14}$/.test(normalizeTrnInput(value)) ? "TRN" : "Tax ID";
+}
