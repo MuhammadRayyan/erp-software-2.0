@@ -3536,7 +3536,81 @@ export const businessMigrations = [
         }
       },
     },
+    {
+      version: 51,
+      name: "repair_settlement_journal_numbers_and_parties",
+      up: (sqlite) => repairSettlementJournals(sqlite),
+    },
+    {
+      version: 52,
+      name: "distinct_delivery_note_prefix",
+      // Debit notes and delivery notes both defaulted to "DN-", so DN-0001 could
+      // name two documents. The delivery note (not a tax document) moves to "DEL-";
+      // numbers already issued are kept and the series continues from its next number.
+      up: (sqlite) => {
+        const row = sqlite.prepare(`
+          SELECT delivery_note_prefix AS delivery, debit_note_prefix AS debit
+          FROM business_accounting_settings WHERE id = 'default'
+        `).get() as { delivery: string; debit: string } | undefined;
+        if (!row || row.delivery.trim().toUpperCase() !== row.debit.trim().toUpperCase()) return;
+        sqlite.prepare("UPDATE business_accounting_settings SET delivery_note_prefix = 'DEL-' WHERE id = 'default'").run();
+        sqlite.prepare(`
+          INSERT INTO data_migration_log (migration_version, entity_type, entity_id, field, kept_value, dropped_value, note, created_at)
+          VALUES (52, 'business_accounting_settings', 'default', 'delivery_note_prefix', 'DEL-', ?, 'Delivery note prefix was the same as the debit note prefix', ?)
+        `).run(row.delivery, new Date().toISOString());
+      },
+    },
   ] satisfies readonly SqliteMigration[];
+
+// ---------------------------------------------------------------------------
+// v51: receipts and supplier payments were posted with "undefined" in place of
+// their number and without the customer/supplier on the AR/AP line, because
+// the settlement service passed snake_case fields to camelCase posting
+// functions. Amounts and accounts were always right; this restores the
+// number (entry description, line description, reference) and the party link
+// on the original and any void reversal. Each repaired entry is logged.
+export function repairSettlementJournals(sqlite: Database.Database) {
+  const now = new Date().toISOString();
+  const log = sqlite.prepare(`
+    INSERT INTO data_migration_log (migration_version, entity_type, entity_id, field, kept_value, dropped_value, note, created_at)
+    VALUES (51, 'journal_entry', ?, 'description', ?, ?, ?, ?)
+  `);
+  const kinds = [
+    { table: "receipts", numberColumn: "receipt_number", partyColumn: "customer_id", sourceTypes: ["receipt", "receipt_void"], controlLine: "Receipt undefined" },
+    { table: "supplier_payments", numberColumn: "payment_number", partyColumn: "supplier_id", sourceTypes: ["supplier_payment", "supplier_payment_void"], controlLine: "Payment undefined" },
+  ] as const;
+  for (const kind of kinds) {
+    const entries = sqlite.prepare(`
+      SELECT je.id, je.description, p.${kind.numberColumn} AS number, p.${kind.partyColumn} AS party_id,
+             p.bank_account_id
+      FROM journal_entries je INNER JOIN ${kind.table} p ON p.id = je.source_id
+      WHERE je.source_type IN (${kind.sourceTypes.map(() => "?").join(", ")})
+        AND p.${kind.numberColumn} IS NOT NULL
+        AND (je.description LIKE '%undefined%' OR EXISTS (
+          SELECT 1 FROM journal_lines jl WHERE jl.journal_entry_id = je.id AND jl.description LIKE '%undefined%'))
+    `).all(...kind.sourceTypes) as { id: string; description: string; number: string; party_id: string; bank_account_id: string }[];
+    for (const entry of entries) {
+      // The bank and the AR/AP lines share the description "<Kind> undefined"
+      // (FX lines read "Realized FX ..."); the control line is the non-bank one.
+      sqlite.prepare(`
+        UPDATE journal_lines SET ${kind.partyColumn} = ?
+        WHERE journal_entry_id = ? AND ${kind.partyColumn} IS NULL
+          AND description IN (?, ?) AND account_id <> ?
+      `).run(entry.party_id, entry.id, kind.controlLine, `Reversal: ${kind.controlLine}`, entry.bank_account_id);
+      sqlite.prepare(`
+        UPDATE journal_lines
+        SET description = REPLACE(description, 'undefined', ?),
+            reference = CASE WHEN reference IS NULL OR reference = 'undefined' THEN ? ELSE reference END
+        WHERE journal_entry_id = ? AND description LIKE '%undefined%'
+      `).run(entry.number, entry.number, entry.id);
+      const fixed = entry.description.replace(/undefined/g, entry.number);
+      if (fixed !== entry.description) {
+        sqlite.prepare("UPDATE journal_entries SET description = ? WHERE id = ?").run(fixed, entry.id);
+      }
+      log.run(entry.id, fixed, entry.description, `Restored ${kind.table === "receipts" ? "receipt" : "payment"} number and ${kind.partyColumn} on the control line`, now);
+    }
+  }
+}
 
 // ---------------------------------------------------------------------------
 // v44: one owner per identity fact (E-invoicing plan, Phase 0.1).

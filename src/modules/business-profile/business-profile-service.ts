@@ -176,10 +176,11 @@ export function updateBusinessProfile(
       taxRow = undefined;
     }
 
-    if (hasTaxId && taxRow?.vat_registered === 1) {
-      if (!normalizedTaxId) {
-        throw new Error("A 15-digit UAE TRN is required while VAT registration is enabled.");
-      }
+    if (hasTaxId && taxRow?.vat_registered === 1 && !normalizedTaxId) {
+      throw new Error("A 15-digit UAE TRN is required while VAT registration is enabled.");
+    }
+    // Same rule as Tax settings: any TRN entered must be valid, registered or not.
+    if (hasTaxId && normalizedTaxId) {
       const check = validateUaeTrn(normalizedTaxId);
       if (!check.validFormat) {
         throw new Error(check.message);

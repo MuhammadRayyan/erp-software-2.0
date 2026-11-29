@@ -3,6 +3,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { unitCodes } from "@/modules/einvoicing/domain/codelists";
+import { LINE_TABLES } from "./line-units";
 
 export type UnitOfMeasure = {
   id: string;
@@ -98,11 +99,10 @@ export function setDefaultUnit(businessId: string, userId: string, id: string): 
   }).immediate();
 }
 
-const UNIT_REFERENCES = [
-  "SELECT 1 FROM inventory_items WHERE unit_id = ?",
-  "SELECT 1 FROM sales_invoice_lines WHERE unit_id = ?",
-  "SELECT 1 FROM sales_credit_note_lines WHERE unit_id = ?",
-];
+// Items and every document line table that stores a unit.
+const UNIT_REFERENCES = ["inventory_items", ...Object.keys(LINE_TABLES)].map(
+  (table) => `SELECT 1 FROM ${table} WHERE unit_id = ?`,
+);
 
 export function deleteUnitOfMeasure(businessId: string, userId: string, id: string): void {
   assertMutationPermission(businessId, userId, "settings", "edit");

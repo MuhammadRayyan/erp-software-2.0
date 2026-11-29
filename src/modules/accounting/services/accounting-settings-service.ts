@@ -47,6 +47,7 @@ export function updateInvoiceNumbering(
       throw new Error(`The ${label} draft prefix must differ from the ${label} prefix.`);
     }
   }
+  assertDistinctPrefixes(data);
   db
     .update(accountingSettings)
     .set({
@@ -126,4 +127,44 @@ export function updateInvoiceNumbering(
     })
     .where(eq(accountingSettings.id, "default"))
     .run();
+}
+
+const PREFIX_LABELS: Partial<Record<keyof InvoiceNumberingInput, string>> = {
+  prefix: "Sales Invoice",
+  invoiceDraftPrefix: "Sales Invoice draft",
+  creditNotePrefix: "Sales Credit Note",
+  creditNoteDraftPrefix: "Sales Credit Note draft",
+  salesQuotePrefix: "Sales Quote",
+  salesOrderPrefix: "Sales Order",
+  receiptPrefix: "Customer Receipt",
+  receiptDraftPrefix: "Customer Receipt draft",
+  purchaseQuotePrefix: "Purchase Quote",
+  purchaseOrderPrefix: "Purchase Order",
+  purchaseInvoicePrefix: "Purchase Invoice",
+  purchaseInvoiceDraftPrefix: "Purchase Invoice draft",
+  supplierPaymentPrefix: "Supplier Payment",
+  supplierPaymentDraftPrefix: "Supplier Payment draft",
+  debitNotePrefix: "Supplier Debit Note",
+  debitNoteDraftPrefix: "Supplier Debit Note draft",
+  projectPrefix: "Project",
+  goodsReceiptPrefix: "Goods Receipt",
+  deliveryNotePrefix: "Delivery Note",
+  stockAdjustmentPrefix: "Stock Adjustment",
+  bankTransactionPrefix: "Bank Transaction",
+  bankTransferPrefix: "Bank Transfer",
+  journalPrefix: "Journal Entry",
+  pdcPrefix: "Post-dated Cheque",
+};
+
+/** Two series sharing a prefix would print the same number on different documents (e.g. DN-0001). */
+function assertDistinctPrefixes(data: Record<string, unknown>) {
+  const seen = new Map<string, string>();
+  for (const [key, label] of Object.entries(PREFIX_LABELS)) {
+    const value = data[key];
+    if (typeof value !== "string" || !value.trim()) continue;
+    const normalized = value.trim().toUpperCase();
+    const other = seen.get(normalized);
+    if (other) throw new Error(`The ${label} prefix "${value.trim()}" is already used by ${other}. Each document type needs its own prefix.`);
+    seen.set(normalized, label);
+  }
 }

@@ -30,7 +30,7 @@ export function getTemplateSettings(businessId: string, userId: string, document
       .get();
     if (defaultRow && defaultRow.settingsJson) {
       try {
-        return templateSettingsSchema.parse(JSON.parse(defaultRow.settingsJson));
+        return withoutDocumentWording(templateSettingsSchema.parse(JSON.parse(defaultRow.settingsJson)));
       } catch {
         // Fall through to defaultSettings
       }
@@ -65,4 +65,25 @@ export function saveTemplateSettings(businessId: string, userId: string, documen
       })
       .run();
   }
+}
+
+/**
+ * Another document type borrowing the sales-invoice template takes its branding
+ * (layout, colours, letterhead) but not its wording: a title such as
+ * "COMMERCIAL INVOICE" or a "Bill To" label would mislabel a quote, credit note
+ * or supplier document, so each type keeps its own default title and labels.
+ */
+function withoutDocumentWording(settings: TemplateSettings): TemplateSettings {
+  return {
+    ...settings,
+    customDocumentTitle: "",
+    customPartyLabel: "",
+    customDescriptionLabel: "",
+    customQuantityLabel: "",
+    customUnitPriceLabel: "",
+    customDiscountLabel: "",
+    customAmountLabel: "",
+    customTaxLabel: "",
+    customTotalLabel: "",
+  };
 }

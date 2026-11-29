@@ -24,6 +24,7 @@ import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 
 import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
+import { getBusinessTodayIso } from "@/core/format";
 
 export default async function NewInvoicePage({
   params,
@@ -95,7 +96,8 @@ export default async function NewInvoicePage({
 
   const formDefaults = getFormDefaults(businessId, user.id, "sales-invoice");
 
-  const today = new Date();
+  // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
+  const today = new Date(`${getBusinessTodayIso()}T00:00:00Z`);
   const selectedCustomer = customers.find((customer) => customer.id === selectedCustomerId);
   const rawCustTerms = selectedCustomer?.paymentTermsDays;
   const rawDefTerms = formDefaults.defaultPaymentTermsDays;
@@ -105,7 +107,7 @@ export default async function NewInvoicePage({
       ? Number(rawDefTerms)
       : 30;
   const due = new Date(today);
-  due.setDate(due.getDate() + termDays);
+  due.setUTCDate(due.getUTCDate() + termDays);
   const iso = (date: Date) => date.toISOString().slice(0, 10);
   const taxSettings = getTaxSettings(businessId, user.id);
   const customerEmirate = parseEmirate(selectedCustomer?.countrySubdivision);

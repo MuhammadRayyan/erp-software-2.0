@@ -15,7 +15,7 @@ flowchart LR
   NextApp --> Proxy["Request Proxy (src/proxy.ts)"]
   NextApp --> SysDB[("System SQLite\ndata/system/system.sqlite\nSchema v7 · 10 tables")]
   NextApp --> Pool["Business DB LRU Pool (MAX_CONNECTIONS=12)"]
-  Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v50 · 99 tables")]
+  Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v52 · 99 tables")]
   NextApp --> PdfPool["Pooled Headless Chrome\n(incognito, no-JS, offline interceptor)"]
   NextApp --> ZipStream["yazl Streaming ZIP\n(Backups & Batch PDFs)"]
 ```
@@ -61,6 +61,8 @@ flowchart LR
   - **Business v48** (`einvoicing_document_lifecycle_and_background_jobs`): rebuilt `einvoice_documents` (Phase 1 statuses, outbox columns, immutability triggers) and `background_jobs`.
   - **Business v49** (`calculation_version_category_vat`): `calculation_version` on sales invoices, credit notes, purchase invoices and debit notes (existing rows 1, new rows 2).
   - **Business v50** (`draft_series_and_line_units_across_documents`): draft series and `draft_number` for purchase invoices, debit notes, receipts and supplier payments; `unit_id` on every remaining document line table.
+  - **Business v51** (`repair_settlement_journal_numbers_and_parties`): restores the number and the customer/supplier on receipt and supplier-payment journals posted as "… undefined"; logged in `data_migration_log`.
+  - **Business v52** (`distinct_delivery_note_prefix`): delivery notes move to `DEL-` where they shared `DN-` with debit notes.
   - **Business v39** (`statement_match_items`): `bank_statement_match_items`, one row per book entry matched to a statement line, so one bank deposit can clear several receipts (and vice versa).
 
 ---

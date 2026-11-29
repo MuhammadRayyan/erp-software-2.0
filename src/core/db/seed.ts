@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { getBusinessTodayIso } from "@/core/format";
 import { eq } from "drizzle-orm";
 import { auth } from "@/core/auth/auth";
 import { createBusiness, listBusinessesForUser } from "@/core/businesses/business-service";
@@ -56,9 +57,11 @@ function findInvoiceByReference(businessId: string, userId: string, reference: s
     .get(reference) as { id: string } | undefined;
 }
 
+// Offsets from the business's own date (UAE time), not the server's UTC date,
+// so demo documents never land a day off between 20:00 and 24:00 UTC.
 function isoOffset(days: number) {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
+  const date = new Date(`${getBusinessTodayIso()}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
 

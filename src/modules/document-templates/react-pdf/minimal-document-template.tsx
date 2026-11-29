@@ -3,6 +3,7 @@ import { Document, Page, Text, View, StyleSheet, Image } from "@react-pdf/render
 import { minimalStyles as styles, getLogoDimensions, getFontScale } from "./primitives";
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
+import { taxIdLabel } from "@/modules/tax/trn-validation";
 
 const localStyles = StyleSheet.create({
   ...styles,
@@ -119,7 +120,7 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
             </Text>
           )}
           {variant.showBuyerTrn && settings.showCustomerTrn !== false && data.customerTrn && (
-            <Text style={{ fontSize: fontScale.subtext, color: "#71717a", marginTop: 1 }}>TRN: {data.customerTrn}</Text>
+            <Text style={{ fontSize: fontScale.subtext, color: "#71717a", marginTop: 1 }}>{taxIdLabel(data.customerTrn)}: {data.customerTrn}</Text>
           )}
           {data.customerEmail && (
             <Text style={{ fontSize: fontScale.subtext, color: "#71717a", marginTop: 1 }}>{data.customerEmail}</Text>

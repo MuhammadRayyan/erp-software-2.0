@@ -3,6 +3,7 @@ import { Document, Page, Text, View, Image } from "@react-pdf/renderer";
 import { classicStyles as styles, colors, getLogoDimensions, getFontScale } from "./primitives";
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
+import { taxIdLabel } from "@/modules/tax/trn-validation";
 
 export function ClassicDocumentTemplate({ data, settings, variant }: { data: DocumentTemplateData; settings: TemplateSettings; variant: DocumentTemplateVariant }) {
   const primaryColor = settings.primaryColor || colors.text;
@@ -120,7 +121,7 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
           <Text style={{ fontSize: 11, fontWeight: "heavy", marginBottom: 2 }}>{data.customerName}</Text>
           {data.customerAddress && <Text style={{ fontSize: fontScale.subtext, color: colors.text, marginBottom: 2, maxWidth: 280 }}>{data.customerAddress}</Text>}
           {variant.showBuyerTrn && settings.showCustomerTrn !== false && data.customerTrn && (
-            <Text style={{ fontSize: fontScale.subtext, color: colors.text }}>TRN: {data.customerTrn}</Text>
+            <Text style={{ fontSize: fontScale.subtext, color: colors.text }}>{taxIdLabel(data.customerTrn)}: {data.customerTrn}</Text>
           )}
           {data.customerEmail && (
             <Text style={{ fontSize: fontScale.subtext, color: colors.muted }}>{data.customerEmail}</Text>

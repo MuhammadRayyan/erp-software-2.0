@@ -74,7 +74,7 @@ test("v44 consolidates party and business identity into single columns without l
   assert.equal(profile.company_registration_number, "TL-777", "registration id moved from e-invoice settings");
   assert.equal((sqlite.prepare("SELECT submission_mode FROM business_einvoice_settings").get() as { submission_mode: string }).submission_mode, "manual");
 
-  const log = sqlite.prepare("SELECT entity_id, field, kept_value, dropped_value FROM data_migration_log ORDER BY id").all() as Record<string, string>[];
+  const log = sqlite.prepare("SELECT entity_id, field, kept_value, dropped_value FROM data_migration_log WHERE migration_version = 44 ORDER BY id").all() as Record<string, string>[];
   assert.deepEqual(log.map((row) => `${row.entity_id}:${row.field}:${row.kept_value}<-${row.dropped_value}`), [
     "c-conflict:trn:100000000000011<-100000000000029",
     "c-conflict:billing_address:Structured 1<-Free text",
@@ -85,7 +85,7 @@ test("v44 consolidates party and business identity into single columns without l
 
   // Re-running is a no-op.
   migrateBusinessDatabase(sqlite, "v44 test");
-  assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM data_migration_log").get() as { n: number }).n, 4);
+  assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM data_migration_log WHERE migration_version = 44").get() as { n: number }).n, 4);
 });
 
 test("v45 turns free-text item units into unit references with UN/ECE codes", () => {
