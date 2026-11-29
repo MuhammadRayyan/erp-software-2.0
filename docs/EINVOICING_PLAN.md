@@ -284,11 +284,11 @@ Largest observed gap between summed line VAT and taxable × rate: 7.15 fils. Str
 
 ### 5.9 User-visible changes and verification checklist (Phase 0)
 
-Phase 0 shows no e-invoicing feature yet, but it changes everyday screens. Check these after each deployment of this work (verified by the owner on the dev server, 2026-11-28).
+Phase 0 shows no e-invoicing feature yet, but it changes everyday screens. Check these after each deployment of this work (verified by the owner on the dev server, 2026-11-28; all items re-run on 2026-11-29 against the production image on a copy of production data, all passing; the defects found alongside are fixed in schema v51–v52, see the [CHANGELOG](CHANGELOG.md)).
 
 **Settings**
 - [ ] *Business profile*: country is a picker; the emirate is a picker when the country is the UAE (free text otherwise). The TRN field edits the single TRN stored in tax settings (the same value shows in *Tax settings*).
-- [ ] *Numbering*: draft series appear next to each posting-numbered document (sales invoice, credit note, purchase invoice, debit note, receipt, supplier payment). Lowering a "next number" to or below an issued number is refused; a draft prefix equal to its document prefix is refused.
+- [ ] *Numbering*: draft series appear next to each posting-numbered document (sales invoice, credit note, purchase invoice, debit note, receipt, supplier payment). Lowering a "next number" to or below an issued number is refused; a draft prefix equal to its document prefix is refused; two document types with the same prefix are refused (delivery notes use `DEL-`).
 - [ ] *Units of Measure*: each unit has an e-invoice (UN/ECE) code picker and a "Needs code" badge when missing; one unit is the default (`ea`); a unit without a code cannot be activated; a used or default unit cannot be deleted.
 - [ ] *Tax codes*: exempt codes offer an exemption reason (DL8.46.x).
 - [ ] *Bank accounts*: IBAN field, validated (UAE: AE + 21 digits).
@@ -311,7 +311,9 @@ Phase 0 shows no e-invoicing feature yet, but it changes everyday screens. Check
 - [ ] Editing a posted credit note or debit note: the journal shows the original as "superseded", a reversal and the new version (no in-place rewrite); a notes-only edit adds nothing.
 - [ ] A user who needs approval cannot change the total or VAT of a posted sales or purchase invoice; an approver can.
 - [ ] Batch void (sales and purchase invoices) voids only posted documents and leaves drafts untouched.
-- [ ] Find & Recode (tax code): foreign-currency documents keep correct base totals; tax-inclusive documents keep their gross; a change that would drop a total below the paid amount is refused.
+- [ ] Find & Recode (tax code): foreign-currency documents keep correct base totals; tax-inclusive documents keep their gross; a change that would drop a total below the paid amount is refused; the journal shows the old version as superseded, a reversal and the recoded version.
+- [ ] Receipts and supplier payments: the journal reads "Customer Receipt REC-…" / "Supplier Payment PAY-…" (never "undefined") and the customer or supplier statement lists them.
+- [ ] PDFs of quotes, credit notes and purchase documents keep their own title when only the sales invoice has a custom template.
 
 **Data and operations**
 - [ ] After migration, `data_migration_log` lists any value the identity migration discarded (for example a supplier TRN that differed between the two old columns); review them with the business.

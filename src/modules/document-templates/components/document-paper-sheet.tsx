@@ -1,6 +1,7 @@
 import React from "react";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import type { TemplateSettings } from "../template-settings";
+import { taxIdLabel } from "@/modules/tax/trn-validation";
 
 export interface DocumentPaperSheetProps {
   data: DocumentTemplateData;
@@ -191,7 +192,7 @@ export function DocumentPaperSheet({
           )}
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-500">
             {variant.showBuyerTrn && settings.showCustomerTrn !== false && data.customerTrn && (
-              <span>TRN: <strong className="font-semibold text-slate-700">{data.customerTrn}</strong></span>
+              <span>{taxIdLabel(data.customerTrn)}: <strong className="font-semibold text-slate-700">{data.customerTrn}</strong></span>
             )}
             {data.customerEmail && <span>{data.customerEmail}</span>}
             {data.customerPhone && <span>{data.customerPhone}</span>}

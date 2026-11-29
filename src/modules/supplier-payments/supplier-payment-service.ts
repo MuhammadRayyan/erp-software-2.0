@@ -50,7 +50,7 @@ export const supplierPaymentConfig: SettlementConfig = {
   paymentNumberColumn: "payment_number",
   allocationTable: "supplier_payment_allocations",
   allocationPaymentIdColumn: "payment_id",
-  postSettlement: postSupplierPayment,
+  postSettlement: (sqlite, { number, partyId, ...rest }) => postSupplierPayment(sqlite, { ...rest, paymentNumber: number, supplierId: partyId }),
 };
 
 const paymentConfig = supplierPaymentConfig;

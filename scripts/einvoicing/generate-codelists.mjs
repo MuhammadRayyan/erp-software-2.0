@@ -34,6 +34,10 @@ const decode = (value) => value
   .replace(/\s+/g, " ")
   .trim();
 
+// Display-name typos in the official code lists. Only the label shown to users
+// changes; the codes (what goes into the e-invoice) are kept exactly as issued.
+const NAME_FIXES = { "Cetrain financial services": "Certain financial services" };
+
 /** Reads `id` and `name` columns from a genericode file. */
 function readGenericode(relativePath) {
   const xml = readFileSync(path.join(work, relativePath), "utf8");
@@ -60,7 +64,7 @@ function header(source) {
 }
 
 function emit(fileName, exportName, source, rows, { normalise } = {}) {
-  const cleaned = rows.map((row) => ({ code: normalise ? normalise(row.code) : row.code, name: row.name }));
+  const cleaned = rows.map((row) => ({ code: normalise ? normalise(row.code) : row.code, name: NAME_FIXES[row.name] ?? row.name }));
   const body = `${header(source)}export const ${exportName} = ${JSON.stringify(cleaned, null, 0).replace(/\},\{/g, "},\n  {").replace(/^\[\{/, "[\n  {").replace(/\}\]$/, "},\n]")} as const satisfies readonly { code: string; name: string }[];\n`;
   writeFileSync(path.join(outDir, fileName), body);
   console.log(`${fileName}: ${cleaned.length} codes`);

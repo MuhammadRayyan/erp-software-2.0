@@ -4,6 +4,21 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-11-29 (Fixes from the production-copy release check — schema v52)
+
+Found by running the Phase 0 verification checklist against the production image on a copy of production data.
+
+- **Receipt and supplier-payment journals** (bug since PR #48): they were posted as "Customer Receipt undefined" / "Supplier Payment undefined", without a line reference and without the customer or supplier on the AR/AP line. Settlement posting now passes a typed payload, so a field-name mismatch no longer compiles. Migration **v51** repairs existing entries and their void reversals (number in the entry and line descriptions and references, party on the control line); amounts and accounts are unchanged, and each repaired entry is logged in `data_migration_log`.
+- **Delivery-note prefix**: debit notes and delivery notes both defaulted to `DN-`. Migration **v52** moves delivery notes to `DEL-` where the two were equal (issued numbers are kept); Settings › Numbering now refuses two document types with the same prefix.
+- **Find & Recode** on sales and purchase invoices keeps the old journal as a superseded version, reverses it and posts the recoded version, like any edit of a posted invoice (bank transactions and manual journals are still recoded in place).
+- **PDF titles**: documents without their own template borrow the sales-invoice template's branding only, not its title and column labels (a quote no longer prints "COMMERCIAL INVOICE").
+- **Business profile** rejects a malformed TRN even when the business is not VAT-registered (same rule as Tax settings).
+- **Units of measure**: a unit used on any document line (quotes, orders, purchase invoices, debit notes, delivery notes, goods receipts) can no longer be deleted.
+- **Restored businesses** show their activity history from before the backup.
+- **Display**: bank account details show the IBAN; supplier details show the legal name and electronic address; statements, PDFs and party pages label a foreign tax identifier "Tax ID" instead of "TRN"; exemption reason DL8.46.1 reads "Certain financial services" (typo in the official code list; codes are unchanged).
+- **New document dates**: new sales invoices, purchase invoices and debit notes default to the business's UAE date; between 00:00 and 04:00 UAE time they were dated the previous day (the UTC date), and a foreign-currency invoice then failed to find that day's CBUAE rate.
+- **Tests**: demo data is dated from the business's UAE date, and the document-engine characterization records dates near today as offsets, so it no longer fails depending on the day or hour.
+
 ## 2026-11-28 (Phase 0 quality changes applied across all modules — schema v50)
 
 - **Numbering at posting for every ledger document with drafts**: purchase invoices (`DRAFT-PI-`), debit notes (`DRAFT-DN-`), receipts (`DRAFT-RCT-`) and supplier payments (`DRAFT-PAY-`) now carry a draft reference while draft or awaiting approval; the real number is allocated when posted and the draft reference is kept. Each series is in Settings › Numbering, and no fiscal next number can be set at or below an issued one. Quotes, orders, delivery notes and goods receipts keep numbering at creation (they are sent under their number while still open).

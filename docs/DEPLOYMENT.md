@@ -51,7 +51,7 @@ docker exec modern-erp curl -s localhost:3000/api/health
 
 Caddy writes an access log to `/data/access.log` in the Caddy volume (rotated at 10 MB, 5 files kept); `Cookie` and `Authorization` headers are redacted.
 
-## E-invoicing foundations (business schema v44–v50)
+## E-invoicing foundations (business schema v44–v52)
 
 The E-invoicing Phase 0 release ([EINVOICING_PLAN.md](EINVOICING_PLAN.md), [CHANGELOG](CHANGELOG.md)) changes customer, supplier, business, unit and item data. Before deploying it:
 

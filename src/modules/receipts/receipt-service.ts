@@ -56,7 +56,7 @@ export const receiptConfig: SettlementConfig = {
   paymentNumberColumn: "receipt_number",
   allocationTable: "receipt_allocations",
   allocationPaymentIdColumn: "receipt_id",
-  postSettlement: postReceipt,
+  postSettlement: (sqlite, { number, partyId, ...rest }) => postReceipt(sqlite, { ...rest, receiptNumber: number, customerId: partyId }),
 };
 
 

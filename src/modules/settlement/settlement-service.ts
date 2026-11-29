@@ -1,3 +1,4 @@
+import type Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
@@ -22,7 +23,19 @@ export type SettlementConfig = {
   paymentNumberColumn: string;
   allocationTable: string;
   allocationPaymentIdColumn: string;
-  postSettlement: (sqlite: any, payload: any) => void;
+  postSettlement: (sqlite: Database.Database, payload: SettlementPostingPayload) => void;
+};
+
+/** What every settlement posting receives; each module maps it to its own posting function. */
+export type SettlementPostingPayload = {
+  id: string;
+  number: string;
+  partyId: string;
+  date: string;
+  bankAccountId: string;
+  baseAmountMinor: number;
+  releasedCarryingAmountMinor: number;
+  realizedFxAmountMinor: number;
 };
 
 export function getOpenState(sqlite: any, config: SettlementConfig, invoiceId: string) {
@@ -224,8 +237,8 @@ export function createSettlement(
     if (targetStatus === "posted") {
       config.postSettlement(sqlite, {
         id,
-        [config.paymentNumberColumn]: paymentNumber,
-        [config.partyIdColumn]: partyId,
+        number: paymentNumber,
+        partyId,
         date: data.date,
         bankAccountId: data.bankAccountId,
         baseAmountMinor: sumSettlementBase,
@@ -348,8 +361,8 @@ export function postPendingSettlement(
 
     config.postSettlement(sqlite, {
       id: payment.id,
-      [config.paymentNumberColumn]: payment.payment_number,
-      [config.partyIdColumn]: payment.party_id,
+      number: payment.payment_number,
+      partyId: payment.party_id,
       date: payment.date,
       bankAccountId: payment.bank_account_id,
       baseAmountMinor: payment.base_amount_minor,

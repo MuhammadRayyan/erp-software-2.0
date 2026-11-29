@@ -126,7 +126,18 @@ function normalize(text: string) {
       return tokens.get(key)!;
     })
     .replace(ISO_TS, "<ts>")
-    .replaceAll(today, "<today>");
+    .replace(ISO_DATE, relativeDate);
+}
+
+// The demo business is seeded relative to today, so dates near today are
+// recorded as offsets ("<today-5>") and the transcript does not change daily.
+// The characterization documents themselves use fixed dates far in the future.
+const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
+const DAY_MS = 86_400_000;
+function relativeDate(date: string) {
+  const days = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY_MS);
+  if (Number.isNaN(days) || Math.abs(days) > 400) return date;
+  return days === 0 ? "<today>" : `<today${days > 0 ? "+" : ""}${days}>`;
 }
 
 type Dump = Map<string, Map<number, string>>;
