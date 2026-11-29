@@ -1,6 +1,6 @@
 # E-Invoicing (UAE PINT AE) — Phase 0 and Phase 1 Plan
 
-Status: Phase 0 complete (2026-11-28), including D3 (category-level VAT) and the quality changes applied across modules; verified by the owner and released to production. Phase 1 is next (section 6). Written 2026-11-27.
+Status: Phase 0 complete (2026-11-28), including D3 (category-level VAT) and the quality changes applied across modules; verified by the owner and released to production. Release-check fixes (schema v51–v52) released 2026-11-29; production is at business schema v52, so Phase 1 migrations start at v53. Phase 1 is next (section 6). Written 2026-11-27.
 Sources: OpenPeppol PINT AE 1.0.4 spec pages and `resources.zip`, MoF E-Invoicing Guidelines v1.0 (23 Feb 2026), Ministerial Decision 243/2025, a code trace of this repo, and the removed module at `git show 5cf329e^:src/modules/einvoicing/`.
 
 **How to use this plan.** This is a direction, not a set of hard rules. Before implementing any step, re-check the current code and the current spec, research how the step is best done for this app and its future, and choose the better approach if one is found. Where the implementation departs from this plan, update the plan and note why. The parts that are fixed are the recorded owner decisions in section 8 and the legal requirements of the spec; column names, file layout, step order and technical choices are proposals.
