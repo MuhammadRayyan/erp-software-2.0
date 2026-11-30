@@ -114,3 +114,33 @@ test("guard blocks fiscal changes only while the e-invoice is locked", () => {
   assert.equal(eInvoiceLockReason(fake("Rejected", "provider"), "sales_invoice", "x", "fiscal"), null);
   assert.match(eInvoiceLockReason(fake("Rejected", "reporting"), "sales_invoice", "x", "fiscal")!, /after it was transmitted/);
 });
+
+test("UI status helpers: deadlines, attention and the list lock agree with the guard", async () => {
+  const { deadlinePhrase, eInvoiceNeedsAttention, eInvoiceLocksSource } = await import("../../src/modules/einvoicing/ui/status");
+  assert.equal(deadlinePhrase("2026-12-10", "2026-12-01"), "in 9 days");
+  assert.equal(deadlinePhrase("2026-12-02", "2026-12-01"), "tomorrow");
+  assert.equal(deadlinePhrase("2026-12-01", "2026-12-01"), "today");
+  assert.equal(deadlinePhrase("2026-11-30", "2026-12-01"), "1 day overdue");
+  assert.equal(deadlinePhrase("2026-11-01", "2026-12-01"), "30 days overdue");
+  // Across a month and a year boundary (no time-zone drift).
+  assert.equal(deadlinePhrase("2027-01-02", "2026-12-31"), "in 2 days");
+
+  assert.equal(eInvoiceNeedsAttention({ status: "NeedsData" }), true);
+  assert.equal(eInvoiceNeedsAttention({ status: "Failed", nextAttemptAt: "2026-12-01T10:00:00Z" }), false, "retrying by itself");
+  assert.equal(eInvoiceNeedsAttention({ status: "Failed", nextAttemptAt: null }), true, "retries used up");
+  assert.equal(eInvoiceNeedsAttention({ status: "Ready" }), false);
+  assert.equal(eInvoiceNeedsAttention({ status: "Ready", overdue: true }), true);
+  assert.equal(eInvoiceNeedsAttention({ status: "Accepted", overdue: true }), false);
+
+  // The list hides Edit exactly when the server would refuse a fiscal change (Rejected depends on its stage, left to the server).
+  const Database = (await import("better-sqlite3")).default;
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE einvoice_documents (source_type TEXT, source_id TEXT, status TEXT, rejection_stage TEXT)");
+  const statuses = ["NotApplicable", "NeedsData", "Ready", "Queued", "Submitting", "Submitted", "Accepted", "Failed", "Held"] as const;
+  for (const status of statuses) {
+    db.prepare("DELETE FROM einvoice_documents").run();
+    db.prepare("INSERT INTO einvoice_documents VALUES ('sales_invoice', 'x', ?, NULL)").run(status);
+    assert.equal(eInvoiceLocksSource(status), eInvoiceLockReason(db, "sales_invoice", "x", "fiscal") !== null, status);
+  }
+  db.close();
+});

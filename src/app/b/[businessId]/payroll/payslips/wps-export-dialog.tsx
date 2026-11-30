@@ -12,8 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { formatMoney } from "@/core/format";
+import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import type { WpsSifResult } from "@/modules/payroll/services/wps-service";
+import { Callout } from "@/components/ui/callout";
 
 interface WpsExportDialogProps {
   businessId: string;
@@ -28,7 +29,7 @@ export function WpsExportDialog({
   open,
   onOpenChange,
 }: WpsExportDialogProps) {
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(() => getBusinessTodayIso().slice(0, 7));
   const [reference, setReference] = useState("");
   const [loading, setLoading] = useState(false);
   const [preview, setPreview] = useState<WpsSifResult | null>(null);
@@ -108,9 +109,9 @@ export function WpsExportDialog({
           )}
 
           {fetchError && (
-            <div className="rounded-md border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
+            <Callout tone="danger" role="alert" className="text-danger">
               {fetchError}
-            </div>
+            </Callout>
           )}
 
           {!loading && preview && (

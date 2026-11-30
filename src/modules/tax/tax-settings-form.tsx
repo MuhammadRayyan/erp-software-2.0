@@ -15,6 +15,7 @@ import { emirateLabels, emirates, type Emirate } from "./uae-vat-config";
 import { SelectNative } from "@/components/ui/select-native";
 import { Badge } from "@/components/ui/badge";
 import { validateUaeTrn } from "./trn-validation";
+import { Callout } from "@/components/ui/callout";
 
 
 export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: string; initial: TaxSettingsInput; isAdmin: boolean }) {
@@ -44,7 +45,7 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
     toast.success("VAT registration settings saved."); router.refresh();
   }
   return <div className="space-y-6 max-w-4xl">
-    {!isAdmin && <div className="rounded-md border border-info/25 bg-info/10 px-3 py-2 text-sm">Only a business Administrator can change VAT registration settings.</div>}
+    {!isAdmin && <Callout tone="info">Only a business Administrator can change VAT registration settings.</Callout>}
     <label className="flex items-center gap-3 rounded-lg border border-border bg-surface-raised p-4 cursor-pointer select-none"><Checkbox disabled={!isAdmin} checked={values.vatRegistered} onCheckedChange={(checked) => setValues((current) => ({ ...current, vatRegistered: Boolean(checked) }))} aria-label="VAT registered" /><span><span className="block font-medium">VAT registered</span><span className="block text-sm text-muted-foreground">Enables VAT-period working papers and standard-rated Sales validation.</span></span></label>
     <div className="grid gap-5 md:grid-cols-2">
       <div className="space-y-1.5">

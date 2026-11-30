@@ -5,6 +5,7 @@
  * This module decodes raw Protobuf binary streams into structured JavaScript objects,
  * resolving .NET System.Guid, Protobuf-net Decimal, and ZigZag Unix DateOnly formats.
  */
+import { getBusinessTodayIso } from "@/core/format";
 
 export interface DecodedProtobuf {
   [fieldNumber: number]: any;
@@ -171,16 +172,16 @@ export function unzigzag(n: number): number {
 export function decodeManagerDate(val: unknown): string {
   if (typeof val === "string" && /^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
   const numVal = typeof val === "number" ? val : (val as any)?.["1"];
-  if (typeof numVal !== "number") return new Date().toISOString().slice(0, 10);
+  if (typeof numVal !== "number") return getBusinessTodayIso();
 
   const days = unzigzag(numVal);
   const ms = days * 86400 * 1000;
   try {
     const d = new Date(ms);
-    if (isNaN(d.getTime())) return new Date().toISOString().slice(0, 10);
+    if (isNaN(d.getTime())) return getBusinessTodayIso();
     return d.toISOString().slice(0, 10);
   } catch {
-    return new Date().toISOString().slice(0, 10);
+    return getBusinessTodayIso();
   }
 }
 

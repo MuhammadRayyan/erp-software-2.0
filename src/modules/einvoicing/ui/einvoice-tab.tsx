@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AlertTriangle, ChevronRight, Download, FileCode2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
 import { cn } from "@/lib/cn";
 import { formatDate, formatDateTime, getBusinessTodayIso } from "@/core/format";
@@ -61,16 +62,12 @@ export function EInvoiceAttentionNotice({ panel }: { panel: EInvoicePanelData })
     : `The e-invoice is overdue: it had to be reported by ${formatDate(doc.reportDueDate)}.`;
   const tone = doc.status === "NeedsData" || doc.status === "Held" ? "warning" : "danger";
   return (
-    <div role="status" className={cn(
-      "no-print mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-sm",
-      tone === "warning" ? "border-warning/30 bg-warning/10" : "border-danger/25 bg-danger/8",
-    )}>
-      <AlertTriangle className={cn("size-4 shrink-0", tone === "warning" ? "text-warning" : "text-danger")} aria-hidden />
-      <span>{message}</span>
+    <Callout tone={tone} icon={AlertTriangle} role="status" className="no-print mb-4">
+      {message}{" "}
       <Link href={`?tab=${EINVOICE_TAB}`} scroll={false} className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline">
         Review <ChevronRight className="size-3.5" aria-hidden />
       </Link>
-    </div>
+    </Callout>
   );
 }
 

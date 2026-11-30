@@ -11,6 +11,8 @@ import { getEInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { listEInvoiceRegister, type RegisterFilter } from "@/modules/einvoicing/einvoice-service";
 import { EInvoiceListCell, deadlinePhrase } from "@/modules/einvoicing/ui/status";
 import { RegisterBulkActions } from "@/modules/einvoicing/ui/register-actions";
+import { Callout } from "@/components/ui/callout";
+import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata = { title: "E-Invoicing" };
 
@@ -48,6 +50,7 @@ export default async function EInvoiceRegisterPage({
 
   return (
     <div className="page-container">
+      <LiveRefresh />
       <PageHeader title="E-Invoicing" description="Every posted sales invoice and credit note with its e-invoice status and reporting deadline (14 business days).">
         <RegisterBulkActions businessId={businessId} canSubmit={canSubmit && active} readyCount={counts.Ready ?? 0} needsDataCount={counts.NeedsData ?? 0} />
         <Button asChild variant="secondary">
@@ -55,12 +58,12 @@ export default async function EInvoiceRegisterPage({
         </Button>
       </PageHeader>
       {!active && (
-        <div className="mb-4 rounded-md border border-info/25 bg-info/10 px-3 py-2 text-sm">
+        <Callout tone="info" className="mb-4">
           E-invoicing is off. <Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/settings/einvoicing`}>Enable it in settings</Link> to create e-invoices when documents are posted.
-        </div>
+        </Callout>
       )}
       {active && settings.aspEnvironment === "mock" && (
-        <div className="mb-4 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm"><strong className="font-medium">Test mode.</strong> E-invoices go to a mock provider: sending is simulated and nothing reaches the FTA.</div>
+        <Callout tone="warning" className="mb-4"><strong className="font-medium">Test mode.</strong> E-invoices go to a mock provider: sending is simulated and nothing reaches the FTA.</Callout>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-1.5">
         {FILTERS.map((entry) => {

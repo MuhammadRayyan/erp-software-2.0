@@ -23,7 +23,7 @@ const { saveInventoryItem } = await import("../../src/modules/inventory/inventor
 const { saveEInvoiceSettings } = await import("../../src/modules/einvoicing/settings-service");
 const { getEInvoiceDocumentBySource, parseValidation, JOB_SUBMIT, JOB_POLL, JOB_VALIDATE } = await import("../../src/modules/einvoicing/outbox/document-service");
 const { handleSubmitJob, handlePollJob, handleValidateJob } = await import("../../src/modules/einvoicing/outbox/processor");
-const { submitEInvoice, retryEInvoice, recheckEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister, getEInvoicePanel, eInvoiceStatusesForList } = await import("../../src/modules/einvoicing/einvoice-service");
+const { submitEInvoice, retryEInvoice, recheckEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister, getEInvoicePanel, eInvoiceStatusesForList, getEInvoiceXml, submitAllReadyEInvoices } = await import("../../src/modules/einvoicing/einvoice-service");
 const { validatePintAe104, pintAe104ArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/v1.0.4/validator");
 const { SourceLockedError } = await import("../../src/modules/documents/source-mutability");
 
@@ -498,6 +498,74 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.equal(statuses["missing-id"], undefined);
     // Users without e-invoicing View get no column at all.
     assert.equal(eInvoiceStatusesForList(businessId, "user-without-membership", "sales_invoice", []), null);
+  });
+
+  await t.test("user mistakes: double clicks, wrong-state actions, switched-off e-invoicing, consumer switch", async () => {
+    enable({ mockScenario: "accepted" });
+    const id = post([{ unitPrice: "61.00" }]);
+    const documentId = doc(id).id;
+
+    // Double-clicking Send queues once and transmits once.
+    submitEInvoice(businessId, adminId, documentId);
+    assert.throws(() => submitEInvoice(businessId, adminId, documentId), /cannot be submitted/);
+    assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM background_jobs WHERE kind = ? AND dedupe_key = ? AND status IN ('pending', 'running')").get(JOB_SUBMIT, documentId) as { n: number }).n, 1);
+    // Cancel, then send again: still one transmission.
+    cancelQueuedEInvoice(businessId, adminId, documentId);
+    assert.equal(doc(id).status, "Ready");
+    assert.throws(() => cancelQueuedEInvoice(businessId, adminId, documentId), /no longer queued/);
+    submitEInvoice(businessId, adminId, documentId);
+    await drain();
+    assert.equal(doc(id).status, "Accepted");
+    assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM einvoice_submissions WHERE document_id = ?").get(documentId) as { n: number }).n, 1);
+
+    // Actions that do not fit the state are refused and change nothing.
+    const accepted = doc(id);
+    assert.throws(() => retryEInvoice(businessId, adminId, documentId), /Only failed/);
+    assert.throws(() => recheckEInvoice(businessId, adminId, "sales_invoice", id), /cannot be rebuilt/);
+    assert.throws(() => submitEInvoice(businessId, adminId, documentId), /cannot be submitted/);
+    assert.equal(doc(id).payload_hash, accepted.payload_hash);
+    assert.equal(doc(id).status, "Accepted");
+    // The XML stays downloadable for View users only.
+    assert.match(getEInvoiceXml(businessId, adminId, documentId).xml, /<Invoice /);
+    assert.throws(() => getEInvoiceXml(businessId, "user-without-membership", documentId));
+
+    // Send-all only takes Ready documents.
+    const ready = post([{ unitPrice: "62.00" }]);
+    const needsData = post([{ unitPrice: "63.00", itemId: support }], { paymentMeansCode: "", paymentBankAccountId: "" });
+    sqlite.prepare("UPDATE inventory_items SET service_accounting_code = NULL WHERE id = ?").run(support);
+    recheckEInvoice(businessId, adminId, "sales_invoice", needsData);
+    assert.equal(doc(needsData).status, "NeedsData");
+    const readyCount = (sqlite.prepare("SELECT COUNT(*) AS n FROM einvoice_documents WHERE status = 'Ready'").get() as { n: number }).n;
+    assert.equal(submitAllReadyEInvoices(businessId, adminId), readyCount);
+    assert.equal(doc(ready).status, "Queued");
+    assert.equal(doc(needsData).status, "NeedsData");
+    sqlite.prepare("UPDATE inventory_items SET service_accounting_code = '998313' WHERE id = ?").run(support);
+    await drain();
+
+    // Switching the customer to a consumer makes a re-checked e-invoice not applicable; switching back restores it.
+    const switched = post([{ unitPrice: "64.00" }]);
+    sqlite.prepare("UPDATE customers SET einvoice_party_kind = 'consumer' WHERE id = ?").run(customerId);
+    recheckEInvoice(businessId, adminId, "sales_invoice", switched);
+    assert.equal(doc(switched).status, "NotApplicable");
+    assert.match(doc(switched).not_applicable_reason ?? "", /Consumer/);
+    sqlite.prepare("UPDATE customers SET einvoice_party_kind = 'business' WHERE id = ?").run(customerId);
+    recheckEInvoice(businessId, adminId, "sales_invoice", switched);
+    assert.equal(doc(switched).status, "Ready");
+
+    // A draft has no e-invoice; checking it is refused with a clear message.
+    const draft = createInvoice(businessId, adminId, invoiceInput([{ unitPrice: "65.00" }]), "draft");
+    assert.equal(getEInvoiceDocumentBySource(sqlite, "sales_invoice", draft), undefined);
+    assert.throws(() => recheckEInvoice(businessId, adminId, "sales_invoice", draft), /Only posted documents/);
+
+    // With e-invoicing switched off nothing can be sent or checked, and nothing new is created.
+    saveEInvoiceSettings(businessId, adminId, { enabled: false, aspEnvironment: "disabled", submissionMode: "manual", mockScenario: "accepted", legalRegistrationType: "TL", legalRegistrationAuthority: "Dubai DET", defaultPaymentMeansCode: "30", defaultPaymentBankAccountId: bank } as never);
+    assert.throws(() => submitEInvoice(businessId, adminId, doc(switched).id));
+    assert.throws(() => recheckEInvoice(businessId, adminId, "sales_invoice", switched));
+    const offline = post([{ unitPrice: "66.00" }]);
+    assert.equal(getEInvoiceDocumentBySource(sqlite, "sales_invoice", offline), undefined);
+    // The list column stays while e-invoices exist, so their status is not hidden.
+    assert.ok(eInvoiceStatusesForList(businessId, adminId, "sales_invoice", [id]));
+    enable();
   });
 
   await t.test("a standard user without e-invoicing submit permission cannot submit", () => {

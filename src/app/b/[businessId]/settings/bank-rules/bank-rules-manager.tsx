@@ -33,6 +33,7 @@ import {
   saveBankRuleAction,
   toggleBankRuleActiveAction,
 } from "@/modules/banking/actions";
+import { Callout } from "@/components/ui/callout";
 
 type AccountOption = { id: string; name: string; type: string };
 type TaxCodeOption = { id: string; name: string; rateBasisPoints: number };
@@ -388,9 +389,9 @@ export function BankRulesManager({
 
             <div className="space-y-3.5 py-4 text-xs">
               {error && (
-                <div className="rounded-md border border-danger/40 bg-danger/10 p-2.5 text-xs text-danger">
+                <Callout tone="danger" role="alert" className="text-xs text-danger">
                   {error}
-                </div>
+                </Callout>
               )}
 
               {/* Rule Name */}

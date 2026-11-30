@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { getBusinessPaths, SYSTEM_DB_PATH } from "../../src/core/db/paths";
-import { demoBusinessId, openDemoBusiness } from "./helpers/session";
+import { demoBusinessId, login, openDemoBusiness } from "./helpers/session";
 
 // E-invoicing Phase 1 (mock provider), driven through the e-invoice tab:
 // missing data → fix → check again → provider rejection → send again → accepted;
@@ -210,5 +210,69 @@ test.describe("E-invoicing (mock provider)", () => {
       await expect(page.getByRole("heading", { name: "Could not reach the provider" })).toBeVisible();
       await shot(page, "12-mobile-failed");
     }
+  });
+
+  test("tabs survive bad links, amendments show their history, and users without e-invoicing rights see none of it", async ({ page }) => {
+    test.setTimeout(150_000);
+    await openDemoBusiness(page);
+    const businessId = demoBusinessId();
+    const acceptedId = idByReference("sales_invoices", "DEMO-EINVOICE-INVOICE");
+
+    // A junk or stale ?tab= falls back to the paper view instead of breaking the page.
+    await page.goto(`/b/${businessId}/sales/invoices/${acceptedId}?tab=nonsense`);
+    await expect(page.getByRole("tab", { name: /Document View/ })).toHaveAttribute("data-state", "active");
+    // A purchase invoice has no e-invoice tab, so ?tab=einvoice also falls back.
+    const purchaseId = withDb((db) => (db.prepare("SELECT id FROM purchase_invoices WHERE document_status = 'posted' LIMIT 1").get() as { id: string }).id);
+    await page.goto(`/b/${businessId}/purchases/invoices/${purchaseId}?tab=einvoice`);
+    await expect(page.getByRole("tab", { name: /Document View/ })).toHaveAttribute("data-state", "active");
+    await expect(tab(page)).toHaveCount(0);
+
+    // Amend a posted invoice through the form: the header gets an "Amended" badge that opens the posting history.
+    const overdueId = idByReference("sales_invoices", "DEMO-OVERDUE");
+    await page.goto(`/b/${businessId}/sales/invoices/${overdueId}/edit`);
+    // Only a ledger-affecting change creates an amendment (notes alone are saved in place).
+    const rate = page.getByLabel("Line 1 rate", { exact: true });
+    await expect(rate).toHaveValue("800.00"); // the form fills its saved values after it mounts
+    await rate.fill("820.00");
+    await page.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await page.waitForURL((url) => url.pathname.endsWith(`/sales/invoices/${overdueId}`));
+    await page.getByRole("link", { name: /Amended 1×/ }).click();
+    await expect(page).toHaveURL(/tab=operations/);
+    const history = page.getByRole("region", { name: "Posting history" });
+    await expect(history).toBeVisible();
+    await expect(history.locator("tbody tr")).toHaveCount(2);
+    await expect(history).toContainText("Earlier posting (replaced)");
+    await expect(history).toContainText("Reversal of an earlier posting");
+    await shot(page, "13-posting-history");
+
+    // Credit-note list: e-invoice column with a link to the tab.
+    await page.goto(`/b/${businessId}/sales/credit-notes`);
+    await expect(page.getByRole("columnheader", { name: "E-invoice" })).toBeVisible();
+    await expect(page.locator("tbody").getByRole("link", { name: "Rejected" })).toBeVisible();
+
+    // Phone width: the tab bar shortens and the e-invoice tab can still be reached.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/b/${businessId}/sales/invoices/${acceptedId}`);
+    await expect(page.getByRole("tab", { name: "Document", exact: true })).toBeVisible();
+    await tab(page).scrollIntoViewIfNeeded();
+    await tab(page).click();
+    await expect(page.getByRole("heading", { name: "Accepted", exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // A user with Sales "view" only: no badge, tab, notice, list column, register or XML.
+    await page.context().clearCookies();
+    await login(page, "salesviewer");
+    await page.goto(`/b/${businessId}/sales/invoices/${acceptedId}?tab=einvoice`);
+    await expect(page.getByRole("tab", { name: /Document View/ })).toHaveAttribute("data-state", "active");
+    await expect(tab(page)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /E-invoice:/ })).toHaveCount(0);
+    await page.goto(`/b/${businessId}/sales/invoices`);
+    await expect(page.getByRole("columnheader", { name: "Invoice", exact: true })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "E-invoice" })).toHaveCount(0);
+    const xmlDocumentId = withDb((db) => (db.prepare("SELECT id FROM einvoice_documents WHERE source_id = ?").get(acceptedId) as { id: string }).id);
+    const xml = await page.request.get(`/api/businesses/${businessId}/einvoicing/${xmlDocumentId}/xml`);
+    expect(xml.status()).toBeGreaterThanOrEqual(400);
+    await page.goto(`/b/${businessId}/einvoicing`);
+    await expect(page).toHaveURL(/forbidden\?module=einvoicing/);
   });
 });

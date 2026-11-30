@@ -5,6 +5,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { TaxSettingsForm } from "@/modules/tax/tax-settings-form";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 import { SettingsShell } from "@/components/settings-shell";
+import { Callout } from "@/components/ui/callout";
 
 export default async function TaxSettingsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
@@ -35,7 +36,7 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
         </Link>
       }
     >
-      {settings.taxLockDate && <div className="mb-5 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm">VAT-affecting transactions are locked through <strong>{settings.taxLockDate}</strong>.</div>}
+      {settings.taxLockDate && <Callout tone="warning" className="mb-5">VAT-affecting transactions are locked through <strong>{settings.taxLockDate}</strong>.</Callout>}
       <TaxSettingsForm businessId={businessId} isAdmin={access.membership.role === "administrator"} initial={{ vatRegistered: settings.vatRegistered, trn: settings.trn ?? "", vatRegistrationEffectiveDate: settings.vatRegistrationEffectiveDate ?? "", vatDeregistrationDate: settings.vatDeregistrationDate ?? "", defaultSupplyEmirate: settings.defaultSupplyEmirate as "" | "abu_dhabi" | "dubai" | "sharjah" | "ajman" | "umm_al_quwain" | "ras_al_khaimah" | "fujairah" }} />
     </SettingsShell>
   );

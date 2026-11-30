@@ -14,7 +14,13 @@ On branch `feat/einvoicing-phase-1`, after the owner's first dev-server test; no
 - **Register**: seven grouped filters (Needs attention, Ready to send, In progress, …) instead of twelve, a clearer test-mode banner and "in N days" deadlines.
 - **Fix**: an e-invoice rejected after transmission (buyer side or FTA reporting) can no longer be sent again; the tab explains the correction and offers *Create credit note*. A "Check again" that still finds missing data shows a warning, not a success message.
 - **Amended invoices** (sales and purchase): an "Amended N×" badge replaces the line of journal numbers in the header; the earlier postings are listed in a *Posting history* table on the ledger tab.
-- **Tests**: grouped register filters and list statuses (Phase 1 suite now 24), a resend-after-reporting-rejection check, and a two-scenario browser test through the tab that can save screenshots of every state.
+- **Tests**: grouped register filters and list statuses, a resend-after-reporting-rejection check, a user-mistakes test (double send, cancel and resend, actions in the wrong state, send-all skipping incomplete documents, consumer switch, drafts, switched-off e-invoicing, XML without permission; Phase 1 suite now 25), unit tests for the tab's deadline/attention helpers and a check that the list's lock rule matches the server guard, and a three-scenario browser test through the tab (bad `?tab=` links, a real amendment and its posting history, phone width, a Sales-view-only user who sees no e-invoice data, no XML and no register) that can save screenshots of every state.
+
+**Consistency and fixes across the app (same release):**
+- **Payroll WPS export** opened on the previous month between midnight and 04:00 UAE time on the 1st (it used the UTC date); it now uses the business date. The Manager.io import's fallback date for undated records uses the business date too.
+- **One notice style**: a shared `Callout` (`src/components/ui/callout.tsx`) replaces 16 hand-styled info/warning/error boxes (VAT, tax settings, currency and localization settings, approvals, gratuity, bank transactions and rules, WPS export, report drill-down, e-invoicing).
+- **Live refresh** on the credit-note, debit-note, delivery-note, goods-receipt and e-invoicing lists, like the other document lists, so changes from another tab or a background job appear without a manual reload.
+- Unused imports removed (lint is clean).
 
 ## 2026-11-29 (E-invoicing Phase 1: e-invoice core with the mock provider — schema v53, not yet released)
 

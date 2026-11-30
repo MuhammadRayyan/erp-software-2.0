@@ -3,6 +3,7 @@
 import { useWatch, type Control, type FieldValues } from "react-hook-form";
 import { buyerFromCustomerRow } from "@/modules/einvoicing/mapping/parties";
 import { buyerIssues, lineIssues, type ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
+import { Callout } from "@/components/ui/callout";
 
 /**
  * Live e-invoice readiness on master-data forms (plan principle 6): the same
@@ -12,12 +13,12 @@ export function ReadinessList({ issues, title = "Needed for e-invoices" }: { iss
   const blocking = issues.filter((issue) => issue.severity === "error");
   if (!blocking.length) return <p className="text-xs text-success">Ready for e-invoices.</p>;
   return (
-    <div className="rounded-md border border-warning/30 bg-warning/8 px-3 py-2" role="status">
+    <Callout tone="warning" role="status">
       <p className="text-xs font-semibold text-warning">{title}</p>
       <ul className="mt-1 space-y-0.5 text-xs">
         {blocking.map((issue) => <li key={issue.ruleId}>{issue.message}</li>)}
       </ul>
-    </div>
+    </Callout>
   );
 }
 

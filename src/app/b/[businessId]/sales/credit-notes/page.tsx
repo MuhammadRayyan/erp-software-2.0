@@ -8,6 +8,7 @@ import { DATE_PATTERN } from "@/lib/params";
 import { CreditNoteTable } from "@/modules/sales-credit-notes/credit-note-table";
 import { listCreditNotes } from "@/modules/sales-credit-notes/credit-note-service";
 import { eInvoiceStatusesForList } from "@/modules/einvoicing/einvoice-service";
+import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata = { title: "Sales Credit Notes" };
 
@@ -28,6 +29,7 @@ export default async function CreditNotesPage({
 
   return (
     <div className="page-container">
+      <LiveRefresh />
       <PageHeader title="Sales Credit Notes" description="Customer credits applied to posted Sales Invoices.">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/credit-notes/new`}>

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { formatDate, formatMoney } from "@/core/format";
 import type { DrilldownResult } from "@/modules/reports/drilldown-service";
+import { Callout } from "@/components/ui/callout";
 
 export type DrilldownQuery = {
   kind: "account" | "cash_pnl" | "retained_earnings" | "vat_bucket";
@@ -99,9 +100,9 @@ export function ReportDrilldownButton({
                 <LoaderCircle className="size-4 animate-spin" /> Loading underlying transactions…
               </div>
             ) : error ? (
-              <div className="rounded-md border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
+              <Callout tone="danger" role="alert" className="text-danger">
                 {error}
-              </div>
+              </Callout>
             ) : result && result.rows.length > 0 ? (
               <div className="data-panel overflow-x-auto">
                 <table className="data-table min-w-table-lg">
