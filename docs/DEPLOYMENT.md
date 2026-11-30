@@ -68,11 +68,11 @@ Runtime changes:
 
 - **Background jobs**: a job runner starts with the server (one 15-second timer, a read-only scan of every business file every 10 minutes). Nothing enqueues jobs until Phase 1. Set `ERP_BACKGROUND_JOBS=off` to disable it.
 - **Restored backups** arrive with e-invoicing disabled, provider credentials removed and unsent e-invoices held; the activity log notes it and warns when another business uses the same TRN.
-- **PINT AE validator**: the OpenPeppol artefacts are not in the repository (their redistribution terms are unclear). Phase 0 never validated in production; Phase 1 fetches them during the image build (see the Phase 1 section above).
+- **PINT AE validator**: the OpenPeppol artefacts are not in the repository (their redistribution terms are unclear). Phase 0 never validated in production; Phase 1 fetches them during the image build (see the Phase 1 section below).
 
-## E-invoicing Phase 1 (business schema v53) — not yet released
+## E-invoicing Phase 1 (business schema v53)
 
-Branch `feat/einvoicing-phase-1`; release only after the owner's dev-server test ([EINVOICING_PLAN.md 6.7](EINVOICING_PLAN.md#67-verification-checklist-phase-1-for-the-dev-server-test)). **Production currently holds only test data** (owner, 2026-11-29): it may be wiped or reused, so this release needs no data-preservation step beyond the usual pre-deploy backup. Re-check this note before the first real business goes live.
+Released 2026-11-30 after the owner's dev-server test ([EINVOICING_PLAN.md 6.7](EINVOICING_PLAN.md#67-verification-checklist-phase-1-for-the-dev-server-test)). **Production currently holds only test data** (owner, 2026-11-29): it may be wiped or reused, so this release needs no data-preservation step beyond the usual pre-deploy backup. Re-check this note before the first real business goes live.
 
 - **Migration v53** is additive (columns, one table, triggers). E-invoicing stays off until a user with E-Invoicing "Configure" enables it; Phase 1 offers only the **mock** provider, so nothing leaves the server.
 - **Validator artefacts**: the image build downloads the OpenPeppol PINT AE 1.0.4 `resources.zip`, verifies its pinned SHA-256 and compiles the Schematron into `/app/pint-artefacts` (`ERP_PINT_ARTEFACTS_DIR`). If the download fails the build continues with a warning and the app reports "validator not installed" (the mock then accepts unvalidated documents). CI fetches the same artefacts before `npm test`; without them the Schematron assertions are skipped. On a dev machine run `node scripts/einvoicing/fetch-pint-artefacts.mjs` once.

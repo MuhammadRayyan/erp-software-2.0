@@ -4,9 +4,9 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
-## 2026-11-30 (E-invoicing Phase 1: e-invoice tab and simpler screens — not yet released)
+## 2026-11-30 (E-invoicing Phase 1: e-invoice tab and simpler screens — released)
 
-On branch `feat/einvoicing-phase-1`, after the owner's first dev-server test; no schema change. Details: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) section 6.6, *UI rework*.
+Released to production 2026-11-30 together with the Phase 1 core below, after the owner's dev-server test; no schema change beyond v53. Details: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) section 6.6, *UI rework*.
 
 - **E-invoice tab** on sales invoices and credit notes, next to *Document View* and *Operational & Ledger*, instead of a panel above the document. The header shows a small "E-invoice: <status>" badge that opens it, and a one-line notice only when something needs the user. The tab leads with a plain-language status, the next action and a Prepare → Check → Send → Result tracker; missing data is grouped by record with one Edit button each; rule ids, the UUID and the **XML download** moved to a collapsed *Technical details* section.
 - **Tabs stay in the URL** (`?tab=einvoice`, `?tab=operations`) on every document page that uses the shared document view, so links and reloads open the right tab; on phones the tab labels shorten and the bar scrolls.
@@ -22,9 +22,9 @@ On branch `feat/einvoicing-phase-1`, after the owner's first dev-server test; no
 - **Live refresh** on the credit-note, debit-note, delivery-note, goods-receipt and e-invoicing lists, like the other document lists, so changes from another tab or a background job appear without a manual reload.
 - Unused imports removed (lint is clean).
 
-## 2026-11-29 (E-invoicing Phase 1: e-invoice core with the mock provider — schema v53, not yet released)
+## 2026-11-29 (E-invoicing Phase 1: e-invoice core with the mock provider — schema v53)
 
-On branch `feat/einvoicing-phase-1`, awaiting the owner's test on the dev server. Plan record and checklist: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) sections 6.6–6.7.
+Released to production 2026-11-30 with the UI rework above. Plan record and checklist: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) sections 6.6–6.7.
 
 - **E-invoice at posting**: when e-invoicing is enabled, posting (or amending, recoding the tax of, or voiding) a sales invoice or credit note freezes a structured snapshot of the document, the business and the customer, decides the status (Ready, Needs data with the reasons, or Not applicable) and builds PINT AE 1.0.4 UBL XML. It never makes posting fail. Type codes 380/381, and 480/81 for documents with only exempt or out-of-scope lines. Supported now: AED documents, VAT categories S/Z/E/O, line discounts, tax-inclusive prices, buyers on Peppol (TRN) or not on UAE e-invoicing (9900000098); consumers are excluded; foreign currency, special transaction types, reverse charge and exports are listed as "Not supported yet".
 - **Official validation**: every payload is checked against the OpenPeppol PINT AE 1.0.4 Schematron in a worker thread right after posting; failures show as Needs data with the rule ids. Generated XML also validates against the OASIS UBL 2.1 schema.
