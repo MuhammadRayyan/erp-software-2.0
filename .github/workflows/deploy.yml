@@ -48,6 +48,8 @@ jobs:
       # puppeteer-core ships no browser; the HTML PDF unit test renders with Playwright's Chromium.
       - name: Install Chromium for PDF rendering tests
         run: npx playwright install --with-deps chromium
+      - name: Fetch PINT AE validation artefacts (e-invoice Schematron tests)
+        run: node scripts/einvoicing/fetch-pint-artefacts.mjs || echo "::warning::PINT AE artefacts could not be fetched; Schematron tests will be skipped"
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test

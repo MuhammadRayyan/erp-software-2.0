@@ -18,6 +18,7 @@ import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { InvoiceTable } from "@/modules/sales-invoices/invoice-table";
 import { listInvoiceFilterOptions, listInvoicesPaginated } from "@/modules/sales-invoices/invoice-service";
 import { LiveRefresh } from "@/components/live-refresh";
+import { eInvoiceStatusesForList } from "@/modules/einvoicing/einvoice-service";
 
 export const metadata = { title: "Sales Invoices" };
 export const dynamic = "force-dynamic";
@@ -101,6 +102,7 @@ export default async function InvoiceListPage({
           customFields={customFieldColumns}
           customValues={customValues}
           serverSnapshot={columnSnapshots["sales-invoices"]}
+          eInvoiceStatuses={eInvoiceStatusesForList(businessId, user.id, "sales_invoice", invoices.map((invoice) => invoice.id))}
           footer={
             <ListPagination
               pathname={`/b/${businessId}/sales/invoices`}

@@ -3560,6 +3560,11 @@ export const businessMigrations = [
         `).run(row.delivery, new Date().toISOString());
       },
     },
+    {
+      version: 53,
+      name: "einvoicing_phase1_outbox_and_source_locks",
+      up: (sqlite) => migrateEInvoicePhase1(sqlite),
+    },
   ] satisfies readonly SqliteMigration[];
 
 // ---------------------------------------------------------------------------
@@ -3973,6 +3978,116 @@ function migrateUnitsItemsTaxCodes(sqlite: Database.Database) {
 // its status CHECK. Statuses map: NotPrepared -> NotApplicable,
 // ValidationFailed -> NeedsData.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// v53 (E-invoicing Phase 1): outbox bookkeeping, service accounting codes and
+// database-level locks on submitted sales documents.
+const EINVOICE_LOCKED_STATUSES = "('Submitting', 'Submitted', 'Accepted')";
+const SOURCE_LOCKS = [
+  {
+    table: "sales_invoices", sourceType: "sales_invoice", key: "id",
+    columns: "invoice_number, customer_id, invoice_date, tax_date, supply_emirate, due_date, reference, document_status, subtotal_minor, tax_minor, total_minor, currency_code, exchange_rate_to_base, base_subtotal_minor, base_tax_minor, base_total_minor, amounts_include_tax, payment_means_code, payment_bank_account_id, einvoice_transaction_flags_json, calculation_version, seller_legal_name, seller_trn, seller_address, customer_legal_name, customer_trn, customer_address",
+  },
+  {
+    table: "sales_credit_notes", sourceType: "sales_credit_note", key: "id",
+    columns: "credit_note_number, customer_id, source_invoice_id, date, tax_date, supply_emirate, reference, reason, document_status, subtotal_minor, tax_minor, total_minor, currency_code, exchange_rate_to_base, base_subtotal_minor, base_tax_minor, base_total_minor, amounts_include_tax, einvoice_reason_code, einvoice_transaction_flags_json, calculation_version, seller_legal_name, seller_trn, seller_address, customer_legal_name, customer_trn, customer_address",
+  },
+] as const;
+const LINE_LOCKS = [
+  { table: "sales_invoice_lines", sourceType: "sales_invoice", parent: "invoice_id" },
+  { table: "sales_credit_note_lines", sourceType: "sales_credit_note", parent: "credit_note_id" },
+] as const;
+// Fields that reach the customer or the FTA. Ledger account and project stay
+// editable (Find & Recode "internal" changes).
+const LINE_FISCAL_COLUMNS = "description, quantity_micros, unit_price_minor, tax_code_id, item_id, unit_id, net_amount_minor, tax_amount_minor, gross_amount_minor, discount_type, discount_value, position";
+
+export function migrateEInvoicePhase1(sqlite: Database.Database) {
+  const columns = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+  const addColumn = (table: string, column: string, definition: string) => {
+    if (!columns(table).includes(column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  };
+  // Reporting deadline (MD 197/2026: 14 business days) and where a rejection happened.
+  addColumn("einvoice_documents", "report_due_date", "TEXT");
+  addColumn("einvoice_documents", "rejection_stage", "TEXT CHECK (rejection_stage IS NULL OR rejection_stage IN ('provider', 'exchange', 'reporting'))");
+  // Which payload each attempt carried, and the idempotency key sent with it.
+  addColumn("einvoice_submissions", "idempotency_key", "TEXT");
+  addColumn("einvoice_submissions", "payload_hash", "TEXT");
+  // Non-secret provider options (mock scenario now; endpoints and client ids later).
+  addColumn("business_einvoice_settings", "asp_config_json", "TEXT");
+  // BTAE-17 service accounting code (scheme SAC), required for services (ibr-185-ae, ibr-186-ae).
+  addColumn("inventory_items", "service_accounting_code", "TEXT");
+
+  sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS einvoice_document_report_due_idx ON einvoice_documents(report_due_date)
+      WHERE status NOT IN ('NotApplicable', 'Accepted');
+
+    -- What the mock provider has received: lets it answer a resent document
+    -- (same idempotency key) with the original outcome, like a real ASP.
+    CREATE TABLE IF NOT EXISTS einvoice_mock_transmissions (
+      id TEXT PRIMARY KEY NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      document_uuid TEXT NOT NULL,
+      document_number TEXT NOT NULL,
+      payload_hash TEXT NOT NULL,
+      scenario TEXT NOT NULL,
+      provider_document_id TEXT NOT NULL,
+      status_checks INTEGER NOT NULL DEFAULT 0,
+      received_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS einvoice_mock_transmission_key_idx ON einvoice_mock_transmissions(idempotency_key);
+    CREATE INDEX IF NOT EXISTS einvoice_mock_transmission_document_idx ON einvoice_mock_transmissions(provider_document_id);
+
+    -- The payload is also frozen while it is being sent.
+    DROP TRIGGER IF EXISTS einvoice_document_submitted_immutable;
+    CREATE TRIGGER einvoice_document_submitted_immutable
+    BEFORE UPDATE OF uuid, xml_payload, payload_hash, canonical_json, source_type, source_id, document_type, specification_version
+    ON einvoice_documents
+    WHEN OLD.status IN ${EINVOICE_LOCKED_STATUSES}
+    BEGIN SELECT RAISE(ABORT, 'A submitted e-invoice cannot be changed'); END;
+
+    -- A production acceptance is final; only test environments may be reset.
+    CREATE TRIGGER IF NOT EXISTS einvoice_document_production_accepted_final
+    BEFORE UPDATE OF status, environment ON einvoice_documents
+    WHEN OLD.status = 'Accepted' AND OLD.environment = 'production'
+      AND (NEW.status <> 'Accepted' OR NEW.environment <> 'production')
+    BEGIN SELECT RAISE(ABORT, 'An e-invoice accepted in production cannot be reset'); END;
+  `);
+
+  // Database backstop for assertSourceMutable(): a sales document whose
+  // e-invoice is being sent, submitted or accepted cannot change its fiscal
+  // content or be deleted, whatever code path tries.
+  const lockedDocument = (sourceType: string, idExpression: string) =>
+    `EXISTS (SELECT 1 FROM einvoice_documents d WHERE d.source_type = '${sourceType}' AND d.source_id = ${idExpression} AND d.status IN ${EINVOICE_LOCKED_STATUSES})`;
+  const message = "This document has been submitted as an e-invoice and cannot be changed. Issue a credit note instead.";
+  for (const lock of SOURCE_LOCKS) {
+    sqlite.exec(`
+      CREATE TRIGGER IF NOT EXISTS ${lock.table}_einvoice_locked_update
+      BEFORE UPDATE OF ${lock.columns} ON ${lock.table}
+      WHEN ${lockedDocument(lock.sourceType, `OLD.${lock.key}`)}
+      BEGIN SELECT RAISE(ABORT, '${message}'); END;
+      CREATE TRIGGER IF NOT EXISTS ${lock.table}_einvoice_locked_delete
+      BEFORE DELETE ON ${lock.table}
+      WHEN ${lockedDocument(lock.sourceType, `OLD.${lock.key}`)}
+      BEGIN SELECT RAISE(ABORT, '${message}'); END;
+    `);
+  }
+  for (const lock of LINE_LOCKS) {
+    sqlite.exec(`
+      CREATE TRIGGER IF NOT EXISTS ${lock.table}_einvoice_locked_insert
+      BEFORE INSERT ON ${lock.table}
+      WHEN ${lockedDocument(lock.sourceType, `NEW.${lock.parent}`)}
+      BEGIN SELECT RAISE(ABORT, '${message}'); END;
+      CREATE TRIGGER IF NOT EXISTS ${lock.table}_einvoice_locked_update
+      BEFORE UPDATE OF ${LINE_FISCAL_COLUMNS}, ${lock.parent} ON ${lock.table}
+      WHEN ${lockedDocument(lock.sourceType, `OLD.${lock.parent}`)}
+      BEGIN SELECT RAISE(ABORT, '${message}'); END;
+      CREATE TRIGGER IF NOT EXISTS ${lock.table}_einvoice_locked_delete
+      BEFORE DELETE ON ${lock.table}
+      WHEN ${lockedDocument(lock.sourceType, `OLD.${lock.parent}`)}
+      BEGIN SELECT RAISE(ABORT, '${message}'); END;
+    `);
+  }
+}
+
 function migrateEInvoiceLifecycle(sqlite: Database.Database) {
   const columns = (sqlite.prepare("PRAGMA table_info(einvoice_documents)").all() as { name: string }[]).map((c) => c.name);
   if (!columns.includes("attempt_count")) {

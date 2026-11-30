@@ -6,7 +6,9 @@
 //
 // The artefacts are not committed: OpenPeppol's terms restrict redistribution
 // and no licence file ships with them (see docs/EINVOICING_PLAN.md, research).
-// Output goes to src/modules/einvoicing/pint-ae/v1.0.4/artefacts/ (gitignored).
+// Output goes to src/modules/einvoicing/pint-ae/v1.0.4/artefacts/ (gitignored),
+// or to $ERP_PINT_ARTEFACTS_DIR/v1.0.4 when that is set (the Docker image build
+// uses /app/pint-artefacts; the app reads the same variable at runtime).
 
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -25,7 +27,9 @@ const SPEC = {
 };
 
 const sha256 = (buffer) => createHash("sha256").update(buffer).digest("hex");
-const outDir = path.resolve(`src/modules/einvoicing/pint-ae/v${SPEC.version}/artefacts`);
+const outDir = process.env.ERP_PINT_ARTEFACTS_DIR
+  ? path.resolve(process.env.ERP_PINT_ARTEFACTS_DIR, `v${SPEC.version}`)
+  : path.resolve(`src/modules/einvoicing/pint-ae/v${SPEC.version}/artefacts`);
 const work = mkdtempSync(path.join(tmpdir(), "pint-artefacts-"));
 
 try {

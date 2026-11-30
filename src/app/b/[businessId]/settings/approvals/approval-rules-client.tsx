@@ -12,6 +12,7 @@ import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/curr
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { APPROVAL_ENTITY_CONFIG, type ApprovalRuleRecord } from "@/modules/approvals/approval-constants";
 import { saveApprovalRulesAction } from "@/modules/approvals/approval-actions";
+import { Callout } from "@/components/ui/callout";
 
 const ACTIVE_ENTITY_TYPES = new Set([
   "sales_invoice",
@@ -126,9 +127,9 @@ export function ApprovalRulesClient({
   return (
     <div className="space-y-6 max-w-4xl">
       {!isAdmin && (
-        <div className="rounded-md border border-info/25 bg-info/10 px-3 py-2 text-sm">
+        <Callout tone="info">
           Only a business Administrator can modify approval rules and thresholds.
-        </div>
+        </Callout>
       )}
       <div className="rounded-lg border border-border bg-surface-raised p-4 text-sm text-muted-foreground flex flex-wrap items-center justify-between gap-3">
         <div>

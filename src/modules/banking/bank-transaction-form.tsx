@@ -19,6 +19,7 @@ import { SelectNative } from "@/components/ui/select-native";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { Callout } from "@/components/ui/callout";
 
 
 export function BankTransactionForm({ businessId, transactionId, bankAccounts, counterAccounts, taxCodes, projects, initial, currency: baseCurrency }: {
@@ -63,7 +64,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const defaultTax = taxCodes.find((tax) => tax.vatCategory === "out_of_scope")?.id ?? taxCodes[0]?.id ?? "";
   const availableTaxCodes = taxCodes.filter((tax) => [type === "money_in" ? "sales" : "purchases", "both"].includes(tax.direction) && !isSelfAssessedVatCategory(tax.vatCategory));
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
-    {initial.statementLineId && <div className="rounded-md border border-info/25 bg-info/10 px-3 py-2.5 text-sm">This transaction is linked to an imported statement line. Its direction and total must remain an exact match.</div>}
+    {initial.statementLineId && <Callout tone="info">This transaction is linked to an imported statement line. Its direction and total must remain an exact match.</Callout>}
     {serverError && <FormError message={serverError} />}
     <input type="hidden" {...register("statementLineId")} />
     <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Transaction details</h2><div className="mt-5 grid gap-5 md:grid-cols-3">

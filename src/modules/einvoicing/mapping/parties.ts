@@ -1,0 +1,107 @@
+import type Database from "better-sqlite3";
+import { emiratePintCode } from "@/modules/einvoicing/domain/codelists/emirates";
+import { endpointFromTrn, UAE_ENDPOINT_SCHEME } from "@/modules/einvoicing/domain/codelists";
+import type { CanonicalAddress, CanonicalBuyer, CanonicalParty } from "@/modules/einvoicing/domain/canonical";
+import type { EInvoiceSettings } from "@/modules/einvoicing/settings-service";
+import { normalizeTrnInput } from "@/modules/tax/trn-validation";
+
+const clean = (value: string | null | undefined) => {
+  const trimmed = (value ?? "").trim();
+  return trimmed ? trimmed : null;
+};
+
+function address(input: {
+  line1: string | null; line2: string | null; city: string | null; subdivision: string | null; postalCode: string | null; countryCode: string | null;
+}): CanonicalAddress {
+  const countryCode = clean(input.countryCode)?.toUpperCase() ?? null;
+  return {
+    line1: clean(input.line1),
+    line2: clean(input.line2),
+    city: clean(input.city),
+    // UAE addresses store the emirate slug; PINT wants the code (ibr-128-ae).
+    subdivision: countryCode === "AE" ? emiratePintCode(input.subdivision) : clean(input.subdivision),
+    postalCode: clean(input.postalCode),
+    countryCode,
+  };
+}
+
+/** Seller identity from its single owners: business profile, tax settings, e-invoicing settings. */
+export function readSellerParty(sqlite: Database.Database, settings: EInvoiceSettings): CanonicalParty & { vatRegistered: boolean } {
+  const profile = sqlite.prepare(`
+    SELECT legal_name, trading_name, company_registration_number, address_line_1, address_line_2, city,
+      state_or_emirate, postal_code, country_code
+    FROM business_profile WHERE id = 'default'
+  `).get() as Record<string, string | null> | undefined;
+  const tax = sqlite.prepare("SELECT trn, vat_registered FROM business_tax_settings WHERE id = 'default'").get() as { trn: string | null; vat_registered: number } | undefined;
+  const trn = clean(normalizeTrnInput(tax?.trn)) ;
+  const legalName = clean(profile?.legal_name) ?? clean(profile?.trading_name) ?? "";
+  const tradingName = clean(profile?.trading_name);
+  const endpointId = clean(settings.endpointIdentifier) ?? endpointFromTrn(trn);
+  const registrationId = clean(profile?.company_registration_number);
+  return {
+    legalName,
+    tradingName: tradingName && tradingName !== legalName ? tradingName : null,
+    trn,
+    endpoint: endpointId ? { scheme: UAE_ENDPOINT_SCHEME, id: endpointId } : null,
+    identifier: null,
+    legalRegistration: registrationId
+      ? { id: registrationId, type: clean(settings.legalRegistrationType), authority: clean(settings.legalRegistrationAuthority) }
+      : null,
+    address: address({
+      line1: profile?.address_line_1 ?? null,
+      line2: profile?.address_line_2 ?? null,
+      city: profile?.city ?? null,
+      subdivision: profile?.state_or_emirate ?? null,
+      postalCode: profile?.postal_code ?? null,
+      countryCode: profile?.country_code ?? null,
+    }),
+    vatRegistered: Boolean(tax?.vat_registered),
+  };
+}
+
+type CustomerRow = {
+  id: string; name: string; legal_name: string | null; trn: string | null;
+  legal_registration_identifier: string | null; legal_registration_type: string | null; legal_registration_authority: string | null;
+  electronic_address: string | null; electronic_address_scheme: string | null;
+  address_line_1: string | null; address_line_2: string | null; city: string | null; country_subdivision: string | null;
+  postal_code: string | null; country_code: string | null; buyer_reference: string | null; einvoice_party_kind: string | null;
+};
+
+export function readBuyerParty(sqlite: Database.Database, customerId: string): (CanonicalBuyer & { buyerReference: string | null }) | null {
+  const row = sqlite.prepare(`
+    SELECT id, name, legal_name, trn, legal_registration_identifier, legal_registration_type, legal_registration_authority,
+      electronic_address, electronic_address_scheme, address_line_1, address_line_2, city, country_subdivision,
+      postal_code, country_code, buyer_reference, einvoice_party_kind
+    FROM customers WHERE id = ?
+  `).get(customerId) as CustomerRow | undefined;
+  if (!row) return null;
+  return buyerFromCustomerRow(row);
+}
+
+export function buyerFromCustomerRow(row: CustomerRow): CanonicalBuyer & { buyerReference: string | null } {
+  const trn = clean(normalizeTrnInput(row.trn));
+  const legalName = clean(row.legal_name) ?? clean(row.name) ?? "";
+  const override = clean(row.electronic_address);
+  const endpointId = override ?? endpointFromTrn(trn);
+  const scheme = override ? clean(row.electronic_address_scheme) ?? UAE_ENDPOINT_SCHEME : UAE_ENDPOINT_SCHEME;
+  const registrationId = clean(row.legal_registration_identifier);
+  const tradingName = clean(row.name);
+  return {
+    customerId: row.id,
+    legalName,
+    tradingName: tradingName && tradingName !== legalName ? tradingName : null,
+    trn,
+    endpoint: endpointId ? { scheme, id: endpointId } : null,
+    // Without a TRN the buyer is identified by its registration number (ibr-135-ae).
+    identifier: trn ? null : registrationId,
+    legalRegistration: registrationId
+      ? { id: registrationId, type: clean(row.legal_registration_type), authority: clean(row.legal_registration_authority) }
+      : null,
+    address: address({
+      line1: row.address_line_1, line2: row.address_line_2, city: row.city,
+      subdivision: row.country_subdivision, postalCode: row.postal_code, countryCode: row.country_code,
+    }),
+    partyKind: (row.einvoice_party_kind as CanonicalBuyer["partyKind"]) ?? "business",
+    buyerReference: clean(row.buyer_reference),
+  };
+}

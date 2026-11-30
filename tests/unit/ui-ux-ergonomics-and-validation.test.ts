@@ -17,9 +17,6 @@ const { supplierInputSchema } = await import("../../src/modules/suppliers/suppli
 const { getCashFlowForecast } = await import("../../src/modules/reports/cash-flow-forecast-service");
 const { getTrialBalance } = await import("../../src/modules/reports/report-service");
 const { createCustomer, updateCustomer, getCustomer } = await import("../../src/modules/customers/customer-service");
-const { getBusinessDb } = await import("../../src/core/db/business");
-const { customers } = await import("../../src/core/db/business-schema");
-const { eq } = await import("drizzle-orm");
 
 test("UI/UX & Validation Suite", async (t) => {
   const seed = await seedDemoData();

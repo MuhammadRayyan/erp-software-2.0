@@ -1,10 +1,17 @@
 import type Database from "better-sqlite3";
+import { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
+import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { PAYMENT_MEANS_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
+import { SELLER_REGISTRATION_TYPE_CODES } from "@/modules/einvoicing/domain/codelists/registration-types";
+
+export type EInvoiceEnvironment = "disabled" | "mock" | "sandbox" | "production";
 
 export type EInvoiceSettings = {
   enabled: boolean;
   aspProviderKey: string | null;
-  aspEnvironment: "disabled" | "mock" | "sandbox" | "production";
+  aspEnvironment: EInvoiceEnvironment;
   specificationVersion: string;
   endpointIdentifier: string | null;
   legalRegistrationType: string | null;
@@ -12,6 +19,8 @@ export type EInvoiceSettings = {
   defaultPaymentMeansCode: string | null;
   defaultPaymentBankAccountId: string | null;
   submissionMode: "manual" | "auto_on_post";
+  /** Non-secret provider options (asp_config_json). */
+  aspConfig: Record<string, unknown>;
 };
 
 const DEFAULTS: EInvoiceSettings = {
@@ -25,21 +34,32 @@ const DEFAULTS: EInvoiceSettings = {
   defaultPaymentMeansCode: null,
   defaultPaymentBankAccountId: null,
   submissionMode: "manual",
+  aspConfig: {},
 };
+
+function parseConfig(json: string | null | undefined): Record<string, unknown> {
+  if (!json) return {};
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
 
 /** E-invoice-only settings. Seller identity lives in the business profile and tax settings. */
 export function readEInvoiceSettings(sqlite: Database.Database): EInvoiceSettings {
   const row = sqlite.prepare(`
     SELECT enabled, asp_provider_key, asp_environment, specification_version, endpoint_identifier,
       legal_registration_type, legal_registration_authority, default_payment_means_code,
-      default_payment_bank_account_id, submission_mode
+      default_payment_bank_account_id, submission_mode, asp_config_json
     FROM business_einvoice_settings WHERE id = 'default'
   `).get() as Record<string, string | number | null> | undefined;
   if (!row) return DEFAULTS;
   return {
     enabled: Boolean(row.enabled),
     aspProviderKey: (row.asp_provider_key as string | null) ?? null,
-    aspEnvironment: (row.asp_environment as EInvoiceSettings["aspEnvironment"]) ?? "disabled",
+    aspEnvironment: (row.asp_environment as EInvoiceEnvironment) ?? "disabled",
     specificationVersion: (row.specification_version as string) ?? DEFAULTS.specificationVersion,
     endpointIdentifier: (row.endpoint_identifier as string | null) ?? null,
     legalRegistrationType: (row.legal_registration_type as string | null) ?? null,
@@ -47,9 +67,110 @@ export function readEInvoiceSettings(sqlite: Database.Database): EInvoiceSetting
     defaultPaymentMeansCode: (row.default_payment_means_code as string | null) ?? null,
     defaultPaymentBankAccountId: (row.default_payment_bank_account_id as string | null) ?? null,
     submissionMode: (row.submission_mode as EInvoiceSettings["submissionMode"]) ?? "manual",
+    aspConfig: parseConfig(row.asp_config_json as string | null),
   };
+}
+
+/** True when posting creates e-invoice documents. */
+export function eInvoicingActive(settings: EInvoiceSettings) {
+  return settings.enabled && settings.aspEnvironment !== "disabled";
 }
 
 export function getEInvoiceSettings(businessId: string, userId: string): EInvoiceSettings {
   return readEInvoiceSettings(getBusinessDb(businessId, userId).sqlite);
+}
+
+const optionalText = (max: number) => z.string().trim().max(max).optional().transform((value) => value || null);
+
+export const eInvoiceSettingsInputSchema = z.object({
+  enabled: z.boolean(),
+  // Phase 1 has only the mock provider; sandbox and production arrive with a real adapter.
+  aspEnvironment: z.enum(["disabled", "mock"]),
+  submissionMode: z.enum(["manual", "auto_on_post"]),
+  mockScenario: z.string().trim().max(40).optional(),
+  legalRegistrationType: z.union([z.enum(SELLER_REGISTRATION_TYPE_CODES), z.literal("")]).optional().transform((value) => value || null),
+  legalRegistrationAuthority: optionalText(120),
+  defaultPaymentMeansCode: z.union([z.enum(PAYMENT_MEANS_CODE_VALUES), z.literal("")]).optional().transform((value) => value || null),
+  defaultPaymentBankAccountId: optionalText(64),
+  endpointIdentifier: z.string().trim().max(20).optional()
+    .transform((value) => value?.replace(/\s+/g, "") || null)
+    .refine((value) => value === null || /^\d{10}$/.test(value), "The endpoint override must be 10 digits (a TIN)."),
+}).superRefine((value, context) => {
+  if (value.enabled && value.aspEnvironment === "disabled") {
+    context.addIssue({ code: "custom", path: ["aspEnvironment"], message: "Choose an environment to enable e-invoicing." });
+  }
+});
+export type EInvoiceSettingsInput = z.input<typeof eInvoiceSettingsInputSchema>;
+
+/**
+ * Leaving a test environment (mock/sandbox) resets that environment's
+ * documents to Ready under the new one, keeping their attempt log
+ * (plan 6.2 step 10). Production statuses are never reset (DB trigger too).
+ */
+export function resetDocumentsForEnvironmentChange(sqlite: Database.Database, from: EInvoiceEnvironment, to: EInvoiceEnvironment, now = new Date()) {
+  if (from === to) return { reset: 0, moved: 0 };
+  const nowIso = now.toISOString();
+  let reset = 0;
+  if (from === "mock" || from === "sandbox") {
+    reset = sqlite.prepare(`
+      UPDATE einvoice_documents
+      SET status = 'Ready', environment = ?, attempt_count = 0, next_attempt_at = NULL, lease_until = NULL,
+        provider_key = NULL, provider_environment = NULL, provider_document_id = NULL, exchange_status = NULL, reporting_status = NULL,
+        rejection_stage = NULL, submitted_at = NULL, accepted_at = NULL, rejected_at = NULL,
+        last_error = ?, updated_at = ?
+      WHERE environment = ? AND status IN ('Queued', 'Submitting', 'Submitted', 'Accepted', 'Rejected', 'Failed')
+    `).run(to, `Reset after switching from the ${from} environment; earlier attempts are kept in the log.`, nowIso, from).changes;
+    sqlite.prepare(`
+      UPDATE background_jobs SET status = 'dead', last_error = 'Cancelled: e-invoicing environment changed', updated_at = ?, finished_at = ?
+      WHERE kind LIKE 'einvoice.%' AND status IN ('pending', 'running', 'failed')
+    `).run(nowIso, nowIso);
+  }
+  const moved = sqlite.prepare(`
+    UPDATE einvoice_documents SET environment = ?, updated_at = ?
+    WHERE environment = ? AND status IN ('NotApplicable', 'NeedsData', 'Ready')
+  `).run(to, nowIso, from).changes;
+  return { reset, moved };
+}
+
+export function saveEInvoiceSettings(businessId: string, userId: string, input: EInvoiceSettingsInput) {
+  assertMutationPermission(businessId, userId, "einvoicing", "configure");
+  const data = eInvoiceSettingsInputSchema.parse(input);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const previous = readEInvoiceSettings(sqlite);
+  if (data.defaultPaymentBankAccountId) {
+    const bank = sqlite.prepare("SELECT id FROM bank_accounts WHERE id = ? AND is_active = 1").get(data.defaultPaymentBankAccountId);
+    if (!bank) throw new Error("Choose an active bank account.");
+  }
+  const environment: EInvoiceEnvironment = data.enabled ? data.aspEnvironment : "disabled";
+  const config = { ...previous.aspConfig, mockScenario: data.mockScenario || previous.aspConfig.mockScenario || "accepted" };
+  const now = new Date();
+  let resetResult = { reset: 0, moved: 0 };
+  sqlite.transaction(() => {
+    sqlite.prepare(`
+      UPDATE business_einvoice_settings
+      SET enabled = ?, asp_environment = ?, asp_provider_key = ?, submission_mode = ?, legal_registration_type = ?,
+        legal_registration_authority = ?, default_payment_means_code = ?, default_payment_bank_account_id = ?,
+        endpoint_identifier = ?, asp_config_json = ?, updated_at = ?
+      WHERE id = 'default'
+    `).run(
+      data.enabled ? 1 : 0, environment, environment === "mock" ? "mock" : previous.aspProviderKey, data.submissionMode,
+      data.legalRegistrationType, data.legalRegistrationAuthority, data.defaultPaymentMeansCode, data.defaultPaymentBankAccountId,
+      data.endpointIdentifier, JSON.stringify(config), now.toISOString(),
+    );
+    resetResult = resetDocumentsForEnvironmentChange(sqlite, previous.aspEnvironment, environment, now);
+  }).immediate();
+  const changes: string[] = [];
+  if (previous.enabled !== data.enabled) changes.push(data.enabled ? "enabled" : "disabled");
+  if (previous.aspEnvironment !== environment) changes.push(`environment ${previous.aspEnvironment} → ${environment}`);
+  if (previous.submissionMode !== data.submissionMode) changes.push(`submission ${data.submissionMode === "manual" ? "manual" : "automatic on posting"}`);
+  recordActivity(businessId, {
+    userId,
+    action: "updated",
+    entityType: "einvoice_settings",
+    entityId: "default",
+    summary: `Updated e-invoicing settings${changes.length ? ` (${changes.join(", ")})` : ""}${resetResult.reset ? `; ${resetResult.reset} test document(s) reset to Ready` : ""}`,
+    details: { ...data, environment, reset: resetResult.reset },
+    sqlite,
+  });
+  return resetResult;
 }

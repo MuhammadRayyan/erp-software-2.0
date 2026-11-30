@@ -14,6 +14,7 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatDate, formatMoney } from "@/core/format";
 import { postGratuityAccrualAction, reverseGratuityAccrualAction } from "@/modules/payroll/actions/payroll-actions";
 import type { GratuityAccrualPreview, GratuityAccrualRun } from "@/modules/payroll/services/gratuity-accrual-service";
+import { Callout } from "@/components/ui/callout";
 
 interface GratuityAccrualClientProps {
   businessId: string;
@@ -98,7 +99,7 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
       </div>
 
       {blockedReason && (
-        <div className="mb-4 rounded-md border border-warning/30 bg-warning/10 px-3 py-2.5 text-sm">{blockedReason}</div>
+        <Callout tone="warning" className="mb-4">{blockedReason}</Callout>
       )}
 
       {preview.lines.length ? (

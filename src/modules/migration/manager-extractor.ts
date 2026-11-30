@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { getBusinessTodayIso } from "@/core/format";
 import {
   decodeProtobuf,
   decodeManagerDate,
@@ -490,7 +491,7 @@ export function extractManagerData(sqliteDb: Database.Database): ManagerExtracte
     const d = decodeProtobuf(r.Content);
     const isModern = r.ContentType === MANAGER_CONTENT_TYPES.SALES_INVOICES_MODERN;
 
-    const issueDate = decodeManagerDate(isModern ? d["1"] : d["3"]) || new Date().toISOString().slice(0, 10);
+    const issueDate = decodeManagerDate(isModern ? d["1"] : d["3"]) || getBusinessTodayIso();
     const customerId = extractGuid(isModern ? d["3"] : d["4"]) || "";
     const notes = typeof (isModern ? d["12"] : d["9"]) === "string" ? (isModern ? d["12"] : d["9"]).trim() : undefined;
     const invNumberFromDoc = typeof d["2"] === "string" ? d["2"].trim() : "";
@@ -567,7 +568,7 @@ export function extractManagerData(sqliteDb: Database.Database): ManagerExtracte
     const d = decodeProtobuf(q.Content);
     const isModern = q.ContentType === MANAGER_CONTENT_TYPES.SALES_QUOTES_MODERN;
 
-    const issueDate = decodeManagerDate(d["1"]) || new Date().toISOString().slice(0, 10);
+    const issueDate = decodeManagerDate(d["1"]) || getBusinessTodayIso();
     const quoteNumberFromDoc = typeof d["2"] === "string" ? d["2"].trim() : "";
     const quoteNumber = quoteNumberFromDoc || `SQ-${String(quoteSeq++).padStart(5, "0")}`;
     const customerId = extractGuid(isModern ? d["3"] : d["2"]) || undefined;
@@ -616,7 +617,7 @@ export function extractManagerData(sqliteDb: Database.Database): ManagerExtracte
   let orderSeq = 1;
   for (const o of orderRows) {
     const d = decodeProtobuf(o.Content);
-    const orderDate = decodeManagerDate(d["1"]) || new Date().toISOString().slice(0, 10);
+    const orderDate = decodeManagerDate(d["1"]) || getBusinessTodayIso();
     const orderNumberFromDoc = typeof d["2"] === "string" ? d["2"].trim() : "";
     const orderNumber = orderNumberFromDoc || `SO-${String(orderSeq++).padStart(5, "0")}`;
     const customerId = extractGuid(d["3"]) || "";
@@ -653,7 +654,7 @@ export function extractManagerData(sqliteDb: Database.Database): ManagerExtracte
     const d = decodeProtobuf(b.Content);
     const isModern = b.ContentType === MANAGER_CONTENT_TYPES.PURCHASE_INVOICES_MODERN;
 
-    const issueDate = decodeManagerDate(isModern ? d["1"] : d["3"]) || new Date().toISOString().slice(0, 10);
+    const issueDate = decodeManagerDate(isModern ? d["1"] : d["3"]) || getBusinessTodayIso();
     const supplierId = extractGuid(isModern ? d["3"] : d["4"]) || "";
     const billNumFromDoc = typeof d["2"] === "string" ? d["2"].trim() : "";
     const invoiceNumber = billNumFromDoc || `BILL-${String(billSeq++).padStart(5, "0")}`;
@@ -715,7 +716,7 @@ export function extractManagerData(sqliteDb: Database.Database): ManagerExtracte
     const d = decodeProtobuf(r.Content);
     const isModern = r.ContentType === MANAGER_CONTENT_TYPES.RECEIPTS_MODERN;
 
-    const receiptDate = decodeManagerDate(d["1"]) || new Date().toISOString().slice(0, 10);
+    const receiptDate = decodeManagerDate(d["1"]) || getBusinessTodayIso();
     const receiptNumberFromDoc = typeof d["2"] === "string" ? d["2"].trim() : "";
     const receiptNumber = receiptNumberFromDoc || `RCV-${String(rcvSeq++).padStart(5, "0")}`;
     const accountId = extractGuid(isModern ? d["7"] : d["4"]) || undefined;
@@ -765,7 +766,7 @@ export function extractManagerData(sqliteDb: Database.Database): ManagerExtracte
     const d = decodeProtobuf(p.Content);
     const isModern = p.ContentType === MANAGER_CONTENT_TYPES.PAYMENTS_MODERN;
 
-    const paymentDate = decodeManagerDate(d["1"]) || new Date().toISOString().slice(0, 10);
+    const paymentDate = decodeManagerDate(d["1"]) || getBusinessTodayIso();
     const payNumberFromDoc = typeof d["2"] === "string" ? d["2"].trim() : "";
     const paymentNumber = payNumberFromDoc || `PAY-${String(paySeq++).padStart(5, "0")}`;
     const accountId = extractGuid(isModern ? d["7"] : d["4"]) || undefined;
@@ -848,7 +849,7 @@ export function extractManagerData(sqliteDb: Database.Database): ManagerExtracte
   let slipSeq = 1;
   for (const sr of slipRows) {
     const d = decodeProtobuf(sr.Content);
-    const date = decodeManagerDate(d["1"]) || new Date().toISOString().slice(0, 10);
+    const date = decodeManagerDate(d["1"]) || getBusinessTodayIso();
     const employeeId = extractGuid(d["2"]) || "";
     const payslipNumber = `PS-${String(slipSeq++).padStart(5, "0")}`;
     const periodDescription = typeof d["11"] === "string" ? d["11"].trim() : (typeof d["12"] === "string" ? d["12"].trim() : undefined);
@@ -881,7 +882,7 @@ export function extractManagerData(sqliteDb: Database.Database): ManagerExtracte
   let jeSeq = 1;
   for (const jr of jeRows) {
     const d = decodeProtobuf(jr.Content);
-    const date = decodeManagerDate(d["1"]) || new Date().toISOString().slice(0, 10);
+    const date = decodeManagerDate(d["1"]) || getBusinessTodayIso();
     const entryNumberFromDoc = typeof d["2"] === "string" ? d["2"].trim() : "";
     const entryNumber = entryNumberFromDoc || `JE-${String(jeSeq++).padStart(4, "0")}`;
     const narration = String(d["3"] || "Journal Entry").trim();

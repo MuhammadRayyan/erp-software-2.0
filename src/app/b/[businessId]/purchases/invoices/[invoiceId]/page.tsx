@@ -17,6 +17,7 @@ import { listPartyNoteCredits } from "@/modules/settlement/party-credit-service"
 import { ApplyNoteCreditBanner } from "@/modules/settlement/apply-note-credit-banner";
 import { ApplyPrepaymentModal } from "@/modules/purchase-invoices/apply-prepayment-modal";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
+import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 
 export default async function PurchaseInvoiceViewPage({
@@ -118,6 +119,7 @@ export default async function PurchaseInvoiceViewPage({
             <h1 className="page-title tabular">{invoice.internalNumber}</h1>
             <StatusBadge status={invoice.documentStatus} />
             {record.paymentStatus && <StatusBadge status={record.paymentStatus} />}
+            <AmendedBadge journals={record.amendmentJournals} />
           </div>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
@@ -149,14 +151,6 @@ export default async function PurchaseInvoiceViewPage({
                   </span>
                 ) : (
                   <span className="text-sm text-muted-foreground">No ledger impact</span>
-                )}
-                {record.amendmentJournals.length > 0 && (
-                  <span className="text-sm text-muted-foreground">
-                    Amended {record.amendmentJournals.filter((row) => row.kind === "superseded").length}× · earlier postings{" "}
-                    {record.amendmentJournals.map((row, index) => (
-                      <span key={row.id}>{index > 0 && ", "}<Link href={`/b/${businessId}/accounting/journal/${row.id}`} className="tabular underline hover:text-foreground">{row.entryNumber}</Link>{row.kind === "reversal" ? " (reversal)" : ""}</span>
-                    ))}
-                  </span>
                 )}
               </>
             )}
@@ -193,6 +187,7 @@ export default async function PurchaseInvoiceViewPage({
         documentNumber={invoice.internalNumber}
       >
         <DocumentFlowStepper steps={flowSteps} />
+        <PostingHistory businessId={businessId} journals={record.amendmentJournals} />
 
       {availableNoteCredits.length > 0 && (
         <ApplyNoteCreditBanner

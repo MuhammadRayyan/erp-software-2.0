@@ -11,6 +11,8 @@ import {
   getSortedRowModel as createSortedRowModel
 } from "@tanstack/react-table/legacy";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
+import type { EInvoiceStatus } from "@/modules/einvoicing/outbox/document-service";
+import { EInvoiceListCell, eInvoiceLocksSource } from "@/modules/einvoicing/ui/status";
 import { ListToolbar, SearchInput, ToolbarSelect, DateRangeFilter, ActiveFiltersRow, FilterChip } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -53,9 +55,12 @@ export function CreditNoteTable({
   serverSnapshot,
   initialFrom = "",
   initialTo = "",
+  eInvoiceStatuses = null,
 }: {
   businessId: string;
   creditNotes: Omit<Row, "businessId">[];
+  /** E-invoice status per credit note; null hides the column (e-invoicing not in use or not visible). */
+  eInvoiceStatuses?: Record<string, EInvoiceStatus> | null;
   serverSnapshot?: import("@/components/use-column-visibility").ColumnVisibility;
   initialFrom?: string;
   initialTo?: string;
@@ -97,8 +102,8 @@ export function CreditNoteTable({
   }, [creditNotes]);
 
   const initialColumns = useMemo(
-    () => ({ source_invoice_id: true, total_minor: true, document_status: true }),
-    [],
+    () => ({ source_invoice_id: true, total_minor: true, document_status: true, ...(eInvoiceStatuses ? { eInvoiceStatus: true } : {}) }),
+    [eInvoiceStatuses],
   );
 
   const { columns: colVisibility, dropdown } = useColumns({
@@ -106,7 +111,7 @@ export function CreditNoteTable({
     businessId,
     serverSnapshot,
     initial: initialColumns,
-    labels: COLUMN_LABELS,
+    labels: eInvoiceStatuses ? { ...COLUMN_LABELS, eInvoiceStatus: "E-invoice" } : COLUMN_LABELS,
   });
 
   const rows = useMemo(
@@ -203,6 +208,14 @@ export function CreditNoteTable({
         header: "Status",
         cell: ({ row }: any) => <StatusBadge status={row.original.document_status} />,
       },
+      ...(eInvoiceStatuses ? [{
+        id: "eInvoiceStatus",
+        header: "E-invoice",
+        enableSorting: false,
+        cell: ({ row }: any) => (
+          <EInvoiceListCell status={eInvoiceStatuses[row.original.id]} documentHref={`/b/${row.original.businessId}/sales/credit-notes/${row.original.id}`} />
+        ),
+      }] : []),
       {
         id: "actions",
         header: () => <span className="sr-only">Actions</span>,
@@ -210,7 +223,7 @@ export function CreditNoteTable({
         enableSorting: false,
         cell: ({ row }: any) => {
           const cn = row.original;
-          const canEdit = cn.document_status !== "void";
+          const canEdit = cn.document_status !== "void" && !eInvoiceLocksSource(eInvoiceStatuses?.[cn.id]);
           const hasUpper = (canEdit && canEditPerm) || canExportPerm;
           const hasLower = Boolean(cn.source_invoice_id);
           if (!hasUpper && !hasLower) return null;
@@ -252,7 +265,7 @@ export function CreditNoteTable({
         },
       },
     ],
-    [canEditPerm, canExportPerm],
+    [canEditPerm, canExportPerm, eInvoiceStatuses],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);

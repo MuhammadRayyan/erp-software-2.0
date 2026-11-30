@@ -17,6 +17,7 @@ import {
   saveRealizedFxAccountsAction,
 } from "./actions";
 import { getBusinessTodayIso } from "@/core/format";
+import { Callout } from "@/components/ui/callout";
 
 
 type Currency = { code: string; name: string; symbol: string | null; minor_unit: number; is_base: number; is_active: number };
@@ -47,7 +48,7 @@ export function CurrencySettingsForm({
   }
 
   return <div className="space-y-8 max-w-4xl">
-    {!isAdmin && <div className="rounded-md border border-info/25 bg-info/10 px-3 py-2 text-sm">Currency settings are read-only for non-Administrators.</div>}
+    {!isAdmin && <Callout tone="info">Currency settings are read-only for non-Administrators.</Callout>}
     {error && <FormError message={error} />}
 
     <section className="space-y-4">

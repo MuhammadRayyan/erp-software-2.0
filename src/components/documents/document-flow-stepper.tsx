@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Check, ChevronRight, CircleDot } from "lucide-react";
+import { Check, ChevronRight, CircleDot, X } from "lucide-react";
 
 export type FlowStep = {
   key: string;
@@ -8,19 +8,22 @@ export type FlowStep = {
   href?: string;
   statusLabel?: string;
   detail?: string;
-  state: "completed" | "current" | "pending" | "skipped";
+  /** "error": the step ended badly (e.g. a rejected e-invoice). */
+  state: "completed" | "current" | "pending" | "skipped" | "error";
 };
 
 export function DocumentFlowStepper({
   steps,
   className = "",
+  ariaLabel = "Document lifecycle flow",
 }: {
   steps: FlowStep[];
   className?: string;
+  ariaLabel?: string;
 }) {
   return (
     <nav
-      aria-label="Document lifecycle flow"
+      aria-label={ariaLabel}
       className={`mb-5 rounded-xl border border-border/80 bg-surface-raised/70 backdrop-blur-xs p-2.5 sm:p-3 shadow-2xs ${className}`}
     >
       <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-0.5 text-sm no-scrollbar">
@@ -29,12 +32,15 @@ export function DocumentFlowStepper({
           const isCurrent = step.state === "current";
           const isCompleted = step.state === "completed";
           const isSkipped = step.state === "skipped";
+          const isError = step.state === "error";
 
           return (
             <div key={step.key} className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <div
                 className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors ${
-                  isCurrent
+                  isError
+                    ? "bg-danger/10 border border-danger/25 text-danger font-medium shadow-2xs"
+                    : isCurrent
                     ? "bg-primary/10 border border-primary/25 text-primary font-medium shadow-2xs"
                     : isCompleted
                     ? "text-foreground hover:bg-surface-muted/50"
@@ -46,7 +52,9 @@ export function DocumentFlowStepper({
                 {/* Step indicator circle */}
                 <span
                   className={`flex size-5 items-center justify-center rounded-full text-[11px] font-semibold shrink-0 ${
-                    isCurrent
+                    isError
+                      ? "bg-danger text-danger-foreground shadow-2xs"
+                      : isCurrent
                       ? "bg-primary text-primary-foreground shadow-2xs"
                       : isCompleted
                       ? "bg-success/15 text-success font-bold"
@@ -55,7 +63,9 @@ export function DocumentFlowStepper({
                       : "border border-dashed border-border text-muted-foreground"
                   }`}
                 >
-                  {isCompleted ? (
+                  {isError ? (
+                    <X className="size-3 stroke-[3]" />
+                  ) : isCompleted ? (
                     <Check className="size-3 stroke-[3]" />
                   ) : isCurrent ? (
                     <CircleDot className="size-3" />
@@ -78,7 +88,7 @@ export function DocumentFlowStepper({
                         {step.documentNumber || "View"}
                       </Link>
                     ) : (
-                      <span className={`tabular font-medium ${isCurrent ? "text-primary" : ""}`}>
+                      <span className={`tabular font-medium ${isError ? "text-danger" : isCurrent ? "text-primary" : ""}`}>
                         {step.documentNumber || (isSkipped ? "None" : isCurrent ? "Active" : "Pending")}
                       </span>
                     )}

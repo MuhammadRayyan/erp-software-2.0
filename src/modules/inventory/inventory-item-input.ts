@@ -15,6 +15,8 @@ export const inventoryItemInputSchema = z.object({
   itemType: z.enum(["G", "S", "B"]).optional().default("G"),
   /** Harmonized System code, digits only (dots and spaces are removed). */
   hsCode: z.string().trim().transform((value) => value.replace(/[\s.]/g, "")).pipe(z.union([z.literal(""), z.string().regex(/^\d{4,12}$/, "Enter a 4 to 12 digit HS code")])).optional().default(""),
+  /** Service accounting code (BTAE-17, scheme SAC), required for services on e-invoices. */
+  serviceAccountingCode: z.string().trim().max(40, "Use at most 40 characters").optional().default(""),
   salesPrice: optionalMoney,
   purchasePrice: optionalMoney,
   salesAccountId: z.string().min(1, "Choose a sales account"),

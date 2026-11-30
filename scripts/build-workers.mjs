@@ -27,6 +27,11 @@ const entries = [
   { name: "migration.worker", conditions: ["react-server", ...extraConditions] },
   // @react-pdf/renderer needs the full (non react-server) React build.
   { name: "document-pdf.worker", conditions: [...extraConditions] },
+  // PINT AE Schematron validation (saxon-js is pure JavaScript and is bundled).
+  // Saxon-JS stays external: compiled stylesheets refer to its internal names,
+  // which bundling renames. It is resolved from the standalone node_modules
+  // (traced through the validator's dynamic import in outbox/validation.ts).
+  { name: "einvoice.worker", conditions: ["react-server", ...extraConditions], external: ["saxon-js"] },
 ];
 
 for (const entry of entries) {
@@ -40,7 +45,7 @@ for (const entry of entries) {
     jsx: "automatic",
     conditions: [...new Set(entry.conditions)],
     mainFields: ["module", "main"],
-    external,
+    external: [...external, ...(entry.external ?? [])],
     alias: { "server-only": `./${serverOnlyStub}` },
     define: { "process.env.NODE_ENV": '"production"', "import.meta.url": "__import_meta_url" },
     // import.meta.url in ESM dependencies, rewritten for the CJS bundle.

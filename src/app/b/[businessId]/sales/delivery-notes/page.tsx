@@ -8,6 +8,7 @@ import { listDeliveryNotes } from "@/modules/inventory/delivery-note-service";
 import { DeliveryNoteTable, type DeliveryNoteRow } from "@/modules/inventory/delivery-note-table";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
+import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata = { title: "Delivery Notes" };
 
@@ -24,6 +25,7 @@ export default async function DeliveryNotesPage({
 
   return (
     <div className="page-container">
+      <LiveRefresh />
       <PageHeader title="Delivery Notes" description="Customer deliveries and moving-average Cost of Sales.">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/delivery-notes/new`}>

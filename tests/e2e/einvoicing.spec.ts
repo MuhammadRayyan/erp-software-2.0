@@ -1,0 +1,278 @@
+import { test, expect, type Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import Database from "better-sqlite3";
+import { getBusinessPaths, SYSTEM_DB_PATH } from "../../src/core/db/paths";
+import { demoBusinessId, login, openDemoBusiness } from "./helpers/session";
+
+// E-invoicing Phase 1 (mock provider), driven through the e-invoice tab:
+// missing data → fix → check again → provider rejection → send again → accepted;
+// a rejection after transmission locks the credit note; an unreachable provider
+// leaves the invoice "in progress". Leaves the demo business with e-invoicing off.
+// EINVOICE_SHOTS=<dir> saves a screenshot of every state for UI review.
+
+function businessDb() {
+  const system = new Database(SYSTEM_DB_PATH, { readonly: true });
+  const row = system.prepare("SELECT directory_key FROM businesses WHERE id = ?").get(demoBusinessId()) as { directory_key: string };
+  system.close();
+  const db = new Database(getBusinessPaths(row.directory_key).database);
+  db.pragma("busy_timeout = 5000");
+  return db;
+}
+
+function withDb<T>(run: (db: Database.Database) => T): T {
+  const db = businessDb();
+  try {
+    return run(db);
+  } finally {
+    db.close();
+  }
+}
+
+function resetEInvoicing() {
+  withDb((db) => {
+    db.prepare("UPDATE business_einvoice_settings SET enabled = 0, asp_environment = 'disabled', asp_config_json = NULL").run();
+    db.prepare("UPDATE einvoice_documents SET status = 'Ready', environment = 'disabled', rejection_stage = NULL, next_attempt_at = NULL WHERE environment = 'mock' AND status <> 'NotApplicable'").run();
+    db.prepare("UPDATE background_jobs SET status = 'dead' WHERE kind LIKE 'einvoice.%' AND status IN ('pending', 'running', 'failed')").run();
+  });
+}
+
+function setMockScenario(scenario: string) {
+  withDb((db) => db.prepare("UPDATE business_einvoice_settings SET asp_config_json = ?").run(JSON.stringify({ mockScenario: scenario })));
+}
+
+function idByReference(table: "sales_invoices" | "sales_credit_notes", reference: string) {
+  return withDb((db) => (db.prepare(`SELECT id FROM ${table} WHERE reference = ?`).get(reference) as { id: string }).id);
+}
+
+async function shot(page: Page, name: string) {
+  const dir = process.env.EINVOICE_SHOTS;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: path.join(dir, `${name}.png`), fullPage: true });
+}
+
+const tab = (page: Page) => page.getByRole("tab", { name: /E-invoice/ });
+
+test.describe("E-invoicing (mock provider)", () => {
+  test.describe.configure({ mode: "serial" });
+  test.afterAll(() => resetEInvoicing());
+
+  test("missing data → fix → provider rejection → send again → accepted", async ({ page }) => {
+    test.setTimeout(180_000);
+    await openDemoBusiness(page);
+    const businessId = demoBusinessId();
+    const customerId = withDb((db) => {
+      db.prepare(`UPDATE business_profile SET legal_name = COALESCE(NULLIF(legal_name, ''), 'Northstar Technical Services LLC'),
+        company_registration_number = '112345678900003', address_line_1 = COALESCE(NULLIF(address_line_1, ''), '1 Sheikh Zayed Road'),
+        city = COALESCE(NULLIF(city, ''), 'Dubai'), state_or_emirate = 'dubai', country_code = 'AE'`).run();
+      // Earlier specs may change the TRN; e-invoices need one ending in 03 (ibr-132-ae).
+      db.prepare("UPDATE business_tax_settings SET vat_registered = 1, trn = '135790246801003'").run();
+      db.prepare("UPDATE customers SET legal_registration_type = NULL, legal_registration_authority = NULL WHERE name = 'Emberline Trading LLC'").run();
+      return (db.prepare("SELECT id FROM customers WHERE name = 'Emberline Trading LLC'").get() as { id: string }).id;
+    });
+
+    await page.goto(`/b/${businessId}/settings/einvoicing`);
+    await expect(page.getByRole("heading", { name: /E-invoicing/ })).toBeVisible();
+    await page.getByLabel("Enable e-invoicing").click();
+    await page.locator("#einv-reg-type").selectOption("TL");
+    await page.locator("#einv-reg-authority").fill("Dubai Department of Economy and Tourism");
+    await page.locator("#einv-payment").selectOption("10");
+    await page.locator("#einv-scenario").selectOption("provider_rejected");
+    await page.getByRole("button", { name: "Save e-invoicing settings" }).click();
+    await expect(page.getByText("On · mock")).toBeVisible();
+    await shot(page, "01-settings");
+
+    // Posted before e-invoicing was enabled: the header badge opens the tab.
+    const invoiceId = idByReference("sales_invoices", "DEMO-EINVOICE-INVOICE");
+    const invoicePath = `/b/${businessId}/sales/invoices/${invoiceId}`;
+    await page.goto(invoicePath);
+    await page.getByRole("link", { name: /E-invoice: Not prepared/ }).click();
+    await expect(page).toHaveURL(/tab=einvoice/);
+    await expect(tab(page)).toHaveAttribute("data-state", "active");
+    await expect(page.getByRole("heading", { name: "No e-invoice yet" })).toBeVisible();
+    await shot(page, "02-not-prepared");
+    await page.getByRole("button", { name: "Prepare e-invoice" }).click();
+    await expect(page.getByRole("heading", { name: "Some information is missing" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "missing information" })).toBeVisible();
+    await expect(page.getByText(/Customer registration type is missing/)).toBeVisible();
+    await shot(page, "03-needs-data");
+
+    // The fix link opens the customer form, which shows the same checks live.
+    await page.getByRole("link", { name: "Edit customer" }).click();
+    await expect(page).toHaveURL(new RegExp(`/customers/${customerId}/edit`));
+    await expect(page.getByText(/Customer registration type is missing/)).toBeVisible();
+    await page.locator("#legalRegistrationType").selectOption("TL");
+    await page.locator("#legalRegistrationAuthority").fill("Dubai DET");
+    await expect(page.getByText("Ready for e-invoices.")).toBeVisible();
+    await page.getByRole("button", { name: /Save/ }).first().click();
+    await page.waitForURL((url) => !url.pathname.endsWith("/edit"));
+
+    // A reload keeps the open tab.
+    await page.goto(`${invoicePath}?tab=einvoice`);
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(page.getByRole("heading", { name: "Ready to send", exact: true })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "missing information" })).toHaveCount(0);
+    await shot(page, "04-ready");
+
+    // Refused before transmission: still editable, and can be sent again.
+    await page.getByRole("button", { name: "Send e-invoice" }).click();
+    await expect(page.getByRole("heading", { name: "Rejected", exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/refused it before sending it on/)).toBeVisible();
+    await expect(page.locator(`a[href$="/sales/invoices/${invoiceId}/edit"]`).first()).toBeVisible();
+    await shot(page, "05-provider-rejected");
+
+    // The provider returns the same answer for the same file; correct something, check again, send.
+    setMockScenario("accepted");
+    withDb((db) => db.prepare("UPDATE customers SET buyer_reference = 'EMBER-AP-2' WHERE id = ?").run(customerId));
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(page.getByRole("heading", { name: "Ready to send", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Send e-invoice" }).click();
+    await expect(page.getByRole("heading", { name: "Accepted", exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("link", { name: /E-invoice: Accepted/ })).toBeVisible();
+    await expect(page.locator(`a[href$="/sales/invoices/${invoiceId}/edit"]`)).toHaveCount(0);
+    await expect(page.getByText("Sending history")).toBeVisible();
+    await page.getByText("Technical details").click();
+    await expect(page.getByRole("link", { name: "Download XML" })).toBeVisible();
+    await shot(page, "06-accepted");
+
+    // The paper and ledger tabs are unchanged.
+    await page.getByRole("tab", { name: /Operational & Ledger/ }).click();
+    await expect(page).toHaveURL(/tab=operations/);
+    await page.getByRole("tab", { name: /Document View/ }).click();
+    await expect(page).not.toHaveURL(/tab=/);
+
+    // Lists show the e-invoice status and link to the tab.
+    await page.goto(`/b/${businessId}/sales/invoices`);
+    const row = page.locator("tbody tr").filter({ has: page.locator(`a[href="${invoicePath}"]`) });
+    await expect(row.getByRole("link", { name: "Accepted" })).toBeVisible();
+    await shot(page, "07-invoice-list");
+    await row.getByRole("link", { name: "Accepted" }).click();
+    await expect(page).toHaveURL(/tab=einvoice/);
+  });
+
+  test("rejected after transmission locks the credit note; an unreachable provider is in progress", async ({ page }) => {
+    test.setTimeout(150_000);
+    await openDemoBusiness(page);
+    const businessId = demoBusinessId();
+
+    setMockScenario("reporting_rejected");
+    const creditId = idByReference("sales_credit_notes", "DEMO-EINVOICE-CREDIT");
+    await page.goto(`/b/${businessId}/sales/credit-notes/${creditId}?tab=einvoice`);
+    await page.getByRole("button", { name: "Prepare e-invoice" }).click();
+    // The demo credit note has no reason code (ibr-158-ae): the fix points at the document itself.
+    await expect(page.getByText("Choose a credit reason code on the credit note.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Edit document" })).toHaveAttribute("href", new RegExp(`/credit-notes/${creditId}/edit$`));
+    withDb((db) => db.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = 'DL8.61.1.A' WHERE id = ?").run(creditId));
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(page.getByRole("heading", { name: "Ready to send", exact: true })).toBeVisible();
+    await expect(page.getByText("Tax credit note")).toBeVisible();
+    await page.getByRole("button", { name: "Send e-invoice" }).click();
+    await expect(page.getByRole("heading", { name: "Rejected", exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/cannot be changed any more/)).toBeVisible();
+    await expect(page.locator(`a[href$="/sales/credit-notes/${creditId}/edit"]`)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Send again" })).toHaveCount(0);
+    await expect(tab(page).locator(".bg-danger")).toBeVisible();
+    await shot(page, "08-credit-note-reporting-rejected");
+
+    setMockScenario("transport_error");
+    const partialId = idByReference("sales_invoices", "DEMO-PARTIAL");
+    await page.goto(`/b/${businessId}/sales/invoices/${partialId}?tab=einvoice`);
+    await page.getByRole("button", { name: "Prepare e-invoice" }).click();
+    await page.getByRole("button", { name: "Send e-invoice" }).click();
+    await expect(page.getByRole("heading", { name: "Could not reach the provider" })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/Next automatic attempt/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry now" })).toBeVisible();
+    await shot(page, "09-transport-error");
+
+    // Register: grouped filters with counts.
+    await page.goto(`/b/${businessId}/einvoicing`);
+    await expect(page.getByRole("heading", { name: "E-Invoicing" })).toBeVisible();
+    await expect(page.getByText(/Test mode\./)).toBeVisible();
+    await page.getByRole("link", { name: /Needs attention/ }).click();
+    await expect(page.locator("tbody tr").filter({ hasText: "Rejected" }).first()).toBeVisible();
+    await shot(page, "10-register-attention");
+    await page.getByRole("link", { name: /In progress/ }).click();
+    await expect(page.locator("tbody tr").filter({ hasText: "Failed" }).first()).toBeVisible();
+    await page.goto(`/b/${businessId}/einvoicing?status=Accepted`);
+    await expect(page.locator("tbody tr").first()).toContainText("Accepted");
+
+    // Dark theme and phone width, for the review screenshots.
+    if (process.env.EINVOICE_SHOTS) {
+      const invoiceId = idByReference("sales_invoices", "DEMO-EINVOICE-INVOICE");
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.goto(`/b/${businessId}/sales/invoices/${invoiceId}?tab=einvoice`);
+      await expect(page.getByRole("heading", { name: "Accepted", exact: true })).toBeVisible();
+      await shot(page, "11-accepted-dark");
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`/b/${businessId}/sales/invoices/${partialId}?tab=einvoice`);
+      await expect(page.getByRole("heading", { name: "Could not reach the provider" })).toBeVisible();
+      await shot(page, "12-mobile-failed");
+    }
+  });
+
+  test("tabs survive bad links, amendments show their history, and users without e-invoicing rights see none of it", async ({ page }) => {
+    test.setTimeout(150_000);
+    await openDemoBusiness(page);
+    const businessId = demoBusinessId();
+    const acceptedId = idByReference("sales_invoices", "DEMO-EINVOICE-INVOICE");
+
+    // A junk or stale ?tab= falls back to the paper view instead of breaking the page.
+    await page.goto(`/b/${businessId}/sales/invoices/${acceptedId}?tab=nonsense`);
+    await expect(page.getByRole("tab", { name: /Document View/ })).toHaveAttribute("data-state", "active");
+    // A purchase invoice has no e-invoice tab, so ?tab=einvoice also falls back.
+    const purchaseId = withDb((db) => (db.prepare("SELECT id FROM purchase_invoices WHERE document_status = 'posted' LIMIT 1").get() as { id: string }).id);
+    await page.goto(`/b/${businessId}/purchases/invoices/${purchaseId}?tab=einvoice`);
+    await expect(page.getByRole("tab", { name: /Document View/ })).toHaveAttribute("data-state", "active");
+    await expect(tab(page)).toHaveCount(0);
+
+    // Amend a posted invoice through the form: the header gets an "Amended" badge that opens the posting history.
+    const overdueId = idByReference("sales_invoices", "DEMO-OVERDUE");
+    await page.goto(`/b/${businessId}/sales/invoices/${overdueId}/edit`);
+    // Only a ledger-affecting change creates an amendment (notes alone are saved in place).
+    const rate = page.getByLabel("Line 1 rate", { exact: true });
+    await expect(rate).toHaveValue("800.00"); // the form fills its saved values after it mounts
+    await rate.fill("820.00");
+    await page.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await page.waitForURL((url) => url.pathname.endsWith(`/sales/invoices/${overdueId}`));
+    await page.getByRole("link", { name: /Amended 1×/ }).click();
+    await expect(page).toHaveURL(/tab=operations/);
+    const history = page.getByRole("region", { name: "Posting history" });
+    await expect(history).toBeVisible();
+    await expect(history.locator("tbody tr")).toHaveCount(2);
+    await expect(history).toContainText("Earlier posting (replaced)");
+    await expect(history).toContainText("Reversal of an earlier posting");
+    await shot(page, "13-posting-history");
+
+    // Credit-note list: e-invoice column with a link to the tab.
+    await page.goto(`/b/${businessId}/sales/credit-notes`);
+    await expect(page.getByRole("columnheader", { name: "E-invoice" })).toBeVisible();
+    await expect(page.locator("tbody").getByRole("link", { name: "Rejected" })).toBeVisible();
+
+    // Phone width: the tab bar shortens and the e-invoice tab can still be reached.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/b/${businessId}/sales/invoices/${acceptedId}`);
+    await expect(page.getByRole("tab", { name: "Document", exact: true })).toBeVisible();
+    await tab(page).scrollIntoViewIfNeeded();
+    await tab(page).click();
+    await expect(page.getByRole("heading", { name: "Accepted", exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // A user with Sales "view" only: no badge, tab, notice, list column, register or XML.
+    await page.context().clearCookies();
+    await login(page, "salesviewer");
+    await page.goto(`/b/${businessId}/sales/invoices/${acceptedId}?tab=einvoice`);
+    await expect(page.getByRole("tab", { name: /Document View/ })).toHaveAttribute("data-state", "active");
+    await expect(tab(page)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /E-invoice:/ })).toHaveCount(0);
+    await page.goto(`/b/${businessId}/sales/invoices`);
+    await expect(page.getByRole("columnheader", { name: "Invoice", exact: true })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "E-invoice" })).toHaveCount(0);
+    const xmlDocumentId = withDb((db) => (db.prepare("SELECT id FROM einvoice_documents WHERE source_id = ?").get(acceptedId) as { id: string }).id);
+    const xml = await page.request.get(`/api/businesses/${businessId}/einvoicing/${xmlDocumentId}/xml`);
+    expect(xml.status()).toBeGreaterThanOrEqual(400);
+    await page.goto(`/b/${businessId}/einvoicing`);
+    await expect(page).toHaveURL(/forbidden\?module=einvoicing/);
+  });
+});

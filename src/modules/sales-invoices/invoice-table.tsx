@@ -42,6 +42,8 @@ import { BatchEmailModal } from "./batch-email-modal";
 import { BatchConfirmModal } from "@/components/documents/batch-confirm-modal";
 import { exportCsv } from "@/lib/export-csv";
 import { useBatchRunner } from "@/components/batch/use-batch-runner";
+import type { EInvoiceStatus } from "@/modules/einvoicing/outbox/document-service";
+import { EInvoiceListCell, eInvoiceLocksSource } from "@/modules/einvoicing/ui/status";
 
 export type InvoiceRow = {
   id: string;
@@ -83,9 +85,12 @@ export function InvoiceTable({
   customValues = {},
   serverSnapshot,
   footer,
+  eInvoiceStatuses = null,
 }: {
   businessId: string;
   invoices: InvoiceRow[];
+  /** E-invoice status per invoice; null hides the column (e-invoicing not in use or not visible). */
+  eInvoiceStatuses?: Record<string, EInvoiceStatus> | null;
   summary: InvoiceListSummary;
   customerOptions?: Array<[string, string]>;
   projectOptions?: Array<[string, string]>;
@@ -138,15 +143,17 @@ export function InvoiceTable({
 
   const initialColumns = useMemo(() => {
     const base = { dueDate: true, balanceMinor: true, paymentStatus: true, documentStatus: true } as Record<string, boolean>;
+    if (eInvoiceStatuses) base.eInvoiceStatus = true;
     for (const field of customFields) base[field.id] = false;
     return base;
-  }, [customFields]);
+  }, [customFields, eInvoiceStatuses]);
 
   const columnLabels = useMemo(() => {
     const base = { dueDate: "Due date", balanceMinor: "Balance", paymentStatus: "Payment status", documentStatus: "Document status" } as Record<string, string>;
+    if (eInvoiceStatuses) base.eInvoiceStatus = "E-invoice";
     for (const field of customFields) base[field.id] = field.name;
     return base;
-  }, [customFields]);
+  }, [customFields, eInvoiceStatuses]);
 
   const { columns: colVisibility, dropdown } = useColumns({
     storageKey: "sales-invoices",
@@ -238,6 +245,17 @@ export function InvoiceTable({
       },
     ];
 
+    if (eInvoiceStatuses) {
+      cols.push({
+        id: "eInvoiceStatus",
+        header: "E-invoice",
+        enableSorting: false,
+        cell: ({ row }: any) => (
+          <EInvoiceListCell status={eInvoiceStatuses[row.original.id]} documentHref={`/b/${row.original.businessId}/sales/invoices/${row.original.id}`} />
+        ),
+      });
+    }
+
     for (const field of customFields) {
       cols.push({
         accessorKey: field.id,
@@ -257,7 +275,7 @@ export function InvoiceTable({
       enableSorting: false,
       cell: ({ row }: any) => {
         const inv = row.original;
-        const canEdit = inv.documentStatus !== "void" && inv.documentStatus !== "pending_approval" && (inv.documentStatus === "draft" || inv.balanceMinor === inv.totalMinor);
+        const canEdit = inv.documentStatus !== "void" && inv.documentStatus !== "pending_approval" && (inv.documentStatus === "draft" || inv.balanceMinor === inv.totalMinor) && !eInvoiceLocksSource(eInvoiceStatuses?.[inv.id]);
         const canReceive = inv.documentStatus === "posted" && inv.balanceMinor > 0;
         const hasUpper = (canEdit && canEditPerm) || canExportPerm;
         const hasLower = canReceive && canCreatePerm;
@@ -299,7 +317,7 @@ export function InvoiceTable({
     });
 
     return cols;
-  }, [canCreatePerm, canEditPerm, canExportPerm, customFields, setPaymentTarget]);
+  }, [canCreatePerm, canEditPerm, canExportPerm, customFields, eInvoiceStatuses, setPaymentTarget]);
 
   const table = useTable({
     data: rows,

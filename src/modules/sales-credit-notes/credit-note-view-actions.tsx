@@ -19,6 +19,7 @@ export function CreditNoteViewActions({
   documentStatus,
   journalEntryId,
   emailDefaults,
+  eInvoiceLock = null,
 }: {
   businessId: string;
   noteId: string;
@@ -26,6 +27,8 @@ export function CreditNoteViewActions({
   documentStatus: CreditNoteStatus;
   journalEntryId: string | null;
   emailDefaults: DocumentEmailDefaults;
+  /** Set when the e-invoice is queued, sent or accepted: editing and voiding are blocked. */
+  eInvoiceLock?: string | null;
 }) {
   const router = useRouter();
   const canViewAccounting = useActionPermission("view", "accounting");
@@ -36,14 +39,14 @@ export function CreditNoteViewActions({
       <DocumentViewActions
         documentNumber={creditNoteNumber}
         documentType="Credit Note"
-        editHref={documentStatus !== "void" ? `/b/${businessId}/sales/credit-notes/${noteId}/edit` : undefined}
+        editHref={documentStatus !== "void" && !eInvoiceLock ? `/b/${businessId}/sales/credit-notes/${noteId}/edit` : undefined}
         pdfHref={`/api/businesses/${businessId}/documents/sales-credit-note/${noteId}/pdf`}
         onEmail={() => setEmailOpen(true)}
         onDuplicate={async () => {
           const result = await duplicateCreditNoteAction(businessId, noteId);
           if (result?.error) throw new Error(result.error);
         }}
-        onVoid={documentStatus === "posted" ? {
+        onVoid={documentStatus === "posted" && !eInvoiceLock ? {
           label: "Void",
           description: "This retains the credit note and creates a balanced reversing journal entry. A credit note with refund allocations cannot be voided.",
           action: async () => {

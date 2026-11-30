@@ -64,6 +64,7 @@ Configured via [components.json](../components.json) (`new-york` conventions, `l
 | Primitive | Source | Behavior & Key Rules |
 | :--- | :--- | :--- |
 | **Button** | [button.tsx](../src/components/ui/button.tsx) | Variants: `primary`, `secondary`, `ghost`, `danger`; Sizes: `default` (`h-9`), `sm` (`h-8`), `lg` (`h-10`), `icon` (`size-9`). Accepts optional `permission?: ActionKey \| ActionKey[]` and automatically hides when unauthorized via `useActionPermission()`. |
+| **Callout** | [callout.tsx](../src/components/ui/callout.tsx) | Inline notice (read-only mode, locks, test mode, things to fix, load errors). Tones `info`, `warning`, `danger`, `success`; optional leading `icon`; `role="status"` for states that change while the page is open, `role="alert"` for errors. Use it instead of hand-styled `border-*/bg-*` boxes. |
 | **Badge** | [badge.tsx](../src/components/ui/badge.tsx) | Semantic tones: `neutral`, `info`, `warning`, `success`, `danger` (`h-[22px] rounded-[5px] text-[11.5px]`). |
 | **Combobox** | [combobox.tsx](../src/components/ui/combobox.tsx) | Searchable Radix `Popover` + `cmdk` selector with `allowClear`, `disabled`, keyboard `Escape`/`Arrow` navigation, grid cell focus advance (`onGridTabAdvance`), and automatic `@tanstack/react-virtual` list virtualization when `options.length > 40`. |
 | **Checkbox / Popover / Tabs / Tooltip** | `src/components/ui/*.tsx` | Built on `@radix-ui/react-checkbox`, `react-popover`, `react-tabs`, and `react-tooltip` (`TooltipProvider` delay `250ms`) with unified focus rings (`focus-visible:ring-2 focus-visible:ring-ring`) and `z-[70]` overlays. |
@@ -95,6 +96,8 @@ All tabular interfaces across the application must use one of three canonical pa
 ### Paradigm C — Read-Only Detail & Financial Report Tables
 - Used by Document Paper Views (`DocumentViewLayout`), Activity Logs, Statements, Trial Balance / P&L / Balance Sheet, and HR Payroll EOSB breakdowns.
 - Applies `.data-panel` and `.data-table` styling without inline row-selection checkboxes, pairing clickable source numbers and comparative drill-down triggers with semantic `StatusBadge` indicators and aligned `.col-numeric` figures.
+- **Detail-page tabs**: `DocumentViewLayout` shows *Document View (Paper)*, *Operational & Ledger* and any module tab passed in `extraTabs` (e.g. *E-invoice*), with an optional status dot. The open tab lives in `?tab=` so header badges, list cells and reloads open it; keep secondary information (history, technical detail, integrations) in a tab rather than above the document. A header badge that summarises a tab links to it (`?tab=…`), and a one-line notice above the tabs appears only when the user must act.
+- **Progress trackers** reuse [DocumentFlowStepper](../src/components/documents/document-flow-stepper.tsx) (`completed`, `current`, `pending`, `skipped`, and `error` for a step that ended badly).
 
 ---
 

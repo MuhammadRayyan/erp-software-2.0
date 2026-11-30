@@ -150,16 +150,16 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
     const current = sqlite.prepare("SELECT id FROM inventory_items WHERE id = ?").get(itemId);
     if (!current) throw new Error("Inventory item not found.");
     sqlite.prepare(`UPDATE inventory_items SET sku = ?, name = ?, description = ?, unit_id = ?, item_type = ?, hs_code = ?,
-      sales_price_minor = ?, purchase_price_minor = ?, sales_account_id = ?, inventory_asset_account_id = ?,
+      service_accounting_code = ?, sales_price_minor = ?, purchase_price_minor = ?, sales_account_id = ?, inventory_asset_account_id = ?,
       cost_of_sales_account_id = ?, is_active = ?, updated_at = ? WHERE id = ?`)
-      .run(data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, price(data.salesPrice, "Sales price"),
+      .run(data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, data.serviceAccountingCode || null, price(data.salesPrice, "Sales price"),
         price(data.purchasePrice, "Purchase price"), data.salesAccountId, data.inventoryAssetAccountId,
         data.costOfSalesAccountId, data.isActive ? 1 : 0, now, itemId);
   } else {
-    sqlite.prepare(`INSERT INTO inventory_items (id, sku, name, description, unit_id, item_type, hs_code, sales_price_minor,
+    sqlite.prepare(`INSERT INTO inventory_items (id, sku, name, description, unit_id, item_type, hs_code, service_accounting_code, sales_price_minor,
       purchase_price_minor, sales_account_id, inventory_asset_account_id, cost_of_sales_account_id,
-      is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, price(data.salesPrice, "Sales price"),
+      is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, data.sku || null, data.name, data.description || null, unitId, data.itemType, data.hsCode || null, data.serviceAccountingCode || null, price(data.salesPrice, "Sales price"),
         price(data.purchasePrice, "Purchase price"), data.salesAccountId, data.inventoryAssetAccountId,
         data.costOfSalesAccountId, data.isActive ? 1 : 0, now, now);
   }
@@ -185,7 +185,7 @@ export function saveInventoryItem(businessId: string, userId: string, input: Inv
 export function inventoryItemToInput(item: Record<string, unknown>): InventoryItemInput {
   return {
     sku: (item.sku as string | null) ?? "", name: String(item.name), description: (item.description as string | null) ?? "",
-    unitId: String(item.unit_id ?? ""), itemType: (item.item_type as "G" | "S" | "B" | undefined) ?? "G", hsCode: (item.hs_code as string | null) ?? "", salesPrice: item.sales_price_minor == null ? "" : minorToInput(Number(item.sales_price_minor)),
+    unitId: String(item.unit_id ?? ""), itemType: (item.item_type as "G" | "S" | "B" | undefined) ?? "G", hsCode: (item.hs_code as string | null) ?? "", serviceAccountingCode: (item.service_accounting_code as string | null) ?? "", salesPrice: item.sales_price_minor == null ? "" : minorToInput(Number(item.sales_price_minor)),
     purchasePrice: item.purchase_price_minor == null ? "" : minorToInput(Number(item.purchase_price_minor)),
     salesAccountId: String(item.sales_account_id), inventoryAssetAccountId: String(item.inventory_asset_account_id),
     costOfSalesAccountId: String(item.cost_of_sales_account_id), isActive: Boolean(item.is_active),
