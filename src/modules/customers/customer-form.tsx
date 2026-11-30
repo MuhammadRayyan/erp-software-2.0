@@ -21,6 +21,7 @@ import {
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { createCustomerAction, updateCustomerAction } from "./actions";
 import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields } from "@/modules/shared/party-identity-fields";
+import { CustomerReadinessHints } from "@/modules/einvoicing/ui/readiness-hints";
 import { customerInputSchema, type CustomerInput } from "./customer-input";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
@@ -34,9 +35,12 @@ export function CustomerForm({
   initial,
   customFields = [],
   customFieldValues,
+  eInvoicingActive = false,
 }: {
   businessId: string;
   customerId?: string;
+  /** Shows live e-invoice readiness in the E-invoicing section. */
+  eInvoicingActive?: boolean;
   currencies: { code: string; name: string }[];
   initial?: Values;
   customFields?: CustomFieldInputDefinition[];
@@ -240,7 +244,7 @@ export function CustomerForm({
         </div>
       </section>
 
-      <details open={Boolean(initial?.legalRegistrationIdentifier || initial?.electronicAddress || initial?.buyerReference || (initial?.einvoicePartyKind && initial.einvoicePartyKind !== "business"))} className="group border-b border-border pb-7">
+      <details open={eInvoicingActive || Boolean(initial?.legalRegistrationIdentifier || initial?.electronicAddress || initial?.buyerReference || (initial?.einvoicePartyKind && initial.einvoicePartyKind !== "business"))} className="group border-b border-border pb-7">
         <summary className="cursor-pointer text-base font-semibold text-foreground select-none">
           E-invoicing <span className="text-xs font-normal text-muted-foreground">(UAE PINT AE, optional)</span>
         </summary>
@@ -261,6 +265,7 @@ export function CustomerForm({
             </div>
           </div>
           <PartyEInvoicingFields form={form} party="customer" />
+          {eInvoicingActive && <CustomerReadinessHints control={control} />}
         </div>
       </details>
 

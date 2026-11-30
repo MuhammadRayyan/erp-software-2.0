@@ -25,28 +25,46 @@ import { claimDueJobs, completeJob, failJob, nextDueAt, type ClaimedJob } from "
 export type JobContext = { sqlite: Database.Database; businessId: string; job: ClaimedJob };
 export type JobHandler = (context: JobContext) => Promise<void> | void;
 
-const handlers = new Map<string, JobHandler>();
-const dueByBusiness = new Map<string, number>();
-const OWNER = `${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`;
+// Next.js may load this module once per route bundle (instrumentation, server
+// actions, route handlers), so the runner's state lives on globalThis: a job
+// noted by a server action reaches the timer started by instrumentation.ts.
+type RunnerState = {
+  handlers: Map<string, JobHandler>;
+  dueByBusiness: Map<string, number>;
+  owner: string;
+  timer: ReturnType<typeof setInterval> | null;
+  ticking: boolean;
+  lastScan: number;
+};
+const STATE_KEY = Symbol.for("erp.backgroundRunner");
+const globalRunner = globalThis as unknown as { [STATE_KEY]?: RunnerState };
+function state(): RunnerState {
+  globalRunner[STATE_KEY] ??= {
+    handlers: new Map(),
+    dueByBusiness: new Map(),
+    owner: `${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`,
+    timer: null,
+    ticking: false,
+    lastScan: 0,
+  };
+  return globalRunner[STATE_KEY];
+}
 const TICK_MS = 15_000;
 const RESCAN_MS = 10 * 60_000;
 
-let timer: ReturnType<typeof setInterval> | null = null;
-let ticking = false;
-let lastScan = 0;
-
 export function registerJobHandler(kind: string, handler: JobHandler) {
-  handlers.set(kind, handler);
+  state().handlers.set(kind, handler);
 }
 
 /** Call after enqueueing so this process picks the job up without waiting for a rescan. */
 export function noteJobEnqueued(businessId: string, runAt: string | number | Date = new Date()) {
   const due = new Date(runAt).getTime();
+  const { dueByBusiness } = state();
   dueByBusiness.set(businessId, Math.min(due, dueByBusiness.get(businessId) ?? Infinity));
 }
 
 function scanAllBusinesses() {
-  lastScan = Date.now();
+  state().lastScan = Date.now();
   for (const business of getSystemDb().select().from(businesses).all()) {
     if (business.status === "trash") continue;
     const file = getBusinessPaths(business.directoryKey).database;
@@ -69,15 +87,17 @@ async function runBusiness(businessId: string) {
   const business = getSystemDb().select().from(businesses).where(eq(businesses.id, businessId)).get();
   if (!business || business.status === "trash") return;
   const { sqlite } = openBusinessDatabase(business.directoryKey);
-  const jobs = claimDueJobs(sqlite, OWNER, { limit: 10 });
+  const { owner, handlers } = state();
+  // Only claim kinds this process can run (handlers register at startup).
+  const jobs = claimDueJobs(sqlite, owner, { limit: 10, kinds: [...handlers.keys()] });
   for (const job of jobs) {
     const handler = handlers.get(job.kind);
     try {
       if (!handler) throw new Error(`No handler registered for job kind "${job.kind}"`);
       await handler({ sqlite, businessId, job });
-      completeJob(sqlite, job.id, OWNER);
+      completeJob(sqlite, job.id, owner);
     } catch (error) {
-      failJob(sqlite, job, OWNER, error);
+      failJob(sqlite, job, owner, error);
     }
   }
   const next = nextDueAt(sqlite);
@@ -86,10 +106,12 @@ async function runBusiness(businessId: string) {
 
 /** One pass: rescans when due, then runs every business whose next job is due. */
 export async function runBackgroundTick(now = Date.now()) {
-  if (ticking) return;
-  ticking = true;
+  const current = state();
+  if (current.ticking) return;
+  current.ticking = true;
+  const { dueByBusiness } = current;
   try {
-    if (now - lastScan >= RESCAN_MS) scanAllBusinesses();
+    if (now - current.lastScan >= RESCAN_MS) scanAllBusinesses();
     for (const [businessId, due] of [...dueByBusiness]) {
       if (due > now) continue;
       dueByBusiness.delete(businessId);
@@ -101,18 +123,30 @@ export async function runBackgroundTick(now = Date.now()) {
       }
     }
   } finally {
-    ticking = false;
+    current.ticking = false;
   }
+}
+
+/**
+ * Asks the runner to process `businessId` now (after a user queued work),
+ * without waiting for the next tick. A no-op when the runner is disabled.
+ */
+export function kickBackgroundRunner(businessId: string) {
+  noteJobEnqueued(businessId);
+  if (process.env.ERP_BACKGROUND_JOBS === "off" || !state().timer) return;
+  setTimeout(() => void runBackgroundTick(), 0).unref?.();
 }
 
 /** Started once from instrumentation.ts in the Node.js runtime. Set ERP_BACKGROUND_JOBS=off to disable. */
 export function startBackgroundRunner() {
-  if (timer || process.env.ERP_BACKGROUND_JOBS === "off") return;
-  timer = setInterval(() => void runBackgroundTick(), TICK_MS);
-  timer.unref?.();
+  const current = state();
+  if (current.timer || process.env.ERP_BACKGROUND_JOBS === "off") return;
+  current.timer = setInterval(() => void runBackgroundTick(), TICK_MS);
+  current.timer.unref?.();
 }
 
 export function stopBackgroundRunner() {
-  if (timer) clearInterval(timer);
-  timer = null;
+  const current = state();
+  if (current.timer) clearInterval(current.timer);
+  current.timer = null;
 }

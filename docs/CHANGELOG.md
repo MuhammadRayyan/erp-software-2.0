@@ -4,6 +4,40 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-11-30 (E-invoicing Phase 1: e-invoice tab and simpler screens — released)
+
+Released to production 2026-11-30 together with the Phase 1 core below, after the owner's dev-server test; no schema change beyond v53. Details: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) section 6.6, *UI rework*.
+
+- **E-invoice tab** on sales invoices and credit notes, next to *Document View* and *Operational & Ledger*, instead of a panel above the document. The header shows a small "E-invoice: <status>" badge that opens it, and a one-line notice only when something needs the user. The tab leads with a plain-language status, the next action and a Prepare → Check → Send → Result tracker; missing data is grouped by record with one Edit button each; rule ids, the UUID and the **XML download** moved to a collapsed *Technical details* section.
+- **Tabs stay in the URL** (`?tab=einvoice`, `?tab=operations`) on every document page that uses the shared document view, so links and reloads open the right tab; on phones the tab labels shorten and the bar scrolls.
+- **Lists**: an E-invoice column on sales invoices and credit notes once e-invoicing is in use; the list's Edit action is hidden while an e-invoice locks the document.
+- **Register**: seven grouped filters (Needs attention, Ready to send, In progress, …) instead of twelve, a clearer test-mode banner and "in N days" deadlines.
+- **Fix**: an e-invoice rejected after transmission (buyer side or FTA reporting) can no longer be sent again; the tab explains the correction and offers *Create credit note*. A "Check again" that still finds missing data shows a warning, not a success message.
+- **Amended invoices** (sales and purchase): an "Amended N×" badge replaces the line of journal numbers in the header; the earlier postings are listed in a *Posting history* table on the ledger tab.
+- **Tests**: grouped register filters and list statuses, a resend-after-reporting-rejection check, a user-mistakes test (double send, cancel and resend, actions in the wrong state, send-all skipping incomplete documents, consumer switch, drafts, switched-off e-invoicing, XML without permission; Phase 1 suite now 25), unit tests for the tab's deadline/attention helpers and a check that the list's lock rule matches the server guard, and a three-scenario browser test through the tab (bad `?tab=` links, a real amendment and its posting history, phone width, a Sales-view-only user who sees no e-invoice data, no XML and no register) that can save screenshots of every state.
+
+**Consistency and fixes across the app (same release):**
+- **Payroll WPS export** opened on the previous month between midnight and 04:00 UAE time on the 1st (it used the UTC date); it now uses the business date. The Manager.io import's fallback date for undated records uses the business date too.
+- **One notice style**: a shared `Callout` (`src/components/ui/callout.tsx`) replaces 16 hand-styled info/warning/error boxes (VAT, tax settings, currency and localization settings, approvals, gratuity, bank transactions and rules, WPS export, report drill-down, e-invoicing).
+- **Live refresh** on the credit-note, debit-note, delivery-note, goods-receipt and e-invoicing lists, like the other document lists, so changes from another tab or a background job appear without a manual reload.
+- Unused imports removed (lint is clean).
+
+## 2026-11-29 (E-invoicing Phase 1: e-invoice core with the mock provider — schema v53)
+
+Released to production 2026-11-30 with the UI rework above. Plan record and checklist: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) sections 6.6–6.7.
+
+- **E-invoice at posting**: when e-invoicing is enabled, posting (or amending, recoding the tax of, or voiding) a sales invoice or credit note freezes a structured snapshot of the document, the business and the customer, decides the status (Ready, Needs data with the reasons, or Not applicable) and builds PINT AE 1.0.4 UBL XML. It never makes posting fail. Type codes 380/381, and 480/81 for documents with only exempt or out-of-scope lines. Supported now: AED documents, VAT categories S/Z/E/O, line discounts, tax-inclusive prices, buyers on Peppol (TRN) or not on UAE e-invoicing (9900000098); consumers are excluded; foreign currency, special transaction types, reverse charge and exports are listed as "Not supported yet".
+- **Official validation**: every payload is checked against the OpenPeppol PINT AE 1.0.4 Schematron in a worker thread right after posting; failures show as Needs data with the rule ids. Generated XML also validates against the OASIS UBL 2.1 schema.
+- **Submission outbox**: Submit queues a document; a background job sends it to the provider with an idempotency key, records every attempt, retries transport errors with backoff and polls for delayed results. A crash mid-send neither loses nor double-sends a document. Submission is manual by default (D2) or automatic on posting.
+- **Mock provider** with selectable outcomes: accepted, delayed acceptance, rejected by the provider / in exchange / by FTA reporting, transport error, and a lost-response case.
+- **Locking**: a queued, sent, accepted or failed-and-retrying e-invoice locks its document against edits, voids and tax recodes (service guard plus new database triggers on invoices, credit notes and their lines); account and project recodes stay possible; the correction is a credit note. A rejection before transmission leaves the document editable.
+- **Screens**: Settings › E-invoicing (enable, environment, submission mode, mock outcome, registration type/authority, default payment method and bank, endpoint override, seller readiness); **E-Invoicing** register in the Sales menu (status filters with counts, 14-business-day reporting deadline and overdue flag, search, bulk submit and re-check); e-invoice panel on invoice and credit-note pages (status, what to fix with links, validation result, attempts, XML download, Submit / Retry / Cancel / Check status / Re-check / Release); live readiness on the customer and item forms, a customer warning on the invoice form, and an exemption-reason warning on tax codes.
+- **Items** get a **service accounting code** (SAC), required on e-invoices for services (rules ibr-185/186-ae).
+- **Environments**: leaving the mock environment resets its sent documents to Ready (attempt log kept); a production acceptance can never be reset. Documents held in a restored backup are released by a user with E-Invoicing "Configure".
+- **Platform**: background runner state is shared across Next.js bundles (jobs queued by a server action now reach the runner) and server actions start queued work immediately; PINT AE artefacts are fetched (hash-verified) during the Docker build and in CI (`ERP_PINT_ARTEFACTS_DIR`).
+- **Migration v53**: `report_due_date` and `rejection_stage` on e-invoice documents, idempotency key and payload hash per attempt, `asp_config_json` setting, `inventory_items.service_accounting_code`, `einvoice_mock_transmissions`, and the lock triggers.
+- **Tests**: Phase 1 integration suite (23), random-document property test, domain unit tests with a golden XML file, browser test for the readiness → submit → accepted flow (657 Node tests; all 99 browser tests pass).
+
 ## 2026-11-29 (Fixes from the production-copy release check — schema v52)
 
 Found by running the Phase 0 verification checklist against the production image on a copy of production data.

@@ -11,6 +11,7 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { updateLocalizationAction } from "./actions";
 import type { LocalizationInput } from "./business-profile-input";
 import type { ResolvedBusinessProfile } from "./business-profile-service";
+import { Callout } from "@/components/ui/callout";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -77,9 +78,9 @@ export function LocalizationForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-8 max-w-4xl">
       {!isAdmin && (
-        <div className="rounded-md border border-info/25 bg-info/10 px-3 py-2 text-sm">
+        <Callout tone="info">
           Only a business Administrator can change regional and localization settings.
-        </div>
+        </Callout>
       )}
       {/* Date Format Selection */}
       <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">

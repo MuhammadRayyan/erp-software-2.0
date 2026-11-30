@@ -1,0 +1,631 @@
+<title>How UAE E-Invoicing Works</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a stack of full-width "slides", each a section with a short headline, a visual, and plain notes. */
+:root {
+  --bg: #f4f6f5;
+  --surface: #ffffff;
+  --ink: #15201e;
+  --muted: #55625f;
+  --line: #d6dddb;
+  --accent: #0f7b6c;      /* you / your side */
+  --accent-soft: #dff1ed;
+  --network: #5b4fb0;     /* providers and the Peppol network */
+  --network-soft: #ebe8fa;
+  --fta: #2f5d9e;         /* the tax authority */
+  --fta-soft: #e2ebf7;
+  --warn: #a8650a;
+  --warn-soft: #fbf0dc;
+  --bad: #b4372b;
+  --bad-soft: #f8e3e0;
+  --good: #2c7a3a;
+  --good-soft: #e1f1e3;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1514; --surface: #172120; --ink: #e6eeec; --muted: #9aa9a5; --line: #2c3a38;
+    --accent: #3fc1ab; --accent-soft: #163b35; --network: #a59cf0; --network-soft: #2a2747;
+    --fta: #7fa8e6; --fta-soft: #1c2b42; --warn: #e3a54a; --warn-soft: #3a2b13;
+    --bad: #ef7f72; --bad-soft: #3f1f1b; --good: #74c884; --good-soft: #1b3520;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1514; --surface: #172120; --ink: #e6eeec; --muted: #9aa9a5; --line: #2c3a38;
+  --accent: #3fc1ab; --accent-soft: #163b35; --network: #a59cf0; --network-soft: #2a2747;
+  --fta: #7fa8e6; --fta-soft: #1c2b42; --warn: #e3a54a; --warn-soft: #3a2b13;
+  --bad: #ef7f72; --bad-soft: #3f1f1b; --good: #74c884; --good-soft: #1b3520;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 16px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+.wrap { max-width: 1040px; margin: 0 auto; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 3.2rem); font-weight: 700; letter-spacing: -0.02em; }
+h2 { font-size: clamp(1.5rem, 3.2vw, 2.1rem); font-weight: 600; letter-spacing: -0.01em; }
+h3 { font-size: 1.1rem; font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+code, .mono { font-family: var(--font-mono); font-size: 0.88em; }
+.eyebrow { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lead { font-size: 1.15rem; color: var(--muted); }
+.muted { color: var(--muted); }
+
+/* Section nav */
+nav.toc {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--bg); border-bottom: 1px solid var(--line);
+  margin: 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px)));
+  padding: 10px max(16px, env(safe-area-inset-left, 0px));
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+nav.toc .row { display: flex; gap: 6px; overflow-x: auto; max-width: 1040px; margin: 0 auto; scrollbar-width: none; }
+nav.toc a {
+  flex: none; text-decoration: none; color: var(--muted); font-size: 0.85rem; font-weight: 500;
+  padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
+}
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--ink); border-color: var(--accent); outline: none; }
+
+/* Slides */
+section.slide { padding-block: 56px 8px; display: grid; gap: 20px; scroll-margin-top: 60px; }
+section.slide + section.slide { border-top: 1px solid var(--line); }
+.hero { padding-block: 48px 24px; display: grid; gap: 16px; }
+.answer {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  padding: 16px 18px; display: grid; gap: 6px;
+}
+.answer strong { font-family: var(--font-display); }
+
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.card ul { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; }
+.tag { display: inline-block; font-family: var(--font-mono); font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; font-weight: 500; }
+.tag.you { background: var(--accent-soft); color: var(--accent); }
+.tag.net { background: var(--network-soft); color: var(--network); }
+.tag.fta { background: var(--fta-soft); color: var(--fta); }
+.tag.warn { background: var(--warn-soft); color: var(--warn); }
+.tag.bad { background: var(--bad-soft); color: var(--bad); }
+.tag.good { background: var(--good-soft); color: var(--good); }
+
+/* Diagrams */
+.figure { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; overflow-x: auto; }
+.figure svg { display: block; width: 100%; min-width: 720px; height: auto; }
+svg text { font-family: var(--font-body); fill: var(--ink); }
+svg .t-muted { fill: var(--muted); }
+svg .t-title { font-family: var(--font-display); font-weight: 600; }
+svg .t-mono { font-family: var(--font-mono); }
+svg .box-you { fill: var(--accent-soft); stroke: var(--accent); }
+svg .box-net { fill: var(--network-soft); stroke: var(--network); }
+svg .box-fta { fill: var(--fta-soft); stroke: var(--fta); }
+svg .num-you { fill: var(--accent); }
+svg .num-net { fill: var(--network); }
+svg .num-fta { fill: var(--fta); }
+svg .num-text { fill: var(--surface); font-family: var(--font-mono); font-weight: 600; }
+svg .arrow { stroke: var(--ink); fill: none; stroke-width: 2; }
+svg .arrow-net { stroke: var(--network); fill: none; stroke-width: 2.5; }
+svg .arrow-fta { stroke: var(--fta); fill: none; stroke-width: 2; stroke-dasharray: 6 5; }
+svg .arrow-back { stroke: var(--muted); fill: none; stroke-width: 1.5; stroke-dasharray: 3 4; }
+svg .head-ink { fill: var(--ink); }
+svg .head-net { fill: var(--network); }
+svg .head-fta { fill: var(--fta); }
+svg .head-muted { fill: var(--muted); }
+
+/* Journey */
+.scenarios { display: flex; flex-wrap: wrap; gap: 8px; }
+.scenarios button {
+  font: inherit; font-size: 0.88rem; font-weight: 500; cursor: pointer;
+  padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink);
+}
+.scenarios button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.scenarios button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+ol.journey { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+ol.journey li {
+  display: grid; grid-template-columns: 40px 1fr; gap: 12px; align-items: start;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+  transition: opacity .2s, border-color .2s;
+}
+ol.journey li .n {
+  width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  font-family: var(--font-mono); font-weight: 600; font-size: 0.9rem;
+  background: var(--accent-soft); color: var(--accent);
+}
+ol.journey li .body { display: grid; gap: 4px; min-width: 0; }
+ol.journey li .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+ol.journey li.skipped { opacity: 0.38; }
+ol.journey li.stop { border-color: var(--bad); }
+ol.journey li.stop .n { background: var(--bad); color: var(--surface); }
+ol.journey li.pause { border-color: var(--warn); }
+ol.journey li.pause .n { background: var(--warn); color: var(--surface); }
+ol.journey li.done { border-color: var(--good); }
+.outcome { border-radius: 12px; padding: 14px 16px; display: grid; gap: 4px; border: 1px solid; }
+.outcome.good { background: var(--good-soft); border-color: var(--good); }
+.outcome.bad { background: var(--bad-soft); border-color: var(--bad); }
+.outcome.warn { background: var(--warn-soft); border-color: var(--warn); }
+.outcome h3 { font-size: 1rem; }
+
+/* Status chain */
+.chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chain .pill { padding: 5px 12px; border-radius: 999px; font-weight: 600; font-size: 0.88rem; border: 1px solid var(--line); background: var(--surface); }
+.chain .arr { color: var(--muted); }
+.chain .pill.good { background: var(--good-soft); color: var(--good); border-color: var(--good); }
+
+/* Tables */
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 0.93rem; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+tr:last-child td { border-bottom: 0; }
+
+/* Calendar */
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 560px; font-variant-numeric: tabular-nums; }
+.cal .dow { font-family: var(--font-mono); font-size: 0.7rem; color: var(--muted); text-align: center; padding-bottom: 2px; }
+.cal .d { border-radius: 8px; padding: 6px 4px; text-align: center; background: var(--surface); border: 1px solid var(--line); display: grid; gap: 0; }
+.cal .d b { font-size: 0.95rem; }
+.cal .d small { font-family: var(--font-mono); font-size: 0.66rem; color: var(--muted); }
+.cal .d.we { background: transparent; border-style: dashed; color: var(--muted); }
+.cal .d.start { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.cal .d.start small { color: var(--surface); }
+.cal .d.due { background: var(--bad); border-color: var(--bad); color: var(--surface); }
+.cal .d.due small { color: var(--surface); }
+.cal .d.count small { color: var(--accent); }
+
+/* Decision tree */
+.tree { display: grid; gap: 10px; }
+.branch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.branch .who { padding: 14px 16px; border-right: 1px solid var(--line); display: grid; gap: 4px; align-content: start; }
+.branch .what { padding: 14px 16px; display: grid; gap: 6px; align-content: start; }
+@media (max-width: 640px) {
+  .branch { grid-template-columns: 1fr; }
+  .branch .who { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+.note { font-size: 0.88rem; color: var(--muted); }
+.callout { border-left: 3px solid var(--fta); padding: 6px 0 6px 14px; display: grid; gap: 4px; }
+dl.gloss { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 8px 18px; margin: 0; }
+dl.gloss dt { font-family: var(--font-mono); font-size: 0.85rem; font-weight: 500; }
+dl.gloss dd { margin: 0; color: var(--muted); }
+@media (max-width: 520px) { dl.gloss { grid-template-columns: 1fr; } dl.gloss dd { margin-bottom: 8px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="hero">
+    <span class="eyebrow">UAE e-invoicing · PINT AE · explained for the ERP team</span>
+    <h1>Your invoice becomes data that travels by itself</h1>
+    <p class="lead">You send the invoice once, to your provider. The network delivers it to your customer's system and reports it to the FTA in the same moment. This page walks through who checks what, what the customer gets, why things get rejected, and what happens with customers abroad.</p>
+  </header>
+
+  <nav class="toc" aria-label="Sections">
+    <div class="row">
+      <a href="#corners">The 5 corners</a>
+      <a href="#journey">Journey &amp; checks</a>
+      <a href="#customer">What the customer gets</a>
+      <a href="#buying">When you are the buyer</a>
+      <a href="#rejections">Rejections</a>
+      <a href="#deadline">Deadline</a>
+      <a href="#outside">Customers abroad</a>
+      <a href="#fta">What the FTA does</a>
+      <a href="#app">In our app</a>
+      <a href="#words">Words</a>
+    </div>
+  </nav>
+
+  <!-- 1. Five corners -->
+  <section class="slide" id="corners">
+    <span class="eyebrow">The big picture</span>
+    <h2>Five parties, one send</h2>
+    <div class="figure" role="img" aria-label="Five-corner model: you send to your provider; your provider delivers to the customer's provider, which delivers to the customer; both providers report tax data to the FTA.">
+      <svg viewBox="0 0 900 400" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="mInk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-ink"/></marker>
+          <marker id="mNet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-net"/></marker>
+          <marker id="mFta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-fta"/></marker>
+          <marker id="mMuted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-muted"/></marker>
+        </defs>
+
+        <!-- back channel: status -->
+        <path d="M335 66 C 300 30, 160 30, 125 66" class="arrow-back" marker-end="url(#mMuted)"/>
+        <text x="230" y="28" text-anchor="middle" font-size="12" class="t-muted">status comes back: accepted / rejected</text>
+
+        <!-- corners -->
+        <rect x="20" y="80" width="190" height="104" rx="12" class="box-you" stroke-width="1.5"/>
+        <circle cx="44" cy="104" r="13" class="num-you"/><text x="44" y="108.5" text-anchor="middle" font-size="12" class="num-text">1</text>
+        <text x="64" y="109" font-size="16" class="t-title">You (seller)</text>
+        <text x="36" y="136" font-size="12.5" class="t-muted">Our ERP builds the XML</text>
+        <text x="36" y="154" font-size="12.5" class="t-muted">and pre-checks it against</text>
+        <text x="36" y="172" font-size="12.5" class="t-muted">the official rules</text>
+
+        <rect x="245" y="80" width="190" height="104" rx="12" class="box-net" stroke-width="1.5"/>
+        <circle cx="269" cy="104" r="13" class="num-net"/><text x="269" y="108.5" text-anchor="middle" font-size="12" class="num-text">2</text>
+        <text x="289" y="109" font-size="16" class="t-title">Your provider</text>
+        <text x="261" y="136" font-size="12.5" class="t-muted">An FTA-accredited ASP</text>
+        <text x="261" y="154" font-size="12.5" class="t-muted">you sign up with. Checks</text>
+        <text x="261" y="172" font-size="12.5" class="t-muted">again, then forwards</text>
+
+        <rect x="470" y="80" width="190" height="104" rx="12" class="box-net" stroke-width="1.5"/>
+        <circle cx="494" cy="104" r="13" class="num-net"/><text x="494" y="108.5" text-anchor="middle" font-size="12" class="num-text">3</text>
+        <text x="514" y="109" font-size="16" class="t-title">Customer's provider</text>
+        <text x="486" y="136" font-size="12.5" class="t-muted">The ASP your customer</text>
+        <text x="486" y="154" font-size="12.5" class="t-muted">chose. Receives it on</text>
+        <text x="486" y="172" font-size="12.5" class="t-muted">their behalf</text>
+
+        <rect x="695" y="80" width="185" height="104" rx="12" class="box-you" stroke-width="1.5"/>
+        <circle cx="719" cy="104" r="13" class="num-you"/><text x="719" y="108.5" text-anchor="middle" font-size="12" class="num-text">4</text>
+        <text x="739" y="109" font-size="16" class="t-title">Customer</text>
+        <text x="711" y="136" font-size="12.5" class="t-muted">Gets the invoice as data</text>
+        <text x="711" y="154" font-size="12.5" class="t-muted">in their accounting system</text>
+        <text x="711" y="172" font-size="12.5" class="t-muted">or the provider's portal</text>
+
+        <!-- main arrows -->
+        <line x1="210" y1="132" x2="241" y2="132" class="arrow" marker-end="url(#mInk)"/>
+        <line x1="435" y1="132" x2="466" y2="132" class="arrow-net" marker-end="url(#mNet)"/>
+        <line x1="660" y1="132" x2="691" y2="132" class="arrow-net" marker-end="url(#mNet)"/>
+        <text x="225" y="206" text-anchor="middle" font-size="12" class="t-muted">you send</text>
+        <text x="225" y="221" text-anchor="middle" font-size="12" class="t-muted">once</text>
+        <text x="565" y="206" text-anchor="middle" font-size="12" fill="currentColor" class="t-muted">Peppol network · automatic · seconds</text>
+
+        <!-- FTA -->
+        <rect x="335" y="292" width="230" height="90" rx="12" class="box-fta" stroke-width="1.5"/>
+        <circle cx="359" cy="316" r="13" class="num-fta"/><text x="359" y="320.5" text-anchor="middle" font-size="12" class="num-text">5</text>
+        <text x="379" y="321" font-size="16" class="t-title">FTA</text>
+        <text x="351" y="346" font-size="12.5" class="t-muted">Gets a copy of the tax data.</text>
+        <text x="351" y="364" font-size="12.5" class="t-muted">Watches, does not block.</text>
+
+        <path d="M340 184 C 340 240, 390 260, 410 288" class="arrow-fta" marker-end="url(#mFta)"/>
+        <path d="M565 184 C 565 240, 510 260, 490 288" class="arrow-fta" marker-end="url(#mFta)"/>
+        <text x="300" y="258" text-anchor="end" font-size="12" class="t-muted">your provider reports</text>
+        <text x="600" y="258" font-size="12" class="t-muted">their provider reports</text>
+      </svg>
+    </div>
+    <div class="grid2">
+      <div class="answer">
+        <strong>Do I send to the provider and to the customer?</strong>
+        <p>No. You send once, to your provider (corner 2). Delivery to the customer and reporting to the FTA are done by the providers, automatically, within seconds. Nobody clicks anything in between.</p>
+      </div>
+      <div class="answer">
+        <strong>Is the FTA in the middle?</strong>
+        <p>No, it sits on the side. The invoice goes provider to provider. The FTA receives a copy of the tax data from both providers. It does not approve each invoice before your customer gets it.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Journey -->
+  <section class="slide" id="journey">
+    <span class="eyebrow">Step by step</span>
+    <h2>Who checks what, and who fixes it</h2>
+    <p class="muted">Pick an outcome to see where the invoice stops and what you do next. These are the same outcomes as the mock provider in <em>Settings › E-invoicing</em>.</p>
+    <div class="scenarios" role="group" aria-label="Outcome">
+      <button type="button" id="sc-accepted" data-sc="accepted" aria-pressed="true">Everything fine</button>
+      <button type="button" id="sc-provider" data-sc="provider" aria-pressed="false">Rejected by your provider</button>
+      <button type="button" id="sc-exchange" data-sc="exchange" aria-pressed="false">Rejected at delivery</button>
+      <button type="button" id="sc-reporting" data-sc="reporting" aria-pressed="false">Rejected by FTA reporting</button>
+      <button type="button" id="sc-down" data-sc="down" aria-pressed="false">Provider unreachable</button>
+    </div>
+    <ol class="journey" id="journey-list">
+      <li data-step="1"><span class="n">1</span><div class="body">
+        <div class="meta"><h3>You post the invoice</h3><span class="tag you">you</span></div>
+        <p>The ERP freezes a copy of everything the e-invoice needs (your details, the customer, lines, VAT). Later edits to the customer card do not change it.</p>
+      </div></li>
+      <li data-step="2"><span class="n">2</span><div class="body">
+        <div class="meta"><h3>The ERP checks it</h3><span class="tag you">our app</span><span class="tag warn">you fix</span></div>
+        <p>Missing data (customer TRN, emirate, item code) shows as <strong>Needs data</strong> with Fix links. Then the official PINT AE rules run on the XML. This catches almost every mistake before anything leaves.</p>
+      </div></li>
+      <li data-step="3"><span class="n">3</span><div class="body">
+        <div class="meta"><h3>Your provider checks it again</h3><span class="tag net">corner 2</span><span class="tag warn">you fix and resend</span></div>
+        <p>Same rules plus its own checks (duplicates, your account). Nothing has reached the customer yet, so a rejection here leaves the invoice editable.</p>
+      </div></li>
+      <li data-step="4"><span class="n">4</span><div class="body">
+        <div class="meta"><h3>Delivered to the customer's provider</h3><span class="tag net">corners 3 → 4</span></div>
+        <p>Over the Peppol network, addressed by the customer's TRN. Their provider puts it in their system or portal.</p>
+      </div></li>
+      <li data-step="5"><span class="n">5</span><div class="body">
+        <div class="meta"><h3>Reported to the FTA</h3><span class="tag fta">corner 5</span></div>
+        <p>The tax data goes to the FTA. From now on the invoice is on the record.</p>
+      </div></li>
+      <li data-step="6"><span class="n">6</span><div class="body">
+        <div class="meta"><h3>Status comes back to the ERP</h3><span class="tag you">our app</span></div>
+        <p>The e-invoice panel on the invoice shows the result. Accepted means delivered and reported.</p>
+      </div></li>
+    </ol>
+    <div class="outcome good" id="outcome" aria-live="polite">
+      <h3 id="outcome-title">Accepted</h3>
+      <p id="outcome-text">Delivered and reported. The invoice is final: Edit and Void are gone. Any correction from now on is a credit note, which travels the same way.</p>
+    </div>
+  </section>
+
+  <!-- 3. Customer -->
+  <section class="slide" id="customer">
+    <span class="eyebrow">The receiving side</span>
+    <h2>What your customer actually gets</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>A file of data, not a PDF</h3>
+        <p>The XML lands in their system: your name and TRN, theirs, invoice number, dates, each line with quantity, price and VAT, and the totals. Their software can turn it into a purchase bill without anyone typing it in.</p>
+        <p class="note">The XML <em>is</em> the legal tax invoice. A PDF can still be sent as a friendly copy, but it is no longer the official one.</p>
+      </div>
+      <div class="card">
+        <h3>Do they need e-invoicing software?</h3>
+        <p>They need a <strong>provider (ASP) account</strong>, not necessarily new software. Options:</p>
+        <ul>
+          <li>Their ERP or accounting tool connects to a provider (what our app will do in Phase 2).</li>
+          <li>The provider's own web portal, where they view and download received invoices.</li>
+        </ul>
+        <p class="note">Every UAE business in scope must have one by its go-live date. A business that is not live yet is handled differently (see <a href="#outside">Customers abroad and not-yet-live</a>).</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Buying -->
+  <section class="slide" id="buying">
+    <span class="eyebrow">Flip it around</span>
+    <h2>When you are the buyer</h2>
+    <div class="grid3">
+      <div class="card">
+        <span class="tag net">UAE supplier, live on e-invoicing</span>
+        <h3>Bills arrive as data</h3>
+        <p>Their invoice reaches you through <em>your</em> provider, not by email. Your ERP can import it as a bill. Receiving into our app is a later phase.</p>
+      </div>
+      <div class="card">
+        <span class="tag warn">Something is wrong on their invoice</span>
+        <h3>Ask for a credit note</h3>
+        <p>The supplier cannot edit or void a sent e-invoice. Wrong price or quantity is fixed with a credit note from them, just as you do for your customers.</p>
+      </div>
+      <div class="card">
+        <span class="tag fta">Input VAT</span>
+        <h3>Your claim must match</h3>
+        <p>The FTA sees what the supplier reported. VAT you reclaim on a purchase should match their e-invoice. Bills with no e-invoice behind them stand out.</p>
+      </div>
+      <div class="card">
+        <span class="tag you">Foreign supplier (e.g. China)</span>
+        <h3>Nothing changes</h3>
+        <p>They are outside UAE e-invoicing. You keep their normal invoice and handle import VAT as today (reverse charge / customs).</p>
+      </div>
+      <div class="card">
+        <span class="tag you">Paying</span>
+        <h3>Money moves as before</h3>
+        <p>E-invoicing moves the invoice, not the payment. Bank transfers, cheques and terms are unchanged.</p>
+      </div>
+      <div class="card">
+        <span class="tag you">Purchase orders</span>
+        <h3>Reference them</h3>
+        <p>Give suppliers your PO number. It travels in the e-invoice, which makes matching the bill to the order automatic.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Rejections -->
+  <section class="slide" id="rejections">
+    <span class="eyebrow">When it does not go through</span>
+    <h2>Why an invoice can be rejected, even when it looks right</h2>
+    <p class="muted">The rules check is done before sending, so most format errors never leave the ERP. What remains are things only the network or the FTA can know.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Cause</th><th>Who rejects</th><th>Is the data "wrong"?</th><th>What you do</th></tr></thead>
+        <tbody>
+          <tr><td>Provider offline, internet down, timeout</td><td><span class="tag warn">not a rejection</span></td><td>No</td><td>Nothing. The app shows <strong>Failed</strong> and retries by itself; or click Retry.</td></tr>
+          <tr><td>Same invoice number sent twice, account not set up, provider-specific check</td><td><span class="tag net">your provider</span></td><td>Sometimes</td><td>Fix and resend. The invoice stays editable.</td></tr>
+          <tr><td>Customer's TRN is valid but they are not registered on the network yet</td><td><span class="tag net">delivery</span></td><td>No</td><td>Confirm with the customer. If they are not live, set their electronic address to "Buyer not on UAE e-invoicing" so it is reported to the FTA only and send them a PDF.</td></tr>
+          <tr><td>Customer's provider refuses it (technical)</td><td><span class="tag net">customer's provider</span></td><td>Rarely</td><td>Check the message; usually a correction with a credit note and a new invoice.</td></tr>
+          <tr><td>TRN has the right shape but is not real or not active at the FTA (a typo)</td><td><span class="tag fta">FTA reporting</span></td><td>Yes</td><td>Correct the customer's TRN. The sent one is on record, so cancel it with a credit note and issue a new invoice.</td></tr>
+          <tr><td>Rules changed (new PINT AE version) before the app was updated</td><td><span class="tag net">your provider</span></td><td>No</td><td>App update. The provider usually announces changes in advance.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="grid2">
+      <div class="answer">
+        <strong>Can the customer reject it?</strong>
+        <p>Not the way they could "send back" a paper invoice. The e-invoice is delivered and reported automatically; their system does not get a veto. If they disagree with it (wrong price, goods not delivered), they tell you, and you issue a credit note. That is the only legal way to undo or reduce an invoice.</p>
+      </div>
+      <div class="answer">
+        <strong>Why rejection timing matters</strong>
+        <p>Before delivery (your provider): nothing happened yet, edit and resend. After delivery or reporting: the customer or FTA has it, so the app locks the invoice and the fix is a credit note. How each provider labels these stages will be confirmed when we connect a real one (Phase 2).</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. Deadline -->
+  <section class="slide" id="deadline">
+    <span class="eyebrow">Ministerial Decision 197/2026</span>
+    <h2>The deadline: 14 business days from the supply</h2>
+    <p>The clock starts on the date of the transaction (the VAT point, normally the invoice date). Within 14 business days the e-invoice must be issued and reported, meaning sent through your provider. It is <strong>your</strong> deadline as the seller. It does not depend on the customer doing anything.</p>
+    <div class="grid2">
+      <div class="card">
+        <h3>Example: invoice dated Monday 2 Nov 2026</h3>
+        <div class="cal" aria-label="November 2026 calendar showing 14 business days from 2 November to 20 November">
+          <span class="dow">Mon</span><span class="dow">Tue</span><span class="dow">Wed</span><span class="dow">Thu</span><span class="dow">Fri</span><span class="dow">Sat</span><span class="dow">Sun</span>
+          <div class="d start"><b>2</b><small>invoice</small></div>
+          <div class="d count"><b>3</b><small>1</small></div>
+          <div class="d count"><b>4</b><small>2</small></div>
+          <div class="d count"><b>5</b><small>3</small></div>
+          <div class="d count"><b>6</b><small>4</small></div>
+          <div class="d we"><b>7</b><small>–</small></div>
+          <div class="d we"><b>8</b><small>–</small></div>
+          <div class="d count"><b>9</b><small>5</small></div>
+          <div class="d count"><b>10</b><small>6</small></div>
+          <div class="d count"><b>11</b><small>7</small></div>
+          <div class="d count"><b>12</b><small>8</small></div>
+          <div class="d count"><b>13</b><small>9</small></div>
+          <div class="d we"><b>14</b><small>–</small></div>
+          <div class="d we"><b>15</b><small>–</small></div>
+          <div class="d count"><b>16</b><small>10</small></div>
+          <div class="d count"><b>17</b><small>11</small></div>
+          <div class="d count"><b>18</b><small>12</small></div>
+          <div class="d count"><b>19</b><small>13</small></div>
+          <div class="d due"><b>20</b><small>report by</small></div>
+          <div class="d we"><b>21</b><small>–</small></div>
+          <div class="d we"><b>22</b><small>–</small></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>In practice</h3>
+        <ul>
+          <li>The <em>E-Invoicing</em> page shows a "Report by" date for every document and flags overdue ones.</li>
+          <li>The app counts Monday to Friday. Public holidays are not counted yet, so its date is on the safe side (never later than the legal one).</li>
+          <li>Late documents carry a penalty per document (the plan records AED 100 each).</li>
+          <li>In <strong>Automatic</strong> mode a complete invoice is sent the moment it is posted, so the deadline only matters for invoices stuck in <em>Needs data</em> or <em>Failed</em>.</li>
+          <li>Transactions within a VAT tax group are excluded for 24 months from 1 Jan 2027.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. Outside -->
+  <section class="slide" id="outside">
+    <span class="eyebrow">Not every customer is on the network</span>
+    <h2>Customers abroad, consumers, and businesses not live yet</h2>
+    <p class="muted">The FTA still wants to know about the sale. When the customer cannot receive it, the e-invoice is addressed to a fixed "FTA only" number, and you send the customer a normal invoice (PDF) as before.</p>
+    <div class="tree">
+      <div class="branch">
+        <div class="who"><span class="tag good">normal</span><h3>UAE business, live on e-invoicing</h3></div>
+        <div class="what"><p>Full flow: delivered to their provider and reported. This is what we built and tested in Phase 1.</p></div>
+      </div>
+      <div class="branch">
+        <div class="who"><span class="tag warn">FTA only</span><h3>UAE business not on e-invoicing yet</h3><span class="note">e.g. smaller company before its go-live</span></div>
+        <div class="what"><p>Addressed to <code>9900000098</code>: reported to the FTA, not delivered. Identify them by trade licence number. Send them the PDF.</p><p class="note">Supported in our app: on the customer, open <em>E-invoicing</em> and under <em>Electronic address</em> click <em>Buyer not on UAE e-invoicing</em>.</p></div>
+      </div>
+      <div class="branch">
+        <div class="who"><span class="tag warn">FTA only</span><h3>Foreign customer: Germany, China, GCC</h3><span class="note">exports</span></div>
+        <div class="what"><p>Addressed to <code>9900000099</code> (export to a buyer not on Peppol): reported to the FTA, and the customer gets your normal invoice by email.</p>
+          <p class="note">GCC is treated as abroad: Saudi Arabia's ZATCA system and the UAE system are not connected. A foreign buyer who is on Peppol (common in Europe) might be reachable over the network; we will confirm that with the provider. In our app exports show as "Not supported yet" until Phase 2.</p></div>
+      </div>
+      <div class="branch">
+        <div class="who"><span class="tag you">no e-invoice</span><h3>Consumer (walk-in, individual)</h3></div>
+        <div class="what"><p>Business-to-consumer sales are outside the current scope. Issue the usual tax invoice or receipt. The app marks these <em>Not applicable</em>.</p></div>
+      </div>
+      <div class="branch">
+        <div class="who"><span class="tag warn">FTA only</span><h3>Deemed supply</h3><span class="note">e.g. goods taken for own use</span></div>
+        <div class="what"><p>Addressed to <code>9900000097</code>: reported only. Not supported yet in our app.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8. FTA -->
+  <section class="slide" id="fta">
+    <span class="eyebrow">Corner 5</span>
+    <h2>What the FTA does with it</h2>
+    <div class="grid3">
+      <div class="card"><span class="tag fta">sees</span><h3>Sales as they happen</h3><p>Instead of waiting for your quarterly VAT return, the FTA gets each invoice's tax data within days of the sale.</p></div>
+      <div class="card"><span class="tag fta">compares</span><h3>Both sides of every sale</h3><p>Your provider reports your sale; your customer's provider reports their purchase. The two should agree, and the totals should agree with each VAT return.</p></div>
+      <div class="card"><span class="tag fta">catches</span><h3>Gaps and fake invoices</h3><p>A purchase claim with no matching sale, or sales missing from a return, now shows up in the data rather than in an audit years later.</p></div>
+    </div>
+    <div class="callout">
+      <strong>It watches; it does not approve.</strong>
+      <p class="muted">Some countries (Saudi Arabia, for example) "clear" each invoice before the buyer may receive it. The UAE model does not: the invoice is delivered right away, and the FTA works from the reported copy.</p>
+    </div>
+    <div class="card">
+      <h3>When it becomes mandatory</h3>
+      <p class="muted">As announced in 2025 (Ministerial Decision 244/2025). Check current dates with the provider or your tax advisor before relying on them.</p>
+      <div class="tablewrap" style="border:0">
+        <table style="min-width:480px">
+          <thead><tr><th>Who</th><th>Appoint a provider by</th><th>Must e-invoice from</th></tr></thead>
+          <tbody>
+            <tr><td>Revenue of AED 50 million or more</td><td>31 Jul 2026</td><td>1 Jan 2027</td></tr>
+            <tr><td>Revenue below AED 50 million</td><td>31 Mar 2027</td><td>1 Jul 2027</td></tr>
+            <tr><td>Government entities</td><td>31 Mar 2027</td><td>1 Oct 2027</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 9. In our app -->
+  <section class="slide" id="app">
+    <span class="eyebrow">Mapping it to the screens</span>
+    <h2>What each status in our app means</h2>
+    <div class="chain" aria-label="Normal status path">
+      <span class="pill">Ready</span><span class="arr">→</span>
+      <span class="pill">Queued</span><span class="arr">→</span>
+      <span class="pill">Submitting</span><span class="arr">→</span>
+      <span class="pill">Submitted</span><span class="arr">→</span>
+      <span class="pill good">Accepted</span>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Status</th><th>Where it is in the flow</th><th>Invoice editable?</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Needs data</strong></td><td>Step 2: something is missing. Fix links point to the customer, item or settings.</td><td>Yes</td></tr>
+          <tr><td><strong>Ready</strong></td><td>Step 2 passed. Waiting for you to submit (Manual mode).</td><td>Yes (rebuilds the XML)</td></tr>
+          <tr><td><strong>Queued</strong></td><td>Waiting its turn in the background sender.</td><td>No (Cancel to unlock)</td></tr>
+          <tr><td><strong>Submitting</strong></td><td>Being sent to your provider (corner 2) right now.</td><td>No</td></tr>
+          <tr><td><strong>Submitted</strong></td><td>Your provider has it; delivery and reporting in progress (steps 4–5).</td><td>No</td></tr>
+          <tr><td><strong>Accepted</strong></td><td>Delivered and reported. Final.</td><td>No, credit note only</td></tr>
+          <tr><td><strong>Rejected</strong></td><td>Stopped at a check. The panel says which stage: provider, delivery or reporting.</td><td>Provider stage: yes. Others: no</td></tr>
+          <tr><td><strong>Failed</strong></td><td>Could not reach the provider. Retries automatically.</td><td>No</td></tr>
+          <tr><td><strong>Not applicable</strong></td><td>Consumer customer; no e-invoice needed.</td><td>Yes</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Today the provider is a mock inside our server. It behaves like corners 2 to 5 but sends nothing anywhere. Phase 2 swaps it for a real provider's test account; the screens and statuses stay the same.</p>
+  </section>
+
+  <!-- 10. Glossary -->
+  <section class="slide" id="words">
+    <span class="eyebrow">Glossary</span>
+    <h2>The words, in one line each</h2>
+    <dl class="gloss">
+      <dt>ASP</dt><dd>Accredited Service Provider: a company the FTA approved to send and receive e-invoices for businesses. "Provider" on this page.</dd>
+      <dt>Peppol</dt><dd>The international network the providers use to pass invoices to each other, like a postal system for invoices.</dd>
+      <dt>PINT AE</dt><dd>The UAE version of the Peppol invoice format: which fields exist and which rules they must meet.</dd>
+      <dt>XML / UBL</dt><dd>The file format of the invoice. UBL is the standard layout; XML is the text format it is written in.</dd>
+      <dt>Validation</dt><dd>Running the official rules on the file. Our app does it before sending; the provider does it again.</dd>
+      <dt>TRN</dt><dd>Tax Registration Number, 15 digits. For e-invoicing it must start with 1 and end with 03. Its first 10 digits are the network address.</dd>
+      <dt>Endpoint</dt><dd>The network address an invoice is sent to. Normally derived from the TRN; <code>99000000xx</code> numbers mean "FTA only".</dd>
+      <dt>Credit note</dt><dd>The only way to correct or cancel a sent e-invoice. It gets its own e-invoice (type 381).</dd>
+      <dt>Type 380 / 381</dt><dd>Tax invoice / tax credit note. 480 and 81 are the same for documents with only exempt or out-of-scope lines.</dd>
+      <dt>VAT point</dt><dd>The date the supply happens for VAT; the 14-business-day clock starts here.</dd>
+    </dl>
+  </section>
+</div>
+
+<script>
+(function () {
+  var scenarios = {
+    accepted: { steps: {}, cls: "good", title: "Accepted",
+      text: "Delivered and reported. The invoice is final: Edit and Void are gone. Any correction from now on is a credit note, which travels the same way." },
+    provider: { steps: { 3: "stop", 4: "skip", 5: "skip" }, cls: "bad", title: "Rejected by your provider",
+      text: "Nothing reached the customer or the FTA. The panel shows the provider's message. The invoice stays editable: fix it and click Submit again." },
+    exchange: { steps: { 4: "stop", 5: "skip" }, cls: "bad", title: "Rejected at delivery",
+      text: "Your provider accepted it, but the customer's side could not take it (for example, they are not registered on the network). The invoice locks. Check with the customer; the correction is a credit note and, if needed, a new invoice addressed differently." },
+    reporting: { steps: { 5: "stop" }, cls: "bad", title: "Rejected by FTA reporting",
+      text: "The FTA did not accept the tax data (for example, a TRN that is not real). The invoice locks. Correct the data, then cancel with a credit note and issue a new invoice." },
+    down: { steps: { 3: "pause", 4: "skip", 5: "skip" }, cls: "warn", title: "Failed: provider unreachable",
+      text: "Not a rejection. The app keeps the invoice locked and retries automatically, showing the next attempt time. You can also click Retry now once the provider is back." }
+  };
+  var list = document.getElementById("journey-list");
+  var box = document.getElementById("outcome");
+  var title = document.getElementById("outcome-title");
+  var text = document.getElementById("outcome-text");
+  var buttons = document.querySelectorAll(".scenarios button");
+  function show(key) {
+    var sc = scenarios[key];
+    buttons.forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.sc === key ? "true" : "false"); });
+    list.querySelectorAll("li").forEach(function (li) {
+      var n = Number(li.dataset.step);
+      var state = sc.steps[n];
+      li.classList.remove("stop", "skipped", "pause", "done");
+      if (state === "stop") li.classList.add("stop");
+      else if (state === "pause") li.classList.add("pause");
+      else if (state === "skip") li.classList.add("skipped");
+      else if (key === "accepted") li.classList.add("done");
+      if (key !== "accepted" && n === 6) li.classList.remove("skipped");
+    });
+    box.className = "outcome " + sc.cls;
+    title.textContent = sc.title;
+    text.textContent = sc.text;
+  }
+  buttons.forEach(function (b) { b.addEventListener("click", function () { show(b.dataset.sc); }); });
+  show("accepted");
+})();
+</script>

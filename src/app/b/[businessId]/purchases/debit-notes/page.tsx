@@ -7,6 +7,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { DATE_PATTERN } from "@/lib/params";
 import { listDebitNotes } from "@/modules/debit-notes/debit-note-service";
 import { DebitNoteTable } from "@/modules/debit-notes/debit-note-table";
+import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata = { title: "Debit Notes" };
 
@@ -26,6 +27,7 @@ export default async function DebitNoteListPage({
 
   return (
     <div className="page-container">
+      <LiveRefresh />
       <PageHeader
         title="Debit Notes"
         description="Draft, post, and track supplier debit notes."

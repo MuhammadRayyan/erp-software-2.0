@@ -2,8 +2,8 @@ import { assertMutationPermission, assertSavePermission } from "@/core/permissio
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
-import { businessTaxSettings, customers, salesCreditNoteLines, salesCreditNotes, salesInvoices } from "@/core/db/business-schema";
-import {     quantityMicrosToInput } from "@/modules/accounting/calculations/money";
+import { customers, salesCreditNoteLines, salesCreditNotes, salesInvoices } from "@/core/db/business-schema";
+import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { postCreditNote } from "@/modules/accounting/services/credit-note-posting-service";
 import { allocateNumber, hasDraftReference } from "@/modules/accounting/services/numbering-service";
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
@@ -19,6 +19,7 @@ import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine 
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
+import { recordEInvoiceAtPosting, recordSourceVoided } from "@/modules/einvoicing/outbox/document-service";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
@@ -353,6 +354,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         context.sqlite.prepare("DELETE FROM sales_credit_note_allocations WHERE credit_note_id = ? AND sales_invoice_id = ?").run(id, data.sourceInvoiceId);
       }
       context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
+      recordEInvoiceAtPosting(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: id, reason: replace ? "amended" : "posted" });
     }
 
     try {
@@ -445,6 +447,7 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
     reverseTransaction(context.sqlite, { originalSourceType: "sales_credit_note", originalSourceId: noteId, reversalSourceType: "sales_credit_note_void", reversalSourceId: noteId, date: getBusinessTodayIso(), description: `Void Sales Credit Note ${note.creditNoteNumber}` });
     reverseTaxEntries(context.sqlite, { originalSourceType: "sales_credit_note", sourceId: noteId, reversalSourceType: "sales_credit_note_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
+    recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: noteId });
 
     try {
       recordActivity(businessId, {

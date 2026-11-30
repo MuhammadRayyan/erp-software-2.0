@@ -8,6 +8,7 @@ import { listGoodsReceipts } from "@/modules/inventory/goods-receipt-service";
 import { GoodsReceiptTable, type GoodsReceiptRow } from "@/modules/inventory/goods-receipt-table";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
+import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata = { title: "Goods Receipts" };
 
@@ -24,6 +25,7 @@ export default async function GoodsReceiptsPage({
 
   return (
     <div className="page-container">
+      <LiveRefresh />
       <PageHeader
         title="Goods Receipts"
         description="Supplier receipts update physical stock valuation."
