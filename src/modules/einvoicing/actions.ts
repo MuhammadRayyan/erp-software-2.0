@@ -17,7 +17,8 @@ import {
 } from "./einvoice-service";
 import { eInvoiceSettingsInputSchema, saveEInvoiceSettings } from "./settings-service";
 
-export type EInvoiceActionResult = { error?: string; fieldErrors?: Record<string, string[]>; message?: string };
+/** `warning`: the action ran but the outcome still needs the user (e.g. data still missing). */
+export type EInvoiceActionResult = { error?: string; fieldErrors?: Record<string, string[]>; message?: string; warning?: string };
 
 function message(error: unknown, fallback: string) {
   return error instanceof Error ? error.message.replace(/^PERMISSION_DENIED:\s*/, "") : fallback;
@@ -68,7 +69,8 @@ export async function recheckEInvoiceAction(businessId: string, sourceType: "sal
     const result = recheckEInvoice(businessId, user.id, sourceType, sourceId);
     kickBackgroundRunner(businessId);
     revalidate(businessId);
-    return { message: result.status === "NeedsData" ? "Some data is still missing." : result.status === "NotApplicable" ? "This document is not e-invoiced." : `E-invoice ${result.status === "Queued" ? "built and queued" : "ready"}.` };
+    if (result.status === "NeedsData") return { warning: "Some information is still missing." };
+    return { message: result.status === "NotApplicable" ? "This document does not need an e-invoice." : `E-invoice ${result.status === "Queued" ? "built and queued" : "ready to send"}.` };
   } catch (error) {
     return { error: message(error, "The e-invoice could not be re-checked.") };
   }

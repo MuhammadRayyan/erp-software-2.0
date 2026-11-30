@@ -7,6 +7,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { DATE_PATTERN } from "@/lib/params";
 import { CreditNoteTable } from "@/modules/sales-credit-notes/credit-note-table";
 import { listCreditNotes } from "@/modules/sales-credit-notes/credit-note-service";
+import { eInvoiceStatusesForList } from "@/modules/einvoicing/einvoice-service";
 
 export const metadata = { title: "Sales Credit Notes" };
 
@@ -35,7 +36,7 @@ export default async function CreditNotesPage({
         </Button>
       </PageHeader>
       {notes.length ? (
-        <CreditNoteTable businessId={businessId} creditNotes={notes} initialFrom={from} initialTo={to} />
+        <CreditNoteTable businessId={businessId} creditNotes={notes} initialFrom={from} initialTo={to} eInvoiceStatuses={eInvoiceStatusesForList(businessId, user.id, "sales_credit_note", notes.map((note) => note.id))} />
       ) : (
         <EmptyState
           icon={<FileMinus2 className="mx-auto mb-3 size-7 text-muted-foreground" />}

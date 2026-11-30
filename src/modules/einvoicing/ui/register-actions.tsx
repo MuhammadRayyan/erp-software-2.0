@@ -23,12 +23,12 @@ export function RegisterBulkActions({ businessId, canSubmit, readyCount, needsDa
     <>
       {needsDataCount > 0 && (
         <Button variant="secondary" disabled={pending !== null} onClick={() => run("recheck", () => recheckAllNeedsDataAction(businessId))}>
-          <RefreshCw className="size-4" /> {pending === "recheck" ? "Checking…" : `Re-check ${needsDataCount}`}
+          <RefreshCw className="size-4" /> {pending === "recheck" ? "Checking…" : `Check ${needsDataCount} again`}
         </Button>
       )}
       {readyCount > 0 && (
         <Button disabled={pending !== null} onClick={() => run("submit", () => submitAllReadyAction(businessId))}>
-          <Send className="size-4" /> {pending === "submit" ? "Queuing…" : `Submit ${readyCount} ready`}
+          <Send className="size-4" /> {pending === "submit" ? "Queuing…" : `Send ${readyCount} ready`}
         </Button>
       )}
     </>

@@ -23,8 +23,9 @@ import { ApplyNoteCreditBanner } from "@/modules/settlement/apply-note-credit-ba
 import { ApplyCreditModal } from "@/modules/sales-invoices/apply-credit-modal";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
-import { EInvoicePanel } from "@/modules/einvoicing/ui/einvoice-panel";
-import { eInvoiceSourceLock } from "@/modules/einvoicing/einvoice-service";
+import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
+import { eInvoiceSourceLock, getEInvoicePanel } from "@/modules/einvoicing/einvoice-service";
+import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
 
 export default async function InvoiceViewPage({ params, searchParams }: { params: Promise<{ businessId: string; invoiceId: string }>; searchParams: Promise<{ notice?: string; composeEmail?: string }> }) {
   const { businessId, invoiceId } = await params;
@@ -127,6 +128,8 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
     record.customer.email ?? ""
   );
   const emailDefaults = buildDocumentEmailDefaults(emailContext, emailContext.to);
+  const eInvoice = getEInvoicePanel(businessId, user.id, "sales_invoice", invoice.id);
+  const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_invoice", sourceId: invoice.id, editHref: `/b/${businessId}/sales/invoices/${invoice.id}/edit` });
   return (
     <div className="page-container">
       <NoticeToast message={notice} />
@@ -143,6 +146,8 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
             <h1 className="page-title tabular">{invoice.invoiceNumber}</h1>
             <DocumentStatusBadge status={invoice.documentStatus} />
             {record.paymentStatus && <PaymentStatusBadge status={record.paymentStatus} />}
+            <AmendedBadge journals={record.amendmentJournals} />
+            <EInvoiceHeaderBadge panel={eInvoice} />
           </div>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
@@ -171,14 +176,6 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
                 ) : (
                   <span className="text-sm text-muted-foreground">No ledger impact</span>
                 )}
-                {record.amendmentJournals.length > 0 && (
-                  <span className="text-sm text-muted-foreground">
-                    Amended {record.amendmentJournals.filter((row) => row.kind === "superseded").length}× · earlier postings{" "}
-                    {record.amendmentJournals.map((row, index) => (
-                      <span key={row.id}>{index > 0 && ", "}<Link href={`/b/${businessId}/accounting/journal/${row.id}`} className="tabular underline hover:text-foreground">{row.entryNumber}</Link>{row.kind === "reversal" ? " (reversal)" : ""}</span>
-                    ))}
-                  </span>
-                )}
               </>
             )}
           </div>
@@ -193,17 +190,17 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
           approval={getLatestApprovalForEntity(businessId, user.id, "sales_invoice", invoice.id)}
         />
       </div>
-      <div className="no-print">
-        <EInvoicePanel businessId={businessId} userId={user.id} sourceType="sales_invoice" sourceId={invoice.id} editHref={`/b/${businessId}/sales/invoices/${invoice.id}/edit`} />
-      </div>
+      <EInvoiceAttentionNotice panel={eInvoice} />
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
         documentNumber={invoice.invoiceNumber}
+        extraTabs={eInvoiceTab ? [eInvoiceTab] : []}
       >
         <DocumentFlowStepper steps={flowSteps} />
+        <PostingHistory businessId={businessId} journals={record.amendmentJournals} />
       {availableNoteCredits.length > 0 && (
         <ApplyNoteCreditBanner
           businessId={businessId}

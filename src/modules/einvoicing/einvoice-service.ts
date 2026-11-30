@@ -53,15 +53,18 @@ export function submitEInvoice(businessId: string, userId: string, documentId: s
   assertMutationPermission(businessId, userId, "einvoicing", "submit");
   const { sqlite, row } = requireDocument(businessId, userId, documentId);
   requireActive(sqlite);
-  if (row.status !== "Ready" && row.status !== "Rejected") {
-    throw new Error(row.status === "NeedsData" ? "Fix the listed issues first, then re-check." : `An e-invoice in status ${row.status} cannot be submitted.`);
+  if (row.status === "Rejected" && row.rejection_stage !== "provider") {
+    throw new Error("This e-invoice was rejected after it was transmitted and cannot be sent again. Correct it with a credit note.");
   }
-  if (!row.xml_payload) throw new Error("Re-check the document to build its e-invoice first.");
+  if (row.status !== "Ready" && row.status !== "Rejected") {
+    throw new Error(row.status === "NeedsData" ? "Fix the listed issues first, then check again." : `An e-invoice in status ${row.status} cannot be submitted.`);
+  }
+  if (!row.xml_payload) throw new Error("Click \"Check again\" to build the e-invoice first.");
   const now = new Date();
   sqlite.transaction(() => {
     const changed = sqlite.prepare(`
       UPDATE einvoice_documents SET status = 'Queued', rejection_stage = NULL, last_error = NULL, next_attempt_at = NULL, updated_at = ?
-      WHERE id = ? AND status IN ('Ready', 'Rejected')
+      WHERE id = ? AND (status = 'Ready' OR (status = 'Rejected' AND rejection_stage = 'provider'))
     `).run(now.toISOString(), row.id).changes;
     if (!changed) throw new Error("The e-invoice changed meanwhile. Refresh and try again.");
     enqueueOrExpediteJob(sqlite, { kind: JOB_SUBMIT, dedupeKey: row.id, payload: { documentId: row.id } }, now);
@@ -172,6 +175,25 @@ export function eInvoiceSourceLock(businessId: string, userId: string, sourceTyp
   return eInvoiceLockReason(context(businessId, userId), sourceType, sourceId, "fiscal");
 }
 
+/**
+ * E-invoice status per document for a list page, or null when the column should not show
+ * (no View permission, or e-invoicing is off and was never used in this business).
+ */
+export function eInvoiceStatusesForList(businessId: string, userId: string, sourceType: EInvoiceSourceType, sourceIds: string[]): Record<string, EInvoiceStatus> | null {
+  if (!hasActionPermission(businessId, userId, "einvoicing", "view")) return null;
+  const sqlite = context(businessId, userId);
+  const used = eInvoicingActive(readEInvoiceSettings(sqlite)) || Boolean(sqlite.prepare("SELECT 1 FROM einvoice_documents LIMIT 1").get());
+  if (!used) return null;
+  const result: Record<string, EInvoiceStatus> = {};
+  if (!sourceIds.length) return result;
+  const rows = sqlite.prepare(`
+    SELECT source_id, status FROM einvoice_documents
+    WHERE source_type = ? AND source_id IN (SELECT value FROM json_each(?))
+  `).all(sourceType, JSON.stringify(sourceIds)) as { source_id: string; status: EInvoiceStatus }[];
+  for (const row of rows) result[row.source_id] = row.status;
+  return result;
+}
+
 export type EInvoiceAttempt = {
   attemptNumber: number;
   status: string;
@@ -219,6 +241,11 @@ export type EInvoicePanelData = {
 };
 
 const OPEN_STATUSES: EInvoiceStatus[] = ["NeedsData", "Ready", "Queued", "Submitting", "Submitted", "Rejected", "Failed", "Held"];
+const OPEN_LIST = OPEN_STATUSES.map((status) => `'${status}'`).join(", ");
+/** The user has to act: missing data, refused, on hold, retries used up, or past the reporting deadline. */
+const ATTENTION_SQL = `(d.status IN ('NeedsData', 'Rejected', 'Held') OR (d.status = 'Failed' AND d.next_attempt_at IS NULL) OR (d.status IN (${OPEN_LIST}) AND d.report_due_date < @today))`;
+/** On its way: queued, being sent, waiting for the final status, or failed with an automatic retry pending. */
+const IN_PROGRESS_SQL = "(d.status IN ('Queued', 'Submitting', 'Submitted') OR (d.status = 'Failed' AND d.next_attempt_at IS NOT NULL))";
 
 export function isOverdue(row: Pick<EInvoiceDocumentRow, "status" | "report_due_date">, today: string) {
   return Boolean(row.report_due_date && OPEN_STATUSES.includes(row.status) && row.report_due_date < today);
@@ -292,7 +319,7 @@ export function getEInvoiceXml(businessId: string, userId: string, documentId: s
   return { xml: row.xml_payload, filename: `${number.replace(/[^A-Za-z0-9._-]+/g, "_")}-einvoice.xml` };
 }
 
-export type RegisterFilter = "open" | "all" | "NeedsData" | "Ready" | "Queued" | "Submitted" | "Accepted" | "Rejected" | "Failed" | "Held" | "NotApplicable" | "overdue";
+export type RegisterFilter = "open" | "attention" | "in_progress" | "all" | "NeedsData" | "Ready" | "Queued" | "Submitted" | "Accepted" | "Rejected" | "Failed" | "Held" | "NotApplicable" | "overdue";
 
 export type RegisterRow = {
   id: string;
@@ -323,6 +350,11 @@ export function listEInvoiceRegister(businessId: string, userId: string, filter:
   } else if (filter === "overdue") {
     where.push(`d.status IN (${OPEN_STATUSES.map(() => "?").join(", ")}) AND d.report_due_date < ?`);
     params.push(...OPEN_STATUSES, today);
+  } else if (filter === "attention") {
+    where.push(ATTENTION_SQL.replace("@today", "?"));
+    params.push(today);
+  } else if (filter === "in_progress") {
+    where.push(IN_PROGRESS_SQL);
   } else if (filter === "Submitted") {
     where.push("d.status IN ('Submitting', 'Submitted')");
   } else if (filter !== "all") {
@@ -352,8 +384,12 @@ export function listEInvoiceRegister(businessId: string, userId: string, filter:
   `).all(...params) as Record<string, string | number | null>[];
   const counts = Object.fromEntries((sqlite.prepare("SELECT status, COUNT(*) AS n FROM einvoice_documents GROUP BY status").all() as { status: string; n: number }[]).map((r) => [r.status, r.n]));
   const overdueCount = (sqlite.prepare(`SELECT COUNT(*) AS n FROM einvoice_documents WHERE status IN (${OPEN_STATUSES.map(() => "?").join(", ")}) AND report_due_date < ?`).get(...OPEN_STATUSES, today) as { n: number }).n;
+  const attentionCount = (sqlite.prepare(`SELECT COUNT(*) AS n FROM einvoice_documents d WHERE ${ATTENTION_SQL.replace("@today", "?")}`).get(today) as { n: number }).n;
+  const inProgressCount = (sqlite.prepare(`SELECT COUNT(*) AS n FROM einvoice_documents d WHERE ${IN_PROGRESS_SQL}`).get() as { n: number }).n;
+  const openCount = OPEN_STATUSES.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
+  const allCount = Object.values(counts).reduce((sum, n) => sum + n, 0);
   return {
-    counts: { ...counts, overdue: overdueCount } as Record<string, number>,
+    counts: { ...counts, overdue: overdueCount, attention: attentionCount, in_progress: inProgressCount, open: openCount, all: allCount } as Record<string, number>,
     rows: rows.map((row): RegisterRow => {
       const validation = parseValidation(row.validation_json as string | null);
       const firstIssue = validation.readiness.find((entry) => entry.severity === "error")?.message

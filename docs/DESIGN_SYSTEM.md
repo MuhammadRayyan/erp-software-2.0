@@ -95,6 +95,8 @@ All tabular interfaces across the application must use one of three canonical pa
 ### Paradigm C — Read-Only Detail & Financial Report Tables
 - Used by Document Paper Views (`DocumentViewLayout`), Activity Logs, Statements, Trial Balance / P&L / Balance Sheet, and HR Payroll EOSB breakdowns.
 - Applies `.data-panel` and `.data-table` styling without inline row-selection checkboxes, pairing clickable source numbers and comparative drill-down triggers with semantic `StatusBadge` indicators and aligned `.col-numeric` figures.
+- **Detail-page tabs**: `DocumentViewLayout` shows *Document View (Paper)*, *Operational & Ledger* and any module tab passed in `extraTabs` (e.g. *E-invoice*), with an optional status dot. The open tab lives in `?tab=` so header badges, list cells and reloads open it; keep secondary information (history, technical detail, integrations) in a tab rather than above the document. A header badge that summarises a tab links to it (`?tab=…`), and a one-line notice above the tabs appears only when the user must act.
+- **Progress trackers** reuse [DocumentFlowStepper](../src/components/documents/document-flow-stepper.tsx) (`completed`, `current`, `pending`, `skipped`, and `error` for a step that ended badly).
 
 ---
 

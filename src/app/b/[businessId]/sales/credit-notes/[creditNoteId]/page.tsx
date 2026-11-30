@@ -16,8 +16,8 @@ import { DocumentViewLayout } from "@/modules/document-templates/components/docu
 import { getNoteCreditPanelData } from "@/modules/settlement/party-credit-service";
 import { NoteCreditPanel } from "@/modules/settlement/note-credit-panel";
 import { getBusinessTodayIso } from "@/core/format";
-import { EInvoicePanel } from "@/modules/einvoicing/ui/einvoice-panel";
-import { eInvoiceSourceLock } from "@/modules/einvoicing/einvoice-service";
+import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
+import { eInvoiceSourceLock, getEInvoicePanel } from "@/modules/einvoicing/einvoice-service";
 
 export default async function CreditNoteViewPage({ params, searchParams }: { params: Promise<{ businessId: string; creditNoteId: string }>; searchParams: Promise<{ notice?: string }> }) {
   const { businessId, creditNoteId } = await params;
@@ -82,6 +82,8 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
   );
   const emailDefaults = buildDocumentEmailDefaults(emailContext, customer.email ?? "");
 
+  const eInvoice = getEInvoicePanel(businessId, user.id, "sales_credit_note", note.id);
+  const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_credit_note", sourceId: note.id, editHref: `/b/${businessId}/sales/credit-notes/${note.id}/edit` });
   return (
     <div className="page-container">
       <NoticeToast message={notice} />
@@ -94,7 +96,7 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
       />
       <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
         <div>
-          <div className="flex flex-wrap items-center gap-2"><h1 className="page-title tabular">{note.creditNoteNumber}</h1><StatusBadge status={note.documentStatus} /></div>
+          <div className="flex flex-wrap items-center gap-2"><h1 className="page-title tabular">{note.creditNoteNumber}</h1><StatusBadge status={note.documentStatus} /><EInvoiceHeaderBadge panel={eInvoice} /></div>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
               {customer.name}
@@ -107,9 +109,7 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
         <CreditNoteViewActions businessId={businessId} noteId={note.id} creditNoteNumber={note.creditNoteNumber} documentStatus={note.documentStatus} journalEntryId={record.journal?.id ?? null} emailDefaults={emailDefaults} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_credit_note", note.id)} />
       </div>
       <DocumentFlowStepper steps={flowSteps} className="no-print" />
-      <div className="no-print">
-        <EInvoicePanel businessId={businessId} userId={user.id} sourceType="sales_credit_note" sourceId={note.id} editHref={`/b/${businessId}/sales/credit-notes/${note.id}/edit`} />
-      </div>
+      <EInvoiceAttentionNotice panel={eInvoice} />
       {creditPanel && (
         <div className="no-print">
           <NoteCreditPanel businessId={businessId} side="customer" noteId={note.id} baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
@@ -122,6 +122,7 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
         documentNumber={note.creditNoteNumber}
+        extraTabs={eInvoiceTab ? [eInvoiceTab] : []}
       >
         {currency !== access.business.currency && <section aria-label="Currency snapshot" className="mb-5 rounded-lg border border-border bg-surface-raised p-4"><dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4"><div><dt className="text-xs text-muted-foreground">Inherited rate</dt><dd className="money mt-1">1 {currency} = {note.exchangeRateToBase} {access.business.currency}</dd></div><div><dt className="text-xs text-muted-foreground">Rate date</dt><dd className="mt-1">{formatDate(note.exchangeRateDate)}</dd></div><div><dt className="text-xs text-muted-foreground">Rate source</dt><dd className="mt-1">{note.exchangeRateSource}</dd></div><div><dt className="text-xs text-muted-foreground">Base reduction</dt><dd className="money mt-1 font-semibold">{formatMoney(note.baseTotalMinor, access.business.currency)}</dd></div></dl><p className="mt-3 text-xs text-muted-foreground">The linked invoice snapshot is reused, avoiding an artificial FX difference.</p></section>}
         <article className="rounded-xl border border-border bg-surface-raised shadow-sm p-5 sm:p-7 dark:shadow-none">

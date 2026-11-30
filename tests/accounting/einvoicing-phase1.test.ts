@@ -23,7 +23,7 @@ const { saveInventoryItem } = await import("../../src/modules/inventory/inventor
 const { saveEInvoiceSettings } = await import("../../src/modules/einvoicing/settings-service");
 const { getEInvoiceDocumentBySource, parseValidation, JOB_SUBMIT, JOB_POLL, JOB_VALIDATE } = await import("../../src/modules/einvoicing/outbox/document-service");
 const { handleSubmitJob, handlePollJob, handleValidateJob } = await import("../../src/modules/einvoicing/outbox/processor");
-const { submitEInvoice, retryEInvoice, recheckEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister, getEInvoicePanel } = await import("../../src/modules/einvoicing/einvoice-service");
+const { submitEInvoice, retryEInvoice, recheckEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister, getEInvoicePanel, eInvoiceStatusesForList } = await import("../../src/modules/einvoicing/einvoice-service");
 const { validatePintAe104, pintAe104ArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/v1.0.4/validator");
 const { SourceLockedError } = await import("../../src/modules/documents/source-mutability");
 
@@ -371,6 +371,9 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.equal(doc(id).status, "Rejected");
     assert.equal(doc(id).rejection_stage, "reporting");
     assert.throws(() => updateInvoice(businessId, adminId, id, invoiceInput([{ unitPrice: "96.00" }]), "post"), /rejected after it was transmitted/);
+    // The same file cannot simply be sent again: the correction is a credit note.
+    assert.throws(() => submitEInvoice(businessId, adminId, doc(id).id), /credit note/);
+    assert.equal(getEInvoicePanel(businessId, adminId, "sales_invoice", id).document?.rebuildable, false);
     enable({ mockScenario: "accepted" });
   });
 
@@ -476,6 +479,25 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.equal(panel.document?.status, "Accepted");
     assert.ok(panel.attempts.length >= 1);
     assert.equal(getInvoice(businessId, adminId, any.sourceId)?.invoice.documentStatus ?? "posted", "posted");
+  });
+
+  await t.test("grouped register filters and list-page statuses agree with the per-status counts", () => {
+    const { counts } = listEInvoiceRegister(businessId, adminId, "all");
+    const attention = listEInvoiceRegister(businessId, adminId, "attention");
+    assert.equal(attention.rows.length, Math.min(counts.attention, 500));
+    assert.ok(attention.rows.every((row) => ["NeedsData", "Rejected", "Held", "Failed"].includes(row.status) || row.overdue));
+    const inProgress = listEInvoiceRegister(businessId, adminId, "in_progress");
+    assert.equal(inProgress.rows.length, counts.in_progress);
+    assert.ok(inProgress.rows.every((row) => ["Queued", "Submitting", "Submitted", "Failed"].includes(row.status)));
+    assert.equal(counts.all, Object.entries(counts).filter(([key]) => /^[A-Z]/.test(key)).reduce((sum, [, n]) => sum + n, 0));
+
+    const sample = listEInvoiceRegister(businessId, adminId, "all").rows.filter((row) => row.sourceType === "sales_invoice").slice(0, 5);
+    const statuses = eInvoiceStatusesForList(businessId, adminId, "sales_invoice", [...sample.map((row) => row.sourceId), "missing-id"]);
+    assert.ok(statuses);
+    for (const row of sample) assert.equal(statuses[row.sourceId], row.status);
+    assert.equal(statuses["missing-id"], undefined);
+    // Users without e-invoicing View get no column at all.
+    assert.equal(eInvoiceStatusesForList(businessId, "user-without-membership", "sales_invoice", []), null);
   });
 
   await t.test("a standard user without e-invoicing submit permission cannot submit", () => {

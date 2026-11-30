@@ -4,6 +4,18 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-11-30 (E-invoicing Phase 1: e-invoice tab and simpler screens — not yet released)
+
+On branch `feat/einvoicing-phase-1`, after the owner's first dev-server test; no schema change. Details: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) section 6.6, *UI rework*.
+
+- **E-invoice tab** on sales invoices and credit notes, next to *Document View* and *Operational & Ledger*, instead of a panel above the document. The header shows a small "E-invoice: <status>" badge that opens it, and a one-line notice only when something needs the user. The tab leads with a plain-language status, the next action and a Prepare → Check → Send → Result tracker; missing data is grouped by record with one Edit button each; rule ids, the UUID and the **XML download** moved to a collapsed *Technical details* section.
+- **Tabs stay in the URL** (`?tab=einvoice`, `?tab=operations`) on every document page that uses the shared document view, so links and reloads open the right tab; on phones the tab labels shorten and the bar scrolls.
+- **Lists**: an E-invoice column on sales invoices and credit notes once e-invoicing is in use; the list's Edit action is hidden while an e-invoice locks the document.
+- **Register**: seven grouped filters (Needs attention, Ready to send, In progress, …) instead of twelve, a clearer test-mode banner and "in N days" deadlines.
+- **Fix**: an e-invoice rejected after transmission (buyer side or FTA reporting) can no longer be sent again; the tab explains the correction and offers *Create credit note*. A "Check again" that still finds missing data shows a warning, not a success message.
+- **Amended invoices** (sales and purchase): an "Amended N×" badge replaces the line of journal numbers in the header; the earlier postings are listed in a *Posting history* table on the ledger tab.
+- **Tests**: grouped register filters and list statuses (Phase 1 suite now 24), a resend-after-reporting-rejection check, and a two-scenario browser test through the tab that can save screenshots of every state.
+
 ## 2026-11-29 (E-invoicing Phase 1: e-invoice core with the mock provider — schema v53, not yet released)
 
 On branch `feat/einvoicing-phase-1`, awaiting the owner's test on the dev server. Plan record and checklist: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) sections 6.6–6.7.

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Download, RefreshCw, Send } from "lucide-react";
+import { RefreshCw, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { EInvoiceStatus } from "@/modules/einvoicing/outbox/document-service";
 import {
@@ -16,8 +16,8 @@ import {
   type EInvoiceActionResult,
 } from "@/modules/einvoicing/actions";
 
-export function EInvoicePanelActions({
-  businessId, sourceType, sourceId, documentId, status, rebuildable, hasXml, active, canSubmit, canConfigure, autoRefresh,
+export function EInvoiceActions({
+  businessId, sourceType, sourceId, documentId, status, rebuildable, active, canSubmit, canConfigure, autoRefresh,
 }: {
   businessId: string;
   sourceType: "sales_invoice" | "sales_credit_note";
@@ -25,7 +25,6 @@ export function EInvoicePanelActions({
   documentId: string | null;
   status: EInvoiceStatus | null;
   rebuildable: boolean;
-  hasXml: boolean;
   active: boolean;
   canSubmit: boolean;
   canConfigure: boolean;
@@ -46,6 +45,7 @@ export function EInvoicePanelActions({
     try {
       const result = await action();
       if (result.error) toast.error(result.error);
+      else if (result.warning) toast.warning(result.warning);
       else if (result.message) toast.success(result.message);
       router.refresh();
     } finally {
@@ -56,9 +56,9 @@ export function EInvoicePanelActions({
   const busy = pending !== null;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {canSubmit && active && documentId && (status === "Ready" || status === "Rejected") && (
+      {canSubmit && active && documentId && (status === "Ready" || (status === "Rejected" && rebuildable)) && (
         <Button size="sm" disabled={busy} onClick={() => run("submit", () => submitEInvoiceAction(businessId, documentId))}>
-          <Send className="size-3.5" /> {pending === "submit" ? "Queuing…" : status === "Rejected" ? "Submit again" : "Submit e-invoice"}
+          <Send className="size-3.5" /> {pending === "submit" ? "Queuing…" : status === "Rejected" ? "Send again" : "Send e-invoice"}
         </Button>
       )}
       {canSubmit && active && documentId && status === "Failed" && (
@@ -68,7 +68,7 @@ export function EInvoicePanelActions({
       )}
       {canSubmit && documentId && status === "Queued" && (
         <Button size="sm" variant="secondary" disabled={busy} onClick={() => run("cancel", () => cancelQueuedEInvoiceAction(businessId, documentId))}>
-          Cancel submission
+          Cancel sending
         </Button>
       )}
       {canSubmit && documentId && status === "Submitted" && (
@@ -83,16 +83,8 @@ export function EInvoicePanelActions({
       )}
       {canSubmit && active && rebuildable && (
         <Button size="sm" variant="secondary" disabled={busy} onClick={() => run("recheck", () => recheckEInvoiceAction(businessId, sourceType, sourceId))}>
-          <RefreshCw className="size-3.5" /> {pending === "recheck" ? "Checking…" : documentId ? "Re-check" : "Prepare e-invoice"}
+          <RefreshCw className="size-3.5" /> {pending === "recheck" ? "Checking…" : documentId ? "Check again" : "Prepare e-invoice"}
         </Button>
-      )}
-      {hasXml && documentId && (
-        <a
-          href={`/api/businesses/${businessId}/einvoicing/${documentId}/xml`}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-xs font-medium hover:bg-surface-muted"
-        >
-          <Download className="size-3.5" /> XML
-        </a>
       )}
     </div>
   );
