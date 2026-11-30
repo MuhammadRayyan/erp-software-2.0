@@ -45,7 +45,8 @@ flowchart LR
 - **Super-Admin & Document Immutability Triggers**:
   - `prevent_superadmin_deletion` (`BEFORE DELETE` on `"user"` when `OLD.is_super_admin = 1`) blocks root account removal at the database layer.
   - Posted commercial documents enforce SQLite triggers (e.g. `posted_debit_note_currency_immutable`) preventing currency/exchange-rate mutation after posting.
-  - `einvoice_document_submitted_immutable` / `_undeletable` stop changes to the UUID, XML, hash or snapshot of a submitted or accepted e-invoice; `einvoice_submission_append_only` / `_undeletable` keep the attempt log append-only.
+  - `einvoice_document_submitted_immutable` / `_undeletable` stop changes to the UUID, XML, hash or snapshot of an e-invoice that is being sent, submitted or accepted; `einvoice_document_production_accepted_final` keeps a production acceptance final; `einvoice_submission_append_only` / `_undeletable` keep the attempt log append-only.
+  - `sales_invoices_einvoice_locked_*`, `sales_credit_notes_einvoice_locked_*` and the matching line triggers refuse fiscal updates, inserts and deletes on a document whose e-invoice is Submitting, Submitted or Accepted (ledger account and project columns stay editable) — the database backstop of `assertSourceMutable()`.
 - **Recent Schema Milestones**:
   - **System v7** (`membership_approval_controls`): adds per-membership `requires_approval` Maker-Checker enforcement toggle.
   - **Business v37** (`roadmap_pillars_1_2_3`): adds `show_on_pdf` on custom field definitions, UAE WPS employee/company fields (`mol_person_id`, `bank_routing_code`, `iban`, `mol_establishment_id`, `wps_bank_routing_code`), PDC clearing accounts & numbering settings, `saved_reports`, and `post_dated_cheques`.
@@ -63,6 +64,7 @@ flowchart LR
   - **Business v50** (`draft_series_and_line_units_across_documents`): draft series and `draft_number` for purchase invoices, debit notes, receipts and supplier payments; `unit_id` on every remaining document line table.
   - **Business v51** (`repair_settlement_journal_numbers_and_parties`): restores the number and the customer/supplier on receipt and supplier-payment journals posted as "… undefined"; logged in `data_migration_log`.
   - **Business v52** (`distinct_delivery_note_prefix`): delivery notes move to `DEL-` where they shared `DN-` with debit notes.
+  - **Business v53** (`einvoicing_phase1_outbox_and_source_locks`): `report_due_date`, `rejection_stage` on `einvoice_documents`; `idempotency_key`, `payload_hash` on `einvoice_submissions`; `asp_config_json` on e-invoice settings; `inventory_items.service_accounting_code`; `einvoice_mock_transmissions`; source-document lock triggers.
   - **Business v39** (`statement_match_items`): `bank_statement_match_items`, one row per book entry matched to a statement line, so one bank deposit can clear several receipts (and vice versa).
 
 ---
@@ -108,7 +110,14 @@ flowchart LR
   - **Payroll & WPS**: UAE EOSB gratuity computation, monthly gratuity accrual to an EOSB provision (`payroll/gratuity`; idempotent per month, drawn down by gratuity payslip lines), pay runs, payslips + GL posting, and MOHRE **WPS `.SIF`** file generation (`src/modules/payroll/services/wps-service.ts`).
   - **Treasury & Banking**: Bank rules auto-categorization, statement reconciliation, and Post-Dated Cheques (**PDC**) lifecycle (`held -> deposited -> cleared | bounced | cancelled`) with clearing GL accounts (`acct-pdc-receivable-1120`, `acct-pdc-payable-2020`).
   - **Migration**: Universal Manager.io `.manager` backup inspector and business importer (`src/modules/migration/manager-importer.ts`).
-  - **UAE e-invoicing (PINT AE 1.0.4) — foundations** ([src/modules/einvoicing/](../src/modules/einvoicing/), plan in [EINVOICING_PLAN.md](EINVOICING_PLAN.md)): generated code lists and the emirate slug ↔ PINT code mapping (`domain/codelists`), party identity helpers ([party-identity.ts](../src/modules/shared/party-identity.ts), [document-party-snapshot.ts](../src/modules/shared/document-party-snapshot.ts)), e-invoice settings reader, the lock guard stub (`guard.ts`), the restore sanitiser and the official Schematron validator (`pint-ae/v1.0.4/validator.ts`; artefacts are fetched and compiled by `scripts/einvoicing/fetch-pint-artefacts.mjs`, not committed). Submission, XML generation and the UI are Phase 1.
+  - **UAE e-invoicing (PINT AE 1.0.4)** ([src/modules/einvoicing/](../src/modules/einvoicing/), plan in [EINVOICING_PLAN.md](EINVOICING_PLAN.md), as built in section 6.6):
+    - *Snapshot at posting*: `outbox/document-service.ts#recordEInvoiceAtPosting()` runs in a savepoint inside the posting transaction of sales invoices and credit notes (and amendments, tax recodes, voids). It builds the versioned canonical model (`domain/canonical.ts`) from the document and master data (`mapping/`), decides applicability (`mapping/applicability.ts`), applies the readiness rules (`readiness/rules.ts`, shared with the forms), generates UBL through the version registry (`pint-ae/registry.ts` → `v1.0.4/xml-generator.ts`) and stores everything on `einvoice_documents`. Failures are recorded, never thrown. Nothing is created while e-invoicing is off.
+    - *Outbox*: jobs `einvoice.validate`, `einvoice.submit`, `einvoice.poll` on `background_jobs` (`outbox/processor.ts`, registered in `instrumentation.ts`). Idempotency key `uuid:payload_hash`; an attempt row is written before each provider call; transport errors back off and end in `Failed` for a manual retry. Statuses: NotApplicable · NeedsData · Ready · Queued · Submitting · Submitted · Accepted · Rejected (with `rejection_stage`) · Failed · Held.
+    - *Validation*: official Schematron via Saxon-JS in the `einvoice.worker` thread (`outbox/validation.ts`); artefacts located by `pint-ae/v1.0.4/artefacts-path.ts` (`ERP_PINT_ARTEFACTS_DIR`, fetched at image build / CI, never committed). Saxon-JS is kept external to the worker bundle.
+    - *Providers*: `providers/types.ts` (`AspProvider`), `providers/mock.ts` (scenarios, idempotent via `einvoice_mock_transmissions`), `providers/registry.ts`.
+    - *Lock*: `guard.ts` feeds `assertSourceMutable()`; DB triggers back it up.
+    - *UI*: Settings › E-invoicing, register at `/b/[id]/einvoicing`, panel on invoice/credit-note pages, XML route `/api/businesses/[id]/einvoicing/[documentId]/xml`, readiness hints on forms (`ui/`). User actions and read models: `einvoice-service.ts`; server actions: `actions.ts`.
+    - Also: generated code lists and emirate mapping (`domain/codelists`), party identity helpers ([party-identity.ts](../src/modules/shared/party-identity.ts), [document-party-snapshot.ts](../src/modules/shared/document-party-snapshot.ts)), restore sanitiser.
 
 ---
 
@@ -128,8 +137,8 @@ flowchart LR
 - **Worker threads** ([src/core/workers/](../src/core/workers/)): Manager.io import, backup snapshot/inspect/restore checks and batch PDF rendering run in worker threads (bundled by `scripts/build-workers.mjs` into `dist-workers/`, traced into the standalone output), so the main event loop stays responsive. Concurrency 1 by default (`ERP_WORKER_CONCURRENCY`), bounded queue (`ERP_WORKER_MAX_QUEUE`, 503 when full), timeouts and abort.
 - **Document engine** ([src/modules/documents/engine/](../src/modules/documents/engine/)): sales/purchase quotes and orders share `trade-document-engine.ts`; delivery notes and goods receipts share `stock-document-engine.ts` with per-document hooks for stock and COGS. Invoices, credit/debit notes, receipts and payments stay bespoke. A characterization snapshot test pins every DB write.
 - **Line units** ([line-units.ts](../src/modules/units-of-measure/line-units.ts)): every document line table stores `unit_id` (the item's unit, else the default unit), assigned after the lines are written; PDFs show it after the quantity.
-- **Background jobs** ([src/core/jobs/](../src/core/jobs/)): durable per-business queue (`background_jobs`) with leases claimed in an IMMEDIATE transaction (safe across processes), exponential backoff capped at one hour and dead-lettering. The runner starts from `instrumentation.ts` (`ERP_BACKGROUND_JOBS=off` disables it), opens a business database only when it has a due job, learns of jobs from enqueues and a 10-minute read-only scan of every database file, and leaves idle connections to close normally.
-- **PINT AE validation cost**: about 90–330 ms and ~440 MB RSS per process with the compiled Schematron, so Phase 1 runs it in the worker pool.
+- **Background jobs** ([src/core/jobs/](../src/core/jobs/)): durable per-business queue (`background_jobs`) with leases claimed in an IMMEDIATE transaction (safe across processes), exponential backoff capped at one hour and dead-lettering. The runner starts from `instrumentation.ts` (`ERP_BACKGROUND_JOBS=off` disables it), opens a business database only when it has a due job, learns of jobs from enqueues and a 10-minute read-only scan of every database file, and leaves idle connections to close normally. Its state (handlers, due map, timer) lives on `globalThis` because Next.js loads the module once per bundle; it claims only job kinds with a registered handler, and `kickBackgroundRunner()` lets a server action start queued work immediately.
+- **PINT AE validation cost**: about 90–330 ms and ~440 MB RSS per process with the compiled Schematron (plus worker start-up, ~0.5 s), so it runs in the `einvoice.worker` thread under the shared worker concurrency limit.
 - **Memory monitoring** ([memory-monitor.ts](../src/core/memory-monitor.ts), [instrumentation.ts](../src/instrumentation.ts)): reads the cgroup memory limit, samples RSS every 60 s and warns (log + Sentry) above 75%; `/api/health` includes the snapshot only for requests from inside the container.
 
 ---
@@ -144,7 +153,7 @@ flowchart LR
 | Directory | Coverage Focus | Runner / Config |
 | :--- | :--- | :--- |
 | `tests/unit/` | Pure math, FIFO allocation, CSP/config guards, TSV grid & UI helpers | `npm run test:unit` |
-| `tests/accounting/` | GL posting, multi-currency FX, VAT/FAF, payroll/WPS, PDC, reports | `npm run test:accounting` |
+| `tests/accounting/` | GL posting, multi-currency FX, VAT/FAF, payroll/WPS, PDC, reports, e-invoicing Phase 1 (scenarios, outbox, locks, property test) | `npm run test:accounting` |
 | `tests/platform/` | Auth, RBAC, quotas, approvals, activity logs, backups, PDF pool, e-invoicing migrations and infrastructure | `npm run test:platform` |
 | `tests/integration/` | Multi-module commercial lifecycles, audits, Manager.io migration | `npm run test:integration` |
 | `tests/e2e/` | Playwright browser specs: `gate` project (acceptance, pillars, hardening, Sprint 2/3) and `workflows` project (module flows) | `npm run test:e2e` / `playwright.config.ts` |

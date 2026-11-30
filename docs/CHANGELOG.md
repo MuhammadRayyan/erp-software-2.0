@@ -4,6 +4,22 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-11-29 (E-invoicing Phase 1: e-invoice core with the mock provider — schema v53, not yet released)
+
+On branch `feat/einvoicing-phase-1`, awaiting the owner's test on the dev server. Plan record and checklist: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) sections 6.6–6.7.
+
+- **E-invoice at posting**: when e-invoicing is enabled, posting (or amending, recoding the tax of, or voiding) a sales invoice or credit note freezes a structured snapshot of the document, the business and the customer, decides the status (Ready, Needs data with the reasons, or Not applicable) and builds PINT AE 1.0.4 UBL XML. It never makes posting fail. Type codes 380/381, and 480/81 for documents with only exempt or out-of-scope lines. Supported now: AED documents, VAT categories S/Z/E/O, line discounts, tax-inclusive prices, buyers on Peppol (TRN) or not on UAE e-invoicing (9900000098); consumers are excluded; foreign currency, special transaction types, reverse charge and exports are listed as "Not supported yet".
+- **Official validation**: every payload is checked against the OpenPeppol PINT AE 1.0.4 Schematron in a worker thread right after posting; failures show as Needs data with the rule ids. Generated XML also validates against the OASIS UBL 2.1 schema.
+- **Submission outbox**: Submit queues a document; a background job sends it to the provider with an idempotency key, records every attempt, retries transport errors with backoff and polls for delayed results. A crash mid-send neither loses nor double-sends a document. Submission is manual by default (D2) or automatic on posting.
+- **Mock provider** with selectable outcomes: accepted, delayed acceptance, rejected by the provider / in exchange / by FTA reporting, transport error, and a lost-response case.
+- **Locking**: a queued, sent, accepted or failed-and-retrying e-invoice locks its document against edits, voids and tax recodes (service guard plus new database triggers on invoices, credit notes and their lines); account and project recodes stay possible; the correction is a credit note. A rejection before transmission leaves the document editable.
+- **Screens**: Settings › E-invoicing (enable, environment, submission mode, mock outcome, registration type/authority, default payment method and bank, endpoint override, seller readiness); **E-Invoicing** register in the Sales menu (status filters with counts, 14-business-day reporting deadline and overdue flag, search, bulk submit and re-check); e-invoice panel on invoice and credit-note pages (status, what to fix with links, validation result, attempts, XML download, Submit / Retry / Cancel / Check status / Re-check / Release); live readiness on the customer and item forms, a customer warning on the invoice form, and an exemption-reason warning on tax codes.
+- **Items** get a **service accounting code** (SAC), required on e-invoices for services (rules ibr-185/186-ae).
+- **Environments**: leaving the mock environment resets its sent documents to Ready (attempt log kept); a production acceptance can never be reset. Documents held in a restored backup are released by a user with E-Invoicing "Configure".
+- **Platform**: background runner state is shared across Next.js bundles (jobs queued by a server action now reach the runner) and server actions start queued work immediately; PINT AE artefacts are fetched (hash-verified) during the Docker build and in CI (`ERP_PINT_ARTEFACTS_DIR`).
+- **Migration v53**: `report_due_date` and `rejection_stage` on e-invoice documents, idempotency key and payload hash per attempt, `asp_config_json` setting, `inventory_items.service_accounting_code`, `einvoice_mock_transmissions`, and the lock triggers.
+- **Tests**: Phase 1 integration suite (23), random-document property test, domain unit tests with a golden XML file, browser test for the readiness → submit → accepted flow (657 Node tests; all 99 browser tests pass).
+
 ## 2026-11-29 (Fixes from the production-copy release check — schema v52)
 
 Found by running the Phase 0 verification checklist against the production image on a copy of production data.

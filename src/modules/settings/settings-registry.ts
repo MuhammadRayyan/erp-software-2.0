@@ -4,6 +4,7 @@ import {
   Calendar,
   CalendarClock,
   Coins,
+  FileCode2,
   FileInput,
   FileText,
   History,
@@ -129,6 +130,15 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         path: "/settings/tax-codes",
         icon: Percent,
         keywords: "tax codes rate percent vat output input standard zero exempt reverse",
+        hint: "Tax & FX",
+      },
+      {
+        id: "einvoicing",
+        title: "E-Invoicing",
+        subtitle: "UAE PINT AE e-invoices: provider, submission mode, registration details",
+        path: "/settings/einvoicing",
+        icon: FileCode2,
+        keywords: "einvoicing e-invoicing einvoice peppol pint asp provider fta mock submission electronic invoice",
         hint: "Tax & FX",
       },
       {

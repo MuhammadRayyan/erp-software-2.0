@@ -26,7 +26,7 @@ import type { WorkerToMainMessage, WorkerTaskInput } from "./worker-protocol";
  * can be added per entry or globally with ERP_WORKER_CONDITIONS.
  */
 
-export type WorkerEntryName = "migration.worker" | "document-pdf.worker";
+export type WorkerEntryName = "migration.worker" | "document-pdf.worker" | "einvoice.worker";
 
 export type RunInWorkerOptions<TEvent = unknown> = {
   /** Milliseconds the task may run once started; the worker is terminated after. */
@@ -137,6 +137,7 @@ const DEFAULT_ENTRY_CONDITIONS: Record<WorkerEntryName, string[]> = {
   "migration.worker": ["react-server"],
   // @react-pdf/renderer needs the full (non react-server) React build.
   "document-pdf.worker": [],
+  "einvoice.worker": ["react-server"],
 };
 
 function conditionsFor(entry: WorkerEntryName) {

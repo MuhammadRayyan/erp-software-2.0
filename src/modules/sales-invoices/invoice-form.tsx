@@ -25,6 +25,7 @@ import { invoiceInputSchema, type InvoiceInput } from "./invoice-input";
 import type { DocumentStatus, InvoiceSaveIntent } from "./invoice-service";
 import { emirateLabels, emirates } from "@/modules/tax/uae-vat-config";
 import { PAYMENT_MEANS_CODES } from "@/modules/einvoicing/domain/codelists";
+import { CustomerEInvoiceNotice } from "@/modules/einvoicing/ui/customer-readiness-notice";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { SelectNative } from "@/components/ui/select-native";
 import {
@@ -359,6 +360,7 @@ export function InvoiceForm({
               )}
             />
             <FieldError name="customerId" message={errors.customerId?.message} />
+            <CustomerEInvoiceNotice businessId={businessId} customerId={customerId} />
           </div>
 
           <div className="space-y-1.5">

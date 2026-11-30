@@ -9,11 +9,13 @@ WORKDIR /app
 
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# Install native compilation toolchain for better-sqlite3
+# Install native compilation toolchain for better-sqlite3 (unzip: PINT AE artefacts)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     make \
     g++ \
+    unzip \
+    ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
@@ -26,6 +28,15 @@ ENV APP_REVISION=${APP_REVISION}
 COPY . .
 
 ENV NODE_ENV=production
+
+# Official PINT AE 1.0.4 validation artefacts (OpenPeppol), hash-verified and
+# compiled for Saxon-JS. They are fetched at build time rather than committed
+# (redistribution terms, docs/EINVOICING_PLAN.md 6.5). A failed download does not
+# fail the build: the app then reports "validator not installed" and only the
+# mock provider accepts unvalidated documents.
+RUN mkdir -p /app/pint-artefacts \
+    && (ERP_PINT_ARTEFACTS_DIR=/app/pint-artefacts node scripts/einvoicing/fetch-pint-artefacts.mjs \
+        || echo "WARNING: PINT AE validation artefacts could not be fetched; e-invoice validation is unavailable in this image.")
 
 RUN npm run build:ops \
     && node .ops/ops.cjs release-info > .ops/release.json \
@@ -55,6 +66,7 @@ ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 ENV ERP_DATA_DIR=/app/data
 ENV ERP_MIGRATION_MODE=external
+ENV ERP_PINT_ARTEFACTS_DIR=/app/pint-artefacts
 RUN groupadd --gid 10001 erp && useradd --uid 10001 --gid erp --no-create-home erp \
     && mkdir -p /app/data /app/.next/cache \
     && chown erp:erp /app /app/data /app/.next /app/.next/cache
@@ -70,6 +82,7 @@ COPY --from=builder --chown=erp:erp /app/.next/standalone ./
 COPY --from=builder --chown=erp:erp /app/.next/static ./.next/static
 COPY --from=builder --chown=erp:erp /app/public ./public
 COPY --from=builder --chown=erp:erp /app/.ops ./tools
+COPY --from=builder --chown=erp:erp /app/pint-artefacts ./pint-artefacts
 USER 10001:10001
 VOLUME /app/data
 

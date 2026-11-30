@@ -49,6 +49,7 @@ import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
+import { recordEInvoiceAtPosting, recordSourceVoided } from "@/modules/einvoicing/outbox/document-service";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
@@ -917,6 +918,8 @@ export function createInvoice(
       context.sqlite
         .prepare("UPDATE sales_invoices SET document_status = 'posted', posted_at = ? WHERE id = ?")
         .run(now, id);
+      // Freeze the e-invoice snapshot in the posting transaction (never fails the posting).
+      recordEInvoiceAtPosting(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: id, reason: "posted" });
 
       if (data.applyAvailableCredit) {
         const availableCredits = getCustomerUnallocatedCredit(businessId, userId, data.customerId)
@@ -1283,6 +1286,7 @@ export function updateInvoice(
           WHERE id = ?
         `)
         .run(now, invoiceId);
+      recordEInvoiceAtPosting(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId, reason: isPostedAmendment ? "amended" : "posted" });
     }
   });
 
@@ -1476,6 +1480,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     context.sqlite
       .prepare("UPDATE sales_invoices SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?")
       .run(now, now, invoiceId);
+    recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId });
 
     if (invoice.salesOrderId) {
       const remainingCount = context.sqlite.prepare(

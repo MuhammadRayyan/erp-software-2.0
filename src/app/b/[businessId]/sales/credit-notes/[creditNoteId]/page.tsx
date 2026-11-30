@@ -16,6 +16,8 @@ import { DocumentViewLayout } from "@/modules/document-templates/components/docu
 import { getNoteCreditPanelData } from "@/modules/settlement/party-credit-service";
 import { NoteCreditPanel } from "@/modules/settlement/note-credit-panel";
 import { getBusinessTodayIso } from "@/core/format";
+import { EInvoicePanel } from "@/modules/einvoicing/ui/einvoice-panel";
+import { eInvoiceSourceLock } from "@/modules/einvoicing/einvoice-service";
 
 export default async function CreditNoteViewPage({ params, searchParams }: { params: Promise<{ businessId: string; creditNoteId: string }>; searchParams: Promise<{ notice?: string }> }) {
   const { businessId, creditNoteId } = await params;
@@ -102,9 +104,12 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
           {linkedProjects.length > 0 && <p className="mt-1 text-sm text-muted-foreground">Project: {linkedProjects.map((project, index) => <span key={project.id}>{index > 0 && ", "}<Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/projects/${project.id}`}>{project.name}</Link></span>)}</p>}
           <div className="mt-3 flex items-baseline gap-4"><span className="money text-xl font-semibold">{formatMoney(note.totalMinor, currency)}</span><span className="text-sm text-muted-foreground">{note.documentStatus === "posted" ? (creditPanel && creditPanel.unallocatedMinor > 0 ? `Reduces Accounts Receivable · ${formatMoney(creditPanel.unallocatedMinor, currency)} unallocated customer credit` : "Reduces Accounts Receivable") : "No ledger impact"}</span></div>
         </div>
-        <CreditNoteViewActions businessId={businessId} noteId={note.id} creditNoteNumber={note.creditNoteNumber} documentStatus={note.documentStatus} journalEntryId={record.journal?.id ?? null} emailDefaults={emailDefaults} />
+        <CreditNoteViewActions businessId={businessId} noteId={note.id} creditNoteNumber={note.creditNoteNumber} documentStatus={note.documentStatus} journalEntryId={record.journal?.id ?? null} emailDefaults={emailDefaults} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_credit_note", note.id)} />
       </div>
       <DocumentFlowStepper steps={flowSteps} className="no-print" />
+      <div className="no-print">
+        <EInvoicePanel businessId={businessId} userId={user.id} sourceType="sales_credit_note" sourceId={note.id} editHref={`/b/${businessId}/sales/credit-notes/${note.id}/edit`} />
+      </div>
       {creditPanel && (
         <div className="no-print">
           <NoteCreditPanel businessId={businessId} side="customer" noteId={note.id} baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />

@@ -1,6 +1,6 @@
 # E-Invoicing (UAE PINT AE) — Phase 0 and Phase 1 Plan
 
-Status: Phase 0 complete (2026-11-28), including D3 (category-level VAT) and the quality changes applied across modules; verified by the owner and released to production. Release-check fixes (schema v51–v52) released 2026-11-29; production is at business schema v52, so Phase 1 migrations start at v53. Phase 1 is next (section 6). Written 2026-11-27.
+Status: Phase 0 complete (2026-11-28), including D3 (category-level VAT) and the quality changes applied across modules; verified by the owner and released to production. Release-check fixes (schema v51–v52) released 2026-11-29; production is at business schema v52. **Phase 1 (mock provider) implemented on branch `feat/einvoicing-phase-1` (2026-11-29, schema v53)**: tested locally, awaiting the owner's test on the dev server; not merged or deployed. What was built and where it departs from this plan: section 6.6; verification checklist: 6.7. Written 2026-11-27.
 Sources: OpenPeppol PINT AE 1.0.4 spec pages and `resources.zip`, MoF E-Invoicing Guidelines v1.0 (23 Feb 2026), Ministerial Decision 243/2025, a code trace of this repo, and the removed module at `git show 5cf329e^:src/modules/einvoicing/`.
 
 **How to use this plan.** This is a direction, not a set of hard rules. Before implementing any step, re-check the current code and the current spec, research how the step is best done for this app and its future, and choose the better approach if one is found. Where the implementation departs from this plan, update the plan and note why. The parts that are fixed are the recorded owner decisions in section 8 and the legal requirements of the spec; column names, file layout, step order and technical choices are proposals.
@@ -358,17 +358,20 @@ Scope out (clear "not supported yet" readiness message; the canonical model alre
 
 ```
 src/modules/einvoicing/
-  domain/           code lists (done), canonical model, flags, quantity (done)
+  domain/           code lists, canonical model, flags, deadline, quantity
   readiness/        party, item, document checks (pure; shared by forms, posting and the register)
-  mapping/          posted source → canonical snapshot
-  pint-ae/v1.0.4/   xml generator, validator (done), artefacts (fetched, gitignored)
+  mapping/          posted source → canonical snapshot (parties, applicability)
+  pint-ae/          registry; v1.0.4/ xml generator, validator, artefacts-path, artefacts (fetched, gitignored)
   providers/        AspProvider interface, mock provider, registry
-  outbox/           state machine, job handlers (einvoice.submit, einvoice.poll)
-  guard.ts          e-invoice status → assertSourceMutable (stub today)
-  restore-sanitizer.ts (done)
-  settings-service.ts (reader done; writer + form in Phase 1)
-  ui/               settings form, status badge, document panel, register
+  outbox/           document-service (snapshot + statuses), processor (job handlers), validation, jobs
+  einvoice-service.ts  user actions and read models (panel, register, settings overview)
+  actions.ts        server actions
+  guard.ts          e-invoice status → assertSourceMutable
+  restore-sanitizer.ts
+  settings-service.ts reader + writer (environment rules)
+  ui/               settings form, status badge, document panel, register actions, readiness hints
 ```
+As built (2026-11-29); see 6.6.
 
 ### 6.2 Steps
 
@@ -402,12 +405,64 @@ src/modules/einvoicing/
 
 | Item | Needed by | Note |
 |---|---|---|
-| Peppol artefact redistribution | step 5, CI | Ask OpenPeppol, or keep fetching at setup. Production needs a decision: fetch during the image build (hash-verified) or on first use. CI currently skips the validator test. |
-| Rejection semantics | steps 6, 8 | Which rejections happen before FTA reporting (resend with the same number) and which after (credit note required). |
-| Out-of-scope documents (480/81) | steps 2, 4 | Exactly when a non-VAT-registered business or an all-`O` invoice must use 480/81. |
-| B2C evidence | step 3 | Whether `einvoice_party_kind = consumer` is enough or a per-invoice override is needed. |
+| Peppol artefact redistribution | step 5, CI | **Decided for Phase 1:** fetched (hash-verified) during the image build and in CI; still ask OpenPeppol before shipping them inside a distributed product. |
+| Rejection semantics | steps 6, 8 | **Default implemented (6.6):** provider-stage rejection editable, exchange/reporting locked. Confirm with the ASP in Phase 2. |
+| Out-of-scope documents (480/81) | steps 2, 4 | **Implemented:** all-E/O documents use 480/81. Non-VAT-registered businesses: still open (not supported yet). |
+| B2C evidence | step 3 | **Phase 1:** the customer type is enough; revisit if users need a per-invoice override. |
 | MD 197/2026 system-failure duties | step 12 | Notification duties when the system or ASP is down. |
 | Line unit override | step 9 | Every line takes the item's unit or the default (all document types since v50); add a per-line choice only if users need it. |
+| Item type of free-text lines | Phase 2 | BTAE-13 is not required by the 1.0.4 Schematron; check the MoF mandatory-field list (still unread, section 9) on whether every line must state goods/services. Phase 1 omits it for lines without an item (warning only). |
+| Public holidays in the deadline | Phase 2 | The 14-business-day date counts Mon–Fri only. |
+
+### 6.6 Phase 1 implementation record (2026-11-29)
+
+Built on `feat/einvoicing-phase-1`; one migration, **v53** (`einvoicing_phase1_outbox_and_source_locks`). Production holds only test data at this point (owner, 2026-11-29), so no data-preservation step is needed for this release; the normal backup still runs.
+
+| Step | Implemented | Notes / departures |
+|---|---|---|
+| 1 Canonical model | `domain/canonical.ts` (`CANONICAL_VERSION = 1`), `domain/flags.ts`, `domain/deadline.ts` | Amounts are 2-decimal strings, net prices up to 12 decimals. Carries the FX block and transaction flags unused. |
+| 2 Readiness | `readiness/rules.ts`: stable rule ids, field paths and the official rule each pre-empts | Same functions run on the customer and item forms (live), in the invoice form (customer warning via a server action), at posting and in the register. **Departure:** services need a **service accounting code** (BTAE-17, scheme SAC; rules ibr-185/186-ae), which Phase 0 did not have: v53 adds `inventory_items.service_accounting_code` and the item form field. Free-text lines (no item) emit no item type; that is a warning, not a blocker (the validator does not require BTAE-13; see 6.5). |
+| 3 Mapper | `mapping/build-canonical.ts`, `mapping/parties.ts`, `mapping/applicability.ts`; `outbox/document-service.ts#recordEInvoiceAtPosting` | Runs in a savepoint inside the posting transaction of invoices, credit notes, their amendments, tax recodes (Find & Recode) and voids; a failure is stored as `NeedsData` with `BUILD_ERROR`, never thrown. **No row is created while e-invoicing is off** (documents posted before enabling get a "Prepare e-invoice" action). Master-data edits never rebuild a snapshot by themselves; **Re-check** (per document or all `NeedsData` in the register) rebuilds unsent documents from current data. The UUID is kept across rebuilds. Type code 480/81 when every line is E or O (ibr-151-ae). |
+| 4 XML 1.0.4 | `pint-ae/v1.0.4/xml-generator.ts`, `pint-ae/registry.ts` | Output passes the official Schematron **and** the OASIS UBL 2.1 XSD (element order; checked with `xmllint` when `ERP_UBL_XSD_DIR` is set). Buyers on `9900000098` without a TRN are identified by their registration number in `PartyIdentification` (ibr-135-ae). |
+| 5 Validation | `outbox/validation.ts` + worker entry `src/core/workers/einvoice.worker.ts` | A `einvoice.validate` job validates each new payload in the worker right after posting, so failures show before submission; submission re-validates if the payload changed. Fatal rules → `NeedsData`. **Saxon-JS cannot be bundled** (compiled stylesheets refer to its internal names, which esbuild renames): it is external in the worker bundle and resolved from the standalone `node_modules`. Validator missing: the mock still accepts (recorded as "unavailable"); sandbox/production will refuse. |
+| 6 Outbox | `outbox/processor.ts` (`einvoice.validate`, `einvoice.submit`, `einvoice.poll`), `outbox/jobs.ts` | Dedupe key = document id; idempotency key = `uuid:payload_hash`; one `einvoice_submissions` row per attempt written **before** the provider call (a crash leaves an attempt with no response and the job is reclaimed after its lease). Transport errors → `Failed` with the queue's backoff; after the last attempt the document stays `Failed` for a manual retry. The runner's state moved to `globalThis` (Next.js loads modules once per bundle, so a job noted by a server action never reached the timer) and claims only kinds it has handlers for; server actions kick it so queued work starts at once. |
+| 7 Mock provider | `providers/mock.ts`, `providers/registry.ts`, `providers/types.ts` | Scenarios: accepted, delayed acceptance, provider/exchange/reporting rejected, transport error, and **flaky** (first response lost, retry accepted). What it received is kept in `einvoice_mock_transmissions` so a resend gets the original outcome. The scenario is a setting (`asp_config_json.mockScenario`). |
+| 8 Guard | `guard.ts` + v53 triggers | Queued/Submitting/Submitted/Accepted/Failed/Held block `fiscal`, `void`, `delete`; `internal` stays allowed; `Rejected` blocks unless `rejection_stage = 'provider'`. v53 also adds **database triggers on `sales_invoices`, `sales_credit_notes` and their lines** that refuse fiscal updates, inserts and deletes while the e-invoice is Submitting/Submitted/Accepted (account and project columns stay editable), and freezes the payload while Submitting. Edit/Void buttons are hidden when locked. |
+| 9 UI | Settings › E-invoicing; **E-Invoicing** register (Sales nav); panel on invoice and credit-note pages; XML download route; readiness on customer, item, tax-code and invoice forms | Register filters: open, overdue, each status; bulk "Submit N ready" and "Re-check N". The panel refreshes itself while a document is in flight. |
+| 10 Environments | `settings-service.ts#resetDocumentsForEnvironmentChange` | Leaving mock/sandbox resets that environment's sent documents to Ready and cancels their jobs; the attempt log is kept. A trigger makes a production acceptance final. Held documents are released by a `configure` user. |
+| 11 Activity log | `logEInvoiceActivity` | Entries on the source document (`einvoice_built`, `_queued`, `_submitted`, `_accepted`, `_rejected`, `_failed`, `_retried`, `_cancelled`, `_released`, `_rechecked`, `_validation_failed`); background entries are by "E-invoicing". |
+| 12 Deadline | `report_due_date` = 14 business days (Mon–Fri) from the VAT point date | Public holidays are not modelled, so the date is conservative. Overdue documents are flagged in the panel and register. |
+
+**Decisions taken in Phase 1 (proposals; the owner may revise):**
+- **Rejection semantics (6.5):** only a provider-stage (validation) rejection leaves the document editable and resendable under the same number; exchange and reporting rejections lock it and need a credit note. Every rejected document can be resubmitted unchanged. To be confirmed against the chosen ASP in Phase 2.
+- **Out-of-scope documents (6.5):** 480/81 is used when every line is exempt or out of scope (a 380/381 may not consist only of E/O lines, ibr-151-ae); such documents need the buyer's registration number (ibr-136-ae). Businesses that are not VAT registered are "not supported yet".
+- **B2C (6.5):** `einvoice_party_kind = consumer` is enough for Phase 1; no per-invoice override.
+- **Unsupported scope** (foreign currency, transaction flags, reverse charge, exports and predefined endpoints `…97`/`…99`) gives `NotApplicable` with a reason starting "Not supported yet", listed in the register.
+- **Artefacts (6.5):** fetched and hash-verified during the Docker image build into `/app/pint-artefacts` (`ERP_PINT_ARTEFACTS_DIR`), and in CI before the tests; never committed. A failed download does not fail the build in Phase 1 (mock only); make it fail in Phase 2.
+
+**Tests:** `tests/accounting/einvoicing-phase1.test.ts` (23: golden file, scenarios S/Z/E/O, discounts, tax-inclusive, 40 lines, 480, VAT point, card payment, 381/81/cancellation; readiness; not applicable; predefined endpoint; validation job; submit/accept and the service + DB locks; customer edit vs. amendment; void; polling; each rejection; transport errors, backoff, exhaustion and manual retry; crash mid-submission; auto-on-post; environment reset; held/release; register; permissions), `tests/accounting/einvoicing-property.test.ts` (random invoices and credit notes through the posting path; 150 passed locally, 30 in CI), `tests/unit/einvoicing-domain.test.ts` (deadline, flags, endpoint, pricing, readiness ids, canonical round-trip, golden XML `tests/unit/fixtures/einvoicing/golden-invoice-1.0.4.xml`, guard), `tests/e2e/einvoicing.spec.ts` (enable → Needs data → fix customer → re-check → submit → Accepted).
+
+### 6.7 Verification checklist (Phase 1, for the dev-server test)
+
+**Setup**
+- [ ] Business profile has a registration (trade licence) number and a UAE address with emirate; VAT settings mark the business VAT registered with a valid TRN (15 digits, starts 1, ends 03).
+- [ ] *Settings › E-invoicing*: enable, environment **Mock**, registration type and authority, default payment method (and a bank account with IBAN for credit transfer). The "Your business on e-invoices" card shows **Ready**; the validator shows "installed" on a server where the artefacts were fetched.
+- [ ] *Users & access*: a user without E-Invoicing "Submit" sees the panel but no submit buttons; without "View" the panel and register are hidden.
+
+**Documents**
+- [ ] Post an invoice for a complete UAE customer: the panel shows **Ready**, type "Tax invoice (380)", "Report by" date; *Details* shows official validation **passed** after a few seconds; **XML** downloads.
+- [ ] **Submit e-invoice** → Queued → **Accepted** within ~15 seconds (the panel refreshes itself); Edit and Void disappear; Cancel with Credit Note still works and the credit note gets its own e-invoice (381).
+- [ ] Customer with missing data (no address/emirate or no TRN): the customer form lists what is missing; the invoice form warns under the customer; the posted invoice is **Needs data** with "Fix" links. Fix the customer, **Re-check** → Ready.
+- [ ] An item of type Services without a SAC, or an exempt tax code without an exemption reason → Needs data with the matching message.
+- [ ] Consumer customer → Not applicable; a USD invoice → "Not supported yet".
+- [ ] Editing a Ready invoice rebuilds the e-invoice (new XML, same UUID); editing a customer after posting does not change an existing e-invoice until Re-check.
+- [ ] Mock outcomes (Settings › E-invoicing › Mock outcome): *Delayed acceptance* → Submitted then Accepted; *Rejected by the provider* → Rejected, the invoice stays editable, edit + submit again → Accepted; *Rejected by FTA reporting* → Rejected and locked; *Transport error* → Failed with "Next automatic attempt"; switch back to Accepted and **Retry now** → Accepted; *Transport error, then accepted* → Failed, then Accepted on the automatic retry (~1 minute).
+- [ ] *Submission: Automatic* → posting a complete invoice queues it by itself.
+
+**Register and settings**
+- [ ] *E-Invoicing* (Sales menu): filters with counts, overdue flag, search; **Submit N ready** and **Re-check N** bulk actions.
+- [ ] Turning e-invoicing off (or leaving Mock) resets mock-sent documents to Ready (activity log says how many) and unlocks them.
+- [ ] Activity log of an invoice shows the e-invoice events (built, queued, submitted/accepted, rejected, failed, retried).
 
 ## 7. Later phases (outline only)
 
@@ -478,7 +533,8 @@ Implementation notes for step 0.4:
 
 - A new field on a sales document that affects amounts, tax, parties, dates or items must be added to the canonical model, the mapper and a golden test in the same change. Internal fields (projects, custom fields, notes) need nothing.
 - Any new code path that writes posted sales invoices or credit notes must call `assertSourceMutable`; CI enforces it.
-- New units, tax codes and items must carry their codes (UN/ECE unit, exemption reason, item type/HS) at creation.
+- New units, tax codes and items must carry their codes (UN/ECE unit, exemption reason, item type/HS, service accounting code for services) at creation.
+- Any new path that posts, amends or voids a sales invoice or credit note must call `recordEInvoiceAtPosting()` / `recordSourceVoided()` inside its transaction, like the existing ones.
 - Never read party or business identity from master data when rendering or transmitting a posted document; use the snapshot.
 - New PINT version: add `pint-ae/vX.Y.Z/`, regenerate code lists (`scripts/einvoicing/generate-codelists.mjs`), pin the new zip hash in `scripts/einvoicing/fetch-pint-artefacts.mjs`, run the golden suite, switch the default in settings. Existing documents keep their version.
 - Calculation changes need a new `calculation_version` (see `document-line-calculator.ts`) so issued documents are never recomputed; form previews must use the same shared rule (`accounting/calculations/category-vat.ts`).

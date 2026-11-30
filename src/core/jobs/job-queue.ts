@@ -48,6 +48,31 @@ export function enqueueJob(sqlite: Database.Database, input: JobInput, now = new
   return id;
 }
 
+/**
+ * Enqueues a job, or makes the live job with the same dedupe key due no later
+ * than `runAt` (a user's "retry now" should not wait for the backoff).
+ */
+export function enqueueOrExpediteJob(sqlite: Database.Database, input: JobInput & { dedupeKey: string }, now = new Date()) {
+  const runAt = input.runAt ?? now.toISOString();
+  const live = sqlite.prepare(`
+    SELECT id, status, run_at FROM background_jobs WHERE kind = ? AND dedupe_key = ? AND status IN ('pending', 'running', 'failed')
+  `).get(input.kind, input.dedupeKey) as { id: string; status: string; run_at: string } | undefined;
+  if (!live) return enqueueJob(sqlite, input, now);
+  if (live.status !== "running" && live.run_at > runAt) {
+    sqlite.prepare("UPDATE background_jobs SET run_at = ?, updated_at = ? WHERE id = ?").run(runAt, now.toISOString(), live.id);
+  }
+  return live.id;
+}
+
+/** Cancels live jobs (marks them dead) for a dedupe key. */
+export function cancelJobs(sqlite: Database.Database, kinds: string[], dedupeKey: string, reason: string, now = new Date()) {
+  const nowIso = now.toISOString();
+  return sqlite.prepare(`
+    UPDATE background_jobs SET status = 'dead', last_error = ?, updated_at = ?, finished_at = ?
+    WHERE kind IN (${kinds.map(() => "?").join(", ")}) AND dedupe_key = ? AND status IN ('pending', 'failed')
+  `).run(reason, nowIso, nowIso, ...kinds, dedupeKey).changes;
+}
+
 /** Earliest time any job in this database becomes due, or null when nothing is pending. */
 export function nextDueAt(sqlite: Database.Database): string | null {
   const row = sqlite.prepare(`
@@ -57,18 +82,20 @@ export function nextDueAt(sqlite: Database.Database): string | null {
   return row.due;
 }
 
-export function claimDueJobs(sqlite: Database.Database, owner: string, options: { limit?: number; leaseMs?: number; now?: Date } = {}): ClaimedJob[] {
+export function claimDueJobs(sqlite: Database.Database, owner: string, options: { limit?: number; leaseMs?: number; now?: Date; kinds?: string[] } = {}): ClaimedJob[] {
   const now = options.now ?? new Date();
   const nowIso = now.toISOString();
   const leaseUntil = new Date(now.getTime() + (options.leaseMs ?? 5 * 60_000)).toISOString();
+  if (options.kinds && options.kinds.length === 0) return [];
+  const kindFilter = options.kinds ? ` AND kind IN (${options.kinds.map(() => "?").join(", ")})` : "";
   return sqlite.transaction(() => {
     const rows = sqlite.prepare(`
       SELECT id, kind, payload_json, attempts, max_attempts FROM background_jobs
-      WHERE (status IN ('pending', 'failed') AND run_at <= ?)
-         OR (status = 'running' AND lease_until <= ?)
+      WHERE ((status IN ('pending', 'failed') AND run_at <= ?)
+         OR (status = 'running' AND lease_until <= ?))${kindFilter}
       ORDER BY run_at, created_at
       LIMIT ?
-    `).all(nowIso, nowIso, options.limit ?? 10) as JobRow[];
+    `).all(nowIso, nowIso, ...(options.kinds ?? []), options.limit ?? 10) as JobRow[];
     const claim = sqlite.prepare(`
       UPDATE background_jobs SET status = 'running', lease_owner = ?, lease_until = ?, attempts = attempts + 1, updated_at = ?
       WHERE id = ?

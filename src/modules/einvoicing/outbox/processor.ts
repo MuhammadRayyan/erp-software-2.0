@@ -1,0 +1,212 @@
+import { randomUUID } from "node:crypto";
+import type Database from "better-sqlite3";
+import { enqueueOrExpediteJob, retryDelayMs, type ClaimedJob } from "@/core/jobs/job-queue";
+import { providerFor } from "@/modules/einvoicing/providers/registry";
+import { ProviderTransportError, type ProviderEnvironment, type ProviderOutcome } from "@/modules/einvoicing/providers/types";
+import { eInvoicingActive, readEInvoiceSettings } from "@/modules/einvoicing/settings-service";
+import {
+  getEInvoiceDocument,
+  JOB_POLL,
+  logEInvoiceActivity,
+  parseValidation,
+  SYSTEM_ACTOR,
+  type EInvoiceDocumentRow,
+  type ValidationRecord,
+} from "./document-service";
+import { fatalIssues, runSchematron, type SchematronRecord } from "./validation";
+
+/**
+ * Background handlers of the e-invoice outbox (plan 6.2 steps 5–7):
+ *
+ *   Ready ─submit→ Queued ─job→ Submitting ─provider→ Accepted | Submitted | Rejected | Failed
+ *   Submitted ─poll→ Accepted | Rejected        Failed ─backoff→ Submitting
+ *
+ * `Submitting` is entered inside the job's lease. A crash leaves the job
+ * claimable after the lease expires; the retry resends with the same
+ * idempotency key (UUID + payload hash), so the provider answers with the
+ * original outcome instead of receiving a second document.
+ */
+const SUBMIT_LEASE_MS = 5 * 60_000;
+const POLL_DELAY_MS = 30_000;
+
+/** Retry later without counting against the document (the job backs off). */
+export class EInvoiceRetryLater extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "EInvoiceRetryLater";
+  }
+}
+
+function saveValidation(sqlite: Database.Database, row: EInvoiceDocumentRow, schematron: SchematronRecord, now: Date) {
+  const record: ValidationRecord = { ...parseValidation(row.validation_json), schematron };
+  sqlite.prepare("UPDATE einvoice_documents SET validation_json = ?, validated_at = ?, updated_at = ? WHERE id = ? AND payload_hash IS ?")
+    .run(JSON.stringify(record), schematron.checkedAt, now.toISOString(), row.id, row.payload_hash);
+}
+
+/**
+ * Ensures the current payload passed the official Schematron. Returns false
+ * (and moves the document to NeedsData) when it failed. A missing validator
+ * only blocks real environments; the mock records the gap and continues.
+ */
+async function ensureValidated(sqlite: Database.Database, businessId: string, row: EInvoiceDocumentRow, now: Date): Promise<boolean> {
+  if (!row.xml_payload || !row.payload_hash) throw new Error("The e-invoice has no payload.");
+  let schematron = parseValidation(row.validation_json).schematron;
+  if (!schematron || schematron.payloadHash !== row.payload_hash || schematron.status === "pending" || schematron.status === "error") {
+    schematron = await runSchematron(row.specification_version, row.xml_payload, row.payload_hash, now);
+    saveValidation(sqlite, row, schematron, now);
+  }
+  if (schematron.status === "error") throw new EInvoiceRetryLater(schematron.message ?? "Validation could not run.");
+  if (schematron.status === "unavailable" && row.environment !== "mock") {
+    throw new EInvoiceRetryLater(schematron.message ?? "The PINT AE validator is not installed.");
+  }
+  if (schematron.status === "failed") {
+    const moved = sqlite.prepare(`
+      UPDATE einvoice_documents SET status = 'NeedsData', last_error = ?, updated_at = ?
+      WHERE id = ? AND status IN ('Ready', 'Queued', 'Failed') AND payload_hash = ?
+    `).run(`Official validation failed: ${fatalIssues(schematron).map((issue) => issue.ruleId).join(", ")}`, now.toISOString(), row.id, row.payload_hash).changes;
+    if (moved) logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "validation_failed", `official validation failed (${fatalIssues(schematron).length} rule(s))`, { rules: fatalIssues(schematron).map((issue) => issue.ruleId) });
+    return false;
+  }
+  return true;
+}
+
+/** einvoice.validate: validates a Ready document's payload early, so problems show before submission. */
+export async function handleValidateJob(sqlite: Database.Database, businessId: string, payload: { documentId: string }, now = new Date()) {
+  const row = getEInvoiceDocument(sqlite, payload.documentId);
+  if (!row || (row.status !== "Ready" && row.status !== "Queued")) return;
+  await ensureValidated(sqlite, businessId, row, now);
+}
+
+function applyOutcome(sqlite: Database.Database, businessId: string, row: EInvoiceDocumentRow, attemptId: string | null, outcome: ProviderOutcome, now: Date) {
+  const nowIso = now.toISOString();
+  const raw = JSON.stringify(outcome.raw ?? null).slice(0, 20_000);
+  if (attemptId) {
+    sqlite.prepare(`
+      UPDATE einvoice_submissions SET status = ?, provider_request_id = ?, exchange_status = ?, reporting_status = ?,
+        response_code = ?, response_payload = ?, error_message = ?, responded_at = ?
+      WHERE id = ?
+    `).run(
+      outcome.kind === "accepted" ? "Accepted" : outcome.kind === "rejected" ? "Rejected" : "Submitted",
+      outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, outcome.responseCode, raw,
+      outcome.kind === "rejected" ? outcome.message : null, nowIso, attemptId,
+    );
+  }
+  if (outcome.kind === "accepted") {
+    sqlite.prepare(`
+      UPDATE einvoice_documents SET status = 'Accepted', provider_document_id = ?, exchange_status = ?, reporting_status = ?,
+        accepted_at = ?, submitted_at = COALESCE(submitted_at, ?), lease_until = NULL, next_attempt_at = NULL, last_error = NULL, updated_at = ?
+      WHERE id = ? AND status IN ('Submitting', 'Submitted')
+    `).run(outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, nowIso, nowIso, row.id);
+    logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "accepted", `accepted by the provider (${outcome.providerDocumentId})`, { providerDocumentId: outcome.providerDocumentId });
+  } else if (outcome.kind === "pending") {
+    sqlite.prepare(`
+      UPDATE einvoice_documents SET status = 'Submitted', provider_document_id = ?, exchange_status = ?, reporting_status = ?,
+        submitted_at = COALESCE(submitted_at, ?), lease_until = NULL, next_attempt_at = NULL, last_error = NULL, updated_at = ?
+      WHERE id = ? AND status = 'Submitting'
+    `).run(outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, nowIso, row.id);
+    enqueueOrExpediteJob(sqlite, { kind: JOB_POLL, dedupeKey: row.id, payload: { documentId: row.id }, runAt: new Date(now.getTime() + POLL_DELAY_MS).toISOString(), maxAttempts: 20 }, now);
+    logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "submitted", `submitted (${outcome.providerDocumentId}); waiting for the final status`, { providerDocumentId: outcome.providerDocumentId });
+  } else {
+    sqlite.prepare(`
+      UPDATE einvoice_documents SET status = 'Rejected', rejection_stage = ?, provider_document_id = COALESCE(?, provider_document_id),
+        exchange_status = ?, reporting_status = ?, rejected_at = ?, lease_until = NULL, next_attempt_at = NULL, last_error = ?, updated_at = ?
+      WHERE id = ? AND status IN ('Submitting', 'Submitted')
+    `).run(outcome.stage, outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, `${outcome.responseCode}: ${outcome.message}`, nowIso, row.id);
+    logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "rejected", `rejected at the ${outcome.stage} stage (${outcome.responseCode}: ${outcome.message})`, { stage: outcome.stage, code: outcome.responseCode });
+  }
+}
+
+function providerContext(sqlite: Database.Database, environment: ProviderEnvironment, config: Record<string, unknown>, now: Date) {
+  return { sqlite, environment, config, now };
+}
+
+/** einvoice.submit: sends one queued (or failed, or interrupted) document to the provider. */
+export async function handleSubmitJob(sqlite: Database.Database, businessId: string, job: Pick<ClaimedJob, "attempts" | "maxAttempts"> & { payload: { documentId: string } }, now = new Date()) {
+  let row = getEInvoiceDocument(sqlite, job.payload.documentId);
+  if (!row || !["Queued", "Failed", "Submitting"].includes(row.status)) return;
+  const settings = readEInvoiceSettings(sqlite);
+  const environment = settings.aspEnvironment;
+  if (!eInvoicingActive(settings) || environment === "disabled") {
+    sqlite.prepare("UPDATE einvoice_documents SET status = 'Ready', last_error = ?, updated_at = ? WHERE id = ? AND status IN ('Queued', 'Failed')")
+      .run("Not sent: e-invoicing is turned off.", now.toISOString(), row.id);
+    return;
+  }
+  const provider = providerFor(environment, settings.aspProviderKey);
+  if (!provider) throw new EInvoiceRetryLater(`No provider adapter is available for the ${environment} environment.`);
+  if (row.status !== "Submitting" && !(await ensureValidated(sqlite, businessId, row, now))) return;
+  row = getEInvoiceDocument(sqlite, row.id)!;
+  if (!row.xml_payload || !row.payload_hash) throw new Error("The e-invoice has no payload.");
+
+  // Enter Submitting under the job's lease and record the attempt before calling out.
+  const nowIso = now.toISOString();
+  const attemptNumber = ((sqlite.prepare("SELECT MAX(attempt_number) AS n FROM einvoice_submissions WHERE document_id = ?").get(row.id) as { n: number | null }).n ?? 0) + 1;
+  const idempotencyKey = `${row.uuid}:${row.payload_hash}`;
+  const attemptId = randomUUID();
+  const entered = sqlite.transaction(() => {
+    const changes = sqlite.prepare(`
+      UPDATE einvoice_documents SET status = 'Submitting', attempt_count = attempt_count + 1, lease_until = ?, environment = ?,
+        provider_key = ?, provider_environment = ?, next_attempt_at = NULL, updated_at = ?
+      WHERE id = ? AND status IN ('Queued', 'Failed', 'Submitting')
+    `).run(new Date(now.getTime() + SUBMIT_LEASE_MS).toISOString(), environment, provider.key, environment, nowIso, row!.id).changes;
+    if (!changes) return false;
+    sqlite.prepare(`
+      INSERT INTO einvoice_submissions (id, document_id, provider_key, provider_environment, attempt_number, status, submitted_at, created_at, idempotency_key, payload_hash)
+      VALUES (?, ?, ?, ?, ?, 'Submitted', ?, ?, ?, ?)
+    `).run(attemptId, row!.id, provider.key, environment, attemptNumber, nowIso, nowIso, idempotencyKey, row!.payload_hash);
+    return true;
+  }).immediate();
+  if (!entered) return;
+
+  let outcome: ProviderOutcome;
+  try {
+    outcome = await provider.submit(providerContext(sqlite, environment as ProviderEnvironment, settings.aspConfig, now), {
+      idempotencyKey,
+      documentUuid: row.uuid,
+      documentNumber: sourceDocumentNumber(row),
+      documentKind: row.document_type,
+      payloadHash: row.payload_hash,
+      xml: row.xml_payload,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const finalAttempt = job.attempts >= job.maxAttempts;
+    const nextAt = finalAttempt ? null : new Date(now.getTime() + retryDelayMs(job.attempts)).toISOString();
+    sqlite.prepare("UPDATE einvoice_submissions SET status = 'Failed', error_message = ?, responded_at = ? WHERE id = ?").run(message.slice(0, 2000), nowIso, attemptId);
+    sqlite.prepare(`
+      UPDATE einvoice_documents SET status = 'Failed', lease_until = NULL, next_attempt_at = ?, last_error = ?, updated_at = ?
+      WHERE id = ? AND status = 'Submitting'
+    `).run(nextAt, finalAttempt ? `${message} — automatic retries exhausted; retry manually.` : message, nowIso, row.id);
+    logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "failed", `attempt ${attemptNumber} failed (${message})${finalAttempt ? "; automatic retries exhausted" : `; retrying at ${nextAt}`}`, { attempt: attemptNumber, transport: error instanceof ProviderTransportError });
+    if (finalAttempt) return;
+    throw error;
+  }
+  applyOutcome(sqlite, businessId, row, attemptId, outcome, now);
+}
+
+function sourceDocumentNumber(row: EInvoiceDocumentRow) {
+  try {
+    return (JSON.parse(row.canonical_json ?? "{}") as { number?: string }).number ?? row.id;
+  } catch {
+    return row.id;
+  }
+}
+
+/** einvoice.poll: asks the provider for the final status of a submitted document. */
+export async function handlePollJob(sqlite: Database.Database, businessId: string, job: Pick<ClaimedJob, "attempts" | "maxAttempts"> & { payload: { documentId: string } }, now = new Date()) {
+  const row = getEInvoiceDocument(sqlite, job.payload.documentId);
+  if (!row || row.status !== "Submitted" || !row.provider_document_id) return;
+  const settings = readEInvoiceSettings(sqlite);
+  const environment = (row.provider_environment ?? settings.aspEnvironment) as ProviderEnvironment;
+  const provider = providerFor(environment, row.provider_key);
+  if (!provider) throw new EInvoiceRetryLater(`No provider adapter for ${environment}.`);
+  const outcome = await provider.status(providerContext(sqlite, environment, settings.aspConfig, now), row.provider_document_id);
+  if (outcome.kind === "pending") {
+    if (job.attempts >= job.maxAttempts) {
+      sqlite.prepare("UPDATE einvoice_documents SET last_error = ?, updated_at = ? WHERE id = ?")
+        .run("The provider has not confirmed the final status yet. Use “Check status” to ask again.", now.toISOString(), row.id);
+      return;
+    }
+    throw new EInvoiceRetryLater("Final status not available yet.");
+  }
+  applyOutcome(sqlite, businessId, row, null, outcome, now);
+}

@@ -1,0 +1,410 @@
+import { getBusinessDb } from "@/core/db/business";
+import { cancelJobs, enqueueOrExpediteJob } from "@/core/jobs/job-queue";
+import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { hasActionPermission } from "@/core/permissions/permissions";
+import { getBusinessTodayIso } from "@/core/format";
+import { parseCanonical } from "./domain/canonical";
+import type { EInvoiceSourceType } from "./mapping/build-canonical";
+import {
+  getEInvoiceDocument,
+  getEInvoiceDocumentBySource,
+  isRebuildable,
+  JOB_POLL,
+  JOB_SUBMIT,
+  JOB_VALIDATE,
+  logEInvoiceActivity,
+  parseValidation,
+  recordEInvoiceAtPosting,
+  sourceNumber,
+  type EInvoiceDocumentRow,
+  type EInvoiceStatus,
+} from "./outbox/document-service";
+import { fatalIssues, validatorAvailable } from "./outbox/validation";
+import { readBuyerParty, readSellerParty } from "./mapping/parties";
+import { buyerIssues, sellerIssues } from "./readiness/rules";
+import { eInvoicingActive, readEInvoiceSettings } from "./settings-service";
+import { eInvoiceLockReason } from "./guard";
+
+/**
+ * User actions on e-invoices and the read models of the document panel and the
+ * register. Actions only change statuses and queue jobs; the background runner
+ * does the sending (plan principle 4). Server actions call
+ * kickBackgroundRunner() afterwards so queued work starts at once.
+ */
+function context(businessId: string, userId: string) {
+  return getBusinessDb(businessId, userId).sqlite;
+}
+
+function requireDocument(businessId: string, userId: string, documentId: string) {
+  const sqlite = context(businessId, userId);
+  const row = getEInvoiceDocument(sqlite, documentId);
+  if (!row) throw new Error("E-invoice not found.");
+  return { sqlite, row };
+}
+
+function requireActive(sqlite: ReturnType<typeof context>) {
+  const settings = readEInvoiceSettings(sqlite);
+  if (!eInvoicingActive(settings)) throw new Error("E-invoicing is turned off. Enable it in Settings › E-invoicing.");
+  return settings;
+}
+
+/** Queue a Ready (or rejected) document for submission. */
+export function submitEInvoice(businessId: string, userId: string, documentId: string) {
+  assertMutationPermission(businessId, userId, "einvoicing", "submit");
+  const { sqlite, row } = requireDocument(businessId, userId, documentId);
+  requireActive(sqlite);
+  if (row.status !== "Ready" && row.status !== "Rejected") {
+    throw new Error(row.status === "NeedsData" ? "Fix the listed issues first, then re-check." : `An e-invoice in status ${row.status} cannot be submitted.`);
+  }
+  if (!row.xml_payload) throw new Error("Re-check the document to build its e-invoice first.");
+  const now = new Date();
+  sqlite.transaction(() => {
+    const changed = sqlite.prepare(`
+      UPDATE einvoice_documents SET status = 'Queued', rejection_stage = NULL, last_error = NULL, next_attempt_at = NULL, updated_at = ?
+      WHERE id = ? AND status IN ('Ready', 'Rejected')
+    `).run(now.toISOString(), row.id).changes;
+    if (!changed) throw new Error("The e-invoice changed meanwhile. Refresh and try again.");
+    enqueueOrExpediteJob(sqlite, { kind: JOB_SUBMIT, dedupeKey: row.id, payload: { documentId: row.id } }, now);
+    logEInvoiceActivity(sqlite, businessId, { userId }, row, "queued", row.status === "Rejected" ? "resubmitted after a rejection" : "queued for submission");
+  }).immediate();
+}
+
+/** Queue every Ready document (register bulk action). Returns how many were queued. */
+export function submitAllReadyEInvoices(businessId: string, userId: string) {
+  assertMutationPermission(businessId, userId, "einvoicing", "submit");
+  const sqlite = context(businessId, userId);
+  requireActive(sqlite);
+  const ids = (sqlite.prepare("SELECT id FROM einvoice_documents WHERE status = 'Ready' AND xml_payload IS NOT NULL ORDER BY created_at").all() as { id: string }[]).map((r) => r.id);
+  for (const id of ids) submitEInvoice(businessId, userId, id);
+  return ids.length;
+}
+
+/** Retry a Failed document now instead of waiting for the backoff. */
+export function retryEInvoice(businessId: string, userId: string, documentId: string) {
+  assertMutationPermission(businessId, userId, "einvoicing", "submit");
+  const { sqlite, row } = requireDocument(businessId, userId, documentId);
+  requireActive(sqlite);
+  if (row.status !== "Failed") throw new Error("Only failed e-invoices can be retried.");
+  const now = new Date();
+  sqlite.transaction(() => {
+    enqueueOrExpediteJob(sqlite, { kind: JOB_SUBMIT, dedupeKey: row.id, payload: { documentId: row.id } }, now);
+    sqlite.prepare("UPDATE einvoice_documents SET next_attempt_at = ?, updated_at = ? WHERE id = ?").run(now.toISOString(), now.toISOString(), row.id);
+    logEInvoiceActivity(sqlite, businessId, { userId }, row, "retried", "retry requested");
+  }).immediate();
+}
+
+/** Take a Queued document back to Ready (before the queue picks it up). */
+export function cancelQueuedEInvoice(businessId: string, userId: string, documentId: string) {
+  assertMutationPermission(businessId, userId, "einvoicing", "submit");
+  const { sqlite, row } = requireDocument(businessId, userId, documentId);
+  const now = new Date();
+  sqlite.transaction(() => {
+    const changed = sqlite.prepare("UPDATE einvoice_documents SET status = 'Ready', updated_at = ? WHERE id = ? AND status = 'Queued'").run(now.toISOString(), row.id).changes;
+    if (!changed) throw new Error("This e-invoice is no longer queued (it may be sending already).");
+    cancelJobs(sqlite, [JOB_SUBMIT], row.id, "Cancelled by the user", now);
+    logEInvoiceActivity(sqlite, businessId, { userId }, row, "cancelled", "submission cancelled; back to Ready");
+  }).immediate();
+}
+
+/** Ask the provider again for the final status of a Submitted document. */
+export function checkEInvoiceStatus(businessId: string, userId: string, documentId: string) {
+  assertMutationPermission(businessId, userId, "einvoicing", "submit");
+  const { sqlite, row } = requireDocument(businessId, userId, documentId);
+  if (row.status !== "Submitted") throw new Error("Only submitted e-invoices wait for a final status.");
+  enqueueOrExpediteJob(sqlite, { kind: JOB_POLL, dedupeKey: row.id, payload: { documentId: row.id }, maxAttempts: 20 });
+}
+
+/**
+ * Rebuild the snapshot of a posted document from the current master data
+ * (after fixing a customer, item or setting), or prepare one for a document
+ * posted before e-invoicing was enabled. Only while nothing has been sent.
+ */
+export function recheckEInvoice(businessId: string, userId: string, sourceType: EInvoiceSourceType, sourceId: string) {
+  assertMutationPermission(businessId, userId, "einvoicing", "submit");
+  const sqlite = context(businessId, userId);
+  requireActive(sqlite);
+  const source = sourceNumber(sqlite, sourceType, sourceId);
+  if (!source) throw new Error("Document not found.");
+  if (source.document_status !== "posted") throw new Error("Only posted documents have an e-invoice.");
+  const existing = getEInvoiceDocumentBySource(sqlite, sourceType, sourceId);
+  if (!isRebuildable(existing)) throw new Error(`An e-invoice in status ${existing!.status} cannot be rebuilt.`);
+  const result = recordEInvoiceAtPosting(sqlite, { businessId, userId, sourceType, sourceId, reason: "recheck" });
+  if (!result) throw new Error("The e-invoice could not be built.");
+  return result;
+}
+
+/** Re-check every NeedsData document (register bulk action). */
+export function recheckAllNeedsData(businessId: string, userId: string) {
+  assertMutationPermission(businessId, userId, "einvoicing", "submit");
+  const sqlite = context(businessId, userId);
+  requireActive(sqlite);
+  const rows = sqlite.prepare("SELECT source_type, source_id FROM einvoice_documents WHERE status = 'NeedsData'").all() as { source_type: EInvoiceSourceType; source_id: string }[];
+  let ready = 0;
+  for (const row of rows) {
+    const result = recordEInvoiceAtPosting(sqlite, { businessId, userId, sourceType: row.source_type, sourceId: row.source_id, reason: "recheck" });
+    if (result && result.status !== "NeedsData") ready += 1;
+  }
+  return { checked: rows.length, ready };
+}
+
+/** A document held in a restored copy is released by a configure user, under the current environment. */
+export function releaseHeldEInvoice(businessId: string, userId: string, documentId: string) {
+  assertMutationPermission(businessId, userId, "einvoicing", "configure");
+  const { sqlite, row } = requireDocument(businessId, userId, documentId);
+  const settings = requireActive(sqlite);
+  if (row.status !== "Held") throw new Error("Only held e-invoices can be released.");
+  const now = new Date();
+  sqlite.transaction(() => {
+    sqlite.prepare(`
+      UPDATE einvoice_documents SET status = 'Ready', environment = ?, last_error = NULL, next_attempt_at = NULL, lease_until = NULL, updated_at = ?
+      WHERE id = ? AND status = 'Held'
+    `).run(settings.aspEnvironment, now.toISOString(), row.id);
+    enqueueOrExpediteJob(sqlite, { kind: JOB_VALIDATE, dedupeKey: row.id, payload: { documentId: row.id } }, now);
+    logEInvoiceActivity(sqlite, businessId, { userId }, row, "released", `released from hold into the ${settings.aspEnvironment} environment`);
+  }).immediate();
+}
+
+// ---------------------------------------------------------------------------
+// Read models
+
+/** Why the document's e-invoice blocks edits and voids (null when it does not): hides those actions in the UI. */
+export function eInvoiceSourceLock(businessId: string, userId: string, sourceType: EInvoiceSourceType, sourceId: string) {
+  return eInvoiceLockReason(context(businessId, userId), sourceType, sourceId, "fiscal");
+}
+
+export type EInvoiceAttempt = {
+  attemptNumber: number;
+  status: string;
+  providerKey: string;
+  environment: string;
+  submittedAt: string;
+  respondedAt: string | null;
+  responseCode: string | null;
+  errorMessage: string | null;
+  exchangeStatus: string | null;
+  reportingStatus: string | null;
+};
+
+export type EInvoicePanelData = {
+  active: boolean;
+  environment: string;
+  submissionMode: "manual" | "auto_on_post";
+  document: {
+    id: string;
+    status: EInvoiceStatus;
+    uuid: string;
+    typeCode: string | null;
+    specificationVersion: string;
+    environment: string;
+    notApplicableReason: string | null;
+    lastError: string | null;
+    reportDueDate: string | null;
+    overdue: boolean;
+    rejectionStage: string | null;
+    providerDocumentId: string | null;
+    attemptCount: number;
+    nextAttemptAt: string | null;
+    submittedAt: string | null;
+    acceptedAt: string | null;
+    rejectedAt: string | null;
+    hasXml: boolean;
+    readiness: ReturnType<typeof parseValidation>["readiness"];
+    schematron: ReturnType<typeof parseValidation>["schematron"];
+    fatalRules: { ruleId: string; message: string }[];
+    rebuildable: boolean;
+  } | null;
+  attempts: EInvoiceAttempt[];
+  can: { view: boolean; submit: boolean; configure: boolean };
+  sourcePosted: boolean;
+};
+
+const OPEN_STATUSES: EInvoiceStatus[] = ["NeedsData", "Ready", "Queued", "Submitting", "Submitted", "Rejected", "Failed", "Held"];
+
+export function isOverdue(row: Pick<EInvoiceDocumentRow, "status" | "report_due_date">, today: string) {
+  return Boolean(row.report_due_date && OPEN_STATUSES.includes(row.status) && row.report_due_date < today);
+}
+
+export function getEInvoicePanel(businessId: string, userId: string, sourceType: EInvoiceSourceType, sourceId: string): EInvoicePanelData {
+  const sqlite = context(businessId, userId);
+  const settings = readEInvoiceSettings(sqlite);
+  const row = getEInvoiceDocumentBySource(sqlite, sourceType, sourceId);
+  const source = sourceNumber(sqlite, sourceType, sourceId);
+  const can = {
+    view: hasActionPermission(businessId, userId, "einvoicing", "view"),
+    submit: hasActionPermission(businessId, userId, "einvoicing", "submit"),
+    configure: hasActionPermission(businessId, userId, "einvoicing", "configure"),
+  };
+  const base = { active: eInvoicingActive(settings), environment: settings.aspEnvironment, submissionMode: settings.submissionMode, can, sourcePosted: source?.document_status === "posted" };
+  if (!row) return { ...base, document: null, attempts: [] };
+  const validation = parseValidation(row.validation_json);
+  let typeCode: string | null = null;
+  try { typeCode = parseCanonical(row.canonical_json)?.typeCode ?? null; } catch { typeCode = null; }
+  const attempts = (sqlite.prepare(`
+    SELECT attempt_number, status, provider_key, provider_environment, submitted_at, responded_at, response_code, error_message, exchange_status, reporting_status
+    FROM einvoice_submissions WHERE document_id = ? ORDER BY attempt_number DESC
+  `).all(row.id) as Record<string, string | number | null>[]).map((a) => ({
+    attemptNumber: Number(a.attempt_number),
+    status: String(a.status),
+    providerKey: String(a.provider_key),
+    environment: String(a.provider_environment),
+    submittedAt: String(a.submitted_at),
+    respondedAt: (a.responded_at as string | null) ?? null,
+    responseCode: (a.response_code as string | null) ?? null,
+    errorMessage: (a.error_message as string | null) ?? null,
+    exchangeStatus: (a.exchange_status as string | null) ?? null,
+    reportingStatus: (a.reporting_status as string | null) ?? null,
+  }));
+  return {
+    ...base,
+    attempts,
+    document: {
+      id: row.id,
+      status: row.status,
+      uuid: row.uuid,
+      typeCode,
+      specificationVersion: row.specification_version,
+      environment: row.environment,
+      notApplicableReason: row.not_applicable_reason,
+      lastError: row.last_error,
+      reportDueDate: row.report_due_date,
+      overdue: isOverdue(row, getBusinessTodayIso()),
+      rejectionStage: row.rejection_stage,
+      providerDocumentId: row.provider_document_id,
+      attemptCount: row.attempt_count,
+      nextAttemptAt: row.next_attempt_at,
+      submittedAt: row.submitted_at,
+      acceptedAt: row.accepted_at,
+      rejectedAt: row.rejected_at,
+      hasXml: Boolean(row.xml_payload),
+      readiness: validation.readiness,
+      schematron: validation.schematron,
+      fatalRules: fatalIssues(validation.schematron).map((issue) => ({ ruleId: issue.ruleId, message: issue.message })),
+      rebuildable: isRebuildable(row),
+    },
+  };
+}
+
+export function getEInvoiceXml(businessId: string, userId: string, documentId: string) {
+  assertMutationPermission(businessId, userId, "einvoicing", "view");
+  const { sqlite, row } = requireDocument(businessId, userId, documentId);
+  if (!row.xml_payload) throw new Error("This e-invoice has no XML yet.");
+  const number = sourceNumber(sqlite, row.source_type, row.source_id)?.number ?? row.id;
+  return { xml: row.xml_payload, filename: `${number.replace(/[^A-Za-z0-9._-]+/g, "_")}-einvoice.xml` };
+}
+
+export type RegisterFilter = "open" | "all" | "NeedsData" | "Ready" | "Queued" | "Submitted" | "Accepted" | "Rejected" | "Failed" | "Held" | "NotApplicable" | "overdue";
+
+export type RegisterRow = {
+  id: string;
+  sourceType: EInvoiceSourceType;
+  sourceId: string;
+  number: string;
+  documentDate: string;
+  customerName: string;
+  totalMinor: number;
+  currencyCode: string;
+  status: EInvoiceStatus;
+  environment: string;
+  reportDueDate: string | null;
+  overdue: boolean;
+  issue: string | null;
+  updatedAt: string;
+};
+
+export function listEInvoiceRegister(businessId: string, userId: string, filter: RegisterFilter = "open", search = "") {
+  assertMutationPermission(businessId, userId, "einvoicing", "view");
+  const sqlite = context(businessId, userId);
+  const today = getBusinessTodayIso();
+  const where: string[] = [];
+  const params: (string | number)[] = [];
+  if (filter === "open") {
+    where.push(`d.status IN (${OPEN_STATUSES.map(() => "?").join(", ")})`);
+    params.push(...OPEN_STATUSES);
+  } else if (filter === "overdue") {
+    where.push(`d.status IN (${OPEN_STATUSES.map(() => "?").join(", ")}) AND d.report_due_date < ?`);
+    params.push(...OPEN_STATUSES, today);
+  } else if (filter === "Submitted") {
+    where.push("d.status IN ('Submitting', 'Submitted')");
+  } else if (filter !== "all") {
+    where.push("d.status = ?");
+    params.push(filter);
+  }
+  const term = search.trim();
+  if (term) {
+    where.push("(src.number LIKE ? OR c.name LIKE ?)");
+    params.push(`%${term}%`, `%${term}%`);
+  }
+  const rows = sqlite.prepare(`
+    WITH src AS (
+      SELECT 'sales_invoice' AS source_type, id, invoice_number AS number, invoice_date AS doc_date, customer_id, total_minor, currency_code FROM sales_invoices
+      UNION ALL
+      SELECT 'sales_credit_note', id, credit_note_number, date, customer_id, total_minor, currency_code FROM sales_credit_notes
+    )
+    SELECT d.id, d.source_type, d.source_id, d.status, d.environment, d.report_due_date, d.updated_at, d.not_applicable_reason,
+      d.last_error, d.validation_json, src.number, src.doc_date, src.total_minor, src.currency_code, c.name AS customer_name
+    FROM einvoice_documents d
+    JOIN src ON src.source_type = d.source_type AND src.id = d.source_id
+    LEFT JOIN customers c ON c.id = src.customer_id
+    ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+    ORDER BY CASE d.status WHEN 'Failed' THEN 0 WHEN 'Rejected' THEN 1 WHEN 'NeedsData' THEN 2 WHEN 'Held' THEN 3 WHEN 'Ready' THEN 4 ELSE 5 END,
+      d.report_due_date IS NULL, d.report_due_date, src.doc_date DESC
+    LIMIT 500
+  `).all(...params) as Record<string, string | number | null>[];
+  const counts = Object.fromEntries((sqlite.prepare("SELECT status, COUNT(*) AS n FROM einvoice_documents GROUP BY status").all() as { status: string; n: number }[]).map((r) => [r.status, r.n]));
+  const overdueCount = (sqlite.prepare(`SELECT COUNT(*) AS n FROM einvoice_documents WHERE status IN (${OPEN_STATUSES.map(() => "?").join(", ")}) AND report_due_date < ?`).get(...OPEN_STATUSES, today) as { n: number }).n;
+  return {
+    counts: { ...counts, overdue: overdueCount } as Record<string, number>,
+    rows: rows.map((row): RegisterRow => {
+      const validation = parseValidation(row.validation_json as string | null);
+      const firstIssue = validation.readiness.find((entry) => entry.severity === "error")?.message
+        ?? fatalIssues(validation.schematron)[0]?.message
+        ?? (row.status === "NotApplicable" ? row.not_applicable_reason as string | null : null)
+        ?? (row.last_error as string | null);
+      return {
+        id: String(row.id),
+        sourceType: row.source_type as EInvoiceSourceType,
+        sourceId: String(row.source_id),
+        number: String(row.number),
+        documentDate: String(row.doc_date),
+        customerName: String(row.customer_name ?? ""),
+        totalMinor: Number(row.total_minor),
+        currencyCode: String(row.currency_code),
+        status: row.status as EInvoiceStatus,
+        environment: String(row.environment),
+        reportDueDate: (row.report_due_date as string | null) ?? null,
+        overdue: isOverdue({ status: row.status as EInvoiceStatus, report_due_date: row.report_due_date as string | null }, today),
+        issue: firstIssue,
+        updatedAt: String(row.updated_at),
+      };
+    }),
+  };
+}
+
+/** Data of Settings › E-invoicing: settings, the seller as e-invoices will show it, and its readiness. */
+export function getEInvoiceSettingsOverview(businessId: string, userId: string) {
+  assertMutationPermission(businessId, userId, "einvoicing", "view");
+  const sqlite = context(businessId, userId);
+  const settings = readEInvoiceSettings(sqlite);
+  const { vatRegistered, ...seller } = readSellerParty(sqlite, settings);
+  const counts = Object.fromEntries((sqlite.prepare("SELECT status, COUNT(*) AS n FROM einvoice_documents GROUP BY status").all() as { status: string; n: number }[]).map((r) => [r.status, r.n]));
+  return {
+    settings,
+    seller,
+    vatRegistered,
+    sellerIssues: sellerIssues(seller),
+    validatorInstalled: validatorAvailable(settings.specificationVersion),
+    counts,
+    canConfigure: hasActionPermission(businessId, userId, "einvoicing", "configure"),
+  };
+}
+
+/** Buyer readiness of a customer as of now (null when e-invoicing is off or the customer is not e-invoiced). */
+export function customerEInvoiceReadiness(businessId: string, userId: string, customerId: string) {
+  const sqlite = context(businessId, userId);
+  if (!eInvoicingActive(readEInvoiceSettings(sqlite))) return null;
+  const buyer = readBuyerParty(sqlite, customerId);
+  if (!buyer) return null;
+  if (buyer.partyKind === "consumer") return { applicable: false as const, reason: "Consumer customer: no e-invoice is issued.", issues: [] };
+  if (buyer.address.countryCode && buyer.address.countryCode !== "AE") return { applicable: false as const, reason: "Customer outside the UAE: exports are not e-invoiced yet.", issues: [] };
+  return { applicable: true as const, reason: null, issues: buyerIssues(buyer, { customerId }).filter((issue) => issue.severity === "error") };
+}

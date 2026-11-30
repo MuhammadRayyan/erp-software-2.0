@@ -1,6 +1,6 @@
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import SaxonJS from "saxon-js";
+import { pintAe104ArtefactsAvailable, pintAe104ArtefactsDir } from "./artefacts-path";
 
 export type ValidationIssue = {
   layer: "pint-ubl" | "pint-ae";
@@ -16,12 +16,7 @@ export type ValidationResult = {
   issues: ValidationIssue[];
 };
 
-const ARTEFACTS = join(process.cwd(), "src", "modules", "einvoicing", "pint-ae", "v1.0.4", "artefacts");
-
-/** True when the official artefacts were fetched (scripts/einvoicing/fetch-pint-artefacts.mjs). */
-export function pintAe104ArtefactsAvailable() {
-  return existsSync(join(ARTEFACTS, "pint-ubl.sef.json")) && existsSync(join(ARTEFACTS, "pint-ae.sef.json"));
-}
+export { pintAe104ArtefactsAvailable, pintAe104ArtefactsDir };
 
 function decodeXml(value: string) {
   return value
@@ -50,7 +45,7 @@ function failedAssertions(svrl: string, layer: ValidationIssue["layer"]): Valida
 
 function runStylesheet(name: "pint-ubl" | "pint-ae", xml: string) {
   const result = SaxonJS.transform({
-    stylesheetFileName: join(ARTEFACTS, `${name}.sef.json`),
+    stylesheetFileName: join(pintAe104ArtefactsDir(), `${name}.sef.json`),
     sourceText: xml,
     destination: "serialized",
   }, "sync") as { principalResult?: string };

@@ -19,6 +19,8 @@ export async function register() {
 
     // Durable background jobs (e-invoice submission, retries). Disabled with ERP_BACKGROUND_JOBS=off.
     const { startBackgroundRunner } = await import("@/core/jobs/runner");
+    const { registerEInvoiceJobHandlers } = await import("@/modules/einvoicing/outbox/jobs");
+    registerEInvoiceJobHandlers();
     startBackgroundRunner();
 
     // Loading puppeteer-core blocks the event loop for ~0.5 s. Do it once shortly

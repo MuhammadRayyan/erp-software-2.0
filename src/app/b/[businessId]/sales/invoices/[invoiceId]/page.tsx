@@ -23,6 +23,8 @@ import { ApplyNoteCreditBanner } from "@/modules/settlement/apply-note-credit-ba
 import { ApplyCreditModal } from "@/modules/sales-invoices/apply-credit-modal";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
+import { EInvoicePanel } from "@/modules/einvoicing/ui/einvoice-panel";
+import { eInvoiceSourceLock } from "@/modules/einvoicing/einvoice-service";
 
 export default async function InvoiceViewPage({ params, searchParams }: { params: Promise<{ businessId: string; invoiceId: string }>; searchParams: Promise<{ notice?: string; composeEmail?: string }> }) {
   const { businessId, invoiceId } = await params;
@@ -181,7 +183,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
             )}
           </div>
         </div>
-        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} totalMinor={invoice.totalMinor} hasDeliveryNotes={record.deliveryNotes.length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} inventoryEnabled={access.modules.includes("inventory")} hasDeliverableItems={lines.some((line) => Boolean(line.itemId) && line.remainingToDeliverMicros > 0)} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} hasCredits={record.creditNotes.some((note) => note.documentStatus === "posted")} />
+        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} totalMinor={invoice.totalMinor} hasDeliveryNotes={record.deliveryNotes.length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} inventoryEnabled={access.modules.includes("inventory")} hasDeliverableItems={lines.some((line) => Boolean(line.itemId) && line.remainingToDeliverMicros > 0)} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} hasCredits={record.creditNotes.some((note) => note.documentStatus === "posted")} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id)} />
       </div>
       <div className="mb-5">
         <DocumentApprovalBanner
@@ -190,6 +192,9 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
           isAdmin={access.membership.role === "administrator"}
           approval={getLatestApprovalForEntity(businessId, user.id, "sales_invoice", invoice.id)}
         />
+      </div>
+      <div className="no-print">
+        <EInvoicePanel businessId={businessId} userId={user.id} sourceType="sales_invoice" sourceId={invoice.id} editHref={`/b/${businessId}/sales/invoices/${invoice.id}/edit`} />
       </div>
       <DocumentViewLayout
         data={viewBundle.data}

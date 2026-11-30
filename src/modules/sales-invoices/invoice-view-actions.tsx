@@ -31,6 +31,7 @@ export function InvoiceViewActions({
   emailDefaults,
   autoOpenEmail,
   hasCredits = false,
+  eInvoiceLock = null,
 }: {
   businessId: string;
   invoiceId: string;
@@ -47,6 +48,8 @@ export function InvoiceViewActions({
   autoOpenEmail?: boolean;
   /** True when a posted credit note already references this invoice. */
   hasCredits?: boolean;
+  /** Set when the e-invoice is queued, sent or accepted: editing and voiding are blocked. */
+  eInvoiceLock?: string | null;
 }) {
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
@@ -63,8 +66,8 @@ export function InvoiceViewActions({
   const [cancelPending, setCancelPending] = useState(false);
   const [cancelError, setCancelError] = useState("");
   const canReceive = documentStatus === "posted" && balanceMinor > 0;
-  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !hasDeliveryNotes;
-  const canVoid = documentStatus === "posted" && (totalMinor === undefined || balanceMinor === totalMinor);
+  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !hasDeliveryNotes && !eInvoiceLock;
+  const canVoid = documentStatus === "posted" && (totalMinor === undefined || balanceMinor === totalMinor) && !eInvoiceLock;
   const showCreditNote = documentStatus === "posted" && canCreate;
   // A full credit note (reason DL8.61.1.A) is the correction for an issued invoice;
   // offered only while nothing has been credited yet.

@@ -5,6 +5,7 @@ import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import { reallocateCategoryVat } from "@/modules/accounting/services/document-line-calculator";
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
+import { recordEInvoiceAtPosting } from "@/modules/einvoicing/outbox/document-service";
 import { assertFinancialLock } from "@/modules/accounting/services/financial-lock-service";
 import { foreignBankLedgers } from "@/modules/accounting/services/posting-service";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
@@ -698,6 +699,10 @@ export function recodeSelectedLines(
         })),
       );
 
+      // A tax recode changes the issued document: rebuild its unsent e-invoice.
+      if (payload.action.type === "taxCode") {
+        recordEInvoiceAtPosting(sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId, reason: "recoded" });
+      }
       affectedDocIds.add(invoiceId);
     }
 

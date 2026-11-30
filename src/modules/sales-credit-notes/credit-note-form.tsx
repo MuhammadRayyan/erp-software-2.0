@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { LoaderCircle } from "lucide-react";
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
+import { CustomerEInvoiceNotice } from "@/modules/einvoicing/ui/customer-readiness-notice";
 import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
@@ -254,6 +255,7 @@ export function CreditNoteForm({
             {errors.customerId && (
               <p className="field-error">{errors.customerId.message}</p>
             )}
+            <CustomerEInvoiceNotice businessId={businessId} customerId={customerId} />
           </div>
 
           <div className="space-y-1.5">

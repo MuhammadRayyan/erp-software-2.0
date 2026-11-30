@@ -449,6 +449,8 @@ export const inventoryItems = sqliteTable(
     itemType: text("item_type", { enum: ["G", "S", "B"] }).notNull().default("G"),
     /** Harmonized System code (IBT-158, listID HS), required for goods on e-invoices. */
     hsCode: text("hs_code"),
+    /** Service accounting code (BTAE-17, scheme SAC), required for services on e-invoices. */
+    serviceAccountingCode: text("service_accounting_code"),
   },
   (table) => [
     uniqueIndex("inventory_item_sku_idx").on(table.sku).where(sql`${table.sku} IS NOT NULL`),
@@ -1568,6 +1570,8 @@ export const businessEInvoiceSettings = sqliteTable("business_einvoice_settings"
   defaultPaymentMeansCode: text("default_payment_means_code"),
   defaultPaymentBankAccountId: text("default_payment_bank_account_id").references(() => bankAccounts.id),
   submissionMode: text("submission_mode", { enum: ["manual", "auto_on_post"] }).notNull().default("manual"),
+  /** Non-secret provider options as JSON (the mock scenario in Phase 1). */
+  aspConfigJson: text("asp_config_json"),
 });
 
 /** Values discarded by data migrations (kept for audit and the before/after report). */
@@ -1620,12 +1624,37 @@ export const eInvoiceDocuments = sqliteTable(
     submittedAt: text("submitted_at"),
     acceptedAt: text("accepted_at"),
     rejectedAt: text("rejected_at"),
+    /** Reporting deadline: 14 business days from the transaction (MD 197/2026). */
+    reportDueDate: text("report_due_date"),
+    /** Where a rejection happened; only `provider` (before transmission) leaves the source editable. */
+    rejectionStage: text("rejection_stage", { enum: ["provider", "exchange", "reporting"] }),
   },
   (table) => [
     uniqueIndex("einvoice_document_source_idx").on(table.sourceType, table.sourceId),
     uniqueIndex("einvoice_document_uuid_idx").on(table.uuid),
     index("einvoice_document_status_idx").on(table.status, table.updatedAt),
     index("einvoice_document_due_idx").on(table.status, table.nextAttemptAt).where(sql`${table.status} IN ('Queued', 'Failed')`),
+    index("einvoice_document_report_due_idx").on(table.reportDueDate).where(sql`${table.status} NOT IN ('NotApplicable', 'Accepted')`),
+  ],
+);
+
+/** Documents received by the mock provider (Phase 1), so a resend gets the original outcome. */
+export const eInvoiceMockTransmissions = sqliteTable(
+  "einvoice_mock_transmissions",
+  {
+    id: text("id").primaryKey(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    documentUuid: text("document_uuid").notNull(),
+    documentNumber: text("document_number").notNull(),
+    payloadHash: text("payload_hash").notNull(),
+    scenario: text("scenario").notNull(),
+    providerDocumentId: text("provider_document_id").notNull(),
+    statusChecks: integer("status_checks").notNull().default(0),
+    receivedAt: text("received_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("einvoice_mock_transmission_key_idx").on(table.idempotencyKey),
+    index("einvoice_mock_transmission_document_idx").on(table.providerDocumentId),
   ],
 );
 
@@ -1672,6 +1701,8 @@ export const eInvoiceSubmissions = sqliteTable(
     submittedAt: text("submitted_at").notNull(),
     respondedAt: text("responded_at"),
     createdAt: text("created_at").notNull(),
+    idempotencyKey: text("idempotency_key"),
+    payloadHash: text("payload_hash"),
   },
   (table) => [
     uniqueIndex("einvoice_submission_attempt_idx").on(table.documentId, table.attemptNumber),
