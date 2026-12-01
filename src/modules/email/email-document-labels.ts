@@ -1,0 +1,23 @@
+/** The document name shown in an email's header, by document type. Safe for client and server. */
+const LABELS: Record<string, string> = {
+  "sales-invoice": "Invoice",
+  "sales-credit-note": "Credit note",
+  "sales-quote": "Quote",
+  "sales-order": "Sales order",
+  "delivery-note": "Delivery note",
+  "purchase-quote": "Quote request",
+  "purchase-order": "Purchase order",
+  "purchase-invoice": "Bill",
+  "debit-note": "Debit note",
+  "goods-receipt": "Goods receipt",
+  "sales-receipt": "Receipt",
+  receipt: "Receipt",
+  "supplier-payment": "Payment",
+  "purchase-payment": "Payment",
+  payment: "Payment",
+  payslip: "Payslip",
+};
+
+export function documentEmailLabel(documentType: string): string {
+  return LABELS[documentType] ?? "Document";
+}

@@ -95,7 +95,7 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
     },
     customer.email ?? ""
   );
-  const emailDefaults = buildDocumentEmailDefaults(emailContext, customer.email ?? "");
+  const emailDefaults = buildDocumentEmailDefaults(emailContext, customer.email ?? "", { businessId, userId: user.id });
 
   return (
     <div className="page-container">

@@ -16,6 +16,8 @@ export interface EmailAttachment {
   contentType?: string;
   /** Raw attachment bytes. */
   data: Uint8Array | Buffer;
+  /** Content-ID for an image shown inside the message (referenced as src="cid:…"). */
+  cid?: string;
 }
 
 export interface SendEmailInput {
@@ -25,10 +27,17 @@ export interface SendEmailInput {
   to: EmailRecipient[];
   /** Carbon-copy recipients (optional). */
   cc?: EmailRecipient[];
+  /** Blind-copy recipients (optional): receive the email without being shown to others. */
+  bcc?: EmailRecipient[];
   /** Subject line. */
   subject: string;
   /** HTML body — rendered into the email body. */
   bodyHtml: string;
+  /**
+   * HTML kept in the Sent Emails log when it differs from what was sent
+   * (e.g. inline images shown as data URLs instead of cid: references).
+   */
+  logBodyHtml?: string;
   /** Plain-text fallback body (optional). */
   bodyText?: string;
   /** Reply-to address (optional). */
@@ -58,6 +67,7 @@ export interface SentEmailRow {
   fromAddress: string;
   toAddresses: string;
   ccAddresses: string;
+  bccAddresses?: string;
   subject: string;
   bodyHtml: string;
   bodyText: string;

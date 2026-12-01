@@ -81,7 +81,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
     },
     record.customer.email ?? ""
   );
-  const emailDefaults = buildDocumentEmailDefaults(emailContext, record.customer.email ?? "");
+  const emailDefaults = buildDocumentEmailDefaults(emailContext, record.customer.email ?? "", { businessId, userId: user.id });
   
   return (
     <div className="page-container">

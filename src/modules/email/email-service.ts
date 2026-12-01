@@ -21,6 +21,7 @@ type SentEmailSqlRow = {
   from_address: string;
   to_addresses: string;
   cc_addresses: string;
+  bcc_addresses?: string | null;
   subject: string;
   body_html: string;
   body_text: string;
@@ -43,6 +44,7 @@ function toRow(row: SentEmailSqlRow): SentEmailRow {
     fromAddress: row.from_address,
     toAddresses: row.to_addresses,
     ccAddresses: row.cc_addresses ?? "",
+    bccAddresses: row.bcc_addresses ?? "",
     subject: row.subject,
     bodyHtml: row.body_html,
     bodyText: row.body_text ?? "",
@@ -142,10 +144,12 @@ export async function sendEmail(
 
   const toCsv = joinMailboxes(resolvedInput.to);
   const ccCsv = joinMailboxes(resolvedInput.cc ?? []);
+  const bccCsv = joinMailboxes(resolvedInput.bcc ?? []);
   const fromDisplay = resolvedFrom.name
     ? `${resolvedFrom.name} <${resolvedFrom.email}>`
     : resolvedFrom.email;
-  const attachment = resolvedInput.attachments?.[0];
+  // The file attachment shown in the log; inline images (cid) are part of the message.
+  const attachment = resolvedInput.attachments?.find((item) => !item.cid);
   const createdAt = new Date().toISOString();
 
   // Insert the row with status="queued" first so the audit log captures the
@@ -157,8 +161,8 @@ export async function sendEmail(
         subject, body_html, body_text, status,
         related_entity_type, related_entity_id, related_document_number,
         attachment_filename, attachment_size_bytes, sent_at, error_message,
-        created_by, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
+        created_by, created_at, bcc_addresses
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)`,
     )
     .run(
       id,
@@ -167,7 +171,7 @@ export async function sendEmail(
       toCsv,
       ccCsv,
       resolvedInput.subject.trim(),
-      resolvedInput.bodyHtml,
+      resolvedInput.logBodyHtml ?? resolvedInput.bodyHtml,
       resolvedInput.bodyText ?? "",
       resolvedInput.relatedEntityType ?? null,
       resolvedInput.relatedEntityId ?? null,
@@ -176,6 +180,7 @@ export async function sendEmail(
       attachment ? attachment.data.byteLength : null,
       userId,
       createdAt,
+      bccCsv,
     );
 
   const driver = getEmailDriver(
@@ -255,7 +260,7 @@ export function listSentEmails(
       `SELECT id, message_id, from_address, to_addresses, cc_addresses, subject,
               body_html, body_text, status, related_entity_type, related_entity_id,
               related_document_number, attachment_filename, attachment_size_bytes,
-              sent_at, error_message, created_by, created_at
+              sent_at, error_message, created_by, created_at, bcc_addresses
        FROM sent_emails
        ${whereClause}
        ORDER BY created_at DESC
@@ -282,7 +287,7 @@ export function getSentEmail(
       `SELECT id, message_id, from_address, to_addresses, cc_addresses, subject,
               body_html, body_text, status, related_entity_type, related_entity_id,
               related_document_number, attachment_filename, attachment_size_bytes,
-              sent_at, error_message, created_by, created_at
+              sent_at, error_message, created_by, created_at, bcc_addresses
        FROM sent_emails
        WHERE id = ?`,
     )

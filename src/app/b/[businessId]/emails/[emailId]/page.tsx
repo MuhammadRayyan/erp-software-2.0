@@ -26,6 +26,7 @@ export default async function SentEmailViewPage({ params }: { params: Promise<{ 
   if (!email) notFound();
   const to = parseMailboxes(email.toAddresses);
   const cc = parseMailboxes(email.ccAddresses);
+  const bcc = parseMailboxes(email.bccAddresses ?? "");
   const documentPath = getRelatedDocumentPath(businessId, email.relatedEntityType, email.relatedEntityId);
 
   return (
@@ -76,6 +77,12 @@ export default async function SentEmailViewPage({ params }: { params: Promise<{ 
             <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">CC</dt>
             <dd className="mt-1 text-foreground">{cc.length ? displayMailbox(cc) : "—"}</dd>
           </div>
+          {bcc.length ? (
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">BCC</dt>
+              <dd className="mt-1 text-foreground">{displayMailbox(bcc)}</dd>
+            </div>
+          ) : null}
           {email.attachmentFilename && (
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Attachment</dt>

@@ -25,14 +25,29 @@ export const SUPPORTED_TEMPLATE_TYPES: { type: string; name: string; description
     description: "Order confirmation sent upon sales order approval.",
   },
   {
+    type: "sales-credit-note",
+    name: "Credit Note",
+    description: "Sent to a customer with a credit note.",
+  },
+  {
     type: "delivery-note",
     name: "Delivery Note",
     description: "Dispatch notification sent when goods are delivered.",
   },
   {
+    type: "purchase-quote",
+    name: "Purchase Quote Request",
+    description: "Sent to a supplier to request or confirm a quote.",
+  },
+  {
     type: "purchase-order",
     name: "Purchase Order",
     description: "Official purchase order issued to vendors and suppliers.",
+  },
+  {
+    type: "debit-note",
+    name: "Debit Note",
+    description: "Sent to a supplier with a debit note.",
   },
   {
     type: "customer-statement",
@@ -66,10 +81,7 @@ Please find your sales invoice {{document_number}} for {{total_amount}} attached
 
 Remaining Balance Due: {{balance_due}}
 
-Thank you for your business!
-
-Best regards,
-{{business_name}}`,
+Thank you for your business!`,
   },
   "sales-quote": {
     subject: "Sales Quote {{document_number}} from {{business_name}}",
@@ -77,10 +89,7 @@ Best regards,
 
 Thank you for your inquiry. Please find our formal sales quotation {{document_number}} for {{total_amount}} attached. This quote is valid until {{due_date}}.
 
-Please let us know if you have any questions or require modifications.
-
-Best regards,
-{{business_name}}`,
+Please let us know if you have any questions or require modifications.`,
   },
   "sales-order": {
     subject: "Sales Order {{document_number}} Confirmation - {{business_name}}",
@@ -88,10 +97,29 @@ Best regards,
 
 Your sales order {{document_number}} has been received and confirmed for a total of {{total_amount}}.
 
-We will keep you updated on dispatch and fulfillment progress.
+We will keep you updated on dispatch and fulfillment progress.`,
+  },
+  "sales-credit-note": {
+    subject: "Credit Note {{document_number}} from {{business_name}}",
+    body: `Hello {{customer_name}},
 
-Best regards,
-{{business_name}}`,
+Please find credit note {{document_number}} for {{total_amount}} attached.
+
+Let us know if you have any questions.`,
+  },
+  "purchase-quote": {
+    subject: "Quote request {{document_number}} from {{business_name}}",
+    body: `Hello {{customer_name}},
+
+Please find our quote request {{document_number}} attached. We would appreciate your best price and delivery time.`,
+  },
+  "debit-note": {
+    subject: "Debit Note {{document_number}} from {{business_name}}",
+    body: `Hello {{customer_name}},
+
+Please find debit note {{document_number}} for {{total_amount}} attached.
+
+Let us know if you have any questions.`,
   },
   "delivery-note": {
     subject: "Delivery Note {{document_number}} for {{customer_name}}",
@@ -99,10 +127,7 @@ Best regards,
 
 Please find delivery note {{document_number}} for your recent order attached. 
 
-Kindly inspect the delivered items upon arrival and let us know if anything requires attention.
-
-Best regards,
-{{business_name}}`,
+Kindly inspect the delivered items upon arrival and let us know if anything requires attention.`,
   },
   "purchase-order": {
     subject: "Purchase Order {{document_number}} from {{business_name}}",
@@ -110,10 +135,7 @@ Best regards,
 
 Please find attached our official Purchase Order {{document_number}} for {{total_amount}}.
 
-Kindly confirm receipt and provide estimated delivery schedule.
-
-Best regards,
-{{business_name}}`,
+Kindly confirm receipt and provide estimated delivery schedule.`,
   },
   "customer-statement": {
     subject: "Account Statement from {{business_name}}",
@@ -123,10 +145,7 @@ Please find attached your statement of account from {{business_name}} as of {{do
 
 Current outstanding balance: {{balance_due}}
 
-Thank you for your continued partnership.
-
-Best regards,
-{{business_name}}`,
+Thank you for your continued partnership.`,
   },
   receipt: {
     subject: "Payment Receipt {{document_number}} from {{business_name}}",
@@ -134,10 +153,7 @@ Best regards,
 
 We have successfully received your payment of {{total_amount}} referenced under receipt {{document_number}}.
 
-Your updated account balance is {{balance_due}}. Thank you for your prompt payment!
-
-Best regards,
-{{business_name}}`,
+Your updated account balance is {{balance_due}}. Thank you for your prompt payment!`,
   },
 };
 

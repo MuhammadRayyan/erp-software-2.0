@@ -1,6 +1,6 @@
 # UX Improvement Plan
 
-Status: approved; Phase 0 and Phase 1 in progress. Written 2026-12-01 from a read of the current code (schema v53).
+Status: approved. Phases 0–2 done; Phase 3 in progress. Written 2026-12-01 from a read of the current code (schema v53).
 
 Goal: make the app feel simple and professional for non-technical users, without breaking what works. Seven phases, each shippable on its own.
 

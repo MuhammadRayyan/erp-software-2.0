@@ -3,7 +3,6 @@
 import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Info } from "lucide-react";
-import { useDialogPortalContainer } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 
 const OPEN_DELAY_MS = 150;
@@ -36,7 +35,6 @@ export function InfoTip({
 }) {
   const [open, setOpen] = React.useState(false);
   const timer = React.useRef<number | null>(null);
-  const container = useDialogPortalContainer();
 
   const clear = () => {
     if (timer.current !== null) {
@@ -74,12 +72,15 @@ export function InfoTip({
       >
         <Info className="size-3.5" aria-hidden="true" />
       </PopoverPrimitive.Trigger>
-      <PopoverPrimitive.Portal container={container ?? undefined}>
+      {/* Rendered at the page root (not inside a dialog) so a scrolling or
+          clipped dialog never cuts the bubble off; it flips sides to stay on screen. */}
+      <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
           side={side}
           align="center"
           sideOffset={6}
-          collisionPadding={8}
+          collisionPadding={12}
+          avoidCollisions
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
           onPointerEnter={clear}

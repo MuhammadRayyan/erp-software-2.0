@@ -1990,6 +1990,7 @@ export const sentEmails = sqliteTable(
     errorMessage: text("error_message"),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
+    bccAddresses: text("bcc_addresses").notNull().default(""),
   },
   (table) => [
     index("sent_emails_created_idx").on(table.createdAt),
@@ -2012,6 +2013,15 @@ export const emailSettings = sqliteTable("email_settings", {
   lastTestStatus: text("last_test_status"),
   lastTestError: text("last_test_error"),
   createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  signatureHtml: text("signature_html"),
+  emailStyle: text("email_style", { enum: ["plain", "branded"] }).notNull().default("plain"),
+});
+
+/** A member's personal email signature in this business; used instead of the business signature when set. */
+export const userEmailSignatures = sqliteTable("user_email_signatures", {
+  userId: text("user_id").primaryKey(),
+  signatureHtml: text("signature_html").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
 

@@ -105,7 +105,7 @@ export default async function PurchaseOrderViewPage({
     },
     supplier.email ?? ""
   );
-  const emailDefaults = buildDocumentEmailDefaults(emailContext, record.supplier.email ?? "");
+  const emailDefaults = buildDocumentEmailDefaults(emailContext, record.supplier.email ?? "", { businessId, userId: user.id });
 
   return (
     <div className="page-container">

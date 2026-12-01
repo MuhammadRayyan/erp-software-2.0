@@ -60,7 +60,7 @@ export default async function PurchaseQuoteViewPage({
     },
     supplier.email ?? ""
   );
-  const emailDefaults = buildDocumentEmailDefaults(emailContext, record.supplier.email ?? "");
+  const emailDefaults = buildDocumentEmailDefaults(emailContext, record.supplier.email ?? "", { businessId, userId: user.id });
 
   const linkedOrder = record.linkedOrders?.[0];
   const flowSteps: FlowStep[] = [

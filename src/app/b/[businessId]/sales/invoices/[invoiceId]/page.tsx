@@ -127,7 +127,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
     },
     record.customer.email ?? ""
   );
-  const emailDefaults = buildDocumentEmailDefaults(emailContext, emailContext.to);
+  const emailDefaults = buildDocumentEmailDefaults(emailContext, emailContext.to, { businessId, userId: user.id });
   const eInvoice = getEInvoicePanel(businessId, user.id, "sales_invoice", invoice.id);
   const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_invoice", sourceId: invoice.id, editHref: `/b/${businessId}/sales/invoices/${invoice.id}/edit` });
   return (

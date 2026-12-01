@@ -53,7 +53,8 @@ export async function dispatchNodemailerMail(
     const info = await transporter.sendMail({
       from: formatMailbox(input.from),
       to: joinMailboxes(input.to),
-      cc: input.cc ? joinMailboxes(input.cc) : undefined,
+      cc: input.cc?.length ? joinMailboxes(input.cc) : undefined,
+      bcc: input.bcc?.length ? joinMailboxes(input.bcc) : undefined,
       replyTo: input.replyTo
         ? typeof input.replyTo === "string"
           ? input.replyTo
@@ -66,6 +67,7 @@ export async function dispatchNodemailerMail(
         filename: att.filename,
         content: Buffer.from(att.data),
         contentType: att.contentType,
+        ...(att.cid ? { cid: att.cid, contentDisposition: "inline" as const } : {}),
       })),
     });
     return { ok: true, messageId: (info as { messageId?: string }).messageId || randomUUID() };

@@ -80,7 +80,7 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
     },
     customer.email ?? ""
   );
-  const emailDefaults = buildDocumentEmailDefaults(emailContext, customer.email ?? "");
+  const emailDefaults = buildDocumentEmailDefaults(emailContext, customer.email ?? "", { businessId, userId: user.id });
 
   const eInvoice = getEInvoicePanel(businessId, user.id, "sales_credit_note", note.id);
   const eInvoiceTab = eInvoiceViewTab({ businessId, panel: eInvoice, sourceType: "sales_credit_note", sourceId: note.id, editHref: `/b/${businessId}/sales/credit-notes/${note.id}/edit` });
