@@ -14,7 +14,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     // Verify all new settings modules exist in the hub via their dedicated hrefs
     await expect(page.locator('a[href*="/settings/payment-terms"]')).toBeVisible();
     await expect(page.locator('a[href*="/settings/units-of-measure"]')).toBeVisible();
-    await expect(page.locator('a[href*="/settings/email-templates"]')).toBeVisible();
+    await expect(page.locator('a[href*="/settings/email?tab=templates"]')).toBeVisible();
     await expect(page.locator('a[href*="/settings/lock-date"]')).toBeVisible();
     await expect(page.locator('a[href*="/settings/opening-balances"]')).toBeVisible();
 
@@ -91,8 +91,9 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
 
   test('4. Email Templates Studio with dynamic token insertion and live preview', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
-    await page.locator('a[href*="/settings/email-templates"]').first().click();
-    await expect(page.getByRole('heading', { name: 'Email Templates', exact: true })).toBeVisible();
+    await page.locator('a[href*="/settings/email?tab=templates"]').first().click();
+    await expect(page.getByRole('heading', { name: 'Email', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Templates' })).toHaveAttribute('data-state', 'active');
 
     // Switch tabs
     await page.getByRole('button', { name: /Sales Quote/i }).click();

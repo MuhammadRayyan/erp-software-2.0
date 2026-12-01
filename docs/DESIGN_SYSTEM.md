@@ -67,6 +67,11 @@ Configured via [components.json](../components.json) (`new-york` conventions, `l
 | **Callout** | [callout.tsx](../src/components/ui/callout.tsx) | Inline notice (read-only mode, locks, test mode, things to fix, load errors). Tones `info`, `warning`, `danger`, `success`; optional leading `icon`; `role="status"` for states that change while the page is open, `role="alert"` for errors. Use it instead of hand-styled `border-*/bg-*` boxes. |
 | **Badge** | [badge.tsx](../src/components/ui/badge.tsx) | Semantic tones: `neutral`, `info`, `warning`, `success`, `danger` (`h-[22px] rounded-[5px] text-[11.5px]`). |
 | **Combobox** | [combobox.tsx](../src/components/ui/combobox.tsx) | Searchable Radix `Popover` + `cmdk` selector with `allowClear`, `disabled`, keyboard `Escape`/`Arrow` navigation, grid cell focus advance (`onGridTabAdvance`), and automatic `@tanstack/react-virtual` list virtualization when `options.length > 40`. |
+| **InfoTip** | [info-tip.tsx](../src/components/ui/info-tip.tsx) | Small muted info icon that opens on hover, keyboard focus and tap. Use for background a field doesn't strictly need; keep format rules, irreversible effects and tax/legal consequences as visible text. Place it next to a `<Label>`, never inside it. `FormField` accepts it as `info` (and still links it via `aria-describedby`). |
+| **FormField** | [form-field.tsx](../src/components/ui/form-field.tsx) | Label + control + error. `hint` = always-visible text (use sparingly); `info` = InfoTip beside the label; `required` / `optional` markers. New forms use it instead of hand-built label/input/`<p>` stacks. |
+| **Wizard / WizardProgress** | [wizard.tsx](../src/components/ui/wizard.tsx) | In-page multi-step card (not a pop-up): numbered progress, step title, body, Cancel / Back / Continue footer. The parent owns the step index and validation; focus moves to the step heading on change. First used by Email setup. |
+| **SaveBar** | [save-bar.tsx](../src/components/ui/save-bar.tsx) | The one save bar for settings forms: sticky at the bottom, "Save changes" enabled only when dirty, optional "Discard". Pair with `useUnsavedChanges`. |
+| **SettingsTabs** | [settings-tabs.tsx](../src/components/settings-tabs.tsx) | Tabs for a settings page that groups related areas; the open tab is kept in `?tab=` (first tab omitted). The server page passes only the tabs the user may see. |
 | **Checkbox / Popover / Tabs / Tooltip** | `src/components/ui/*.tsx` | Built on `@radix-ui/react-checkbox`, `react-popover`, `react-tabs`, and `react-tooltip` (`TooltipProvider` delay `250ms`) with unified focus rings (`focus-visible:ring-2 focus-visible:ring-ring`) and `z-[70]` overlays. |
 
 ---
@@ -110,7 +115,13 @@ All tabular interfaces across the application must use one of three canonical pa
 
 ---
 
-## 7. Accessibility & Motion
+## 7. Wording
+
+- Sentence case for buttons, titles, tabs and labels ("Save changes", "Test connection").
+- "Save changes" saves edits; "Create …" creates a record; avoid "Update …" and "Submit".
+- Say what the user will notice, not how it works: no "SMTP handshake", "driver", "simulation", database names, account codes or raw error text. Put raw errors behind "Show details".
+
+## 8. Accessibility & Motion
 
 - Semantic `<button>`, `<th scope="col">`, explicit `aria-label` on `Combobox` triggers/search inputs, and Radix dialog/popover focus trapping ensure full keyboard and Playwright accessibility-locator compatibility.
 - Interactive row and control transitions stay brief (`120ms ease`) and respect system reduced-motion preferences (`@media (prefers-reduced-motion: reduce)`).

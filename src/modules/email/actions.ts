@@ -152,7 +152,7 @@ export async function saveEmailTemplateAction(
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
     const template = saveEmailTemplate(businessId, user.id, templateType, { subject, body });
-    revalidatePath(`/b/${businessId}/settings/email-templates`);
+    revalidatePath(`/b/${businessId}/settings/email`);
     return { data: template };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Failed to save email template." };
@@ -167,7 +167,7 @@ export async function resetEmailTemplateAction(businessId: string, templateType:
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
     const template = resetEmailTemplate(businessId, user.id, templateType);
-    revalidatePath(`/b/${businessId}/settings/email-templates`);
+    revalidatePath(`/b/${businessId}/settings/email`);
     return { data: template };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Failed to reset email template." };

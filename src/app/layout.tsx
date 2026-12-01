@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { cookies, headers } from "next/headers";
 import { ThemedToaster } from "@/components/ui/themed-toaster";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { ThemeProvider } from "@/core/theme/theme-provider";
 import { getCurrentSession } from "@/core/auth/session";
@@ -83,8 +84,11 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body style={{ fontFamily }}>
         <NuqsAdapter>
           <ThemeProvider nonce={nonce}>
-            {children}
-            <ThemedToaster />
+            {/* Root provider so tooltips also work outside the business shell (/businesses, /setup, sign-in). */}
+            <TooltipProvider>
+              {children}
+              <ThemedToaster />
+            </TooltipProvider>
           </ThemeProvider>
         </NuqsAdapter>
       </body>
