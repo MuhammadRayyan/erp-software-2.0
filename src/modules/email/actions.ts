@@ -11,9 +11,11 @@ import { EMBEDDED_IMAGE_LIMITS } from "./email-image-limits";
 import { renderEmail, textToEmailHtml } from "./email-layout";
 import { getEmailStyle } from "./email-signature-service";
 import { documentEmailLabel } from "./email-document-labels";
+import { getEmailSettings } from "./email-settings-service";
+import { describeSendFailure } from "./smtp-errors";
 
 export type SendDocumentEmailResult =
-  | { ok: true; emailId: string; status: "sent" | "failed"; errorMessage?: string }
+  | { ok: true; emailId: string; status: "sent" | "failed"; errorMessage?: string; failureReason?: string }
   | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -163,11 +165,22 @@ export async function sendDocumentEmailAction(
       relatedDocumentNumber: documentNumber,
     });
     const status: "sent" | "failed" = result.status === "sent" || result.status === "delivered" ? "sent" : "failed";
+    let failureReason: string | undefined;
+    if (status === "failed") {
+      const settings = getEmailSettings(businessId);
+      failureReason = describeSendFailure(result.errorMessage, {
+        host: settings.smtpHost ?? "the mail server",
+        port: settings.smtpPort ?? 587,
+        secure: Boolean(settings.smtpSecure),
+        user: settings.smtpUser,
+      });
+    }
     return {
       ok: true,
       emailId: result.id,
       status,
       errorMessage: result.errorMessage,
+      failureReason,
     };
   } catch (error) {
     return {

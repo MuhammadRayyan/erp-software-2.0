@@ -160,7 +160,7 @@ export function DocumentEmailDialog({
         } else {
           toast.error(`${documentNumber} was not sent`, {
             id: toastId,
-            description: "The mail server didn't accept it. Open the record in Sent Emails to see why.",
+            description: result.failureReason ?? "The mail server didn't accept the message.",
             duration: 15_000,
             action: { label: "See why", onClick: () => router.push(recordUrl) },
           });

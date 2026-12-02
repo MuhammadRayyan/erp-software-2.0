@@ -26,6 +26,8 @@ export interface DescribedSmtpError {
   detail: string;
 }
 
+const GENERIC_TEST_SEND_FAILURE = "Signed in successfully, but the test message could not be sent.";
+
 type ErrorLike = {
   message?: string;
   code?: string;
@@ -157,8 +159,19 @@ export function describeSmtpError(
     stage: fallbackStage,
     message:
       fallbackStage === "send"
-        ? "Signed in successfully, but the test message could not be sent."
+        ? GENERIC_TEST_SEND_FAILURE
         : `The connection test stopped at “${SMTP_TEST_STAGES.find((s) => s.stage === fallbackStage)?.label}”. Check the settings and try again.`,
     detail,
   };
+}
+
+/**
+ * Plain reason for a real (non-test) send that failed, from the error text the
+ * mail driver stored. Falls back to a general sentence when the error is not
+ * one we recognise; the raw text stays on the Sent Emails record.
+ */
+export function describeSendFailure(errorMessage: string | null | undefined, context: SmtpErrorContext): string {
+  if (!errorMessage) return "The mail server didn't accept the message.";
+  const described = describeSmtpError({ message: errorMessage }, context, "send");
+  return described.message === GENERIC_TEST_SEND_FAILURE ? "The mail server didn't accept the message." : described.message;
 }

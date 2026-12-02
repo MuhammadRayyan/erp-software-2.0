@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeSmtpError } from "@/modules/email/smtp-errors";
+import { describeSendFailure, describeSmtpError } from "@/modules/email/smtp-errors";
 import { detectEmailProvider, getEmailProvider } from "@/modules/email/email-providers";
 
 const ctx = { host: "smtp.example.com", port: 587, secure: false, user: "billing@example.com" };
@@ -67,4 +67,12 @@ test("email providers fill server details and are recognised from saved settings
   assert.equal(detectEmailProvider("smtp.zoho.eu").id, "zoho");
   assert.equal(detectEmailProvider("mail.mycompany.ae").id, "other");
   assert.equal(detectEmailProvider(null).id, "other");
+});
+
+test("describeSendFailure gives a plain reason for a failed document email", () => {
+  assert.match(describeSendFailure("getaddrinfo ENOTFOUND smtp.example.com", ctx), /could not be found/);
+  assert.match(describeSendFailure("Invalid login: 535 5.7.8 Authentication failed", ctx), /rejected the sign-in/);
+  // Unknown errors never mention the connection test.
+  assert.equal(describeSendFailure("something odd", ctx), "The mail server didn't accept the message.");
+  assert.equal(describeSendFailure(null, ctx), "The mail server didn't accept the message.");
 });
