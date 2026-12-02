@@ -4,7 +4,7 @@ import Link from "@/components/ui/link";
 import { useMemo, useState, useTransition, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDownLeft, ArrowUpRight, Check, ExternalLink, LoaderCircle, Plus, RotateCcw, Search, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -287,18 +287,18 @@ export function ReconciliationWorkspace({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-1.5">
                     {isMoneyIn ? (
-                      <Button permission="create" permissionModule="sales" asChild size="sm" variant="secondary">
+                      <Button press permission="create" permissionModule="sales" asChild size="sm" variant="secondary">
                         <Link href={`/b/${businessId}/sales/receipts/new?${prefill}`}><Plus className="size-3.5" /> Receipt</Link>
                       </Button>
                     ) : (
-                      <Button permission="create" permissionModule="purchases" asChild size="sm" variant="secondary">
+                      <Button press permission="create" permissionModule="purchases" asChild size="sm" variant="secondary">
                         <Link href={`/b/${businessId}/purchases/payments/new?${prefill}`}><Plus className="size-3.5" /> Payment</Link>
                       </Button>
                     )}
-                    <Button permission="create" asChild size="sm" variant="secondary">
+                    <Button press permission="create" asChild size="sm" variant="secondary">
                       <Link href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}&statementLineId=${selectedLine.id}`}><Plus className="size-3.5" /> Bank transaction</Link>
                     </Button>
-                    <Button permission="edit" size="sm" variant="ghost" disabled={pending}
+                    <Button press permission="edit" size="sm" variant="ghost" disabled={pending}
                       onClick={() => run(() => ignoreStatementLineAction(businessId, accountId, selectedLine.id), "Statement line ignored", true)}>
                       <X className="size-3.5" /> Ignore
                     </Button>
@@ -340,7 +340,7 @@ export function ReconciliationWorkspace({
                     </td>
                     <td className="money text-right">{money(line.amountMinor)}</td>
                     <td className="text-right">
-                      <Button permission="edit" size="sm" variant="ghost" disabled={pending}
+                      <Button press permission="edit" size="sm" variant="ghost" disabled={pending}
                         onClick={() => run(() => resetStatementLineAction(businessId, accountId, line.id), "Match removed")}>
                         <RotateCcw className="size-3.5" /> Unmatch
                       </Button>

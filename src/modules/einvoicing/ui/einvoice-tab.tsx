@@ -301,7 +301,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
           <div className="space-y-2 text-sm">
             {problem && <p>{problem.text}</p>}
             {doc.status === "Rejected" && !doc.rebuildable && sourceType === "sales_invoice" && (
-              <Button asChild size="sm" variant="secondary" permission="create" permissionModule="sales">
+              <Button press asChild size="sm" variant="secondary" permission="create" permissionModule="sales">
                 <Link href={`/b/${businessId}/sales/credit-notes/new?invoiceId=${sourceId}`}>Create credit note</Link>
               </Button>
             )}

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { Printer, Download, Ban, CheckCircle2, Edit } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
@@ -101,7 +101,7 @@ export function PayslipActionsBar({
 
           {status === "draft" && (
             <>
-              <Button permission={"edit"} asChild variant="secondary" size="sm" className="h-8">
+              <Button press permission={"edit"} asChild variant="secondary" size="sm" className="h-8">
                 <Link href={`/b/${businessId}/payroll/payslips/${payslipId}/edit`}>
                   <Edit className="size-3.5" /> Edit
                 </Link>
@@ -113,7 +113,7 @@ export function PayslipActionsBar({
           )}
 
           {status === "posted" && (
-            <Button
+            <Button press
               permission={"delete"}
               variant="secondary"
               size="sm"

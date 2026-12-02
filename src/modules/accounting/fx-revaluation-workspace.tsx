@@ -3,7 +3,7 @@
 import Link from "@/components/ui/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Eye, LoaderCircle, Ban, Send } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -197,7 +197,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
             <td className="money text-right"><SignedMoney minor={run.net_adjustment_minor} currency={baseCurrency} /></td>
             <td><Badge tone={run.status === "posted" ? "info" : "danger"}>{run.status === "posted" ? "Posted" : "Void"}</Badge></td>
             <td className="text-sm">{run.journal_entry_id && <Link href={`/b/${businessId}/accounting/journal/${run.journal_entry_id}`} className="text-primary hover:underline">Entry</Link>}{run.reversal_journal_entry_id && <> · <Link href={`/b/${businessId}/accounting/journal/${run.reversal_journal_entry_id}`} className="text-primary hover:underline">Reversal</Link></>}</td>
-            <td className="text-right">{run.status === "posted" && <Button type="button" size="sm" variant="ghost" permission="delete" onClick={() => { setVoidError(""); setVoidTarget(run); }}><Ban className="size-4" /> Void</Button>}</td>
+            <td className="text-right">{run.status === "posted" && <Button press type="button" size="sm" variant="ghost" permission="delete" onClick={() => { setVoidError(""); setVoidTarget(run); }}><Ban className="size-4" /> Void</Button>}</td>
           </tr>)}
         </tbody></table></div>}
     </section>

@@ -3,7 +3,7 @@
 import Link from "@/components/ui/link";
 import { PackagePlus, RefreshCw, GitBranch, ReceiptText, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { cancelPurchaseOrderAction, closePurchaseOrderAction, deletePurchaseOrderAction, convertPurchaseOrderToInvoiceAction, createPurchaseOrderRevisionAction, duplicatePurchaseOrderAction, issuePurchaseOrderAction } from "./actions";
 import type { PurchaseOrderStatus } from "./purchase-order-service";
@@ -137,13 +137,13 @@ export function PurchaseOrderViewActions({
                 </Button>
               )}
               {status !== "cancelled" && status !== "superseded" && status !== "pending_approval" && (
-                <Button permission="create" variant="secondary" onClick={handleRevise} disabled={revising}>
+                <Button press permission="create" variant="secondary" onClick={handleRevise} disabled={revising}>
                   <GitBranch className={`size-4 ${revising ? "animate-spin" : ""}`} /> 
                   New Revision
                 </Button>
               )}
               {status === "issued" && inventoryEnabled && hasReceivableItems && (
-                <Button permission="create" permissionModule="inventory" asChild variant="secondary">
+                <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
                   <Link href={`/b/${businessId}/purchases/goods-receipts/new?orderId=${orderId}`}><PackagePlus className="size-4 mr-2" /> Receive Goods</Link>
                 </Button>
               )}
@@ -155,7 +155,7 @@ export function PurchaseOrderViewActions({
                   </Link>
                 </Button>
               ) : status === "issued" ? (
-                <Button permission="create" variant="secondary" onClick={handleConvert} disabled={converting}>
+                <Button press permission="create" variant="secondary" onClick={handleConvert} disabled={converting}>
                   <RefreshCw className={`size-4 ${converting ? "animate-spin" : ""}`} /> 
                   Create Invoice
                 </Button>

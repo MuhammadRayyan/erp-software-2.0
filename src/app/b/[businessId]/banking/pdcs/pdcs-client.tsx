@@ -19,7 +19,7 @@ import {
   getPaginationRowModel as createPaginationRowModel,
   getSortedRowModel as createSortedRowModel,
 } from "@tanstack/react-table/legacy";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -357,7 +357,7 @@ export function PdcsClient({
           return (
             <div className="inline-flex items-center gap-1.5">
               {pdc.status === "held" && (
-                <Button permission="edit" size="sm" variant="secondary" disabled={Boolean(pendingId)} onClick={() => handleDeposit(pdc)} title="Mark cheque deposited at bank">
+                <Button press permission="edit" size="sm" variant="secondary" disabled={Boolean(pendingId)} onClick={() => handleDeposit(pdc)} title="Mark cheque deposited at bank">
                   <Send className="size-3.5" /> Deposit
                 </Button>
               )}
@@ -707,7 +707,7 @@ export function PdcsClient({
             </div>
             {formError && <FormError message={formError} />}
             <div className="flex justify-end gap-2 pt-3 border-t border-border">
-              <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)}>
+              <Button press type="button" variant="secondary" onClick={() => setCreateOpen(false)}>
                 Cancel
               </Button>
               <Button permission="create" type="submit" disabled={submitting}>
@@ -745,7 +745,7 @@ export function PdcsClient({
             </div>
             {bounceError && <FormError message={bounceError} />}
             <div className="flex justify-end gap-2 pt-3 border-t border-border">
-              <Button
+              <Button press
                 type="button"
                 variant="secondary"
                 onClick={() => {

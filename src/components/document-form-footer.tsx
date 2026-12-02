@@ -127,7 +127,7 @@ export function DocumentFormFooter<
       )}
     >
       <div className="flex items-center gap-3">
-        <Button
+        <Button press
           variant="ghost"
           onClick={() => requestGuardedNavigation("#cancel", onCancel)}
           type="button"

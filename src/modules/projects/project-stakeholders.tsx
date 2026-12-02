@@ -3,7 +3,7 @@
 import Link from "@/components/ui/link";
 import { useState } from "react";
 import { Building2, FilePlus2, MoreHorizontal, Trash2, UserPlus, Users } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -301,7 +301,7 @@ export function ProjectStakeholders({
 
             <div className="mt-5 flex justify-end gap-2">
               <DialogClose asChild>
-                <Button type="button" variant="secondary" disabled={pending}>
+                <Button press type="button" variant="secondary" disabled={pending}>
                   Cancel
                 </Button>
               </DialogClose>
@@ -323,7 +323,7 @@ export function ProjectStakeholders({
           {error && <FormError message={error} />}
           <div className="mt-5 flex justify-end gap-2">
             <DialogClose asChild>
-              <Button variant="secondary" disabled={pending}>
+              <Button press variant="secondary" disabled={pending}>
                 Cancel
               </Button>
             </DialogClose>

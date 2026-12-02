@@ -13,7 +13,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -569,7 +569,7 @@ export function BankRulesManager({
             </div>
 
             <div className="mt-4 flex justify-end gap-2">
-              <Button
+              <Button press
                 type="button"
                 variant="secondary"
                 size="sm"

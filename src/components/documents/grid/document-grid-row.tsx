@@ -1,6 +1,7 @@
 "use client";
 
-import React, { memo, useMemo } from "react";
+import React, { memo, useMemo, useState } from "react";
+import { m } from "motion/react";
 import type { UseFormRegister } from "react-hook-form";
 import { useWatch } from "react-hook-form";
 import { cn } from "@/lib/cn";
@@ -37,7 +38,15 @@ export interface DocumentGridRowProps<TLine = any> {
   moveLineDown?: (index: number) => void;
   virtualIndex?: number;
   measureRef?: (node: HTMLTableRowElement | null) => void;
+  /** Slide to the new position when the line's index changes (off when virtualized). */
+  animateLayout?: boolean;
+  /** Fade in on mount (lines added after the table first rendered). */
+  animateEnter?: boolean;
 }
+
+// Carbon's "productive standard" curve, which it assigns to sorting table rows.
+const ROW_MOVE = { duration: 0.18, ease: [0.2, 0, 0.38, 0.9] as const };
+const ROW_TRANSITION = { layout: ROW_MOVE, opacity: { duration: 0.16, ease: "easeOut" as const } };
 
 function DocumentGridRowInner<TLine = any>({
   index,
@@ -61,7 +70,14 @@ function DocumentGridRowInner<TLine = any>({
   moveLineDown,
   virtualIndex,
   measureRef,
+  animateLayout = false,
+  animateEnter = false,
 }: DocumentGridRowProps<TLine>) {
+  // Bumped on Move up/down so the moved line gets a brief tint the eye can follow.
+  const [moveCount, setMoveCount] = useState(0);
+  const handleMoveUp = moveLineUp && ((i: number) => { moveLineUp(i); setMoveCount((n) => n + 1); });
+  const handleMoveDown = moveLineDown && ((i: number) => { moveLineDown(i); setMoveCount((n) => n + 1); });
+
   // Row-level subscription: only this row re-renders when its own fields or tax mode change!
   const watchedLine = useWatch({
     control,
@@ -111,16 +127,22 @@ function DocumentGridRowInner<TLine = any>({
     amountsIncludeTax: effectiveAmountsIncludeTax,
     duplicateLine,
     removeLine,
-    moveLineUp,
-    moveLineDown,
+    moveLineUp: handleMoveUp,
+    moveLineDown: handleMoveDown,
   };
 
   return (
-    <tr
+    <m.tr
       ref={measureRef}
       data-index={virtualIndex}
       data-line-index={index}
+      data-flash={moveCount === 0 ? undefined : moveCount % 2 ? "a" : "b"}
       className="group transition-colors hover:bg-surface-muted/30"
+      layout={animateLayout ? "position" : false}
+      layoutDependency={index}
+      initial={animateEnter ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      transition={ROW_TRANSITION}
     >
       {columns.map((col) => {
         const widthStyle: React.CSSProperties = {
@@ -143,7 +165,7 @@ function DocumentGridRowInner<TLine = any>({
           </td>
         );
       })}
-    </tr>
+    </m.tr>
   );
 }
 
@@ -160,6 +182,7 @@ function areRowPropsEqual(
   if (prevProps.minorUnit !== nextProps.minorUnit) return false;
   if (prevProps.currencyCode !== nextProps.currencyCode) return false;
   if (prevProps.taxCodes !== nextProps.taxCodes) return false;
+  if (prevProps.animateLayout !== nextProps.animateLayout) return false;
 
   const prevError = (prevProps.errors?.lines as any)?.[prevProps.index];
   const nextError = (nextProps.errors?.lines as any)?.[nextProps.index];

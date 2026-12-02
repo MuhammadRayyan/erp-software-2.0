@@ -3,7 +3,7 @@
 import Link from "@/components/ui/link";
 import { BookOpenText } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { deleteCreditNoteAction, duplicateCreditNoteAction, voidCreditNoteAction } from "./actions";
 import type { CreditNoteStatus } from "./credit-note-service";

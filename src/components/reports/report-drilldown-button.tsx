@@ -187,7 +187,7 @@ export function ReportDrilldownButton({
                 </Link>
               </Button>
             ) : <span />}
-            <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+            <Button press variant="ghost" size="sm" onClick={() => setOpen(false)}>
               Close
             </Button>
           </div>

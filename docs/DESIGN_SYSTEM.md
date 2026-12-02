@@ -135,3 +135,14 @@ All tabular interfaces across the application must use one of three canonical pa
 
 - Semantic `<button>`, `<th scope="col">`, explicit `aria-label` on `Combobox` triggers/search inputs, and Radix dialog/popover focus trapping ensure full keyboard and Playwright accessibility-locator compatibility.
 - Interactive row and control transitions stay brief (`120ms ease`) and respect system reduced-motion preferences (`@media (prefers-reduced-motion: reduce)`).
+- Motion is subtle and short: hover and press 75–150 ms, popups 100–180 ms in, dialog and sheet exits 100–140 ms, line-row moves 180 ms. Keyboard navigation, focus rings, table sorting and filtering stay instant. Everything stops under reduced motion (the global CSS rule, Sonner's own, and `MotionConfig reducedMotion="user"` in the line grid).
+- Main action buttons (create, save, post, cancel, edit, convert, record payment, add line…) shrink to 97% while pressed. `Button` does this by default for `primary` and `danger`; pass `press` on a secondary or ghost main action and `press={false}` on a primary filter or tool button. Icon buttons and anything that opens a menu, dropdown or popup (`aria-haspopup`) never press. A loading button keeps its width (spinner over a hidden label).
+- Dialogs, sheets and tooltips animate in and out; popovers, comboboxes and dropdown menus animate in and close instantly (`erp-*-animate` classes in `globals.css`). Do not add exit animations to popovers or menus: a popup reopened during its fade is reused without moving focus into it, so keyboard users lose their place.
+- Document lines slide to their new place when moved, added or removed, using `motion` (`m.tr` with `layout="position"` and `layoutDependency={index}`, so typing never measures layout). A moved line gets a short tint. Above 25 lines the grid is virtualized and rows do not animate.
+
+### Toasts
+
+- Import `toast` from `@/lib/toast`, not `sonner` (lint enforces this). It sets lifetimes per type (success 4 s, info 5 s, warning 8 s, error 10 s, 10 s minimum with an action) and replaces an identical toast already on screen instead of stacking a copy.
+- Toasts are a readable list (`expand`), bottom-right above the sticky footer and bulk-action bar, on the normal surface with a coloured icon and thin left accent; no full red or green fills.
+- One toast per operation: give long jobs a fixed `id` and go loading → success/error under it; put details (failed documents, links) in `description`, not the title.
+- Prefer inline errors for form validation; use toasts for the outcome of an action.

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Plus, Trash2, CheckCircle2, Star, Edit2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -139,7 +139,7 @@ export function PaymentTermsManager({
             {editingId ? "Edit Payment Term" : "Add New Payment Term"}
           </h3>
           {editingId && (
-            <Button variant="ghost" size="sm" onClick={resetForm} className="text-muted-foreground gap-1">
+            <Button press variant="ghost" size="sm" onClick={resetForm} className="text-muted-foreground gap-1">
               <X className="size-4" /> Cancel Edit
             </Button>
           )}

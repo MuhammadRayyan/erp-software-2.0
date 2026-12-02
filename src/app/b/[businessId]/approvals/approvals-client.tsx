@@ -10,7 +10,7 @@ import {
   getPaginationRowModel as createPaginationRowModel,
   getSortedRowModel as createSortedRowModel,
 } from "@tanstack/react-table/legacy";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -251,7 +251,7 @@ export function ApprovalsClient({
                   <Button size="sm" disabled={actingId === req.id} onClick={() => handleApprove(req)}>
                     <CheckCircle2 className="size-3.5" /> Approve &amp; Post
                   </Button>
-                  <Button
+                  <Button press
                     size="sm"
                     variant="secondary"
                     disabled={actingId === req.id}
@@ -270,7 +270,7 @@ export function ApprovalsClient({
                 )
               )}
               {(req.requestedBy === currentUserId || isAdmin) && (
-                <Button
+                <Button press
                   size="sm"
                   variant="ghost"
                   disabled={actingId === req.id}
@@ -455,7 +455,7 @@ export function ApprovalsClient({
             </div>
             {rejectError && <FormError message={rejectError} />}
             <div className="flex justify-end gap-2 pt-3 border-t border-border">
-              <Button
+              <Button press
                 type="button"
                 variant="secondary"
                 disabled={actingId === rejectTarget?.id}

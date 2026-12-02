@@ -4,7 +4,7 @@ import Link from "@/components/ui/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRightLeft, Banknote, LoaderCircle } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -125,7 +125,7 @@ export function NoteCreditPanel(props: NoteCreditPanelProps) {
                   <td className="money text-right">{money(row.amountMinor)}</td>
                   <td className="text-right">
                     {row.documentStatus === "posted" && canVoid && (
-                      <Button
+                      <Button press
                         type="button"
                         size="sm"
                         variant="ghost"
@@ -231,7 +231,7 @@ function ApplyCreditDialog({ businessId, side, noteId, noteNumber, currencyCode,
             <Input id="creditAmount" type="number" step={minorUnit > 0 ? (10 ** -minorUnit).toFixed(minorUnit) : "1"} className="money text-right" value={amount} onChange={(event) => setAmount(event.target.value)} required />
           </div>
           <div className="flex justify-end gap-2">
-            <DialogClose asChild><Button type="button" variant="ghost">Cancel</Button></DialogClose>
+            <DialogClose asChild><Button press type="button" variant="ghost">Cancel</Button></DialogClose>
             <Button type="submit" disabled={pending || !selected}>{pending && <LoaderCircle className="size-4 animate-spin" />} Apply credit</Button>
           </div>
         </form>
@@ -324,7 +324,7 @@ function RefundDialog({ businessId, side, noteId, noteNumber, noteDate, currency
             </div>
           </div>
           <div className="flex justify-end gap-2">
-            <DialogClose asChild><Button type="button" variant="ghost">Cancel</Button></DialogClose>
+            <DialogClose asChild><Button press type="button" variant="ghost">Cancel</Button></DialogClose>
             <Button type="submit" disabled={pending}>{pending && <LoaderCircle className="size-4 animate-spin" />} Post refund</Button>
           </div>
         </form>

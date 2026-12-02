@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition, type ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
@@ -80,7 +80,7 @@ export function SignatureEditorCard({
               </Button>
             ) : null}
             {dirty ? (
-              <Button
+              <Button press
                 variant="ghost"
                 disabled={pending}
                 onClick={() => {

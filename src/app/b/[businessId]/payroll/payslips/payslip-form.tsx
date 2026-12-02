@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -439,7 +439,7 @@ export function PayslipForm({
             </h3>
             <p className="text-xs text-muted-foreground">Add salary items, allowances, overtime, or severance.</p>
           </div>
-          <Button
+          <Button press
             type="button"
             variant="secondary"
             size="sm"
@@ -547,7 +547,7 @@ export function PayslipForm({
             </h3>
             <p className="text-xs text-muted-foreground">Salary advance repayments, unpaid absence, or penalty deductions.</p>
           </div>
-          <Button
+          <Button press
             type="button"
             variant="secondary"
             size="sm"
@@ -678,7 +678,7 @@ export function PayslipForm({
 
       <DocumentFormFooter onCancel={() => router.push(`/b/${businessId}/payroll/payslips`)} status="draft">
         <div className="flex items-center gap-2">
-          <Button permission={"save"}
+          <Button press permission={"save"}
             type="button"
             variant="secondary"
             onClick={() => handleSubmit(false)}

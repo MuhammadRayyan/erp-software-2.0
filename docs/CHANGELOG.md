@@ -4,6 +4,13 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-02 (Subtle motion and clearer toasts)
+
+- **Toasts**: shown as a readable list instead of a collapsed stack, on the app's own surface with a coloured icon and a thin status accent; placed above the sticky footer and bulk-action bar. Errors stay 10 s, identical messages replace each other, a bulk action reports once (failures listed underneath), batch ZIP downloads show one toast from "Generating…" to "Download started", and a saved notice no longer reappears on reload.
+- **Line items**: lines slide to their new place when moved up or down, duplicated or deleted; the moved line flashes briefly; new lines fade in.
+- **Buttons and popups**: main action buttons (Create, Save, Post, Cancel, Edit, Convert, Record payment…) press in slightly when clicked; filters, column pickers, menus and icon buttons do not. Buttons keep their width while loading; dialogs and sheets fade out instead of vanishing (menus and dropdowns still close instantly, which keeps keyboard use reliable); tooltips fade in; field errors fade in.
+- New dependency: `motion` (line-item animation only).
+
 ## 2026-12-02 (Sidebar names and not-found page)
 
 - Sidebar names match the page they open: "Sales Credit Notes", "Inventory Items", "Inventory Locations"; page titles "Post-Dated Cheques", "EOSB Calculator", "UAE VAT Return".

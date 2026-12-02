@@ -2,7 +2,7 @@
 import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Input } from "@/components/ui/input";
 import { InfoTip } from "@/components/ui/info-tip";

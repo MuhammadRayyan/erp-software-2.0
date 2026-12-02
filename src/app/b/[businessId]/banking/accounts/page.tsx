@@ -25,7 +25,7 @@ export default async function BankAccountsPage({ params }: { params: Promise<{ b
         title="Bank Accounts"
         description="Bank and cash accounts mapped to ledger accounts."
       >
-        <Button asChild variant="secondary">
+        <Button press asChild variant="secondary">
           <Link href={`/b/${businessId}/banking/pdcs`}>
             <Landmark className="size-4" /> Post-Dated Cheques
           </Link>
@@ -35,7 +35,7 @@ export default async function BankAccountsPage({ params }: { params: Promise<{ b
             <LineChart className="size-4" /> Liquidity Forecast
           </Link>
         </Button>
-        <Button permission="create" asChild variant="secondary">
+        <Button press permission="create" asChild variant="secondary">
           <Link href={`/b/${businessId}/banking/transfers/new`}>
             <ArrowRightLeft className="size-4" /> Transfer
           </Link>

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Eye, ExternalLink, Mail, Paperclip, PenLine, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -329,7 +329,7 @@ export function DocumentEmailDialog({
           {error ? <FormError message={error} /> : null}
 
           <div className="flex justify-end gap-2 border-t border-border pt-4">
-            <Button variant="secondary" onClick={(e) => { e.stopPropagation(); onOpenChange(false); }}>
+            <Button press variant="secondary" onClick={(e) => { e.stopPropagation(); onOpenChange(false); }}>
               Cancel
             </Button>
             <Button

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { clearColumnVisibilityCache } from "@/components/use-column-visibility";
@@ -72,7 +72,7 @@ export function PreferencesResetCard({ businessId, count }: { businessId: string
         <div className="flex shrink-0 items-center gap-2">
           {confirmed ? (
             <>
-              <Button variant="ghost" size="sm" onClick={() => setConfirmed(false)} disabled={isPending}>Cancel</Button>
+              <Button press variant="ghost" size="sm" onClick={() => setConfirmed(false)} disabled={isPending}>Cancel</Button>
               <Button variant="danger" size="sm" onClick={handleReset} disabled={isPending}>
                 <RotateCcw className="size-4" /> {isPending ? "Resetting…" : "Confirm reset"}
               </Button>

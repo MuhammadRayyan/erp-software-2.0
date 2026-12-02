@@ -4,7 +4,7 @@ import Link from "@/components/ui/link";
 import { useState } from "react";
 import { Ban, Download, FileEdit, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -141,7 +141,7 @@ export function StockDocumentViewActions({
           <DialogDescription>{confirm === "void" ? text.voidDescription : "This permanently removes the non-posting draft."}</DialogDescription>
           {error && <FormError message={error} />}
           <div className="mt-5 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>
+            <Button press variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>
             <Button permission={"delete"} variant="danger" disabled={pending} onClick={run}>
               {confirm === "void" ? text.voidButton : "Delete draft"}
             </Button>

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Check, Copy, KeyRound, LoaderCircle, Sparkles, UserPlus } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import {
   DialogContent,
@@ -300,7 +300,7 @@ export function CreateTenantDialog({
           </div>
 
           <div className="mt-6 flex justify-end gap-2.5 pt-2">
-            <Button
+            <Button press
               type="button"
               variant="secondary"
               size="sm"

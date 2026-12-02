@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "@/components/ui/link";
 import { BookOpenText } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { deleteDebitNoteAction, duplicateDebitNoteAction, voidDebitNoteAction } from "./actions";
 import type { DebitNoteStatus } from "./debit-note-service";

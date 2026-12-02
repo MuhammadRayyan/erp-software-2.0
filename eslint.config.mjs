@@ -20,7 +20,10 @@ export default defineConfig([
     ignores: ["src/components/ui/link.tsx"],
     rules: {
       "no-restricted-imports": ["error", {
-        paths: [{ name: "next/link", message: "Import Link from \"@/components/ui/link\" so the page preloads on hover." }]
+        paths: [
+          { name: "next/link", message: "Import Link from \"@/components/ui/link\" so the page preloads on hover." },
+          { name: "sonner", importNames: ["toast"], message: "Import toast from \"@/lib/toast\" (per-type durations and de-duplication)." }
+        ]
       }]
     }
   }
