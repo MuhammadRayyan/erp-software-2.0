@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { updateBusinessProfileAction } from "./actions";
+import { LogoField } from "./logo-field";
 import type { BusinessProfileInput } from "./business-profile-input";
 import type { ResolvedBusinessProfile } from "./business-profile-service";
 import { SelectNative } from "@/components/ui/select-native";
@@ -367,22 +368,13 @@ export function BusinessProfileForm({
       <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <ImageIcon className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Branding & Logo URL</h2>
+          <h2 className="text-base font-semibold text-foreground">Branding & Logo</h2>
         </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="logoUrl">Company Logo URL</Label>
-          <Input
-            id="logoUrl"
-            type="url"
-            placeholder="https://example.com/logo.png"
-            value={values.logoUrl}
-            onChange={(e) => setValues({ ...values, logoUrl: e.target.value })}
-            disabled={!isAdmin}
-          />
-          <p className="text-xs text-muted-foreground">
-            Direct image link (PNG, JPG, or SVG) used on generated PDFs, print headers, and document templates.
-          </p>
-        </div>
+        <LogoField
+          value={values.logoUrl ?? ""}
+          onChange={(logoUrl) => setValues({ ...values, logoUrl })}
+          disabled={!isAdmin}
+        />
       </section>
 
       {serverError && <FormError message={serverError} />}

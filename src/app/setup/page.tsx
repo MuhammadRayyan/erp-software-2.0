@@ -38,8 +38,7 @@ export default async function SetupPage({
               <div className="flex items-start gap-2 text-foreground">
                 <Shield className="mt-0.5 size-4 shrink-0 text-primary" />
                 <span>
-                  <strong>Immutable Root Account:</strong> Protected by database engine triggers. Cannot be deleted or
-                  locked out.
+                  <strong>Permanent owner account:</strong> it can&apos;t be deleted or locked out.
                 </span>
               </div>
               <p>

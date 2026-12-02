@@ -21,7 +21,7 @@ export default async function EosbCalculatorPage({
     <div className="page-container space-y-6">
       <PageHeader
         title="UAE End of Service (EOSB) Calculator"
-        description="On-demand severance calculator compliant with UAE Federal Decree-Law No. 33 of 2021 (Article 51 Gratuity & Article 29 Leave Encashment)."
+        description="Work out end-of-service gratuity and leave encashment under UAE Labour Law."
       />
       <EosbClient
         businessId={businessId}

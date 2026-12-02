@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -33,6 +33,7 @@ import type {
   RecodableLine,
   RecodableSourceType,
 } from "./services/find-and-recode-service";
+import { InfoTip } from "@/components/ui/info-tip";
 
 type OptionItem = { id: string; name: string };
 type AccountOption = OptionItem & { type: string; subtype: string };
@@ -209,11 +210,11 @@ export function FindAndRecodeView({
   const getSourceBadge = (type: RecodableSourceType) => {
     switch (type) {
       case "sales_invoice":
-        return <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">Sales Invoice</span>;
+        return <span className="rounded-md bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success">Sales Invoice</span>;
       case "purchase_invoice":
-        return <span className="rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-medium text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">Purchase Bill</span>;
+        return <span className="rounded-md bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-danger">Purchase Bill</span>;
       case "bank_transaction":
-        return <span className="rounded-md bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-800 dark:bg-sky-950/60 dark:text-sky-300">Bank Entry</span>;
+        return <span className="rounded-md bg-info/10 px-2 py-0.5 text-[11px] font-medium text-info">Bank Entry</span>;
       case "manual_journal":
         return <span className="rounded-md bg-purple-100 px-2 py-0.5 text-[11px] font-medium text-purple-800 dark:bg-purple-950/60 dark:text-purple-300">Manual Journal</span>;
     }
@@ -236,14 +237,14 @@ export function FindAndRecodeView({
     <div className="space-y-6">
       {/* Top Banner Alert / Success */}
       {actionSuccess && (
-        <div className="flex items-center justify-between rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
+        <div className="flex items-center justify-between rounded-lg border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <CheckCircle2 className="size-4 shrink-0 text-success" />
             <span className="font-medium">{actionSuccess}</span>
           </div>
           <button
             onClick={() => setActionSuccess(null)}
-            className="text-emerald-700 hover:text-emerald-900 dark:text-emerald-400"
+            className="text-success hover:text-success"
           >
             <X className="size-4" />
           </button>
@@ -595,8 +596,8 @@ export function FindAndRecodeView({
           </DialogDescription>
 
           {modalError && (
-            <div className="mt-3 flex items-center gap-2 rounded-md bg-rose-50 p-2.5 text-xs text-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
-              <AlertCircle className="size-4 shrink-0 text-rose-600" />
+            <div className="mt-3 flex items-center gap-2 rounded-md bg-danger/10 p-2.5 text-xs text-danger">
+              <AlertCircle className="size-4 shrink-0 text-danger" />
               <span>{modalError}</span>
             </div>
           )}
@@ -604,7 +605,10 @@ export function FindAndRecodeView({
           <div className="mt-4 space-y-4">
             {modalType === "account" && (
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">Target GL Account</label>
+                <div className="flex items-center gap-1.5">
+                  <label className="text-xs font-semibold text-foreground">Target GL Account</label>
+                  <InfoTip label="About the target account">Replaces the income or expense account on every selected line.</InfoTip>
+                </div>
                 <Combobox
                   ariaLabel="Target GL Account"
                   options={accounts.map((acc) => ({
@@ -617,15 +621,15 @@ export function FindAndRecodeView({
                   searchPlaceholder="Search GL accounts…"
                   emptyText="No accounts found."
                 />
-                <p className="text-[11px] text-muted-foreground">
-                  The selected account will replace the revenue/expense account on all checked lines.
-                </p>
               </div>
             )}
 
             {modalType === "project" && (
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">Target Project</label>
+                <div className="flex items-center gap-1.5">
+                  <label className="text-xs font-semibold text-foreground">Target Project</label>
+                  <InfoTip label="About the target project">Moves the selected lines to this project, so they count in its profitability and job-costing reports.</InfoTip>
+                </div>
                 <Combobox
                   ariaLabel="Target Project"
                   options={projects.map((p) => ({
@@ -640,9 +644,6 @@ export function FindAndRecodeView({
                   searchPlaceholder="Search projects…"
                   emptyText="No projects found."
                 />
-                <p className="text-[11px] text-muted-foreground">
-                  Assigning a project updates line reporting across Project Profitability and Job Costing.
-                </p>
               </div>
             )}
 
@@ -662,12 +663,12 @@ export function FindAndRecodeView({
                   emptyText="No tax codes found."
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  Line tax amounts and output/input VAT ledger entries will be recalculated accordingly.
+                  The VAT on each selected line, and its VAT ledger entries, will be recalculated.
                 </p>
               </div>
             )}
 
-            <div className="rounded-md border border-amber-200 bg-amber-50/60 p-2.5 text-xs text-amber-900 dark:border-amber-900/30 dark:bg-amber-950/20 dark:text-amber-200">
+            <div className="rounded-md border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning">
               <span className="font-semibold">Note:</span> This bulk operation runs atomically. If any document is in a locked period or fails validation, no changes will be made.
             </div>
           </div>

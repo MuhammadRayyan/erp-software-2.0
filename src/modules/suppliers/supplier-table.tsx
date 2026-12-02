@@ -6,7 +6,7 @@ import { BatchDocumentActions } from "@/components/batch/batch-document-actions"
 import { BatchActiveButtons } from "@/components/batch/batch-active-buttons";
 import { selectionColumn } from "@/components/batch/selection-column";
 import { batchSetSuppliersActiveAction } from "./actions";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { debounce, useQueryStates } from "nuqs";
 import { MoreHorizontal, FileEdit, FileText, ShoppingCart, BookOpenText } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";

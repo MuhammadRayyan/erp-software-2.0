@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { getTrialBalance } from "@/modules/reports/report-service";
 import { formatMoney } from "@/core/format";
 

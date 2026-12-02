@@ -1,47 +1,35 @@
 import { requireModule } from "@/core/permissions/require-module";
+import { hasActionPermission } from "@/core/permissions/permissions";
 import { SettingsShell } from "@/components/settings-shell";
 import { Badge } from "@/components/ui/badge";
-import { listPaymentBankAccounts } from "@/modules/banking/bank-account-service";
-import { getEInvoiceSettingsOverview } from "@/modules/einvoicing/einvoice-service";
-import { EInvoiceSettingsForm } from "@/modules/einvoicing/ui/settings-form";
-import { MOCK_SCENARIOS } from "@/modules/einvoicing/providers/mock";
+import { EInvoicingSettingsSection, eInvoicingActive } from "../_sections/einvoicing-settings";
+import { redirectToSettingsTab } from "../_lib/redirect-to-tab";
 
 export const metadata = { title: "E-invoicing" };
 
+/**
+ * E-invoicing settings are a tab of Tax. People who can use e-invoicing but
+ * not other settings keep this standalone page.
+ */
 export default async function EInvoicingSettingsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
   const { user } = await requireModule(businessId, "einvoicing");
-  const overview = getEInvoiceSettingsOverview(businessId, user.id);
-  const { settings } = overview;
-  const active = settings.enabled && settings.aspEnvironment !== "disabled";
+  if (hasActionPermission(businessId, user.id, "settings", "view")) {
+    return redirectToSettingsTab(params, "tax", "einvoicing");
+  }
+  const { active, environment } = eInvoicingActive(businessId, user.id);
   return (
     <SettingsShell
       businessId={businessId}
-      title={<div className="flex items-center gap-3"><span>E-invoicing</span><Badge tone={active ? "success" : "neutral"}>{active ? `On · ${settings.aspEnvironment}` : "Off"}</Badge></div>}
-      description="UAE e-invoicing (PINT AE 1.0.4): which provider receives your sales invoices and credit notes, how they are submitted, and the e-invoice-only details of your business. Your name, address and TRN come from the business profile and VAT settings."
+      title={
+        <div className="flex items-center gap-3">
+          <span>E-invoicing</span>
+          <Badge tone={active ? "success" : "neutral"}>{active ? `On · ${environment}` : "Off"}</Badge>
+        </div>
+      }
+      description="Which provider receives your e-invoices and how they are submitted."
     >
-      <EInvoiceSettingsForm
-        businessId={businessId}
-        canConfigure={overview.canConfigure}
-        initial={{
-          enabled: settings.enabled,
-          aspEnvironment: settings.aspEnvironment === "mock" ? "mock" : "disabled",
-          submissionMode: settings.submissionMode,
-          mockScenario: typeof settings.aspConfig.mockScenario === "string" ? settings.aspConfig.mockScenario : "accepted",
-          legalRegistrationType: settings.legalRegistrationType ?? "",
-          legalRegistrationAuthority: settings.legalRegistrationAuthority ?? "",
-          defaultPaymentMeansCode: settings.defaultPaymentMeansCode ?? "",
-          defaultPaymentBankAccountId: settings.defaultPaymentBankAccountId ?? "",
-          endpointIdentifier: settings.endpointIdentifier ?? "",
-        }}
-        seller={overview.seller}
-        vatRegistered={overview.vatRegistered}
-        sellerIssues={overview.sellerIssues}
-        validatorInstalled={overview.validatorInstalled}
-        counts={overview.counts}
-        bankAccounts={listPaymentBankAccounts(businessId, user.id)}
-        mockScenarios={MOCK_SCENARIOS.map((scenario) => ({ ...scenario }))}
-      />
+      <EInvoicingSettingsSection businessId={businessId} userId={user.id} />
     </SettingsShell>
   );
 }

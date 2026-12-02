@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate, formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
@@ -77,7 +77,7 @@ export default async function BankTransactionsReportPage({
         <div>
           <h1 className="page-title">Bank Transactions</h1>
           <p className="page-description">
-            Mapped-GL activity across Receipts, Supplier Payments, Bank Transactions, Transfers, and reversals.
+            Money in and out of your bank and cash accounts: receipts, payments, transactions and transfers.
           </p>
         </div>
         <ExportCsvButton 

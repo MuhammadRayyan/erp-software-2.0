@@ -225,7 +225,7 @@ export function CreateTenantDialog({
                     onClick={handleCopyCredentials}
                     className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
                   >
-                    {copied ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+                    {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
                     {copied ? "Copied" : "Copy"}
                   </button>
                 )}

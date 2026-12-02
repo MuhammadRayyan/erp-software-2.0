@@ -99,9 +99,6 @@ export function UomManager({
     <div className="space-y-6">
       <div className="data-panel p-6">
         <h2 className="text-sm font-semibold">Add Custom Unit of Measure</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Define standard or specialized units of measurement used for inventory items and document lines.
-        </p>
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div className="w-32 space-y-1.5">

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
@@ -53,9 +53,9 @@ export default async function ResetPasswordPage({
 
             {!verification.valid || !verification.data ? (
               <div className="space-y-5">
-                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300 space-y-2">
+                <div className="rounded-lg border border-warning/30 bg-warning/10 p-4 text-xs text-warning space-y-2">
                   <div className="flex items-center gap-2 font-semibold text-sm">
-                    <AlertCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <AlertCircle className="size-4 shrink-0 text-warning" />
                     Reset Link Expired or Invalid
                   </div>
                   <p className="leading-relaxed">

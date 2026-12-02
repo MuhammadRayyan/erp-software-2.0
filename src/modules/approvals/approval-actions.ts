@@ -76,7 +76,7 @@ export async function saveApprovalRuleAction(
   try {
     const user = await requireUser();
     const rule = saveApprovalRule(businessId, user.id, input);
-    revalidatePath(`/b/${businessId}/settings/approvals`);
+    revalidatePath(`/b/${businessId}/settings/users`);
     revalidatePath(`/b/${businessId}/approvals`);
     return { rule };
   } catch (error) {
@@ -96,7 +96,7 @@ export async function saveApprovalRulesAction(
   try {
     const user = await requireUser();
     const updated = saveApprovalRules(businessId, user.id, rules);
-    revalidatePath(`/b/${businessId}/settings/approvals`);
+    revalidatePath(`/b/${businessId}/settings/users`);
     revalidatePath(`/b/${businessId}/approvals`);
     return { rules: updated };
   } catch (error) {

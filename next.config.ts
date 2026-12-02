@@ -58,9 +58,12 @@ const nextConfig: NextConfig = {
     serverActions: {
       bodySizeLimit: "1mb",
     },
+    // Pages preloaded on hover (src/components/ui/link.tsx) are reused for at most
+    // `static` seconds, so a page opened from a preload is never more than 30 s old.
+    // 30 is the lowest Next.js allows. Saves that revalidate clear them sooner.
     staleTimes: {
       dynamic: 0,
-      static: 180,
+      static: 30,
     },
   },
   async headers() {

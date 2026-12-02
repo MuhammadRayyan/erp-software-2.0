@@ -135,7 +135,16 @@ export async function POST(
 
     const body = await request.json();
     const documentType = body.documentType || "sales-invoice";
-    const parsedSettings = body.settings ? templateSettingsSchema.parse(body.settings) : undefined;
+    // Unfinished input (e.g. a half-typed colour) gets a readable reason, not a 500.
+    let parsedSettings: ReturnType<typeof templateSettingsSchema.parse> | undefined;
+    if (body.settings) {
+      const parsed = templateSettingsSchema.safeParse(body.settings);
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        return previewError(400, `Check “${String(issue?.path.join(".") || "settings")}”: ${issue?.message ?? "invalid value"}.`);
+      }
+      parsedSettings = parsed.data;
+    }
 
     const profile = getBusinessProfile(businessId, session.user.id);
     const sampleData = getSampleData(documentType, access.business.name, profile, access.business.currency);
@@ -153,6 +162,15 @@ export async function POST(
     });
   } catch (error) {
     console.error("PDF Preview POST Error:", error);
-    return new NextResponse("Internal Server Error", { status: 500 });
+    const message = error instanceof Error ? error.message : String(error);
+    // Handlebars parse errors from a custom HTML template: show the user what is wrong.
+    if (/Parse error|Expecting|Missing helper|not defined in|Unclosed|doesn't match/i.test(message)) {
+      return previewError(422, `Your custom HTML has an error: ${message.split("\n").slice(0, 4).join(" ").slice(0, 300)}`);
+    }
+    return previewError(500, "The preview could not be created. Try again, or undo your last change.");
   }
+}
+
+function previewError(status: number, message: string) {
+  return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
 }

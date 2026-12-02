@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { statSync } from "node:fs";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -104,7 +104,7 @@ export default async function SystemHealthPage({
     <SettingsShell
       businessId={businessId}
       title="Workspace System Health & Diagnostics"
-      description="Live workspace database engine metrics, write-ahead log (WAL) utilization, memory telemetry, and correlated OpenTelemetry/Sentry traces."
+      description="Database, memory and error tracking for this workspace."
       actions={
         <Button asChild variant="secondary" size="sm">
           <Link href="/admin/engine-health">Platform Engine Health →</Link>

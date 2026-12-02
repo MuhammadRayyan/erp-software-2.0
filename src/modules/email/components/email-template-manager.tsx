@@ -48,7 +48,7 @@ export function EmailTemplateManager({
       } else {
         const fallback = DEFAULT_TEMPLATES[def.type] || {
           subject: `${def.name} {{document_number}} from {{business_name}}`,
-          body: `Hello {{customer_name}},\n\nPlease find ${def.name} {{document_number}} attached.\n\nBest regards,\n{{business_name}}`,
+          body: `Hello {{customer_name}},\n\nPlease find ${def.name} {{document_number}} attached.`,
         };
         map[def.type] = fallback;
       }

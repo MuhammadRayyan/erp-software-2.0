@@ -16,6 +16,7 @@ import { getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { type EmployeeRecord } from "@/modules/payroll/services/payroll-service";
 import { saveEmployeeAction } from "@/modules/payroll/actions/payroll-actions";
+import { InfoTip } from "@/components/ui/info-tip";
 
 interface EmployeeDialogProps {
   businessId: string;
@@ -324,10 +325,10 @@ export function EmployeeDialog({
 
           <div className="pt-2 border-t border-border space-y-3">
             <div>
-              <h4 className="text-sm font-medium text-foreground">UAE WPS Banking Details</h4>
-              <p className="text-xs text-muted-foreground">
-                Used when generating Central Bank / MOHRE Wage Protection System (.SIF) files.
-              </p>
+              <div className="flex items-center gap-1.5">
+                <h4 className="text-sm font-medium text-foreground">UAE WPS bank details</h4>
+                <InfoTip label="About WPS bank details">Used in the Wage Protection System (.SIF) salary files you upload to your bank.</InfoTip>
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
@@ -395,7 +396,7 @@ export function EmployeeDialog({
               Cancel
             </Button>
             <Button permission={isEdit ? "edit" : "create"} type="submit" disabled={loading}>
-              {loading ? "Saving..." : isEdit ? "Update Employee" : "Create Employee"}
+              {loading ? "Saving..." : isEdit ? "Save changes" : "Create employee"}
             </Button>
           </div>
         </form>

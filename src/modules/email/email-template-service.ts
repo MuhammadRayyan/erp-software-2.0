@@ -72,7 +72,7 @@ export function resetEmailTemplate(businessId: string, userId: string, documentT
     DEFAULT_TEMPLATES[documentType.replace(/_/g, "-")] ||
     DEFAULT_TEMPLATES[documentType.replace(/-/g, "_")] || {
       subject: `Document {{document_number}} from {{business_name}}`,
-      body: `Hello {{customer_name}},\n\nPlease find document {{document_number}} attached.\n\nBest regards,\n{{business_name}}`,
+      body: `Hello {{customer_name}},\n\nPlease find document {{document_number}} attached.`,
     };
   const def = SUPPORTED_TEMPLATE_TYPES.find((t) => t.type === documentType || t.type === documentType.replace(/-/g, "_"));
   return saveEmailTemplate(businessId, userId, documentType, {

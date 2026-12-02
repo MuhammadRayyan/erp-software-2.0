@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Calculator, ArrowRight, ShieldCheck, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { useTableDensity } from "@/components/use-table-density";
 import { type EmployeeRecord } from "@/modules/payroll/services/payroll-service";
 import { calculateUaeEosb, type EosbCalculationResult } from "@/modules/payroll/services/eosb-calculator";
+import { InfoTip } from "@/components/ui/info-tip";
 
 interface EosbClientProps {
   businessId: string;
@@ -166,7 +167,10 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="basicSalary" className="text-xs">Last Monthly Basic Salary ({currency}) *</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="basicSalary" className="text-xs">Last Monthly Basic Salary ({currency}) *</Label>
+              <InfoTip label="About basic salary">Gratuity (UAE Labour Law, Article 51) is calculated on the basic salary only, without allowances.</InfoTip>
+            </div>
             <Input
               id="basicSalary"
               type="number"
@@ -178,9 +182,6 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
               required
               className="h-8 text-xs font-medium"
             />
-            <p className="text-[11px] text-muted-foreground">
-              Article 51 is strictly calculated on basic wage only (excluding allowances).
-            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">

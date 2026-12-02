@@ -3565,7 +3565,46 @@ export const businessMigrations = [
       name: "einvoicing_phase1_outbox_and_source_locks",
       up: (sqlite) => migrateEInvoicePhase1(sqlite),
     },
+    {
+      version: 54,
+      name: "email_signatures_and_bcc",
+      up: (sqlite) => migrateEmailSignatures(sqlite),
+    },
+    {
+      version: 55,
+      name: "email_style",
+      // "plain" sends a message like a normal mail client (default); "branded" adds a header and frame.
+      up: (sqlite) => {
+        const columns = (sqlite.prepare("PRAGMA table_info(email_settings)").all() as { name: string }[]).map((c) => c.name);
+        if (!columns.includes("email_style")) {
+          sqlite.exec(
+            "ALTER TABLE email_settings ADD COLUMN email_style TEXT NOT NULL DEFAULT 'plain' CHECK (email_style IN ('plain', 'branded'));",
+          );
+        }
+      },
+    },
   ] satisfies readonly SqliteMigration[];
+
+// ---------------------------------------------------------------------------
+// v54: email signatures. One business signature (email_settings) and an
+// optional personal signature per member (user_email_signatures), plus the Bcc
+// list on the sent-email log.
+export function migrateEmailSignatures(sqlite: Database.Database) {
+  const columns = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+  if (!columns("email_settings").includes("signature_html")) {
+    sqlite.exec("ALTER TABLE email_settings ADD COLUMN signature_html TEXT;");
+  }
+  if (!columns("sent_emails").includes("bcc_addresses")) {
+    sqlite.exec("ALTER TABLE sent_emails ADD COLUMN bcc_addresses TEXT NOT NULL DEFAULT '';");
+  }
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS user_email_signatures (
+      user_id TEXT PRIMARY KEY NOT NULL,
+      signature_html TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+}
 
 // ---------------------------------------------------------------------------
 // v51: receipts and supplier payments were posted with "undefined" in place of

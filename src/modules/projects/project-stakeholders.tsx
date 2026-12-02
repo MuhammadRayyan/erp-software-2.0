@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useState } from "react";
 import { Building2, FilePlus2, MoreHorizontal, Trash2, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";

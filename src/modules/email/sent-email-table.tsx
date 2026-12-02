@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Paperclip } from "lucide-react";
 import {
   useLegacyTable as useTable,

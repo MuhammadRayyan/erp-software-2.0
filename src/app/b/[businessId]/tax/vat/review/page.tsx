@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Badge } from "@/components/ui/badge";
 import { requireModule } from "@/core/permissions/require-module";
 import { listVatReviewItems } from "@/modules/tax/vat-report-service";

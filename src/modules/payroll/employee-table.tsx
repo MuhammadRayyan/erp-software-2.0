@@ -325,9 +325,9 @@ export function EmployeeTable({
           density={density}
           framed={false}
           minWidth="min-w-table-xl"
-          noResultsMessage="No employees found matching your criteria"
-          noResultsSubtext="Try adjusting your search query or status filter."
-          onClearFilters={clearFilters}
+          noResultsMessage={employees.length === 0 ? "No employees yet" : "No employees match these filters"}
+          noResultsSubtext={employees.length === 0 ? "Add your first employee with New Employee." : "Try a different search or status."}
+          onClearFilters={employees.length === 0 ? undefined : clearFilters}
           onRowClick={canEdit ? (row: EmployeeRecord) => onEditEmployee(row) : undefined}
         />
 

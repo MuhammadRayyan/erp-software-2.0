@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { Printer, Download, Ban, CheckCircle2, Edit } from "lucide-react";
 import { toast } from "sonner";

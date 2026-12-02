@@ -36,7 +36,7 @@ export default async function CashFlowForecastPage({
         <div>
           <h1 className="page-title">Cash Flow & Liquidity Forecast</h1>
           <p className="page-description">
-            Forward-looking 30, 60, and 90-day cash projection modeling liquid bank reserves, expected accounts receivable inflows, and committed accounts payable obligations.
+            Expected cash over the next 30, 60 or 90 days: what&apos;s in the bank, what customers owe you, and the bills you have to pay.
           </p>
         </div>
       </div>

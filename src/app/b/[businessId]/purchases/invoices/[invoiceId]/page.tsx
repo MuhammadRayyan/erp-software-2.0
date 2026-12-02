@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
@@ -374,7 +374,7 @@ export default async function PurchaseInvoiceViewPage({
                     <tr key={receipt.id}>
                       <td><Link href={`/b/${businessId}/purchases/goods-receipts/${receipt.id}`} className="tabular font-medium text-primary hover:underline">{receipt.receipt_number}</Link></td>
                       <td>{formatDate(receipt.date)}</td>
-                      <td className="capitalize">{receipt.document_status}</td>
+                      <td><StatusBadge status={receipt.document_status} /></td>
                     </tr>
                   ))}
                 </tbody>

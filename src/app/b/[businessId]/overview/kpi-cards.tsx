@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { AlertTriangle, Banknote, CircleDollarSign, Landmark, ListChecks, ReceiptText, ShieldCheck, Wallet } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useOverviewCardVisibility } from "./overview-customization";

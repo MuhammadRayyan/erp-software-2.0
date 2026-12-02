@@ -2,6 +2,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { getBusinessDb } from "@/core/db/business";
 import { createNodemailerTransporter, formatMailbox } from "./email-driver";
 import { resolvePublicSmtpHost } from "./smtp-host-guard";
+import { describeSmtpError, type SmtpTestStage } from "./smtp-errors";
 import { isSealedSecret, openSecret, sealSecret } from "@/core/security/secret-box";
 import type {
   BusinessEmailSettings,
@@ -184,6 +185,30 @@ export function saveEmailSettings(
 }
 
 /**
+ * Store the outcome of a connection test. Only the test fields are written: the
+ * connection itself is saved by `saveEmailSettings`, so testing (and then
+ * cancelling) a wizard never leaves half-entered settings behind.
+ */
+function recordTestResult(
+  sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
+  now: string,
+  status: "success" | "failed",
+  error: string | null,
+) {
+  sqlite
+    .prepare(
+      `INSERT INTO email_settings (id, smtp_secure, is_active, last_tested_at, last_test_status, last_test_error, created_at, updated_at)
+       VALUES ('default', 0, 0, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         last_tested_at = excluded.last_tested_at,
+         last_test_status = excluded.last_test_status,
+         last_test_error = excluded.last_test_error,
+         updated_at = excluded.updated_at`,
+    )
+    .run(now, status, error, now, now);
+}
+
+/**
  * Verify SMTP connection and send a live test message.
  * Updates last_test_status, last_tested_at, and last_test_error in the database.
  */
@@ -191,7 +216,16 @@ export async function verifyAndSendTestEmail(
   businessId: string,
   userId: string,
   input: TestEmailInput,
-): Promise<{ success: boolean; message?: string; error?: string; settings?: BusinessEmailSettings }> {
+): Promise<{
+  success: boolean;
+  message?: string;
+  error?: string;
+  /** On failure: which check failed (find server, connect, sign in, send). */
+  stage?: SmtpTestStage;
+  /** On failure: the server's own error text, for "Show details". */
+  detail?: string;
+  settings?: BusinessEmailSettings;
+}> {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
@@ -211,14 +245,17 @@ export async function verifyAndSendTestEmail(
   const senderName = input.senderName?.trim() || existing.senderName || "UAE Manager";
 
   if (!host) {
-    return { success: false, error: "SMTP Host is required to test email delivery." };
+    return { success: false, error: "Enter the mail server name." };
   }
   if (!port) {
-    return { success: false, error: "SMTP Port is required to test email delivery." };
+    return { success: false, error: "Enter the mail server port." };
   }
 
+  // Each check runs in order; on failure `stage` says which one stopped.
+  let stage: SmtpTestStage = "server";
   try {
     const target = await resolvePublicSmtpHost(host);
+    stage = "connect";
     const transporter = createNodemailerTransporter(
       {
         smtpHost: target.address,
@@ -229,10 +266,11 @@ export async function verifyAndSendTestEmail(
       },
       { tlsServername: target.servername },
     );
-    // 1. Test transport connectivity and credentials if driver supports verify()
+    // verify() opens the connection, negotiates TLS and signs in.
     if (typeof transporter.verify === "function") {
       await transporter.verify();
     }
+    stage = "send";
 
     // 2. Dispatch a verification email
     const fromAddress = formatMailbox({
@@ -265,85 +303,24 @@ export async function verifyAndSendTestEmail(
       `,
     });
 
-    // Upsert settings test status in DB (guaranteed persistence even for brand new businesses)
-    sqlite
-      .prepare(
-        `INSERT INTO email_settings (
-          id, sender_name, sender_email, reply_to_email, smtp_host, smtp_port,
-          smtp_secure, smtp_user, smtp_pass, is_active, last_tested_at,
-          last_test_status, last_test_error, created_at, updated_at
-        ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'success', NULL, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          last_tested_at = excluded.last_tested_at,
-          last_test_status = 'success',
-          last_test_error = NULL,
-          updated_at = excluded.updated_at`,
-      )
-      .run(
-        senderName,
-        senderEmail,
-        existing.replyToEmail,
-        host,
-        port,
-        secure ? 1 : 0,
-        user,
-        sealSecret(pass),
-        now,
-        now,
-        now,
-      );
+    recordTestResult(sqlite, now, "success", null);
 
     return {
       success: true,
-      message: `Test email successfully sent to ${recipient} via ${host}:${port}!`,
+      message: `Test message sent to ${recipient}. Check that inbox to confirm it arrived.`,
       settings: sanitizeEmailSettingsForClient(getEmailSettings(businessId, userId)),
     };
   } catch (err) {
-    const rawError = err instanceof Error ? err.message : String(err);
-    let friendlyError = rawError;
+    const described = describeSmtpError(err, { host, port, secure, user }, stage);
+    const friendlyError = described.message;
 
-    if (rawError.includes("535") || rawError.toLowerCase().includes("bad username") || rawError.toLowerCase().includes("authentication failed")) {
-      friendlyError = `Authentication failed (535): Invalid SMTP username or password for ${user || "server"}.`;
-    } else if (rawError.includes("ECONNREFUSED")) {
-      friendlyError = `Connection refused: Unable to connect to SMTP host "${host}" on port ${port}. Check host and port.`;
-    } else if (rawError.includes("ETIMEDOUT") || rawError.includes("ESOCKETTIMEDOUT")) {
-      friendlyError = `Connection timed out: ${host}:${port} did not respond in time. Verify firewall rules or SSL/TLS toggle.`;
-    } else if (rawError.includes("ENOTFOUND")) {
-      friendlyError = `Host not found: Could not resolve DNS host "${host}". Please verify the hostname.`;
-    }
-
-    // Persist failure status in DB (guaranteed persistence even for brand new businesses)
-    sqlite
-      .prepare(
-        `INSERT INTO email_settings (
-          id, sender_name, sender_email, reply_to_email, smtp_host, smtp_port,
-          smtp_secure, smtp_user, smtp_pass, is_active, last_tested_at,
-          last_test_status, last_test_error, created_at, updated_at
-        ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'failed', ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          last_tested_at = excluded.last_tested_at,
-          last_test_status = 'failed',
-          last_test_error = excluded.last_test_error,
-          updated_at = excluded.updated_at`,
-      )
-      .run(
-        senderName,
-        senderEmail,
-        existing.replyToEmail,
-        host,
-        port,
-        secure ? 1 : 0,
-        user,
-        sealSecret(pass),
-        now,
-        friendlyError,
-        now,
-        now,
-      );
+    recordTestResult(sqlite, now, "failed", friendlyError);
 
     return {
       success: false,
       error: friendlyError,
+      stage: described.stage,
+      detail: described.detail,
       settings: sanitizeEmailSettingsForClient(getEmailSettings(businessId, userId)),
     };
   }

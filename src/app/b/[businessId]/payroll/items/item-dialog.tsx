@@ -191,7 +191,7 @@ export function ItemDialog({
               Cancel
             </Button>
             <Button permission={isEdit ? "edit" : "create"} type="submit" disabled={loading}>
-              {loading ? "Saving..." : isEdit ? "Update Item" : "Create Item"}
+              {loading ? "Saving..." : isEdit ? "Save changes" : "Create item"}
             </Button>
           </div>
         </form>

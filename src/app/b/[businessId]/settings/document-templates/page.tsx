@@ -1,45 +1,59 @@
 import { requireModule } from "@/core/permissions/require-module";
-import { TemplateEditor } from "@/modules/document-templates/template-editor";
-import { getTemplateSettings } from "@/modules/document-templates/template-service";
+import { Callout } from "@/components/ui/callout";
 import { SettingsShell } from "@/components/settings-shell";
+import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
+import { TemplateEditor } from "@/modules/document-templates/template-editor";
+import {
+  getTemplateSettings,
+  getTemplateSource,
+  listCustomizedTemplateTypes,
+} from "@/modules/document-templates/template-service";
 import { TemplateSelector } from "./template-selector";
 
-export default async function DocumentTemplatesPage({ 
+export const metadata = { title: "PDF templates" };
+
+export default async function DocumentTemplatesPage({
   params,
-  searchParams 
-}: { 
+  searchParams,
+}: {
   params: Promise<{ businessId: string }>;
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "settings");
-  
+
   if (access.membership.role !== "administrator") {
     return (
-      <SettingsShell
-        businessId={businessId}
-        title="Document Templates"
-        description="Customize the appearance of your document PDFs."
-        maxWidth="max-w-7xl"
-      >
-        <p className="text-muted-foreground text-sm">Administrator access is required.</p>
+      <SettingsShell businessId={businessId} title="PDF templates" description="How your PDFs look." maxWidth="max-w-7xl">
+        <Callout tone="info">Only administrators can change PDF designs.</Callout>
       </SettingsShell>
     );
   }
-  
+
   const search = await searchParams;
   const documentType = typeof search.type === "string" ? search.type : "sales-invoice";
   const settings = getTemplateSettings(businessId, user.id, documentType);
-  
+
   return (
     <SettingsShell
       businessId={businessId}
-      title="Document Templates"
-      description="Customize the appearance of your document PDFs."
+      title="PDF templates"
+      description="Layout, colours, logo and wording of your PDFs. The Sales invoice design is shared by documents without their own."
       maxWidth="max-w-7xl"
     >
-      <TemplateSelector businessId={businessId} currentType={documentType} />
-      <TemplateEditor key={documentType} businessId={businessId} documentType={documentType} initialSettings={settings} />
+      <TemplateSelector
+        businessId={businessId}
+        currentType={documentType}
+        customizedTypes={listCustomizedTemplateTypes(businessId, user.id)}
+      />
+      <TemplateEditor
+        key={documentType}
+        businessId={businessId}
+        documentType={documentType}
+        initialSettings={settings}
+        source={getTemplateSource(businessId, user.id, documentType)}
+        profileLogoUrl={getBusinessProfile(businessId, user.id).logoUrl}
+      />
     </SettingsShell>
   );
 }

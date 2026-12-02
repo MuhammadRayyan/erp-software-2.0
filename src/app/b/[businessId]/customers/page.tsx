@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { ContactRound, Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -72,7 +72,7 @@ export default async function CustomersPage({
       <LiveRefresh />
       <PageHeader
         title="Customers"
-        description="Contacts stored only in this business database."
+        description="The people and companies you sell to."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/customers/new`}>

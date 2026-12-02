@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,9 +44,9 @@ export function ForgotPasswordForm() {
   if (submitted) {
     return (
       <div className="space-y-5">
-        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300 space-y-2">
+        <div className="rounded-lg border border-success/30 bg-success/10 p-4 text-xs text-success space-y-2">
           <div className="flex items-center gap-2 font-semibold text-sm">
-            <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <CheckCircle2 className="size-4 shrink-0 text-success" />
             Check your inbox
           </div>
           <p className="leading-relaxed">

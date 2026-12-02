@@ -3,6 +3,8 @@ import { requireModule } from "@/core/permissions/require-module";
 import { CurrencySettingsForm } from "@/modules/currency/currency-settings-form";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 
+export const metadata = { title: "Currencies" };
+
 export default async function CurrencySettingsPage({
   params,
 }: {
@@ -15,8 +17,8 @@ export default async function CurrencySettingsPage({
   return (
     <SettingsShell
       businessId={businessId}
-      title="Currencies & Exchange Rates"
-      description="Business-local currency master, dated rate snapshots, and realized FX account mappings."
+      title="Currencies"
+      description="Currencies you trade in, their exchange rates, and where currency gains and losses are posted."
     >
       <CurrencySettingsForm
         businessId={businessId}

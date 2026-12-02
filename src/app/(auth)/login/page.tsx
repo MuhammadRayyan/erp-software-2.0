@@ -71,44 +71,44 @@ export default async function LoginPage({
           <div className="mx-auto w-full max-w-sm">
             <BrandMark className="mb-10 md:hidden" />
             {showSetupSuccess && (
-              <div className="mb-6 flex items-start gap-3 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3.5 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <div className="mb-6 flex items-start gap-3 rounded-lg border border-success/20 bg-success/10 p-3.5 text-xs text-success">
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
                 <div>
                   <strong className="font-semibold">Super-Admin Setup Complete</strong>
-                  <p className="mt-0.5 text-muted-foreground dark:text-emerald-300/80">
+                  <p className="mt-0.5 text-muted-foreground">
                     Your platform root account is active. Sign in below using your master credentials.
                   </p>
                 </div>
               </div>
             )}
             {showResetSuccess && (
-              <div className="mb-6 flex items-start gap-3 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3.5 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <div className="mb-6 flex items-start gap-3 rounded-lg border border-success/20 bg-success/10 p-3.5 text-xs text-success">
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
                 <div>
                   <strong className="font-semibold">Password Reset Successful</strong>
-                  <p className="mt-0.5 text-muted-foreground dark:text-emerald-300/80">
+                  <p className="mt-0.5 text-muted-foreground">
                     Your new password has been set. Please sign in with your updated credentials.
                   </p>
                 </div>
               </div>
             )}
             {showRegisteredSuccess && (
-              <div className="mb-6 flex items-start gap-3 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3.5 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <div className="mb-6 flex items-start gap-3 rounded-lg border border-success/20 bg-success/10 p-3.5 text-xs text-success">
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
                 <div>
                   <strong className="font-semibold">Account Setup Complete</strong>
-                  <p className="mt-0.5 text-muted-foreground dark:text-emerald-300/80">
+                  <p className="mt-0.5 text-muted-foreground">
                     Your account registration is verified. Sign in below to enter your workspace.
                   </p>
                 </div>
               </div>
             )}
             {showSuspendedNotice && (
-              <div className="mb-6 flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <div className="mb-6 flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/10 p-3.5 text-xs text-warning">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
                 <div>
                   <strong className="font-semibold">Account Suspended</strong>
-                  <p className="mt-0.5 text-muted-foreground dark:text-amber-300/80">
+                  <p className="mt-0.5 text-muted-foreground">
                     This account has been suspended by the platform administrator. Access has been temporarily restricted.
                   </p>
                 </div>
@@ -116,7 +116,7 @@ export default async function LoginPage({
             )}
             <LoginForm redirectTo={redirectTo} initialEmail={params.email || ""} />
             <p className="mt-7 text-center text-xs leading-5 text-muted-foreground">
-              UAE Manager · Local accounting build · Your business files stay isolated.
+              UAE Manager · Your business data stays private.
             </p>
             {sourceArchiveUrl ? (
               <a

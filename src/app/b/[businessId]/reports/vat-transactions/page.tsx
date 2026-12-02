@@ -1,5 +1,5 @@
 import { BackLink } from "@/components/back-link";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Download, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

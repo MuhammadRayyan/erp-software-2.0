@@ -52,8 +52,10 @@ Do not hardcode Tailwind palette colors (like `bg-gray-100` or `text-red-600`) i
   - Built on `cmdk` inside Radix `DialogRoot` (`CommandDialog`).
   - Groups commands deterministically in order: **Create** → **Navigation** → **Settings**, filtered dynamically by granted module permissions (`ModuleKey[]`), per-business [nav-customization.ts](../src/components/app-shell/nav-customization.ts) visibility, and super-admin status.
 - **Settings Information Architecture**:
-  - **Single-Column Settings Layout** ([settings/layout.tsx](../src/app/b/[businessId]/settings/layout.tsx)): Focused single-column workspace using [SettingsShell](../src/components/settings-shell.tsx) with a persistent back link to the Settings Hub across all viewports.
-  - **Uncluttered Settings Hub**: [SettingsHubClient](../src/app/b/[businessId]/settings/settings-hub-client.tsx) groups company, tax, currency, document, and security controls into clean search-filterable grids without split-rail clutter.
+  - **Single-Column Settings Layout** ([settings/layout.tsx](../src/app/b/[businessId]/settings/layout.tsx)): every page uses [SettingsShell](../src/components/settings-shell.tsx) (back link to the hub, "Jump to setting" switcher, title, one-line description). No left settings rail.
+  - **Searchable Settings Hub**: [SettingsHubClient](../src/app/b/[businessId]/settings/settings-hub-client.tsx) lists every setting from [settings-registry.ts](../src/modules/settings/settings-registry.ts); an entry may point at a tab (`/settings/tax?tab=codes`).
+  - **Grouped pages with tabs** ([SettingsTabs](../src/components/settings-tabs.tsx), open tab in `?tab=`, all tabs stay mounted so unsaved edits survive tab switches): Business profile (Company & branding · Regional formats), My account (Profile & password · Appearance · Display preferences), Tax (VAT registration · Tax codes · E-invoicing), Currencies (Currencies · Exchange rates · FX accounts), Document numbering (Sales · Purchases · Inventory & projects · Banking & journals), Document defaults (Form defaults · Payment terms · Units of measure), Email (Connection · Style & signature · Templates), Books setup (Opening balances · Lock date), Users & approvals (Users · Approval rules). Former standalone routes redirect to their tab via `_lib/redirect-to-tab.ts`; page content shared between routes lives in `settings/_sections/`.
+  - The server page decides which tabs a user sees (e.g. Lock date and Users only for administrators, E-invoicing only with the e-invoicing module).
 
 ---
 
@@ -67,6 +69,12 @@ Configured via [components.json](../components.json) (`new-york` conventions, `l
 | **Callout** | [callout.tsx](../src/components/ui/callout.tsx) | Inline notice (read-only mode, locks, test mode, things to fix, load errors). Tones `info`, `warning`, `danger`, `success`; optional leading `icon`; `role="status"` for states that change while the page is open, `role="alert"` for errors. Use it instead of hand-styled `border-*/bg-*` boxes. |
 | **Badge** | [badge.tsx](../src/components/ui/badge.tsx) | Semantic tones: `neutral`, `info`, `warning`, `success`, `danger` (`h-[22px] rounded-[5px] text-[11.5px]`). |
 | **Combobox** | [combobox.tsx](../src/components/ui/combobox.tsx) | Searchable Radix `Popover` + `cmdk` selector with `allowClear`, `disabled`, keyboard `Escape`/`Arrow` navigation, grid cell focus advance (`onGridTabAdvance`), and automatic `@tanstack/react-virtual` list virtualization when `options.length > 40`. |
+| **InfoTip** | [info-tip.tsx](../src/components/ui/info-tip.tsx) | Small muted info icon that opens on hover, keyboard focus and tap. Use for background a field doesn't strictly need; keep format rules, irreversible effects and tax/legal consequences as visible text. Place it next to a `<Label>`, never inside it. `FormField` accepts it as `info` (and still links it via `aria-describedby`). The bubble renders at the page root, so dialogs never clip it. |
+| **FormField** | [form-field.tsx](../src/components/ui/form-field.tsx) | Label + control + error. `hint` = always-visible text (use sparingly); `info` = InfoTip beside the label; `required` / `optional` markers. New forms use it instead of hand-built label/input/`<p>` stacks. |
+| **Wizard / WizardProgress** | [wizard.tsx](../src/components/ui/wizard.tsx) | In-page multi-step card (not a pop-up): numbered progress, step title, body, Cancel / Back / Continue footer. The parent owns the step index and validation; focus moves to the step heading on change. First used by Email setup. |
+| **SaveBar** | [save-bar.tsx](../src/components/ui/save-bar.tsx) | The one save bar for settings forms: sticky at the bottom, "Save changes" enabled only when dirty, optional "Discard". Pair with `useUnsavedChanges`. |
+| **SettingsTabs** | [settings-tabs.tsx](../src/components/settings-tabs.tsx) | Tabs for a settings page that groups related areas; the open tab is kept in `?tab=` (first tab omitted). The server page passes only the tabs the user may see. |
+| **RichTextEditor** | [rich-text-editor.tsx](../src/components/ui/rich-text-editor.tsx) | Tiptap editor for emails and signatures: bold, italic, underline, lists, quote, link, image by web address, undo/redo. Seeded once from `defaultValue` (remount with `key` to reset). `imageUpload` enables uploads (shrunk in the browser by `src/lib/image-upload.ts`, limits in `email-image-limits.ts`). Output is cleaned again on the server with `sanitizeEmailHtml`; uploaded images are sent as inline (cid) attachments. |
 | **Checkbox / Popover / Tabs / Tooltip** | `src/components/ui/*.tsx` | Built on `@radix-ui/react-checkbox`, `react-popover`, `react-tabs`, and `react-tooltip` (`TooltipProvider` delay `250ms`) with unified focus rings (`focus-visible:ring-2 focus-visible:ring-ring`) and `z-[70]` overlays. |
 
 ---
@@ -110,7 +118,20 @@ All tabular interfaces across the application must use one of three canonical pa
 
 ---
 
-## 7. Accessibility & Motion
+## 7. Wording
+
+- Sentence case for buttons, titles, tabs and labels ("Save changes", "Test connection").
+- "Save changes" saves edits; "Create …" creates a record; avoid "Update …" and "Submit".
+- Say what the user will notice, not how it works: no "SMTP handshake", "driver", "simulation", database names, account codes or raw error text. Put raw errors behind "Show details".
+
+## 8. Loading and errors
+
+- No route-level `loading.tsx`: pages are fast, and a skeleton on every click feels slower. The current page stays until the next is ready; [NavigationProgress](../src/components/navigation-progress.tsx) shows a thin top bar only when navigation takes over 300 ms.
+- Import `Link` from `@/components/ui/link`, not `next/link`: it preloads the page when the pointer rests on the link, so clicks feel instant. Use a plain `<a>` for downloads and API routes.
+- Use a Suspense skeleton only inside a section that is genuinely slow (heavy reports, charts), so the rest of the page shows immediately.
+- Route `error.tsx` files use [SectionError](../src/components/section-error.tsx) with a plain section name; technical details stay behind "Show details".
+
+## 9. Accessibility & Motion
 
 - Semantic `<button>`, `<th scope="col">`, explicit `aria-label` on `Combobox` triggers/search inputs, and Radix dialog/popover focus trapping ensure full keyboard and Playwright accessibility-locator compatibility.
 - Interactive row and control transitions stay brief (`120ms ease`) and respect system reduced-motion preferences (`@media (prefers-reduced-motion: reduce)`).

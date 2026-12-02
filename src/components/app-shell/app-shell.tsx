@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
@@ -42,7 +42,9 @@ import { primaryNav, settingsNav } from "./nav-items";
 import { isNavPathVisible, resolveDefaultLandingPath } from "./nav-customization";
 import { SidebarNav } from "./sidebar-nav";
 import { NotificationBell } from "./notification-bell";
+import { OPEN_SETUP_CHECKLIST_EVENT, SetupChecklistButton } from "./setup-checklist-button";
 import { cn } from "@/lib/cn";
+import { showSetupChecklistAction } from "@/modules/onboarding/actions";
 
 const SIDEBAR_STORAGE_KEY = "uaemanager.sidebarCollapsed";
 const SIDEBAR_COOKIE_NAME = "ui-sidebar-collapsed";
@@ -408,6 +410,7 @@ export function AppShell({
                 </Link>
               </Button>
             )}
+            {isAdministrator ? <SetupChecklistButton businessId={business.id} /> : null}
             <NotificationBell
               businessId={business.id}
               initialUnreadCount={unreadNotificationsCount}
@@ -485,6 +488,21 @@ export function AppShell({
                   <li>Raise an invoice from Sales → Invoices and post it.</li>
                   <li>Record a receipt against the invoice to settle it.</li>
                 </ol>
+                {isAdministrator ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-3"
+                    onClick={async () => {
+                      await showSetupChecklistAction(business.id);
+                      setHelpOpen(false);
+                      // The top-bar setup button re-reads its status and opens its panel.
+                      window.dispatchEvent(new Event(OPEN_SETUP_CHECKLIST_EVENT));
+                    }}
+                  >
+                    Show setup checklist
+                  </Button>
+                ) : null}
               </section>
               <section>
                 <h3 className="font-semibold">Keyboard shortcuts</h3>

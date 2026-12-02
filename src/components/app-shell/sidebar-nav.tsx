@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -47,7 +47,6 @@ function NavLink({
   const linkNode = (
     <Link
       href={href}
-      prefetch={true}
       onClick={onNavigate}
       aria-label={collapsed ? item.label : undefined}
       className={cn(

@@ -40,8 +40,17 @@ export async function renderHtmlTemplate(
       format: "A4",
       printBackground: true,
       timeout: HTML_RENDER_TIMEOUT_MS,
-      margin: { top: "40px", right: "40px", bottom: "40px", left: "40px" },
+      margin: pageMargins(settings),
     });
     return Buffer.from(pdf);
   });
+}
+
+/** Page margins from the template settings (in points), so custom HTML honours the margin sliders too. */
+function pageMargins(settings: unknown) {
+  const value = (key: string) => {
+    const raw = settings && typeof settings === "object" ? (settings as Record<string, unknown>)[key] : undefined;
+    return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? `${raw}pt` : "30pt";
+  };
+  return { top: value("marginTop"), right: value("marginRight"), bottom: value("marginBottom"), left: value("marginLeft") };
 }

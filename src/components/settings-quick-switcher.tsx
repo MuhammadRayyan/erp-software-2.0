@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { usePermissions } from "@/components/permissions-provider";
 import { getFlatSettingsItems } from "@/modules/settings/settings-registry";
@@ -9,6 +9,7 @@ import { getFlatSettingsItems } from "@/modules/settings/settings-registry";
 export function SettingsQuickSwitcher({ businessId }: { businessId: string }) {
   const router = useRouter();
   const pathname = usePathname() ?? "";
+  const tab = useSearchParams()?.get("tab") ?? "";
   const { isAdministrator, isSuperAdmin, hasSettingsModule } = usePermissions();
 
   const items = useMemo(
@@ -34,10 +35,14 @@ export function SettingsQuickSwitcher({ businessId }: { businessId: string }) {
     [items],
   );
 
+  // Grouped settings pages open a tab with ?tab=…; match that entry first, then the page itself.
   const activeValue = useMemo(() => {
-    const match = items.find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
+    const withTab = tab ? items.find((item) => item.href === `${pathname}?tab=${tab}`) : undefined;
+    const match =
+      withTab ??
+      items.find((item) => !item.href.includes("?") && (pathname === item.href || pathname.startsWith(`${item.href}/`)));
     return match?.href ?? "";
-  }, [items, pathname]);
+  }, [items, pathname, tab]);
 
   if (options.length === 0) return null;
 

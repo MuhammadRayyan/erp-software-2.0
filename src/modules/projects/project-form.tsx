@@ -63,7 +63,7 @@ export function ProjectForm({ businessId, projectId, customers, initial }: { bus
       </div>
     </section>
     <DocumentFormFooter onCancel={() => requestGuardedNavigation(cancelHref, () => router.push(cancelHref))}>
-      <Button permission={"save"} type="submit" disabled={isSubmitting}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />}{projectId ? "Save Changes" : "Create Project"}</Button>
+      <Button permission={"save"} type="submit" disabled={isSubmitting}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />}{projectId ? "Save changes" : "Create project"}</Button>
     </DocumentFormFooter>
     </form>;
 }

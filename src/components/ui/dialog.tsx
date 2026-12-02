@@ -26,7 +26,7 @@ export function DialogContent({
     <Dialog.Portal>
       <Dialog.Overlay
         className={cn(
-          "erp-overlay-animate fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]",
+          "erp-overlay-animate fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px]",
           overlayClassName,
         )}
       />

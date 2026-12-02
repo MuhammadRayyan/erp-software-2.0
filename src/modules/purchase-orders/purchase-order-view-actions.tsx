@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { PackagePlus, RefreshCw, GitBranch, ReceiptText, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";

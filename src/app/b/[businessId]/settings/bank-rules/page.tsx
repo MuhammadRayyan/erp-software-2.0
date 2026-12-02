@@ -30,7 +30,7 @@ export default async function BankRulesPage({
     <SettingsShell
       businessId={businessId}
       title="Bank Rules & Auto-Categorization"
-      description="Automate general ledger debit/credit categorization, tax codes, and descriptions for recurring bank statement lines."
+      description="Categorize recurring bank statement lines automatically."
       maxWidth="max-w-5xl"
     >
       <BankRulesManager

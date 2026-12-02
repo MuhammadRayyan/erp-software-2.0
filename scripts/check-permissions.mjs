@@ -7,7 +7,7 @@ function walk(directory) {
 const mutationName = /^(create|update|save|delete|void|cancel|close|post|issue|duplicate|batch|generateBatch|ensureDefaultDemo|apply|confirm|ignore|reset|start|complete|import|mark|finalize|reopen|set|toggle|recode|change|move|reorder|add|remove|upload|send|verifyAndSend)/;
 const domainGuards = /\b(assertMutationPermission|assertSavePermission|assertBusinessAdministrator|assertCustomFieldWritePermission)\(/;
 // Personal preferences and actor-scoped notifications are scoped to the current actor, not business administration capabilities.
-const personal = new Set(["upsertPreferences", "clearPreferences", "markNotificationRead", "markAllNotificationsRead"]);
+const personal = new Set(["upsertPreferences", "clearPreferences", "markNotificationRead", "markAllNotificationsRead", "savePersonalSignature"]);
 
 /** "@/modules/x/y" or "./y" → the scanned "src/modules/x/y.ts" path, if any. */
 function resolveImport(fromFile, specifier) {
