@@ -52,7 +52,7 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
       { label: "Sales Orders", path: "/sales/orders", icon: ShoppingCart, module: "sales" },
       { label: "Sales Invoices", path: "/sales/invoices", icon: ReceiptText, module: "sales" },
       { label: "Receipts", path: "/sales/receipts", icon: Receipt, module: "sales" },
-      { label: "Credit Notes", path: "/sales/credit-notes", icon: ReceiptText, module: "sales" },
+      { label: "Sales Credit Notes", path: "/sales/credit-notes", icon: ReceiptText, module: "sales" },
       { label: "E-Invoicing", path: "/einvoicing", icon: FileCode2, module: "einvoicing" },
       { label: "Delivery Notes", path: "/sales/delivery-notes", icon: Truck, module: "inventory" },
       { label: "Sent Emails", path: "/emails", icon: Mail, modules: ["sales", "purchases"] as const },
@@ -84,8 +84,8 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
   {
     label: "Inventory",
     items: [
-      { label: "Items", path: "/inventory/items", icon: Package, module: "inventory" },
-      { label: "Locations", path: "/inventory/locations", icon: MapPin, module: "inventory" },
+      { label: "Inventory Items", path: "/inventory/items", icon: Package, module: "inventory" },
+      { label: "Inventory Locations", path: "/inventory/locations", icon: MapPin, module: "inventory" },
       { label: "Stock Adjustments", path: "/inventory/adjustments", icon: SlidersHorizontal, module: "inventory" },
     ],
   },
