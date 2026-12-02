@@ -18,7 +18,7 @@ export default async function ProjectsPage({ params }: { params: Promise<{ busin
     <div className="page-container">
       <PageHeader
         title="Projects"
-        description="Operational links and ledger-backed profitability without project-management overhead."
+        description="Track the income, costs and profit of each job or project."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/projects/new`}>

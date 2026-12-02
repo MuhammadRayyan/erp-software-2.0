@@ -46,7 +46,7 @@ export default async function JournalPage({ params }: { params: Promise<{ busine
         <EmptyState
           icon={<BookOpen className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No journal entries yet"
-          description="Post a Sales Invoice or Receipt to create the first balanced entry."
+          description="Entries appear here when you post invoices, bills, receipts or payments."
         />
       )}
     </div>

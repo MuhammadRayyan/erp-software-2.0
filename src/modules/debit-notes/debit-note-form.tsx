@@ -31,6 +31,7 @@ import {
 } from "@/components/documents/quick-create-modals";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { InfoTip } from "@/components/ui/info-tip";
 
 type Option = { id: string; name: string };
 type AccountOption = { id: string; name: string };
@@ -293,7 +294,8 @@ export function DebitNoteForm({
             />
             {selected && (
               <p className="text-xs text-muted-foreground">
-                Maximum debit {formatMoney(selected.balanceMinor, selected.currencyCode, selected.minorUnit)}. Any part the bill no longer owes (e.g. already paid) becomes supplier credit you can apply or have refunded.
+                Maximum debit {formatMoney(selected.balanceMinor, selected.currencyCode, selected.minorUnit)}.{" "}
+                <InfoTip label="About the maximum">Any part the bill no longer owes (for example, already paid) becomes supplier credit you can apply or have refunded.</InfoTip>
               </p>
             )}
             {errors.purchaseInvoiceId && (

@@ -14,6 +14,7 @@ import { FormError } from "@/components/form-error";
 import { formatDate, formatMoney } from "@/core/format";
 import { postFxRevaluationAction, previewFxRevaluationAction, voidFxRevaluationAction } from "./fx-revaluation-actions";
 import type { FxRevaluationKind, FxRevaluationPreview } from "./services/fx-revaluation-service";
+import { InfoTip } from "@/components/ui/info-tip";
 
 export type FxRateDefault = {
   code: string; name: string; minorUnit: number; rateToBase: string; rateDate: string | null; source: string | null;
@@ -143,9 +144,11 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
       {error && <div className="mt-4"><FormError message={error} /></div>}
       <div className="mt-5 grid gap-6 lg:grid-cols-[14rem_1fr]">
         <div className="space-y-1.5">
-          <Label htmlFor="fx-revaluation-date">Revaluation date</Label>
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="fx-revaluation-date">Revaluation date</Label>
+            <InfoTip label="About the revaluation date">Usually the last day of a period. The entry is reversed automatically the next day.</InfoTip>
+          </div>
           <Input id="fx-revaluation-date" type="date" value={revaluationDate} onChange={(event) => changeDate(event.target.value)} />
-          <p className="text-xs text-muted-foreground">Usually a period end. Reversal posts on the next day.</p>
         </div>
         <div>
           <p className="text-sm font-medium">Closing rates ({baseCurrency} per unit)</p>

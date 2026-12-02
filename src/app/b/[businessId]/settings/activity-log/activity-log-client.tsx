@@ -571,7 +571,7 @@ export function ActivityLogClient({
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Automate log retention compliance and storage pruning across organizational operational events.
+                  Delete old activity automatically to keep the log small.
                 </p>
               </div>
             </div>
@@ -603,9 +603,6 @@ export function ActivityLogClient({
                     <label htmlFor="retentionEnabled" className="text-xs font-semibold text-foreground cursor-pointer">
                       Enable Automated Retention
                     </label>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Automatically schedule background cleanup for logs older than the threshold.
-                    </p>
                   </div>
                 </div>
 
@@ -649,10 +646,7 @@ export function ActivityLogClient({
               </div>
 
               {/* Actions row */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40">
-                <p className="text-[11px] text-muted-foreground">
-                  Changes take effect immediately across all workspace activity logs.
-                </p>
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border/40">
                 <div className="flex items-center gap-2">
                   <Button
                     variant="secondary"

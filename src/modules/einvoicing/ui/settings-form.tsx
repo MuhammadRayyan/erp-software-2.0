@@ -18,6 +18,7 @@ import type { CanonicalParty } from "@/modules/einvoicing/domain/canonical";
 import type { ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
 import { saveEInvoiceSettingsAction } from "@/modules/einvoicing/actions";
 import { Callout } from "@/components/ui/callout";
+import { InfoTip } from "@/components/ui/info-tip";
 
 type Values = {
   enabled: boolean;
@@ -150,10 +151,12 @@ export function EInvoiceSettingsForm({
             <Input id="einv-reg-authority" disabled={!canConfigure} maxLength={120} placeholder={values.legalRegistrationType === "PAS" ? "AE" : "Dubai Department of Economy and Tourism"} value={values.legalRegistrationAuthority} onChange={(event) => set("legalRegistrationAuthority", event.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="einv-endpoint">Electronic address override <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="einv-endpoint">Electronic address override <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <InfoTip label="About the electronic address">Leave it empty: your e-invoicing address is the first 10 digits of your TRN. Only VAT groups need a different one.</InfoTip>
+            </div>
             <Input id="einv-endpoint" disabled={!canConfigure} maxLength={20} placeholder="Derived from the TRN" value={values.endpointIdentifier} onChange={(event) => set("endpointIdentifier", event.target.value)} />
             {fieldError("endpointIdentifier")}
-            <p className="text-xs text-muted-foreground">Leave empty: the address is the first 10 digits of your TRN. Only tax-group exceptions need an override.</p>
           </div>
         </div>
       </section>
@@ -162,12 +165,14 @@ export function EInvoiceSettingsForm({
         <h2 className="text-sm font-semibold">Defaults for new invoices</h2>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="einv-payment">Payment method</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="einv-payment">Payment method</Label>
+              <InfoTip label="About payment method">Used when an invoice doesn&apos;t name its own payment method.</InfoTip>
+            </div>
             <SelectNative id="einv-payment" disabled={!canConfigure} value={values.defaultPaymentMeansCode} onChange={(event) => set("defaultPaymentMeansCode", event.target.value)}>
               <option value="">None</option>
               {PAYMENT_MEANS_CODES.map((means) => <option key={means.code} value={means.code}>{means.name}</option>)}
             </SelectNative>
-            <p className="text-xs text-muted-foreground">Used when an invoice has no payment method of its own.</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="einv-bank">Pay into</Label>

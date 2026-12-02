@@ -77,7 +77,7 @@ export default async function BankTransactionsReportPage({
         <div>
           <h1 className="page-title">Bank Transactions</h1>
           <p className="page-description">
-            Mapped-GL activity across Receipts, Supplier Payments, Bank Transactions, Transfers, and reversals.
+            Money in and out of your bank and cash accounts: receipts, payments, transactions and transfers.
           </p>
         </div>
         <ExportCsvButton 

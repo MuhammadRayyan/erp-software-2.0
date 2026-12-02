@@ -110,7 +110,7 @@ export default async function NewDebitNotePage({
       <div className="mb-7">
         <h1 className="page-title">New Debit Note</h1>
         <p className="page-description">
-          Create a supplier debit note to adjust purchase totals, return goods, or correct tax.
+          Reduce what you owe a supplier, for returns, discounts or tax corrections.
         </p>
       </div>
       {ready ? (

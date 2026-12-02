@@ -220,7 +220,7 @@ export function RecordPaymentSheet({
                   </p>
                 </div>
                 <FormField label="Amount" htmlFor="record-payment-amount" required error={errors.amount}
-                  hint={`Defaults to the full open balance. Enter less to record a partial ${kind}.`}>
+                  info={`Starts at the full amount still owed. Enter less to record a partial ${kind}.`}>
                   <Input
                     id="record-payment-amount"
                     inputMode="decimal"

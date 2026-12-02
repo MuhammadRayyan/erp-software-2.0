@@ -202,7 +202,7 @@ export function ImportDialog() {
           {inspecting && (
             <div className="flex items-center gap-3 p-4 rounded-lg bg-surface border text-sm text-muted-foreground animate-pulse">
               <LoaderCircle className="size-4 animate-spin text-primary" />
-              <span>Inspecting database structure and entities...</span>
+              <span>Reading your backup…</span>
             </div>
           )}
 

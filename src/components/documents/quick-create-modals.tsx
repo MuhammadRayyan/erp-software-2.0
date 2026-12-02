@@ -511,7 +511,7 @@ export function QuickCreateProjectDialog({
               autoFocus
             />
           </FormField>
-          <FormField label="Project code" htmlFor="quick-project-code" optional hint="Leave blank to auto-number." error={fieldErrors.code?.[0]}>
+          <FormField label="Project code" htmlFor="quick-project-code" optional info="Leave it empty to get the next project number automatically." error={fieldErrors.code?.[0]}>
             <Input
               id="quick-project-code"
               value={code}

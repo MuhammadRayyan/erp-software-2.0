@@ -46,6 +46,7 @@ import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { InfoTip } from "@/components/ui/info-tip";
 
 type CustomerOption = { id: string; name: string; defaultCurrencyCode: string | null; paymentTermsDays: number; creditLimitMinor: number | null };
 type AccountOption = { id: string; name: string };
@@ -503,14 +504,16 @@ export function InvoiceForm({
           />
 
           <div className="space-y-1.5">
-            <Label htmlFor="supplyEmirate">Supply Emirate</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="supplyEmirate">Supply Emirate</Label>
+              <InfoTip label="About supply emirate">The emirate where the supply takes place. It decides which box of the VAT return standard-rated sales go into. Leave it on the business default unless this sale is different.</InfoTip>
+            </div>
             <SelectNative id="supplyEmirate" {...register("supplyEmirate")}>
               <option value="">Use business default</option>
               {emirates.map((emirate) => (
                 <option key={emirate} value={emirate}>{emirateLabels[emirate]}</option>
               ))}
             </SelectNative>
-            <p className="text-xs text-muted-foreground">Reviewed for standard-rated Sales reporting.</p>
           </div>
 
           <div className="space-y-1.5">

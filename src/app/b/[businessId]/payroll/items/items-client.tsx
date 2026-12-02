@@ -244,7 +244,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
     <>
       <PageHeader
         title="Payslip Items"
-        description="Earnings and deduction items mapped to General Ledger accounts."
+        description="Earnings and deductions used on payslips, and the accounts they post to."
       >
         <Button
           permission="create"

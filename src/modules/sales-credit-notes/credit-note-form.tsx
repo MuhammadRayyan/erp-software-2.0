@@ -35,6 +35,7 @@ import {
 } from "@/components/documents/quick-create-modals";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { InfoTip } from "@/components/ui/info-tip";
 
 type Option = { id: string; name: string };
 type AccountOption = { id: string; name: string };
@@ -296,7 +297,8 @@ export function CreditNoteForm({
             />
             {selected && (
               <p className="text-xs text-muted-foreground">
-                Maximum credit {formatMoney(selected.balanceMinor, selected.currencyCode, selected.minorUnit)}. Any part the invoice no longer owes (e.g. already paid) becomes customer credit you can apply or refund.
+                Maximum credit {formatMoney(selected.balanceMinor, selected.currencyCode, selected.minorUnit)}.{" "}
+                <InfoTip label="About the maximum">Any part the invoice no longer owes (for example, already paid) becomes customer credit you can apply or refund.</InfoTip>
               </p>
             )}
             {errors.sourceInvoiceId && (

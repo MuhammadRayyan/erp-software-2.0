@@ -33,6 +33,7 @@ import type {
   RecodableLine,
   RecodableSourceType,
 } from "./services/find-and-recode-service";
+import { InfoTip } from "@/components/ui/info-tip";
 
 type OptionItem = { id: string; name: string };
 type AccountOption = OptionItem & { type: string; subtype: string };
@@ -604,7 +605,10 @@ export function FindAndRecodeView({
           <div className="mt-4 space-y-4">
             {modalType === "account" && (
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">Target GL Account</label>
+                <div className="flex items-center gap-1.5">
+                  <label className="text-xs font-semibold text-foreground">Target GL Account</label>
+                  <InfoTip label="About the target account">Replaces the income or expense account on every selected line.</InfoTip>
+                </div>
                 <Combobox
                   ariaLabel="Target GL Account"
                   options={accounts.map((acc) => ({
@@ -617,15 +621,15 @@ export function FindAndRecodeView({
                   searchPlaceholder="Search GL accounts…"
                   emptyText="No accounts found."
                 />
-                <p className="text-[11px] text-muted-foreground">
-                  The selected account will replace the revenue/expense account on all checked lines.
-                </p>
               </div>
             )}
 
             {modalType === "project" && (
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">Target Project</label>
+                <div className="flex items-center gap-1.5">
+                  <label className="text-xs font-semibold text-foreground">Target Project</label>
+                  <InfoTip label="About the target project">Moves the selected lines to this project, so they count in its profitability and job-costing reports.</InfoTip>
+                </div>
                 <Combobox
                   ariaLabel="Target Project"
                   options={projects.map((p) => ({
@@ -640,9 +644,6 @@ export function FindAndRecodeView({
                   searchPlaceholder="Search projects…"
                   emptyText="No projects found."
                 />
-                <p className="text-[11px] text-muted-foreground">
-                  Assigning a project updates line reporting across Project Profitability and Job Costing.
-                </p>
               </div>
             )}
 
@@ -662,7 +663,7 @@ export function FindAndRecodeView({
                   emptyText="No tax codes found."
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  Line tax amounts and output/input VAT ledger entries will be recalculated accordingly.
+                  The VAT on each selected line, and its VAT ledger entries, will be recalculated.
                 </p>
               </div>
             )}

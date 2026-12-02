@@ -21,6 +21,7 @@ import {
 } from "./actions";
 import type { CustomFieldEntityType, CustomFieldFieldType } from "./custom-field-input";
 import { fieldErrorProps } from "@/lib/form-errors";
+import { InfoTip } from "@/components/ui/info-tip";
 
 const entityTypeLabels: Record<CustomFieldEntityType, string> = {
   customer: "Customers",
@@ -316,8 +317,10 @@ export function CustomFieldsManager({
             </div>
             {values.fieldType === "select" && (
               <div className="space-y-1.5">
-                <Label>Options</Label>
-                <p className="text-xs text-muted-foreground">Users pick one of these values. Empty rows are dropped on save.</p>
+                <div className="flex items-center gap-1.5">
+                  <Label>Options</Label>
+                  <InfoTip label="About options">People choose one of these values. Empty rows are removed when you save.</InfoTip>
+                </div>
                 <div className="space-y-2">
                   {values.selectOptions.map((option, index) => (
                     <div key={index} className="flex items-center gap-2">

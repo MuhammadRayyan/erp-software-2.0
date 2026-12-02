@@ -116,7 +116,7 @@ export default async function LoginPage({
             )}
             <LoginForm redirectTo={redirectTo} initialEmail={params.email || ""} />
             <p className="mt-7 text-center text-xs leading-5 text-muted-foreground">
-              UAE Manager · Local accounting build · Your business files stay isolated.
+              UAE Manager · Your business data stays private.
             </p>
             {sourceArchiveUrl ? (
               <a

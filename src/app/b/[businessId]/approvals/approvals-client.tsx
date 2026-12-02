@@ -307,7 +307,7 @@ export function ApprovalsClient({
     <div className="page-container space-y-6">
       <PageHeader
         title="Approval Queue"
-        description="Maker-Checker review queue for documents awaiting authorization before ledger posting or issuance."
+        description="Documents waiting for someone to approve them before they are issued or posted."
       >
         {isAdmin && (
           <Button asChild variant="secondary">
@@ -322,7 +322,7 @@ export function ApprovalsClient({
         <EmptyState
           icon={<ShieldCheck className="mx-auto mb-3 size-8 text-muted-foreground/60" />}
           title="No approval requests yet"
-          description="When Maker-Checker approval rules are enabled, submitted documents awaiting review will appear here."
+          description="When approval rules are on, documents waiting for approval appear here."
         />
       ) : (
         <>

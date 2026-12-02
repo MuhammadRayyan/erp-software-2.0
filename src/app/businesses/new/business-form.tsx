@@ -39,7 +39,7 @@ export function BusinessForm() {
     <form onSubmit={handleSubmit(submit, focusFirstInvalidField)} className="space-y-7" noValidate>
       {serverError && <FormError message={serverError} />}
       <section className="border-b border-border pb-7">
-        <h2 className="text-base font-semibold">Business details</h2><p className="mt-1 text-sm text-muted-foreground">A dedicated SQLite database and attachments directory will be created for this business.</p>
+        <h2 className="text-base font-semibold">Business details</h2><p className="mt-1 text-sm text-muted-foreground">You can add the address, VAT number and logo after creating it.</p>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="name">Business name</Label><Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
           <div className="space-y-1.5"><Label htmlFor="country">Country</Label><SelectNative id="country"  {...register("country")}><option>United Arab Emirates</option><option>Saudi Arabia</option><option>Oman</option><option>Qatar</option><option>Bahrain</option><option>Kuwait</option></SelectNative></div>

@@ -1,6 +1,6 @@
 # UX Improvement Plan
 
-Status: approved. Phases 0–3 done (Phase 3 follow-ups listed under it); next is Phase 4. Written 2026-12-01 from a read of the current code (schema v53).
+Status: approved. Phases 0–4 done (follow-ups listed under each); next is Phase 5. Written 2026-12-01 from a read of the current code (schema v53).
 
 Goal: make the app feel simple and professional for non-technical users, without breaking what works. Seven phases, each shippable on its own.
 
@@ -164,6 +164,10 @@ Go through the ~68 field hints and 87 page descriptions with one rule:
 Page descriptions are cut to one short sentence or removed. No test asserts on the field hints found; one asserts on a hub subtitle.
 
 ---
+
+### Phase 4 — what was built
+
+About 50 help texts across 28 files reviewed: background moved behind info icons (e.g. supply emirate, payment terms days, opening balances date, e-invoicing address, bank transfer amount received, WPS details, setup key), redundant ones deleted, and essential ones kept visible (lock date, VAT filing note, currency lock on bank accounts, stock adjustment cost rule, VAT recalculation on recode). About 20 jargon page descriptions rewritten in plain words. The PDF template editor's help texts are left for Phase 5.
 
 ## Phase 5 — PDF template editor
 

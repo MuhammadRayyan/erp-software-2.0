@@ -75,7 +75,7 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
     <>
       <PageHeader
         title="Gratuity Accruals"
-        description="Month-end end-of-service benefit (EOSB) accrual: each employee's provision is brought to the liability the EOSB calculator gives at month end."
+        description="Each month, brings every employee's end-of-service provision up to date in the books."
       >
         {preview.existing && (
           <Button permission="delete" variant="secondary" disabled={Boolean(blockedReason)} onClick={confirmReverse}>
