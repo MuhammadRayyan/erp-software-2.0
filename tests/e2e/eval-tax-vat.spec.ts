@@ -35,7 +35,7 @@ test.describe('Evaluation Suite B: Tax & VAT Calculations', () => {
     await page.goto(`/b/${businessId}/sales/invoices/new`);
     
     await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customerName);
-    await page.getByLabel(/supply emirate/i).selectOption({ label: 'Dubai' });
+    await page.getByLabel('Supply Emirate', { exact: true }).selectOption({ label: 'Dubai' });
 
     // Line 1: Standard
     await selectComboboxOption(page, page.getByLabel(/Line 1 inventory item/i), item1);
