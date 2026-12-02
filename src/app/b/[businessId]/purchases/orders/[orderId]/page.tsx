@@ -291,7 +291,7 @@ export default async function PurchaseOrderViewPage({
                   {record.relatedInvoices.map((invoice) => (
                     <tr key={invoice.id}>
                       <td><Link href={`/b/${businessId}/purchases/invoices/${invoice.id}`} className="tabular font-medium text-primary hover:underline">{invoice.internal_number}</Link></td>
-                      <td className="capitalize">{invoice.document_status}</td>
+                      <td><StatusBadge status={invoice.document_status} /></td>
                       <td className="money text-right">{formatMoney(invoice.total_minor, currency)}</td>
                     </tr>
                   ))}
@@ -314,7 +314,7 @@ export default async function PurchaseOrderViewPage({
                     <tr key={receipt.id}>
                       <td><Link href={`/b/${businessId}/purchases/goods-receipts/${receipt.id}`} className="tabular font-medium text-primary hover:underline">{receipt.receipt_number}</Link></td>
                       <td>{formatDate(receipt.date)}</td>
-                      <td className="capitalize">{receipt.document_status}</td>
+                      <td><StatusBadge status={receipt.document_status} /></td>
                     </tr>
                   ))}
                 </tbody>

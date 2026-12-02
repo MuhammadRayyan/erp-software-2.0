@@ -157,7 +157,7 @@ export default async function SupplierPaymentViewPage({
         </dl>
 
         {payment.unallocated_amount_minor > 0 && status === "posted" && (
-          <div className="mt-5 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-sm text-emerald-900 dark:text-emerald-300">
+          <div className="mt-5 rounded-md border border-success/30 bg-success/10 p-3.5 text-sm text-success">
             <span className="font-semibold">Vendor Prepayment Credit: </span>
             {formatMoney(payment.unallocated_amount_minor, String(payment.currency_code))} remains unallocated on this supplier&apos;s account and can be applied toward any future purchase bill.
           </div>

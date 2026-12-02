@@ -518,7 +518,7 @@ export function TemplateEditor({
             }
             className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
           >
-            <div className="rounded-md bg-blue-500/10 p-2 text-blue-600 dark:text-blue-400 group-hover:scale-105 transition-transform">
+            <div className="rounded-md bg-info/10 p-2 text-info group-hover:scale-105 transition-transform">
               <Building2 className="size-4" />
             </div>
             <div>
@@ -548,7 +548,7 @@ export function TemplateEditor({
             }
             className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
           >
-            <div className="rounded-md bg-slate-500/10 p-2 text-slate-600 dark:text-slate-400 group-hover:scale-105 transition-transform">
+            <div className="rounded-md bg-foreground/10 p-2 text-foreground group-hover:scale-105 transition-transform">
               <Sparkles className="size-4" />
             </div>
             <div>
@@ -576,7 +576,7 @@ export function TemplateEditor({
             }
             className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
           >
-            <div className="rounded-md bg-amber-500/10 p-2 text-amber-600 dark:text-amber-400 group-hover:scale-105 transition-transform">
+            <div className="rounded-md bg-warning/10 p-2 text-warning group-hover:scale-105 transition-transform">
               <Printer className="size-4" />
             </div>
             <div>

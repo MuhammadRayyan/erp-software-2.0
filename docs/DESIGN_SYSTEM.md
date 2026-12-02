@@ -124,7 +124,13 @@ All tabular interfaces across the application must use one of three canonical pa
 - "Save changes" saves edits; "Create …" creates a record; avoid "Update …" and "Submit".
 - Say what the user will notice, not how it works: no "SMTP handshake", "driver", "simulation", database names, account codes or raw error text. Put raw errors behind "Show details".
 
-## 8. Accessibility & Motion
+## 8. Loading and errors
+
+- No route-level `loading.tsx`: pages are fast, and a skeleton on every click feels slower. The current page stays until the next is ready; [NavigationProgress](../src/components/navigation-progress.tsx) shows a thin top bar only when navigation takes over 300 ms.
+- Use a Suspense skeleton only inside a section that is genuinely slow (heavy reports, charts), so the rest of the page shows immediately.
+- Route `error.tsx` files use [SectionError](../src/components/section-error.tsx) with a plain section name; technical details stay behind "Show details".
+
+## 9. Accessibility & Motion
 
 - Semantic `<button>`, `<th scope="col">`, explicit `aria-label` on `Combobox` triggers/search inputs, and Radix dialog/popover focus trapping ensure full keyboard and Playwright accessibility-locator compatibility.
 - Interactive row and control transitions stay brief (`120ms ease`) and respect system reduced-motion preferences (`@media (prefers-reduced-motion: reduce)`).

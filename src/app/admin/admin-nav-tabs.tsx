@@ -55,7 +55,7 @@ export function AdminNavTabs({ currentTab, counts }: AdminNavTabsProps) {
       href: "/admin/engine-health",
       label: "Engine Health",
       icon: Activity,
-      iconColor: "text-emerald-600 dark:text-emerald-400",
+      iconColor: "text-success",
     },
   ];
 

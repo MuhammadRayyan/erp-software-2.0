@@ -396,7 +396,7 @@ export function EmployeeDialog({
               Cancel
             </Button>
             <Button permission={isEdit ? "edit" : "create"} type="submit" disabled={loading}>
-              {loading ? "Saving..." : isEdit ? "Update Employee" : "Create Employee"}
+              {loading ? "Saving..." : isEdit ? "Save changes" : "Create employee"}
             </Button>
           </div>
         </form>

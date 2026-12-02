@@ -492,12 +492,12 @@ function AccessRow({
                     <DropdownMenuItem disabled={actionPending} onSelect={handleToggleSuspension}>
                       {status === "suspended" ? (
                         <>
-                          <UserCheck className="size-4 text-emerald-600" />
+                          <UserCheck className="size-4 text-success" />
                           <span>Reactivate User</span>
                         </>
                       ) : (
                         <>
-                          <Ban className="size-4 text-amber-600" />
+                          <Ban className="size-4 text-warning" />
                           <span>Suspend User</span>
                         </>
                       )}
@@ -851,12 +851,12 @@ export function UserAccessList({ businessId, users }: { businessId: string; user
 
             {createdInviteUrl ? (
               <div className="mt-4 space-y-4">
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-800 dark:text-emerald-300">
+                <div className="rounded-lg border border-success/30 bg-success/10 p-3.5 text-xs text-success">
                   <div className="flex items-center gap-2 font-semibold">
-                    <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+                    <CheckCircle2 className="size-4 text-success" />
                     Invitation Link Ready
                   </div>
-                  <p className="mt-1 text-muted-foreground dark:text-emerald-300/80">
+                  <p className="mt-1 text-muted-foreground">
                     The registration setup link is ready. You can copy and share it with your
                     colleague:
                   </p>

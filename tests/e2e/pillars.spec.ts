@@ -283,7 +283,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await page.getByLabel(/MOL \/ Labour Card ID/i).fill("12345678901234");
   await page.getByLabel(/Bank Routing Code/i).fill("303100001");
   await page.getByLabel(/Employee IBAN/i).fill("AE070331234567890123456");
-  await page.getByRole("button", { name: "Create Employee", exact: true }).click();
+  await page.getByRole("button", { name: "Create employee", exact: true }).click();
   await expect(page.getByText("Tariq WPS E2E")).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/payroll/payslips/new`);

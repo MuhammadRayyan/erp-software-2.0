@@ -3,6 +3,8 @@ import { Inter } from "next/font/google";
 import { cookies, headers } from "next/headers";
 import { ThemedToaster } from "@/components/ui/themed-toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { NavigationProgress } from "@/components/navigation-progress";
+import { Suspense } from "react";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { ThemeProvider } from "@/core/theme/theme-provider";
 import { getCurrentSession } from "@/core/auth/session";
@@ -86,6 +88,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           <ThemeProvider nonce={nonce}>
             {/* Root provider so tooltips also work outside the business shell (/businesses, /setup, sign-in). */}
             <TooltipProvider>
+              {/* useSearchParams needs a Suspense boundary on statically rendered pages. */}
+              <Suspense fallback={null}>
+                <NavigationProgress />
+              </Suspense>
               {children}
               <ThemedToaster />
             </TooltipProvider>

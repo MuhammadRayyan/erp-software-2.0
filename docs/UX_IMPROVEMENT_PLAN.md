@@ -1,6 +1,6 @@
 # UX Improvement Plan
 
-Status: approved. Phases 0–6 done (follow-ups listed under each); next is Phase 7. Written 2026-12-01 from a read of the current code (schema v53).
+Status: approved. Phases 0–7 done; follow-ups are listed under each phase. Written 2026-12-01 from a read of the current code (schema v53).
 
 Goal: make the app feel simple and professional for non-technical users, without breaking what works. Seven phases, each shippable on its own.
 
@@ -245,3 +245,11 @@ Built (moved on request from an Overview card to a floating panel): a "Setup 4/6
 2. **Signatures:** one business signature plus a personal signature per user (the personal one wins when set).
 3. **Settings grouping:** the 25 → 14 table above is approved.
 4. **Google / Microsoft sign-in for email:** not for now. Manual server settings only, for long-term stability.
+
+### Phase 7 — what was built (decisions 2026-12-02)
+
+Loading (decided with the user: the app should feel instant, no loading screen on every page). Pages render in roughly 50–150 ms on the server, so route-level `loading.tsx` skeletons would only flash on every click. Instead: no route loading screens (the current page stays until the next is ready); a thin progress bar at the top appears only when a navigation takes longer than 300 ms (`src/components/navigation-progress.tsx`); skeletons are used only inside genuinely slow sections, streamed with Suspense (the Overview charts already do this). Truly instant navigations would need Next's Cache Components + Partial Prefetching (see `node_modules/next/dist/docs/01-app/02-guides/instant-navigation.md`), a larger migration left as a follow-up.
+
+Also built: error screens name the section, say nothing was changed, offer Try again / Go to Overview, and keep the technical message and reference behind "Show details" (reported to Sentry); Approvals, E-invoicing, Sent emails and Payroll got their own. Raw status values on detail pages now use `StatusBadge`. Payroll empty states distinguish "none yet" from "no matches". Button labels follow sentence case ("Save changes", "Create item"). About 450 hard-coded palette classes were mapped to theme tokens (success / warning / danger / info / neutrals) so they work in dark mode; the paper document view deliberately keeps its print colours.
+
+Left for later: Cache Components + Partial Prefetching; reviewing the ~68 places that pass raw server error text to toasts; moving remaining raw inputs/labels to the shared components; a written rule for page vs dialog for create/edit.

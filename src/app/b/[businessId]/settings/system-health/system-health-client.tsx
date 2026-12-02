@@ -147,7 +147,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised p-4 shadow-xs">
         <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+          <div className="grid size-10 place-items-center rounded-lg bg-success/10 text-success">
             <Radio className="size-5 animate-pulse" />
           </div>
           <div>
@@ -370,7 +370,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
         <div className="overflow-hidden rounded-lg border border-border bg-surface-raised shadow-xs">
           {filteredLogs.length === 0 ? (
             <div className="p-12 text-center">
-              <CheckCircle2 className="mx-auto size-8 text-emerald-500/80 mb-2" />
+              <CheckCircle2 className="mx-auto size-8 text-success mb-2" />
               <p className="text-sm font-medium text-foreground">No logs recorded matching current filter</p>
               <p className="mt-1 text-xs text-muted-foreground">
                 All systems healthy. Click &ldquo;Trigger Sample Sentry Trace&rdquo; above to generate a test trace.
@@ -405,7 +405,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
                       <tr
                         key={log.id}
                         className={`transition-colors hover:bg-surface-muted/40 ${
-                          log.level === "error" ? "bg-red-500/[0.02]" : ""
+                          log.level === "error" ? "bg-danger/[0.02]" : ""
                         }`}
                       >
                         <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
@@ -434,7 +434,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
                             >
                               <span>{log.traceId.slice(0, 12)}…</span>
                               {copiedId === log.traceId ? (
-                                <Check className="size-3 text-emerald-500" />
+                                <Check className="size-3 text-success" />
                               ) : (
                                 <Copy className="size-3 opacity-60 group-hover:opacity-100" />
                               )}

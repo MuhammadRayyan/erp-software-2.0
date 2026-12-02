@@ -59,7 +59,7 @@ export function PreferencesResetCard({ businessId, count }: { businessId: string
     <section aria-label="Reset display preferences" className="mt-4 rounded-lg border border-border bg-surface-raised p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex gap-3">
-          <span className="grid size-9 place-items-center rounded-md bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+          <span className="grid size-9 place-items-center rounded-md bg-warning/10 text-warning">
             <AlertTriangle className="size-4" />
           </span>
           <div>

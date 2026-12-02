@@ -124,7 +124,7 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantSummary
             onClick={() => setStatusFilter("active")}
             className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 font-medium transition-colors ${
               statusFilter === "active"
-                ? "bg-emerald-600 text-white shadow-xs"
+                ? "bg-success text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -135,7 +135,7 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantSummary
             onClick={() => setStatusFilter("suspended")}
             className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 font-medium transition-colors ${
               statusFilter === "suspended"
-                ? "bg-amber-600 text-white shadow-xs"
+                ? "bg-warning text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -212,7 +212,7 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantSummary
                     <tr
                       key={t.id}
                       className={`transition-colors hover:bg-surface-muted/30 ${
-                        isSuspended ? "bg-amber-500/[0.03]" : ""
+                        isSuspended ? "bg-warning/[0.03]" : ""
                       }`}
                     >
                       {/* Name & Email */}
@@ -225,7 +225,7 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantSummary
                             {t.name}
                           </Link>
                           {t.isSuperAdmin && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-300">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-semibold text-warning">
                               <ShieldCheck className="size-3.5" /> Platform Root
                             </span>
                           )}
@@ -240,11 +240,11 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantSummary
                       {/* Status */}
                       <td className="px-4 py-3.5">
                         {isSuspended ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-300">
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/10 px-2.5 py-0.5 text-xs font-semibold text-warning">
                             <AlertTriangle className="size-3.5" /> Suspended
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300">
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-0.5 text-xs font-semibold text-success">
                             <CheckCircle className="size-3.5" /> Active
                           </span>
                         )}
@@ -258,7 +258,7 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantSummary
                             / {t.isSuperAdmin ? "Unlimited" : `${t.maxBusinesses} max`}
                           </span>
                           {businessQuotaReached && (
-                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                            <span className="rounded bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning">
                               Quota Met
                             </span>
                           )}
@@ -274,7 +274,7 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantSummary
                             / {t.isSuperAdmin ? "Unlimited" : `${t.maxUsers} max`}
                           </span>
                           {usersQuotaReached && (
-                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                            <span className="rounded bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning">
                               Quota Met
                             </span>
                           )}
@@ -301,9 +301,9 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantSummary
                                   variant="secondary"
                                   onClick={() => handleReactivate(t)}
                                   disabled={actionPending}
-                                  className="h-8 gap-1 border-emerald-600/40 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400"
+                                  className="h-8 gap-1 border-success/40 text-success hover:bg-success/10"
                                 >
-                                  <PlayCircle className="size-3.5 text-emerald-600" /> Reactivate
+                                  <PlayCircle className="size-3.5 text-success" /> Reactivate
                                 </Button>
                               ) : (
                                 <Button
@@ -311,9 +311,9 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantSummary
                                   variant="secondary"
                                   onClick={() => handleSuspendClick(t)}
                                   disabled={actionPending}
-                                  className="h-8 gap-1 border-amber-600/40 text-amber-700 hover:bg-amber-500/10 dark:text-amber-400"
+                                  className="h-8 gap-1 border-warning/40 text-warning hover:bg-warning/10"
                                 >
-                                  <PauseCircle className="size-3.5 text-amber-600" /> Suspend
+                                  <PauseCircle className="size-3.5 text-warning" /> Suspend
                                 </Button>
                               )}
                             </>

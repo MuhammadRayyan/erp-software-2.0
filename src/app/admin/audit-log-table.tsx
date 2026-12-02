@@ -70,7 +70,7 @@ export function AuditLogTable({ logs }: { logs: AuditLogRow[] }) {
             onClick={() => setLevelFilter("info")}
             className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 font-medium transition-colors whitespace-nowrap ${
               levelFilter === "info"
-                ? "bg-blue-600 text-white shadow-xs"
+                ? "bg-info text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -81,7 +81,7 @@ export function AuditLogTable({ logs }: { logs: AuditLogRow[] }) {
             onClick={() => setLevelFilter("warn")}
             className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 font-medium transition-colors whitespace-nowrap ${
               levelFilter === "warn"
-                ? "bg-amber-600 text-white shadow-xs"
+                ? "bg-warning text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -92,7 +92,7 @@ export function AuditLogTable({ logs }: { logs: AuditLogRow[] }) {
             onClick={() => setLevelFilter("error")}
             className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 font-medium transition-colors whitespace-nowrap ${
               levelFilter === "error"
-                ? "bg-red-600 text-white shadow-xs"
+                ? "bg-danger text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -176,7 +176,7 @@ export function AuditLogTable({ logs }: { logs: AuditLogRow[] }) {
                     <tr
                       key={log.id}
                       className={`transition-colors hover:bg-surface-muted/30 ${
-                        isWarn ? "bg-amber-500/[0.04]" : ""
+                        isWarn ? "bg-warning/[0.04]" : ""
                       }`}
                     >
                       <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
@@ -188,17 +188,17 @@ export function AuditLogTable({ logs }: { logs: AuditLogRow[] }) {
 
                       <td className="px-4 py-3 whitespace-nowrap">
                         {log.level === "info" && (
-                          <span className="inline-flex items-center gap-1.5 rounded bg-blue-500/10 px-2 py-0.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
+                          <span className="inline-flex items-center gap-1.5 rounded bg-info/10 px-2 py-0.5 text-xs font-semibold text-info">
                             <Info className="size-3.5" /> INFO
                           </span>
                         )}
                         {log.level === "warn" && (
-                          <span className="inline-flex items-center gap-1.5 rounded bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                          <span className="inline-flex items-center gap-1.5 rounded bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning">
                             <AlertTriangle className="size-3.5" /> WARN
                           </span>
                         )}
                         {log.level === "error" && (
-                          <span className="inline-flex items-center gap-1.5 rounded bg-red-500/15 px-2 py-0.5 text-xs font-semibold text-red-700 dark:text-red-300">
+                          <span className="inline-flex items-center gap-1.5 rounded bg-danger/15 px-2 py-0.5 text-xs font-semibold text-danger">
                             <AlertCircle className="size-3.5" /> ERROR
                           </span>
                         )}

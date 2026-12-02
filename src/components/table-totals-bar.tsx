@@ -93,9 +93,9 @@ export function TableTotalsBar({
                 className={cn(
                   "font-semibold tabular text-foreground",
                   metric.tone === "primary" && "text-primary font-bold",
-                  metric.tone === "danger" && "text-rose-600 dark:text-rose-400 font-bold",
-                  metric.tone === "warning" && "text-amber-600 dark:text-amber-400",
-                  metric.tone === "success" && "text-emerald-600 dark:text-emerald-400 font-bold"
+                  metric.tone === "danger" && "text-danger font-bold",
+                  metric.tone === "warning" && "text-warning",
+                  metric.tone === "success" && "text-success font-bold"
                 )}
               >
                 {metric.value}

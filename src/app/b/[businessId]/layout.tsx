@@ -83,7 +83,7 @@ export default async function BusinessLayout({ children, params }: { children: R
       pendingApprovalsCount={pendingApprovalsCount}
     >
       {isSuspended && isSuper && (
-        <div className="sticky top-14 z-30 flex items-center justify-between border-b border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-950 dark:border-amber-800 dark:bg-amber-950/80 dark:text-amber-200">
+        <div className="sticky top-14 z-30 flex items-center justify-between border-b border-warning/30 bg-warning/10 px-4 py-2.5 text-xs font-medium text-warning">
           <div className="flex items-center gap-2">
             <span className="text-base leading-none">⚠️</span>
             <span>
@@ -92,7 +92,7 @@ export default async function BusinessLayout({ children, params }: { children: R
           </div>
           <Link
             href="/admin"
-            className="rounded px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-amber-900 underline hover:text-amber-950 dark:text-amber-200 dark:hover:text-amber-100"
+            className="rounded px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-warning underline hover:text-warning"
           >
             Manage in Admin Panel &rarr;
           </Link>

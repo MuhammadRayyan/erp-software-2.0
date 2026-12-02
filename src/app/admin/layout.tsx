@@ -25,8 +25,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               <BrandMark />
             </Link>
             <span className="hidden text-border sm:inline">|</span>
-            <div className="flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-300">
-              <ShieldCheck className="size-4 text-amber-600 dark:text-amber-400" /> Admin Control Panel
+            <div className="flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning">
+              <ShieldCheck className="size-4 text-warning" /> Admin Control Panel
             </div>
           </div>
 

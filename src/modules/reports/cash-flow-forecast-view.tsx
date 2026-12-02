@@ -116,7 +116,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         <div className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground uppercase">Current Liquid Cash</span>
-            <Wallet className="size-4 text-emerald-600 dark:text-emerald-400" />
+            <Wallet className="size-4 text-success" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight text-foreground">
             {formatMoney(summary.startingCashMinor, currency)}
@@ -131,14 +131,14 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         <div className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground uppercase">Projected Inflows</span>
-            <ArrowDownRight className="size-4 text-emerald-600 dark:text-emerald-400" />
+            <ArrowDownRight className="size-4 text-success" />
           </div>
-          <div className="mt-2 text-2xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
+          <div className="mt-2 text-2xl font-bold tracking-tight text-success">
             +{formatMoney(summary.totalInflowsMinor, currency)}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             {summary.overdueInflowsMinor > 0 ? (
-              <span className="text-amber-600 dark:text-amber-400 font-medium">
+              <span className="text-warning font-medium">
                 {formatMoney(summary.overdueInflowsMinor, currency)} overdue
               </span>
             ) : (
@@ -151,14 +151,14 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         <div className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground uppercase">Committed Outflows</span>
-            <ArrowUpRight className="size-4 text-rose-600 dark:text-rose-400" />
+            <ArrowUpRight className="size-4 text-danger" />
           </div>
-          <div className="mt-2 text-2xl font-bold tracking-tight text-rose-600 dark:text-rose-400">
+          <div className="mt-2 text-2xl font-bold tracking-tight text-danger">
             -{formatMoney(summary.totalOutflowsMinor, currency)}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             {summary.overdueOutflowsMinor > 0 ? (
-              <span className="text-rose-600 dark:text-rose-400 font-medium">
+              <span className="text-danger font-medium">
                 {formatMoney(summary.overdueOutflowsMinor, currency)} overdue bills
               </span>
             ) : (
@@ -174,13 +174,13 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
             <LineChart className="size-4 text-primary" />
           </div>
           <div className={`mt-2 text-2xl font-bold tracking-tight ${
-            summary.projectedClosingCashMinor < 0 ? "text-rose-600 dark:text-rose-400" : "text-foreground"
+            summary.projectedClosingCashMinor < 0 ? "text-danger" : "text-foreground"
           }`}>
             {formatMoney(summary.projectedClosingCashMinor, currency)}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             Net shift:{" "}
-            <span className={summary.netCashFlowMinor >= 0 ? "text-emerald-600 dark:text-emerald-400 font-semibold" : "text-rose-600 dark:text-rose-400 font-semibold"}>
+            <span className={summary.netCashFlowMinor >= 0 ? "text-success font-semibold" : "text-danger font-semibold"}>
               {summary.netCashFlowMinor >= 0 ? "+" : ""}{formatMoney(summary.netCashFlowMinor, currency)}
             </span>
           </div>
@@ -189,33 +189,33 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         {/* Card 5: Runway Status & Trough */}
         <div className={`rounded-xl border p-4 shadow-2xs ${
           summary.runwayStatus === "deficit"
-            ? "border-rose-300 bg-rose-50/50 dark:border-rose-900/50 dark:bg-rose-950/20"
+            ? "border-danger/30 bg-danger/10"
             : summary.runwayStatus === "caution"
-            ? "border-amber-300 bg-amber-50/50 dark:border-amber-900/50 dark:bg-amber-950/20"
+            ? "border-warning/30 bg-warning/10"
             : "border-border bg-surface"
         }`}>
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground uppercase">Liquidity Health</span>
             {summary.runwayStatus === "deficit" ? (
-              <ShieldAlert className="size-4 text-rose-600 dark:text-rose-400" />
+              <ShieldAlert className="size-4 text-danger" />
             ) : summary.runwayStatus === "caution" ? (
-              <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400" />
+              <AlertTriangle className="size-4 text-warning" />
             ) : (
-              <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+              <CheckCircle2 className="size-4 text-success" />
             )}
           </div>
           <div className="mt-2 text-lg font-bold">
             {summary.runwayStatus === "deficit" ? (
-              <span className="text-rose-600 dark:text-rose-400">Deficit Risk</span>
+              <span className="text-danger">Deficit Risk</span>
             ) : summary.runwayStatus === "caution" ? (
-              <span className="text-amber-600 dark:text-amber-400">Low Buffer</span>
+              <span className="text-warning">Low Buffer</span>
             ) : (
-              <span className="text-emerald-600 dark:text-emerald-400">Fully Funded</span>
+              <span className="text-success">Fully Funded</span>
             )}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             Lowest cash:{" "}
-            <span className={`font-semibold ${summary.minimumProjectedCashMinor < 0 ? "text-rose-600 dark:text-rose-400" : "text-foreground"}`}>
+            <span className={`font-semibold ${summary.minimumProjectedCashMinor < 0 ? "text-danger" : "text-foreground"}`}>
               {formatMoney(summary.minimumProjectedCashMinor, currency)}
             </span>{" "}
             on {formatDate(summary.minimumProjectedDate)}
@@ -233,7 +233,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
             </p>
           </div>
           {summary.deficitDaysCount > 0 && (
-            <div className="flex items-center gap-1.5 rounded-full bg-rose-100 px-3 py-1 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+            <div className="flex items-center gap-1.5 rounded-full bg-danger/10 px-3 py-1 text-xs font-medium text-danger">
               <AlertTriangle className="size-3.5" />
               <span>{summary.deficitDaysCount} deficit day{summary.deficitDaysCount === 1 ? "" : "s"} projected</span>
             </div>
@@ -253,11 +253,11 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                 className="group relative flex-1 flex flex-col justify-end items-center h-full"
               >
                 {/* Tooltip */}
-                <div className="pointer-events-none absolute bottom-full mb-2 hidden -translate-x-1/2 left-1/2 z-20 whitespace-nowrap rounded-md bg-neutral-900 px-2 py-1 text-[11px] text-white shadow-lg group-hover:block dark:bg-neutral-800">
+                <div className="pointer-events-none absolute bottom-full mb-2 hidden -translate-x-1/2 left-1/2 z-20 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[11px] text-background shadow-lg group-hover:block">
                   <div className="font-semibold">{d.isToday ? "Today" : formatDate(d.date)}</div>
                   <div>Closing: {formatMoney(d.closingBalanceMinor, currency)}</div>
-                  {d.inflowsMinor > 0 && <div className="text-emerald-400">+{formatMoney(d.inflowsMinor, currency)} in</div>}
-                  {d.outflowsMinor > 0 && <div className="text-rose-400">-{formatMoney(d.outflowsMinor, currency)} out</div>}
+                  {d.inflowsMinor > 0 && <div className="text-success">+{formatMoney(d.inflowsMinor, currency)} in</div>}
+                  {d.outflowsMinor > 0 && <div className="text-danger">-{formatMoney(d.outflowsMinor, currency)} out</div>}
                 </div>
 
                 {/* Bar */}
@@ -265,12 +265,12 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                   style={{ height: `${heightPercent}%` }}
                   className={`w-full rounded-t-xs transition-all ${
                     isNegative
-                      ? "bg-rose-500 hover:bg-rose-600"
+                      ? "bg-danger hover:bg-danger"
                       : isMin
-                      ? "bg-amber-500 hover:bg-amber-600"
+                      ? "bg-warning hover:bg-warning"
                       : d.isToday
                       ? "bg-primary hover:bg-primary/90"
-                      : "bg-emerald-500/70 hover:bg-emerald-600"
+                      : "bg-success/70 hover:bg-success"
                   }`}
                 />
               </div>
@@ -301,20 +301,20 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
               key={b.label}
               className={`rounded-lg border p-3 ${
                 b.isOverdue && (b.data.inflowsMinor > 0 || b.data.outflowsMinor > 0)
-                  ? "border-amber-200 bg-amber-50/40 dark:border-amber-900/30 dark:bg-amber-950/10"
+                  ? "border-warning/30 bg-warning/10"
                   : "border-border bg-surface-raised"
               }`}
             >
               <div className="text-[11px] font-semibold text-muted-foreground uppercase">{b.label}</div>
-              <div className="mt-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+              <div className="mt-1 text-xs text-success font-medium">
                 +{formatMoney(b.data.inflowsMinor, currency)}
               </div>
-              <div className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+              <div className="text-xs text-danger font-medium">
                 -{formatMoney(b.data.outflowsMinor, currency)}
               </div>
               <div className="mt-1 border-t border-border pt-1 text-xs font-bold">
                 Net:{" "}
-                <span className={b.data.netMinor >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}>
+                <span className={b.data.netMinor >= 0 ? "text-success" : "text-danger"}>
                   {b.data.netMinor >= 0 ? "+" : ""}{formatMoney(b.data.netMinor, currency)}
                 </span>
               </div>
@@ -348,9 +348,9 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
               : "border-transparent text-muted-foreground hover:text-foreground"
           }`}
         >
-          <ArrowDownRight className="size-4 text-emerald-600" />
+          <ArrowDownRight className="size-4 text-success" />
           <span>Expected Inflows</span>
-          <span className="ml-1 rounded-full bg-emerald-100 dark:bg-emerald-950/50 px-2 py-0.5 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
+          <span className="ml-1 rounded-full bg-success/10 px-2 py-0.5 text-xs text-success font-medium">
             {inflows.length}
           </span>
         </button>
@@ -363,9 +363,9 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
               : "border-transparent text-muted-foreground hover:text-foreground"
           }`}
         >
-          <ArrowUpRight className="size-4 text-rose-600" />
+          <ArrowUpRight className="size-4 text-danger" />
           <span>Expected Outflows</span>
-          <span className="ml-1 rounded-full bg-rose-100 dark:bg-rose-950/50 px-2 py-0.5 text-xs text-rose-700 dark:text-rose-300 font-medium">
+          <span className="ml-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs text-danger font-medium">
             {outflows.length}
           </span>
         </button>
@@ -408,7 +408,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                   key={d.date}
                   className={
                     d.isDeficit
-                      ? "bg-rose-50/50 dark:bg-rose-950/20 font-medium"
+                      ? "bg-danger/10 font-medium"
                       : d.isToday
                       ? "bg-primary/5 font-medium"
                       : undefined
@@ -428,14 +428,14 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                   <td className="money text-right font-mono">
                     {formatMoney(d.openingBalanceMinor, currency)}
                   </td>
-                  <td className="money text-right font-mono text-emerald-600 dark:text-emerald-400">
+                  <td className="money text-right font-mono text-success">
                     {d.inflowsMinor > 0 ? (
                       <span>+{formatMoney(d.inflowsMinor, currency)} <span className="text-[10px] text-muted-foreground">({d.inflowCount})</span></span>
                     ) : (
                       "-"
                     )}
                   </td>
-                  <td className="money text-right font-mono text-rose-600 dark:text-rose-400">
+                  <td className="money text-right font-mono text-danger">
                     {d.outflowsMinor > 0 ? (
                       <span>-{formatMoney(d.outflowsMinor, currency)} <span className="text-[10px] text-muted-foreground">({d.outflowCount})</span></span>
                     ) : (
@@ -444,7 +444,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                   </td>
                   <td className="money text-right font-mono font-medium">
                     {d.netChangeMinor !== 0 ? (
-                      <span className={d.netChangeMinor > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}>
+                      <span className={d.netChangeMinor > 0 ? "text-success" : "text-danger"}>
                         {d.netChangeMinor > 0 ? "+" : ""}{formatMoney(d.netChangeMinor, currency)}
                       </span>
                     ) : (
@@ -452,17 +452,17 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                     )}
                   </td>
                   <td className={`money text-right font-mono font-bold ${
-                    d.closingBalanceMinor < 0 ? "text-rose-600 dark:text-rose-400" : "text-foreground"
+                    d.closingBalanceMinor < 0 ? "text-danger" : "text-foreground"
                   }`}>
                     {formatMoney(d.closingBalanceMinor, currency)}
                   </td>
                   <td className="text-center">
                     {d.isDeficit ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-semibold text-danger">
                         <AlertTriangle className="size-3" /> Deficit
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success">
                         <CheckCircle2 className="size-3" /> Safe
                       </span>
                     )}
@@ -517,7 +517,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                     <td className="text-xs font-medium">{formatDate(item.dueDate)}</td>
                     <td>
                       {item.isOverdue ? (
-                        <span className="inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                        <span className="inline-flex items-center rounded-md bg-warning/10 px-2 py-0.5 text-xs font-semibold text-warning">
                           Overdue ({Math.abs(item.daysFromAsOf)}d)
                         </span>
                       ) : (
@@ -529,7 +529,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                     <td className="money text-right font-mono">
                       {formatMoney(item.foreignOpenMinor, item.currencyCode)}
                     </td>
-                    <td className="money text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                    <td className="money text-right font-mono font-semibold text-success">
                       {formatMoney(item.baseCarryingMinor, currency)}
                     </td>
                   </tr>
@@ -583,7 +583,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                     <td className="text-xs font-medium">{formatDate(item.dueDate)}</td>
                     <td>
                       {item.isOverdue ? (
-                        <span className="inline-flex items-center rounded-md bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-800 dark:bg-rose-950/70 dark:text-rose-300">
+                        <span className="inline-flex items-center rounded-md bg-danger/10 px-2 py-0.5 text-xs font-semibold text-danger">
                           Overdue ({Math.abs(item.daysFromAsOf)}d)
                         </span>
                       ) : (
@@ -595,7 +595,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                     <td className="money text-right font-mono">
                       {formatMoney(item.foreignOpenMinor, item.currencyCode)}
                     </td>
-                    <td className="money text-right font-mono font-semibold text-rose-600 dark:text-rose-400">
+                    <td className="money text-right font-mono font-semibold text-danger">
                       {formatMoney(item.baseCarryingMinor, currency)}
                     </td>
                   </tr>

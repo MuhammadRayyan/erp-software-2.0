@@ -103,9 +103,9 @@ export default async function PurchaseQuoteViewPage({
       />
 
       {isViewingOlderRevision && latestRevision && latestRevision.id !== quote.id && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3.5 text-sm text-amber-900 dark:text-amber-200">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/10 p-3.5 text-sm text-warning">
           <div className="flex items-center gap-2">
-            <AlertCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <AlertCircle className="size-4 shrink-0 text-warning" />
             <span>
               You are viewing <strong>Revision {quote.revisionNumber}</strong> ({quote.documentStatus}).
             </span>

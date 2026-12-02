@@ -324,9 +324,9 @@ export function PayslipTable({
           density={density}
           framed={false}
           minWidth="min-w-table-xl"
-          noResultsMessage="No payslips match these filters"
-          noResultsSubtext="Create your first payslip or click 'Generate Pay Run'."
-          onClearFilters={clearFilters}
+          noResultsMessage={payslips.length === 0 ? "No payslips yet" : "No payslips match these filters"}
+          noResultsSubtext={payslips.length === 0 ? "Create one with New Payslip, or run payroll for everyone with Generate Pay Run." : "Try a different search or status."}
+          onClearFilters={payslips.length === 0 ? undefined : clearFilters}
           getRowHref={(row: PayslipRecord) => `/b/${businessId}/payroll/payslips/${row.id}`}
         />
 

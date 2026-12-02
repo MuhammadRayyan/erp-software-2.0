@@ -230,7 +230,7 @@ export function ImportDialog() {
 
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border/50 text-xs">
                 <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                  <Users className="size-3.5 text-blue-500" />
+                  <Users className="size-3.5 text-info" />
                   <div>
                     <div className="font-bold text-foreground">{inspection.summary.customersCount}</div>
                     <div className="text-[10px] text-muted-foreground">Customers</div>
@@ -244,14 +244,14 @@ export function ImportDialog() {
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                  <FolderKanban className="size-3.5 text-emerald-500" />
+                  <FolderKanban className="size-3.5 text-success" />
                   <div>
                     <div className="font-bold text-foreground">{inspection.summary.projectsCount}</div>
                     <div className="text-[10px] text-muted-foreground">Job Cards / Prj</div>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                  <Package className="size-3.5 text-amber-500" />
+                  <Package className="size-3.5 text-warning" />
                   <div>
                     <div className="font-bold text-foreground">{inspection.summary.inventoryItemsCount + inspection.summary.fixedAssetsCount}</div>
                     <div className="text-[10px] text-muted-foreground">Items & Assets</div>
@@ -278,7 +278,7 @@ export function ImportDialog() {
 
                 {((inspection.summary.receiptsCount ?? 0) > 0 || (inspection.summary.paymentsCount ?? 0) > 0) && (
                   <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                    <WalletCards className="size-3.5 text-sky-500" />
+                    <WalletCards className="size-3.5 text-info" />
                     <div>
                       <div className="font-bold text-foreground">
                         {(inspection.summary.receiptsCount ?? 0) + (inspection.summary.paymentsCount ?? 0)}
@@ -306,7 +306,7 @@ export function ImportDialog() {
 
                 {((inspection.summary.employeesCount ?? 0) > 0 || (inspection.summary.payslipsCount ?? 0) > 0) && (
                   <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                    <HardHat className="size-3.5 text-rose-500" />
+                    <HardHat className="size-3.5 text-danger" />
                     <div>
                       <div className="font-bold text-foreground">
                         {inspection.summary.employeesCount ?? 0} Staff
@@ -350,7 +350,7 @@ export function ImportDialog() {
                     }`}
                   >
                     <span className="flex items-center gap-1 text-foreground font-semibold">
-                      <Receipt className="size-3.5 text-amber-500" /> Draft Review Mode
+                      <Receipt className="size-3.5 text-warning" /> Draft Review Mode
                     </span>
                     <span className="text-[11px] text-muted-foreground mt-0.5">
                       All documents imported as drafts for manual review before posting.
@@ -373,8 +373,8 @@ export function ImportDialog() {
           )}
 
           {(inspection?.type === "uaemanager" || inspection?.type === "ledgerly") && inspection.manifest && (
-            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-2">
-              <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-medium text-sm">
+            <div className="rounded-lg border border-success/30 bg-success/5 p-4 space-y-2">
+              <div className="flex items-center gap-2 text-success font-medium text-sm">
                 <CheckCircle2 className="size-4" />
                 <span>UAE Manager Native Backup Verified</span>
               </div>

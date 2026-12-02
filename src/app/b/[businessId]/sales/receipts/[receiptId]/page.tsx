@@ -138,7 +138,7 @@ export default async function ReceiptViewPage({
             <div><dt className="text-xs text-muted-foreground">Description</dt><dd className="mt-1">{String(receipt.description ?? "—")}</dd></div>
           </dl>
           {receipt.unallocated_amount_minor > 0 && status === "posted" && (
-            <div className="mt-5 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-sm text-emerald-900 dark:text-emerald-300">
+            <div className="mt-5 rounded-md border border-success/30 bg-success/10 p-3.5 text-sm text-success">
               <span className="font-semibold">Advance Retainer Credit: </span>
               {formatMoney(receipt.unallocated_amount_minor, String(receipt.currency_code))} remains unallocated on this customer&apos;s account and can be applied toward any future invoice.
             </div>

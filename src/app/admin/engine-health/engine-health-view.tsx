@@ -124,8 +124,8 @@ export function EngineHealthView({ initialData }: { initialData: EngineDiagnosti
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">Platform Engine Health</h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300">
-              <span className="size-2 rounded-full bg-emerald-500 animate-pulse" /> Operational
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-0.5 text-xs font-semibold text-success">
+              <span className="size-2 rounded-full bg-success animate-pulse" /> Operational
             </span>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -158,7 +158,7 @@ export function EngineHealthView({ initialData }: { initialData: EngineDiagnosti
         <div className="rounded-xl border border-border bg-surface-raised p-4.5 shadow-xs">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-sm font-medium">DB Latency</span>
-            <Zap className="size-5 text-amber-500" />
+            <Zap className="size-5 text-warning" />
           </div>
           <div className="mt-2 text-xl font-bold font-mono text-foreground">
             {lastPingMs !== null ? `${lastPingMs} ms` : "< 1 ms"}
@@ -256,7 +256,7 @@ export function EngineHealthView({ initialData }: { initialData: EngineDiagnosti
               </div>
               <div className="flex justify-between pl-4">
                 <span className="text-muted-foreground">Foreign Keys:</span>
-                <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">
+                <span className="font-mono font-medium text-success">
                   {data.database.foreignKeys ? "Enforced (ON)" : "OFF"}
                 </span>
               </div>
@@ -347,11 +347,11 @@ export function EngineHealthView({ initialData }: { initialData: EngineDiagnosti
               </div>
             </div>
             {data.emailSystem?.configured ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300 self-start sm:self-auto">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-0.5 text-xs font-semibold text-success self-start sm:self-auto">
                 <CheckCircle2 className="size-3.5" /> Configured & Active
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-300 self-start sm:self-auto">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/10 px-2.5 py-0.5 text-xs font-semibold text-warning self-start sm:self-auto">
                 <AlertCircle className="size-3.5" /> Unconfigured (Disabled in Prod)
               </span>
             )}
@@ -449,8 +449,8 @@ export function EngineHealthView({ initialData }: { initialData: EngineDiagnosti
               <div
                 className={`rounded-md p-3 text-xs flex items-start gap-2 ${
                   testFeedback.type === "success"
-                    ? "bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300"
-                    : "bg-red-500/10 border border-red-500/30 text-red-700 dark:border-red-500/40 dark:bg-red-500/20 dark:text-red-300"
+                    ? "bg-success/10 border border-success/30 text-success"
+                    : "bg-danger/10 border border-danger/30 text-danger"
                 }`}
               >
                 {testFeedback.type === "success" ? (

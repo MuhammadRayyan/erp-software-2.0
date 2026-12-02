@@ -548,3 +548,14 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
 .rich-text-content [data-resize-state="true"] [data-resize-handle],
 .rich-text-content .ProseMirror-selectednode [data-resize-handle] { opacity: 1; }
 .rich-text-content [data-resize-container]:hover [data-resize-wrapper] { outline: 1px dashed var(--border-strong); }
+
+/* Slow-navigation bar (see navigation-progress.tsx): eases towards the end, never claims to finish. */
+@keyframes nav-progress {
+  0% { width: 0%; }
+  40% { width: 55%; }
+  100% { width: 88%; }
+}
+.nav-progress-bar { animation: nav-progress 6s cubic-bezier(0.1, 0.6, 0.3, 1) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress-bar { animation: none; width: 70%; opacity: 0.8; }
+}
