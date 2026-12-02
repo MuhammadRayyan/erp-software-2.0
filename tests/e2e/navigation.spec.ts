@@ -31,7 +31,7 @@ test.describe('Navigation & Rendering', () => {
   });
 
   test('Inventory Items page loads', async ({ page }) => {
-    await page.getByRole('link', { name: 'Items', exact: true }).click();
+    await page.getByRole('link', { name: 'Inventory Items', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Inventory Items' })).toBeVisible();
   });
 

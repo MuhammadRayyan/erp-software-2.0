@@ -6,7 +6,7 @@ import { getPdcMaturitySummary, listPdcs } from "@/modules/banking/pdc-service";
 import { PdcsClient } from "./pdcs-client";
 
 export const metadata = {
-  title: "Post-Dated Cheques (PDC)",
+  title: "Post-Dated Cheques",
 };
 
 export default async function PdcsPage({ params }: { params: Promise<{ businessId: string }> }) {
