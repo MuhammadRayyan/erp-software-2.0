@@ -43,6 +43,7 @@ import { isNavPathVisible, resolveDefaultLandingPath } from "./nav-customization
 import { SidebarNav } from "./sidebar-nav";
 import { NotificationBell } from "./notification-bell";
 import { cn } from "@/lib/cn";
+import { showSetupChecklistAction } from "@/modules/onboarding/actions";
 
 const SIDEBAR_STORAGE_KEY = "uaemanager.sidebarCollapsed";
 const SIDEBAR_COOKIE_NAME = "ui-sidebar-collapsed";
@@ -485,6 +486,20 @@ export function AppShell({
                   <li>Raise an invoice from Sales → Invoices and post it.</li>
                   <li>Record a receipt against the invoice to settle it.</li>
                 </ol>
+                {isAdministrator ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-3"
+                    onClick={async () => {
+                      await showSetupChecklistAction(business.id);
+                      setHelpOpen(false);
+                      router.push(`/b/${business.id}/overview`);
+                    }}
+                  >
+                    Show setup checklist
+                  </Button>
+                ) : null}
               </section>
               <section>
                 <h3 className="font-semibold">Keyboard shortcuts</h3>

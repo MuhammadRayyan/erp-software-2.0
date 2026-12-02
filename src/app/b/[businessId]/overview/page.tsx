@@ -32,6 +32,8 @@ import type { OverviewChartsPayload } from "./overview-charts-panel";
 import { OverviewTabsLayout } from "./overview-tabs-layout";
 import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-service";
 import { isNavPathVisible } from "@/components/app-shell/nav-customization";
+import { getSetupChecklist } from "@/modules/onboarding/setup-checklist-service";
+import { SetupChecklist } from "./setup-checklist";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -248,6 +250,10 @@ export default async function OverviewPage({
   ];
   const columnSnapshots = decodeColumnSnapshots(preferences);
 
+  // Setup is an administrator's job; the checklist hides itself when done, snoozed or skipped.
+  const setup = access.membership.role === "administrator" ? getSetupChecklist(businessId, user.id) : null;
+  const showSetup = Boolean(setup && !setup.complete && setup.visibility === "visible");
+
   return (
     <div className="page-container">
       <NoticeToast message={notice} />
@@ -257,6 +263,18 @@ export default async function OverviewPage({
           <p className="page-description">A practical accounting snapshot of {access.business.name}.</p>
         </div>
       </div>
+
+      {showSetup && setup ? (
+        <div className="mb-5">
+          <SetupChecklist
+            businessId={businessId}
+            businessName={access.business.name}
+            steps={setup.steps}
+            doneCount={setup.doneCount}
+            requiredCount={setup.requiredCount}
+          />
+        </div>
+      ) : null}
 
       <OverviewTabsLayout
         businessId={businessId}

@@ -1,6 +1,6 @@
 # UX Improvement Plan
 
-Status: approved. Phases 0–5 done (follow-ups listed under each); next is Phase 6. Written 2026-12-01 from a read of the current code (schema v53).
+Status: approved. Phases 0–6 done (follow-ups listed under each); next is Phase 7. Written 2026-12-01 from a read of the current code (schema v53).
 
 Goal: make the app feel simple and professional for non-technical users, without breaking what works. Seven phases, each shippable on its own.
 
@@ -212,6 +212,12 @@ Left for later: preview without a server round-trip per change; storing images o
 - Empty dashboard cards get a button each ("Create an invoice").
 
 ---
+
+### Phase 6 — what was built (decisions 2026-12-02)
+
+Decided with the user: no buttons or quick actions on the Overview cards (the Overview stays an overview), and the checklist is never mandatory.
+
+Built: a "Finish setting up" checklist at the top of the Overview, for administrators only, whose steps tick themselves off from the business's data (company details, logo, VAT, email, PDF design, first customer; opening balances optional). "Remind me later" hides it for a week, "Skip setup" hides it for good, Help → "Show setup checklist" brings it back, and it disappears once done. The new-business form has an optional, collapsed "Address and VAT" section that fills two steps in advance.
 
 ## Phase 7 — App-wide polish
 
