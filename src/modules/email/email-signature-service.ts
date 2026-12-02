@@ -1,6 +1,7 @@
 import "server-only";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
+import { getBusinessAccess } from "@/core/permissions/permissions";
 import { sanitizeEmailHtml, isEmptyEmailHtml } from "./email-html";
 import { EMBEDDED_IMAGE_LIMITS } from "./email-image-limits";
 import { escapeEmailText, type EmailStyle } from "./email-layout";
@@ -81,8 +82,16 @@ export function saveBusinessSignature(businessId: string, userId: string, html: 
   return signature;
 }
 
+/** A personal signature belongs to the user, so any active member may set their own (no settings permission). */
+function assertMembership(businessId: string, userId: string): void {
+  const access = getBusinessAccess(businessId, userId);
+  if (!access) throw new Error("User does not have access to this business.");
+  if (access.business.status === "suspended" && !access.isSuperAdmin) throw new Error("BUSINESS_SUSPENDED");
+}
+
 /** Saves (or, when empty, removes) the signed-in user's own signature. Any member may do this. */
 export function savePersonalSignature(businessId: string, userId: string, html: string): string | null {
+  assertMembership(businessId, userId);
   const signature = cleanSignature(html);
   const { sqlite } = getBusinessDb(businessId, userId);
   if (!signature) {
