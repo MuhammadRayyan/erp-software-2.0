@@ -1,6 +1,6 @@
 # UX Improvement Plan
 
-Status: approved. Phases 0–2 done; Phase 3 in progress. Written 2026-12-01 from a read of the current code (schema v53).
+Status: approved. Phases 0–3 done (Phase 3 follow-ups listed under it); next is Phase 4. Written 2026-12-01 from a read of the current code (schema v53).
 
 Goal: make the app feel simple and professional for non-technical users, without breaking what works. Seven phases, each shippable on its own.
 
@@ -144,6 +144,12 @@ Keep the searchable settings hub; group related pages into single pages with tab
 `sprint-3-modernization.spec.ts`, `settings-reactivity-and-flows.spec.ts`, `manager-features-browser.spec.ts`, `pillars.spec.ts`, `comprehensive-qa-audit.spec.ts`, `eval-tax-vat.spec.ts`, `einvoicing.spec.ts`, `phase-3-ux-unification.test.ts` (settings registry). Do the merge one group per PR so failures stay easy to trace.
 
 ---
+
+### Phase 3 — what was built, and follow-ups
+
+Built: the grouped pages above (Business profile has 2 tabs, not 4: the profile form is one form with one save, and splitting it is left for later). Currencies and Document numbering are split into tabs; Numbering uses the shared `SaveBar`. Hub titles are plain and match the pages; old names stay searchable.
+
+Left for later: split Business profile's form into Details / Contact & address / Branding; Activity log Log / Retention tabs; move the remaining settings forms onto `SaveBar` and `FormField`.
 
 ## Phase 4 — Helper text
 

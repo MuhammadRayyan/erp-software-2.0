@@ -92,8 +92,8 @@ function fixHref(businessId: string, fix: ReadinessIssue["fix"], editHref: strin
   switch (fix.target) {
     case "customer": return fix.id ? `${base}/customers/${fix.id}/edit` : `${base}/customers`;
     case "item": return fix.id ? `${base}/inventory/items/${fix.id}/edit` : `${base}/inventory/items`;
-    case "tax-code": return `${base}/settings/tax-codes`;
-    case "unit": return `${base}/settings/units-of-measure`;
+    case "tax-code": return `${base}/settings/tax?tab=codes`;
+    case "unit": return `${base}/settings/form-defaults?tab=units`;
     case "business-profile": return `${base}/settings/business-profile`;
     case "tax-settings": return `${base}/settings/tax`;
     case "einvoice-settings": return `${base}/settings/einvoicing`;

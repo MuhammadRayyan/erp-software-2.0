@@ -1,43 +1,99 @@
-import Link from "next/link";
-import { ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Callout } from "@/components/ui/callout";
+import { SettingsShell } from "@/components/settings-shell";
+import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { requireModule } from "@/core/permissions/require-module";
+import { hasActionPermission } from "@/core/permissions/permissions";
+import { TaxCodeManager } from "@/modules/accounting/components/tax-code-manager";
+import { listAccounts } from "@/modules/accounting/services/account-service";
+import { listTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { TaxSettingsForm } from "@/modules/tax/tax-settings-form";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
-import { SettingsShell } from "@/components/settings-shell";
-import { Callout } from "@/components/ui/callout";
+import { EInvoicingSettingsSection, eInvoicingActive } from "../_sections/einvoicing-settings";
+
+export const metadata = { title: "Tax" };
 
 export default async function TaxSettingsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "settings");
   const settings = getTaxSettings(businessId, user.id);
-  
-  const titleNode = (
-    <div className="flex items-center gap-3">
-      <span>UAE VAT Settings</span>
-      <Badge tone={settings.vatRegistered ? "success" : "neutral"} className="text-xs">
-        {settings.vatRegistered ? "VAT registered" : "Not VAT registered"}
-      </Badge>
-    </div>
-  );
-  
+  const accounts = listAccounts(businessId, user.id).filter((account) => account.isActive);
+
+  const tabs: SettingsTab[] = [
+    {
+      value: "vat",
+      label: "VAT registration",
+      content: (
+        <div className="space-y-5">
+          {settings.taxLockDate && (
+            <Callout tone="warning">
+              VAT-affecting transactions are locked through <strong>{settings.taxLockDate}</strong>.
+            </Callout>
+          )}
+          <TaxSettingsForm
+            businessId={businessId}
+            isAdmin={access.membership.role === "administrator"}
+            initial={{
+              vatRegistered: settings.vatRegistered,
+              trn: settings.trn ?? "",
+              vatRegistrationEffectiveDate: settings.vatRegistrationEffectiveDate ?? "",
+              vatDeregistrationDate: settings.vatDeregistrationDate ?? "",
+              defaultSupplyEmirate: settings.defaultSupplyEmirate as
+                | ""
+                | "abu_dhabi"
+                | "dubai"
+                | "sharjah"
+                | "ajman"
+                | "umm_al_quwain"
+                | "ras_al_khaimah"
+                | "fujairah",
+            }}
+          />
+        </div>
+      ),
+    },
+    {
+      value: "codes",
+      label: "Tax codes",
+      content: (
+        <TaxCodeManager
+          businessId={businessId}
+          taxCodes={listTaxCodes(businessId, user.id)}
+          liabilityAccounts={accounts.filter((account) => account.type === "liability")}
+          assetAccounts={accounts.filter((account) => account.type === "asset")}
+        />
+      ),
+    },
+  ];
+
+  if (hasActionPermission(businessId, user.id, "einvoicing", "view")) {
+    const { active } = eInvoicingActive(businessId, user.id);
+    tabs.push({
+      value: "einvoicing",
+      label: (
+        <>
+          E-invoicing
+          <span className={active ? "size-1.5 rounded-full bg-success" : "size-1.5 rounded-full bg-muted-foreground/40"} aria-label={active ? "On" : "Off"} />
+        </>
+      ),
+      content: <EInvoicingSettingsSection businessId={businessId} userId={user.id} />,
+    });
+  }
+
   return (
     <SettingsShell
       businessId={businessId}
-      title={titleNode}
-      description="Business-local registration data and the default Emirate used as a reviewable Sales reporting default."
-      actions={
-        <Link
-          href={`/b/${businessId}/settings/tax-codes`}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-surface-muted transition-colors"
-        >
-          <span>Tax Codes</span>
-          <ArrowRight className="size-3.5" />
-        </Link>
+      title={
+        <div className="flex items-center gap-3">
+          <span>Tax</span>
+          <Badge tone={settings.vatRegistered ? "success" : "neutral"} className="text-xs">
+            {settings.vatRegistered ? "VAT registered" : "Not VAT registered"}
+          </Badge>
+        </div>
       }
+      description="VAT registration, tax codes and e-invoicing."
     >
-      {settings.taxLockDate && <Callout tone="warning" className="mb-5">VAT-affecting transactions are locked through <strong>{settings.taxLockDate}</strong>.</Callout>}
-      <TaxSettingsForm businessId={businessId} isAdmin={access.membership.role === "administrator"} initial={{ vatRegistered: settings.vatRegistered, trn: settings.trn ?? "", vatRegistrationEffectiveDate: settings.vatRegistrationEffectiveDate ?? "", vatDeregistrationDate: settings.vatDeregistrationDate ?? "", defaultSupplyEmirate: settings.defaultSupplyEmirate as "" | "abu_dhabi" | "dubai" | "sharjah" | "ajman" | "umm_al_quwain" | "ras_al_khaimah" | "fujairah" }} />
+      <SettingsTabs ariaLabel="Tax sections" tabs={tabs} />
     </SettingsShell>
   );
 }

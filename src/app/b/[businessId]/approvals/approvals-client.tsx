@@ -311,7 +311,7 @@ export function ApprovalsClient({
       >
         {isAdmin && (
           <Button asChild variant="secondary">
-            <Link href={`/b/${businessId}/settings/approvals`}>
+            <Link href={`/b/${businessId}/settings/users?tab=approvals`}>
               <Settings className="size-4" /> Approval Rules & Thresholds
             </Link>
           </Button>

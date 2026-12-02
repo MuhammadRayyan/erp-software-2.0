@@ -73,14 +73,16 @@ test.describe("E-invoicing (mock provider)", () => {
     });
 
     await page.goto(`/b/${businessId}/settings/einvoicing`);
-    await expect(page.getByRole("heading", { name: /E-invoicing/ })).toBeVisible();
+    // E-invoicing settings are a tab of Tax.
+    await expect(page.getByRole("heading", { name: /^Tax/ })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /E-invoicing/ })).toHaveAttribute("data-state", "active");
     await page.getByLabel("Enable e-invoicing").click();
     await page.locator("#einv-reg-type").selectOption("TL");
     await page.locator("#einv-reg-authority").fill("Dubai Department of Economy and Tourism");
     await page.locator("#einv-payment").selectOption("10");
     await page.locator("#einv-scenario").selectOption("provider_rejected");
     await page.getByRole("button", { name: "Save e-invoicing settings" }).click();
-    await expect(page.getByText("On · mock")).toBeVisible();
+    await expect(page.getByRole("tab", { name: /E-invoicing/ }).getByLabel("On")).toBeVisible();
     await shot(page, "01-settings");
 
     // Posted before e-invoicing was enabled: the header badge opens the tab.

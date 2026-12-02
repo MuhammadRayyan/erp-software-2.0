@@ -22,6 +22,8 @@ export interface SettingsTab {
  * left out of the URL.
  *
  * Pass only the tabs the current user may see; the server page decides that.
+ * Every tab stays mounted (hidden when inactive), so switching tabs never
+ * throws away unsaved edits and leaving the page still warns about them.
  */
 export function SettingsTabs({
   tabs,
@@ -68,7 +70,7 @@ export function SettingsTabs({
         </TabsList>
       </div>
       {tabs.map((tab) => (
-        <TabsContent key={tab.value} value={tab.value}>
+        <TabsContent key={tab.value} value={tab.value} forceMount className="data-[state=inactive]:hidden">
           {tab.content}
         </TabsContent>
       ))}

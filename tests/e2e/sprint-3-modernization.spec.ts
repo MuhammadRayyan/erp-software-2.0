@@ -189,15 +189,15 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await rail.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings$`));
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
-    await expect(page.getByRole("link", { name: /System Health & Diagnostics/i })).toBeVisible();
-    await page.getByRole("link", { name: /My Profile & Security/i }).click();
+    await expect(page.getByRole("link", { name: /System health/i })).toBeVisible();
+    await page.getByRole("link", { name: /^My account/i }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/profile`));
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
     await page.locator("main").getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings$`));
 
     // 4b. Customize navigation toggles via Settings Hub (hide EOSB Calculator, then hide HR group, then restore)
-    await page.getByRole("link", { name: /Customize Modules/i }).click();
+    await page.getByRole("link", { name: /Customize menu/i }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/customize`));
     await page.getByLabel("EOSB Calculator", { exact: true }).uncheck();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
@@ -289,7 +289,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await expect(page.getByRole("tab")).toHaveCount(0);
     await expect(page.getByText(/Showing 1 setting matching .*appearance/i)).toBeVisible();
     await expect(
-      page.locator("section", { hasText: "Business & Regional" }).getByRole("link", { name: /Appearance & Theme/i }),
+      page.locator("section", { hasText: "Business & Regional" }).getByRole("link", { name: /^Appearance/i }),
     ).toBeVisible();
 
     // 4. Virtualized Combobox (>40 options) and DocumentLineTable checkbox onKeyDown on secondary business
@@ -422,14 +422,14 @@ test.describe("Phase 3 UX Unification", () => {
     // 2. Settings Hub subtitles + single-column layout + SettingsQuickSwitcher
     await page.goto(`/b/${f.businessId}/settings`);
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
-    await expect(page.getByText("Company legal name, address, tax ID, and logo")).toBeVisible();
+    await expect(page.getByText("Legal name, address, tax number and logo")).toBeVisible();
 
     await page.goto(`/b/${f.businessId}/settings/business-profile`);
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
     const switcher = page.getByLabel("Jump to setting", { exact: true });
     await expect(switcher).toBeVisible();
-    await selectComboboxOption(page, switcher, "Appearance & Theme");
-    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/appearance$`));
+    await selectComboboxOption(page, switcher, "Appearance");
+    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/profile\\?tab=appearance$`));
 
     expect(errors).toEqual([]);
   });

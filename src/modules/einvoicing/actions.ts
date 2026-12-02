@@ -36,6 +36,7 @@ export async function saveEInvoiceSettingsAction(businessId: string, input: unkn
     const parsed = eInvoiceSettingsInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the e-invoicing settings.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     const result = saveEInvoiceSettings(businessId, user.id, input as never);
+    revalidatePath(`/b/${businessId}/settings/tax`);
     revalidatePath(`/b/${businessId}/settings/einvoicing`);
     revalidate(businessId);
     return { message: result.reset ? `${result.reset} test e-invoice(s) were reset to Ready.` : undefined };

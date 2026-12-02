@@ -319,7 +319,8 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   // 2. Admin configures Approval Rule & toggles standard user to "Requires approval before posting"
   await login(page, "admin");
   await page.goto(`/b/${f.businessId}/settings/approvals`);
-  await expect(page.getByRole("heading", { name: "Approval Rules & Spend Thresholds", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Users & approvals", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Approval rules" })).toHaveAttribute("data-state", "active");
   await page.getByRole("button", { name: "Save Approval Settings", exact: true }).click();
   await expect(page.getByText("Approval settings saved.")).toBeVisible();
 

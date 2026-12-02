@@ -30,8 +30,8 @@ test.describe('Settings Module', () => {
 
   test('can update business profile and branding', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.getByRole('link', { name: /Business Profile & Branding/i }).click();
-    await expect(page.getByRole('heading', { name: 'Business Profile & Branding' })).toBeVisible();
+    await page.getByRole('link', { name: /^Business profile/i }).click();
+    await expect(page.getByRole('heading', { name: 'Business profile', exact: true })).toBeVisible();
 
     // Fill profile fields
     const testTradingName = `Acme Gulf ${Date.now().toString().slice(-4)}`;
@@ -52,8 +52,9 @@ test.describe('Settings Module', () => {
 
   test('can update regional and localization settings', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.getByRole('link', { name: /Regional & Localization/i }).click();
-    await expect(page.getByRole('heading', { name: 'Regional & Localization' })).toBeVisible();
+    await page.getByRole('link', { name: /Regional formats/i }).click();
+    await expect(page.getByRole('heading', { name: 'Business profile', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Regional formats' })).toHaveAttribute('data-state', 'active');
 
     // Select ISO date format and 24-hour time
     await page.locator('input[value="YYYY-MM-DD"]').check();
@@ -74,15 +75,14 @@ test.describe('Settings Module', () => {
     await page.getByRole('link', { name: /Document Numbering/i }).click();
     await expect(page.getByRole('heading', { name: 'Numbering' })).toBeVisible();
 
-    // Verify categorized groups
-    await expect(page.getByText('Sales & Customers')).toBeVisible();
-    await expect(page.getByText('Purchases & Suppliers')).toBeVisible();
-    await expect(page.getByText('Inventory & Projects')).toBeVisible();
-    await expect(page.getByText('Banking & Financial Entries')).toBeVisible();
-
-    // Verify debit note and sales quote inputs exist
+    // Groups are tabs; the purchases tab holds the debit note sequence
+    for (const tab of ['Sales', 'Purchases', 'Inventory & projects', 'Banking & journals']) {
+      await expect(page.getByRole('tab', { name: tab, exact: true })).toBeVisible();
+    }
     await expect(page.locator('#salesQuotePrefix')).toBeVisible();
+    await page.getByRole('tab', { name: 'Purchases', exact: true }).click();
     await expect(page.locator('#debitNotePrefix')).toBeVisible();
+    await page.getByRole('tab', { name: 'Sales', exact: true }).click();
 
     // Update quote prefix
     await page.locator('#salesQuotePrefix').fill('QUO-');
@@ -92,8 +92,8 @@ test.describe('Settings Module', () => {
 
   test('can configure form defaults with line toggles', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.getByRole('link', { name: /Form Defaults/i }).click();
-    await expect(page.getByRole('heading', { name: 'Form Defaults' })).toBeVisible();
+    await page.getByRole('link', { name: /^Form defaults/i }).click();
+    await expect(page.getByRole('heading', { name: 'Document defaults', exact: true })).toBeVisible();
 
     // Verify sections
     await expect(page.getByText('Sales Documents')).toBeVisible();
@@ -113,8 +113,9 @@ test.describe('Settings Module', () => {
 
   test('can view appearance settings', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.locator('main').getByRole('link', { name: /Appearance & Theme/i }).click();
-    await expect(page.getByRole('heading', { name: 'Appearance & Theme' })).toBeVisible();
+    await page.locator('main').getByRole('link', { name: /^Appearance/i }).click();
+    await expect(page.getByRole('heading', { name: 'My account', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Appearance' })).toHaveAttribute('data-state', 'active');
 
     // Check live preview card and theme controls
     await expect(page.getByText(/Live Interface Preview/i)).toBeVisible();
@@ -124,13 +125,14 @@ test.describe('Settings Module', () => {
 
   test('can view tax codes settings', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.locator('main').getByRole('link', { name: /Tax Codes/i }).first().click();
-    await expect(page.getByRole('heading', { name: /Tax Codes/i })).toBeVisible();
+    await page.locator('main').getByRole('link', { name: /^Tax codes/i }).first().click();
+    await expect(page.getByRole('heading', { name: /^Tax/ })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Tax codes' })).toHaveAttribute('data-state', 'active');
   });
 
   test('can view document templates settings and studio preview', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.locator('main').getByRole('link', { name: /Document Templates/i }).first().click();
+    await page.locator('main').getByRole('link', { name: /PDF templates/i }).first().click();
     await expect(page.getByRole('heading', { name: /Document Templates/i })).toBeVisible();
 
     // Verify studio controls and live preview container

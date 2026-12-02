@@ -1,21 +1,27 @@
 import { notFound } from "next/navigation";
+import { eq } from "drizzle-orm";
 import { SettingsShell } from "@/components/settings-shell";
+import { SettingsTabs } from "@/components/settings-tabs";
 import { requireUser } from "@/core/auth/session";
 import { getBusinessForUser } from "@/core/businesses/business-service";
-import { ProfileClient } from "./profile-client";
+import { getSystemDb } from "@/core/db/system";
+import { userSettings } from "@/core/db/system-schema";
+import { AppearanceForm } from "@/modules/appearance/appearance-form";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { SignatureEditorCard } from "@/modules/email/components/signature-editor-card";
 import { getEmailSignatures } from "@/modules/email/email-signature-service";
+import { DisplayPreferencesSection } from "../_sections/display-preferences";
+import { ProfileClient } from "./profile-client";
 
 export const metadata = {
-  title: "My Profile & Security",
+  title: "My account",
 };
 
-export default async function ProfilePage({
-  params,
-}: {
-  params: Promise<{ businessId: string }>;
-}) {
+/**
+ * Everything that belongs to the signed-in person: name and password, email
+ * signature, appearance, and display preferences. Open to every member.
+ */
+export default async function ProfilePage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
   const user = await requireUser();
   const access = getBusinessForUser(businessId, user.id);
@@ -24,27 +30,47 @@ export default async function ProfilePage({
     notFound();
   }
 
+  const settings = await getSystemDb().select().from(userSettings).where(eq(userSettings.userId, user.id)).get();
+
   return (
     <SettingsShell
       businessId={businessId}
-      title="My Profile & Security"
-      description="View account identity, update your display name, and manage your account password."
+      title="My account"
+      description="Your name, password, email signature and how the app looks for you."
     >
-      <ProfileClient
-        user={{
-          id: user.id,
-          name: user.name,
-          email: user.email,
-        }}
-        role={access.membership.role}
-      />
-      <SignatureEditorCard
-        businessId={businessId}
-        kind="personal"
-        title="Your email signature"
-        description={`Added under the emails you send from ${access.business.name}. Leave it empty to use the business signature.`}
-        initialHtml={getEmailSignatures(businessId, user.id).personal}
-        logoUrl={getBusinessProfile(businessId, user.id).logoUrl}
+      <SettingsTabs
+        ariaLabel="My account sections"
+        tabs={[
+          {
+            value: "profile",
+            label: "Profile & password",
+            content: (
+              <div className="space-y-5">
+                <ProfileClient user={{ id: user.id, name: user.name, email: user.email }} role={access.membership.role} />
+                <SignatureEditorCard
+                  businessId={businessId}
+                  kind="personal"
+                  title="Your email signature"
+                  description={`Added under the emails you send from ${access.business.name}. Leave it empty to use the business signature.`}
+                  initialHtml={getEmailSignatures(businessId, user.id).personal}
+                  logoUrl={getBusinessProfile(businessId, user.id).logoUrl}
+                />
+              </div>
+            ),
+          },
+          {
+            value: "appearance",
+            label: "Appearance",
+            content: (
+              <AppearanceForm initialFont={settings?.themeFont ?? "inter"} initialSize={settings?.themeSize ?? "normal"} />
+            ),
+          },
+          {
+            value: "preferences",
+            label: "Display preferences",
+            content: <DisplayPreferencesSection businessId={businessId} userId={user.id} />,
+          },
+        ]}
       />
     </SettingsShell>
   );

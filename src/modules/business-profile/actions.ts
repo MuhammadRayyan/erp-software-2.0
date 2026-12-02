@@ -30,7 +30,6 @@ export async function updateBusinessProfileAction(businessId: string, input: Bus
     const profile = updateBusinessProfile(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/settings`);
     revalidatePath(`/b/${businessId}/settings/business-profile`);
-    revalidatePath(`/b/${businessId}/settings/localization`);
     revalidatePath(`/b/${businessId}/settings/tax`);
     revalidatePath(`/b/${businessId}/tax/vat`);
     revalidatePath(`/b/${businessId}/overview`);
@@ -58,7 +57,7 @@ export async function updateLocalizationAction(businessId: string, input: Locali
   try {
     const profile = updateLocalization(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/settings`);
-    revalidatePath(`/b/${businessId}/settings/localization`);
+    revalidatePath(`/b/${businessId}/settings/business-profile`);
     revalidatePath(`/b/${businessId}/overview`);
     return { ok: true, profile };
   } catch (error) {
