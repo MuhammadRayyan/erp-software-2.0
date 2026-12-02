@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
 import { setupSuperAdminAction, type SetupActionResult } from "./actions";
+import { InfoTip } from "@/components/ui/info-tip";
 
 export function SetupForm({ initialKey = "" }: { initialKey?: string }) {
   const [state, formAction, pending] = useActionState(setupSuperAdminAction, null as SetupActionResult | null);
@@ -18,9 +19,12 @@ export function SetupForm({ initialKey = "" }: { initialKey?: string }) {
       {state?.error && <FormError message={state.error} />}
 
       <div className="space-y-1.5">
-        <Label htmlFor="setupKey" className="flex items-center gap-1.5 font-medium">
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor="setupKey" className="flex items-center gap-1.5 font-medium">
           <KeyRound className="size-3.5 text-primary" /> Setup Key
         </Label>
+          <InfoTip label="About the setup key">The one-time key set on the server (SETUP_KEY). It proves you are allowed to set up this installation.</InfoTip>
+        </div>
         <Input
           id="setupKey"
           name="setupKey"
@@ -31,9 +35,6 @@ export function SetupForm({ initialKey = "" }: { initialKey?: string }) {
           className="font-mono text-xs"
           required
         />
-        <p className="text-[11px] text-muted-foreground">
-          Configured in the host server environment to verify administrative authorization.
-        </p>
       </div>
 
       <div className="space-y-1.5">

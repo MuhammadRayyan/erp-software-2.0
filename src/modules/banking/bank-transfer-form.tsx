@@ -1,7 +1,7 @@
 "use client";
 import { FormError } from "@/components/form-error";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight, LoaderCircle } from "lucide-react";
@@ -15,6 +15,7 @@ import { bankTransferInputSchema, type BankTransferInput } from "./bank-transfer
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { InfoTip } from "@/components/ui/info-tip";
 
 export function BankTransferForm({ businessId, accounts, initial }: { businessId: string; accounts: { id: string; name: string; currency_code: string }[]; initial: BankTransferInput }) {
   const [serverError, setServerError] = useState("");
@@ -49,10 +50,12 @@ export function BankTransferForm({ businessId, accounts, initial }: { businessId
       </div>
       {crossCurrency && (
         <div className="space-y-1.5">
-          <Label htmlFor="toAmount">Amount received ({toCurrency})</Label>
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="toAmount">Amount received ({toCurrency})</Label>
+            <InfoTip label="About amount received">The amount sent and the amount received set the exchange rate for this transfer. Any difference from your saved rates is booked as a currency gain or loss.</InfoTip>
+          </div>
           <Input id="toAmount" inputMode="decimal" {...register("toAmount")} {...fieldErrorProps("toAmount", errors.toAmount)} />
           <FieldError name="toAmount" message={errors.toAmount?.message} />
-          <p className="text-xs text-muted-foreground">The two amounts set the conversion rate; any difference from the stored rates posts to realized FX.</p>
         </div>
       )}
       <div className="space-y-1.5">

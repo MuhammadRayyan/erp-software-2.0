@@ -16,7 +16,17 @@ export const businessProfileInputSchema = z.object({
   postalCode: z.string().trim().max(50).optional().default(""),
   country: z.string().trim().max(100).optional().default("United Arab Emirates"),
   countryCode: z.string().trim().max(10).optional().default("AE"),
-  logoUrl: z.string().trim().max(2000).optional().default(""),
+  // A web address, or an uploaded image stored as a data URL (shrunk in the browser to ≤ 200 KB).
+  logoUrl: z
+    .string()
+    .trim()
+    .max(300_000, "The logo image is too large. Use one under 200 KB.")
+    .refine(
+      (value) => !value || /^https?:\/\//i.test(value) || /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/.test(value),
+      "Use a web address starting with https:// or upload a PNG, JPG, GIF or WebP image.",
+    )
+    .optional()
+    .default(""),
   molEstablishmentId: z.string().trim().max(30).optional().default(""),
   wpsBankRoutingCode: z.string().trim().max(20).optional().default(""),
 });

@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { debounce, useQueryStates } from "nuqs";
 import { toast } from "sonner";

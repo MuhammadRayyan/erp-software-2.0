@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { redirect } from "next/navigation";
 import { AlertTriangle, ArrowLeft, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ export default async function SuspendedBusinessPage({
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-background p-4 sm:p-8">
       <div className="w-full max-w-lg rounded-xl border border-border bg-surface-raised p-8 text-center shadow-xl dark:shadow-none">
-        <div className="mx-auto grid size-14 place-items-center rounded-full bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+        <div className="mx-auto grid size-14 place-items-center rounded-full bg-warning/10 text-warning">
           <AlertTriangle className="size-7" />
         </div>
 
@@ -32,7 +32,7 @@ export default async function SuspendedBusinessPage({
           Business Service Suspended
         </h1>
 
-        <p className="mt-3 text-sm font-medium text-amber-700 dark:text-amber-300">
+        <p className="mt-3 text-sm font-medium text-warning">
           This business service has been temporarily suspended by the platform administrator.
         </p>
 

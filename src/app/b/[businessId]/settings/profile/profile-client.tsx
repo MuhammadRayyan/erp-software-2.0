@@ -188,7 +188,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
               {namePending ? <LoaderCircle className="size-4 animate-spin" /> : "Save Name"}
             </Button>
             {nameSuccess && (
-              <span className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+              <span className="flex items-center gap-1.5 text-xs text-success font-medium">
                 <Check className="size-4" /> Name updated
               </span>
             )}
@@ -264,12 +264,12 @@ export function ProfileClient({ user, role }: ProfileProps) {
               </button>
             </div>
             {newPassword.length > 0 && newPassword.length < 8 && (
-              <p className="text-[12px] text-amber-600 dark:text-amber-400">
+              <p className="text-[12px] text-warning">
                 Password must be at least 8 characters long (currently {newPassword.length}).
               </p>
             )}
             {newPassword.length >= 8 && currentPassword === newPassword && (
-              <p className="text-[12px] text-amber-600 dark:text-amber-400">
+              <p className="text-[12px] text-warning">
                 New password must be different from current password.
               </p>
             )}

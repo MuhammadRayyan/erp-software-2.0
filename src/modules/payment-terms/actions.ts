@@ -21,7 +21,7 @@ export async function createPaymentTermAction(
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
     const term = createPaymentTerm(businessId, user.id, input);
-    revalidatePath(`/b/${businessId}/settings/payment-terms`);
+    revalidatePath(`/b/${businessId}/settings/form-defaults`);
     return { data: term };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Payment term could not be created." };
@@ -41,7 +41,7 @@ export async function updatePaymentTermAction(
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
     const term = updatePaymentTerm(businessId, user.id, id, input);
-    revalidatePath(`/b/${businessId}/settings/payment-terms`);
+    revalidatePath(`/b/${businessId}/settings/form-defaults`);
     return { data: term };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Payment term could not be updated." };
@@ -52,7 +52,7 @@ export async function deletePaymentTermAction(businessId: string, id: string) {
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
     deletePaymentTerm(businessId, user.id, id);
-    revalidatePath(`/b/${businessId}/settings/payment-terms`);
+    revalidatePath(`/b/${businessId}/settings/form-defaults`);
     return {};
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Payment term could not be deleted." };
@@ -63,7 +63,7 @@ export async function setDefaultPaymentTermAction(businessId: string, id: string
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
     setDefaultPaymentTerm(businessId, user.id, id);
-    revalidatePath(`/b/${businessId}/settings/payment-terms`);
+    revalidatePath(`/b/${businessId}/settings/form-defaults`);
     return {};
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Could not set default payment term." };

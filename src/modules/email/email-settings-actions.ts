@@ -27,10 +27,11 @@ const saveEmailSettingsSchema = z.object({
     .or(z.literal("")),
   smtpHost: z.string().max(255).optional().nullable(),
   smtpPort: z.coerce.number().int().min(1).max(65535).optional().nullable(),
-  smtpSecure: z.boolean().default(false),
+  // Optional so a partial save (e.g. turning email off) keeps the other values.
+  smtpSecure: z.boolean().optional(),
   smtpUser: z.string().max(255).optional().nullable(),
   smtpPass: z.string().optional().nullable(),
-  isActive: z.boolean().default(false),
+  isActive: z.boolean().optional(),
 });
 
 const sendTestEmailSchema = z.object({
@@ -63,10 +64,11 @@ export async function saveEmailSettingsAction(businessId: string, input: unknown
   try {
     const updated = saveEmailSettings(businessId, session.user.id, {
       ...parsed.data,
-      senderEmail: parsed.data.senderEmail || null,
-      replyToEmail: parsed.data.replyToEmail || null,
-      smtpHost: parsed.data.smtpHost || null,
-      smtpUser: parsed.data.smtpUser || null,
+      // undefined = "not sent, keep the saved value"; "" or null = clear it.
+      senderEmail: parsed.data.senderEmail === undefined ? undefined : parsed.data.senderEmail || null,
+      replyToEmail: parsed.data.replyToEmail === undefined ? undefined : parsed.data.replyToEmail || null,
+      smtpHost: parsed.data.smtpHost === undefined ? undefined : parsed.data.smtpHost || null,
+      smtpUser: parsed.data.smtpUser === undefined ? undefined : parsed.data.smtpUser || null,
       smtpPass: parsed.data.smtpPass ?? undefined,
     });
 
@@ -107,12 +109,19 @@ export async function sendTestEmailAction(businessId: string, input: unknown) {
 
     revalidatePath(`/b/${businessId}/settings/email`);
     return result.success
-      ? { ok: true, message: result.message || "Test email delivered successfully.", settings: result.settings }
-      : { ok: false, error: result.error || "Test email delivery failed.", settings: result.settings };
+      ? { ok: true, message: result.message || "Test message sent.", settings: result.settings }
+      : {
+          ok: false,
+          error: result.error || "The test message could not be sent.",
+          stage: result.stage,
+          detail: result.detail,
+          settings: result.settings,
+        };
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : "Failed to execute SMTP test.",
+      error: "The connection test could not run. Try again in a moment.",
+      detail: err instanceof Error ? err.message : String(err),
     };
   }
 }

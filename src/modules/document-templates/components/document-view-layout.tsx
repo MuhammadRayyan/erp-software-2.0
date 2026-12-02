@@ -138,7 +138,7 @@ export function DocumentViewLayout({
       ) : activeTab === "document" ? (
         <div className="space-y-4">
           {/* Manager.io Realistic Desk Canvas */}
-          <div className="print-document-container w-full rounded-2xl bg-slate-100/90 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800/80 p-3 sm:p-8 flex justify-center overflow-x-auto min-h-[600px] transition-all">
+          <div className="print-document-container w-full rounded-2xl bg-surface-muted/90 border border-border p-3 sm:p-8 flex justify-center overflow-x-auto min-h-[600px] transition-all">
             <div
               className={`transition-transform duration-200 origin-top flex justify-center w-full ${
                 zoom === "75"

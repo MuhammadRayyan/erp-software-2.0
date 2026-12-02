@@ -148,7 +148,7 @@ export function AcceptInviteForm({
       </div>
 
       <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground pt-1">
-        <ShieldCheck className="size-3.5 text-emerald-600" />
+        <ShieldCheck className="size-3.5 text-success" />
         <span>End-to-end encrypted session & isolated business access</span>
       </div>
     </form>

@@ -1,33 +1,47 @@
 import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
+import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { getOpeningBalances } from "@/modules/accounting/services/opening-balances-service";
 import { OpeningBalancesForm } from "@/modules/accounting/components/opening-balances-form";
+import { getFinancialLockDate } from "@/modules/accounting/services/financial-lock-service";
+import { FinancialLockForm } from "@/modules/accounting/components/financial-lock-form";
 
-export const metadata = {
-  title: "Opening Balances",
-};
+export const metadata = { title: "Books setup" };
 
-export default async function OpeningBalancesPage({
-  params,
-}: {
-  params: Promise<{ businessId: string }>;
-}) {
+/** Starting balances and the date before which the books are closed. */
+export default async function BooksSetupPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "settings");
-  const data = getOpeningBalances(businessId, user.id);
+
+  const tabs: SettingsTab[] = [
+    {
+      value: "opening",
+      label: "Opening balances",
+      content: (
+        <OpeningBalancesForm
+          businessId={businessId}
+          initialData={getOpeningBalances(businessId, user.id)}
+          currency={access.business.currency}
+        />
+      ),
+    },
+  ];
+  // Only administrators can lock or unlock the books.
+  if (access.membership.role === "administrator") {
+    tabs.push({
+      value: "lock-date",
+      label: "Lock date",
+      content: <FinancialLockForm businessId={businessId} currentLockDate={getFinancialLockDate(businessId, user.id)} />,
+    });
+  }
 
   return (
     <SettingsShell
       businessId={businessId}
-      title="Opening Balances"
-      description="Set starting ledger balances when onboarding from prior spreadsheets or legacy systems."
+      title="Books setup"
+      description="Starting balances when you move from another system, and closing past periods."
     >
-      <OpeningBalancesForm
-        businessId={businessId}
-        initialData={data}
-        currency={access.business.currency}
-      />
+      <SettingsTabs ariaLabel="Books setup sections" tabs={tabs} />
     </SettingsShell>
   );
 }
-

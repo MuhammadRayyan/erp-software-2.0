@@ -43,7 +43,7 @@ export function FinancialLockForm({
       <div className="data-panel p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <div className={`flex size-11 items-center justify-center rounded-lg ${isLocked ? "bg-amber-500/10 text-amber-600 dark:text-amber-400" : "bg-primary/10 text-primary"}`}>
+            <div className={`flex size-11 items-center justify-center rounded-lg ${isLocked ? "bg-warning/10 text-warning" : "bg-primary/10 text-primary"}`}>
               {isLocked ? <Lock className="size-5" /> : <Unlock className="size-5" />}
             </div>
             <div>

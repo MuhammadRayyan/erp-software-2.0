@@ -66,7 +66,7 @@ export function StatementAgingBar({
               className={cn(
                 "mt-1 text-sm font-semibold tabular-nums",
                 b.tone === "danger" && "text-destructive font-bold",
-                b.tone === "warning" && "text-amber-600 dark:text-amber-400 font-semibold",
+                b.tone === "warning" && "text-warning font-semibold",
                 b.tone === "neutral" && "text-foreground",
               )}
             >

@@ -23,7 +23,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // ── B. Business Profile & Branding Reactivity ───────────────────────────
     await page.goto(`/b/${businessId}/settings/business-profile`);
-    await expect(page.getByRole('heading', { name: 'Business Profile & Branding' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Business profile', exact: true })).toBeVisible();
 
     const uniqueLegalName = `Enterprise Horizons LLC ${Date.now()}`;
     await page.locator('#legalName').fill(uniqueLegalName);
@@ -33,7 +33,8 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // ── C. Payment Terms Presets CRUD ───────────────────────────────────────
     await page.goto(`/b/${businessId}/settings/payment-terms`);
-    await expect(page.getByRole('heading', { name: 'Payment Terms', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Document defaults', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Payment terms' })).toHaveAttribute('data-state', 'active');
 
     const termName = `E2E Net 75 Days ${Date.now()}`;
     await page.locator('#termName').fill(termName);
@@ -43,7 +44,8 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // ── D. Units of Measure Catalog CRUD ───────────────────────────────────
     await page.goto(`/b/${businessId}/settings/units-of-measure`);
-    await expect(page.getByRole('heading', { name: 'Units of Measure', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Document defaults', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Units of measure' })).toHaveAttribute('data-state', 'active');
 
     const uomCode = `bx${Date.now().toString().slice(-4)}`;
     await page.locator('#uom-code').fill(uomCode);
@@ -93,10 +95,10 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // Verify templates studio UI
     await page.goto(`/b/${businessId}/settings/document-templates`);
-    await expect(page.getByRole('heading', { name: 'Document Templates' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'PDF templates', exact: true })).toBeVisible();
 
     // Switch to Style & Colors tab where template layout presets live
-    await page.getByRole('button', { name: /Style & Colors/i }).click();
+    await page.getByRole('tab', { name: /Style & Colors/i }).click();
     await expect(page.getByText(/Classic/i).first()).toBeVisible();
     await expect(page.getByText(/Minimal/i).first()).toBeVisible();
     await expect(page.getByText(/Modern/i).first()).toBeVisible();

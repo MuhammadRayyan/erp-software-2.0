@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
@@ -105,7 +105,7 @@ export default async function PurchaseOrderViewPage({
     },
     supplier.email ?? ""
   );
-  const emailDefaults = buildDocumentEmailDefaults(emailContext, record.supplier.email ?? "");
+  const emailDefaults = buildDocumentEmailDefaults(emailContext, record.supplier.email ?? "", { businessId, userId: user.id });
 
   return (
     <div className="page-container">
@@ -291,7 +291,7 @@ export default async function PurchaseOrderViewPage({
                   {record.relatedInvoices.map((invoice) => (
                     <tr key={invoice.id}>
                       <td><Link href={`/b/${businessId}/purchases/invoices/${invoice.id}`} className="tabular font-medium text-primary hover:underline">{invoice.internal_number}</Link></td>
-                      <td className="capitalize">{invoice.document_status}</td>
+                      <td><StatusBadge status={invoice.document_status} /></td>
                       <td className="money text-right">{formatMoney(invoice.total_minor, currency)}</td>
                     </tr>
                   ))}
@@ -314,7 +314,7 @@ export default async function PurchaseOrderViewPage({
                     <tr key={receipt.id}>
                       <td><Link href={`/b/${businessId}/purchases/goods-receipts/${receipt.id}`} className="tabular font-medium text-primary hover:underline">{receipt.receipt_number}</Link></td>
                       <td>{formatDate(receipt.date)}</td>
-                      <td className="capitalize">{receipt.document_status}</td>
+                      <td><StatusBadge status={receipt.document_status} /></td>
                     </tr>
                   ))}
                 </tbody>

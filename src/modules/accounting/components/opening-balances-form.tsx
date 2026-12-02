@@ -12,6 +12,7 @@ import { formatMoney, getBusinessTodayIso, getCurrencyMinorUnit, minorToDecimalS
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { saveOpeningBalancesAction } from "../actions";
 import type { OpeningBalancesData } from "../services/opening-balances-service";
+import { InfoTip } from "@/components/ui/info-tip";
 
 export function OpeningBalancesForm({
   businessId,
@@ -147,7 +148,10 @@ export function OpeningBalancesForm({
       <div className="data-panel p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-md space-y-1">
-            <Label htmlFor="opening-date">Opening Balances Date</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="opening-date">Opening Balances Date</Label>
+              <InfoTip label="About the opening date">All the balances below are recorded in your books on this date, usually the day before you start using this app.</InfoTip>
+            </div>
             <Input
               id="opening-date"
               type="date"
@@ -155,13 +159,10 @@ export function OpeningBalancesForm({
               onChange={(e) => setOpeningDate(e.target.value)}
               className="w-56"
             />
-            <p className="text-xs text-muted-foreground">
-              All starting balances will take effect as of this date in your general ledger.
-            </p>
           </div>
 
           <div className="flex items-center gap-3 rounded-lg border border-border bg-surface-muted/30 p-3 sm:px-4">
-            <div className={`flex size-9 items-center justify-center rounded-md ${isBalanced ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
+            <div className={`flex size-9 items-center justify-center rounded-md ${isBalanced ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>
               <Scale className="size-4" />
             </div>
             <div className="text-xs">
@@ -172,11 +173,11 @@ export function OpeningBalancesForm({
               </div>
               <div className="mt-0.5 flex items-center gap-1.5">
                 {isBalanced ? (
-                  <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
+                  <span className="text-success font-medium flex items-center gap-1">
                     <CheckCircle2 className="size-3" /> Fully Balanced
                   </span>
                 ) : (
-                  <span className="text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
+                  <span className="text-warning font-medium flex items-center gap-1">
                     <AlertCircle className="size-3" /> Diff: {formatMoney(Math.abs(diffMinor), currency)} ({diffMinor > 0 ? "Debit excess" : "Credit excess"})
                   </span>
                 )}

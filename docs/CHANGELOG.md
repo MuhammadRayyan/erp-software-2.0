@@ -4,6 +4,20 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-02 (UX improvements, phases 0–7 — schema v55)
+
+Plan, decisions and follow-ups: [UX_IMPROVEMENT_PLAN.md](UX_IMPROVEMENT_PLAN.md). New shared pieces are listed in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+
+- **Email setup**: a 4-step wizard (provider, account, sender, test) with plain-language errors for each test step, then a summary page with *Test connection*, *Change settings* and *Turn off*.
+- **Email compose**: a rich editor instead of HTML source, preview, Cc/Bcc, "Send me a copy", and background sending with a success or failure toast that names the reason. Business and personal signatures with resizable images; a plain Gmail-like email style by default, with the branded one still available. Images travel as inline attachments. Schema v54 (signatures, Bcc) and v55 (email style).
+- **Settings**: 25 pages grouped into 14 tabbed pages; old links redirect to the right tab.
+- **Helper text**: long hints moved behind small info icons; page descriptions rewritten in plain words.
+- **PDF templates**: safer colour and image inputs, margins, an unsaved-changes bar, "Use shared design" and "Apply invoice design to all".
+- **Setup checklist**: an optional floating panel in the top bar for new businesses (skip, or remind later); address and VAT can be entered when creating a business.
+- **Polish**: error screens name what failed, status badges, empty states, consistent button wording, and theme colours instead of hard-coded ones (dark mode).
+- **Speed**: pages preload when the pointer rests on a link, so most clicks open an already-loaded page; no loading screens. Cache Components was assessed and not adopted (reasons in the plan).
+- **Fixes**: bold text now renders (variable Inter font); the setup button no longer reloads the page on every navigation.
+
 ## 2026-11-30 (E-invoicing Phase 1: e-invoice tab and simpler screens — released)
 
 Released to production 2026-11-30 together with the Phase 1 core below, after the owner's dev-server test; no schema change beyond v53. Details: [EINVOICING_PLAN.md](EINVOICING_PLAN.md) section 6.6, *UI rework*.

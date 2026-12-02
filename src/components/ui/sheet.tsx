@@ -20,7 +20,7 @@ export function SheetContent({
 }: React.ComponentProps<typeof Dialog.Content>) {
   return (
     <Dialog.Portal>
-      <Dialog.Overlay className="erp-overlay-animate fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-[1px]" />
+      <Dialog.Overlay className="erp-overlay-animate fixed inset-0 z-50 bg-black/35 backdrop-blur-[1px]" />
       <Dialog.Content
         className={cn(
           "erp-sheet-animate fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-border bg-surface-raised shadow-[0_24px_64px_rgb(15_23_42/0.22)] outline-none",

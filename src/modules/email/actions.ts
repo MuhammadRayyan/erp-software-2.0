@@ -6,12 +6,27 @@ import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { defaultSender } from "./email-template";
 import { parseRecipientList, sendEmail } from "./email-service";
 import { generateDocumentPdf } from "@/modules/document-templates/pdf-service";
+import { EmailImageLimitError, emailHtmlToText, extractInlineImages, isEmptyEmailHtml, sanitizeEmailHtml } from "./email-html";
+import { EMBEDDED_IMAGE_LIMITS } from "./email-image-limits";
+import { renderEmail, textToEmailHtml } from "./email-layout";
+import { getEmailStyle } from "./email-signature-service";
+import { documentEmailLabel } from "./email-document-labels";
+import { getEmailSettings } from "./email-settings-service";
+import { describeSendFailure } from "./smtp-errors";
 
 export type SendDocumentEmailResult =
-  | { ok: true; emailId: string; status: "sent" | "failed"; errorMessage?: string }
+  | { ok: true; emailId: string; status: "sent" | "failed"; errorMessage?: string; failureReason?: string }
   | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const recipientList = (message: string) =>
+  z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .refine((raw) => !raw || parseRecipientList(raw).every((r) => EMAIL_PATTERN.test(r.email)), message);
 
 const sendDocumentEmailSchema = z.object({
   to: z
@@ -22,18 +37,13 @@ const sendDocumentEmailSchema = z.object({
       const recipients = parseRecipientList(raw);
       return recipients.length > 0 && recipients.every((r) => EMAIL_PATTERN.test(r.email));
     }, "Enter valid email addresses separated by commas."),
-  cc: z
-    .string()
-    .trim()
-    .optional()
-    .default("")
-    .refine((raw) => {
-      if (!raw) return true;
-      return parseRecipientList(raw).every((r) => EMAIL_PATTERN.test(r.email));
-    }, "Enter valid CC addresses separated by commas."),
+  cc: recipientList("Enter valid Cc addresses separated by commas."),
+  bcc: recipientList("Enter valid Bcc addresses separated by commas."),
+  /** Send a hidden copy to the signed-in user. */
+  sendCopyToMe: z.boolean().default(false),
   subject: z.string().trim().min(1, "Subject is required.").max(200, "Subject is too long."),
-  bodyHtml: z.string().min(1, "Email body is required."),
-  bodyText: z.string().optional().default(""),
+  /** The message (and signature) as written in the compose editor. */
+  messageHtml: z.string().max(950_000, "The message is too long. Use fewer or smaller images."),
   attachPdf: z.boolean().default(true),
 });
 
@@ -76,6 +86,25 @@ export async function sendDocumentEmailAction(
 
   const to = parseRecipientList(parsed.data.to);
   const cc = parsed.data.cc ? parseRecipientList(parsed.data.cc) : [];
+  const bcc = parsed.data.bcc ? parseRecipientList(parsed.data.bcc) : [];
+  if (parsed.data.sendCopyToMe && session.user.email) {
+    const self = session.user.email.toLowerCase();
+    if (![...to, ...cc, ...bcc].some((r) => r.email === self)) bcc.push({ email: self });
+  }
+
+  let messageHtml: string;
+  try {
+    // Uploaded images (e.g. in the signature) are allowed, within limits.
+    messageHtml = sanitizeEmailHtml(parsed.data.messageHtml, { embeddedImages: EMBEDDED_IMAGE_LIMITS });
+  } catch (error) {
+    if (error instanceof EmailImageLimitError) {
+      return { ok: false, error: error.message, fieldErrors: { messageHtml: [error.message] } };
+    }
+    throw error;
+  }
+  if (isEmptyEmailHtml(messageHtml)) {
+    return { ok: false, error: "Write a message before sending.", fieldErrors: { messageHtml: ["Write a message before sending."] } };
+  }
 
   let attachment:
     | { filename: string; data: Buffer; contentType: string; }
@@ -112,24 +141,46 @@ export async function sendDocumentEmailAction(
   const entityType = documentType.replaceAll("-", "_") as any;
 
   try {
+    const logBodyHtml = renderEmail(getEmailStyle(businessId, session.user.id), {
+      businessName: access.business.name,
+      documentLabel: documentEmailLabel(documentType),
+      documentNumber,
+      messageHtml,
+      attachmentName: attachment?.filename ?? null,
+    });
+    // Uploaded images travel inside the email as inline attachments (cid:).
+    const inline = extractInlineImages(logBodyHtml);
     const result = await sendEmail(businessId, session.user.id, {
       from: defaultSender(access.business.name),
       to,
       cc,
+      bcc,
       subject: parsed.data.subject,
-      bodyHtml: parsed.data.bodyHtml,
-      bodyText: parsed.data.bodyText || undefined,
-      attachments: attachment ? [attachment] : undefined,
+      bodyHtml: inline.html,
+      logBodyHtml,
+      bodyText: emailHtmlToText(messageHtml),
+      attachments: [...(attachment ? [attachment] : []), ...inline.attachments],
       relatedEntityType: entityType,
       relatedEntityId: documentId,
       relatedDocumentNumber: documentNumber,
     });
     const status: "sent" | "failed" = result.status === "sent" || result.status === "delivered" ? "sent" : "failed";
+    let failureReason: string | undefined;
+    if (status === "failed") {
+      const settings = getEmailSettings(businessId);
+      failureReason = describeSendFailure(result.errorMessage, {
+        host: settings.smtpHost ?? "the mail server",
+        port: settings.smtpPort ?? 587,
+        secure: Boolean(settings.smtpSecure),
+        user: settings.smtpUser,
+      });
+    }
     return {
       ok: true,
       emailId: result.id,
       status,
       errorMessage: result.errorMessage,
+      failureReason,
     };
   } catch (error) {
     return {
@@ -152,7 +203,7 @@ export async function saveEmailTemplateAction(
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
     const template = saveEmailTemplate(businessId, user.id, templateType, { subject, body });
-    revalidatePath(`/b/${businessId}/settings/email-templates`);
+    revalidatePath(`/b/${businessId}/settings/email`);
     return { data: template };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Failed to save email template." };
@@ -167,7 +218,7 @@ export async function resetEmailTemplateAction(businessId: string, templateType:
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
     const template = resetEmailTemplate(businessId, user.id, templateType);
-    revalidatePath(`/b/${businessId}/settings/email-templates`);
+    revalidatePath(`/b/${businessId}/settings/email`);
     return { data: template };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Failed to reset email template." };
@@ -237,11 +288,13 @@ export async function batchSendDocumentEmailsAction(
         email
       );
 
-      const defaults = buildDocumentEmailDefaults(context, email);
-      const subject = defaults.subject;
-      const bodyHtml = options?.customNote
-        ? `${defaults.bodyHtml}<p style="margin-top: 16px; padding: 12px; background: #f4f4f5; border-radius: 6px;"><em>${options.customNote}</em></p>`
-        : defaults.bodyHtml;
+      const defaults = buildDocumentEmailDefaults(context, email, {
+        businessId,
+        userId: session.user.id,
+        templateType: "sales-invoice",
+      });
+      // The note goes between the message and the signature, as plain text.
+      const note = options?.customNote ? textToEmailHtml(options.customNote) : "";
 
       const res = await sendDocumentEmailAction(
         businessId,
@@ -250,9 +303,8 @@ export async function batchSendDocumentEmailsAction(
         record.invoice.invoiceNumber,
         {
           to: email,
-          subject,
-          bodyHtml,
-          bodyText: defaults.bodyText,
+          subject: defaults.subject,
+          messageHtml: `${defaults.messageHtml}${note}${defaults.signatureHtml}`,
           attachPdf,
         }
       );

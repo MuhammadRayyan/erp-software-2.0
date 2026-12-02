@@ -122,7 +122,7 @@ export function ResetPasswordForm({
       </div>
 
       <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground pt-1">
-        <ShieldCheck className="size-3.5 text-emerald-600" />
+        <ShieldCheck className="size-3.5 text-success" />
         <span>All previous active sessions on other devices will be revoked</span>
       </div>
     </form>

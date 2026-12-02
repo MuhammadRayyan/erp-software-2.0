@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useRef, useTransition } from "react";
+import { useState, useEffect, useRef, useTransition, type ChangeEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   LoaderCircle,
   Eye,
@@ -30,8 +31,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
 import { copyToClipboard } from "@/lib/clipboard";
-import { saveTemplateSettingsAction } from "./actions";
-import { defaultSettings, type TemplateSettings } from "./template-settings";
+import { Callout } from "@/components/ui/callout";
+import { InfoTip } from "@/components/ui/info-tip";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { IMAGE_ACCEPT, dataUrlBytes, formatKb, prepareImageUpload } from "@/lib/image-upload";
+import { applyInvoiceDesignToAllAction, revertToSharedTemplateAction, saveTemplateSettingsAction } from "./actions";
+import { defaultSettings, templateSettingsSchema, type TemplateSettings } from "./template-settings";
+import type { TemplateSource } from "./template-service";
 
 const TYPE_LABELS: Record<string, string> = {
   "sales-invoice": "Sales Invoice",
@@ -62,41 +69,136 @@ const WATERMARK_PRESETS = ["", "DRAFT", "PAID", "COPY", "ORIGINAL", "CONFIDENTIA
 const HTML_VARIABLES = [
   "{{companyName}}",
   "{{companyAddress}}",
+  "{{companyEmail}}",
+  "{{companyPhone}}",
+  "{{companyWebsite}}",
   "{{sellerTrn}}",
+  "{{logoUrl}}",
   "{{invoiceTitle}}",
   "{{invoiceNumber}}",
   "{{invoiceDate}}",
   "{{dueDate}}",
+  "{{customerLabel}}",
   "{{customerName}}",
   "{{customerAddress}}",
   "{{customerTrn}}",
+  "{{customerEmail}}",
+  "{{customerPhone}}",
   "{{#each lines}}",
   "{{this.description}}",
   "{{this.quantity}}",
   "{{this.unit}}",
   "{{this.unitPrice}}",
+  "{{this.discount}}",
+  "{{this.tax}}",
   "{{this.amount}}",
   "{{/each}}",
   "{{subtotal}}",
   "{{tax}}",
   "{{total}}",
+  "{{foreignDetail}}",
   "{{notes}}",
   "{{terms}}",
+  "{{settings.primaryColor}}",
 ];
 
-type TabKey = "stationary" | "style" | "branding" | "labels" | "bank" | "columns" | "custom-html";
+/** A complete, working starting point for a custom HTML design. */
+const STARTER_HTML = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #1f2937; }
+    h1 { color: {{settings.primaryColor}}; margin: 0 0 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+    th { text-align: left; border-bottom: 2px solid {{settings.primaryColor}}; padding: 6px 4px; }
+    td { border-bottom: 1px solid #e5e7eb; padding: 6px 4px; }
+    .right { text-align: right; }
+  </style>
+</head>
+<body>
+  {{#if logoUrl}}<img src="{{logoUrl}}" style="height: 48px" />{{/if}}
+  <h1>{{invoiceTitle}} {{invoiceNumber}}</h1>
+  <p>{{companyName}}<br />{{companyAddress}}<br />TRN: {{sellerTrn}}</p>
+  <p><strong>{{customerLabel}}</strong><br />{{customerName}}<br />{{customerAddress}}</p>
+  <p>Date: {{invoiceDate}} &middot; Due: {{dueDate}}</p>
+  <table>
+    <thead><tr><th>Description</th><th class="right">Qty</th><th class="right">Price</th><th class="right">Amount</th></tr></thead>
+    <tbody>
+      {{#each lines}}
+      <tr><td>{{this.description}}</td><td class="right">{{this.quantity}} {{this.unit}}</td><td class="right">{{this.unitPrice}}</td><td class="right">{{this.amount}}</td></tr>
+      {{/each}}
+    </tbody>
+  </table>
+  <p class="right">Subtotal: {{subtotal}}<br />VAT: {{tax}}<br /><strong>Total: {{total}}</strong></p>
+  {{#if notes}}<p>{{notes}}</p>{{/if}}
+</body>
+</html>`;
+
+const TAB_KEYS = ["stationary", "style", "branding", "labels", "bank", "columns", "custom-html"] as const;
+
+/** Upload limits per image. Together they stay under the 1 MB save limit. */
+const IMAGE_LIMITS: Partial<Record<keyof TemplateSettings, { maxDimension: number; maxBytes: number }>> = {
+  letterheadBackgroundUrl: { maxDimension: 1754, maxBytes: 300 * 1024 },
+  logoUrl: { maxDimension: 800, maxBytes: 120 * 1024 },
+  headerImageUrl: { maxDimension: 1600, maxBytes: 120 * 1024 },
+  footerImageUrl: { maxDimension: 1600, maxBytes: 120 * 1024 },
+  signatureImageUrl: { maxDimension: 600, maxBytes: 60 * 1024 },
+  secondarySignatureImageUrl: { maxDimension: 600, maxBytes: 60 * 1024 },
+};
+/** All uploaded images together (the template is saved in one request). */
+const IMAGE_BUDGET_BYTES = 650 * 1024;
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+function totalImageBytes(settings: TemplateSettings): number {
+  return (Object.keys(IMAGE_LIMITS) as (keyof TemplateSettings)[]).reduce((sum, key) => {
+    const value = settings[key];
+    return sum + (typeof value === "string" && value.startsWith("data:") ? dataUrlBytes(value) : 0);
+  }, 0);
+}
+
+
+type TabKey = (typeof TAB_KEYS)[number];
 
 export function TemplateEditor({
   businessId,
   documentType,
   initialSettings,
+  source = "default",
+  profileLogoUrl = "",
 }: {
   businessId: string;
   documentType: string;
   initialSettings: TemplateSettings;
+  /** Whether this type has its own design or follows the Sales invoice design. */
+  source?: TemplateSource;
+  /** The business profile logo, used on PDFs when no logo is uploaded here. */
+  profileLogoUrl?: string;
 }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [settings, setSettings] = useState<TemplateSettings>(initialSettings);
-  const [activeTab, setActiveTab] = useState<TabKey>("stationary");
+  const [savedSettings, setSavedSettings] = useState<TemplateSettings>(initialSettings);
+  const dirty = JSON.stringify(settings) !== JSON.stringify(savedSettings);
+  useUnsavedChanges(dirty);
+  const requestedTab = searchParams.get("tab");
+  const [activeTab, setActiveTabState] = useState<TabKey>(
+    (TAB_KEYS as readonly string[]).includes(requestedTab ?? "") ? (requestedTab as TabKey) : "stationary",
+  );
+  // The open tab is kept in the address (?tab=) next to ?type=, like other tabbed settings.
+  const setActiveTab = (next: TabKey) => {
+    setActiveTabState(next);
+    const params = new URLSearchParams(window.location.search);
+    if (next === "stationary") params.delete("tab");
+    else params.set("tab", next);
+    window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
+  };
+  const [colorDraft, setColorDraft] = useState(initialSettings.primaryColor);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const customHtmlRef = useRef<HTMLTextAreaElement>(null);
+  // Remembers the page setup before switching to pre-printed paper, so switching back restores it.
+  const beforePreprinted = useRef<Pick<TemplateSettings, "marginTop" | "marginBottom" | "hideDigitalHeader" | "hideDigitalFooter"> | null>(null);
   const [saving, setSaving] = useState(false);
   const [refreshKey, setRefreshKey] = useState<number>(0);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -108,7 +210,6 @@ export function TemplateEditor({
   const { ask, dialog: confirmDialog } = useConfirmDialog();
 
   const typeLabel = TYPE_LABELS[documentType] || "Document";
-  const previewUrl = `/api/businesses/${businessId}/document-templates/preview-pdf?type=${documentType}${refreshKey ? `&_t=${refreshKey}` : ""}`;
 
   const blobUrlRef = useRef<string | null>(null);
 
@@ -121,10 +222,15 @@ export function TemplateEditor({
     };
   }, []);
 
-  // Live debounced auto-preview (350ms debounce)
+  // Live preview of the unsaved design: re-rendered 350 ms after the last change.
   useEffect(() => {
-    let active = true;
-
+    const parsed = templateSettingsSchema.safeParse(settings);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      setPdfError(`Finish editing “${String(issue?.path.join(".") ?? "")}” to update the preview`);
+      return;
+    }
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setPreviewLoading(true);
       setPdfError(null);
@@ -132,42 +238,103 @@ export function TemplateEditor({
         const response = await fetch(`/api/businesses/${businessId}/document-templates/preview-pdf`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ documentType, settings }),
+          body: JSON.stringify({ documentType, settings: parsed.data }),
+          signal: controller.signal,
         });
         if (!response.ok) {
-          throw new Error(`Server returned HTTP ${response.status} (${response.statusText})`);
+          const body = (await response.json().catch(() => null)) as { error?: string } | null;
+          throw new Error(body?.error ?? "The preview could not be created");
         }
         const blob = await response.blob();
-        if (!active) return;
         const nextUrl = URL.createObjectURL(blob);
         if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
         blobUrlRef.current = nextUrl;
         setBlobUrl(nextUrl);
       } catch (err: unknown) {
-        if (!active) return;
-        console.error("PDF Preview fetch error:", err);
-        setPdfError(err instanceof Error ? err.message : "Failed to load live PDF preview");
+        if (controller.signal.aborted) return;
+        setPdfError(err instanceof Error ? err.message : "The preview could not be created");
       } finally {
-        if (active) {
-          setPreviewLoading(false);
-        }
+        if (!controller.signal.aborted) setPreviewLoading(false);
       }
     }, 350);
 
     return () => {
-      active = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [businessId, documentType, settings, refreshKey]);
 
-  const handleImageUpload = (key: keyof TemplateSettings) => (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = (key: keyof TemplateSettings) => async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      update(key, event.target?.result as string);
-    };
-    reader.readAsDataURL(file);
+    setImageError(null);
+    const limits = IMAGE_LIMITS[key] ?? { maxDimension: 1600, maxBytes: 120 * 1024 };
+    const result = await prepareImageUpload(file, limits);
+    if (!result.ok) {
+      setImageError(result.error);
+      toast.error(result.error);
+      return;
+    }
+    const nextTotal = totalImageBytes({ ...settings, [key]: result.dataUrl } as TemplateSettings);
+    if (nextTotal > IMAGE_BUDGET_BYTES) {
+      const message = `Images in this design would total ${formatKb(nextTotal)}; the limit is ${formatKb(IMAGE_BUDGET_BYTES)}. Remove or replace another image first.`;
+      setImageError(message);
+      toast.error(message);
+      return;
+    }
+    update(key, result.dataUrl);
+  };
+
+  /** Switch letterhead mode; pre-printed paper hides the header and adds space, and switching back restores the earlier setup. */
+  const switchLetterhead = (mode: TemplateSettings["letterheadMode"]) => {
+    setSettings((prev) => {
+      if (mode === prev.letterheadMode) return prev;
+      if (mode === "preprinted") {
+        beforePreprinted.current = {
+          marginTop: prev.marginTop,
+          marginBottom: prev.marginBottom,
+          hideDigitalHeader: prev.hideDigitalHeader,
+          hideDigitalFooter: prev.hideDigitalFooter,
+        };
+        return {
+          ...prev,
+          letterheadMode: mode,
+          hideDigitalHeader: true,
+          hideDigitalFooter: true,
+          marginTop: Math.max(prev.marginTop ?? 40, 115),
+          marginBottom: Math.max(prev.marginBottom ?? 40, 75),
+        };
+      }
+      if (prev.letterheadMode === "preprinted") {
+        const restore = beforePreprinted.current ?? {
+          marginTop: defaultSettings.marginTop,
+          marginBottom: defaultSettings.marginBottom,
+          hideDigitalHeader: false,
+          hideDigitalFooter: false,
+        };
+        beforePreprinted.current = null;
+        return { ...prev, ...restore, letterheadMode: mode };
+      }
+      return { ...prev, letterheadMode: mode };
+    });
+  };
+
+  /** Puts a variable at the cursor in the custom HTML box. */
+  const insertVariable = (variable: string) => {
+    const area = customHtmlRef.current;
+    const current = settings.customHtml ?? "";
+    if (!area) {
+      update("customHtml", current + variable);
+      return;
+    }
+    const start = area.selectionStart ?? current.length;
+    const end = area.selectionEnd ?? current.length;
+    update("customHtml", current.slice(0, start) + variable + current.slice(end));
+    requestAnimationFrame(() => {
+      area.focus();
+      area.setSelectionRange(start + variable.length, start + variable.length);
+    });
   };
 
   const update = (key: keyof TemplateSettings, value: unknown) => {
@@ -176,8 +343,12 @@ export function TemplateEditor({
 
   const applyStarterPreset = (preset: (prev: TemplateSettings) => TemplateSettings) => {
     startTransition(() => {
-      setSettings((prev) => preset(prev));
-      toast.success("Starter preset applied! Live preview updated.");
+      setSettings((prev) => {
+        const next = preset(prev);
+        setColorDraft(next.primaryColor);
+        return next;
+      });
+      toast.success("Starting point applied. Save to keep it.");
     });
   };
 
@@ -188,20 +359,60 @@ export function TemplateEditor({
     if (result.error) {
       toast.error(result.error);
     } else {
-      toast.success(`Template settings saved for ${typeLabel}`);
-      setRefreshKey(Date.now());
+      toast.success(`${typeLabel} design saved`);
+      setSavedSettings(settings);
+      router.refresh();
     }
   }
 
   function handleReset() {
     ask({
-      title: `Reset ${typeLabel} template?`,
-      description: `Reset ${typeLabel} template settings back to system defaults? Unsaved template customizations will be overwritten in the editor.`,
-      confirmLabel: "Reset to defaults",
+      title: `Start from the built-in design?`,
+      description: `All settings in the editor go back to the built-in design. Nothing changes until you save.`,
+      confirmLabel: "Use built-in design",
       tone: "warning",
       onConfirm: () => {
         setSettings(defaultSettings);
-        toast.info("Settings reset to defaults. Click 'Save Template' to apply.");
+        setColorDraft(defaultSettings.primaryColor);
+        beforePreprinted.current = null;
+        toast.info("Built-in design loaded. Save to keep it.");
+      },
+    });
+  }
+
+  function revertToShared() {
+    ask({
+      title: `Use the Sales invoice design for ${typeLabel}?`,
+      description: `${typeLabel} stops using its own design and follows the Sales invoice design (its own title and labels stay standard).`,
+      confirmLabel: "Use shared design",
+      tone: "warning",
+      onConfirm: async () => {
+        const result = await revertToSharedTemplateAction(businessId, documentType);
+        if (result.error) throw new Error(result.error);
+        setSavedSettings(settings);
+        toast.success(`${typeLabel} now follows the Sales invoice design.`);
+        router.refresh();
+      },
+    });
+  }
+
+  function applyToAll() {
+    ask({
+      title: "Use this design for every document?",
+      description:
+        "Quotes, orders, credit notes, purchase documents and delivery notes drop their own designs and follow this one. Each keeps its own title and column labels.",
+      confirmLabel: "Apply to all documents",
+      tone: "warning",
+      onConfirm: async () => {
+        if (dirty) {
+          const saved = await saveTemplateSettingsAction(businessId, documentType, settings);
+          if (saved.error) throw new Error(saved.error);
+          setSavedSettings(settings);
+        }
+        const result = await applyInvoiceDesignToAllAction(businessId);
+        if (result.error) throw new Error(result.error);
+        toast.success("Every document now uses this design.");
+        router.refresh();
       },
     });
   }
@@ -222,35 +433,66 @@ export function TemplateEditor({
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface p-4 shadow-xs">
         <div>
-          <h2 className="text-base font-semibold text-foreground">
-            {typeLabel} Template Studio
-          </h2>
+          <h2 className="text-base font-semibold text-foreground">{typeLabel} design</h2>
           <p className="text-xs text-muted-foreground">
-            Design letterhead stationery, custom columns, typography, and live-preview changes in real time.
+            {dirty ? "You have unsaved changes. The preview shows them." : "Changes show in the preview straight away."}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={handleReset} title="Reset to default template settings">
+          <Button variant="ghost" size="sm" onClick={handleReset}>
             <RotateCcw className="size-3.5 text-muted-foreground" />
-            Reset
+            Built-in design
           </Button>
-
-          <Button permission={"save"} size="sm" onClick={save} disabled={saving} className="gap-1.5">
+          {dirty ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setSettings(savedSettings);
+                setColorDraft(savedSettings.primaryColor);
+              }}
+            >
+              Discard
+            </Button>
+          ) : null}
+          <Button permission={"save"} size="sm" onClick={save} disabled={saving || !dirty} className="gap-1.5">
             {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-            Save Template
+            Save design
           </Button>
         </div>
       </div>
+
+      {documentType === "sales-invoice" ? (
+        <Callout tone="info" className="flex flex-wrap items-center justify-between gap-3">
+          <span>This is the shared design: documents without a design of their own use it (with their own title and labels).</span>
+          <Button variant="secondary" size="sm" onClick={applyToAll}>
+            Apply to all documents
+          </Button>
+        </Callout>
+      ) : source === "own" ? (
+        <Callout tone="info" className="flex flex-wrap items-center justify-between gap-3">
+          <span>{typeLabel} has its own design.</span>
+          <Button variant="secondary" size="sm" onClick={revertToShared}>
+            Use the Sales invoice design
+          </Button>
+        </Callout>
+      ) : (
+        <Callout tone="info">
+          {source === "shared"
+            ? `${typeLabel} follows the Sales invoice design. Saving here gives ${typeLabel} a design of its own.`
+            : `${typeLabel} uses the built-in design. Saving here gives it a design of its own.`}
+        </Callout>
+      )}
 
       {/* 1-Click Starter Presets Bar */}
       <div className="rounded-xl border border-border bg-surface-muted/30 p-3.5">
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
             <Sparkles className="size-3.5 text-primary" />
-            Quick Starter Presets
+            Starting points
           </span>
-          <span className="text-[11px] text-muted-foreground">Click a preset to instantly reconfigure layout & styling</span>
+          <span className="text-[11px] text-muted-foreground">Sets layout and colours; your wording is kept</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           <button
@@ -260,7 +502,6 @@ export function TemplateEditor({
                 ...prev,
                 templateType: "modern",
                 primaryColor: "#1e3a8a",
-                accentColor: "#3b82f6",
                 letterheadMode: "digital",
                 hideDigitalHeader: false,
                 hideDigitalFooter: false,
@@ -273,12 +514,11 @@ export function TemplateEditor({
                 secondarySignatureLabel: "Prepared By",
                 signatureLabel: "Authorized Signatory",
                 showPaymentInstructions: true,
-                customDocumentTitle: "TAX INVOICE",
               }))
             }
             className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
           >
-            <div className="rounded-md bg-blue-500/10 p-2 text-blue-600 dark:text-blue-400 group-hover:scale-105 transition-transform">
+            <div className="rounded-md bg-info/10 p-2 text-info group-hover:scale-105 transition-transform">
               <Building2 className="size-4" />
             </div>
             <div>
@@ -294,7 +534,6 @@ export function TemplateEditor({
                 ...prev,
                 templateType: "modern",
                 primaryColor: "#334155",
-                accentColor: "#64748b",
                 letterheadMode: "digital",
                 hideDigitalHeader: false,
                 hideDigitalFooter: false,
@@ -305,12 +544,11 @@ export function TemplateEditor({
                 showSignatureBlock: true,
                 signatureLayout: "single",
                 signatureLabel: "Authorized Signatory",
-                customDocumentTitle: "",
               }))
             }
             className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
           >
-            <div className="rounded-md bg-slate-500/10 p-2 text-slate-600 dark:text-slate-400 group-hover:scale-105 transition-transform">
+            <div className="rounded-md bg-foreground/10 p-2 text-foreground group-hover:scale-105 transition-transform">
               <Sparkles className="size-4" />
             </div>
             <div>
@@ -322,28 +560,28 @@ export function TemplateEditor({
           <button
             type="button"
             onClick={() =>
-              applyStarterPreset((prev) => ({
-                ...prev,
-                templateType: "classic",
-                letterheadMode: "preprinted",
-                hideDigitalHeader: true,
-                hideDigitalFooter: true,
-                marginTop: 120, // ~42mm offset
-                marginBottom: 80, // ~28mm offset
-                marginLeft: 40,
-                marginRight: 40,
-                showSignatureBlock: true,
-                signatureLayout: "single",
-              }))
+              {
+                switchLetterhead("preprinted");
+                applyStarterPreset((prev) => ({
+                  ...prev,
+                  templateType: "classic",
+                  marginTop: 120,
+                  marginBottom: 80,
+                  marginLeft: 40,
+                  marginRight: 40,
+                  showSignatureBlock: true,
+                  signatureLayout: "single",
+                }));
+              }
             }
             className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
           >
-            <div className="rounded-md bg-amber-500/10 p-2 text-amber-600 dark:text-amber-400 group-hover:scale-105 transition-transform">
+            <div className="rounded-md bg-warning/10 p-2 text-warning group-hover:scale-105 transition-transform">
               <Printer className="size-4" />
             </div>
             <div>
               <p className="text-xs font-semibold text-foreground">Pre-Printed Paper</p>
-              <p className="text-[11px] text-muted-foreground line-clamp-1">Hide header, 42mm top offset for print</p>
+              <p className="text-[11px] text-muted-foreground line-clamp-1">For paper with your letterhead already printed</p>
             </div>
           </button>
 
@@ -354,9 +592,7 @@ export function TemplateEditor({
                 ...prev,
                 templateType: "minimal",
                 primaryColor: "#4f46e5",
-                accentColor: "#818cf8",
                 letterheadMode: "digital",
-                customDocumentTitle: "COMMERCIAL INVOICE",
                 customDescriptionLabel: "Scope of Work / Service",
                 customQuantityLabel: "Hours",
                 customUnitPriceLabel: "Hourly Rate",
@@ -373,7 +609,7 @@ export function TemplateEditor({
             </div>
             <div>
               <p className="text-xs font-semibold text-foreground">Service & Consulting</p>
-              <p className="text-[11px] text-muted-foreground line-clamp-1">Hours, Rate, Scope of Work wording</p>
+              <p className="text-[11px] text-muted-foreground line-clamp-1">Columns named Hours and Hourly rate</p>
             </div>
           </button>
         </div>
@@ -383,87 +619,22 @@ export function TemplateEditor({
       <div className="grid items-start gap-8 lg:grid-cols-12">
         {/* Left Column: Controls (5 cols) */}
         <div className="space-y-6 lg:col-span-5">
-          {/* Navigation Tabs */}
-          <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-surface-muted/40 p-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab("stationary")}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                activeTab === "stationary" ? "bg-surface text-primary shadow-xs" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Printer className="size-3.5" />
-              Letterhead & Paper
-            </button>
+          {/* Sections */}
+          <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as TabKey)}>
+            <TabsList aria-label="Design sections" className="flex h-auto w-full flex-wrap justify-start">
+              <TabsTrigger value="stationary"><Printer className="size-3.5" />Letterhead & margins</TabsTrigger>
+              <TabsTrigger value="style"><Palette className="size-3.5" />Style & Colors</TabsTrigger>
+              <TabsTrigger value="branding"><ImageIcon className="size-3.5" />Logo & images</TabsTrigger>
+              <TabsTrigger value="labels"><Type className="size-3.5" />Wording</TabsTrigger>
+              <TabsTrigger value="bank"><CreditCard className="size-3.5" />Bank & signatures</TabsTrigger>
+              <TabsTrigger value="columns"><LayoutGrid className="size-3.5" />Columns & extras</TabsTrigger>
+              {settings.templateType === "custom-html" && (
+                <TabsTrigger value="custom-html"><FileText className="size-3.5" />Custom HTML</TabsTrigger>
+              )}
+            </TabsList>
+          </Tabs>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab("style")}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                activeTab === "style" ? "bg-surface text-primary shadow-xs" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Palette className="size-3.5" />
-              Style & Colors
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("branding")}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                activeTab === "branding" ? "bg-surface text-primary shadow-xs" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <ImageIcon className="size-3.5" />
-              Logo & Banners
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("labels")}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                activeTab === "labels" ? "bg-surface text-primary shadow-xs" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Type className="size-3.5" />
-              Labels & Wording
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("bank")}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                activeTab === "bank" ? "bg-surface text-primary shadow-xs" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <CreditCard className="size-3.5" />
-              Bank & Signatures
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("columns")}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                activeTab === "columns" ? "bg-surface text-primary shadow-xs" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <LayoutGrid className="size-3.5" />
-              Columns & Blocks
-            </button>
-
-            {settings.templateType === "custom-html" && (
-              <button
-                type="button"
-                onClick={() => setActiveTab("custom-html")}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                  activeTab === "custom-html" ? "bg-surface text-primary shadow-xs" : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <FileText className="size-3.5" />
-                Custom HTML
-              </button>
-            )}
-          </div>
+          {imageError ? <Callout tone="danger" role="alert">{imageError}</Callout> : null}
 
           {/* TAB 1: LETTERHEAD & PAPER SETUP */}
           {activeTab === "stationary" && (
@@ -471,11 +642,8 @@ export function TemplateEditor({
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                   <Printer className="size-4 text-primary" />
-                  Letterhead & Stationery Mode
+                  Letterhead
                 </h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Choose how your company letterhead is applied when printing or emailing documents.
-                </p>
 
                 <div className="mt-3 grid grid-cols-1 gap-2.5">
                   <label
@@ -489,13 +657,13 @@ export function TemplateEditor({
                       type="radio"
                       name="letterheadMode"
                       checked={settings.letterheadMode === "digital"}
-                      onChange={() => update("letterheadMode", "digital")}
+                      onChange={() => switchLetterhead("digital")}
                       className="mt-0.5 size-4 accent-primary"
                     />
                     <div>
-                      <p className="text-xs font-medium text-foreground">Full Digital Branding (Default)</p>
+                      <p className="text-xs font-medium text-foreground">Printed by the app (default)</p>
                       <p className="text-[11px] text-muted-foreground">
-                        ERP renders company logo, company name, address, tax registration number, and headers digitally.
+                        Your logo, company name, address and TRN are printed on every page.
                       </p>
                     </div>
                   </label>
@@ -511,19 +679,13 @@ export function TemplateEditor({
                       type="radio"
                       name="letterheadMode"
                       checked={settings.letterheadMode === "preprinted"}
-                      onChange={() => {
-                        update("letterheadMode", "preprinted");
-                        update("hideDigitalHeader", true);
-                        update("hideDigitalFooter", true);
-                        if (settings.marginTop < 80) update("marginTop", 115);
-                        if (settings.marginBottom < 50) update("marginBottom", 75);
-                      }}
+                      onChange={() => switchLetterhead("preprinted")}
                       className="mt-0.5 size-4 accent-primary"
                     />
                     <div>
-                      <p className="text-xs font-medium text-foreground">Print on Pre-Printed Stationery</p>
+                      <p className="text-xs font-medium text-foreground">Pre-printed paper</p>
                       <p className="text-[11px] text-muted-foreground">
-                        Hides digital logo and company details so document body prints cleanly on physical office paper already embossed with your letterhead.
+                        Leaves the header and footer empty and adds space, for paper that already has your letterhead.
                       </p>
                     </div>
                   </label>
@@ -539,13 +701,13 @@ export function TemplateEditor({
                       type="radio"
                       name="letterheadMode"
                       checked={settings.letterheadMode === "background"}
-                      onChange={() => update("letterheadMode", "background")}
+                      onChange={() => switchLetterhead("background")}
                       className="mt-0.5 size-4 accent-primary"
                     />
                     <div>
-                      <p className="text-xs font-medium text-foreground">Full-Page Background Letterhead Artwork</p>
+                      <p className="text-xs font-medium text-foreground">Letterhead image</p>
                       <p className="text-[11px] text-muted-foreground">
-                        Upload a high-resolution A4 image of your official letterhead to act as the full backdrop for every page.
+                        An A4 image of your letterhead is placed behind every page.
                       </p>
                     </div>
                   </label>
@@ -554,13 +716,13 @@ export function TemplateEditor({
                 {settings.letterheadMode === "background" && (
                   <div className="mt-4 space-y-2 rounded-lg border border-border/80 bg-surface-muted/30 p-3">
                     <Label htmlFor="letterheadBackgroundUrl" className="text-xs font-semibold">
-                      Upload A4 Letterhead Background (PNG/JPG)
+                      Letterhead image (A4)
                     </Label>
                     <div className="flex gap-2">
                       <Input
                         id="letterheadBackgroundUrl"
                         type="file"
-                        accept="image/*"
+                        accept={IMAGE_ACCEPT}
                         onChange={handleImageUpload("letterheadBackgroundUrl")}
                         className="text-xs"
                       />
@@ -576,8 +738,8 @@ export function TemplateEditor({
                       )}
                     </div>
                     {settings.letterheadBackgroundUrl && (
-                      <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
-                        ✓ Background letterhead loaded and active.
+                      <p className="text-[11px] text-success">
+                        Letterhead image added ({formatKb(dataUrlBytes(settings.letterheadBackgroundUrl))}).
                       </p>
                     )}
                   </div>
@@ -588,77 +750,50 @@ export function TemplateEditor({
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                   <Sliders className="size-4 text-primary" />
-                  Print Margins & Padding (Safe Printable Area)
+                  Margins
+                  <InfoTip label="About margins">Space around the page content. Increase the top and bottom margins so text starts below a pre-printed or image letterhead.</InfoTip>
                 </h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Adjust top and bottom spacing so text starts safely below your physical or background letterhead.
-                </p>
 
                 <div className="mt-4 grid grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between items-center">
-                      <Label className="text-xs">Top Margin</Label>
-                      <span className="text-[11px] font-mono text-muted-foreground">{settings.marginTop ?? 40}pt ({Math.round(((settings.marginTop ?? 40) / 2.83))}mm)</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={220}
-                      step={5}
-                      value={settings.marginTop ?? 40}
-                      onChange={(e) => update("marginTop", Number(e.target.value))}
-                      className="w-full accent-primary cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between items-center">
-                      <Label className="text-xs">Bottom Margin</Label>
-                      <span className="text-[11px] font-mono text-muted-foreground">{settings.marginBottom ?? 40}pt ({Math.round(((settings.marginBottom ?? 40) / 2.83))}mm)</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={180}
-                      step={5}
-                      value={settings.marginBottom ?? 40}
-                      onChange={(e) => update("marginBottom", Number(e.target.value))}
-                      className="w-full accent-primary cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between items-center">
-                      <Label className="text-xs">Left Margin</Label>
-                      <span className="text-[11px] font-mono text-muted-foreground">{settings.marginLeft ?? 40}pt</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={10}
-                      max={90}
-                      step={5}
-                      value={settings.marginLeft ?? 40}
-                      onChange={(e) => update("marginLeft", Number(e.target.value))}
-                      className="w-full accent-primary cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between items-center">
-                      <Label className="text-xs">Right Margin</Label>
-                      <span className="text-[11px] font-mono text-muted-foreground">{settings.marginRight ?? 40}pt</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={10}
-                      max={90}
-                      step={5}
-                      value={settings.marginRight ?? 40}
-                      onChange={(e) => update("marginRight", Number(e.target.value))}
-                      className="w-full accent-primary cursor-pointer"
-                    />
-                  </div>
+                  {([
+                    ["marginTop", "Top", 300],
+                    ["marginBottom", "Bottom", 300],
+                    ["marginLeft", "Left", 150],
+                    ["marginRight", "Right", 150],
+                  ] as const).map(([key, label, max]) => {
+                    const value = settings[key] ?? 40;
+                    return (
+                      <div key={key} className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label htmlFor={`${key}-number`} className="text-xs">{label}</Label>
+                          <span className="text-[11px] text-muted-foreground tabular">{Math.round(value / 2.83)} mm</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="range"
+                            min={0}
+                            max={max}
+                            step={5}
+                            value={value}
+                            aria-label={`${label} margin`}
+                            onChange={(e) => update(key, Number(e.target.value))}
+                            className="w-full cursor-pointer accent-primary"
+                          />
+                          <Input
+                            id={`${key}-number`}
+                            type="number"
+                            min={0}
+                            max={max}
+                            value={value}
+                            onChange={(e) => update(key, Math.min(max, Math.max(0, Number(e.target.value) || 0)))}
+                            className="h-8 w-20 text-xs tabular"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
+                <p className="mt-2 text-[11px] text-muted-foreground">Margins are in points (72 pt = 1 inch).</p>
 
                 <div className="mt-4 pt-3 border-t border-border grid grid-cols-2 gap-3">
                   <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
@@ -668,7 +803,7 @@ export function TemplateEditor({
                       onChange={(e) => update("hideDigitalHeader", e.target.checked)}
                       className="size-4 rounded accent-primary"
                     />
-                    Hide Digital Company Header
+                    Hide the company header
                   </label>
 
                   <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
@@ -678,7 +813,7 @@ export function TemplateEditor({
                       onChange={(e) => update("hideDigitalFooter", e.target.checked)}
                       className="size-4 rounded accent-primary"
                     />
-                    Hide Digital Footer Banner
+                    Hide the footer
                   </label>
                 </div>
               </section>
@@ -689,8 +824,7 @@ export function TemplateEditor({
           {activeTab === "style" && (
             <div className="space-y-6">
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="text-sm font-semibold text-foreground">Template Engine</h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">Select layout geometry and rendering structure.</p>
+                <h3 className="text-sm font-semibold text-foreground">Layout</h3>
 
                 <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {(["modern", "classic", "minimal", "custom-html"] as const).map((type) => (
@@ -704,12 +838,14 @@ export function TemplateEditor({
                           : "border-border text-muted-foreground hover:bg-surface-muted hover:text-foreground"
                       }`}
                     >
-                      <span className="text-xs capitalize">{type}</span>
+                      <span className="text-xs">
+                        {type === "modern" ? "Modern" : type === "classic" ? "Classic" : type === "minimal" ? "Minimal" : "Custom HTML"}
+                      </span>
                       <span className="text-[10px] text-muted-foreground font-normal">
-                        {type === "modern" && "Clean & bold"}
-                        {type === "classic" && "Formal box"}
-                        {type === "minimal" && "High-density"}
-                        {type === "custom-html" && "Full Code"}
+                        {type === "modern" && "Clean and bold"}
+                        {type === "classic" && "Formal, boxed"}
+                        {type === "minimal" && "Compact"}
+                        {type === "custom-html" && "Advanced: your own code"}
                       </span>
                     </button>
                   ))}
@@ -718,35 +854,54 @@ export function TemplateEditor({
 
               {settings.templateType !== "custom-html" && (
                 <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                  <h3 className="text-sm font-semibold text-foreground">Color Palette & Brand Accents</h3>
+                  <h3 className="text-sm font-semibold text-foreground">Brand colour</h3>
                   <div className="mt-3 space-y-3">
                     <div className="flex items-center gap-3">
                       <input
                         type="color"
+                        aria-label="Pick brand colour"
                         value={settings.primaryColor}
-                        onChange={(e) => update("primaryColor", e.target.value)}
+                        onChange={(e) => {
+                          update("primaryColor", e.target.value);
+                          setColorDraft(e.target.value);
+                        }}
                         className="size-10 cursor-pointer rounded-lg border border-border bg-transparent p-0.5"
                       />
                       <div className="flex-1">
-                        <Label htmlFor="primaryColor" className="text-xs">Primary Brand Color</Label>
+                        <Label htmlFor="primaryColor" className="text-xs">Colour code</Label>
                         <Input
                           id="primaryColor"
-                          value={settings.primaryColor}
-                          onChange={(e) => update("primaryColor", e.target.value)}
+                          value={colorDraft}
+                          onChange={(e) => {
+                            const next = e.target.value.trim();
+                            setColorDraft(next);
+                            // Only complete codes reach the design, so the preview never breaks mid-typing.
+                            if (HEX_COLOR.test(next)) update("primaryColor", next.toLowerCase());
+                          }}
+                          onBlur={() => {
+                            if (!HEX_COLOR.test(colorDraft)) setColorDraft(settings.primaryColor);
+                          }}
+                          aria-invalid={!HEX_COLOR.test(colorDraft)}
                           placeholder="#1e3a8a"
                           className="mt-1 font-mono text-xs"
                         />
+                        {!HEX_COLOR.test(colorDraft) ? (
+                          <p className="mt-1 text-[11px] text-muted-foreground">Use 6 digits after #, e.g. #1e3a8a.</p>
+                        ) : null}
                       </div>
                     </div>
 
                     <div>
-                      <span className="text-xs text-muted-foreground">Color Presets</span>
+                      <span className="text-xs text-muted-foreground">Suggestions</span>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {COLOR_PRESETS.map((preset) => (
                           <button
                             key={preset.color}
                             type="button"
-                            onClick={() => update("primaryColor", preset.color)}
+                            onClick={() => {
+                              update("primaryColor", preset.color);
+                              setColorDraft(preset.color);
+                            }}
                             className="flex items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-1 text-xs hover:border-primary transition-colors"
                           >
                             <span className="size-3 rounded-full" style={{ backgroundColor: preset.color }} />
@@ -761,10 +916,10 @@ export function TemplateEditor({
 
               {settings.templateType !== "custom-html" && (
                 <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                  <h3 className="text-sm font-semibold text-foreground">Typography & Sizing</h3>
+                  <h3 className="text-sm font-semibold text-foreground">Text</h3>
                   <div className="mt-3 grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Label htmlFor="fontName" className="text-xs">Font Family</Label>
+                      <Label htmlFor="fontName" className="text-xs">Font</Label>
                       <SelectNative
                         id="fontName"
                         value={settings.fontName}
@@ -778,15 +933,15 @@ export function TemplateEditor({
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label htmlFor="fontSize" className="text-xs">Document Density</Label>
+                      <Label htmlFor="fontSize" className="text-xs">Text size</Label>
                       <SelectNative
                         id="fontSize"
                         value={settings.fontSize ?? "normal"}
                         onChange={(e) => update("fontSize", e.target.value as TemplateSettings["fontSize"])}
                       >
-                        <option value="small">Small (Dense / Multi-item)</option>
-                        <option value="normal">Normal (Standard balanced)</option>
-                        <option value="large">Large (Spacious / High legibility)</option>
+                        <option value="small">Small (fits more lines)</option>
+                        <option value="normal">Normal</option>
+                        <option value="large">Large (easier to read)</option>
                       </SelectNative>
                     </div>
                   </div>
@@ -799,15 +954,30 @@ export function TemplateEditor({
           {activeTab === "branding" && (
             <div className="space-y-6">
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="text-sm font-semibold text-foreground">Company Logo</h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">Upload a high-resolution brand logo.</p>
+                <h3 className="text-sm font-semibold text-foreground">Logo</h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {settings.logoUrl
+                    ? "This logo is used on these PDFs instead of the business profile logo."
+                    : profileLogoUrl
+                      ? "Using the logo from your business profile. Upload one here only if PDFs need a different logo."
+                      : "No logo yet. Add one in Business profile (used everywhere) or upload one just for PDFs here."}
+                </p>
+                {!settings.logoUrl && profileLogoUrl ? (
+                  <div className="mt-2 flex items-center gap-3 rounded-lg border border-border/60 bg-surface-muted/30 p-2.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- data URLs and arbitrary logo hosts */}
+                    <img src={profileLogoUrl} alt="Business profile logo" className="h-10 max-w-[120px] object-contain" />
+                    <a href={`/b/${businessId}/settings/business-profile`} className="text-xs font-medium text-primary hover:underline">
+                      Change in Business profile
+                    </a>
+                  </div>
+                ) : null}
 
                 <div className="mt-3 space-y-3">
                   <div className="flex items-center gap-2">
                     <Input
                       id="logoUrl"
                       type="file"
-                      accept="image/*"
+                      accept={IMAGE_ACCEPT}
                       onChange={handleImageUpload("logoUrl")}
                       className="text-xs"
                     />
@@ -822,7 +992,7 @@ export function TemplateEditor({
                     <div className="flex items-center gap-4 rounded-lg border border-border/60 bg-surface-muted/30 p-2.5">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={settings.logoUrl} alt="Logo preview" className="h-10 max-w-[120px] object-contain" />
-                      <span className="text-xs text-muted-foreground">Custom logo uploaded</span>
+                      <span className="text-xs text-muted-foreground">PDF logo · {formatKb(dataUrlBytes(settings.logoUrl))}</span>
                     </div>
                   )}
 
@@ -871,17 +1041,19 @@ export function TemplateEditor({
               </section>
 
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="text-sm font-semibold text-foreground">Header & Footer Banner Graphics</h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">Full-width graphics placed above or below document body.</p>
+                <h3 className="text-sm font-semibold text-foreground">Header and footer images</h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Full-width images at the top or bottom of each page. Images are shrunk automatically; all images together can be up to {formatKb(IMAGE_BUDGET_BYTES)}.
+                </p>
 
                 <div className="mt-3 space-y-3">
                   <div className="space-y-1">
-                    <Label htmlFor="headerImageUrl" className="text-xs">Header Graphic Banner</Label>
+                    <Label htmlFor="headerImageUrl" className="text-xs">Header image</Label>
                     <div className="flex gap-2">
                       <Input
                         id="headerImageUrl"
                         type="file"
-                        accept="image/*"
+                        accept={IMAGE_ACCEPT}
                         onChange={handleImageUpload("headerImageUrl")}
                         className="text-xs"
                       />
@@ -892,12 +1064,12 @@ export function TemplateEditor({
                   </div>
 
                   <div className="space-y-1">
-                    <Label htmlFor="footerImageUrl" className="text-xs">Footer Graphic Banner</Label>
+                    <Label htmlFor="footerImageUrl" className="text-xs">Footer image</Label>
                     <div className="flex gap-2">
                       <Input
                         id="footerImageUrl"
                         type="file"
-                        accept="image/*"
+                        accept={IMAGE_ACCEPT}
                         onChange={handleImageUpload("footerImageUrl")}
                         className="text-xs"
                       />
@@ -910,10 +1082,10 @@ export function TemplateEditor({
               </section>
 
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="text-sm font-semibold text-foreground">Taglines & Messages</h3>
+                <h3 className="text-sm font-semibold text-foreground">Header and footer text</h3>
                 <div className="mt-3 space-y-3">
                   <div className="space-y-1">
-                    <Label htmlFor="headerText" className="text-xs">Header Tagline / Subtitle</Label>
+                    <Label htmlFor="headerText" className="text-xs">Tagline under your company name</Label>
                     <Input
                       id="headerText"
                       value={settings.headerText ?? ""}
@@ -924,7 +1096,7 @@ export function TemplateEditor({
                   </div>
 
                   <div className="space-y-1">
-                    <Label htmlFor="footerText" className="text-xs">Footer Thank-You Text</Label>
+                    <Label htmlFor="footerText" className="text-xs">Footer text</Label>
                     <Input
                       id="footerText"
                       value={settings.footerText ?? ""}
@@ -944,11 +1116,9 @@ export function TemplateEditor({
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                   <Type className="size-4 text-primary" />
-                  Custom Document Title & Headers
+                  Title and labels
                 </h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Override standard document wording without editing HTML or templates.
-                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Leave a box empty to use the standard wording. Only {typeLabel} uses this wording.</p>
 
                 <div className="mt-3 space-y-3">
                   <div className="space-y-1">
@@ -976,10 +1146,7 @@ export function TemplateEditor({
               </section>
 
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="text-sm font-semibold text-foreground">Table Column Header Renaming</h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Rename table columns to suit your business (e.g. Hours instead of Qty, Rate instead of Unit Price).
-                </p>
+                <h3 className="text-sm font-semibold text-foreground">Column names</h3>
 
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <div className="space-y-1">
@@ -1204,7 +1371,7 @@ export function TemplateEditor({
                         <div className="flex gap-2">
                           <Input
                             type="file"
-                            accept="image/*"
+                            accept={IMAGE_ACCEPT}
                             onChange={handleImageUpload("secondarySignatureImageUrl")}
                             className="text-xs"
                           />
@@ -1235,7 +1402,7 @@ export function TemplateEditor({
                       <div className="flex gap-2">
                         <Input
                           type="file"
-                          accept="image/*"
+                          accept={IMAGE_ACCEPT}
                           onChange={handleImageUpload("signatureImageUrl")}
                           className="text-xs"
                         />
@@ -1261,7 +1428,7 @@ export function TemplateEditor({
           {activeTab === "columns" && (
             <div className="space-y-6">
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="text-sm font-semibold text-foreground">Table Columns & Field Visibility</h3>
+                <h3 className="text-sm font-semibold text-foreground">Columns and sections to show</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">Control which columns and blocks appear on {typeLabel} PDFs.</p>
 
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -1371,7 +1538,7 @@ export function TemplateEditor({
                 <h3 className="text-sm font-semibold text-foreground">Watermark</h3>
                 <div className="mt-3 space-y-3">
                   <div className="space-y-1">
-                    <Label htmlFor="watermarkText" className="text-xs">Diagonal Watermark Text</Label>
+                    <Label htmlFor="watermarkText" className="text-xs">Watermark text</Label>
                     <Input
                       id="watermarkText"
                       value={settings.watermarkText ?? ""}
@@ -1409,33 +1576,66 @@ export function TemplateEditor({
           {activeTab === "custom-html" && settings.templateType === "custom-html" && (
             <div className="space-y-4">
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="text-sm font-semibold text-foreground">Custom Handlebars Template</h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Click any variable badge below to copy it directly into your template code.
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                    Custom HTML
+                    <InfoTip label="About custom HTML">
+                      Write the page as HTML with Handlebars placeholders such as {"{{invoiceNumber}}"}. Images must be embedded (data URLs);
+                      web links are blocked when the PDF is made.
+                    </InfoTip>
+                  </h3>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      if (!(settings.customHtml ?? "").trim()) {
+                        update("customHtml", STARTER_HTML);
+                        return;
+                      }
+                      ask({
+                        title: "Replace your HTML with the sample?",
+                        description: "Your current custom HTML in the editor is replaced. Nothing changes until you save.",
+                        confirmLabel: "Use sample",
+                        tone: "warning",
+                        onConfirm: () => update("customHtml", STARTER_HTML),
+                      });
+                    }}
+                  >
+                    Start from a sample
+                  </Button>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">Click a placeholder to insert it where the cursor is.</p>
 
                 <div className="mt-2.5 flex flex-wrap gap-1.5 p-2 rounded-lg bg-surface-muted/40 border border-border">
                   {HTML_VARIABLES.map((v) => (
                     <button
                       key={v}
                       type="button"
-                      onClick={() => copyVariable(v)}
+                      onClick={() => insertVariable(v)}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        void copyVariable(v);
+                      }}
                       className="inline-flex items-center gap-1 rounded bg-surface border border-border px-1.5 py-0.5 text-[11px] font-mono text-muted-foreground hover:border-primary hover:text-primary transition-colors"
-                      title="Click to copy"
+                      title="Insert at cursor (right-click to copy)"
                     >
-                      {copiedVar === v ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+                      {copiedVar === v ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
                       {v}
                     </button>
                   ))}
                 </div>
 
                 <textarea
+                  ref={customHtmlRef}
                   id="customHtml"
+                  aria-label="Custom HTML"
+                  spellCheck={false}
                   rows={16}
                   value={settings.customHtml ?? ""}
                   onChange={(e) => update("customHtml", e.target.value)}
                   placeholder="<!DOCTYPE html><html><body><h1>{{invoiceNumber}}</h1>...</body></html>"
-                  className="mt-3 w-full rounded-md border border-border bg-neutral-950 p-3 font-mono text-xs text-emerald-400 focus:outline-hidden focus:ring-1 focus:ring-primary"
+                  className="mt-3 w-full rounded-md border border-border-strong bg-surface-muted p-3 font-mono text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
                 />
               </section>
             </div>
@@ -1450,20 +1650,20 @@ export function TemplateEditor({
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                   <Eye className="size-3.5 text-primary" />
-                  Live Reactive Preview
+                  Preview
                 </span>
                 {previewLoading ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-primary font-medium animate-pulse">
-                    <LoaderCircle className="size-3 animate-spin" /> Compiling...
+                  <span className="inline-flex items-center gap-1 text-[11px] text-primary font-medium">
+                    <LoaderCircle className="size-3 animate-spin" /> Updating…
                   </span>
                 ) : (
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">● Live</span>
+                  <span className="text-[11px] text-muted-foreground">{dirty ? "Unsaved changes" : "Saved design"}</span>
                 )}
               </div>
 
               <div className="flex items-center gap-1.5">
                 {/* Zoom Preset Toggles */}
-                <div className="flex items-center rounded-md border border-border bg-surface p-0.5 mr-1">
+                <div className="flex items-center rounded-md border border-border bg-surface p-0.5 mr-1" role="group" aria-label="Preview size">
                   <button
                     type="button"
                     onClick={() => setZoomHeight(560)}
@@ -1471,7 +1671,7 @@ export function TemplateEditor({
                       zoomHeight === 560 ? "bg-primary text-primary-foreground font-semibold" : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    50%
+                    S
                   </button>
                   <button
                     type="button"
@@ -1480,7 +1680,7 @@ export function TemplateEditor({
                       zoomHeight === 720 ? "bg-primary text-primary-foreground font-semibold" : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    Fit
+                    M
                   </button>
                   <button
                     type="button"
@@ -1489,26 +1689,29 @@ export function TemplateEditor({
                       zoomHeight === 960 ? "bg-primary text-primary-foreground font-semibold" : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    100%
+                    L
                   </button>
                 </div>
 
+                {/* Both use the preview on screen, including unsaved changes. */}
                 <a
-                  href={previewUrl}
+                  href={blobUrl ?? undefined}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs text-muted-foreground hover:bg-surface-muted hover:text-foreground transition-colors"
-                  title="Open full PDF in new tab"
+                  aria-disabled={!blobUrl}
+                  className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs text-muted-foreground hover:bg-surface-muted hover:text-foreground transition-colors aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                  title="Open this preview in a new tab"
                 >
                   <ExternalLink className="size-3" />
-                  Full Tab
+                  Open
                 </a>
 
                 <a
-                  href={previewUrl}
-                  download={`${documentType}-sample.pdf`}
-                  className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs text-muted-foreground hover:bg-surface-muted hover:text-foreground transition-colors"
-                  title="Download sample PDF"
+                  href={blobUrl ?? undefined}
+                  download={`${documentType}-preview.pdf`}
+                  aria-disabled={!blobUrl}
+                  className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs text-muted-foreground hover:bg-surface-muted hover:text-foreground transition-colors aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                  title="Download this preview"
                 >
                   <Download className="size-3" />
                   Download
@@ -1518,14 +1721,13 @@ export function TemplateEditor({
 
             {/* Embedded Native PDF Viewer */}
             <div
-              className="relative w-full bg-neutral-100 dark:bg-neutral-900 flex flex-col items-center justify-center transition-all duration-200"
+              className="relative w-full bg-surface-muted flex flex-col items-center justify-center transition-all duration-200"
               style={{ minHeight: `${zoomHeight}px` }}
             >
               {previewLoading && !blobUrl && (
                 <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-surface/85 backdrop-blur-xs">
                   <LoaderCircle className="size-8 animate-spin text-primary" />
-                  <p className="mt-3 text-sm font-medium text-foreground">Compiling PDF preview...</p>
-                  <p className="text-xs text-muted-foreground">Applying template layout & typography</p>
+                  <p className="mt-3 text-sm font-medium text-foreground">Creating the preview…</p>
                 </div>
               )}
 
@@ -1534,18 +1736,11 @@ export function TemplateEditor({
                   <div className="rounded-full bg-danger/10 p-3 text-danger mb-3">
                     <FileText className="size-6" />
                   </div>
-                  <h4 className="text-sm font-semibold text-foreground">Preview Rendering Notice</h4>
-                  <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-                    {pdfError}. You can open the PDF directly in a new tab or retry rendering.
-                  </p>
+                  <h4 className="text-sm font-semibold text-foreground">The preview couldn&apos;t be updated</h4>
+                  <p className="mt-1 max-w-sm text-xs text-muted-foreground">{pdfError}.</p>
                   <div className="mt-4 flex gap-2">
                     <Button variant="secondary" size="sm" onClick={() => setRefreshKey(Date.now())}>
-                      <RotateCcw className="size-3.5 mr-1" /> Retry
-                    </Button>
-                    <Button asChild size="sm">
-                      <a href={previewUrl} target="_blank" rel="noreferrer">
-                        <ExternalLink className="size-3.5 mr-1" /> Open in New Tab
-                      </a>
+                      <RotateCcw className="size-3.5 mr-1" /> Try again
                     </Button>
                   </div>
                 </div>
@@ -1555,13 +1750,13 @@ export function TemplateEditor({
                   type="application/pdf"
                   className="w-full transition-all duration-200"
                   style={{ height: `${zoomHeight}px` }}
-                  title={`${typeLabel} Live PDF Preview`}
+                  title={`${typeLabel} preview`}
                 >
                   <iframe
                     src={blobUrl}
                     className="w-full border-0 transition-all duration-200"
                     style={{ height: `${zoomHeight}px` }}
-                    title={`${typeLabel} Live PDF Preview`}
+                    title={`${typeLabel} preview`}
                   >
                     <div className="p-8 text-center">
                       <p className="text-sm text-muted-foreground">PDF preview not supported directly in this frame.</p>

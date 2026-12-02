@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { MoreHorizontal, FileEdit, Download, ShoppingCart, FileText } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { 

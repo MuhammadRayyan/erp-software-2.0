@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { FileEdit } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useActionPermission } from "@/components/permissions-provider";

@@ -283,7 +283,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await page.getByLabel(/MOL \/ Labour Card ID/i).fill("12345678901234");
   await page.getByLabel(/Bank Routing Code/i).fill("303100001");
   await page.getByLabel(/Employee IBAN/i).fill("AE070331234567890123456");
-  await page.getByRole("button", { name: "Create Employee", exact: true }).click();
+  await page.getByRole("button", { name: "Create employee", exact: true }).click();
   await expect(page.getByText("Tariq WPS E2E")).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/payroll/payslips/new`);
@@ -319,7 +319,8 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   // 2. Admin configures Approval Rule & toggles standard user to "Requires approval before posting"
   await login(page, "admin");
   await page.goto(`/b/${f.businessId}/settings/approvals`);
-  await expect(page.getByRole("heading", { name: "Approval Rules & Spend Thresholds", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Users & approvals", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Approval rules" })).toHaveAttribute("data-state", "active");
   await page.getByRole("button", { name: "Save Approval Settings", exact: true }).click();
   await expect(page.getByText("Approval settings saved.")).toBeVisible();
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { useActionPermission } from "@/components/permissions-provider";
 import { Label } from "@/components/ui/label";
 import { saveFormDefaultsAction } from "@/modules/form-defaults/actions";
 import type { FormDefaultValues } from "@/modules/form-defaults/form-defaults-service";
+import { InfoTip } from "@/components/ui/info-tip";
 
 function Toggle({
   id,
@@ -150,8 +151,10 @@ export function FormDefaultsEditor({
           <h2 className="text-sm font-semibold">Terms & Timing</h2>
           <div className="mt-4 space-y-4">
             <div>
-              <Label htmlFor="defaultPaymentTermsDays" className="text-sm font-medium">Default payment terms (days)</Label>
-              <p className="text-xs text-muted-foreground">Default due date offset for new documents (e.g. 30 for Net 30, 0 for due immediately).</p>
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor="defaultPaymentTermsDays" className="text-sm font-medium">Default payment terms (days)</Label>
+                <InfoTip label="About payment terms">How many days after the document date payment is due, e.g. 30 for Net 30, or 0 for due immediately.</InfoTip>
+              </div>
               <input
                 id="defaultPaymentTermsDays"
                 type="number"
@@ -172,7 +175,6 @@ export function FormDefaultsEditor({
         <div className="mt-4 space-y-4">
           <div>
             <Label htmlFor="defaultNotes" className="text-sm font-medium">Default notes</Label>
-            <p className="text-xs text-muted-foreground">Pre-filled in the Notes field on new documents.</p>
             <textarea
               id="defaultNotes"
               value={defaultNotes}
@@ -185,7 +187,6 @@ export function FormDefaultsEditor({
           </div>
           <div>
             <Label htmlFor="defaultTerms" className="text-sm font-medium">Default terms</Label>
-            <p className="text-xs text-muted-foreground">Pre-filled in the Terms field on new documents.</p>
             <textarea
               id="defaultTerms"
               value={defaultTerms}

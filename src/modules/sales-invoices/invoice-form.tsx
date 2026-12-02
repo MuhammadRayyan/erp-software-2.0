@@ -46,6 +46,7 @@ import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { InfoTip } from "@/components/ui/info-tip";
 
 type CustomerOption = { id: string; name: string; defaultCurrencyCode: string | null; paymentTermsDays: number; creditLimitMinor: number | null };
 type AccountOption = { id: string; name: string };
@@ -420,22 +421,22 @@ export function InvoiceForm({
           </div>
 
           {!invoiceId && totalAvailableCreditMinor > 0 && (
-            <div className="md:col-span-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm dark:bg-emerald-950/25">
+            <div className="md:col-span-3 rounded-lg border border-success/30 bg-success/10 p-3 text-sm">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="flex items-start gap-2.5">
-                  <Coins className="size-5 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
+                  <Coins className="size-5 shrink-0 text-success mt-0.5" />
                   <div>
-                    <p className="font-semibold text-emerald-900 dark:text-emerald-200">
+                    <p className="font-semibold text-success">
                       Customer Advance Credit Available: {formatMoney(totalAvailableCreditMinor, currencyCode, minorUnit)}
                     </p>
-                    <p className="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">
+                    <p className="mt-0.5 text-xs text-success">
                       {currentCustomerCredits.length === 1
                         ? `Receipt ${currentCustomerCredits[0].receiptNumber} (${formatDate(currentCustomerCredits[0].date)}) has unallocated advance funds.`
                         : `${currentCustomerCredits.length} receipts have unallocated advance funds. Credit will be applied automatically upon posting.`}
                     </p>
                   </div>
                 </div>
-                <label className="flex items-center gap-2 cursor-pointer select-none font-medium text-emerald-900 dark:text-emerald-200">
+                <label className="flex items-center gap-2 cursor-pointer select-none font-medium text-success">
                   <Controller
                     control={control}
                     name="applyAvailableCredit"
@@ -503,14 +504,16 @@ export function InvoiceForm({
           />
 
           <div className="space-y-1.5">
-            <Label htmlFor="supplyEmirate">Supply Emirate</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="supplyEmirate">Supply Emirate</Label>
+              <InfoTip label="About supply emirate">The emirate where the supply takes place. It decides which box of the VAT return standard-rated sales go into. Leave it on the business default unless this sale is different.</InfoTip>
+            </div>
             <SelectNative id="supplyEmirate" {...register("supplyEmirate")}>
               <option value="">Use business default</option>
               {emirates.map((emirate) => (
                 <option key={emirate} value={emirate}>{emirateLabels[emirate]}</option>
               ))}
             </SelectNative>
-            <p className="text-xs text-muted-foreground">Reviewed for standard-rated Sales reporting.</p>
           </div>
 
           <div className="space-y-1.5">
@@ -697,7 +700,7 @@ export function InvoiceForm({
         >
           {documentStatus === "posted" ? (
             <Button permission={["save", "post"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}>
-              {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Save Changes
+              {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Save changes
             </Button>
           ) : (
             <div className="flex flex-wrap items-center gap-2">

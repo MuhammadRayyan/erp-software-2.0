@@ -16,7 +16,7 @@ export async function resetBusinessPreferences(businessId: string) {
 
   try {
     const deleted = clearPreferences(businessId, session.user.id);
-    revalidatePath(`/b/${businessId}/settings/preferences`, "page");
+    revalidatePath(`/b/${businessId}/settings/profile`, "page");
     return { ok: true as const, deleted };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to reset preferences.";

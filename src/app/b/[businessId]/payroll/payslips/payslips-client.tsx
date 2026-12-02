@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { BookCheck, FileSpreadsheet, Play, Plus } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -27,7 +27,7 @@ export function PayslipsClient({ businessId, payslips, employees, currency }: Pa
     <>
       <PageHeader
         title="Payslips"
-        description="Employee wage slips, earnings breakdowns, deductions, and General Ledger posting."
+        description="Employee payslips: earnings, deductions and posting to the books."
       >
         <Button permission="export" variant="secondary" onClick={() => setWpsOpen(true)}>
           <FileSpreadsheet className="size-4 text-primary" /> Export WPS (.SIF)

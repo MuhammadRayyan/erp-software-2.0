@@ -1,39 +1,29 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { LoaderCircle, Mail, Paperclip, Send } from "lucide-react";
+import { useState } from "react";
+import { Eye, ExternalLink, Mail, Paperclip, PenLine, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import {
-  DialogContent,
-  DialogDescription,
-  DialogRoot,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { FormError } from "@/components/form-error";
 import { cn } from "@/lib/cn";
 import { sendDocumentEmailAction } from "./actions";
+import { documentEmailLabel } from "./email-document-labels";
+import { renderEmail } from "./email-layout";
+import type { DocumentEmailDefaults } from "./email-defaults";
 
-export interface DocumentEmailDefaults {
-  to: string;
-  subject: string;
-  bodyHtml: string;
-  bodyText: string;
-}
+export type { DocumentEmailDefaults };
 
 /**
- * Compose-and-send dialog for sales document emails. The page passes the
- * prefilled defaults (computed server-side from the document record); the
- * dialog owns the editing state, validates client-side first (cheap checks),
- * then calls the server action which validates again, generates the PDF
- * attachment (if requested), and dispatches via `sendEmail`.
- *
- * The dialog re-syncs local state when `defaults` changes (e.g. when the
- * user opens the modal on a different document) using the React-recommended
- * "adjust state during render" pattern with a `key` guard.
+ * Compose window for emailing a document. The message (with the signature
+ * already added below it) is edited as formatted text, never as HTML source.
+ * On send, the server cleans the message, wraps it in the business's email
+ * layout, attaches the PDF and records it in Sent Emails.
  */
 export function DocumentEmailDialog({
   open,
@@ -52,199 +42,344 @@ export function DocumentEmailDialog({
   documentId: string;
   documentNumber: string;
   defaults: DocumentEmailDefaults;
-  /** Whether the PDF attachment checkbox is enabled. Defaults to true. */
+  /** Whether the PDF can be attached. Defaults to true. */
   pdfAvailable?: boolean;
 }) {
   const router = useRouter();
   const [to, setTo] = useState(defaults.to);
   const [cc, setCc] = useState("");
+  const [bcc, setBcc] = useState("");
+  const [showCc, setShowCc] = useState(false);
+  const [showBcc, setShowBcc] = useState(false);
   const [subject, setSubject] = useState(defaults.subject);
-  const [bodyHtml, setBodyHtml] = useState(defaults.bodyHtml);
+  const [messageHtml, setMessageHtml] = useState(`${defaults.messageHtml}${defaults.signatureHtml}`);
+  const [editorKey, setEditorKey] = useState(0);
   const [attachPdf, setAttachPdf] = useState(true);
+  const [sendCopyToMe, setSendCopyToMe] = useState(false);
+  const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
-  const [pending, startTransition] = useTransition();
   const withPdf = pdfAvailable !== false;
+  const fileName = `${documentNumber}.pdf`;
+  const pdfUrl = `/api/businesses/${businessId}/documents/${documentType}/${documentId}/pdf`;
 
-  // Re-sync when defaults change (page passes new defaults on document change).
-  // React-recommended "adjust state during render" pattern with a key guard so
-  // the dialog resets cleanly when re-opened for a different document.
+  // Reset when the page hands over defaults for another document.
   const [defaultsKey, setDefaultsKey] = useState(defaults);
   if (defaults !== defaultsKey) {
     setDefaultsKey(defaults);
     setTo(defaults.to);
     setCc("");
+    setBcc("");
+    setShowCc(false);
+    setShowBcc(false);
     setSubject(defaults.subject);
-    setBodyHtml(defaults.bodyHtml);
+    setMessageHtml(`${defaults.messageHtml}${defaults.signatureHtml}`);
+    setEditorKey((key) => key + 1);
     setAttachPdf(true);
+    setSendCopyToMe(false);
+    setPreview(false);
     setError("");
     setFieldErrors({});
   }
 
-  // Clear field errors when the user edits the corresponding field.
-  useEffect(() => {
-    if (fieldErrors.to) {
-      const next = { ...fieldErrors };
-      delete next.to;
-      setFieldErrors(next);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [to]);
-  useEffect(() => {
-    if (fieldErrors.subject) {
-      const next = { ...fieldErrors };
-      delete next.subject;
-      setFieldErrors(next);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subject]);
+  const clearFieldError = (field: string) =>
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
 
-  async function handleSend() {
+  /** Checks the fields before the window closes, so most mistakes are fixed in place. */
+  function validate(): Record<string, string[]> {
+    const errors: Record<string, string[]> = {};
+    const toList = splitAddresses(to);
+    if (toList.length === 0) errors.to = ["Enter at least one recipient."];
+    else if (!toList.every(isEmailAddress)) errors.to = ["Enter valid email addresses separated by commas."];
+    if (cc.trim() && !splitAddresses(cc).every(isEmailAddress)) errors.cc = ["Enter valid Cc addresses separated by commas."];
+    if (bcc.trim() && !splitAddresses(bcc).every(isEmailAddress)) errors.bcc = ["Enter valid Bcc addresses separated by commas."];
+    if (!subject.trim()) errors.subject = ["Subject is required."];
+    if (!hasMessageContent(messageHtml)) errors.messageHtml = ["Write a message before sending."];
+    return errors;
+  }
+
+  function showErrors(errors: Record<string, string[]>) {
+    setFieldErrors(errors);
+    if (errors.cc) setShowCc(true);
+    if (errors.bcc) setShowBcc(true);
+    if (errors.messageHtml) setPreview(false);
+  }
+
+  /**
+   * Sending (PDF + mail server) can take several seconds, so it runs in the
+   * background: the window closes at once and a notification reports the
+   * result, with a link to the Sent Emails record when something went wrong.
+   */
+  function handleSend() {
     setError("");
+    const errors = validate();
+    if (Object.keys(errors).length > 0) {
+      showErrors(errors);
+      return;
+    }
     setFieldErrors({});
-    startTransition(async () => {
-      try {
-        const result = await sendDocumentEmailAction(businessId, documentType, documentId, documentNumber, {
-          to,
-          cc,
-          subject,
-          bodyHtml,
-          bodyText: "",
-          attachPdf: withPdf ? attachPdf : false,
-        });
+    onOpenChange(false);
+
+    const toastId = toast.loading(`Sending ${documentNumber}…`);
+    const releaseGuard = holdPageWhileSending();
+    sendDocumentEmailAction(businessId, documentType, documentId, documentNumber, {
+      to,
+      cc,
+      bcc,
+      sendCopyToMe,
+      subject,
+      messageHtml,
+      attachPdf: withPdf ? attachPdf : false,
+    })
+      .then((result) => {
         if (!result.ok) {
+          // Nothing was sent (e.g. the PDF could not be made). Keep the draft so it can be fixed.
           setError(result.error);
-          if (result.fieldErrors) setFieldErrors(result.fieldErrors);
+          if (result.fieldErrors) showErrors(result.fieldErrors);
+          toast.error(`${documentNumber} was not sent`, {
+            id: toastId,
+            description: result.error,
+            duration: 12_000,
+            action: { label: "Edit email", onClick: () => onOpenChange(true) },
+          });
           return;
         }
+        const recordUrl = `/b/${businessId}/emails/${result.emailId}`;
         if (result.status === "sent") {
-          toast.success(`Email sent for ${documentNumber}.`, {
-            description: "A copy is saved in Sent Emails.",
-            action: {
-              label: "View",
-              onClick: () => router.push(`/b/${businessId}/emails/${result.emailId}`),
-            },
+          toast.success(`${documentNumber} sent`, {
+            id: toastId,
+            description: `To ${to}`,
+            action: { label: "View", onClick: () => router.push(recordUrl) },
           });
+          router.refresh();
         } else {
-          toast.error(`Email delivery failed for ${documentNumber}.`, {
-            description: result.errorMessage ?? "Unknown error.",
+          toast.error(`${documentNumber} was not sent`, {
+            id: toastId,
+            description: result.failureReason ?? "The mail server didn't accept the message.",
+            duration: 15_000,
+            action: { label: "See why", onClick: () => router.push(recordUrl) },
           });
+          router.refresh();
         }
-        onOpenChange(false);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Action failed to execute.");
-      }
-    });
+      })
+      .catch(() => {
+        toast.error(`${documentNumber} was not sent`, {
+          id: toastId,
+          description: "The connection was interrupted. Check Sent Emails before trying again.",
+          duration: 15_000,
+          action: { label: "Sent Emails", onClick: () => router.push(`/b/${businessId}/emails`) },
+        });
+      })
+      .finally(releaseGuard);
   }
 
+  const previewHtml = preview
+    ? renderEmail(defaults.emailStyle, {
+        businessName: defaults.businessName,
+        documentLabel: documentEmailLabel(documentType),
+        documentNumber,
+        messageHtml,
+        attachmentName: withPdf && attachPdf ? fileName : null,
+      })
+    : "";
+
   return (
-    <DialogRoot open={open} onOpenChange={(next) => { if (!pending) onOpenChange(next); }}>
-      <DialogContent className="max-w-2xl">
+    <DialogRoot open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
         <DialogTitle className="flex items-center gap-2">
           <Mail className="size-4 text-muted-foreground" />
-          Email Document {documentNumber}
+          Email {documentNumber}
         </DialogTitle>
-        <DialogDescription>
-          Send this document and a PDF copy to the customer. A copy is saved to the Sent Emails log for audit.
-        </DialogDescription>
+        <DialogDescription>Check the message, then send. A copy is kept in Sent Emails.</DialogDescription>
 
         <div className="mt-4 space-y-4">
-          <div>
-            <Label htmlFor="email-to" className="mb-1 block text-xs font-medium text-muted-foreground">
-              To <span className="text-danger">*</span>
-            </Label>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label htmlFor="email-to" className="text-[13px] font-medium text-foreground">
+                To<span className="ml-0.5 text-danger" aria-hidden="true">*</span>
+              </label>
+              <div className="flex items-center gap-1 text-xs">
+                {!showCc ? (
+                  <button type="button" className="rounded px-1.5 py-0.5 font-medium text-muted-foreground hover:bg-surface-muted hover:text-foreground" onClick={() => setShowCc(true)}>
+                    Cc
+                  </button>
+                ) : null}
+                {!showBcc ? (
+                  <button type="button" className="rounded px-1.5 py-0.5 font-medium text-muted-foreground hover:bg-surface-muted hover:text-foreground" onClick={() => setShowBcc(true)}>
+                    Bcc
+                  </button>
+                ) : null}
+              </div>
+            </div>
             <Input
               id="email-to"
-              type="text"
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => { setTo(e.target.value); clearFieldError("to"); }}
               placeholder="customer@example.com"
               aria-invalid={Boolean(fieldErrors.to)}
               className={cn(fieldErrors.to && "border-danger")}
             />
-            {fieldErrors.to?.[0] && <p className="mt-1 text-xs text-danger">{fieldErrors.to[0]}</p>}
+            {fieldErrors.to?.[0] ? <p className="field-error">{fieldErrors.to[0]}</p> : null}
           </div>
 
-          <div>
-            <Label htmlFor="email-cc" className="mb-1 block text-xs font-medium text-muted-foreground">
-              CC <span className="text-muted-foreground/60">(optional)</span>
-            </Label>
-            <Input
-              id="email-cc"
-              type="text"
-              value={cc}
-              onChange={(e) => setCc(e.target.value)}
-              placeholder="cc@example.com"
-            />
-          </div>
-
-          <div>
-            <Label htmlFor="email-subject" className="mb-1 block text-xs font-medium text-muted-foreground">
-              Subject <span className="text-danger">*</span>
-            </Label>
-            <Input
-              id="email-subject"
-              type="text"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              aria-invalid={Boolean(fieldErrors.subject)}
-              className={cn(fieldErrors.subject && "border-danger")}
-            />
-            {fieldErrors.subject?.[0] && <p className="mt-1 text-xs text-danger">{fieldErrors.subject[0]}</p>}
-          </div>
-
-          <div>
-            <Label htmlFor="email-body" className="mb-1 block text-xs font-medium text-muted-foreground">
-              Message body
-            </Label>
-            <textarea
-              id="email-body"
-              value={bodyHtml}
-              onChange={(e) => setBodyHtml(e.target.value)}
-              rows={8}
-              className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm leading-6 text-foreground transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              spellCheck={false}
-            />
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              Body is rendered as HTML in the recipient&apos;s inbox. Newlines are auto-converted.
-            </p>
-          </div>
-
-          {withPdf && (
-            <label className="flex cursor-pointer items-center gap-2.5 rounded-md border border-border bg-surface-muted/30 px-3 py-2 text-sm">
-              <input
-                type="checkbox"
-                checked={attachPdf}
-                onChange={(e) => setAttachPdf(e.target.checked)}
-                className="size-4 rounded border-border text-primary focus-visible:ring-2 focus-visible:ring-ring"
-              />
-              <Paperclip className="size-4 text-muted-foreground" />
-              <span>Attach <strong>{documentNumber}.pdf</strong></span>
-              <span className="ml-auto text-xs text-muted-foreground">PDF copy of the document</span>
-            </label>
-          )}
-
-          {error && <FormError message={error} />}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              variant="secondary"
-              disabled={pending}
-              onClick={(e) => { e.stopPropagation(); onOpenChange(false); }}
+          {showCc ? (
+            <FormField label="Cc" htmlFor="email-cc" error={fieldErrors.cc?.[0]}>
+              <Input id="email-cc" autoFocus value={cc} onChange={(e) => { setCc(e.target.value); clearFieldError("cc"); }} placeholder="Separate addresses with commas" />
+            </FormField>
+          ) : null}
+          {showBcc ? (
+            <FormField
+              label="Bcc"
+              htmlFor="email-bcc"
+              error={fieldErrors.bcc?.[0]}
+              info="People in Bcc receive the email, but other recipients don't see that they were included."
             >
+              <Input id="email-bcc" autoFocus value={bcc} onChange={(e) => { setBcc(e.target.value); clearFieldError("bcc"); }} placeholder="Separate addresses with commas" />
+            </FormField>
+          ) : null}
+
+          <FormField label="Subject" htmlFor="email-subject" required error={fieldErrors.subject?.[0]}>
+            <Input id="email-subject" value={subject} onChange={(e) => { setSubject(e.target.value); clearFieldError("subject"); }} />
+          </FormField>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span id="email-message-label" className="text-[13px] font-medium text-foreground">
+                Message
+              </span>
+              <div role="tablist" aria-label="Message view" className="inline-flex rounded-md border border-border bg-surface-muted p-0.5 text-xs">
+                {[
+                  { value: false, label: "Write", icon: PenLine },
+                  { value: true, label: "Preview", icon: Eye },
+                ].map((option) => (
+                  <button
+                    key={option.label}
+                    type="button"
+                    role="tab"
+                    aria-selected={preview === option.value}
+                    onClick={() => setPreview(option.value)}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-[5px] px-2.5 py-1 font-medium transition-colors",
+                      preview === option.value ? "bg-surface-raised text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <option.icon className="size-3.5" />
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className={cn(preview && "hidden")}>
+              <RichTextEditor
+                key={editorKey}
+                id="email-message"
+                ariaLabel="Message"
+                defaultValue={messageHtml}
+                onChange={(html) => { setMessageHtml(html); clearFieldError("messageHtml"); }}
+                placeholder="Write your message…"
+                invalid={Boolean(fieldErrors.messageHtml)}
+                minHeightClass="min-h-56"
+              />
+            </div>
+            {preview ? (
+              <iframe
+                title="Email preview"
+                sandbox=""
+                srcDoc={previewHtml}
+                className="h-[28rem] w-full rounded-md border border-border bg-white"
+              />
+            ) : null}
+            {fieldErrors.messageHtml?.[0] ? <p className="field-error">{fieldErrors.messageHtml[0]}</p> : null}
+          </div>
+
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            {withPdf ? (
+              <div className="flex items-center gap-2.5 text-sm">
+                <Checkbox id="email-attach" checked={attachPdf} onCheckedChange={(value) => setAttachPdf(value === true)} />
+                <label htmlFor="email-attach" className="flex cursor-pointer items-center gap-1.5">
+                  <Paperclip className="size-4 text-muted-foreground" />
+                  Attach <span className="font-medium">{fileName}</span>
+                </label>
+                <a
+                  href={pdfUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  View
+                  <ExternalLink className="size-3" />
+                </a>
+              </div>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2.5 text-sm">
+              <Checkbox id="email-copy-me" checked={sendCopyToMe} onCheckedChange={(value) => setSendCopyToMe(value === true)} />
+              <label htmlFor="email-copy-me" className="cursor-pointer">
+                Send me a copy
+              </label>
+            </div>
+          </div>
+
+          {error ? <FormError message={error} /> : null}
+
+          <div className="flex justify-end gap-2 border-t border-border pt-4">
+            <Button variant="secondary" onClick={(e) => { e.stopPropagation(); onOpenChange(false); }}>
               Cancel
             </Button>
             <Button
-              onClick={(e) => { e.stopPropagation(); e.preventDefault(); handleSend(); }}
-              disabled={pending}
               type="button"
+              onClick={(e) => { e.stopPropagation(); e.preventDefault(); handleSend(); }}
             >
-              {pending ? <LoaderCircle className="size-4 animate-spin" /> : <Send className="size-4" />}
-              {pending ? "Sending…" : "Send Email"}
+              <Send className="size-4" />
+              Send
             </Button>
           </div>
         </div>
       </DialogContent>
     </DialogRoot>
   );
+}
+
+const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function splitAddresses(raw: string): string[] {
+  return raw
+    .split(/[,;]/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => part.match(/<([^>]+)>/)?.[1]?.trim() ?? part);
+}
+
+function isEmailAddress(value: string) {
+  return ADDRESS.test(value);
+}
+
+function hasMessageContent(html: string) {
+  if (/<img\s/i.test(html)) return true;
+  return html.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim().length > 0;
+}
+
+let sendsInFlight = 0;
+function warnBeforeLeaving(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = "";
+}
+
+/** While an email is still being sent, closing or reloading the tab asks first. */
+function holdPageWhileSending() {
+  sendsInFlight += 1;
+  if (sendsInFlight === 1) window.addEventListener("beforeunload", warnBeforeLeaving);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    sendsInFlight -= 1;
+    if (sendsInFlight === 0) window.removeEventListener("beforeunload", warnBeforeLeaving);
+  };
 }

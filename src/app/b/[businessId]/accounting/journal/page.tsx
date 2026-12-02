@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { BookOpen, Coins, SlidersHorizontal } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -46,7 +46,7 @@ export default async function JournalPage({ params }: { params: Promise<{ busine
         <EmptyState
           icon={<BookOpen className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No journal entries yet"
-          description="Post a Sales Invoice or Receipt to create the first balanced entry."
+          description="Entries appear here when you post invoices, bills, receipts or payments."
         />
       )}
     </div>

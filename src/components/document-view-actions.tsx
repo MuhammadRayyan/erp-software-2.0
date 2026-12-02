@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Ban, CheckCircle2, ChevronDown, Copy, Download, FileEdit, FileText, Mail, MoreHorizontal, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useActionPermission } from "@/components/permissions-provider";

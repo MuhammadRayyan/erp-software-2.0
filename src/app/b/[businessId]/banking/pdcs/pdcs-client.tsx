@@ -429,7 +429,7 @@ export function PdcsClient({
     <div className="page-container space-y-6">
       <PageHeader
         title="Post-Dated Cheques (PDC)"
-        description="Track held, deposited, cleared, and bounced customer & supplier cheques with automated clearing account entries."
+        description="Track customer and supplier cheques from received to cleared or bounced."
       >
         <Button permission="create" onClick={() => setCreateOpen(true)}>
           <Plus className="size-4" /> Register PDC

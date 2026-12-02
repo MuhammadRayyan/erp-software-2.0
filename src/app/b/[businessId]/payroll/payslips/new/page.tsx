@@ -34,7 +34,7 @@ export default async function NewPayslipPage({
     <div className="page-container space-y-6">
       <PageHeader
         title="New Payslip"
-        description="Create an individual employee wage slip with customized earnings and deduction lines."
+        description="Create a payslip for one employee."
       />
       <PayslipForm
         businessId={businessId}

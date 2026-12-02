@@ -73,14 +73,16 @@ test.describe("E-invoicing (mock provider)", () => {
     });
 
     await page.goto(`/b/${businessId}/settings/einvoicing`);
-    await expect(page.getByRole("heading", { name: /E-invoicing/ })).toBeVisible();
+    // E-invoicing settings are a tab of Tax.
+    await expect(page.getByRole("heading", { name: /^Tax/ })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /E-invoicing/ })).toHaveAttribute("data-state", "active");
     await page.getByLabel("Enable e-invoicing").click();
     await page.locator("#einv-reg-type").selectOption("TL");
     await page.locator("#einv-reg-authority").fill("Dubai Department of Economy and Tourism");
     await page.locator("#einv-payment").selectOption("10");
     await page.locator("#einv-scenario").selectOption("provider_rejected");
     await page.getByRole("button", { name: "Save e-invoicing settings" }).click();
-    await expect(page.getByText("On · mock")).toBeVisible();
+    await expect(page.getByRole("tab", { name: /E-invoicing/ }).getByLabel("On")).toBeVisible();
     await shot(page, "01-settings");
 
     // Posted before e-invoicing was enabled: the header badge opens the tab.
@@ -234,7 +236,7 @@ test.describe("E-invoicing (mock provider)", () => {
     const rate = page.getByLabel("Line 1 rate", { exact: true });
     await expect(rate).toHaveValue("800.00"); // the form fills its saved values after it mounts
     await rate.fill("820.00");
-    await page.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await page.waitForURL((url) => url.pathname.endsWith(`/sales/invoices/${overdueId}`));
     await page.getByRole("link", { name: /Amended 1×/ }).click();
     await expect(page).toHaveURL(/tab=operations/);

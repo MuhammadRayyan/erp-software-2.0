@@ -155,10 +155,10 @@ export function ApplyAdvanceCreditDialog({
   }
 
   return (
-    <div className="mb-5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4 text-sm dark:bg-emerald-950/20">
+    <div className="mb-5 rounded-lg border border-success/30 bg-success/5 p-4 text-sm">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <div className="mt-0.5 rounded-full bg-emerald-500/10 p-1.5 text-emerald-600 dark:text-emerald-400">
+          <div className="mt-0.5 rounded-full bg-success/10 p-1.5 text-success">
             <Coins className="size-5" />
           </div>
           <div>
@@ -171,13 +171,13 @@ export function ApplyAdvanceCreditDialog({
 
         <DialogRoot open={open} onOpenChange={handleOpenChange}>
           <DialogTrigger asChild>
-            <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white shrink-0">
+            <Button size="sm" className="bg-success hover:bg-success text-white shrink-0">
               <Coins className="mr-1.5 size-4" /> {labels.triggerLabel}
             </Button>
           </DialogTrigger>
           <DialogContent className="max-w-lg">
             <DialogTitle className="flex items-center gap-2">
-              <Coins className="size-5 text-emerald-600" /> {labels.dialogTitle}
+              <Coins className="size-5 text-success" /> {labels.dialogTitle}
             </DialogTitle>
             <DialogDescription>{labels.dialogDescription}</DialogDescription>
 
@@ -209,7 +209,7 @@ export function ApplyAdvanceCreditDialog({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">{labels.unallocatedCreditLabel}</span>
-                  <span className="font-semibold tabular text-emerald-600 dark:text-emerald-400">
+                  <span className="font-semibold tabular text-success">
                     {selectedItem
                       ? formatMoney(selectedItem.unallocatedAmountMinor, currencyCode, minorUnit)
                       : "—"}
@@ -255,7 +255,7 @@ export function ApplyAdvanceCreditDialog({
                 <Button
                   type="submit"
                   disabled={isPending}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                  className="bg-success hover:bg-success text-white"
                 >
                   {isPending ? (
                     <LoaderCircle className="mr-1.5 size-4 animate-spin" />

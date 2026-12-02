@@ -4,6 +4,7 @@ import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { renderStatementPdf } from "@/modules/document-templates/template-registry";
+import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { getCustomer } from "@/modules/customers/customer-service";
 import { getCustomerStatement, getCustomerAging } from "@/modules/reports/customer-statement-service";
 import type { StatementTemplateData } from "@/modules/document-templates/react-pdf/statement-template";
@@ -48,6 +49,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
   try {
     const data: StatementTemplateData = {
       companyName: access.business.name,
+      // The business profile logo, used when the template has no logo of its own.
+      logoUrl: getBusinessProfile(businessId, session.user.id).logoUrl || undefined,
       customerName: customer.name,
       customerAddress: formatPartyAddress(customer) || undefined,
       customerTrn: customer.trn || undefined,

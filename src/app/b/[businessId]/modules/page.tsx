@@ -6,7 +6,7 @@ import { getDashboardCounts } from "@/modules/reports/report-service";
 import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-service";
 import { isNavPathVisible } from "@/components/app-shell/nav-customization";
 import { FileText, ShoppingCart, ReceiptText, Truck, FileInput, Package, Banknote, Scale, ContactRound } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 
 export default async function ModulesPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;

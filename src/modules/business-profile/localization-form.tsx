@@ -88,9 +88,6 @@ export function LocalizationForm({
           <Calendar className="size-4 text-primary" />
           <h2 className="text-base font-semibold text-foreground">Date Format</h2>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Choose the preferred date display format for tables, printouts, and reports across this business.
-        </p>
         <div className="grid gap-3 sm:grid-cols-2">
           {DATE_FORMAT_OPTIONS.map((opt) => (
             <label

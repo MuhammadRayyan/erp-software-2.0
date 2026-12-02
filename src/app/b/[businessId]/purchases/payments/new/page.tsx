@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { ArrowLeft } from "lucide-react";
 import { requireModule } from "@/core/permissions/require-module";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
@@ -54,7 +54,7 @@ export default async function NewSupplierPaymentPage({
         <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
         <h1 className="page-title">Record Supplier Payment</h1>
         <p className="page-description">
-          Allocate payments across multiple open purchase bills, or record an unallocated vendor prepayment deposit.
+          Pay one or more supplier bills, or record an advance payment.
         </p>
       </div>
       <SupplierPaymentForm

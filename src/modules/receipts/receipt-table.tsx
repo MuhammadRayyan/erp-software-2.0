@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { StatusBadge } from "@/components/status-badge";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatDate, formatMoney, minorToDecimalString } from "@/core/format";

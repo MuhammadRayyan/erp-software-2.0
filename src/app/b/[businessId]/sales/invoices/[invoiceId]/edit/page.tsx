@@ -1,5 +1,5 @@
 import { listPaymentBankAccounts } from "@/modules/banking/bank-account-service";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { toast } from "sonner";
 import {
   History,
@@ -57,31 +57,31 @@ function getActionBadge(action: string) {
   switch (action) {
     case "posted":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+        <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
           <CheckCircle2 className="size-3" /> Posted
         </span>
       );
     case "created":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300">
+        <span className="inline-flex items-center gap-1 rounded-full bg-info/10 px-2 py-0.5 text-xs font-medium text-info">
           <PlusCircle className="size-3" /> Created
         </span>
       );
     case "voided":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+        <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger">
           <XCircle className="size-3" /> Voided
         </span>
       );
     case "deleted":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-xs font-medium text-red-700 dark:text-red-300">
+        <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger">
           <Trash2 className="size-3" /> Deleted
         </span>
       );
     case "emailed":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-300">
+        <span className="inline-flex items-center gap-1 rounded-full bg-info/10 px-2 py-0.5 text-xs font-medium text-info">
           <Mail className="size-3" /> Emailed
         </span>
       );
@@ -106,7 +106,7 @@ function getActionBadge(action: string) {
     case "updated":
     default:
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+        <span className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
           <RefreshCw className="size-3" /> Updated
         </span>
       );
@@ -476,10 +476,10 @@ export function ActivityLogClient({
 
         <div className="rounded-lg border border-border bg-surface-raised p-4 transition-all">
           <div className="flex items-center gap-2 text-muted-foreground">
-            <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+            <CheckCircle2 className="size-4 text-success" />
             <span className="text-xs font-medium uppercase tracking-wider">Postings</span>
           </div>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
+          <p className="mt-2 text-2xl font-bold tracking-tight text-success">
             {data.metrics.postedCount.toLocaleString()}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">Invoices & payments posted</p>
@@ -487,10 +487,10 @@ export function ActivityLogClient({
 
         <div className="rounded-lg border border-border bg-surface-raised p-4 transition-all">
           <div className="flex items-center gap-2 text-muted-foreground">
-            <PlusCircle className="size-4 text-sky-600 dark:text-sky-400" />
+            <PlusCircle className="size-4 text-info" />
             <span className="text-xs font-medium uppercase tracking-wider">Created</span>
           </div>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-sky-600 dark:text-sky-400">
+          <p className="mt-2 text-2xl font-bold tracking-tight text-info">
             {data.metrics.createdCount.toLocaleString()}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">Drafts & new records</p>
@@ -498,10 +498,10 @@ export function ActivityLogClient({
 
         <div className="rounded-lg border border-border bg-surface-raised p-4 transition-all">
           <div className="flex items-center gap-2 text-muted-foreground">
-            <XCircle className="size-4 text-rose-600 dark:text-rose-400" />
+            <XCircle className="size-4 text-danger" />
             <span className="text-xs font-medium uppercase tracking-wider">Voided</span>
           </div>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-rose-600 dark:text-rose-400">
+          <p className="mt-2 text-2xl font-bold tracking-tight text-danger">
             {data.metrics.voidedCount.toLocaleString()}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">Reversals & cancellations</p>
@@ -561,7 +561,7 @@ export function ActivityLogClient({
                   <span
                     className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                       retentionSettings.retentionEnabled
-                        ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        ? "bg-success/10 text-success"
                         : "bg-surface-muted text-muted-foreground"
                     }`}
                   >
@@ -571,7 +571,7 @@ export function ActivityLogClient({
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Automate log retention compliance and storage pruning across organizational operational events.
+                  Delete old activity automatically to keep the log small.
                 </p>
               </div>
             </div>
@@ -603,9 +603,6 @@ export function ActivityLogClient({
                     <label htmlFor="retentionEnabled" className="text-xs font-semibold text-foreground cursor-pointer">
                       Enable Automated Retention
                     </label>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Automatically schedule background cleanup for logs older than the threshold.
-                    </p>
                   </div>
                 </div>
 
@@ -649,17 +646,14 @@ export function ActivityLogClient({
               </div>
 
               {/* Actions row */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40">
-                <p className="text-[11px] text-muted-foreground">
-                  Changes take effect immediately across all workspace activity logs.
-                </p>
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border/40">
                 <div className="flex items-center gap-2">
                   <Button
                     variant="secondary"
                     size="sm"
                     onClick={handlePruneLogs}
                     disabled={isPruningLogs}
-                    className="text-xs gap-1.5 text-rose-600 hover:text-rose-700 hover:bg-rose-500/10 dark:text-rose-400"
+                    className="text-xs gap-1.5 text-danger hover:text-danger hover:bg-danger/10"
                   >
                     <Trash2 className="size-3.5" />
                     <span>{isPruningLogs ? "Pruning..." : "Prune Expired Logs Now"}</span>

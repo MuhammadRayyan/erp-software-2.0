@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { AlertTriangle, ArrowRight, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { formatMoney } from "@/core/format";
 import type { CashFlowForecastData } from "@/modules/reports/cash-flow-forecast-service";
@@ -68,9 +68,9 @@ export function CashFlowRunwayView({
         <div className="rounded-lg border border-border/70 bg-surface-raised p-3.5">
           <div className="flex items-center justify-between">
             <span className="text-xs text-muted-foreground">Expected Inflows (30d)</span>
-            <TrendingUp className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+            <TrendingUp className="size-3.5 text-success" />
           </div>
-          <p className="money mt-1 text-lg font-semibold text-emerald-600 dark:text-emerald-400">
+          <p className="money mt-1 text-lg font-semibold text-success">
             +{formatMoney(summary.totalInflowsMinor, currency)}
           </p>
           <span className="text-[11px] text-muted-foreground">
@@ -81,9 +81,9 @@ export function CashFlowRunwayView({
         <div className="rounded-lg border border-border/70 bg-surface-raised p-3.5">
           <div className="flex items-center justify-between">
             <span className="text-xs text-muted-foreground">Expected Outflows (30d)</span>
-            <TrendingDown className="size-3.5 text-amber-600 dark:text-amber-400" />
+            <TrendingDown className="size-3.5 text-warning" />
           </div>
-          <p className="money mt-1 text-lg font-semibold text-amber-600 dark:text-amber-400">
+          <p className="money mt-1 text-lg font-semibold text-warning">
             -{formatMoney(summary.totalOutflowsMinor, currency)}
           </p>
           <span className="text-[11px] text-muted-foreground">
@@ -105,8 +105,8 @@ export function CashFlowRunwayView({
           <span
             className={`text-[11px] font-medium ${
               netIsPositive
-                ? "text-emerald-600 dark:text-emerald-400"
-                : "text-amber-600 dark:text-amber-400"
+                ? "text-success"
+                : "text-warning"
             }`}
           >
             {netIsPositive ? "Net positive +" : "Net change "}

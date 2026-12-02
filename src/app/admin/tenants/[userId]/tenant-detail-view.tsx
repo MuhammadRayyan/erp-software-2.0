@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -235,15 +235,15 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
                 {details.user.name}
               </h1>
               {details.user.isSuperAdmin ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-300">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/10 px-2.5 py-0.5 text-xs font-semibold text-warning">
                   <ShieldCheck className="size-3.5" /> Platform Root Super-Admin
                 </span>
               ) : isSuspended ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-300">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/10 px-2.5 py-0.5 text-xs font-semibold text-warning">
                   <AlertTriangle className="size-3.5" /> Account Suspended
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-0.5 text-xs font-semibold text-success">
                   <CheckCircle className="size-3.5" /> Active Account
                 </span>
               )}
@@ -278,21 +278,21 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
                 <Button
                   size="sm"
                   variant="secondary"
-                  className="gap-2 border-emerald-600/40 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400 text-sm"
+                  className="gap-2 border-success/40 text-success hover:bg-success/10 text-sm"
                   disabled={isPending}
                   onClick={handleReactivate}
                 >
-                  <PlayCircle className="size-4 text-emerald-600" /> Reactivate Account
+                  <PlayCircle className="size-4 text-success" /> Reactivate Account
                 </Button>
               ) : (
                 <Button
                   size="sm"
                   variant="secondary"
-                  className="gap-2 border-amber-600/40 text-amber-700 hover:bg-amber-500/10 dark:text-amber-400 text-sm"
+                  className="gap-2 border-warning/40 text-warning hover:bg-warning/10 text-sm"
                   disabled={isPending}
                   onClick={() => setSuspendModalOpen(true)}
                 >
-                  <PauseCircle className="size-4 text-amber-600" /> Suspend Account
+                  <PauseCircle className="size-4 text-warning" /> Suspend Account
                 </Button>
               )}
             </>
@@ -414,11 +414,11 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
 
                         <td className="px-4 py-3">
                           {isBusinessSuspended ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                            <span className="inline-flex items-center gap-1 rounded bg-warning/10 px-2.5 py-0.5 text-xs font-semibold text-warning">
                               Suspended
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                            <span className="inline-flex items-center gap-1 rounded bg-success/10 px-2.5 py-0.5 text-xs font-semibold text-success">
                               Active
                             </span>
                           )}
@@ -447,7 +447,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
                                 size="sm"
                                 variant="secondary"
                                 disabled={isPending}
-                                className="h-8 text-sm border-emerald-600/40 text-emerald-700"
+                                className="h-8 text-sm border-success/40 text-success"
                                 onClick={() => handleReactivateBusiness(b)}
                               >
                                 Reactivate
@@ -457,7 +457,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
                                 size="sm"
                                 variant="secondary"
                                 disabled={isPending}
-                                className="h-8 text-sm border-amber-600/40 text-amber-700"
+                                className="h-8 text-sm border-warning/40 text-warning"
                                 onClick={() => setBusinessConfirmTarget(b)}
                               >
                                 Suspend
@@ -536,9 +536,9 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
 
                       <td className="px-4 py-3">
                         {su.status === "suspended" ? (
-                          <span className="text-xs font-medium text-amber-600">Suspended</span>
+                          <span className="text-xs font-medium text-warning">Suspended</span>
                         ) : (
-                          <span className="text-xs font-medium text-emerald-600">Active</span>
+                          <span className="text-xs font-medium text-success">Active</span>
                         )}
                       </td>
                     </tr>
@@ -591,7 +591,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
       >
         <DialogContent className="max-w-md">
           <div className="flex items-start gap-3">
-            <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-amber-500/10 text-amber-600">
+            <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-warning/10 text-warning">
               <KeyRound className="size-4" />
             </div>
             <div>
@@ -636,7 +636,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
                       }}
                       className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
                     >
-                      {copied ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+                      {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
                       {copied ? "Copied" : "Copy"}
                     </button>
                   )}

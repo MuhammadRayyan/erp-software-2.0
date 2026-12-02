@@ -63,7 +63,7 @@ export async function saveTaxCodeAction(
     }
     if (taxCodeId) updateTaxCode(businessId, user.id, taxCodeId, parsed.data);
     else createTaxCode(businessId, user.id, parsed.data);
-    revalidatePath(`/b/${businessId}/settings/tax-codes`);
+    revalidatePath(`/b/${businessId}/settings/tax`);
     return {};
   } catch (error) {
     return { error: error instanceof Error ? error.message : "The tax code could not be saved." };
@@ -99,7 +99,7 @@ export async function updateFinancialLockDateAction(
     }
     const { setFinancialLockDate } = await import("./services/financial-lock-service");
     setFinancialLockDate(businessId, user.id, lockDate);
-    revalidatePath(`/b/${businessId}/settings/lock-date`);
+    revalidatePath(`/b/${businessId}/settings/opening-balances`);
     revalidatePath(`/b/${businessId}/settings`);
     return {};
   } catch (error) {

@@ -3,6 +3,8 @@ import { requireModule } from "@/core/permissions/require-module";
 import { NumberingForm } from "@/modules/accounting/components/numbering-form";
 import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 
+export const metadata = { title: "Document numbering" };
+
 export default async function NumberingPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
   const { user } = await requireModule(businessId, "settings");
@@ -10,8 +12,8 @@ export default async function NumberingPage({ params }: { params: Promise<{ busi
   return (
     <SettingsShell
       businessId={businessId}
-      title="Document Numbering Sequences"
-      description="Configure sequential prefixes, zero-padding, and atomic next-number allocators across all 18 sales, purchase, banking, and GL series."
+      title="Document numbering"
+      description="The prefix and next number for each kind of document."
     >
       <NumberingForm businessId={businessId} initial={{
         prefix: settings.invoicePrefix,
