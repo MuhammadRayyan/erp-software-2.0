@@ -123,7 +123,7 @@ export function StatementLineActions({
         ) : null}
 
         {isMoneyIn && (
-          <Button
+          <Button press
             permission="create"
             permissionModule="sales"
             asChild
@@ -138,7 +138,7 @@ export function StatementLineActions({
         )}
 
         {isMoneyOut && (
-          <Button
+          <Button press
             permission="create"
             permissionModule="purchases"
             asChild
@@ -225,7 +225,7 @@ export function StatementLineActions({
                     {formatMoney(Math.abs(candidate.amountMinor), currency)}
                   </p>
                 </div>
-                <Button
+                <Button press
                   permission="edit"
                   size="sm"
                   variant="secondary"

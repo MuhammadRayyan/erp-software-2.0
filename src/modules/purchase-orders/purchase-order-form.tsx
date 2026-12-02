@@ -436,7 +436,7 @@ export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, st
             </Button>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <Button permission={"save"} variant="secondary" type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "draft"), focusFirstInvalidField)}>
+              <Button press permission={"save"} variant="secondary" type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "draft"), focusFirstInvalidField)}>
                 {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} {orderId ? "Save Draft" : "Save Draft Order"}
               </Button>
               {mustSubmitForApproval ? (

@@ -5,7 +5,7 @@ import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet"
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { debounce, useQueryStates } from "nuqs";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { MoreHorizontal, FileEdit, Download, CircleDollarSign, CheckCircle2, FileArchive, Mail, Ban } from "lucide-react";
@@ -543,7 +543,7 @@ export function InvoiceTable({
 
       const handleDownloadZip = async () => {
         try {
-          toast.info("Generating batch PDF archive...");
+          toast.loading("Generating batch PDF archive...", { id: "batch-pdf" });
           const res = await fetch(`/api/businesses/${businessId}/documents/sales-invoice/batch-pdf`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -557,9 +557,9 @@ export function InvoiceTable({
           a.download = `sales-invoices-batch-${getBusinessTodayIso()}.zip`;
           a.click();
           URL.revokeObjectURL(url);
-          toast.success("Download started!");
+          toast.success("Download started.", { id: "batch-pdf" });
         } catch {
-          toast.error("Failed to generate batch PDF archive.");
+          toast.error("Failed to generate batch PDF archive.", { id: "batch-pdf" });
         }
       };
 
@@ -625,7 +625,7 @@ export function InvoiceTable({
               </Button>
             )}
 
-            <Button
+            <Button press
               permission="export"
               type="button"
               variant="secondary"
@@ -649,7 +649,7 @@ export function InvoiceTable({
               <FileArchive className="size-3.5" /> Download ZIP
             </Button>
 
-            <Button permission={"delete"}
+            <Button press permission={"delete"}
               type="button"
               variant="secondary"
               size="sm"

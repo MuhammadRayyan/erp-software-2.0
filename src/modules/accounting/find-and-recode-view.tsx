@@ -393,7 +393,7 @@ export function FindAndRecodeView({
           <Button type="button" variant="secondary" onClick={handleReset} size="sm">
             Reset Filters
           </Button>
-          <Button type="submit" size="sm">
+          <Button press={false} type="submit" size="sm">
             <Search className="mr-1.5 size-3.5" />
             Find Matching Lines
           </Button>
@@ -675,7 +675,7 @@ export function FindAndRecodeView({
 
           <div className="mt-6 flex justify-end gap-2">
             <DialogClose asChild>
-              <Button variant="secondary" disabled={isPending}>
+              <Button press variant="secondary" disabled={isPending}>
                 Cancel
               </Button>
             </DialogClose>

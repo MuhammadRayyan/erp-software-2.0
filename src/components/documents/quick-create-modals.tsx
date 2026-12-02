@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { FolderPlus, PackagePlus, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
@@ -160,7 +160,7 @@ export function QuickCreateCustomerDialog({
           </FormField>
           {error && <FormError message={error} />}
           <div className="flex justify-end gap-2 border-t border-border pt-3">
-            <Button type="button" variant="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>
+            <Button press type="button" variant="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" loading={submitting}>
@@ -286,7 +286,7 @@ export function QuickCreateSupplierDialog({
           </FormField>
           {error && <FormError message={error} />}
           <div className="flex justify-end gap-2 border-t border-border pt-3">
-            <Button type="button" variant="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>
+            <Button press type="button" variant="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" loading={submitting}>
@@ -421,7 +421,7 @@ export function QuickCreateItemDialog({
           </div>
           {error && <FormError message={error} />}
           <div className="flex justify-end gap-2 border-t border-border pt-3">
-            <Button type="button" variant="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>
+            <Button press type="button" variant="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" loading={submitting}>
@@ -537,7 +537,7 @@ export function QuickCreateProjectDialog({
           )}
           {error && <FormError message={error} />}
           <div className="flex justify-end gap-2 border-t border-border pt-3">
-            <Button type="button" variant="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>
+            <Button press type="button" variant="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" loading={submitting}>

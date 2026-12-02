@@ -584,7 +584,7 @@ export function SettlementAllocationForm({
               >
                 <Sparkles className="size-3.5 text-warning" /> Auto-Allocate FIFO
               </Button>
-              <Button
+              <Button press
                 type="button"
                 variant="secondary"
                 size="sm"
@@ -723,7 +723,7 @@ export function SettlementAllocationForm({
                         )}
                       </td>
                       <td className="text-center">
-                        <Button
+                        <Button press
                           type="button"
                           variant="ghost"
                           size="sm"

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "@/components/ui/link";
 import { BookOpenText, CheckCircle2, CircleDollarSign, PackagePlus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { deletePurchaseInvoiceAction, duplicatePurchaseInvoiceAction, postPurchaseInvoiceAction, voidPurchaseInvoiceAction } from "./actions";
@@ -103,12 +103,12 @@ export function PurchaseInvoiceViewActions({
               </Button>
             )}
             {inventoryEnabled && hasInventoryLines && documentStatus === "posted" && (
-              <Button permission="create" permissionModule="inventory" asChild variant="secondary">
+              <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
                 <Link href={`/b/${businessId}/purchases/goods-receipts/new?invoiceId=${invoiceId}`}><PackagePlus className="size-4" /> Receive Goods</Link>
               </Button>
             )}
             {documentStatus === "posted" && balanceMinor > 0 && (
-              <Button permission="create" variant="secondary" onClick={() => setPaymentOpen(true)}>
+              <Button press permission="create" variant="secondary" onClick={() => setPaymentOpen(true)}>
                 <CircleDollarSign className="size-4" /> Record Payment
               </Button>
             )}

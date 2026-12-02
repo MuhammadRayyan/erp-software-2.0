@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "@/components/ui/link";
 import { BookOpenText, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -191,7 +191,7 @@ export function AccountManager({
             </label>
           </div>
           {serverError && <FormError message={serverError} />}
-          <div className="mt-5 flex justify-end gap-2"><Button variant="ghost" onClick={() => setEditing(undefined)}>Cancel</Button><Button permission={editing ? "edit" : "create"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Create account"}</Button></div>
+          <div className="mt-5 flex justify-end gap-2"><Button press variant="ghost" onClick={() => setEditing(undefined)}>Cancel</Button><Button permission={editing ? "edit" : "create"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Create account"}</Button></div>
         </DialogContent>
       </DialogRoot>
 
@@ -200,7 +200,7 @@ export function AccountManager({
           <DialogTitle>Delete {deleting?.name}?</DialogTitle>
           <DialogDescription>The account can only be deleted when it is not configured or used by any transaction.</DialogDescription>
           {serverError && <FormError message={serverError} />}
-          <div className="mt-5 flex justify-end gap-2"><Button variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button><Button permission={"delete"} variant="danger" onClick={remove} disabled={pending}>Delete account</Button></div>
+          <div className="mt-5 flex justify-end gap-2"><Button press variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button><Button permission={"delete"} variant="danger" onClick={remove} disabled={pending}>Delete account</Button></div>
         </DialogContent>
       </DialogRoot>
     </>

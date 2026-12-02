@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Scale, CheckCircle2, AlertCircle, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

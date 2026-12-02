@@ -4,7 +4,7 @@ import Link from "@/components/ui/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { MoreHorizontal, Pencil, Plus, ShoppingCart } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -46,7 +46,7 @@ export function ProjectViewActions({
   }
   return <>
     <div className="flex flex-wrap justify-end gap-2">
-      <Button permission={"edit"} asChild variant="secondary"><Link href={`/b/${businessId}/projects/${projectId}/edit`}><Pencil className="size-4" /> Edit</Link></Button>
+      <Button press permission={"edit"} asChild variant="secondary"><Link href={`/b/${businessId}/projects/${projectId}/edit`}><Pencil className="size-4" /> Edit</Link></Button>
       {canCreateSales && (
         customers.length > 1 ? (
           <DropdownMenu>
@@ -70,7 +70,7 @@ export function ProjectViewActions({
         )
       )}
       {canCreatePurchases && (
-        <Button permission="create" permissionModule="purchases" asChild variant="secondary" className="hidden md:inline-flex"><Link href={poHref}><ShoppingCart className="size-4" /> New Purchase Order</Link></Button>
+        <Button press permission="create" permissionModule="purchases" asChild variant="secondary" className="hidden md:inline-flex"><Link href={poHref}><ShoppingCart className="size-4" /> New Purchase Order</Link></Button>
       )}
       {hasMoreItems && (
         <DropdownMenu>
@@ -90,6 +90,6 @@ export function ProjectViewActions({
         </DropdownMenu>
       )}
     </div>
-    <DialogRoot open={confirmDelete} onOpenChange={setConfirmDelete}><DialogContent><DialogTitle>Delete project?</DialogTitle><DialogDescription>Only a project with no documents, journal lines, notes, or files can be deleted. This action cannot be undone.</DialogDescription>{error && <FormError message={error} />}<div className="mt-5 flex justify-end gap-2"><DialogClose asChild><Button variant="secondary" disabled={pending}>Cancel</Button></DialogClose><Button permission={"delete"} variant="danger" disabled={pending} onClick={remove}>{pending ? "Deleting…" : "Delete Project"}</Button></div></DialogContent></DialogRoot>
+    <DialogRoot open={confirmDelete} onOpenChange={setConfirmDelete}><DialogContent><DialogTitle>Delete project?</DialogTitle><DialogDescription>Only a project with no documents, journal lines, notes, or files can be deleted. This action cannot be undone.</DialogDescription>{error && <FormError message={error} />}<div className="mt-5 flex justify-end gap-2"><DialogClose asChild><Button press variant="secondary" disabled={pending}>Cancel</Button></DialogClose><Button permission={"delete"} variant="danger" disabled={pending} onClick={remove}>{pending ? "Deleting…" : "Delete Project"}</Button></div></DialogContent></DialogRoot>
   </>;
 }

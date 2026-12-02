@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Clock, RotateCcw, XCircle } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormError } from "@/components/form-error";
@@ -146,7 +146,7 @@ export function DocumentApprovalBanner({
               <Button size="sm" disabled={busy} onClick={onApprove}>
                 <CheckCircle2 className="size-4" /> Approve &amp; Finalize
               </Button>
-              <Button
+              <Button press
                 size="sm"
                 variant="secondary"
                 disabled={busy}
@@ -161,7 +161,7 @@ export function DocumentApprovalBanner({
             )
           )}
           {(approval.requestedBy === currentUserId || isAdmin) && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={onWithdraw}>
+            <Button press size="sm" variant="ghost" disabled={busy} onClick={onWithdraw}>
               <RotateCcw className="size-3.5" /> Withdraw to Draft
             </Button>
           )}
@@ -186,7 +186,7 @@ export function DocumentApprovalBanner({
           <Button size="sm" type="submit" variant="danger" disabled={busy}>
             Confirm Rejection
           </Button>
-          <Button
+          <Button press
             size="sm"
             type="button"
             variant="secondary"

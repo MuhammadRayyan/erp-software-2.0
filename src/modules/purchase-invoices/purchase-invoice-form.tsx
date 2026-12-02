@@ -652,7 +652,7 @@ export function PurchaseInvoiceForm({
             </Button>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <Button
+              <Button press
                 permission={"save"}
                 variant="secondary"
                 type="button"

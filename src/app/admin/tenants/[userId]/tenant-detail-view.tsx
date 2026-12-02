@@ -27,7 +27,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   resetTenantPasswordAction,
   toggleBusinessSuspensionAction,
@@ -263,7 +263,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
 
         {/* Global Account Actions */}
         <div className="flex flex-wrap items-center gap-2">
-          <Button
+          <Button press
             size="sm"
             variant="secondary"
             className="gap-2 text-sm"
@@ -275,7 +275,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
           {!details.user.isSuperAdmin && (
             <>
               {isSuspended ? (
-                <Button
+                <Button press
                   size="sm"
                   variant="secondary"
                   className="gap-2 border-success/40 text-success hover:bg-success/10 text-sm"
@@ -285,7 +285,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
                   <PlayCircle className="size-4 text-success" /> Reactivate Account
                 </Button>
               ) : (
-                <Button
+                <Button press
                   size="sm"
                   variant="secondary"
                   className="gap-2 border-warning/40 text-warning hover:bg-warning/10 text-sm"
@@ -443,7 +443,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
                             </Button>
 
                             {isBusinessSuspended ? (
-                              <Button
+                              <Button press
                                 size="sm"
                                 variant="secondary"
                                 disabled={isPending}
@@ -453,7 +453,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
                                 Reactivate
                               </Button>
                             ) : (
-                              <Button
+                              <Button press
                                 size="sm"
                                 variant="secondary"
                                 disabled={isPending}
@@ -657,7 +657,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
             </div>
 
             <div className="mt-6 flex justify-end gap-2.5">
-              <Button
+              <Button press
                 type="button"
                 variant="secondary"
                 size="sm"

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "@/components/ui/link";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   History,
   Search,

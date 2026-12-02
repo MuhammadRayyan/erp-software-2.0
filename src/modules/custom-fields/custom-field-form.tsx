@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { ArrowDown, ArrowUp, EyeOff, Pencil, Plus, Printer, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -261,7 +261,7 @@ export function CustomFieldsManager({
                             <div className="flex items-center gap-1">
                               <Button permission="edit" variant="ghost" size="icon" aria-label={`Move ${definition.name} up`} disabled={index === 0 || movingId === definition.id} onClick={() => move(definition, "up")}><ArrowUp className="size-3.5" /></Button>
                               <Button permission="edit" variant="ghost" size="icon" aria-label={`Move ${definition.name} down`} disabled={index === group.length - 1 || movingId === definition.id} onClick={() => move(definition, "down")}><ArrowDown className="size-3.5" /></Button>
-                              <Button permission={"edit"} variant="ghost" size="sm" onClick={() => open(definition)}><Pencil className="size-3.5" /> Edit</Button>
+                              <Button press permission={"edit"} variant="ghost" size="sm" onClick={() => open(definition)}><Pencil className="size-3.5" /> Edit</Button>
                               <Button permission="delete" variant="ghost" size="icon" aria-label={`Delete ${definition.name}`} onClick={() => setDeleting(definition)}><Trash2 className="size-3.5 text-danger" /></Button>
                             </div>
                           </td>
@@ -361,7 +361,7 @@ export function CustomFieldsManager({
           </div>
           {serverError && <FormError message={serverError} />}
           <div className="mt-5 flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setEditing(undefined)}>Cancel</Button>
+            <Button press variant="ghost" onClick={() => setEditing(undefined)}>Cancel</Button>
             <Button permission={"save"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Create field"}</Button>
           </div>
         </DialogContent>
@@ -372,7 +372,7 @@ export function CustomFieldsManager({
           <DialogTitle>Delete {deleting?.name}?</DialogTitle>
           <DialogDescription>This removes the field and every value stored on {deleting ? entityTypeLabels[deleting.entityType].toLowerCase() : "records"}. This cannot be undone.</DialogDescription>
           <div className="mt-5 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
+            <Button press variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
             <Button permission={"delete"} variant="danger" onClick={remove} disabled={deletePending}><Trash2 className="size-4" /> Delete field</Button>
           </div>
         </DialogContent>

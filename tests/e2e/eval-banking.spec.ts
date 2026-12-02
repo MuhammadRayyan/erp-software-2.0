@@ -21,7 +21,7 @@ test.describe('Evaluation Suite F: Banking & Reconciliation', () => {
     const accountTrigger = page.getByLabel('Line 1 counter account', { exact: true });
     await expect(accountTrigger).toBeVisible();
     await accountTrigger.click();
-    const popover = page.locator('[cmdk-root]:visible').last();
+    const popover = page.locator('[data-state="open"] [cmdk-root]:visible').last();
     await expect(popover).toBeVisible();
     await expect(popover.locator('[cmdk-item]').first()).toBeVisible();
     const optionTexts = await popover.locator('[cmdk-item]').allInnerTexts();

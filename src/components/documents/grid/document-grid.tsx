@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useRef, useMemo, useCallback } from "react";
+import React, { useRef, useMemo, useCallback, useState } from "react";
+import { LazyMotion, MotionConfig, domMax } from "motion/react";
 import type { UseFormRegister } from "react-hook-form";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Plus } from "lucide-react";
@@ -99,6 +100,8 @@ export function DocumentGrid<TLine = any>({
   const containerRef = useRef<HTMLDivElement>(null);
   const VIRTUALIZATION_THRESHOLD = 25;
   const shouldVirtualize = fields.length > VIRTUALIZATION_THRESHOLD;
+  // Lines present on first render appear instantly; only lines added afterwards fade in.
+  const [initialFieldIds] = useState(() => new Set(fields.map((field) => field.id)));
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual returns imperative layout helpers; component opts out via "use no memo"
   const rowVirtualizer = useVirtualizer({
@@ -333,6 +336,8 @@ export function DocumentGrid<TLine = any>({
           shouldVirtualize && "max-h-[540px] overflow-y-auto"
         )}
       >
+        <LazyMotion features={domMax} strict>
+        <MotionConfig reducedMotion="user">
         <table className="line-item-table w-full min-w-table-lg table-fixed border-collapse text-left">
           <colgroup>
             {visibleColumns.map((col) => {
@@ -430,6 +435,8 @@ export function DocumentGrid<TLine = any>({
                   key={field.id}
                   index={index}
                   fieldId={field.id}
+                  animateLayout
+                  animateEnter={!initialFieldIds.has(field.id)}
                   isLastRow={index === fields.length - 1}
                   isFirstRow={index === 0}
                   columns={visibleColumns}
@@ -452,6 +459,8 @@ export function DocumentGrid<TLine = any>({
             )}
           </tbody>
         </table>
+        </MotionConfig>
+        </LazyMotion>
       </div>
 
       <button

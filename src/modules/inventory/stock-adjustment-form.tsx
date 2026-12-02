@@ -223,7 +223,7 @@ export function StockAdjustmentForm({
       </section>
 
       <div className="sticky bottom-0 z-20 -mx-4 flex justify-between border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:mx-0 sm:rounded-t-lg sm:border-x">
-        <Button asChild variant="ghost">
+        <Button press asChild variant="ghost">
           <Link
             href={
               adjustmentId
@@ -245,7 +245,7 @@ export function StockAdjustmentForm({
           </Button>
         ) : (
           <div className="flex gap-2">
-            <Button permission={"save"}
+            <Button press permission={"save"}
               type="button"
               variant="secondary"
               disabled={isSubmitting}

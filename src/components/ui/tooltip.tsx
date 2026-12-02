@@ -31,7 +31,7 @@ export const TooltipContent = React.forwardRef<
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        "z-[70] overflow-hidden rounded-[6px] bg-foreground px-2.5 py-1 text-[11.5px] font-medium text-background shadow-md select-none",
+        "erp-tooltip-animate z-[70] overflow-hidden rounded-[6px] bg-foreground px-2.5 py-1 text-[11.5px] font-medium text-background shadow-md select-none",
         className,
       )}
       {...props}

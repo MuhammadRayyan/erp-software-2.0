@@ -30,10 +30,10 @@ export function DraftRecoveryBanner({
         <span>Unsaved draft recovered from {formattedTime}.</span>
       </div>
       <div className="flex items-center gap-2">
-        <Button type="button" size="sm" variant="secondary" onClick={onRestore}>
+        <Button press type="button" size="sm" variant="secondary" onClick={onRestore}>
           Restore draft
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={onDiscard}>
+        <Button press type="button" size="sm" variant="ghost" onClick={onDiscard}>
           Discard
         </Button>
       </div>

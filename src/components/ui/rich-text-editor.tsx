@@ -166,7 +166,7 @@ function LinkMenu({ editor }: { editor: Editor }) {
                 Remove link
               </Button>
             ) : null}
-            <Button type="submit" size="sm">
+            <Button press={false} type="submit" size="sm">
               Apply
             </Button>
           </div>
@@ -310,7 +310,7 @@ function ImageMenu({
           />
           {error ? <p className="text-xs text-danger">{error}</p> : null}
           <div className="flex justify-end">
-            <Button type="submit" size="sm">
+            <Button press={false} type="submit" size="sm">
               Insert
             </Button>
           </div>

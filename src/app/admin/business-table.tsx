@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { formatDate } from "@/core/format";
 import { toggleBusinessSuspensionAction } from "./actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -321,7 +321,7 @@ export function BusinessTable({ initialBusinesses }: { initialBusinesses: AdminB
 
                           {/* Safe Suspend / Reactivate Action */}
                           {isSuspended ? (
-                            <Button
+                            <Button press
                               size="sm"
                               variant="secondary"
                               onClick={() => handleReactivate(b)}
@@ -331,7 +331,7 @@ export function BusinessTable({ initialBusinesses }: { initialBusinesses: AdminB
                               <PlayCircle className="size-3.5 text-success" /> Reactivate
                             </Button>
                           ) : (
-                            <Button
+                            <Button press
                               size="sm"
                               variant="secondary"
                               onClick={() => handleSuspendClick(b)}

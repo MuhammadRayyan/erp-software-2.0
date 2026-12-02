@@ -25,13 +25,13 @@ export function BatchActiveButtons<T extends { id: string }>({
   return (
     <>
       {inactive.length > 0 ? (
-        <Button permission="edit" type="button" variant="secondary" size="sm" disabled={pending} className="h-8 gap-1.5 text-xs"
+        <Button press permission="edit" type="button" variant="secondary" size="sm" disabled={pending} className="h-8 gap-1.5 text-xs"
           onClick={() => run(() => setActive(inactive.map((row) => row.id), true), { noun, done: "Activated", verb: "activate", onSuccess: onDone })}>
           <CircleCheck className="size-3.5" /> Activate ({inactive.length})
         </Button>
       ) : null}
       {active.length > 0 ? (
-        <Button permission="edit" type="button" variant="secondary" size="sm" disabled={pending} className="h-8 gap-1.5 text-xs"
+        <Button press permission="edit" type="button" variant="secondary" size="sm" disabled={pending} className="h-8 gap-1.5 text-xs"
           onClick={() => run(() => setActive(active.map((row) => row.id), false), { noun, done: "Deactivated", verb: "deactivate", onSuccess: onDone })}>
           <CircleSlash className="size-3.5" /> Deactivate ({active.length})
         </Button>

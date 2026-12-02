@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { EmailStyle } from "../email-layout";

@@ -175,7 +175,7 @@ export function WpsExportDialog({
           )}
 
           <div className="flex justify-end gap-2 pt-3 border-t border-border">
-            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+            <Button press type="button" variant="secondary" onClick={() => onOpenChange(false)}>
               Close
             </Button>
             {preview?.valid ? (

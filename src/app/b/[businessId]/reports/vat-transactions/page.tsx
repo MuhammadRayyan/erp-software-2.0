@@ -82,7 +82,7 @@ export default async function VatTransactionsPage({
         <div className="space-y-1"><Label htmlFor="emirate">Supply Emirate</Label><SelectNative id="emirate" name="emirate"  defaultValue={query.emirate ?? ""}><option value="">All Emirates</option>{emirates.map((emirate) => <option key={emirate} value={emirate}>{emirateLabels[emirate]}</option>)}</SelectNative></div>
         <div className="space-y-1"><Label htmlFor="sourceType">Source type</Label><SelectNative id="sourceType" name="sourceType"  defaultValue={query.sourceType ?? ""}><option value="">All sources</option><option value="sales_invoice">Sales Invoice</option><option value="sales_credit_note">Sales Credit Note</option><option value="purchase_invoice">Purchase Invoice</option><option value="bank_transaction">Bank Transaction</option></SelectNative></div>
         <div className="space-y-1 sm:col-span-2 lg:col-span-3"><Label htmlFor="party">Customer / Supplier</Label><Input id="party" name="party" defaultValue={query.party ?? ""} placeholder="Search party name" /></div>
-        <div className="flex items-end gap-2"><Button type="submit" className="flex-1"><Search className="size-4" /> Apply filters</Button><Button asChild type="button" variant="ghost"><Link href={`/b/${businessId}/reports/vat-transactions`}><X className="size-4" /> Clear</Link></Button></div>
+        <div className="flex items-end gap-2"><Button press={false} type="submit" className="flex-1"><Search className="size-4" /> Apply filters</Button><Button asChild type="button" variant="ghost"><Link href={`/b/${businessId}/reports/vat-transactions`}><X className="size-4" /> Clear</Link></Button></div>
       </div>
     </form>
 

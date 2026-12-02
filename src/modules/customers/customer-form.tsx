@@ -165,7 +165,7 @@ export function CustomerForm({
             Deliver to the address above
           </label>
           {separateDelivery && (
-            <div className="space-y-1.5 animate-in fade-in slide-in-from-top-1">
+            <div className="space-y-1.5 erp-reveal">
               <Label htmlFor="deliveryAddress">Delivery address</Label>
               <Textarea
                 id="deliveryAddress"
@@ -284,7 +284,7 @@ export function CustomerForm({
       )}
 
       <div className="flex justify-end gap-2">
-        <Button asChild variant="ghost"><Link href={cancelHref}>Cancel</Link></Button>
+        <Button press asChild variant="ghost"><Link href={cancelHref}>Cancel</Link></Button>
         <Button permission={"save"} type="submit" disabled={isSubmitting}>
           {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}
           {customerId ? "Save changes" : "Save customer"}

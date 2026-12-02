@@ -3,7 +3,7 @@
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { BookCheck, Undo2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -78,7 +78,7 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
         description="Each month, brings every employee's end-of-service provision up to date in the books."
       >
         {preview.existing && (
-          <Button permission="delete" variant="secondary" disabled={Boolean(blockedReason)} onClick={confirmReverse}>
+          <Button press permission="delete" variant="secondary" disabled={Boolean(blockedReason)} onClick={confirmReverse}>
             <Undo2 className="size-4" /> Reverse {preview.period}
           </Button>
         )}

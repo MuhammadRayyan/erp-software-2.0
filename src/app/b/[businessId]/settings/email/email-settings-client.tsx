@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition, type ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { CheckCircle2, ChevronDown, Eye, EyeOff, Mail, Pencil, Power, Send, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -516,7 +516,7 @@ export function EmailSettingsClient({
         onCancel={() => setMode("overview")}
         secondaryAction={
           step === 3 && wizardTest.status === "failed" ? (
-            <Button variant="ghost" onClick={() => finish(false)} disabled={isSaving}>
+            <Button press variant="ghost" onClick={() => finish(false)} disabled={isSaving}>
               Save without testing
             </Button>
           ) : null
@@ -634,7 +634,7 @@ export function EmailSettingsClient({
               Change settings
             </Button>
             {settings.isActive ? (
-              <Button variant="ghost" onClick={() => setConfirmOff(true)} disabled={isSaving}>
+              <Button press variant="ghost" onClick={() => setConfirmOff(true)} disabled={isSaving}>
                 <Power className="size-4" />
                 Turn off
               </Button>
@@ -696,7 +696,7 @@ export function EmailSettingsClient({
                   <Send className="size-4" />
                   {overviewTest.status === "idle" ? "Send test" : "Send again"}
                 </Button>
-                <Button variant="ghost" onClick={() => setOverviewTestOpen(false)} disabled={isTesting}>
+                <Button press variant="ghost" onClick={() => setOverviewTestOpen(false)} disabled={isTesting}>
                   Close
                 </Button>
               </div>

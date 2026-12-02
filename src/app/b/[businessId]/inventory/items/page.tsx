@@ -29,7 +29,7 @@ export default async function InventoryItemsPage({
         title="Inventory Items"
         description="Stock on hand and moving weighted-average valuation."
       >
-        <Button permission="create" asChild variant="secondary">
+        <Button press permission="create" asChild variant="secondary">
           <Link href={`/b/${businessId}/inventory/adjustments/new`}>
             <ClipboardPlus className="size-4" /> Adjust Stock
           </Link>

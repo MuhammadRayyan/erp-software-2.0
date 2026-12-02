@@ -64,7 +64,7 @@ export function DataTable({
         <p className="font-semibold text-sm text-foreground">{noResultsMessage}</p>
         <p className="mt-1 text-xs text-muted-foreground max-w-sm mx-auto">{noResultsSubtext}</p>
         {onClearFilters && (
-          <Button
+          <Button press={false}
             type="button"
             size="sm"
             onClick={onClearFilters}

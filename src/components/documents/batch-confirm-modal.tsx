@@ -54,7 +54,7 @@ export function BatchConfirmModal({
         </div>
 
         <div className="mt-6 flex items-center justify-end gap-2">
-          <Button
+          <Button press
             type="button"
             variant="secondary"
             onClick={() => onOpenChange(false)}

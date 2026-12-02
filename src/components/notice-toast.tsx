@@ -1,11 +1,21 @@
 "use client";
 
 import { useEffect } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
+/**
+ * Shows the `?notice=` message a server action redirected with, then drops the
+ * parameter from the URL so a reload or Back does not show it again.
+ */
 export function NoticeToast({ message }: { message?: string }) {
   useEffect(() => {
-    if (message) toast.success(message);
+    if (!message) return;
+    toast.success(message);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("notice")) {
+      url.searchParams.delete("notice");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    }
   }, [message]);
   return null;
 }

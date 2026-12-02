@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { formatDate } from "@/core/format";
 import { toggleTenantSuspensionAction } from "./actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -296,7 +296,7 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantSummary
                           {!t.isSuperAdmin ? (
                             <>
                               {isSuspended ? (
-                                <Button
+                                <Button press
                                   size="sm"
                                   variant="secondary"
                                   onClick={() => handleReactivate(t)}
@@ -306,7 +306,7 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantSummary
                                   <PlayCircle className="size-3.5 text-success" /> Reactivate
                                 </Button>
                               ) : (
-                                <Button
+                                <Button press
                                   size="sm"
                                   variant="secondary"
                                   onClick={() => handleSuspendClick(t)}
