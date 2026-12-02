@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   DialogRoot,
   DialogContent,
@@ -387,7 +387,7 @@ export function EmployeeDialog({
           </div>
 
           <div className="flex justify-end gap-2 pt-4 border-t border-border">
-            <Button
+            <Button press
               type="button"
               variant="secondary"
               onClick={() => onOpenChange(false)}

@@ -248,7 +248,7 @@ export function ApplyAdvanceCreditDialog({
 
               <div className="mt-5 flex justify-end gap-2">
                 <DialogClose asChild>
-                  <Button type="button" variant="ghost">
+                  <Button press type="button" variant="ghost">
                     Cancel
                   </Button>
                 </DialogClose>

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Label } from "@/components/ui/label";
@@ -201,7 +201,7 @@ export function FormDefaultsEditor({
       </div>
 
       <div className="flex justify-end gap-2">
-        <Button asChild variant="ghost">
+        <Button press asChild variant="ghost">
           <Link href={`/b/${businessId}/settings/form-defaults`}>Cancel</Link>
         </Button>
         <Button permission="edit" onClick={onSave} disabled={saving}>

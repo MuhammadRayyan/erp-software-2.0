@@ -24,7 +24,7 @@ import {
   testGlobalEmailDeliveryAction,
   type EngineDiagnostics,
 } from "./actions";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 function formatUptime(seconds: number): string {
   const d = Math.floor(seconds / (3600 * 24));

@@ -96,7 +96,7 @@ export function ConfirmDialog({
         ) : null}
 
         <div className="mt-5 flex justify-end gap-2">
-          <Button
+          <Button press
             type="button"
             variant="secondary"
             disabled={pending}

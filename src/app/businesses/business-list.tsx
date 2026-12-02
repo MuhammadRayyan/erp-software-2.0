@@ -12,7 +12,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
@@ -156,7 +156,7 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
               />
             </div>
             <div className="mt-5 flex justify-end gap-2">
-              <Button type="button" variant="ghost" disabled={pendingAction === "rename"} onClick={() => setRenameOpen(false)}>
+              <Button press type="button" variant="ghost" disabled={pendingAction === "rename"} onClick={() => setRenameOpen(false)}>
                 Cancel
               </Button>
               <Button type="submit" loading={pendingAction === "rename"} disabled={!name.trim()}>
@@ -180,7 +180,7 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
             a backup copy if you need it back.
           </DialogDescription>
           <div className="mt-5 flex justify-end gap-2">
-            <Button variant="secondary" disabled={pendingAction === "archive"} onClick={() => setArchiveOpen(false)}>
+            <Button press variant="secondary" disabled={pendingAction === "archive"} onClick={() => setArchiveOpen(false)}>
               Cancel
             </Button>
             <Button onClick={archive} loading={pendingAction === "archive"}>
@@ -203,7 +203,7 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
             you may need it again.
           </DialogDescription>
           <div className="mt-5 flex justify-end gap-2">
-            <Button variant="secondary" disabled={pendingAction === "delete"} onClick={() => setDeleteOpen(false)}>
+            <Button press variant="secondary" disabled={pendingAction === "delete"} onClick={() => setDeleteOpen(false)}>
               Cancel
             </Button>
             <Button variant="danger" onClick={remove} loading={pendingAction === "delete"}>

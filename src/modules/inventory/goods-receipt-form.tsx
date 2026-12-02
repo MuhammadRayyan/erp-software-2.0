@@ -259,7 +259,7 @@ export function GoodsReceiptForm({
               <Columns3 className="size-4" />
               {showProjects ? "Hide line Projects" : "Show Project per line"}
             </Button>
-            <Button
+            <Button press
               type="button"
               variant="secondary"
               size="sm"
@@ -368,7 +368,7 @@ export function GoodsReceiptForm({
       </section>
 
       <div className="sticky bottom-0 z-20 -mx-4 flex justify-between border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:mx-0 sm:rounded-t-lg sm:border-x">
-        <Button asChild variant="ghost">
+        <Button press asChild variant="ghost">
           <Link href={receiptId ? `/b/${businessId}/purchases/goods-receipts/${receiptId}` : `/b/${businessId}/purchases/goods-receipts`}>
             Cancel
           </Link>
@@ -380,7 +380,7 @@ export function GoodsReceiptForm({
           </Button>
         ) : (
           <div className="flex gap-2">
-            <Button permission={"save"} type="button" variant="secondary" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "draft"), focusFirstInvalidField)}>
+            <Button press permission={"save"} type="button" variant="secondary" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "draft"), focusFirstInvalidField)}>
               Save Draft
             </Button>
             <Button permission={["save", "post"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}>

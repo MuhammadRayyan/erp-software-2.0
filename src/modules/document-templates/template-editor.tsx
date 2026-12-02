@@ -24,7 +24,7 @@ import {
   Sliders,
   Type,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -445,7 +445,7 @@ export function TemplateEditor({
             Built-in design
           </Button>
           {dirty ? (
-            <Button
+            <Button press
               variant="secondary"
               size="sm"
               onClick={() => {

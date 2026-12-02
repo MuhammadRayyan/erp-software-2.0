@@ -7,7 +7,8 @@ import { expect, type Locator, type Page } from "@playwright/test";
  */
 async function openComboboxPopover(page: Page, trigger: Locator) {
   await expect(trigger).toBeVisible();
-  const popover = page.locator("[cmdk-root]:visible").last();
+  // Only an open popover: a just-closed one stays visible for its short exit animation.
+  const popover = page.locator('[data-state="open"] [cmdk-root]:visible').last();
   await expect(async () => {
     if ((await popover.count()) === 0) {
       if ((await trigger.getAttribute("aria-expanded")) !== "true") {

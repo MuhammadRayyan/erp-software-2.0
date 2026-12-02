@@ -469,7 +469,7 @@ export function DebitNoteForm({
             </Button>
           ) : (
             <div className="flex gap-2">
-              <Button
+              <Button press
                 permission={"save"}
                 type="button"
                 variant="secondary"

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { LoaderCircle, RotateCcw, Save, Variable, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatMajorMoney } from "@/core/format";

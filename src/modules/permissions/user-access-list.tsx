@@ -21,7 +21,7 @@ import {
   UserCheck,
   UserPlus,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -236,7 +236,7 @@ function AccessRow({
       if (copied) {
         toast.success("Invitation setup link copied to clipboard!");
       } else {
-        toast.info(`Invitation link: ${result.data.inviteUrl}`);
+        toast.info("Copy the invitation link", { description: result.data.inviteUrl, duration: Infinity });
       }
     }
   }
@@ -252,7 +252,7 @@ function AccessRow({
       if (copied) {
         toast.success("Password reset link copied to clipboard!");
       } else {
-        toast.info(`Reset link: ${result.data.resetUrl}`);
+        toast.info("Copy the password reset link", { description: result.data.resetUrl, duration: Infinity });
       }
     }
   }
@@ -421,7 +421,7 @@ function AccessRow({
               {matrixOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
             </Button>
           )}
-          <Button permission={"save"}
+          <Button press permission={"save"}
             variant="secondary"
             size="sm"
             disabled={!isDirty || entry.current || entry.isOwner || pending}
@@ -814,7 +814,7 @@ export function UserAccessList({ businessId, users }: { businessId: string; user
         toast.success("Invitation link copied to clipboard!");
         setTimeout(() => setCopiedLink(false), 3000);
       } else {
-        toast.info(`Invite link: ${createdInviteUrl}`);
+        toast.info("Copy the invitation link", { description: createdInviteUrl, duration: Infinity });
       }
     }
   }
@@ -1031,10 +1031,10 @@ export function UserAccessList({ businessId, users }: { businessId: string; user
                 )}
 
                 <div className="mt-5 flex justify-end gap-2 flex-wrap">
-                  <Button variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
+                  <Button press variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
                     Cancel
                   </Button>
-                  <Button
+                  <Button press
                     type="button"
                     variant="secondary"
                     disabled={pending}

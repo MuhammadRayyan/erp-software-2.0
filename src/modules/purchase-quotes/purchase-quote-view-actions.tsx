@@ -3,7 +3,7 @@
 import Link from "@/components/ui/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { GitBranch, RefreshCw, Send, ShoppingCart, ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -172,7 +172,7 @@ export function PurchaseQuoteViewActions({
                 </Button>
               )}
               {documentStatus !== "cancelled" && documentStatus !== "superseded" && (
-                <Button permission="create" variant="secondary" onClick={handleRevise} disabled={revising}>
+                <Button press permission="create" variant="secondary" onClick={handleRevise} disabled={revising}>
                   <GitBranch className={`size-4 ${revising ? "animate-spin" : ""}`} />
                   New Revision
                 </Button>
@@ -185,7 +185,7 @@ export function PurchaseQuoteViewActions({
                   </Link>
                 </Button>
               ) : documentStatus === "sent" ? (
-                <Button permission="create" variant="secondary" onClick={handleConvert} disabled={converting}>
+                <Button press permission="create" variant="secondary" onClick={handleConvert} disabled={converting}>
                   <RefreshCw className={`size-4 ${converting ? "animate-spin" : ""}`} />
                   Convert to Order
                 </Button>

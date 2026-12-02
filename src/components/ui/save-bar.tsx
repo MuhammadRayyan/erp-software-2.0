@@ -37,7 +37,7 @@ export function SaveBar({
         {dirty ? "You have unsaved changes." : ""}
       </span>
       {onDiscard ? (
-        <Button variant="ghost" onClick={onDiscard} disabled={!dirty || saving}>
+        <Button press variant="ghost" onClick={onDiscard} disabled={!dirty || saving}>
           Discard
         </Button>
       ) : null}

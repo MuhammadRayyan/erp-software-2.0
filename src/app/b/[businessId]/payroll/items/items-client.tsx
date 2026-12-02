@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-table/legacy";
 import { Plus, MoreHorizontal, FileEdit, CheckCircle2, Ban } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";

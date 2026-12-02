@@ -109,7 +109,7 @@ export function BusinessForm() {
           </div>
         ) : null}
       </section>
-      <div className="flex justify-end gap-2"><Button asChild variant="ghost"><Link href="/businesses">Cancel</Link></Button><Button type="submit" disabled={isSubmitting}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Create business</Button></div>
+      <div className="flex justify-end gap-2"><Button press asChild variant="ghost"><Link href="/businesses">Cancel</Link></Button><Button type="submit" disabled={isSubmitting}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Create business</Button></div>
     </form>
   );
 }

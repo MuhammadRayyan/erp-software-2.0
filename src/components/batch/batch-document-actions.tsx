@@ -68,14 +68,14 @@ export function BatchDocumentActions<T extends { id: string }>({
         isDeleting={pending}
       >
         {post && drafts.length > 0 ? (
-          <Button permission="post" type="button" variant="secondary" size="sm" disabled={pending}
+          <Button press permission="post" type="button" variant="secondary" size="sm" disabled={pending}
             className="h-8 gap-1.5 text-xs"
             onClick={() => run(() => post.action(ids(drafts)), { noun, done: "Posted", verb: "post", onSuccess: onClear })}>
             <CheckCircle2 className="size-3.5" /> {post.label} ({drafts.length})
           </Button>
         ) : null}
         {voidAction && posted.length > 0 ? (
-          <Button permission="delete" type="button" variant="secondary" size="sm" disabled={pending}
+          <Button press permission="delete" type="button" variant="secondary" size="sm" disabled={pending}
             className="h-8 gap-1.5 text-xs text-danger hover:bg-danger/10" onClick={() => setConfirm("void")}>
             <Ban className="size-3.5" /> Void ({posted.length})
           </Button>

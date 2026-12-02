@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "@/components/ui/link";
 import { BookOpenText, CheckCircle2, CircleDollarSign, FileMinus2, FileX2, PackageCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { cancelInvoiceWithCreditNoteAction, deleteInvoiceAction, duplicateInvoiceAction, postInvoiceAction, voidInvoiceAction } from "./actions";
@@ -144,12 +144,12 @@ export function InvoiceViewActions({
                 </Button>
               )}
               {inventoryEnabled && hasDeliverableItems && documentStatus === "posted" && (
-                <Button permission="create" permissionModule="inventory" asChild variant="secondary">
+                <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
                   <Link href={`/b/${businessId}/sales/delivery-notes/new?invoiceId=${invoiceId}`}><PackageCheck className="mr-1.5 size-3.5" /> Create Delivery Note</Link>
                 </Button>
               )}
               {canReceive && (
-                <Button permission="create" variant="secondary" onClick={() => setPaymentOpen(true)}>
+                <Button press permission="create" variant="secondary" onClick={() => setPaymentOpen(true)}>
                   <CircleDollarSign className="mr-1.5 size-3.5" /> Record Receipt
                 </Button>
               )}

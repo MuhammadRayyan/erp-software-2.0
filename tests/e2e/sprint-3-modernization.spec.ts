@@ -447,7 +447,7 @@ test.describe("Phase 3 UX Unification", () => {
     const uniqueName = `Phase3 Quick Cust ${Date.now()}`;
 
     await customerTrigger.click();
-    const popover = page.locator("[cmdk-root]:visible").last();
+    const popover = page.locator('[data-state="open"] [cmdk-root]:visible').last();
     await expect(popover).toBeVisible();
     await popover.locator("[cmdk-input]").fill(uniqueName);
     await page.getByRole("button", { name: new RegExp(`New Customer.*${uniqueName}`, "i") }).click();
@@ -471,7 +471,9 @@ test.describe("Phase 3 UX Unification", () => {
     await page.getByRole("button", { name: "More save options", exact: true }).click();
     await page.getByRole("menuitem", { name: /Create, Post & New/i }).click();
 
-    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/sales/invoices/new\\?notice=`));
+    // The notice is shown as a toast and then removed from the URL (see notice-toast.tsx).
+    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/sales/invoices/new(?:\\?(?!.*notice=).*)?$`));
+    await expect(page.locator("[data-sonner-toast]").first()).toBeVisible();
     expect(errors).toEqual([]);
   });
 

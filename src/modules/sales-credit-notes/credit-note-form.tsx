@@ -502,7 +502,7 @@ export function CreditNoteForm({
             </Button>
           ) : (
             <div className="flex gap-2">
-              <Button permission={"save"}
+              <Button press permission={"save"}
                 type="button"
                 variant="secondary"
                 disabled={isSubmitting}

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { CircleDollarSign, LoaderCircle } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -278,7 +278,7 @@ export function RecordPaymentSheet({
               Open full form
             </Link>
             <div className="flex gap-2">
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={submitting}>Cancel</Button>
+              <Button press type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={submitting}>Cancel</Button>
               <Button type="submit" disabled={!context || submitting} className="gap-1.5">
                 {submitting ? <LoaderCircle className="size-4 animate-spin" /> : <CircleDollarSign className="size-4" />}
                 {copy.action}

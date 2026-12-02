@@ -4,7 +4,7 @@ import Link from "@/components/ui/link";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { usePathname } from "next/navigation";
 import { CheckCircle2, ChevronRight, Circle, Rocket, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/cn";
@@ -159,7 +159,7 @@ export function SetupChecklistButton({ businessId }: { businessId: string }) {
                 Hide the checklist for good? You can bring it back from Help → Show setup checklist.
               </p>
               <div className="flex justify-end gap-2">
-                <Button variant="ghost" size="sm" disabled={pending} onClick={() => setConfirmSkip(false)}>
+                <Button press variant="ghost" size="sm" disabled={pending} onClick={() => setConfirmSkip(false)}>
                   Cancel
                 </Button>
                 <Button size="sm" disabled={pending} onClick={() => hide(skipSetupAction, "Setup checklist hidden.")}>

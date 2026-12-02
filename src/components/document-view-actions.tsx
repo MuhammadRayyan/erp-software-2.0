@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "@/components/ui/link";
 import { Ban, CheckCircle2, ChevronDown, Copy, Download, FileEdit, FileText, Mail, MoreHorizontal, Printer, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -109,7 +109,7 @@ export function DocumentViewActions({
     <>
       <div className="flex flex-wrap gap-2">
         {editHref && (
-          <Button permission="edit" variant={extraPrimaryActions ? "secondary" : "primary"} asChild>
+          <Button press permission="edit" variant={extraPrimaryActions ? "secondary" : "primary"} asChild>
             <Link href={editHref}><FileEdit className="size-4" /> Edit</Link>
           </Button>
         )}
@@ -174,7 +174,7 @@ export function DocumentViewActions({
         )}
 
         {onEmail && (
-          <Button permission="export" variant="secondary" className="hidden md:inline-flex" onClick={onEmail}>
+          <Button press permission="export" variant="secondary" className="hidden md:inline-flex" onClick={onEmail}>
             <Mail className="size-4" /> Email
           </Button>
         )}

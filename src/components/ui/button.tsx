@@ -8,7 +8,7 @@ import { useActionPermission } from "@/components/permissions-provider";
 import type { ActionKey, ModuleKey } from "@/core/permissions/module-access";
 
 const buttonVariants = cva(
-  "inline-flex h-9 items-center justify-center gap-2 rounded-[6px] px-3 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
+  "relative inline-flex h-9 items-center justify-center gap-2 rounded-[6px] px-3 text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,scale] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
@@ -32,6 +32,13 @@ export type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
     loading?: boolean;
+    /**
+     * Slight press-in when clicked, for main actions (create, save, post, cancel…).
+     * On by default for primary and danger buttons; pass `press` on a secondary or
+     * ghost main action, `press={false}` on a primary filter/tool button. Never on
+     * icon buttons or on buttons that open a menu or popup (see globals.css).
+     */
+    press?: boolean;
     permission?: ActionKey | ActionKey[];
     permissionModule?: ModuleKey | ModuleKey[];
   };
@@ -42,6 +49,7 @@ export function Button({
   size,
   asChild,
   loading = false,
+  press,
   disabled,
   permission,
   permissionModule,
@@ -50,6 +58,8 @@ export function Button({
 }: ButtonProps) {
   const allowed = useActionPermission(permission, permissionModule);
   if (!allowed) return null;
+  const pressable = (press ?? (variant == null || variant === "primary" || variant === "danger")) && size !== "icon";
+  const pressAttr = pressable ? { "data-press": "" } : undefined;
   if (asChild) {
     const isBlocked = Boolean(disabled || loading);
     return (
@@ -61,6 +71,7 @@ export function Button({
         )}
         aria-disabled={isBlocked || undefined}
         aria-busy={loading || undefined}
+        {...pressAttr}
         {...props}
       >
         {children}
@@ -72,10 +83,20 @@ export function Button({
       className={cn(buttonVariants({ variant, size }), className)}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
+      {...pressAttr}
       {...props}
     >
-      {loading ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
-      {children}
+      {loading ? (
+        <>
+          {/* Keep the label's width so the button does not jump while busy. */}
+          <span className="inline-flex items-center gap-2 opacity-0">{children}</span>
+          <span className="absolute inset-0 flex items-center justify-center">
+            <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+          </span>
+        </>
+      ) : (
+        children
+      )}
     </button>
   );
 }

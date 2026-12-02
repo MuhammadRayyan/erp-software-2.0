@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bookmark, BookmarkCheck, Plus, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import {
   DialogContent,
@@ -143,7 +143,7 @@ export function SavedReportToolbar({
         </Button>
       )}
 
-      <Button type="button" variant="secondary" size="sm" onClick={() => setSaveOpen(true)}>
+      <Button press type="button" variant="secondary" size="sm" onClick={() => setSaveOpen(true)}>
         <Bookmark className="size-3.5" /> Save View
       </Button>
 
@@ -183,7 +183,7 @@ export function SavedReportToolbar({
             </label>
           </div>
           <div className="mt-5 flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => setSaveOpen(false)}>
+            <Button press type="button" variant="ghost" onClick={() => setSaveOpen(false)}>
               Cancel
             </Button>
             <Button type="button" onClick={handleSave} disabled={saving}>

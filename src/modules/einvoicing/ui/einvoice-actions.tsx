@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { RefreshCw, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { EInvoiceStatus } from "@/modules/einvoicing/outbox/document-service";
@@ -67,7 +67,7 @@ export function EInvoiceActions({
         </Button>
       )}
       {canSubmit && documentId && status === "Queued" && (
-        <Button size="sm" variant="secondary" disabled={busy} onClick={() => run("cancel", () => cancelQueuedEInvoiceAction(businessId, documentId))}>
+        <Button press size="sm" variant="secondary" disabled={busy} onClick={() => run("cancel", () => cancelQueuedEInvoiceAction(businessId, documentId))}>
           Cancel sending
         </Button>
       )}
@@ -77,7 +77,7 @@ export function EInvoiceActions({
         </Button>
       )}
       {canConfigure && active && documentId && status === "Held" && (
-        <Button size="sm" variant="secondary" disabled={busy} onClick={() => run("release", () => releaseHeldEInvoiceAction(businessId, documentId))}>
+        <Button press size="sm" variant="secondary" disabled={busy} onClick={() => run("release", () => releaseHeldEInvoiceAction(businessId, documentId))}>
           Release
         </Button>
       )}

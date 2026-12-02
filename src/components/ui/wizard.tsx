@@ -120,7 +120,7 @@ export function Wizard({
       <div className="flex flex-col-reverse gap-3 border-t border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <div className="flex items-center gap-2">
           {onCancel ? (
-            <Button variant="ghost" onClick={onCancel} disabled={pending}>
+            <Button press variant="ghost" onClick={onCancel} disabled={pending}>
               {cancelLabel}
             </Button>
           ) : null}
@@ -128,7 +128,7 @@ export function Wizard({
         </div>
         <div className="flex items-center justify-end gap-2">
           {onBack && current > 0 ? (
-            <Button variant="secondary" onClick={onBack} disabled={pending}>
+            <Button press variant="secondary" onClick={onBack} disabled={pending}>
               <ArrowLeft className="size-4" />
               Back
             </Button>

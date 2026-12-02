@@ -3,7 +3,7 @@
 import Link from "@/components/ui/link";
 import { CheckCircle2, Truck, RefreshCw, GitBranch, ReceiptText, ShoppingCart } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -144,13 +144,13 @@ export function SalesOrderViewActions({
                 </Button>
               )}
               {documentStatus !== "cancelled" && documentStatus !== "superseded" && (
-                <Button permission="create" variant="secondary" onClick={handleRevise} disabled={revising}>
+                <Button press permission="create" variant="secondary" onClick={handleRevise} disabled={revising}>
                   <GitBranch className={`size-4 ${revising ? "animate-spin" : ""}`} />
                   New Revision
                 </Button>
               )}
               {inventoryEnabled && hasDeliverableItems && documentStatus === "active" && (
-                <Button permission="create" permissionModule="inventory" asChild variant="secondary">
+                <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
                   <Link href={`/b/${businessId}/sales/delivery-notes/new?orderId=${orderId}`}>
                     <Truck className="size-4 mr-2" /> Ship Goods
                   </Link>
@@ -164,7 +164,7 @@ export function SalesOrderViewActions({
                   </Link>
                 </Button>
               ) : documentStatus === "active" ? (
-                <Button permission="create" variant="secondary" onClick={handleConvert} disabled={converting}>
+                <Button press permission="create" variant="secondary" onClick={handleConvert} disabled={converting}>
                   <RefreshCw className={`size-4 ${converting ? "animate-spin" : ""}`} />
                   Convert to Invoice
                 </Button>

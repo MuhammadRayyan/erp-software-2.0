@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore, useTransition } from "react";
 import { useTheme } from "next-themes";
 import { Laptop, Moon, Sun, TableProperties, Type, ZoomIn } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/form-error";
 import { useTableDensity, type TableDensity } from "@/components/use-table-density";

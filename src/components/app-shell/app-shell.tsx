@@ -518,7 +518,7 @@ export function AppShell({
               </section>
             </div>
             <div className="mt-5 flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setHelpOpen(false)}>Close</Button>
+              <Button press variant="secondary" onClick={() => setHelpOpen(false)}>Close</Button>
             </div>
           </DialogContent>
         </DialogRoot>

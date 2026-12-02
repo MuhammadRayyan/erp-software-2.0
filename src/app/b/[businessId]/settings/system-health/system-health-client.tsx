@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   Activity,
   Check,
@@ -472,7 +472,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
         <div className="rounded-lg border border-border bg-surface-raised p-4 shadow-sm">
           <div className="flex items-center justify-between pb-2 border-b border-border">
             <span className="text-xs font-semibold text-foreground">Log Details & Correlated Metadata</span>
-            <Button
+            <Button press
               variant="ghost"
               size="sm"
               onClick={() => setExpandedLogId(null)}
