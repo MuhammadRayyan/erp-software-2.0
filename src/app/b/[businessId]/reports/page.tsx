@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, BookmarkCheck, BookOpenText, ContactRound, FileInput, FolderKanban, Landmark, ListChecks, PackageSearch, Percent, Scale, ScrollText, TrendingUp, Truck, UsersRound } from "lucide-react";
 import { requireModule } from "@/core/permissions/require-module";
 import { buildSavedReportHref, listSavedReports } from "@/modules/reports/saved-report-service";

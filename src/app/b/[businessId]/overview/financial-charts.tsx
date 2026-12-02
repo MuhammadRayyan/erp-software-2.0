@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { ArrowUpRight, BarChart3, Clock, DollarSign, TrendingDown, TrendingUp } from "lucide-react";
 import { formatMoney } from "@/core/format";
 import type { MonthlyFinancialTrend, ReceivablesAgingSummary } from "@/modules/reports/report-service";

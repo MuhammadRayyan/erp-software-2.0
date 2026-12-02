@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/core/auth/session";

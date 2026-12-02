@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { PermissionDenied } from "@/components/permission-denied";
 import { notFound } from "next/navigation";
 import { ArrowRight, Landmark, Mail, ShieldCheck } from "lucide-react";

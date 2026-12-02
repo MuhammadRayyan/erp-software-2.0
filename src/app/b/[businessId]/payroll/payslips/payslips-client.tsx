@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { BookCheck, FileSpreadsheet, Play, Plus } from "lucide-react";
 import { PageHeader } from "@/components/page-header";

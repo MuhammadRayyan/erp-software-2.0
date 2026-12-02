@@ -5,13 +5,23 @@ import nextTypescript from "eslint-config-next/typescript";
 export default defineConfig([
   ...nextVitals,
   ...nextTypescript,
-  globalIgnores([".next/**", ".next-validate/**", ".ops/**", "scratch/**", ".claude/**", "test-results/**", "playwright-report/**", "node_modules/**", "data/**", "scripts/**", "**/*.cjs", "*.js"]),
+  globalIgnores([".next/**", ".next-*/**", ".ops/**", "scratch/**", ".claude/**", "test-results/**", "playwright-report/**", "node_modules/**", "data/**", "scripts/**", "**/*.cjs", "*.js"]),
   {
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/ban-ts-comment": "off",
       "react-hooks/refs": "off",
       "react-hooks/set-state-in-effect": "off"
+    }
+  },
+  {
+    // App links preload their page on hover; see src/components/ui/link.tsx.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/components/ui/link.tsx"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        paths: [{ name: "next/link", message: "Import Link from \"@/components/ui/link\" so the page preloads on hover." }]
+      }]
     }
   }
 ]);

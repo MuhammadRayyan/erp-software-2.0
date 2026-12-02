@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { usePathname } from "next/navigation";
 import { CheckCircle2, ChevronRight, Circle, Rocket, X } from "lucide-react";
@@ -8,12 +8,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/cn";
-import {
-  getSetupStatusAction,
-  remindSetupLaterAction,
-  skipSetupAction,
-  type SetupStatus,
-} from "@/modules/onboarding/actions";
+import { remindSetupLaterAction, skipSetupAction } from "@/modules/onboarding/actions";
+import type { SetupStatus } from "@/modules/onboarding/setup-status";
 
 /** Fired by Help → "Show setup checklist" to bring the panel back and open it. */
 export const OPEN_SETUP_CHECKLIST_EVENT = "erp:open-setup-checklist";
@@ -54,7 +50,8 @@ export function SetupChecklistButton({ businessId }: { businessId: string }) {
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await getSetupStatusAction(businessId));
+      const response = await fetch(`/api/businesses/${businessId}/setup-status`, { cache: "no-store" });
+      setStatus(response.ok ? ((await response.json()) as SetupStatus) : { show: false });
     } catch {
       setStatus({ show: false });
     }

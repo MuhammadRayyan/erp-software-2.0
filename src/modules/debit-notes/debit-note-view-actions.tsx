@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { BookOpenText } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";

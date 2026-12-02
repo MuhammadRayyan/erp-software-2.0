@@ -5,7 +5,7 @@ import type { RowSelectionState } from "@tanstack/react-table";
 import { BatchDocumentActions } from "@/components/batch/batch-document-actions";
 import { selectionColumn } from "@/components/batch/selection-column";
 import { batchPostPayslipsAction, batchVoidPayslipsAction } from "@/modules/payroll/actions/payroll-actions";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { FileEdit } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { 

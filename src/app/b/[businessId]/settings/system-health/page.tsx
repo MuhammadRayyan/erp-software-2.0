@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { statSync } from "node:fs";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";

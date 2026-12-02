@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { AlertTriangle, ArrowRight, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { formatMoney } from "@/core/format";
 import type { CashFlowForecastData } from "@/modules/reports/cash-flow-forecast-service";

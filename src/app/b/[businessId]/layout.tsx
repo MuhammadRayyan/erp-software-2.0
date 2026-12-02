@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { AppShell } from "@/components/app-shell/app-shell";
 import { requireUser } from "@/core/auth/session";
 import { touchBusiness } from "@/core/businesses/business-service";

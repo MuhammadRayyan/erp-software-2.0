@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Activity, Building2, Shield, UserCheck } from "lucide-react";
 import { cn } from "@/lib/cn";

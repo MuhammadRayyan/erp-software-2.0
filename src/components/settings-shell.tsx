@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import React from "react";
 import { ChevronLeft } from "lucide-react";
 import { usePermissions } from "@/components/permissions-provider";

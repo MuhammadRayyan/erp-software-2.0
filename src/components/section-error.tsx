@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useParams } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { TriangleAlert } from "lucide-react";

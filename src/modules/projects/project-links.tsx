@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 
 export type LinkedProject = { id: string; code: string; name: string };
 

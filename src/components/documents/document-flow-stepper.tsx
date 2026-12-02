@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Check, ChevronRight, CircleDot, X } from "lucide-react";
 
 export type FlowStep = {

@@ -127,6 +127,7 @@ All tabular interfaces across the application must use one of three canonical pa
 ## 8. Loading and errors
 
 - No route-level `loading.tsx`: pages are fast, and a skeleton on every click feels slower. The current page stays until the next is ready; [NavigationProgress](../src/components/navigation-progress.tsx) shows a thin top bar only when navigation takes over 300 ms.
+- Import `Link` from `@/components/ui/link`, not `next/link`: it preloads the page when the pointer rests on the link, so clicks feel instant. Use a plain `<a>` for downloads and API routes.
 - Use a Suspense skeleton only inside a section that is genuinely slow (heavy reports, charts), so the rest of the page shows immediately.
 - Route `error.tsx` files use [SectionError](../src/components/section-error.tsx) with a plain section name; technical details stay behind "Show details".
 

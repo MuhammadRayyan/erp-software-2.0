@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { redirect } from "next/navigation";
 import { AlertTriangle, ArrowLeft, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
