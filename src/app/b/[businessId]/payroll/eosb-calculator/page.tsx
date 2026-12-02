@@ -4,7 +4,7 @@ import { listEmployees } from "@/modules/payroll/services/payroll-service";
 import { EosbClient } from "./eosb-client";
 
 export const metadata = {
-  title: "UAE End of Service (EOSB) Calculator - Payroll",
+  title: "EOSB Calculator",
 };
 
 export default async function EosbCalculatorPage({
@@ -20,8 +20,8 @@ export default async function EosbCalculatorPage({
   return (
     <div className="page-container space-y-6">
       <PageHeader
-        title="UAE End of Service (EOSB) Calculator"
-        description="Work out end-of-service gratuity and leave encashment under UAE Labour Law."
+        title="EOSB Calculator"
+        description="Work out end-of-service benefits (EOSB): gratuity and leave encashment under UAE Labour Law."
       />
       <EosbClient
         businessId={businessId}

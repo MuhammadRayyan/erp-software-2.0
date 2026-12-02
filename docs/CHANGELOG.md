@@ -4,6 +4,11 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-02 (Sidebar names and not-found page)
+
+- Sidebar names match the page they open: "Sales Credit Notes", "Inventory Items", "Inventory Locations"; page titles "Post-Dated Cheques", "EOSB Calculator", "UAE VAT Return".
+- A missing record inside a business shows "We couldn't find that" within the business shell, with *Go to Overview*.
+
 ## 2026-12-02 (UX improvements, phases 0–7 — schema v55)
 
 Plan, decisions and follow-ups: [UX_IMPROVEMENT_PLAN.md](UX_IMPROVEMENT_PLAN.md). New shared pieces are listed in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).

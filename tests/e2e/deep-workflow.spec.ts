@@ -21,7 +21,7 @@ test.describe('Deep Workflow Testing', () => {
     await expect(page.getByRole('heading', { name: customerName, exact: true })).toBeVisible();
 
     // 2. Create an Item
-    await page.getByRole('link', { name: 'Items', exact: true }).click();
+    await page.getByRole('link', { name: 'Inventory Items', exact: true }).click();
     await page.getByRole('link', { name: 'New Item' }).first().click();
     await page.getByLabel(/item name/i).first().fill(itemName);
     await page.getByLabel(/sales price/i).first().fill('100.00');

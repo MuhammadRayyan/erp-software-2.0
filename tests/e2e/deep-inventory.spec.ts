@@ -29,7 +29,7 @@ test.describe('Deep Inventory Testing', () => {
     await expect(page.getByRole('heading', { name: customer })).toBeVisible();
 
     // 2. Create an Item
-    await page.getByRole('link', { name: 'Items', exact: true }).click();
+    await page.getByRole('link', { name: 'Inventory Items', exact: true }).click();
     await page.getByRole('link', { name: 'New Item' }).first().click();
     await page.getByLabel(/item name/i).first().fill(item);
     await page.getByLabel(/sales price/i).first().fill('100.00');
@@ -47,7 +47,7 @@ test.describe('Deep Inventory Testing', () => {
     await expect(page.getByText('POSTED').first()).toBeVisible();
 
     // 4. Stock Adjustment
-    await page.getByRole('link', { name: 'Items', exact: true }).click();
+    await page.getByRole('link', { name: 'Inventory Items', exact: true }).click();
     await page.getByRole('link', { name: 'Adjust Stock' }).first().click();
     await selectComboboxOption(page, page.getByLabel(/inventory item/i), item);
     await page.getByLabel(/quantity change/i).fill('-2');
