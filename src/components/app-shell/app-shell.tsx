@@ -42,6 +42,7 @@ import { primaryNav, settingsNav } from "./nav-items";
 import { isNavPathVisible, resolveDefaultLandingPath } from "./nav-customization";
 import { SidebarNav } from "./sidebar-nav";
 import { NotificationBell } from "./notification-bell";
+import { OPEN_SETUP_CHECKLIST_EVENT, SetupChecklistButton } from "./setup-checklist-button";
 import { cn } from "@/lib/cn";
 import { showSetupChecklistAction } from "@/modules/onboarding/actions";
 
@@ -409,6 +410,7 @@ export function AppShell({
                 </Link>
               </Button>
             )}
+            {isAdministrator ? <SetupChecklistButton businessId={business.id} /> : null}
             <NotificationBell
               businessId={business.id}
               initialUnreadCount={unreadNotificationsCount}
@@ -494,7 +496,8 @@ export function AppShell({
                     onClick={async () => {
                       await showSetupChecklistAction(business.id);
                       setHelpOpen(false);
-                      router.push(`/b/${business.id}/overview`);
+                      // The top-bar setup button re-reads its status and opens its panel.
+                      window.dispatchEvent(new Event(OPEN_SETUP_CHECKLIST_EVENT));
                     }}
                   >
                     Show setup checklist

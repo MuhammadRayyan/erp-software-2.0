@@ -217,7 +217,7 @@ Left for later: preview without a server round-trip per change; storing images o
 
 Decided with the user: no buttons or quick actions on the Overview cards (the Overview stays an overview), and the checklist is never mandatory.
 
-Built: a "Finish setting up" checklist at the top of the Overview, for administrators only, whose steps tick themselves off from the business's data (company details, logo, VAT, email, PDF design, first customer; opening balances optional). "Remind me later" hides it for a week, "Skip setup" hides it for good, Help → "Show setup checklist" brings it back, and it disappears once done. The new-business form has an optional, collapsed "Address and VAT" section that fills two steps in advance.
+Built (moved on request from an Overview card to a floating panel): a "Setup 4/6" button with a progress ring in the top bar, for administrators only, that opens a floating "Finish setting up" checklist on any page, whose steps tick themselves off from the business's data (company details, logo, VAT, email, PDF design, first customer; opening balances optional). "Remind me later" hides it for a week, "Skip setup" hides it for good, Help → "Show setup checklist" brings it back, and it disappears once done. The new-business form has an optional, collapsed "Address and VAT" section that fills two steps in advance.
 
 ## Phase 7 — App-wide polish
 
