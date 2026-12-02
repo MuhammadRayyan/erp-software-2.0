@@ -87,3 +87,43 @@ function withoutDocumentWording(settings: TemplateSettings): TemplateSettings {
     customTotalLabel: "",
   };
 }
+
+/**
+ * Where a document type's design comes from:
+ * "own" – saved for this type; "shared" – follows the Sales invoice design;
+ * "default" – nothing saved yet, the built-in design is used.
+ */
+export type TemplateSource = "own" | "shared" | "default";
+
+export function getTemplateSource(businessId: string, userId: string, documentType: string): TemplateSource {
+  const db = getBusinessDb(businessId, userId).db;
+  const has = (type: string) =>
+    Boolean(db.select({ id: documentTemplates.id }).from(documentTemplates).where(eq(documentTemplates.documentType, type)).get());
+  if (has(documentType)) return "own";
+  if (documentType !== "sales-invoice" && has("sales-invoice")) return "shared";
+  return "default";
+}
+
+/** Document types that have a design of their own (not following the invoice design). */
+export function listCustomizedTemplateTypes(businessId: string, userId: string): string[] {
+  const db = getBusinessDb(businessId, userId).db;
+  return db
+    .select({ documentType: documentTemplates.documentType })
+    .from(documentTemplates)
+    .all()
+    .map((row) => row.documentType);
+}
+
+/** Removes a type's own design so it follows the Sales invoice design again. */
+export function revertToSharedTemplate(businessId: string, userId: string, documentType: string) {
+  assertBusinessAdministrator(businessId, userId);
+  if (documentType === "sales-invoice") throw new Error("The Sales invoice design is the shared design.");
+  getBusinessDb(businessId, userId).db.delete(documentTemplates).where(eq(documentTemplates.documentType, documentType)).run();
+}
+
+/** Every other document type drops its own design and follows the Sales invoice design. Returns how many were reset. */
+export function applyInvoiceDesignToAll(businessId: string, userId: string): number {
+  assertBusinessAdministrator(businessId, userId);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  return sqlite.prepare("DELETE FROM document_templates WHERE document_type <> 'sales-invoice'").run().changes;
+}

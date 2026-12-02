@@ -95,10 +95,10 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // Verify templates studio UI
     await page.goto(`/b/${businessId}/settings/document-templates`);
-    await expect(page.getByRole('heading', { name: 'Document Templates' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'PDF templates', exact: true })).toBeVisible();
 
     // Switch to Style & Colors tab where template layout presets live
-    await page.getByRole('button', { name: /Style & Colors/i }).click();
+    await page.getByRole('tab', { name: /Style & Colors/i }).click();
     await expect(page.getByText(/Classic/i).first()).toBeVisible();
     await expect(page.getByText(/Minimal/i).first()).toBeVisible();
     await expect(page.getByText(/Modern/i).first()).toBeVisible();

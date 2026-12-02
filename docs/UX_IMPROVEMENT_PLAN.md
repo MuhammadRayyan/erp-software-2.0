@@ -1,6 +1,6 @@
 # UX Improvement Plan
 
-Status: approved. Phases 0–4 done (follow-ups listed under each); next is Phase 5. Written 2026-12-01 from a read of the current code (schema v53).
+Status: approved. Phases 0–5 done (follow-ups listed under each); next is Phase 6. Written 2026-12-01 from a read of the current code (schema v53).
 
 Goal: make the app feel simple and professional for non-technical users, without breaking what works. Seven phases, each shippable on its own.
 
@@ -198,6 +198,12 @@ Three renderers read these settings: react-pdf (built-in designs), headless Chro
 Whether the preview can update without a server round-trip per change; where to store uploaded images.
 
 ---
+
+### Phase 5 — what was built, and follow-ups
+
+Built: colour codes only apply when complete (preview never breaks mid-typing); the preview skips invalid settings, cancels stale requests and shows a readable reason (including custom HTML errors); Open/Download use the on-screen (unsaved) design; uploads are checked, shrunk and capped (per image and 650 KB in total, under the 1 MB save limit); presets no longer set wording or the unused accent colour; pre-printed paper remembers and restores the earlier margins and header; save only when changed, Discard, and a warning before leaving or switching document with unsaved changes; "own design / follows Sales invoice design" shown, with "Use the Sales invoice design" and "Apply to all documents"; the selector marks types with their own design; Radix tabs kept in `?tab=`; plain labels; margins with number boxes; the business profile logo is shown and used (statements now too); custom HTML gets a full placeholder list, click-to-insert, a starter sample, and honours the margin settings.
+
+Left for later: preview without a server round-trip per change; storing images outside the settings JSON (would lift the 650 KB total); the template editor is still one large component.
 
 ## Phase 6 — First run
 

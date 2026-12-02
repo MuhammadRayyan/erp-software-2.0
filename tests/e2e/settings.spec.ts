@@ -133,22 +133,22 @@ test.describe('Settings Module', () => {
   test('can view document templates settings and studio preview', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
     await page.locator('main').getByRole('link', { name: /PDF templates/i }).first().click();
-    await expect(page.getByRole('heading', { name: /Document Templates/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'PDF templates', exact: true })).toBeVisible();
 
-    // Verify studio controls and live preview container
-    await expect(page.getByText(/Template Studio/i)).toBeVisible();
-    await expect(page.getByText(/Live Reactive Preview/i)).toBeVisible();
+    // Editor controls and the preview panel
+    await expect(page.getByRole('heading', { name: /Sales Invoice design/i })).toBeVisible();
+    await expect(page.getByText('Preview', { exact: true })).toBeVisible();
 
-    // Verify Style & Colors tab
-    await page.getByRole('button', { name: /Style & Colors/i }).click();
+    // Style & Colors tab
+    await page.getByRole('tab', { name: /Style & Colors/i }).click();
     await expect(page.getByRole('button', { name: /minimal/i })).toBeVisible();
 
     // Verify tabs
-    await page.getByRole('button', { name: /Logo & Banners/i }).click();
-    await expect(page.getByText(/Company Logo/i)).toBeVisible();
+    await page.getByRole('tab', { name: /Logo & images/i }).click();
+    await expect(page.getByRole('heading', { name: 'Logo', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: /Columns & Blocks/i }).click();
-    await expect(page.getByText(/Table Columns & Field Visibility/i)).toBeVisible();
-    await expect(page.getByText(/Diagonal Watermark Text/i)).toBeVisible();
+    await page.getByRole('tab', { name: /Columns & extras/i }).click();
+    await expect(page.getByText(/Columns and sections to show/i)).toBeVisible();
+    await expect(page.getByText(/Watermark text/i)).toBeVisible();
   });
 });

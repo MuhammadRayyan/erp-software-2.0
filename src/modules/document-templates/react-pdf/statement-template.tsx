@@ -5,6 +5,8 @@ import { taxIdLabel } from "@/modules/tax/trn-validation";
 
 export type StatementTemplateData = {
   companyName: string;
+  /** Business profile logo; the template's own logo wins when set. */
+  logoUrl?: string;
   customerName?: string;
   partyName?: string;
   partyLabel?: string;
@@ -54,7 +56,7 @@ export function ClassicStatementDocument({ data, settings }: { data: StatementTe
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             {/* eslint-disable-next-line jsx-a11y/alt-text */}
-            {settings.logoUrl && <Image src={settings.logoUrl} style={{ width: 120, height: 40, objectFit: "contain", marginBottom: 10 }} />}
+            {(settings.logoUrl || data.logoUrl) && <Image src={(settings.logoUrl || data.logoUrl) as string} style={{ width: 120, height: 40, objectFit: "contain", marginBottom: 10 }} />}
             <Text style={{ fontSize: 14, color: primaryColor, fontWeight: "heavy" }}>{data.companyName}</Text>
             {settings.headerText && <Text style={{ fontSize: 9, color: colors.muted, marginTop: 4 }}>{settings.headerText}</Text>}
           </View>
