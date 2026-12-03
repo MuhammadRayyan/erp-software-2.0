@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { SplitActionButton } from "@/components/ui/split-action-button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { saveSalesQuoteAction } from "./actions";
@@ -30,6 +29,11 @@ import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { useActionPermission } from "@/components/permissions-provider";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
+import { AddSectionButton, ContentSectionCards, newTableSection, newTextSection } from "@/modules/document-sections/components/content-sections-editor";
+import { TermsSectionsEditor } from "@/modules/document-sections/components/terms-sections-editor";
+import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
+import { SECTION_LIMITS, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
+import { toast } from "@/lib/toast";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
 type Option = { id: string; name: string; defaultCurrencyCode: string | null };
@@ -37,7 +41,7 @@ type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategor
 type ProjectOption = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[] };
 type ItemOption = { id: string; sku: string | null; name: string; salesPriceMinor: number | null };
 
-export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, status = "draft", customers, taxCodes, projects, items, currency, currencies, rates, initial, lineCustomFields = [] }: { businessId: string; quoteId?: string; isPrefilled?: boolean; status?: SalesQuoteStatus; customers: Option[]; taxCodes: TaxOption[]; projects: ProjectOption[]; items: ItemOption[]; currency: string; currencies: DocumentCurrencyOption[]; rates: DocumentRateOption[]; initial: SalesQuoteInput; lineCustomFields?: CustomFieldInputDefinition[] }) {
+export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, status = "draft", customers, taxCodes, projects, items, currency, currencies, rates, initial, lineCustomFields = [], termsOptions = [] }: { businessId: string; quoteId?: string; isPrefilled?: boolean; status?: SalesQuoteStatus; customers: Option[]; taxCodes: TaxOption[]; projects: ProjectOption[]; items: ItemOption[]; currency: string; currencies: DocumentCurrencyOption[]; rates: DocumentRateOption[]; initial: SalesQuoteInput; lineCustomFields?: CustomFieldInputDefinition[]; termsOptions?: TermsSectionOption[] }) {
   const router = useRouter();
   const canApprove = useActionPermission("approve");
   const [serverError, setServerError] = useState("");
@@ -69,6 +73,24 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
     isSubmitSuccessful,
   });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
+  const contentSections = (useWatch({ control, name: "contentSections" }) ?? []) as ContentSection[];
+  const termsSections = (useWatch({ control, name: "termsSections" }) ?? []) as DocumentTermsSection[];
+  const [focusSectionId, setFocusSectionId] = useState<string | null>(null);
+  const setContentSections = (next: ContentSection[]) => setValue("contentSections", next as SalesQuoteInput["contentSections"], { shouldDirty: true });
+  const setTermsSections = (next: DocumentTermsSection[]) => setValue("termsSections", next as SalesQuoteInput["termsSections"], { shouldDirty: true });
+  function addSection(kind: "table" | "text") {
+    if (contentSections.length >= SECTION_LIMITS.sections) {
+      toast.error(`A quote can have up to ${SECTION_LIMITS.sections} sections.`);
+      return;
+    }
+    const section = kind === "table" ? newTableSection("above") : newTextSection("above");
+    setFocusSectionId(section.id);
+    // New sections land just above the line items.
+    const firstBelow = contentSections.findIndex((entry) => entry.placement === "below");
+    const next = [...contentSections];
+    next.splice(firstBelow < 0 ? next.length : firstBelow, 0, section);
+    setContentSections(next);
+  }
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -252,6 +274,15 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
           </div>
         </div>
       }
+      beforeLines={
+        <>
+          <ContentSectionCards sections={contentSections} onChange={setContentSections} placement="above" focusId={focusSectionId} />
+          <div className="flex">
+            <AddSectionButton onAdd={addSection} />
+          </div>
+        </>
+      }
+      afterLines={<ContentSectionCards sections={contentSections} onChange={setContentSections} placement="below" focusId={focusSectionId} />}
       linesTitle="Line items"
       linesActions={
         <div className="flex items-center gap-2">
@@ -313,17 +344,6 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
             showAmountsIncludeTaxToggle
             className="max-w-none"
           />
-
-          <div className="form-section grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="notes">Notes</Label>
-              <Textarea id="notes" rows={2} placeholder="Notes for customer..." {...register("notes")} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="terms">Terms &amp; conditions</Label>
-              <Textarea id="terms" rows={2} placeholder="Terms and validity conditions..." {...register("terms")} />
-            </div>
-          </div>
         </>
       }
       bottomRight={
@@ -337,6 +357,7 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
           exchangeRateToBase={exchangeRateToBase}
         />
       }
+      afterBottom={<TermsSectionsEditor options={termsOptions} value={termsSections} onChange={setTermsSections} />}
       footer={
         <DocumentFormFooter
           onCancel={() => router.push(cancelHref)}

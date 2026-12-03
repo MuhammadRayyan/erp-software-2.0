@@ -25,6 +25,7 @@ import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 
 import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
 import { getBusinessTodayIso } from "@/core/format";
+import { parseDocumentTermsSections, termsSectionsToPlainText } from "@/modules/document-sections/sections";
 
 export default async function NewInvoicePage({
   params,
@@ -226,8 +227,8 @@ export default async function NewInvoicePage({
               sourceOrder?.order.orderNumber ??
               (sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber) ??
               "",
-            notes: sourceOrder?.order.notes ?? sourceQuote?.quote.notes ?? formDefaults.defaultNotes ?? "",
-            terms: sourceOrder?.order.terms ?? sourceQuote?.quote.terms ?? formDefaults.defaultTerms ?? "",
+            notes: sourceOrder?.order.notes ?? formDefaults.defaultNotes ?? "",
+            terms: sourceOrder?.order.terms ?? ((sourceQuote ? termsSectionsToPlainText(parseDocumentTermsSections(sourceQuote.quote.termsSections)).slice(0, 10_000) : "") || null) ?? formDefaults.defaultTerms ?? "",
             amountsIncludeTax: sourceOrder
               ? Boolean(sourceOrder.order.amountsIncludeTax)
               : sourceQuote

@@ -12,6 +12,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getBusinessTodayIso } from "@/core/format";
+import { parseDocumentTermsSections, termsSectionsToPlainText } from "@/modules/document-sections/sections";
 
 export default async function NewOrderPage({
   params,
@@ -126,8 +127,9 @@ export default async function NewOrderPage({
           date: today,
           expectedDate: sourceQuote?.quote.expiryDate ?? "",
           reference: sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber || "",
-          notes: sourceQuote?.quote.notes ?? formDefaults.defaultNotes ?? "",
-          terms: sourceQuote?.quote.terms ?? formDefaults.defaultTerms ?? "",
+          notes: formDefaults.defaultNotes ?? "",
+          // The quote's terms sections carry over as text (orders have one terms box).
+          terms: (sourceQuote ? termsSectionsToPlainText(parseDocumentTermsSections(sourceQuote.quote.termsSections)).slice(0, 10_000) : "") || formDefaults.defaultTerms || "",
           amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
           lines,
         }}

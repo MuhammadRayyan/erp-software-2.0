@@ -13,6 +13,8 @@ import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
+import { parseContentSections, parseDocumentTermsSections } from "@/modules/document-sections/sections";
 
 export default async function EditQuotePage({ params }: { params: Promise<{ businessId: string; quoteId: string }> }) {
   const { businessId, quoteId } = await params;
@@ -63,6 +65,7 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
       items={items.map(({ id, sku, name, salesPriceMinor }) => ({ id, sku, name, salesPriceMinor }))}
       currency={access.business.currency}
       lineCustomFields={lineCustomFields}
+      termsOptions={getTermsSectionOptions(businessId, user.id)}
       currencies={currencySettings.currencies.filter((entry) => entry.is_active || entry.code === record.quote.currencyCode).map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}
       rates={currencySettings.rates.map((entry) => ({ id: entry.id, currencyCode: entry.currency_code, rateDate: entry.rate_date, rateToBase: entry.rate_to_base, source: entry.source, sourceReference: entry.source_reference }))}
       initial={{
@@ -75,8 +78,10 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
         date: record.quote.quoteDate,
         expectedDate: record.quote.expiryDate ?? "",
         reference: record.quote.reference ?? "",
-        notes: record.quote.notes ?? "",
-        terms: record.quote.terms ?? "",
+        notes: "",
+        terms: "",
+        contentSections: parseContentSections(record.quote.contentSections),
+        termsSections: parseDocumentTermsSections(record.quote.termsSections),
         amountsIncludeTax: record.quote.amountsIncludeTax ?? false,
         lines: record.lines.map((line: any) => ({ itemId: line.itemId ?? "", description: line.description, quantity: quantityMicrosToInput(line.quantityMicros), unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit), discountType: line.discountType ?? "none", discountValue: line.discountValue ?? "0", taxCodeId: line.taxCodeId, projectId: line.projectId ?? "", customFields: line.customFields ?? {} })),
       }}

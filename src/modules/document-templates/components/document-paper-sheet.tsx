@@ -3,6 +3,7 @@ import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import type { TemplateSettings } from "../template-settings";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { documentWatermark } from "../document-watermark";
+import { PaperContentSections, PaperTermsSections } from "./paper-section-blocks";
 
 export interface DocumentPaperSheetProps {
   data: DocumentTemplateData;
@@ -195,6 +196,8 @@ export function DocumentPaperSheet({
           </div>
         </div>
 
+        <PaperContentSections sections={data.contentSections} placement="above" color={primaryColor} />
+
         {/* Line Items Table */}
         <div className="overflow-x-auto my-2">
           <table className="w-full text-left border-collapse text-xs">
@@ -308,6 +311,8 @@ export function DocumentPaperSheet({
           </div>
         </div>
 
+        <PaperContentSections sections={data.contentSections} placement="below" color={primaryColor} />
+
         {/* Structured Bank & Remittance Box */}
         {settings.showPaymentInstructions && (
           <div className="my-3 p-4 rounded-md border border-slate-200 bg-slate-50/70 text-xs">
@@ -372,6 +377,8 @@ export function DocumentPaperSheet({
             <p className="whitespace-pre-line leading-relaxed">{data.terms}</p>
           </div>
         )}
+
+        <PaperTermsSections sections={data.termsSections} />
 
         {/* Custom Fields */}
         {settings.showCustomFields && data.customFields && data.customFields.length > 0 && (

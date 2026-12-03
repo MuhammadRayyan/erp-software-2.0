@@ -311,6 +311,20 @@ export const paymentTerms = sqliteTable("payment_terms", {
   updatedAt: text("updated_at").notNull(),
 });
 
+/** Terms & conditions sections offered on quotes (Payment Terms, Warranty, ...). */
+export const documentTermsSections = sqliteTable("document_terms_sections", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  /** Default text (formatted-text JSON) copied onto a document when the section is ticked. */
+  defaultBody: text("default_body"),
+  /** Ticked automatically on new documents. */
+  defaultOn: integer("default_on", { mode: "boolean" }).notNull().default(false),
+  position: integer("position").notNull().default(0),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
 export const emailTemplates = sqliteTable("email_templates", {
   id: text("id").primaryKey(),
   documentType: text("document_type").notNull().unique(),
@@ -2085,6 +2099,10 @@ export const salesQuotes = sqliteTable(
     supersededFromStatus: text("superseded_from_status"),
     /** Revision that was current when this revision was created (restored when this draft is deleted). */
     previousRevisionId: text("previous_revision_id"),
+    /** Custom tables and text blocks printed above or below the line items (JSON). */
+    contentSections: text("content_sections"),
+    /** Terms & conditions sections (JSON), copied from Settings and edited per quote. */
+    termsSections: text("terms_sections"),
   },
   (table) => [
     uniqueIndex("sales_quotes_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),

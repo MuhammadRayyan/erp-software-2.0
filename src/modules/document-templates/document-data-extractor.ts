@@ -1,3 +1,4 @@
+import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMajorMoney, formatMoney } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
@@ -102,6 +103,8 @@ export function buildDocumentTemplateData(
   let partyHref: string | undefined = undefined;
   let docNotes: string | undefined = undefined;
   let docTerms: string | undefined = undefined;
+  let contentSections: ContentSection[] = [];
+  let termsSections: DocumentTermsSection[] = [];
   let dateLabel = "";
   let dueLabel: string | undefined = undefined;
   let foreignDetail: string | undefined = undefined;
@@ -359,8 +362,10 @@ export function buildDocumentTemplateData(
     partyTrn = record.customer.trn || undefined;
     partyEmail = record.customer.email || undefined;
     partyPhone = record.customer.phone || undefined;
-    docNotes = (record.quote as any).notes || undefined;
-    docTerms = (record.quote as any).terms || undefined;
+    docNotes = undefined;
+    docTerms = undefined;
+    contentSections = printableContentSections(parseContentSections(record.quote.contentSections));
+    termsSections = printableTermsSections(parseDocumentTermsSections(record.quote.termsSections));
     dateLabel = formatDate(record.quote.quoteDate);
     dueLabel = record.quote.expiryDate ? `Valid Until: ${formatDate(record.quote.expiryDate)}` : undefined;
     if (currency !== baseCurrency) {
@@ -713,6 +718,8 @@ export function buildDocumentTemplateData(
     total: formatMoney(totalMinor, currency),
     notes: docNotes,
     terms: docTerms,
+    contentSections: contentSections.length ? contentSections : undefined,
+    termsSections: termsSections.length ? termsSections : undefined,
     foreignDetail,
     customFields: customFields.length ? customFields : undefined,
     status,

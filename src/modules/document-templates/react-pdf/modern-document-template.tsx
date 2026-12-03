@@ -5,12 +5,13 @@ import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant, DocumentTemplateLine } from "../types";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { documentWatermark } from "../document-watermark";
+import { PdfContentSections, PdfTermsSections } from "./section-blocks";
 
 export type { DocumentTemplateData, DocumentTemplateVariant, DocumentTemplateLine };
 
 const styles = StyleSheet.create({
   ...sharedStyles,
-  invoiceTitle: { fontSize: 22, fontWeight: "heavy", letterSpacing: 0.5 },
+  invoiceTitle: { fontSize: 22, fontWeight: "heavy", letterSpacing: 0.5, lineHeight: 1.25, marginBottom: 4 },
   customerName: { fontSize: 11, fontWeight: "heavy" },
 });
 
@@ -19,6 +20,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
   const activeLogo = settings.logoUrl || data.logoUrl;
   const logoDims = getLogoDimensions(settings.logoSize);
   const fontScale = getFontScale(settings.fontSize);
+  const sectionTheme = { accent: primaryColor, body: fontScale.body, small: fontScale.table };
   const watermark = documentWatermark(data.status, settings.watermarkText);
 
   const showNotes = settings.showNotes !== false && !!data.notes;
@@ -130,6 +132,9 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
           )}
         </View>
 
+        {/* Quote sections placed above the line items */}
+        <PdfContentSections sections={data.contentSections} placement="above" theme={sectionTheme} />
+
         {/* Line Items Table */}
         <View style={styles.table}>
           <View style={styles.tableHeaderRow}>
@@ -184,6 +189,9 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
             </Text>
           )}
         </View>
+
+        {/* Quote sections placed below the line items */}
+        <PdfContentSections sections={data.contentSections} placement="below" theme={sectionTheme} />
 
         {/* Structured Payment & Bank Remittance Box */}
         {settings.showPaymentInstructions && (
@@ -244,6 +252,9 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
             <Text style={{ fontSize: fontScale.subtext, color: colors.muted }}>{data.terms}</Text>
           </View>
         )}
+
+        {/* Terms & conditions sections (quotes) */}
+        <PdfTermsSections sections={data.termsSections} theme={sectionTheme} />
 
         {/* Custom Fields */}
         {settings.showCustomFields && data.customFields && data.customFields.length > 0 && (

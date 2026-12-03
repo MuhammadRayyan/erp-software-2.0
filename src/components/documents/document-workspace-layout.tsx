@@ -15,8 +15,14 @@ export interface DocumentWorkspaceLayoutProps {
   linesSubtitle?: string;
   linesActions?: ReactNode;
   lines: ReactNode;
+  /** Shown between the header card and the line items (e.g. custom sections). */
+  beforeLines?: ReactNode;
+  /** Shown right after the line items. */
+  afterLines?: ReactNode;
   bottomLeft?: ReactNode;
   bottomRight?: ReactNode;
+  /** Full width, below the totals (e.g. terms & conditions). */
+  afterBottom?: ReactNode;
   footer?: ReactNode;
   onSubmit?: FormEventHandler<HTMLFormElement>;
   className?: string;
@@ -33,8 +39,11 @@ export function DocumentWorkspaceLayout({
   linesSubtitle,
   linesActions,
   lines,
+  beforeLines,
+  afterLines,
   bottomLeft,
   bottomRight,
+  afterBottom,
   footer,
   onSubmit,
   className,
@@ -61,6 +70,8 @@ export function DocumentWorkspaceLayout({
         <div className="mt-4">{header}</div>
       </section>
 
+      {beforeLines}
+
       <section className="form-section">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -74,6 +85,8 @@ export function DocumentWorkspaceLayout({
         {lines}
       </section>
 
+      {afterLines}
+
       {(bottomLeft || bottomRight) && (
         <section className="grid gap-5 lg:grid-cols-[1.25fr_0.75fr] items-start">
           <div className="space-y-4 min-w-0">{bottomLeft}</div>
@@ -82,6 +95,8 @@ export function DocumentWorkspaceLayout({
           </div>
         </section>
       )}
+
+      {afterBottom}
 
       {footer}
     </form>

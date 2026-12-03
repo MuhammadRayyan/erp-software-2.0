@@ -10,6 +10,8 @@ import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getBusinessTodayIso } from "@/core/format";
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
+import { defaultTermsSections } from "@/modules/document-sections/terms-options";
 
 export default async function NewQuotePage({
   params,
@@ -34,6 +36,7 @@ export default async function NewQuotePage({
     ({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }),
   );
 
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
   const today = getBusinessTodayIso();
   const defaultTax =
     (formDefaults.defaultTaxCodeId ? taxes.find((tax) => tax.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
@@ -73,6 +76,7 @@ export default async function NewQuotePage({
         }))}
         currency={access.business.currency}
         lineCustomFields={lineCustomFields}
+        termsOptions={termsOptions}
         currencies={currencySettings.currencies
           .filter((currency) => currency.is_active)
           .map((currency) => ({ code: currency.code, name: currency.name, minorUnit: currency.minor_unit }))}
@@ -94,8 +98,10 @@ export default async function NewQuotePage({
           date: today,
           expectedDate: "",
           reference: "",
-          notes: formDefaults.defaultNotes ?? "",
-          terms: formDefaults.defaultTerms ?? "",
+          notes: "",
+          terms: "",
+          contentSections: [],
+          termsSections: defaultTermsSections(termsOptions),
           amountsIncludeTax: Boolean(formDefaults.amountsIncludeTax),
           lines: [
             {

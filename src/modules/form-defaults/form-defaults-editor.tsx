@@ -170,7 +170,8 @@ export function FormDefaultsEditor({
         </div>
       )}
 
-      <div className="rounded-lg border border-border bg-surface p-5">
+      {/* Quotes take their terms from Settings → Document defaults → Terms & conditions. */}
+      {formType !== "sales-quote" && <div className="rounded-lg border border-border bg-surface p-5">
         <h2 className="text-sm font-semibold">Document text</h2>
         <div className="mt-4 space-y-4">
           <div>
@@ -198,7 +199,7 @@ export function FormDefaultsEditor({
             />
           </div>
         </div>
-      </div>
+      </div>}
 
       <div className="flex justify-end gap-2">
         <Button press asChild variant="ghost">

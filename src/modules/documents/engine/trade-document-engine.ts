@@ -103,6 +103,8 @@ export type TradeDocumentConfig = {
   revision: RevisionEngineConfig;
   /** Revision columns written when a document is created (quotes start their own revision family). */
   newRevisionFamily?: boolean;
+  /** Extra header columns saved from the parsed input (e.g. a quote's custom and terms sections). */
+  extraHeader?: (data: Data) => Record<string, string | number | null>;
   /** Timestamp columns stamped on status transitions (purchase orders). */
   timestamps?: { issued: string; closed: string; cancelled: string };
   /** Maker-checker approval policy (purchase orders). */
@@ -291,6 +293,7 @@ export function saveTradeDocument(
     base_total_minor: base.baseTotalMinor,
     notes: data.notes || null,
     terms: data.terms || null,
+    ...config.extraHeader?.(data),
   };
 
   runImmediateTransaction(sqlite, () => {

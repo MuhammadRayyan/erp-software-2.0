@@ -5,12 +5,14 @@ import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { documentWatermark } from "../document-watermark";
+import { PdfContentSections, PdfTermsSections } from "./section-blocks";
 
 export function ClassicDocumentTemplate({ data, settings, variant }: { data: DocumentTemplateData; settings: TemplateSettings; variant: DocumentTemplateVariant }) {
   const primaryColor = settings.primaryColor || colors.text;
   const activeLogo = settings.logoUrl || data.logoUrl;
   const logoDims = getLogoDimensions(settings.logoSize);
   const fontScale = getFontScale(settings.fontSize);
+  const sectionTheme = { accent: primaryColor, body: fontScale.body, small: fontScale.table, bordered: true };
   const watermark = documentWatermark(data.status, settings.watermarkText);
 
   const showNotes = settings.showNotes !== false && !!data.notes;
@@ -129,6 +131,9 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
           )}
         </View>
 
+        {/* Quote sections placed above the line items */}
+        <PdfContentSections sections={data.contentSections} placement="above" theme={sectionTheme} />
+
         {/* Table */}
         {data.lines.length > 0 && (
           <View style={styles.table}>
@@ -185,6 +190,9 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             </Text>
           )}
         </View>
+
+        {/* Quote sections placed below the line items */}
+        <PdfContentSections sections={data.contentSections} placement="below" theme={sectionTheme} />
 
         {/* Structured Payment & Bank Remittance Box */}
         {settings.showPaymentInstructions && (
@@ -245,6 +253,9 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             <Text style={{ fontSize: fontScale.subtext, color: colors.muted }}>{data.terms}</Text>
           </View>
         )}
+
+        {/* Terms & conditions sections (quotes) */}
+        <PdfTermsSections sections={data.termsSections} theme={sectionTheme} />
 
         {/* Custom Fields */}
         {settings.showCustomFields && data.customFields && data.customFields.length > 0 && (

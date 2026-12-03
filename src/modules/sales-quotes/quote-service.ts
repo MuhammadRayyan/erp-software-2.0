@@ -2,6 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { salesQuoteLines, salesQuotes, customers } from "@/core/db/business-schema";
 import { salesQuoteInputSchema, type SalesQuoteInput } from "./quote-input";
+import { serializeSections } from "@/modules/document-sections/sections";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import {
@@ -49,6 +50,10 @@ export const salesQuoteDocument: TradeDocumentConfig = {
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Accepted / closed", revisionSource: "quote", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "sales_quotes", lineTable: "sales_quote_lines", headerIdColumn: "id", lineHeaderIdColumn: "quote_id", documentNumberColumn: "quote_number" },
   newRevisionFamily: true,
+  extraHeader: (data) => ({
+    content_sections: serializeSections(data.contentSections as unknown[]),
+    terms_sections: serializeSections(data.termsSections as unknown[]),
+  }),
   liveDownstream(sqlite, quoteId) {
     const order = sqlite.prepare("SELECT order_number FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') LIMIT 1").get(quoteId) as { order_number: string } | undefined;
     if (order) return `order ${order.order_number}`;

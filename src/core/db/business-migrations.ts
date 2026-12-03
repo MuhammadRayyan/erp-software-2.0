@@ -1,6 +1,8 @@
 import "server-only";
 
 import type Database from "better-sqlite3";
+import { randomUUID } from "node:crypto";
+import { plainTextToRichDoc } from "@/modules/document-sections/rich-text";
 import { runMigrations, type SqliteMigration } from "./migrations/runner";
 import { detectAndValidateBusinessBaseline } from "./migrations/business-baseline";
 
@@ -3602,7 +3604,78 @@ export const businessMigrations = [
       // deleting a draft revision restore the right one with its real status.
       up: (sqlite) => migrateQuoteOrderDraftNumbers(sqlite),
     },
+    {
+      version: 58,
+      name: "quote_content_and_terms_sections",
+      // Quotes can carry custom tables and text blocks, and terms &
+      // conditions as named sections chosen from a list kept in Settings.
+      // A quote's notes and terms move into sections called "Notes" and
+      // "Terms & Conditions" so nothing is lost.
+      up: (sqlite) => migrateQuoteContentAndTermsSections(sqlite),
+    },
   ] satisfies readonly SqliteMigration[];
+
+// ---------------------------------------------------------------------------
+// v58: custom sections and terms & conditions sections on sales quotes.
+const DEFAULT_TERMS_SECTIONS = [
+  ["terms-payment", "Payment Terms"],
+  ["terms-delivery", "Delivery Terms"],
+  ["terms-warranty", "Warranty Terms"],
+  ["terms-completion", "Completion"],
+  ["terms-validity", "Proposal Validity"],
+  ["terms-general-notes", "General Notes"],
+  ["terms-exclusions", "Exclusions"],
+  ["terms-force-majeure", "Force Majeure Disclaimer"],
+] as const;
+
+export function migrateQuoteContentAndTermsSections(sqlite: Database.Database) {
+  const columns = (sqlite.prepare("PRAGMA table_info(sales_quotes)").all() as { name: string }[]).map((c) => c.name);
+  if (!columns.includes("content_sections")) sqlite.exec("ALTER TABLE sales_quotes ADD COLUMN content_sections TEXT;");
+  if (!columns.includes("terms_sections")) sqlite.exec("ALTER TABLE sales_quotes ADD COLUMN terms_sections TEXT;");
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS document_terms_sections (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      default_body TEXT,
+      default_on INTEGER NOT NULL DEFAULT 0,
+      position INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  const now = new Date().toISOString();
+  const insert = sqlite.prepare("INSERT OR IGNORE INTO document_terms_sections (id, name, default_body, default_on, position, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)");
+  DEFAULT_TERMS_SECTIONS.forEach(([id, name], index) => insert.run(id, name, null, 0, index + 1, now, now));
+
+  // Default notes/terms set for the quote form become sections ticked on new quotes.
+  const defaults = sqlite.prepare("SELECT payload_json FROM form_defaults WHERE form_type = 'sales-quote'").get() as { payload_json: string } | undefined;
+  let payload: { defaultNotes?: string; defaultTerms?: string } = {};
+  try {
+    payload = defaults ? JSON.parse(defaults.payload_json) : {};
+  } catch {
+    payload = {};
+  }
+  const extra: [string, string, string | undefined][] = [
+    ["terms-default-terms", "Terms & Conditions", payload.defaultTerms],
+    ["terms-default-notes", "Notes", payload.defaultNotes],
+  ];
+  extra.forEach(([id, name, text], index) => {
+    const body = plainTextToRichDoc(text);
+    if (body) insert.run(id, name, JSON.stringify(body), 1, index - 2, now, now);
+  });
+
+  // Existing quotes: notes and terms become sections.
+  const quotes = sqlite.prepare("SELECT id, notes, terms FROM sales_quotes WHERE (notes IS NOT NULL AND TRIM(notes) <> '') OR (terms IS NOT NULL AND TRIM(terms) <> '')").all() as { id: string; notes: string | null; terms: string | null }[];
+  const update = sqlite.prepare("UPDATE sales_quotes SET terms_sections = ?, notes = NULL, terms = NULL WHERE id = ?");
+  for (const quote of quotes) {
+    const sections = [
+      { id: randomUUID(), sourceId: null, title: "Terms & Conditions", body: plainTextToRichDoc(quote.terms) },
+      { id: randomUUID(), sourceId: null, title: "Notes", body: plainTextToRichDoc(quote.notes) },
+    ].filter((section) => section.body);
+    update.run(sections.length ? JSON.stringify(sections) : null, quote.id);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // v57: draft references for quotes/orders; revision restore tracking.
