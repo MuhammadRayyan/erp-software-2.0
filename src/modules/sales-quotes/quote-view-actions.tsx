@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { GitBranch, ReceiptText, RefreshCw, Send, ShoppingCart, History } from "lucide-react";
+import { GitBranch, ReceiptText, RefreshCw, Send, ShoppingCart } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { MakeRevisionCurrentButton } from "@/components/documents/make-revision-current-button";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -29,7 +30,7 @@ export function SalesQuoteViewActions({
   const showIssue = documentStatus === "draft" && canApprove;
   // Only the current, issued revision can be revised, and only while nothing is made from it yet.
   const showRevise = (documentStatus === "sent" || documentStatus === "accepted" || documentStatus === "rejected") && !linkedOrder && canCreate;
-  const showMakeCurrent = documentStatus === "superseded" && canEdit;
+  const showMakeCurrent = documentStatus === "superseded" && canEdit && canApprove;
   const showConvertOrLinked = Boolean(linkedOrder || documentStatus === "accepted") || (documentStatus === "sent" && canCreate);
   const hasExtraPrimary = showIssue || showRevise || showMakeCurrent || showConvertOrLinked;
   const [issuing, setIssuing] = useState(false);
@@ -76,22 +77,6 @@ export function SalesQuoteViewActions({
     } catch (err: any) {
       toast.error(err.message);
       setRevising(false);
-    }
-  };
-
-  const [makingCurrent, setMakingCurrent] = useState(false);
-  const handleMakeCurrent = async () => {
-    setMakingCurrent(true);
-    try {
-      const result = await makeSalesQuoteRevisionCurrentAction(businessId, quoteId);
-      if (result.error) throw new Error(result.error);
-      broadcastLiveRefresh();
-      toast.success(`${quoteNumber} is now the current revision.`);
-      router.refresh();
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setMakingCurrent(false);
     }
   };
 
@@ -166,10 +151,7 @@ export function SalesQuoteViewActions({
                 </Button>
               )}
               {showMakeCurrent && (
-                <Button press permission="edit" variant="secondary" className="border-warning/40 bg-warning/10 text-warning hover:bg-warning/20 hover:text-warning" onClick={handleMakeCurrent} disabled={makingCurrent}>
-                  <History className="size-4" />
-                  Make current
-                </Button>
+                <MakeRevisionCurrentButton documentNumber={quoteNumber} action={() => makeSalesQuoteRevisionCurrentAction(businessId, quoteId)} />
               )}
               {linkedOrder || documentStatus === "accepted" ? (
                 <Button asChild variant="secondary" className="gap-1.5 border-primary/30 text-primary hover:bg-primary/5">

@@ -7,6 +7,7 @@ import { cancelSalesQuote, closeSalesQuote, makeSalesQuoteRevisionCurrent, creat
 import { saveSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
+import { parseContentSections, parseDocumentTermsSections, quoteTermsAsText } from "@/modules/document-sections/sections";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 import {
   actionErrorMessage,
@@ -104,8 +105,9 @@ export async function convertSalesQuoteToOrderAction(businessId: string, quoteId
       expectedDate: "",
       reference: quote.quoteNumber,
       salesQuoteId: quoteId,
-      notes: quote.notes || "",
-      terms: quote.terms || "",
+      notes: "",
+      // The quote's terms sections carry over as text (orders have one terms box).
+      terms: quoteTermsAsText(quote.termsSections),
       ...exchangeRateToInput(quote, "Manual"),
       lines: pricedLinesToInput(quoteData.lines, quote.currencyCode),
     }, "draft");
@@ -147,8 +149,10 @@ export async function duplicateSalesQuoteAction(businessId: string, quoteId: str
       date: getBusinessTodayIso(),
       expectedDate: "",
       reference: quote.reference || "",
-      notes: quote.notes || "",
-      terms: quote.terms || "",
+      notes: "",
+      terms: "",
+      contentSections: parseContentSections(quote.contentSections),
+      termsSections: parseDocumentTermsSections(quote.termsSections),
       ...exchangeRateToInput(quote, "Base"),
       lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, { minorUnit, customFields: true }),
     }, "draft");

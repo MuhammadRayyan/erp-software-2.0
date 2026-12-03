@@ -1,7 +1,7 @@
 import { Text, View } from "@react-pdf/renderer";
 import type { Style } from "@react-pdf/types";
-import type { RichBlock, RichDoc, RichInline } from "@/modules/document-sections/rich-text";
-import { NUMBER_COLUMN_WIDTH, resolveColumnWidths, tableTotalRow, type ContentSection, type DocumentTermsSection, type TableSection, type TextSection } from "@/modules/document-sections/sections";
+import { RICH_TEXT_ACCENT, type RichBlock, type RichDoc, type RichInline } from "@/modules/document-sections/rich-text";
+import { NUMBER_COLUMN_WIDTH, TERMS_HEADING, TOTAL_LABEL, resolveColumnWidths, tableTotalRow, type ContentSection, type DocumentTermsSection, type TableSection, type TextSection } from "@/modules/document-sections/sections";
 import { colors } from "./primitives";
 
 /**
@@ -10,7 +10,6 @@ import { colors } from "./primitives";
  * design's accent colour.
  */
 
-const ACCENT_RED = "#dc2626";
 
 type Theme = { accent: string; body: number; small: number; bordered?: boolean };
 
@@ -20,7 +19,7 @@ function inlineStyle(node: RichInline): Style {
   for (const mark of node.marks) {
     if (mark.type === "bold") style.fontWeight = 700;
     if (mark.type === "underline") style.textDecoration = "underline";
-    if (mark.type === "accent") style.color = ACCENT_RED;
+    if (mark.type === "accent") style.color = RICH_TEXT_ACCENT;
   }
   return style;
 }
@@ -43,7 +42,7 @@ function Blocks({ blocks, size }: { blocks: RichBlock[]; size: number }) {
         return (
           <View key={index} style={{ marginBottom: 2 }}>
             {block.content.map((item, n) => (
-              <View key={n} style={{ flexDirection: "row" }} wrap={false}>
+              <View key={n} style={{ flexDirection: "row" }}>
                 <Text style={{ fontSize: size, width: block.type === "orderedList" ? 14 : 10 }}>{block.type === "orderedList" ? `${n + 1}.` : "•"}</Text>
                 <View style={{ flex: 1 }}>
                   <Blocks blocks={item.content} size={size} />
@@ -98,7 +97,8 @@ function PdfTable({ table, theme }: { table: TableSection; theme: Theme }) {
         </View>
       ) : null}
       {table.rows.map((row, rowIndex) => (
-        <View key={row.id} style={rowStyle} wrap={false}>
+        // A row taller than a page must be allowed to break.
+        <View key={row.id} style={rowStyle} wrap={row.cells.join("").length > 600}>
           {numberCell(String(rowIndex + 1))}
           {table.columns.map((column, index) => (
             <Text key={column.id} style={[cell, { width: `${widths.columns[index]}%`, textAlign: textAlign(column.align) }]}>
@@ -109,10 +109,10 @@ function PdfTable({ table, theme }: { table: TableSection; theme: Theme }) {
       ))}
       {totals ? (
         <View style={[rowStyle, { backgroundColor: colors.surface }]} wrap={false}>
-          {numberCell(totals.label === "number" ? "Total" : "", { fontWeight: 700, color: colors.text })}
+          {numberCell(totals.label === "number" ? TOTAL_LABEL : "", { fontWeight: 700, color: colors.text })}
           {table.columns.map((column, index) => (
             <Text key={column.id} style={[cell, { width: `${widths.columns[index]}%`, fontWeight: 700, textAlign: textAlign(column.align) }]}>
-              {totals.label === index ? "Total" : totals.cells[index]}
+              {totals.label === index ? TOTAL_LABEL : totals.cells[index]}
             </Text>
           ))}
         </View>
@@ -174,7 +174,7 @@ export function PdfTermsSections({ sections, theme }: { sections?: DocumentTerms
   return (
     <View style={{ marginTop: 14 }}>
       <Text style={{ fontSize: theme.body + 1, fontWeight: 700, textAlign: "center", marginBottom: 6 }} minPresenceAhead={40}>
-        TERMS &amp; CONDITIONS
+        {TERMS_HEADING}
       </Text>
       {sections.map((section) => (
         <View key={section.id} style={{ marginBottom: 8 }}>

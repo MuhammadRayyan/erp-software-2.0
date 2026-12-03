@@ -1,6 +1,6 @@
 import type { RichDoc } from "./rich-text";
 import type { DocumentTermsSection } from "./sections";
-import { newSectionId } from "./components/section-ids";
+import { newSectionId } from "./section-ids";
 
 /** What a form needs from Settings → Terms & conditions. */
 export type TermsSectionOption = { id: string; name: string; defaultBody: RichDoc | null; defaultOn: boolean };

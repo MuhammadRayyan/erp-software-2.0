@@ -110,18 +110,18 @@ export function createDocumentRevision(
 
   sqlite.transaction(() => {
     // 1. Mark existing latest revision(s) in this family:
-    // If it was "sent", "accepted", "rejected", or "active", mark as "superseded".
+    // If it was issued, accepted, rejected or closed/completed, mark it "superseded".
     // Set is_latest_revision = 0 for all family members.
     sqlite
       .prepare(`
         UPDATE ${config.headerTable}
         SET is_latest_revision = 0,
             superseded_from_status = CASE
-              WHEN ${config.statusColumn || 'document_status'} IN ('sent', 'accepted', 'rejected', 'active', 'issued') THEN ${config.statusColumn || 'document_status'}
+              WHEN ${config.statusColumn || 'document_status'} IN ('sent', 'accepted', 'rejected', 'active', 'issued', 'completed', 'closed') THEN ${config.statusColumn || 'document_status'}
               ELSE superseded_from_status
             END,
             ${config.statusColumn || 'document_status'} = CASE 
-              WHEN ${config.statusColumn || 'document_status'} IN ('sent', 'accepted', 'rejected', 'active', 'issued') THEN 'superseded' 
+              WHEN ${config.statusColumn || 'document_status'} IN ('sent', 'accepted', 'rejected', 'active', 'issued', 'completed', 'closed') THEN 'superseded' 
               ELSE ${config.statusColumn || 'document_status'} 
             END,
             updated_at = ?

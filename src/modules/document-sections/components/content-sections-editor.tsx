@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Columns3, Copy, Eye, EyeOff, MoreHorizontal, Plus, Table2, Text, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -19,7 +20,7 @@ import { isRichDocEmpty } from "../rich-text";
 import { SECTION_LIMITS, type ContentSection, type SectionPlacement, type TableSection, type TextSection } from "../sections";
 import { RichDocField } from "./rich-doc-field";
 import { SectionTableEditor, newTableColumn, newTableRow } from "./section-table-editor";
-import { newSectionId } from "./section-ids";
+import { newSectionId } from "../section-ids";
 
 export function newTableSection(placement: SectionPlacement): TableSection {
   const columns = [newTableColumn(), newTableColumn()];
@@ -136,11 +137,10 @@ function SectionCard({
           </Badge>
         ) : null}
         <DropdownMenu>
-          <DropdownMenuTrigger
-            aria-label={`${section.title.trim() || label} section options`}
-            className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <MoreHorizontal className="size-4" />
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="size-8 text-muted-foreground hover:text-foreground" aria-label={`${section.title.trim() || label} section options`}>
+              <MoreHorizontal className="size-4" />
+            </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuItem disabled={isFirst} onSelect={() => onMove(-1)}>

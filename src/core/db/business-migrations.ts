@@ -3629,6 +3629,9 @@ const DEFAULT_TERMS_SECTIONS = [
 ] as const;
 
 export function migrateQuoteContentAndTermsSections(sqlite: Database.Database) {
+  // Party currency triggers: recompute from the latest document (replaces the
+  // first v56 triggers, which followed whichever document was saved last).
+  installPartyCurrencyTriggers(sqlite);
   const columns = (sqlite.prepare("PRAGMA table_info(sales_quotes)").all() as { name: string }[]).map((c) => c.name);
   if (!columns.includes("content_sections")) sqlite.exec("ALTER TABLE sales_quotes ADD COLUMN content_sections TEXT;");
   if (!columns.includes("terms_sections")) sqlite.exec("ALTER TABLE sales_quotes ADD COLUMN terms_sections TEXT;");
@@ -3714,21 +3717,33 @@ export function migrateQuoteOrderDraftNumbers(sqlite: Database.Database) {
 export function migrateDropLegalNameAndTradeLineAccounts(sqlite: Database.Database) {
   const columns = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
 
-  // Buyer snapshots on sales documents fall back to the customer's name. Rows
-  // locked by an issued e-invoice keep what was reported.
+  // Draft sales documents that copied the customer's legal name now take the
+  // customer's name. Posted documents keep the buyer name they were issued
+  // with; rows locked by an issued e-invoice are skipped.
   for (const table of ["sales_invoices", "sales_credit_notes"]) {
     if (!columns(table).includes("customer_legal_name") || !columns("customers").includes("legal_name")) continue;
+    const draftOnly = columns(table).includes("document_status") ? "AND d.document_status = 'draft'" : "AND 0";
     const rows = sqlite.prepare(`
       SELECT d.id, c.name FROM ${table} d JOIN customers c ON c.id = d.customer_id
-      WHERE d.customer_legal_name IS NOT NULL AND d.customer_legal_name <> c.name
+      WHERE d.customer_legal_name IS NOT NULL AND d.customer_legal_name = c.legal_name AND c.legal_name <> c.name ${draftOnly}
     `).all() as { id: string; name: string }[];
     const update = sqlite.prepare(`UPDATE ${table} SET customer_legal_name = ? WHERE id = ?`);
     for (const row of rows) {
       try { update.run(row.name, row.id); } catch { /* locked by an issued e-invoice */ }
     }
   }
+  // Legal names that differed from the name are kept in the migration log.
+  const hasLog = Boolean(sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'data_migration_log'").get());
   for (const table of ["customers", "suppliers"]) {
-    if (columns(table).includes("legal_name")) sqlite.exec(`ALTER TABLE ${table} DROP COLUMN legal_name;`);
+    if (!columns(table).includes("legal_name")) continue;
+    if (hasLog) {
+      sqlite.prepare(`
+        INSERT INTO data_migration_log (migration_version, entity_type, entity_id, field, kept_value, dropped_value, note, created_at)
+        SELECT 56, ?, id, 'legal_name', name, legal_name, 'Separate legal name removed; the party name is used on documents and e-invoices.', ?
+        FROM ${table} WHERE legal_name IS NOT NULL AND TRIM(legal_name) <> '' AND legal_name <> name
+      `).run(table === "customers" ? "customer" : "supplier", new Date().toISOString());
+    }
+    sqlite.exec(`ALTER TABLE ${table} DROP COLUMN legal_name;`);
   }
 
   // Rebuild the quote/order line tables without their account column.
@@ -3764,28 +3779,7 @@ export function migrateDropLegalNameAndTradeLineAccounts(sqlite: Database.Databa
   // A party's currency is no longer typed in: it follows the currency of its
   // latest quote, order, invoice or note, so the next document starts there.
   const base = sqlite.prepare("SELECT code, minor_unit FROM currencies WHERE is_base = 1").get() as { code: string; minor_unit: number } | undefined;
-  const documentTables: [string, "customers" | "suppliers", "customer_id" | "supplier_id"][] = [
-    ["sales_quotes", "customers", "customer_id"],
-    ["sales_orders", "customers", "customer_id"],
-    ["sales_invoices", "customers", "customer_id"],
-    ["sales_credit_notes", "customers", "customer_id"],
-    ["purchase_quotes", "suppliers", "supplier_id"],
-    ["purchase_orders", "suppliers", "supplier_id"],
-    ["purchase_invoices", "suppliers", "supplier_id"],
-    ["debit_notes", "suppliers", "supplier_id"],
-  ];
-  for (const [table, partyTable, partyColumn] of documentTables) {
-    for (const event of ["INSERT", "UPDATE OF currency_code"] as const) {
-      const name = `${table}_party_currency_${event === "INSERT" ? "insert" : "update"}`;
-      sqlite.exec(`
-        DROP TRIGGER IF EXISTS ${name};
-        CREATE TRIGGER ${name} AFTER ${event} ON ${table}
-        BEGIN
-          UPDATE ${partyTable} SET default_currency_code = NEW.currency_code WHERE id = NEW.${partyColumn};
-        END;
-      `);
-    }
-  }
+  const documentTables = PARTY_DOCUMENT_TABLES;
   if (base) {
     for (const partyTable of ["customers", "suppliers"] as const) {
       const partyColumn = partyTable === "customers" ? "customer_id" : "supplier_id";
@@ -3803,6 +3797,48 @@ export function migrateDropLegalNameAndTradeLineAccounts(sqlite: Database.Databa
     // Credit limits were saved as typed (e.g. 50000) but read as minor units.
     sqlite.prepare("UPDATE customers SET credit_limit_minor = credit_limit_minor * ? WHERE credit_limit_minor IS NOT NULL")
       .run(10 ** base.minor_unit);
+  }
+  installPartyCurrencyTriggers(sqlite);
+}
+
+const PARTY_DOCUMENT_TABLES: [string, "customers" | "suppliers", "customer_id" | "supplier_id"][] = [
+    ["sales_quotes", "customers", "customer_id"],
+    ["sales_orders", "customers", "customer_id"],
+    ["sales_invoices", "customers", "customer_id"],
+    ["sales_credit_notes", "customers", "customer_id"],
+    ["purchase_quotes", "suppliers", "supplier_id"],
+    ["purchase_orders", "suppliers", "supplier_id"],
+    ["purchase_invoices", "suppliers", "supplier_id"],
+    ["debit_notes", "suppliers", "supplier_id"],
+];
+
+/**
+ * A party's currency follows its latest quote, order, invoice or note (by
+ * creation). Recomputed whenever one is added, deleted or changes currency, so
+ * re-saving an older document does not move it.
+ */
+export function installPartyCurrencyTriggers(sqlite: Database.Database) {
+  const base = sqlite.prepare("SELECT code FROM currencies WHERE is_base = 1").get() as { code: string } | undefined;
+  const fallback = base ? `'${base.code.replace(/'/g, "")}'` : "NULL";
+  for (const [table, partyTable, partyColumn] of PARTY_DOCUMENT_TABLES) {
+    const latest = (ref: "NEW" | "OLD") =>
+      PARTY_DOCUMENT_TABLES.filter(([, owner]) => owner === partyTable)
+        .map(([other]) => `SELECT currency_code, created_at FROM ${other} WHERE ${partyColumn} = ${ref}.${partyColumn}`)
+        .join(" UNION ALL ");
+    const recompute = (ref: "NEW" | "OLD") =>
+      `UPDATE ${partyTable} SET default_currency_code = COALESCE((SELECT currency_code FROM (${latest(ref)}) ORDER BY created_at DESC LIMIT 1), ${fallback}, default_currency_code) WHERE id = ${ref}.${partyColumn};`;
+    sqlite.exec(`
+      DROP TRIGGER IF EXISTS ${table}_party_currency_insert;
+      DROP TRIGGER IF EXISTS ${table}_party_currency_update;
+      DROP TRIGGER IF EXISTS ${table}_party_currency_delete;
+      CREATE TRIGGER ${table}_party_currency_insert AFTER INSERT ON ${table}
+      BEGIN ${recompute("NEW")} END;
+      CREATE TRIGGER ${table}_party_currency_update AFTER UPDATE OF currency_code ON ${table}
+      WHEN NEW.currency_code IS NOT OLD.currency_code
+      BEGIN ${recompute("NEW")} END;
+      CREATE TRIGGER ${table}_party_currency_delete AFTER DELETE ON ${table}
+      BEGIN ${recompute("OLD")} END;
+    `);
   }
 }
 

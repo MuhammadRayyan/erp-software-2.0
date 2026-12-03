@@ -22,7 +22,7 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
   const watermark = documentWatermark(data.status, settings.watermarkText);
 
   const showNotes = settings.showNotes !== false && !!data.notes;
-  const showTerms = settings.showPaymentTerms !== false && !!data.terms;
+  const showTerms = settings.showPaymentTerms !== false && !!data.terms && !data.termsSections?.length;
   const hasDiscount = settings.showDiscountColumn !== false && data.lines.some((l) => l.discount);
   const hasTax = variant.showTax && settings.showTaxColumn !== false && data.lines.some((l) => l.tax);
   const hasProject = settings.showProjectColumn && data.lines.some((l) => l.project);

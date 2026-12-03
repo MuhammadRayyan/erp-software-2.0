@@ -41,6 +41,22 @@ type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategor
 type ProjectOption = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[] };
 type ItemOption = { id: string; sku: string | null; name: string; salesPriceMinor: number | null };
 
+function firstErrorMessage(value: unknown): string | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const record = value as Record<string, unknown>;
+  if (typeof record.message === "string") return record.message;
+  for (const child of Object.values(record)) {
+    const found = firstErrorMessage(child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function sectionErrorMessage(detail: unknown): string {
+  const text = Array.isArray(detail) ? String(detail[0] ?? "") : typeof detail === "string" ? detail : "";
+  return `A section or terms section can't be saved${text ? `: ${text}` : "."}`;
+}
+
 export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, status = "draft", customers, taxCodes, projects, items, currency, currencies, rates, initial, lineCustomFields = [], termsOptions = [] }: { businessId: string; quoteId?: string; isPrefilled?: boolean; status?: SalesQuoteStatus; customers: Option[]; taxCodes: TaxOption[]; projects: ProjectOption[]; items: ItemOption[]; currency: string; currencies: DocumentCurrencyOption[]; rates: DocumentRateOption[]; initial: SalesQuoteInput; lineCustomFields?: CustomFieldInputDefinition[]; termsOptions?: TermsSectionOption[] }) {
   const router = useRouter();
   const canApprove = useActionPermission("approve");
@@ -161,12 +177,23 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
     if (result.fieldErrors || result.error) {
       draftRecovery.preserveDraft(values);
     }
-    if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
+    if (result.fieldErrors) {
+      applyServerFieldErrors(setError, result.fieldErrors);
+      const sectionError = Object.entries(result.fieldErrors).find(([path]) => /^(contentSections|termsSections)/.test(path));
+      if (sectionError && !result.error) setServerError(sectionErrorMessage(sectionError[1]));
+    }
     if (result.error) {
       setError("root.serverError", { message: result.error });
       setServerError(result.error);
     }
     if (!result.error && !result.fieldErrors) broadcastLiveRefresh();
+  }
+
+  // Section fields have no inline error slot: say what is wrong above the form.
+  function onInvalid(formErrors: Parameters<typeof focusFirstInvalidField>[0]) {
+    const sectionError = (formErrors as Record<string, unknown>).contentSections ?? (formErrors as Record<string, unknown>).termsSections;
+    if (sectionError) setServerError(sectionErrorMessage(firstErrorMessage(sectionError)));
+    focusFirstInvalidField(formErrors);
   }
 
   const cancelHref = quoteId ? `/b/${businessId}/sales/quotes/${quoteId}` : `/b/${businessId}/sales/quotes`;
@@ -370,12 +397,12 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
           }}
         >
           {status === "sent" ? (
-            <Button permission={["save", "approve"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "issue"), focusFirstInvalidField)}>
+            <Button permission={["save", "approve"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "issue"), onInvalid)}>
               {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Save changes
             </Button>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <Button press permission={"save"} variant={canApprove ? "secondary" : "primary"} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "draft"), focusFirstInvalidField)}>
+              <Button press permission={"save"} variant={canApprove ? "secondary" : "primary"} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "draft"), onInvalid)}>
                 {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} {quoteId ? "Save Draft" : "Save Draft Quote"}
               </Button>
               {canApprove && (
@@ -384,22 +411,22 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
                     label="Save & Issue"
                     permission={["save", "approve"]}
                     loading={isSubmitting}
-                    onPrimaryClick={handleSubmit((values) => save(values, "issue", "view"), focusFirstInvalidField)}
+                    onPrimaryClick={handleSubmit((values) => save(values, "issue", "view"), onInvalid)}
                     options={[
                       {
                         label: "Save, Issue & New",
                         description: "Issue this quote and create another right away",
-                        onSelect: handleSubmit((values) => save(values, "issue", "new"), focusFirstInvalidField),
+                        onSelect: handleSubmit((values) => save(values, "issue", "new"), onInvalid),
                       },
                       {
                         label: "Save, Issue & Email",
                         description: "Issue and open the email composer",
-                        onSelect: handleSubmit((values) => save(values, "issue", "email"), focusFirstInvalidField),
+                        onSelect: handleSubmit((values) => save(values, "issue", "email"), onInvalid),
                       },
                     ]}
                   />
                 ) : (
-                  <Button permission={["save", "approve"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "issue"), focusFirstInvalidField)}>
+                  <Button permission={["save", "approve"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "issue"), onInvalid)}>
                     {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Save &amp; Issue
                   </Button>
                 )

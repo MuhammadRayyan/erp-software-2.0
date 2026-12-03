@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { CheckCircle2, Truck, RefreshCw, GitBranch, ReceiptText, ShoppingCart, History } from "lucide-react";
+import { CheckCircle2, Truck, RefreshCw, GitBranch, ReceiptText, ShoppingCart } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { MakeRevisionCurrentButton } from "@/components/documents/make-revision-current-button";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -36,7 +37,7 @@ export function SalesOrderViewActions({
   const showActivate = documentStatus === "draft" && canApprove;
   // Only the current, issued revision can be revised, and only while nothing is made from it yet.
   const showRevise = (documentStatus === "active" || documentStatus === "completed") && !linkedInvoice && canCreate;
-  const showMakeCurrent = documentStatus === "superseded" && canEdit;
+  const showMakeCurrent = documentStatus === "superseded" && canEdit && canApprove;
   const showShip = inventoryEnabled && hasDeliverableItems && documentStatus === "active" && canCreateInventory;
   const showInvoiceOrConvert = Boolean(linkedInvoice || documentStatus === "completed") || (documentStatus === "active" && canCreate);
   const hasExtraPrimary = showActivate || showRevise || showMakeCurrent || showShip || showInvoiceOrConvert;
@@ -83,22 +84,6 @@ export function SalesOrderViewActions({
     } catch (err: any) {
       toast.error(err.message);
       setConverting(false);
-    }
-  };
-
-  const [makingCurrent, setMakingCurrent] = useState(false);
-  const handleMakeCurrent = async () => {
-    setMakingCurrent(true);
-    try {
-      const result = await makeSalesOrderRevisionCurrentAction(businessId, orderId);
-      if (result.error) throw new Error(result.error);
-      broadcastLiveRefresh();
-      toast.success(`${orderNumber} is now the current revision.`);
-      router.refresh();
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setMakingCurrent(false);
     }
   };
 
@@ -169,10 +154,7 @@ export function SalesOrderViewActions({
                 </Button>
               )}
               {showMakeCurrent && (
-                <Button press permission="edit" variant="secondary" className="border-warning/40 bg-warning/10 text-warning hover:bg-warning/20 hover:text-warning" onClick={handleMakeCurrent} disabled={makingCurrent}>
-                  <History className="size-4" />
-                  Make current
-                </Button>
+                <MakeRevisionCurrentButton documentNumber={orderNumber} action={() => makeSalesOrderRevisionCurrentAction(businessId, orderId)} />
               )}
               {inventoryEnabled && hasDeliverableItems && documentStatus === "active" && (
                 <Button press permission="create" permissionModule="inventory" asChild variant="secondary">

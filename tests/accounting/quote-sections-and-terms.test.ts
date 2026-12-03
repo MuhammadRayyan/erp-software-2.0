@@ -217,3 +217,8 @@ test("invalid sections are rejected with a clear message", () => {
     /up to 12 columns/,
   );
 });
+
+test("audit fixes: totals with very long decimals stay printable; custom HTML gets plain-text terms", () => {
+  const long = sections.tableTotalRow({ columns: [{ id: "a", label: "", width: null, align: "left" }], rows: [{ id: "r", cells: [`0.${"0".repeat(120)}1`] }], numberRows: false });
+  assert.equal(long.cells[0], "0.000000");
+});

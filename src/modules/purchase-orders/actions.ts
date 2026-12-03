@@ -7,6 +7,7 @@ import { purchaseOrderInputSchema } from "./purchase-order-input";
 import { cancelPurchaseOrder, closePurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
 import { savePurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getBusinessDb } from "@/core/db/business";
+import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 import { addDaysIso } from "@/modules/tax/uae-vat-config";
@@ -119,7 +120,7 @@ export async function convertPurchaseOrderToInvoiceAction(businessId: string, or
       notes: order.notes || "",
       terms: order.terms || "",
       ...exchangeRateToInput(order, "Manual"),
-      lines: withLineAccount(pricedLinesToInput(orderData.lines, order.currencyCode), "expenseAccountId", defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "purchases")),
+      lines: withLineAccount(pricedLinesToInput(orderData.lines, order.currencyCode), "expenseAccountId", defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "purchases", getFormDefaults(businessId, user.id, "purchase-invoice").defaultExpenseAccountId)),
     }, "draft");
 
     // Automated status trigger: the invoiced purchase order is closed.

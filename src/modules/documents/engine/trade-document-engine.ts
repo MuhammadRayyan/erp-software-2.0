@@ -14,7 +14,7 @@ import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
-import { insertLineRows, insertRow, logDocumentActivity, updateRow, type ColumnValues } from "./document-sql";
+import { findDocumentByReference, insertLineRows, insertRow, logDocumentActivity, updateRow, type ColumnValues } from "./document-sql";
 
 /**
  * Config-driven engine for priced, revisable trade documents: sales quotes,
@@ -168,20 +168,15 @@ function releaseSourceIfUnused(sqlite: Sqlite, config: TradeDocumentConfig, docu
   }
 }
 
-/** Finds an upstream quote by exact number, or by an embedded code such as "Ref SQ-0007 please". */
+/** Finds an upstream quote from the order's reference; a quote still in draft is not linked. */
 function resolveSourceFromReference(sqlite: Sqlite, config: TradeDocumentConfig, reference: string, partyId: string) {
-  const source = config.source!;
-  if (!reference) return null;
-  const lookup = sqlite.prepare(`SELECT id FROM ${source.table} WHERE quote_number = ? AND (? IS NULL OR ${config.party.column} = ?) LIMIT 1`);
-  const trimmed = reference.trim();
-  const direct = lookup.get(trimmed, partyId ?? null, partyId ?? null) as { id: string } | undefined;
-  if (direct) return direct.id;
-  const match = trimmed.match(/\b([A-Za-z]{1,5}-\d+)\b/);
-  if (match) {
-    const coded = lookup.get(match[1], partyId ?? null, partyId ?? null) as { id: string } | undefined;
-    if (coded) return coded.id;
-  }
-  return null;
+  return findDocumentByReference(sqlite, reference, {
+    table: config.source!.table,
+    numberColumn: "quote_number",
+    partyColumn: config.party.column,
+    partyId,
+    excludeStatuses: { column: "document_status", values: ["draft", "pending_approval"] },
+  });
 }
 
 /** Status a save leaves the document in, from its current status and the effective intent. */
@@ -630,6 +625,22 @@ export function makeTradeDocumentRevisionCurrent(config: TradeDocumentConfig, bu
       replaced = currentNumber;
     }
     restoredStatus = (target.superseded_from_status as string | null) || config.statuses.open;
+    // Bringing back an issued document is like issuing it.
+    if (restoredStatus === config.statuses.open) assertMutationPermission(businessId, userId, config.module, "approve");
+    // An order brought back takes its quote again: the quote must still be free.
+    const source = config.source;
+    const sourceId = source ? (target[source.column] as string | null) : null;
+    if (source && sourceId && restoredStatus !== "cancelled") {
+      const parent = sqlite.prepare(`SELECT quote_number, document_status FROM ${source.table} WHERE id = ?`).get(sourceId) as { quote_number: string; document_status: string } | undefined;
+      if (parent && ["cancelled", "superseded", "rejected"].includes(parent.document_status)) {
+        throw new Error(`Its quote ${parent.quote_number} is ${parent.document_status}, so this revision can't be made current.`);
+      }
+      const other = sqlite
+        .prepare(`SELECT ${config.numberColumn} AS number FROM ${config.table} WHERE ${source.column} = ? AND id <> ? AND (${rootCol} IS NULL OR ${rootCol} <> ?) AND id <> ? AND ${statusCol} NOT IN ('cancelled', 'superseded') LIMIT 1`)
+        .get(sourceId, revisionId, rootId, rootId) as { number: string } | undefined;
+      if (other) throw new Error(`Its quote ${parent?.quote_number ?? ""} is already linked to ${other.number}.`.replace("  ", " "));
+      sqlite.prepare(`UPDATE ${source.table} SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'`).run(sourceId);
+    }
     sqlite.prepare(`
       UPDATE ${config.table}
       SET is_latest_revision = 1, superseded_from_status = NULL, ${statusCol} = ?, updated_at = ?

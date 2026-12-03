@@ -1,4 +1,4 @@
-import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
+import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, termsSectionsToPlainText, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMajorMoney, formatMoney } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
@@ -362,10 +362,11 @@ export function buildDocumentTemplateData(
     partyTrn = record.customer.trn || undefined;
     partyEmail = record.customer.email || undefined;
     partyPhone = record.customer.phone || undefined;
-    docNotes = undefined;
-    docTerms = undefined;
     contentSections = printableContentSections(parseContentSections(record.quote.contentSections));
     termsSections = printableTermsSections(parseDocumentTermsSections(record.quote.termsSections));
+    docNotes = undefined;
+    // Plain-text terms for custom HTML designs ({{terms}}); the built-in designs print the sections.
+    docTerms = termsSectionsToPlainText(termsSections) || undefined;
     dateLabel = formatDate(record.quote.quoteDate);
     dueLabel = record.quote.expiryDate ? `Valid Until: ${formatDate(record.quote.expiryDate)}` : undefined;
     if (currency !== baseCurrency) {

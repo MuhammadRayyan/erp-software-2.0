@@ -12,11 +12,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "@/lib/toast";
-import { richDocToPlainText } from "../rich-text";
+import { richDocFirstLine } from "../rich-text";
 import type { TermsSectionOption } from "../terms-options";
 import { SECTION_LIMITS, type DocumentTermsSection } from "../sections";
 import { RichDocField } from "./rich-doc-field";
-import { newSectionId } from "./section-ids";
+import { newSectionId } from "../section-ids";
 
 /**
  * Terms & conditions as named sections: pick one from the list (kept in
@@ -117,19 +117,21 @@ export function TermsSectionsEditor({
             const isCollapsed = collapsed.has(section.id);
             const titleId = `terms-title-${section.id}`;
             const name = section.title.trim() || "section";
-            const preview = isCollapsed ? richDocToPlainText(section.body).split("\n").find((line) => line.trim()) ?? "" : "";
+            const preview = isCollapsed ? richDocFirstLine(section.body) : "";
             return (
               <div key={section.id} className="space-y-2 p-3" data-terms-section={section.title}>
                 <div className="flex items-center gap-2">
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={() => toggleCollapsed(section.id)}
                     aria-expanded={!isCollapsed}
                     aria-label={isCollapsed ? `Expand ${name}` : `Collapse ${name}`}
-                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
                   >
                     {isCollapsed ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
-                  </button>
+                  </Button>
                   <label htmlFor={titleId} className="sr-only">
                     Terms section title
                   </label>
@@ -142,15 +144,17 @@ export function TermsSectionsEditor({
                     className="h-8 max-w-xs text-sm font-semibold"
                   />
                   {isCollapsed && preview ? <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{preview}</span> : <span className="flex-1" />}
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={() => remove(section)}
                     aria-label={`Remove ${name}`}
                     title="Remove"
-                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-surface-muted hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="size-7 shrink-0 text-muted-foreground hover:text-danger"
                   >
                     <X className="size-4" />
-                  </button>
+                  </Button>
                 </div>
                 {isCollapsed ? null : (
                   <RichDocField

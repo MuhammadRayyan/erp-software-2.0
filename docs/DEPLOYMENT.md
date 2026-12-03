@@ -81,6 +81,10 @@ Released 2026-11-30 after the owner's dev-server test ([EINVOICING_PLAN.md 6.7](
 - **Rollback**: migrations are one-way; rolling the image back to a release before v53 needs the pre-deploy backup.
 - **Dev-server test data**: e-invoices created in the mock environment can be reset by turning e-invoicing off (sent mock documents return to Ready).
 
+## Quotes: draft numbering, revisions, sections and terms (business schema v56–v58)
+
+Released 2026-12-03 after the owner's dev-server test. Production still holds only test data (owner, 2026-11-29), so the usual pre-deploy backup is the only data step. The migrations are one-way: v56 rebuilds the party and quote/order line tables, v57 adds draft series and revision tracking, v58 moves each sales quote's notes and terms into terms sections. Rolling the image back past them needs the pre-deploy backup.
+
 ## Runtime secrets
 
 Production credentials live in `/opt/modern-erp/runtime.env`, mode 0600. They are injected at runtime and excluded from Docker's build context. The image must contain no `.env`, local keys, or business backup. Authentication refuses missing, short, and known placeholder secrets. Trusted origins come only from explicit configured origins, with HTTPS required for public production hosts.

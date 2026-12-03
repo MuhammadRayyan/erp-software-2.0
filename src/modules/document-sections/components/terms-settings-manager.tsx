@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, CircleCheck, CircleOff, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -15,9 +16,9 @@ import { FormError } from "@/components/form-error";
 import { useActionPermission } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/cn";
-import { richDocToPlainText, type RichDoc } from "../rich-text";
+import { richDocFirstLine, type RichDoc } from "../rich-text";
 import type { TermsSectionSetting } from "../terms-settings-service";
-import { deleteTermsSectionSettingAction, moveTermsSectionSettingAction, saveTermsSectionSettingAction, setTermsSectionSettingActiveAction } from "../actions";
+import { batchSetTermsSectionSettingsActiveAction, deleteTermsSectionSettingAction, moveTermsSectionSettingAction, saveTermsSectionSettingAction } from "../actions";
 import { RichDocField } from "./rich-doc-field";
 
 type Editing = { id: string | null; name: string; defaultBody: RichDoc | null; defaultOn: boolean };
@@ -77,7 +78,7 @@ export function TermsSettingsManager({ businessId, sections }: { businessId: str
         ) : (
           <ul className="divide-y divide-border">
             {sections.map((section, index) => {
-              const preview = richDocToPlainText(section.defaultBody).split("\n").find((line) => line.trim()) ?? "";
+              const preview = richDocFirstLine(section.defaultBody);
               return (
                 <li key={section.id} className={cn("flex items-center gap-3 px-4 py-3", !section.isActive && "opacity-60")} data-terms-setting={section.name}>
                   <div className="min-w-0 flex-1">
@@ -96,12 +97,10 @@ export function TermsSettingsManager({ businessId, sections }: { businessId: str
                     {preview ? <p className="mt-0.5 truncate text-xs text-muted-foreground">{preview}</p> : null}
                   </div>
                   <DropdownMenu>
-                    <DropdownMenuTrigger
-                      aria-label={`${section.name} options`}
-                      disabled={!canEdit || pending}
-                      className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                    >
-                      <MoreHorizontal className="size-4" />
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" disabled={!canEdit || pending} className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${section.name}`}>
+                        <MoreHorizontal className="size-4" />
+                      </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-44">
                       <DropdownMenuItem onSelect={() => { setError(""); setEditing({ id: section.id, name: section.name, defaultBody: section.defaultBody, defaultOn: section.defaultOn }); }}>
@@ -113,10 +112,7 @@ export function TermsSettingsManager({ businessId, sections }: { businessId: str
                       <DropdownMenuItem disabled={index === sections.length - 1} onSelect={() => void run(() => moveTermsSectionSettingAction(businessId, section.id, "down"))}>
                         <ArrowDown className="size-4" /> Move down
                       </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => void run(() => setTermsSectionSettingActiveAction(businessId, section.id, !section.isActive), section.isActive ? `${section.name} deactivated.` : `${section.name} activated.`)}>
-                        {section.isActive ? <CircleOff className="size-4" /> : <CircleCheck className="size-4" />}
-                        {section.isActive ? "Deactivate" : "Activate"}
-                      </DropdownMenuItem>
+                      <RowActiveMenuItem id={section.id} active={section.isActive} noun={{ one: "section", many: "sections" }} setActive={(ids, value) => batchSetTermsSectionSettingsActiveAction(businessId, ids, value)} />
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
                         permission="delete"

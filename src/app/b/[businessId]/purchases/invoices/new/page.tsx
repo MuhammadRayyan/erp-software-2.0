@@ -3,7 +3,6 @@ import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
-import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { PurchaseInvoiceForm } from "@/modules/purchase-invoices/purchase-invoice-form";
@@ -15,6 +14,8 @@ import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { getAllSuppliersUnallocatedPrepayments } from "@/modules/supplier-payments/supplier-payment-service";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
+import { getBusinessDb } from "@/core/db/business";
+import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getBusinessTodayIso } from "@/core/format";
 
@@ -35,7 +36,6 @@ export default async function NewPurchaseInvoicePage({
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (code) => code.vatCategory && ["purchases", "both"].includes(code.direction),
   );
-  const settings = getAccountingSettings(businessId, user.id);
   const orders = listPurchaseOrders(businessId, user.id).filter((order) => order.status !== "cancelled");
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
@@ -69,9 +69,7 @@ export default async function NewPurchaseInvoicePage({
     taxes.find((tax) => tax.vatCategory === "standard" && tax.rateBasisPoints === 500)?.id ??
     taxes[0]?.id ??
     "";
-  const defaultExpenseAccount =
-    (formDefaults.defaultExpenseAccountId ? accounts.find((a) => a.id === formDefaults.defaultExpenseAccountId)?.id : undefined) ??
-    settings.defaultPurchaseExpenseAccountId;
+  const defaultExpenseAccount = defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "purchases", formDefaults.defaultExpenseAccountId);
 
   const projectId =
     sourceOrder?.order.projectId ??
@@ -94,7 +92,7 @@ export default async function NewPurchaseInvoicePage({
         description: line.description,
         quantity: quantityMicrosToInput(line.quantityMicros),
         unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
-        expenseAccountId: settings.defaultPurchaseExpenseAccountId,
+        expenseAccountId: defaultExpenseAccount,
         taxCodeId: line.taxCodeId,
         projectId: line.projectId ?? "",
       }))

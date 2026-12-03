@@ -40,7 +40,13 @@ export function documentCurrencyMinorUnit(sqlite: Database.Database, currencyCod
  * or order (which store none): the business default from Accounting settings.
  * Item lines post to the item's own account whatever this is.
  */
-export function defaultInvoiceLineAccountId(sqlite: Database.Database, direction: "sales" | "purchases") {
+export function defaultInvoiceLineAccountId(sqlite: Database.Database, direction: "sales" | "purchases", formDefaultAccountId?: string | null) {
+  // The invoice form's own default (Form defaults) wins when it is still an active account of the right type.
+  if (formDefaultAccountId) {
+    const chosen = sqlite.prepare("SELECT id FROM accounts WHERE id = ? AND type = ? AND is_active = 1")
+      .get(formDefaultAccountId, direction === "sales" ? "income" : "expense") as { id: string } | undefined;
+    if (chosen) return chosen.id;
+  }
   const row = sqlite.prepare(`
     SELECT a.id FROM business_accounting_settings s
     JOIN accounts a ON a.id = s.${direction === "sales" ? "default_sales_account_id" : "default_purchase_expense_account_id"}

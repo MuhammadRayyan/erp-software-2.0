@@ -8,6 +8,7 @@ import { salesOrderInputSchema } from "./sales-order-input";
 import { cancelSalesOrder, closeSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, type SalesOrderIntent } from "./sales-order-service";
 import { createInvoice } from "@/modules/sales-invoices/invoice-service";
 import { getBusinessDb } from "@/core/db/business";
+import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 import { addDaysIso } from "@/modules/tax/uae-vat-config";
@@ -107,7 +108,7 @@ export async function convertSalesOrderToInvoiceAction(businessId: string, order
       notes: order.notes || "",
       terms: order.terms || "",
       ...exchangeRateToInput(order, "Manual"),
-      lines: withLineAccount(pricedLinesToInput(orderData.lines, order.currencyCode), "salesAccountId", defaultInvoiceLineAccountId(sqlite, "sales")),
+      lines: withLineAccount(pricedLinesToInput(orderData.lines, order.currencyCode), "salesAccountId", defaultInvoiceLineAccountId(sqlite, "sales", getFormDefaults(businessId, user.id, "sales-invoice").defaultSalesAccountId)),
     }, "draft");
 
     // Automated status trigger: the invoiced order is completed.

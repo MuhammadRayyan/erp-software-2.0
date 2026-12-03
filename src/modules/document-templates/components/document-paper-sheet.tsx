@@ -26,7 +26,7 @@ export function DocumentPaperSheet({
   const shouldHideFooter = isPreprinted || settings.hideDigitalFooter;
 
   const showNotes = settings.showNotes !== false && Boolean(data.notes);
-  const showTerms = settings.showPaymentTerms !== false && Boolean(data.terms);
+  const showTerms = settings.showPaymentTerms !== false && Boolean(data.terms) && !data.termsSections?.length;
   const hasDiscount = settings.showDiscountColumn !== false && data.lines.some((l) => Boolean(l.discount));
   const hasTax = variant.showTax && settings.showTaxColumn !== false && data.lines.some((l) => Boolean(l.tax));
   const hasProject = settings.showProjectColumn && data.lines.some((l) => Boolean(l.project));

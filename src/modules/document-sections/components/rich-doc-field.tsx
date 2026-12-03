@@ -5,6 +5,7 @@ import { EditorContent, Mark, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Baseline, Bold, List, ListOrdered, RemoveFormatting, Underline } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { RichTextToolbarButton, useEditorRerender } from "@/components/ui/rich-text-toolbar";
 import { sanitizeRichDoc, type RichDoc } from "../rich-text";
 
 /** One highlight colour, printed in red on the PDF (e.g. a freight-cost warning). */
@@ -49,24 +50,8 @@ export function wordListsToHtml(html: string): string {
   return doc.body.innerHTML;
 }
 
-function ToolbarButton({ label, active, onClick, children }: { label: string; active?: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={active}
-      // Keep the editor's selection when the toolbar is clicked.
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-      className={cn(
-        "inline-flex size-6 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        active && "bg-accent text-accent-foreground",
-      )}
-    >
-      {children}
-    </button>
-  );
+function ToolbarButton(props: Omit<React.ComponentProps<typeof RichTextToolbarButton>, "size">) {
+  return <RichTextToolbarButton {...props} size="sm" />;
 }
 
 function Toolbar({ editor, label }: { editor: Editor; label: string }) {
@@ -160,15 +145,7 @@ export function RichDocField({
     if (editor && !editor.isDestroyed) editor.view.dom.setAttribute("aria-label", ariaLabel);
   }, [editor, ariaLabel]);
 
-  // Re-render on every transaction so the toolbar shows the current formatting.
-  const [, forceRender] = React.useReducer((count: number) => count + 1, 0);
-  React.useEffect(() => {
-    if (!editor) return;
-    editor.on("transaction", forceRender);
-    return () => {
-      editor.off("transaction", forceRender);
-    };
-  }, [editor]);
+  useEditorRerender(editor);
 
   return (
     <div className={cn("overflow-hidden rounded-md border border-border-strong bg-surface-raised transition-colors focus-within:ring-2 focus-within:ring-ring", className)}>

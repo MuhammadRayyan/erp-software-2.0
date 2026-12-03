@@ -15,6 +15,9 @@ export type RichList = { type: "bulletList" | "orderedList"; content: RichListIt
 export type RichBlock = RichParagraph | RichList;
 export type RichDoc = { type: "doc"; content: RichBlock[] };
 
+/** Colour of the one highlight ("red text") on the PDF and the on-screen document. */
+export const RICH_TEXT_ACCENT = "#dc2626";
+
 const MARKS = new Set(["bold", "underline", "accent"]);
 const MAX_TEXT = 20_000;
 const MAX_DEPTH = 4;
@@ -77,6 +80,11 @@ function inlineText(content: RichInline[] | undefined): string {
 export function isRichDocEmpty(doc: RichDoc | null | undefined): boolean {
   if (!doc) return true;
   return richDocToPlainText(doc).trim() === "";
+}
+
+/** The first non-empty line, for one-line previews. */
+export function richDocFirstLine(doc: RichDoc | null | undefined): string {
+  return richDocToPlainText(doc).split("\n").find((line) => line.trim()) ?? "";
 }
 
 /** Plain text with "•" / "1." list markers, e.g. for carrying terms onto an order. */

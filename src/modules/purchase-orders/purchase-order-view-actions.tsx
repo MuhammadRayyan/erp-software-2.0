@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { PackagePlus, RefreshCw, GitBranch, ReceiptText, Send, History } from "lucide-react";
+import { PackagePlus, RefreshCw, GitBranch, ReceiptText, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { MakeRevisionCurrentButton } from "@/components/documents/make-revision-current-button";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { cancelPurchaseOrderAction, closePurchaseOrderAction, deletePurchaseOrderAction, convertPurchaseOrderToInvoiceAction, makePurchaseOrderRevisionCurrentAction, createPurchaseOrderRevisionAction, duplicatePurchaseOrderAction, issuePurchaseOrderAction } from "./actions";
@@ -29,7 +30,7 @@ export function PurchaseOrderViewActions({
   const showIssue = status === "draft" && (mustSubmitForApproval ? canEdit : canApprove);
   // Only the current, issued revision can be revised, and only while nothing is made from it yet.
   const showRevise = (status === "issued" || status === "closed") && !linkedInvoice && canCreate;
-  const showMakeCurrent = status === "superseded" && canEdit;
+  const showMakeCurrent = status === "superseded" && canEdit && canApprove;
   const showReceive = status === "issued" && inventoryEnabled && hasReceivableItems && canCreateInventory;
   const showConvertOrLinked = Boolean(linkedInvoice || status === "closed") || (status === "issued" && canCreate);
   const hasExtraPrimary = showIssue || showRevise || showMakeCurrent || showReceive || showConvertOrLinked;
@@ -84,22 +85,6 @@ export function PurchaseOrderViewActions({
     } catch (err: any) {
       toast.error(err.message);
       setConverting(false);
-    }
-  };
-
-  const [makingCurrent, setMakingCurrent] = useState(false);
-  const handleMakeCurrent = async () => {
-    setMakingCurrent(true);
-    try {
-      const result = await makePurchaseOrderRevisionCurrentAction(businessId, orderId);
-      if (result.error) throw new Error(result.error);
-      broadcastLiveRefresh();
-      toast.success(`${orderNumber} is now the current revision.`);
-      router.refresh();
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setMakingCurrent(false);
     }
   };
 
@@ -161,10 +146,7 @@ export function PurchaseOrderViewActions({
                 </Button>
               )}
               {showMakeCurrent && (
-                <Button press permission="edit" variant="secondary" className="border-warning/40 bg-warning/10 text-warning hover:bg-warning/20 hover:text-warning" onClick={handleMakeCurrent} disabled={makingCurrent}>
-                  <History className="size-4" />
-                  Make current
-                </Button>
+                <MakeRevisionCurrentButton documentNumber={orderNumber} action={() => makePurchaseOrderRevisionCurrentAction(businessId, orderId)} />
               )}
               {status === "issued" && inventoryEnabled && hasReceivableItems && (
                 <Button press permission="create" permissionModule="inventory" asChild variant="secondary">

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DOCUMENT_TERMS_MAX } from "@/modules/document-sections/sections";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
   itemIdField,
@@ -29,7 +30,7 @@ export const salesOrderInputSchema = z.object({
   reference: z.string().trim().max(100).optional().default(""),
   salesQuoteId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   notes: z.string().trim().max(1_000).optional().default(""),
-  terms: z.string().trim().max(10_000).optional().default(""),
+  terms: z.string().trim().max(DOCUMENT_TERMS_MAX).optional().default(""),
   lines: z.array(salesOrderLineSchema).min(1, "Add at least one line").max(100),
 });
 

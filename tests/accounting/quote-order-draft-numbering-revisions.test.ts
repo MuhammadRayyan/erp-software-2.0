@@ -147,3 +147,48 @@ test("purchase orders: draft reference until issued, including through approval"
   assert.equal(issued.orderNumber, `${before.p}${String(before.n).padStart(4, "0")}`);
   assert.equal(issued.draftNumber, draftNumber);
 });
+
+test("audit fixes: completed orders supersede, Make current re-takes the quote, draft references link the issued quote", () => {
+  // A completed order that is revised becomes superseded (not left "completed").
+  const completed = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", lines: [line("100")] } as never, "issue");
+  orders.closeSalesOrder(businessId, userId, completed);
+  const completedR1 = orders.createSalesOrderRevision(businessId, userId, completed);
+  assert.equal(orders.getSalesOrder(businessId, userId, completed)!.order.documentStatus, "superseded");
+  orders.deleteSalesOrder(businessId, userId, completedR1);
+  assert.equal(orders.getSalesOrder(businessId, userId, completed)!.order.documentStatus, "completed", "deleting the draft brings back the completed order");
+
+  // Order R0 from a quote, revised to R1, R1 cancelled (quote freed), then R0 made current: the quote is taken again.
+  const quoteId = quotes.saveSalesQuote(businessId, userId, quoteInput(), "issue");
+  const r0 = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", salesQuoteId: quoteId, lines: [line("100")] } as never, "issue");
+  const r1 = orders.createSalesOrderRevision(businessId, userId, r0);
+  orders.issueSalesOrder(businessId, userId, r1);
+  orders.cancelSalesOrder(businessId, userId, r1);
+  assert.equal(quote(quoteId).documentStatus, "sent");
+  orders.makeSalesOrderRevisionCurrent(businessId, userId, r0);
+  assert.equal(quote(quoteId).documentStatus, "accepted", "the order brought back takes its quote again");
+
+  // A quote referenced by its old draft reference links to the issued quote, not to an unrelated "SQ-…" number.
+  const drafted = quotes.saveSalesQuote(businessId, userId, quoteInput(), "draft");
+  const draftReference = quote(drafted).quoteNumber;
+  quotes.issueSalesQuote(businessId, userId, drafted);
+  const linked = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", reference: draftReference, lines: [line("100")] } as never, "draft");
+  assert.equal(orders.getSalesOrder(businessId, userId, linked)!.order.salesQuoteId, drafted);
+  const unrelated = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", reference: "DRAFT-SQ-9999", lines: [line("100")] } as never, "draft");
+  assert.equal(orders.getSalesOrder(businessId, userId, unrelated)!.order.salesQuoteId, null);
+});
+
+test("audit fixes: a customer's currency follows the latest document, not the last one saved", async () => {
+  const usd = sqlite.prepare("SELECT code FROM currencies WHERE code = 'USD'").get();
+  if (!usd) return;
+  sqlite.prepare("UPDATE currencies SET is_active = 1 WHERE code = 'USD'").run();
+  const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
+  saveExchangeRate(businessId, userId, { currencyCode: "USD", rateDate: "2026-12-01", rateToBase: "3.672500", source: "Manual", sourceReference: "audit" });
+  const partyCurrency = () => (sqlite.prepare("SELECT default_currency_code AS c FROM customers WHERE id = ?").get(customerId) as { c: string }).c;
+  const older = quotes.saveSalesQuote(businessId, userId, { ...(quoteInput() as object), currencyCode: seeded.business.currency } as never, "draft");
+  const newer = quotes.saveSalesQuote(businessId, userId, { ...(quoteInput() as object), currencyCode: "USD" } as never, "draft");
+  assert.equal(partyCurrency(), "USD");
+  quotes.saveSalesQuote(businessId, userId, { ...(quoteInput("120") as object), currencyCode: seeded.business.currency } as never, "draft", older);
+  assert.equal(partyCurrency(), "USD", "re-saving an older document keeps the latest document's currency");
+  quotes.deleteSalesQuote(businessId, userId, newer);
+  assert.notEqual(partyCurrency(), "USD", "deleting the latest document falls back to the one before");
+});

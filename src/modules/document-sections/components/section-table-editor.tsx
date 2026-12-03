@@ -14,6 +14,7 @@ import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import {
   SECTION_LIMITS,
+  TOTAL_LABEL,
   parsePastedGrid,
   resolveColumnWidths,
   tableTotalRow,
@@ -22,7 +23,7 @@ import {
   type TableRow,
   type TableSection,
 } from "../sections";
-import { newSectionId } from "./section-ids";
+import { newSectionId } from "../section-ids";
 
 const alignClass = (align: ColumnAlign) => (align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left");
 
@@ -237,7 +238,9 @@ export function SectionTableEditor({ table, onChange }: { table: TableSection; o
     const start = resolveColumnWidths(tableRef.current).columns;
     const share = start.reduce((sum, width) => sum + width, 0);
     const pair = start[index] + start[index + 1];
-    const minimum = Math.min(6, pair / 2);
+    // Never below the 3% a saved width may have.
+    const minimum = Math.max(3, Math.min(6, pair / 2));
+    if (pair < minimum * 2) return;
     const startX = event.clientX;
     const handle = event.currentTarget;
     handle.setPointerCapture(event.pointerId);
@@ -404,10 +407,10 @@ export function SectionTableEditor({ table, onChange }: { table: TableSection; o
 
           {totals ? (
             <div role="row" aria-label="Total row" className="grid border-t border-border/80 bg-surface-muted/40 text-[13px] font-semibold" style={{ gridTemplateColumns: template }}>
-              {table.numberRows ? <div role="cell" className="px-1 py-2 text-center text-xs">{totals.label === "number" ? "Total" : ""}</div> : null}
+              {table.numberRows ? <div role="cell" className="px-1 py-2 text-center text-xs">{totals.label === "number" ? TOTAL_LABEL : ""}</div> : null}
               {table.columns.map((column, columnIndex) => (
                 <div key={column.id} role="cell" className={cn("min-w-0 px-3 py-2 tabular-nums", alignClass(column.align))}>
-                  {totals.label === columnIndex ? "Total" : totals.cells[columnIndex]}
+                  {totals.label === columnIndex ? TOTAL_LABEL : totals.cells[columnIndex]}
                 </div>
               ))}
               <div />

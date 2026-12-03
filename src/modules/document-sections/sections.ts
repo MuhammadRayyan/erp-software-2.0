@@ -1,11 +1,14 @@
 import { z } from "zod";
-import { richDocToPlainText, sanitizeRichDoc, type RichDoc } from "./rich-text";
+import { isRichDocEmpty, richDocToPlainText, sanitizeRichDoc, type RichDoc } from "./rich-text";
 
 /**
  * Custom sections a quote can carry above or below its line items (a table
  * such as a BOQ, or a block of formatted text), and its terms & conditions
  * sections. Both are stored on the document as JSON.
  */
+
+/** Longest terms text an order or invoice can hold (its single terms box). */
+export const DOCUMENT_TERMS_MAX = 10_000;
 
 export const SECTION_LIMITS = { sections: 20, columns: 12, rows: 200, cell: 2_000, title: 200, terms: 30 } as const;
 
@@ -125,13 +128,13 @@ export function printableContentSections(sections: ContentSection[]): ContentSec
     .map((section) => (section.kind === "table" ? { ...section, rows: section.rows.filter((row) => row.cells.some((cell) => cell.trim())) } : section))
     .filter((section) => {
     if (!section.showOnPdf) return false;
-    if (section.kind === "text") return Boolean(section.title.trim()) || richDocToPlainText(section.body).trim() !== "";
+    if (section.kind === "text") return Boolean(section.title.trim()) || !isRichDocEmpty(section.body);
     return section.rows.some((row) => row.cells.some((cell) => cell.trim())) || section.columns.some((column) => column.label.trim());
   });
 }
 
 export function printableTermsSections(sections: DocumentTermsSection[]): DocumentTermsSection[] {
-  return sections.filter((section) => richDocToPlainText(section.body).trim() !== "");
+  return sections.filter((section) => !isRichDocEmpty(section.body));
 }
 
 /** Terms as plain text with titles, e.g. when a quote becomes an order whose form has a single terms box. */
@@ -139,6 +142,11 @@ export function termsSectionsToPlainText(sections: DocumentTermsSection[]): stri
   return printableTermsSections(sections)
     .map((section) => [section.title.trim() ? `${section.title.trim()}:` : "", richDocToPlainText(section.body)].filter(Boolean).join("\n"))
     .join("\n\n");
+}
+
+/** A quote's stored terms sections as text for an order or invoice made from it. */
+export function quoteTermsAsText(stored: unknown): string {
+  return termsSectionsToPlainText(parseDocumentTermsSections(stored)).slice(0, DOCUMENT_TERMS_MAX);
 }
 
 // ---------------------------------------------------------------------------
@@ -159,6 +167,10 @@ export function isNumericColumn(table: Pick<TableSection, "rows">, index: number
   const values = table.rows.map((row) => (row.cells[index] ?? "").trim()).filter(Boolean);
   return values.length > 0 && values.every((value) => parseCellNumber(value) !== null);
 }
+
+/** Printed headings, the same on the PDF and the on-screen document. */
+export const TERMS_HEADING = "TERMS & CONDITIONS";
+export const TOTAL_LABEL = "Total";
 
 /** Width of the "#" column, in percent of the table. */
 export const NUMBER_COLUMN_WIDTH = 5;
@@ -209,7 +221,7 @@ export function tableTotalRow(table: Pick<TableSection, "columns" | "rows" | "nu
       const value = parseCellNumber(raw);
       if (value === null) continue;
       sum += value;
-      decimals = Math.max(decimals, raw.includes(".") ? raw.split(".")[1].length : 0);
+      decimals = Math.min(6, Math.max(decimals, raw.includes(".") ? raw.split(".")[1].length : 0));
       grouped ||= raw.includes(",");
     }
     const rounded = Math.round(sum * 10 ** decimals) / 10 ** decimals;

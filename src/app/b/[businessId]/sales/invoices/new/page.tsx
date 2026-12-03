@@ -5,7 +5,6 @@ import { ContactRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
-import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
@@ -21,11 +20,13 @@ import { getAllCustomersUnallocatedCredit } from "@/modules/receipts/receipt-ser
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
+import { getBusinessDb } from "@/core/db/business";
+import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 
 import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
 import { getBusinessTodayIso } from "@/core/format";
-import { parseDocumentTermsSections, termsSectionsToPlainText } from "@/modules/document-sections/sections";
+import { quoteTermsAsText } from "@/modules/document-sections/sections";
 
 export default async function NewInvoicePage({
   params,
@@ -48,7 +49,6 @@ export default async function NewInvoicePage({
   const taxCodes = getActiveTaxCodes(businessId, user.id).filter(
     (code) => code.vatCategory && ["sales", "both"].includes(code.direction),
   );
-  const settings = getAccountingSettings(businessId, user.id);
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
   const customFields = listCustomFieldDefinitions(businessId, user.id, "sales_invoice").map(
@@ -117,9 +117,7 @@ export default async function NewInvoicePage({
     (formDefaults.defaultTaxCodeId ? taxCodes.find((t) => t.id === formDefaults.defaultTaxCodeId) : undefined) ??
     taxCodes.find((taxCode) => taxCode.vatCategory === "standard" && taxCode.rateBasisPoints === 500) ??
     taxCodes[0];
-  const defaultSalesAccount =
-    (formDefaults.defaultSalesAccountId ? salesAccounts.find((a) => a.id === formDefaults.defaultSalesAccountId)?.id : undefined) ??
-    settings.defaultSalesAccountId;
+  const defaultSalesAccount = defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "sales", formDefaults.defaultSalesAccountId);
 
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
   const lines = sourceLines.length
@@ -228,7 +226,7 @@ export default async function NewInvoicePage({
               (sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber) ??
               "",
             notes: sourceOrder?.order.notes ?? formDefaults.defaultNotes ?? "",
-            terms: sourceOrder?.order.terms ?? ((sourceQuote ? termsSectionsToPlainText(parseDocumentTermsSections(sourceQuote.quote.termsSections)).slice(0, 10_000) : "") || null) ?? formDefaults.defaultTerms ?? "",
+            terms: sourceOrder?.order.terms ?? ((sourceQuote ? quoteTermsAsText(sourceQuote.quote.termsSections) : "") || formDefaults.defaultTerms || ""),
             amountsIncludeTax: sourceOrder
               ? Boolean(sourceOrder.order.amountsIncludeTax)
               : sourceQuote

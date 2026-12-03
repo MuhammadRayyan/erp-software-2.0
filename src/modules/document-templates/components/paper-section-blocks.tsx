@@ -1,6 +1,6 @@
 import React from "react";
-import type { RichBlock, RichDoc, RichInline } from "@/modules/document-sections/rich-text";
-import { NUMBER_COLUMN_WIDTH, resolveColumnWidths, tableTotalRow, type ContentSection, type DocumentTermsSection, type TableSection, type TextSection } from "@/modules/document-sections/sections";
+import { RICH_TEXT_ACCENT, type RichBlock, type RichDoc, type RichInline } from "@/modules/document-sections/rich-text";
+import { NUMBER_COLUMN_WIDTH, TERMS_HEADING, TOTAL_LABEL, resolveColumnWidths, tableTotalRow, type ContentSection, type DocumentTermsSection, type TableSection, type TextSection } from "@/modules/document-sections/sections";
 
 /** Quote sections on the on-screen document, matching the PDF (section-blocks.tsx). */
 
@@ -8,7 +8,7 @@ function Inline({ node }: { node: RichInline }) {
   if (node.type === "hardBreak") return <br />;
   const marks = new Set((node.marks ?? []).map((mark) => mark.type));
   return (
-    <span className={[marks.has("bold") ? "font-bold" : "", marks.has("underline") ? "underline" : "", marks.has("accent") ? "text-red-600" : ""].filter(Boolean).join(" ") || undefined}>
+    <span style={marks.has("accent") ? { color: RICH_TEXT_ACCENT } : undefined} className={[marks.has("bold") ? "font-bold" : "", marks.has("underline") ? "underline" : "", ""].filter(Boolean).join(" ") || undefined}>
       {node.text}
     </span>
   );
@@ -100,10 +100,10 @@ function PaperTable({ table }: { table: TableSection }) {
         ))}
         {totals ? (
           <tr className="bg-slate-50 font-bold">
-            {table.numberRows ? <td className={`${cell} text-center`}>{totals.label === "number" ? "Total" : ""}</td> : null}
+            {table.numberRows ? <td className={`${cell} text-center`}>{totals.label === "number" ? TOTAL_LABEL : ""}</td> : null}
             {table.columns.map((column, index) => (
               <td key={column.id} className={`${cell} ${alignClass(column.align)}`}>
-                {totals.label === index ? "Total" : totals.cells[index]}
+                {totals.label === index ? TOTAL_LABEL : totals.cells[index]}
               </td>
             ))}
           </tr>
@@ -164,7 +164,7 @@ export function PaperTermsSections({ sections }: { sections?: DocumentTermsSecti
   if (!sections?.length) return null;
   return (
     <div className="mt-5 text-xs text-slate-700" data-paper-terms>
-      <p className="mb-2 text-center text-[12px] font-bold tracking-wide text-slate-800">TERMS &amp; CONDITIONS</p>
+      <p className="mb-2 text-center text-[12px] font-bold tracking-wide text-slate-800">{TERMS_HEADING}</p>
       <div className="space-y-2.5">
         {sections.map((section) => (
           <div key={section.id}>
