@@ -6,7 +6,7 @@ import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import { createDocumentRevision, deleteDraftRevision, type RevisionEngineConfig } from "@/core/versioning/revision-engine";
-import { allocateNumber, type NumberKind } from "@/modules/accounting/services/numbering-service";
+import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { calculateLines, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
@@ -57,7 +57,8 @@ export type TradeDocumentConfig = {
   /** Lower-case document name used in messages, e.g. "sales quote". */
   label: string;
   module: Extract<ModuleKey, "sales" | "purchases">;
-  numbering: NumberKind;
+  /** Number series: drafts carry a reference from its draft series; the number is assigned when issued. */
+  numbering: "salesQuote" | "salesOrder" | "purchaseQuote" | "purchaseOrder";
   schema: z.ZodType<Data, unknown>;
   table: string;
   numberColumn: string;
@@ -117,6 +118,11 @@ export type TradeDocumentConfig = {
   assertEditable?: (sqlite: Sqlite, current: Row, documentId: string, options?: TradeSaveOptions) => void;
   /** Extra guard before a revision is created. */
   assertRevisable?: (sqlite: Sqlite, documentId: string) => void;
+  /**
+   * The first live document made from this one ("order SO-0004"), or null.
+   * A linked revision can't be replaced (new revision / Make current) while it has one.
+   */
+  liveDownstream?: (sqlite: Sqlite, documentId: string) => string | null;
 };
 
 function label(config: TradeDocumentConfig) {
@@ -131,6 +137,33 @@ function requireHeader(sqlite: Sqlite, config: TradeDocumentConfig, documentId: 
   const header = loadHeader(sqlite, config, documentId);
   if (!header) throw new Error(`${label(config)} not found.`);
   return header;
+}
+
+const rootColumn = (config: TradeDocumentConfig) => (config.revision.headerTable.includes("quote") ? "root_quote_id" : "root_order_id");
+const isCurrentRevision = (header: Row) => header.is_latest_revision === null || header.is_latest_revision === undefined || Number(header.is_latest_revision) === 1;
+
+/**
+ * Replaces a draft reference with the document's number when it is issued
+ * (no-op once numbered). A new quote family takes the number as its base.
+ */
+function assignIssuedNumber(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string) {
+  const number = assignFiscalNumberAtPosting(sqlite, config.numbering, documentId);
+  if (config.newRevisionFamily) {
+    sqlite.prepare(`UPDATE ${config.table} SET base_quote_number = ? WHERE id = ? AND COALESCE(revision_number, 0) = 0`).run(number, documentId);
+  }
+  return number;
+}
+
+/** After an order is deleted or cancelled, its quote is open again when no other live order uses it. */
+function releaseSourceIfUnused(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string, sourceId: string | null | undefined) {
+  const source = config.source;
+  if (!source || !sourceId) return;
+  const remaining = sqlite
+    .prepare(`SELECT COUNT(*) as c FROM ${config.table} WHERE ${source.column} = ? AND id != ? AND ${config.statusColumn} NOT IN ('cancelled', 'superseded')`)
+    .get(sourceId, documentId) as { c: number };
+  if (remaining.c === 0) {
+    sqlite.prepare(`UPDATE ${source.table} SET document_status = 'sent' WHERE id = ? AND document_status = 'accepted'`).run(sourceId);
+  }
 }
 
 /** Finds an upstream quote by exact number, or by an embedded code such as "Ref SQ-0007 please". */
@@ -276,16 +309,19 @@ export function saveTradeDocument(
         values[config.timestamps.issued] = { sql: `CASE WHEN ? = '${config.statuses.open}' THEN COALESCE(${config.timestamps.issued}, ?) ELSE ${config.timestamps.issued} END`, params: [finalStatus, now] };
       }
       updateRow(sqlite, config.table, documentId, values);
+      if (finalStatus === config.statuses.open) number = assignIssuedNumber(sqlite, config, documentId);
       sqlite.prepare(`DELETE FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).run(documentId);
     } else {
-      number = allocateNumber(sqlite, config.numbering);
       finalStatus = nextStatus(config, null, effectiveIntent);
+      // A draft gets a draft reference; the number is assigned when it is issued.
+      const issuedNow = finalStatus === config.statuses.open;
+      number = allocateDocumentNumber(sqlite, config.numbering, issuedNow);
       if (config.approval && finalStatus === config.statuses.open) assertMutationPermission(businessId, userId, config.module, "approve");
       if (source && resolvedSourceId) {
         const parent = sqlite.prepare(`SELECT document_status FROM ${source.table} WHERE id = ?`).get(resolvedSourceId) as { document_status: string } | undefined;
         if (parent && (parent.document_status === "accepted" || parent.document_status === "cancelled")) throw new Error(source.invalidParentMessage);
       }
-      const values: ColumnValues = { id, [config.numberColumn]: number };
+      const values: ColumnValues = { id, [config.numberColumn]: number, draft_number: issuedNow ? null : number };
       if (config.newRevisionFamily) Object.assign(values, { base_quote_number: number, root_quote_id: id, revision_number: 0, is_latest_revision: 1 });
       Object.assign(values, header, { [config.statusColumn]: finalStatus, created_by: userId, created_at: now, updated_at: now });
       if (source) values[source.column] = resolvedSourceId || null;
@@ -415,12 +451,15 @@ export function issueTradeDocument(
     assertMutationPermission(businessId, userId, config.module, "approve");
   }
 
-  applyStatusChange(config, businessId, sqlite, userId, header, {
-    status: config.statuses.open,
-    timestampColumn: config.timestamps?.issued,
-    operation: "issue",
-    action: "posted",
-    verb: config.activity.issueVerb,
+  runImmediateTransaction(sqlite, () => {
+    const number = assignIssuedNumber(sqlite, config, documentId);
+    applyStatusChange(config, businessId, sqlite, userId, { ...header, [config.numberColumn]: number }, {
+      status: config.statuses.open,
+      timestampColumn: config.timestamps?.issued,
+      operation: "issue",
+      action: "posted",
+      verb: config.activity.issueVerb,
+    });
   });
   return config.statuses.open;
 }
@@ -448,12 +487,15 @@ export function cancelTradeDocument(config: TradeDocumentConfig, businessId: str
   const status = header[config.statusColumn];
   if (status === "cancelled") throw new Error(`${label(config)} has already been cancelled.`);
   if (status === config.statuses.closed) throw new Error(config.messages.cancelClosed);
-  applyStatusChange(config, businessId, sqlite, userId, header, {
-    status: "cancelled",
-    timestampColumn: config.timestamps?.cancelled,
-    operation: "cancel",
-    action: "voided",
-    verb: "Cancelled",
+  runImmediateTransaction(sqlite, () => {
+    applyStatusChange(config, businessId, sqlite, userId, header, {
+      status: "cancelled",
+      timestampColumn: config.timestamps?.cancelled,
+      operation: "cancel",
+      action: "voided",
+      verb: "Cancelled",
+    });
+    if (config.source) releaseSourceIfUnused(sqlite, config, documentId, header[config.source.column] as string | null);
   });
 }
 
@@ -472,14 +514,7 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
       .get(documentId) as { number: string; source_id?: string | null } | undefined;
     if (header) number = header.number;
     deleteDraftRevision(sqlite, config.revision, documentId);
-    if (source && header?.source_id) {
-      const remaining = sqlite
-        .prepare(`SELECT COUNT(*) as c FROM ${config.table} WHERE ${source.column} = ? AND id != ? AND ${config.statusColumn} NOT IN ('cancelled', 'superseded')`)
-        .get(header.source_id, documentId) as { c: number };
-      if (remaining.c === 0) {
-        sqlite.prepare(`UPDATE ${source.table} SET document_status = 'sent' WHERE id = ? AND document_status = 'accepted'`).run(header.source_id);
-      }
-    }
+    releaseSourceIfUnused(sqlite, config, documentId, header?.source_id);
   };
   if (source) sqlite.transaction(remove)();
   else remove();
@@ -501,7 +536,15 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
 export function createTradeDocumentRevision(config: TradeDocumentConfig, businessId: string, userId: string, sourceDocumentId: string): string {
   assertMutationPermission(businessId, userId, config.module, "create");
   const { sqlite } = getBusinessDb(businessId, userId);
+  const source = requireHeader(sqlite, config, sourceDocumentId);
+  const status = source[config.statusColumn] as string;
+  const number = source[config.numberColumn] as string;
+  if (status === "draft") throw new Error(`Issue the ${config.label} before creating a revision; a draft can be edited directly.`);
+  if (status === "cancelled") throw new Error(`A cancelled ${config.label} cannot be revised.`);
+  if (status === "superseded" || !isCurrentRevision(source)) throw new Error(`Only the current revision can be revised. Make ${number} current first.`);
   config.assertRevisable?.(sqlite, sourceDocumentId);
+  const linked = config.liveDownstream?.(sqlite, sourceDocumentId);
+  if (linked) throw new Error(`${label(config)} ${number} is linked to ${linked}. Cancel or delete it before creating a revision.`);
   const newId = createDocumentRevision(sqlite, config.revision, userId, sourceDocumentId);
   const revision = sqlite
     .prepare(`SELECT ${config.numberColumn} AS number, revision_number FROM ${config.table} WHERE id = ?`)
@@ -526,14 +569,81 @@ export function listTradeDocumentRevisions(config: TradeDocumentConfig, business
   const { sqlite } = getBusinessDb(businessId, userId);
   const current = loadHeader(sqlite, config, documentId);
   if (!current) return [];
-  const rootColumn = config.revision.headerTable.includes("quote") ? "root_quote_id" : "root_order_id";
-  const rootId = (current[rootColumn] as string | null) || (current.id as string);
+  const rootCol = rootColumn(config);
+  const rootId = (current[rootCol] as string | null) || (current.id as string);
   const status = config.statusColumn === "document_status" ? "document_status" : `${config.statusColumn} as document_status`;
   const date = config.dateColumn === dateAlias ? dateAlias : `${config.dateColumn} as ${dateAlias}`;
   return sqlite.prepare(`
     SELECT id, ${config.numberColumn}, revision_number, is_latest_revision, ${status}, total_minor, currency_code, ${date}, created_at
     FROM ${config.table}
-    WHERE ${rootColumn} = ? OR id = ?
+    WHERE ${rootCol} = ? OR id = ?
     ORDER BY revision_number DESC
   `).all(rootId, rootId);
+}
+
+/**
+ * Makes an earlier (superseded) revision the current one again, e.g. when the
+ * customer prefers R1 over R2. The replaced revision stays in history as
+ * superseded and keeps its number, so the next revision continues the series.
+ * The earlier revision gets back the status it had when it was superseded.
+ * Requires edit.
+ */
+export function makeTradeDocumentRevisionCurrent(config: TradeDocumentConfig, businessId: string, userId: string, revisionId: string) {
+  assertMutationPermission(businessId, userId, config.module, "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const statusCol = config.statusColumn;
+  const rootCol = rootColumn(config);
+  const revisable = [config.statuses.open, config.statuses.closed, "rejected"];
+  let replaced = "";
+  let restoredStatus = "";
+  const target = runImmediateTransaction(sqlite, () => {
+    const target = requireHeader(sqlite, config, revisionId);
+    if (target[statusCol] !== "superseded" || isCurrentRevision(target)) {
+      throw new Error(`Only an earlier, superseded revision can be made current.`);
+    }
+    const rootId = (target[rootCol] as string | null) || (target.id as string);
+    const current = sqlite
+      .prepare(`SELECT * FROM ${config.table} WHERE (${rootCol} = ? OR id = ?) AND id != ? AND COALESCE(is_latest_revision, 1) = 1`)
+      .get(rootId, rootId, revisionId) as Row | undefined;
+    if (current) {
+      const currentNumber = current[config.numberColumn] as string;
+      const currentStatus = current[statusCol] as string;
+      if (currentStatus === "draft") throw new Error(`Delete the draft revision ${currentNumber} first.`);
+      if (config.approval && currentStatus === config.approval.pendingStatus) {
+        throw new Error(`${currentNumber} is pending approval. Withdraw or reject it first.`);
+      }
+      const linked = config.liveDownstream?.(sqlite, current.id as string);
+      if (linked) throw new Error(`${currentNumber} is linked to ${linked}. Cancel or delete it first.`);
+      const now = new Date().toISOString();
+      const live = revisable.includes(currentStatus);
+      sqlite.prepare(`
+        UPDATE ${config.table}
+        SET is_latest_revision = 0,
+            superseded_from_status = ?,
+            ${statusCol} = ?,
+            updated_at = ?
+        WHERE id = ?
+      `).run(live ? currentStatus : current.superseded_from_status ?? null, live ? "superseded" : currentStatus, now, current.id);
+      replaced = currentNumber;
+    }
+    restoredStatus = (target.superseded_from_status as string | null) || config.statuses.open;
+    sqlite.prepare(`
+      UPDATE ${config.table}
+      SET is_latest_revision = 1, superseded_from_status = NULL, ${statusCol} = ?, updated_at = ?
+      WHERE id = ?
+    `).run(restoredStatus, new Date().toISOString(), revisionId);
+    return target;
+  });
+  const number = target[config.numberColumn] as string;
+  logDocumentActivity(businessId, "revision", {
+    userId,
+    action: "updated",
+    entityType: config.entityType,
+    entityId: revisionId,
+    entityNumber: number,
+    summary: `Made revision ${number} current${replaced ? ` (replacing ${replaced})` : ""}`,
+    details: { [config.numberDetailKey]: number, revisionNumber: target.revision_number, replaced, newStatus: restoredStatus },
+    sqlite,
+  });
+  return restoredStatus;
 }

@@ -1,5 +1,4 @@
 import Link from "@/components/ui/link";
-import { AlertCircle, } from "lucide-react";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
@@ -12,6 +11,7 @@ import { PurchaseQuoteRevisionSwitcher } from "@/modules/purchase-quotes/purchas
 import { ProjectLinks } from "@/modules/projects/project-links";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
@@ -45,8 +45,6 @@ export default async function PurchaseQuoteViewPage({
   );
 
   const revisions = listPurchaseQuoteRevisions(businessId, user.id, quoteId);
-  const latestRevision = revisions.find((r) => r.is_latest_revision);
-  const isViewingOlderRevision = !quote.isLatestRevision || quote.documentStatus === "superseded";
   const emailContext = buildDocumentEmailContext(
     access.business.name,
     "Purchase Quote",
@@ -102,22 +100,7 @@ export default async function PurchaseQuoteViewPage({
         ]}
       />
 
-      {isViewingOlderRevision && latestRevision && latestRevision.id !== quote.id && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/10 p-3.5 text-sm text-warning">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="size-4 shrink-0 text-warning" />
-            <span>
-              You are viewing <strong>Revision {quote.revisionNumber}</strong> ({quote.documentStatus}).
-            </span>
-          </div>
-          <Link
-            href={`/b/${businessId}/purchases/quotes/${latestRevision.id}`}
-            className="font-semibold underline hover:text-foreground"
-          >
-            Switch to Latest ({latestRevision.quote_number}) →
-          </Link>
-        </div>
-      )}
+      <OlderRevisionBanner viewingId={quote.id} revisionNumber={quote.revisionNumber} status={quote.documentStatus} revisions={revisions} numberOf={(r) => r.quote_number} baseHref={`/b/${businessId}/purchases/quotes`} noun="quote" />
 
       <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
         <div>

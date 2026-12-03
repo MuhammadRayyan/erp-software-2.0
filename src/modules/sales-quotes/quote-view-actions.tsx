@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { GitBranch, ReceiptText, RefreshCw, Send, ShoppingCart } from "lucide-react";
+import { GitBranch, ReceiptText, RefreshCw, Send, ShoppingCart, History } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
-import { cancelSalesQuoteAction, closeSalesQuoteAction, deleteSalesQuoteAction, convertSalesQuoteToOrderAction, createSalesQuoteRevisionAction, duplicateSalesQuoteAction, issueSalesQuoteAction } from "./actions";
+import { cancelSalesQuoteAction, closeSalesQuoteAction, deleteSalesQuoteAction, convertSalesQuoteToOrderAction, makeSalesQuoteRevisionCurrentAction, createSalesQuoteRevisionAction, duplicateSalesQuoteAction, issueSalesQuoteAction } from "./actions";
 import type { SalesQuoteStatus } from "./quote-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { useState } from "react";
@@ -23,12 +23,15 @@ export function SalesQuoteViewActions({
 }) {
   const router = useRouter();
   const canCreate = useActionPermission("create");
+  const canEdit = useActionPermission("edit");
   const canApprove = useActionPermission("approve");
   const editable = documentStatus === "draft" || documentStatus === "sent";
   const showIssue = documentStatus === "draft" && canApprove;
-  const showRevise = documentStatus !== "cancelled" && documentStatus !== "superseded" && canCreate;
+  // Only the current, issued revision can be revised, and only while nothing is made from it yet.
+  const showRevise = (documentStatus === "sent" || documentStatus === "accepted" || documentStatus === "rejected") && !linkedOrder && canCreate;
+  const showMakeCurrent = documentStatus === "superseded" && canEdit;
   const showConvertOrLinked = Boolean(linkedOrder || documentStatus === "accepted") || (documentStatus === "sent" && canCreate);
-  const hasExtraPrimary = showIssue || showRevise || showConvertOrLinked;
+  const hasExtraPrimary = showIssue || showRevise || showMakeCurrent || showConvertOrLinked;
   const [issuing, setIssuing] = useState(false);
   const [converting, setConverting] = useState(false);
   const [revising, setRevising] = useState(false);
@@ -73,6 +76,22 @@ export function SalesQuoteViewActions({
     } catch (err: any) {
       toast.error(err.message);
       setRevising(false);
+    }
+  };
+
+  const [makingCurrent, setMakingCurrent] = useState(false);
+  const handleMakeCurrent = async () => {
+    setMakingCurrent(true);
+    try {
+      const result = await makeSalesQuoteRevisionCurrentAction(businessId, quoteId);
+      if (result.error) throw new Error(result.error);
+      broadcastLiveRefresh();
+      toast.success(`${quoteNumber} is now the current revision.`);
+      router.refresh();
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setMakingCurrent(false);
     }
   };
 
@@ -140,10 +159,16 @@ export function SalesQuoteViewActions({
                   Issue Quote
                 </Button>
               )}
-              {documentStatus !== "cancelled" && documentStatus !== "superseded" && (
+              {showRevise && (
                 <Button press permission="create" variant="secondary" onClick={handleRevise} disabled={revising}>
                   <GitBranch className={`size-4 ${revising ? "animate-spin" : ""}`} /> 
                   New Revision
+                </Button>
+              )}
+              {showMakeCurrent && (
+                <Button press permission="edit" variant="secondary" className="border-warning/40 bg-warning/10 text-warning hover:bg-warning/20 hover:text-warning" onClick={handleMakeCurrent} disabled={makingCurrent}>
+                  <History className="size-4" />
+                  Make current
                 </Button>
               )}
               {linkedOrder || documentStatus === "accepted" ? (

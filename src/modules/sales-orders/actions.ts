@@ -5,7 +5,7 @@ import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { salesOrderInputSchema } from "./sales-order-input";
-import { cancelSalesOrder, closeSalesOrder, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, type SalesOrderIntent } from "./sales-order-service";
+import { cancelSalesOrder, closeSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, type SalesOrderIntent } from "./sales-order-service";
 import { createInvoice } from "@/modules/sales-invoices/invoice-service";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
@@ -157,4 +157,15 @@ export async function duplicateSalesOrderAction(businessId: string, orderId: str
   }
   revalidateDocumentPaths(ordersPath(businessId), newOrderId);
   redirect(`${ordersPath(businessId)}/${newOrderId}?notice=Sales order duplicated as draft`);
+}
+
+export async function makeSalesOrderRevisionCurrentAction(businessId: string, revisionId: string) {
+  const { user } = await requirePermission(businessId, "sales", "edit");
+  try {
+    makeSalesOrderRevisionCurrent(businessId, user.id, revisionId);
+    revalidateDocumentPaths(ordersPath(businessId), revisionId);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The revision could not be made current.") };
+  }
 }

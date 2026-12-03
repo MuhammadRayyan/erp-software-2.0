@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckSquare, Download, Printer, Trash2, X } from "lucide-react";
+import { CheckSquare, Download, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export interface BatchActionBarProps {
@@ -9,7 +9,6 @@ export interface BatchActionBarProps {
   onClearSelection: () => void;
   onSelectAll?: () => void;
   onExportSelected?: () => void;
-  onPrintSelected?: () => void;
   onDeleteSelected?: () => void;
   isDeleting?: boolean;
   deleteLabel?: string;
@@ -22,7 +21,6 @@ export function BatchActionBar({
   onClearSelection,
   onSelectAll,
   onExportSelected,
-  onPrintSelected,
   onDeleteSelected,
   isDeleting = false,
   deleteLabel = "Delete Selected",
@@ -60,18 +58,6 @@ export function BatchActionBar({
               className="h-8 gap-1.5 text-xs"
             >
               <Download className="size-3.5" /> Export CSV
-            </Button>
-          )}
-
-          {onPrintSelected && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={onPrintSelected}
-              className="h-8 gap-1.5 text-xs"
-            >
-              <Printer className="size-3.5" /> Print
             </Button>
           )}
 

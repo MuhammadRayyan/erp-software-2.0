@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { purchaseOrderInputSchema } from "./purchase-order-input";
-import { cancelPurchaseOrder, closePurchaseOrder, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
+import { cancelPurchaseOrder, closePurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
 import { savePurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
@@ -170,4 +170,15 @@ export async function duplicatePurchaseOrderAction(businessId: string, orderId: 
   }
   revalidateDocumentPaths(ordersPath(businessId), newOrderId);
   redirect(`${ordersPath(businessId)}/${newOrderId}?notice=Purchase order duplicated as draft`);
+}
+
+export async function makePurchaseOrderRevisionCurrentAction(businessId: string, revisionId: string) {
+  const { user } = await requirePermission(businessId, "purchases", "edit");
+  try {
+    makePurchaseOrderRevisionCurrent(businessId, user.id, revisionId);
+    revalidateDocumentPaths(ordersPath(businessId), revisionId);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The revision could not be made current.") };
+  }
 }

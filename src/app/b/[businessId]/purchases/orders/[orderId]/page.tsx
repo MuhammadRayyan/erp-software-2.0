@@ -14,6 +14,7 @@ import { DocumentApprovalBanner } from "@/components/approvals/document-approval
 import { OrderRevisionSwitcher } from "@/modules/purchase-orders/order-revision-switcher";
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 
@@ -117,6 +118,7 @@ export default async function PurchaseOrderViewPage({
           { label: order.orderNumber },
         ]}
       />
+      <OlderRevisionBanner viewingId={order.id} revisionNumber={order.revisionNumber} status={order.status} revisions={revisions} numberOf={(r) => r.order_number} baseHref={`/b/${businessId}/purchases/orders`} noun="order" />
       <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
         <div>
           <div className="flex flex-wrap items-center gap-2">

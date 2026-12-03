@@ -64,16 +64,28 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           paddingKey: "creditNoteDraftPadding",
         },
         {
-          label: "Sales Quotes",
+          label: "Sales Quotes (numbered when issued)",
           prefixKey: "salesQuotePrefix",
           nextKey: "salesQuoteNextNumber",
           paddingKey: "salesQuotePadding",
         },
         {
-          label: "Sales Orders",
+          label: "Sales Quote drafts",
+          prefixKey: "salesQuoteDraftPrefix",
+          nextKey: "salesQuoteDraftNextNumber",
+          paddingKey: "salesQuoteDraftPadding",
+        },
+        {
+          label: "Sales Orders (numbered when issued)",
           prefixKey: "salesOrderPrefix",
           nextKey: "salesOrderNextNumber",
           paddingKey: "salesOrderPadding",
+        },
+        {
+          label: "Sales Order drafts",
+          prefixKey: "salesOrderDraftPrefix",
+          nextKey: "salesOrderDraftNextNumber",
+          paddingKey: "salesOrderDraftPadding",
         },
         {
           label: "Customer Receipts (issued at posting)",
@@ -119,16 +131,28 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           paddingKey: "debitNoteDraftPadding",
         },
         {
-          label: "Purchase Orders",
+          label: "Purchase Orders (numbered when issued)",
           prefixKey: "purchaseOrderPrefix",
           nextKey: "purchaseOrderNextNumber",
           paddingKey: "purchaseOrderPadding",
         },
         {
-          label: "Purchase Quotes",
+          label: "Purchase Order drafts",
+          prefixKey: "purchaseOrderDraftPrefix",
+          nextKey: "purchaseOrderDraftNextNumber",
+          paddingKey: "purchaseOrderDraftPadding",
+        },
+        {
+          label: "Purchase Quotes (numbered when issued)",
           prefixKey: "purchaseQuotePrefix",
           nextKey: "purchaseQuoteNextNumber",
           paddingKey: "purchaseQuotePadding",
+        },
+        {
+          label: "Purchase Quote drafts",
+          prefixKey: "purchaseQuoteDraftPrefix",
+          nextKey: "purchaseQuoteDraftNextNumber",
+          paddingKey: "purchaseQuoteDraftPadding",
         },
         {
           label: "Supplier Payments (issued at posting)",

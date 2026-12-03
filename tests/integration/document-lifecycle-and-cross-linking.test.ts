@@ -379,7 +379,8 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
           },
         ],
       },
-      "draft",
+      // A quote has its number once issued (drafts carry a DRAFT- reference).
+      "issue",
     );
     const quote = getSalesQuote(businessId, adminId, quoteId)!;
 
@@ -534,7 +535,8 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
           },
         ],
       },
-      "draft",
+      // A quote has its number once issued (drafts carry a DRAFT- reference).
+      "issue",
     );
     const quote = getPurchaseQuote(businessId, adminId, quoteId)!;
 
@@ -556,7 +558,8 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
           },
         ],
       },
-      "draft",
+      // A purchase order has its number once issued.
+      "issue",
     );
 
     const po = getPurchaseOrder(businessId, adminId, poId);

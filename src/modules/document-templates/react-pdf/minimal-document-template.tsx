@@ -4,6 +4,7 @@ import { minimalStyles as styles, getLogoDimensions, getFontScale } from "./prim
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
+import { documentWatermark } from "../document-watermark";
 
 const localStyles = StyleSheet.create({
   ...styles,
@@ -16,7 +17,7 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
   const activeLogo = settings.logoUrl || data.logoUrl;
   const logoDims = getLogoDimensions(settings.logoSize);
   const fontScale = getFontScale(settings.fontSize);
-  const watermark = data.status === "superseded" ? "SUPERSEDED" : settings.watermarkText;
+  const watermark = documentWatermark(data.status, settings.watermarkText);
 
   const showNotes = settings.showNotes !== false && !!data.notes;
   const showTerms = settings.showPaymentTerms !== false && !!data.terms;

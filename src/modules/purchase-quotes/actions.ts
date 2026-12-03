@@ -6,7 +6,7 @@ import { purchaseQuoteInputSchema } from "./purchase-quote-input";
 import {
   cancelPurchaseQuote,
   closePurchaseQuote,
-  createPurchaseQuoteRevision,
+  makePurchaseQuoteRevisionCurrent, createPurchaseQuoteRevision,
   deletePurchaseQuote,
   getPurchaseQuote,
   issuePurchaseQuote,
@@ -165,4 +165,15 @@ export async function duplicatePurchaseQuoteAction(businessId: string, quoteId: 
   }
   revalidateDocumentPaths(quotesPath(businessId), newQuoteId);
   redirect(`${quotesPath(businessId)}/${newQuoteId}?notice=Purchase quote duplicated as draft`);
+}
+
+export async function makePurchaseQuoteRevisionCurrentAction(businessId: string, revisionId: string) {
+  const { user } = await requirePermission(businessId, "purchases", "edit");
+  try {
+    makePurchaseQuoteRevisionCurrent(businessId, user.id, revisionId);
+    revalidateDocumentPaths(quotesPath(businessId), revisionId);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The revision could not be made current.") };
+  }
 }

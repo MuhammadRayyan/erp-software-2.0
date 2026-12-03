@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
-import { Printer, Download, Ban, CheckCircle2, Edit } from "lucide-react";
+import { Download, Ban, CheckCircle2, Edit } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -67,10 +67,6 @@ export function PayslipActionsBar({
     });
   };
 
-  const handlePrint = () => {
-    window.print();
-  };
-
   const pdfUrl = `/api/businesses/${businessId}/documents/payslip/${payslipId}/pdf`;
 
   return (
@@ -89,10 +85,6 @@ export function PayslipActionsBar({
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={handlePrint} className="h-8">
-            <Printer className="size-3.5" /> Print
-          </Button>
-
           <Button permission={"export"} asChild variant="secondary" size="sm" className="h-8">
             <a href={pdfUrl} target="_blank" rel="noopener noreferrer">
               <Download className="size-3.5" /> Download PDF

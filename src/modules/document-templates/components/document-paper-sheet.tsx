@@ -2,6 +2,7 @@ import React from "react";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import type { TemplateSettings } from "../template-settings";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
+import { documentWatermark } from "../document-watermark";
 
 export interface DocumentPaperSheetProps {
   data: DocumentTemplateData;
@@ -36,12 +37,7 @@ export function DocumentPaperSheet({
   const taxLabel = settings.customTaxLabel || "Tax";
   const amountLabel = settings.customAmountLabel || "Amount";
 
-  const watermark =
-    data.status === "superseded"
-      ? "SUPERSEDED"
-      : data.status === "void"
-      ? "VOID"
-      : settings.watermarkText;
+  const watermark = documentWatermark(data.status, settings.watermarkText);
 
   const logoDims =
     settings.logoSize === "small"

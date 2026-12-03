@@ -100,6 +100,8 @@ export function createDocumentRevision(
     throw new Error("A draft revision already exists for this document.");
   }
 
+  // The revision being replaced: restored if this new draft is deleted.
+  const replacedRevision = familyRevisions.find((r) => r.is_latest_revision === null || Boolean(r.is_latest_revision));
   const maxRevision = familyRevisions.reduce((max, r) => Math.max(max, r.revision_number ?? 0), 0);
   const nextRevision = maxRevision + 1;
   const newDocumentNumber = `${baseNumber}-R${nextRevision}`;
@@ -114,6 +116,10 @@ export function createDocumentRevision(
       .prepare(`
         UPDATE ${config.headerTable}
         SET is_latest_revision = 0,
+            superseded_from_status = CASE
+              WHEN ${config.statusColumn || 'document_status'} IN ('sent', 'accepted', 'rejected', 'active', 'issued') THEN ${config.statusColumn || 'document_status'}
+              ELSE superseded_from_status
+            END,
             ${config.statusColumn || 'document_status'} = CASE 
               WHEN ${config.statusColumn || 'document_status'} IN ('sent', 'accepted', 'rejected', 'active', 'issued') THEN 'superseded' 
               ELSE ${config.statusColumn || 'document_status'} 
@@ -135,6 +141,10 @@ export function createDocumentRevision(
     newDoc.revision_number = nextRevision;
     newDoc.is_latest_revision = 1;
     newDoc[config.statusColumn || "document_status"] = "draft";
+    // A revision is numbered from its family (e.g. SQ-0004-R2): no draft reference.
+    newDoc.draft_number = null;
+    newDoc.superseded_from_status = null;
+    newDoc.previous_revision_id = replacedRevision?.[config.headerIdColumn] ?? sourceDocumentId;
     
     // reset dates and creator
     newDoc.created_by = userId;
@@ -227,31 +237,34 @@ export function deleteDraftRevision(
     // 1. Delete the draft
     sqlite.prepare(`DELETE FROM ${config.headerTable} WHERE ${config.headerIdColumn} = ?`).run(documentId);
 
-    // 2. If it had a previous revision, restore it
-    const previous = sqlite
+    // 2. Restore the revision this draft replaced (or, for older data, the
+    //    highest remaining one) with the status it had before.
+    const replaced = doc.previous_revision_id
+      ? (sqlite.prepare(`SELECT * FROM ${config.headerTable} WHERE ${config.headerIdColumn} = ?`).get(doc.previous_revision_id) as any)
+      : undefined;
+    const previous = replaced ?? (sqlite
       .prepare(
         `SELECT * FROM ${config.headerTable} WHERE ${rootCol} = ? OR ${config.headerIdColumn} = ? ORDER BY revision_number DESC LIMIT 1`
       )
-      .get(rootId, rootId) as any;
+      .get(rootId, rootId) as any);
 
     if (previous) {
-      // Best guess for reverting status from "superseded". 
-      // If purchase order, the old status was "issued". For sales, "sent".
       const statusCol = config.statusColumn || "document_status";
-      const restoredStatus = config.headerTable.includes("order") ? (config.headerTable === "purchase_orders" ? "issued" : "active") : "sent";
+      const fallbackStatus = config.headerTable.includes("order") ? (config.headerTable === "purchase_orders" ? "issued" : "active") : "sent";
       const now = new Date().toISOString();
       sqlite
         .prepare(`
           UPDATE ${config.headerTable}
           SET is_latest_revision = 1,
-              ${statusCol} = CASE 
-                WHEN ${statusCol} = 'superseded' THEN ? 
-                ELSE ${statusCol} 
+              ${statusCol} = CASE
+                WHEN ${statusCol} = 'superseded' THEN COALESCE(superseded_from_status, ?)
+                ELSE ${statusCol}
               END,
+              superseded_from_status = NULL,
               updated_at = ?
           WHERE ${config.headerIdColumn} = ?
         `)
-        .run(restoredStatus, now, previous[config.headerIdColumn]);
+        .run(fallbackStatus, now, previous[config.headerIdColumn]);
     }
   }).immediate();
 }

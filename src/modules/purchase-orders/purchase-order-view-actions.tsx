@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { PackagePlus, RefreshCw, GitBranch, ReceiptText, Send } from "lucide-react";
+import { PackagePlus, RefreshCw, GitBranch, ReceiptText, Send, History } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import { cancelPurchaseOrderAction, closePurchaseOrderAction, deletePurchaseOrderAction, convertPurchaseOrderToInvoiceAction, createPurchaseOrderRevisionAction, duplicatePurchaseOrderAction, issuePurchaseOrderAction } from "./actions";
+import { cancelPurchaseOrderAction, closePurchaseOrderAction, deletePurchaseOrderAction, convertPurchaseOrderToInvoiceAction, makePurchaseOrderRevisionCurrentAction, createPurchaseOrderRevisionAction, duplicatePurchaseOrderAction, issuePurchaseOrderAction } from "./actions";
 import type { PurchaseOrderStatus } from "./purchase-order-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { useState } from "react";
@@ -27,10 +27,12 @@ export function PurchaseOrderViewActions({
   const mustSubmitForApproval = requiresApproval || !canApprove;
   const editable = status === "draft" || status === "issued";
   const showIssue = status === "draft" && (mustSubmitForApproval ? canEdit : canApprove);
-  const showRevise = status !== "cancelled" && status !== "superseded" && status !== "pending_approval" && canCreate;
+  // Only the current, issued revision can be revised, and only while nothing is made from it yet.
+  const showRevise = (status === "issued" || status === "closed") && !linkedInvoice && canCreate;
+  const showMakeCurrent = status === "superseded" && canEdit;
   const showReceive = status === "issued" && inventoryEnabled && hasReceivableItems && canCreateInventory;
   const showConvertOrLinked = Boolean(linkedInvoice || status === "closed") || (status === "issued" && canCreate);
-  const hasExtraPrimary = showIssue || showRevise || showReceive || showConvertOrLinked;
+  const hasExtraPrimary = showIssue || showRevise || showMakeCurrent || showReceive || showConvertOrLinked;
   const [issuing, setIssuing] = useState(false);
   const [converting, setConverting] = useState(false);
   const [revising, setRevising] = useState(false);
@@ -85,6 +87,22 @@ export function PurchaseOrderViewActions({
     }
   };
 
+  const [makingCurrent, setMakingCurrent] = useState(false);
+  const handleMakeCurrent = async () => {
+    setMakingCurrent(true);
+    try {
+      const result = await makePurchaseOrderRevisionCurrentAction(businessId, orderId);
+      if (result.error) throw new Error(result.error);
+      broadcastLiveRefresh();
+      toast.success(`${orderNumber} is now the current revision.`);
+      router.refresh();
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setMakingCurrent(false);
+    }
+  };
+
   return (
     <>
       <DocumentViewActions
@@ -136,10 +154,16 @@ export function PurchaseOrderViewActions({
                   {mustSubmitForApproval ? "Submit for Approval" : "Issue Order"}
                 </Button>
               )}
-              {status !== "cancelled" && status !== "superseded" && status !== "pending_approval" && (
+              {showRevise && (
                 <Button press permission="create" variant="secondary" onClick={handleRevise} disabled={revising}>
                   <GitBranch className={`size-4 ${revising ? "animate-spin" : ""}`} /> 
                   New Revision
+                </Button>
+              )}
+              {showMakeCurrent && (
+                <Button press permission="edit" variant="secondary" className="border-warning/40 bg-warning/10 text-warning hover:bg-warning/20 hover:text-warning" onClick={handleMakeCurrent} disabled={makingCurrent}>
+                  <History className="size-4" />
+                  Make current
                 </Button>
               )}
               {status === "issued" && inventoryEnabled && hasReceivableItems && (

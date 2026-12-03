@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
 import { salesQuoteInputSchema } from "./quote-input";
-import { cancelSalesQuote, closeSalesQuote, createSalesQuoteRevision, deleteSalesQuote, getSalesQuote, issueSalesQuote, saveSalesQuote, type SalesQuoteIntent } from "./quote-service";
+import { cancelSalesQuote, closeSalesQuote, makeSalesQuoteRevisionCurrent, createSalesQuoteRevision, deleteSalesQuote, getSalesQuote, issueSalesQuote, saveSalesQuote, type SalesQuoteIntent } from "./quote-service";
 import { saveSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
@@ -157,4 +157,15 @@ export async function duplicateSalesQuoteAction(businessId: string, quoteId: str
   }
   revalidateDocumentPaths(quotesPath(businessId), newQuoteId);
   redirect(`${quotesPath(businessId)}/${newQuoteId}?notice=Sales quote duplicated as draft`);
+}
+
+export async function makeSalesQuoteRevisionCurrentAction(businessId: string, revisionId: string) {
+  const { user } = await requirePermission(businessId, "sales", "edit");
+  try {
+    makeSalesQuoteRevisionCurrent(businessId, user.id, revisionId);
+    revalidateDocumentPaths(quotesPath(businessId), revisionId);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The revision could not be made current.") };
+  }
 }

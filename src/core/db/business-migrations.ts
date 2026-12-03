@@ -3592,7 +3592,49 @@ export const businessMigrations = [
       foreignKeys: "off",
       up: (sqlite) => migrateDropLegalNameAndTradeLineAccounts(sqlite),
     },
+    {
+      version: 57,
+      name: "quote_order_draft_numbers_and_revision_tracking",
+      // Quotes and orders get their number when issued; drafts carry a
+      // reference from their own series (like invoices), so deleting a draft
+      // never leaves a gap. Revisions remember the status they had before being
+      // superseded and which revision they replaced, so "Make current" and
+      // deleting a draft revision restore the right one with its real status.
+      up: (sqlite) => migrateQuoteOrderDraftNumbers(sqlite),
+    },
   ] satisfies readonly SqliteMigration[];
+
+// ---------------------------------------------------------------------------
+// v57: draft references for quotes/orders; revision restore tracking.
+const QUOTE_ORDER_DRAFT_SERIES = [
+  { table: "sales_quotes", setting: "sales_quote", prefix: "DRAFT-SQ-" },
+  { table: "sales_orders", setting: "sales_order", prefix: "DRAFT-SO-" },
+  { table: "purchase_quotes", setting: "purchase_quote", prefix: "DRAFT-PQ-" },
+  { table: "purchase_orders", setting: "purchase_order", prefix: "DRAFT-PO-" },
+] as const;
+
+export function migrateQuoteOrderDraftNumbers(sqlite: Database.Database) {
+  const columns = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+  const addColumn = (table: string, column: string, definition: string) => {
+    if (!columns(table).includes(column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  };
+  for (const series of QUOTE_ORDER_DRAFT_SERIES) {
+    addColumn("business_accounting_settings", `${series.setting}_draft_prefix`, `TEXT NOT NULL DEFAULT '${series.prefix}'`);
+    addColumn("business_accounting_settings", `${series.setting}_draft_next_number`, "INTEGER NOT NULL DEFAULT 1");
+    addColumn("business_accounting_settings", `${series.setting}_draft_padding`, "INTEGER NOT NULL DEFAULT 4");
+    addColumn(series.table, "draft_number", "TEXT");
+    addColumn(series.table, "superseded_from_status", "TEXT");
+    addColumn(series.table, "previous_revision_id", "TEXT");
+    sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${series.table}_draft_number_idx ON ${series.table}(draft_number) WHERE draft_number IS NOT NULL;`);
+  }
+  // Superseded revisions recorded before v57 were issued when replaced.
+  sqlite.exec(`
+    UPDATE sales_quotes SET superseded_from_status = 'sent' WHERE document_status = 'superseded' AND superseded_from_status IS NULL;
+    UPDATE purchase_quotes SET superseded_from_status = 'sent' WHERE document_status = 'superseded' AND superseded_from_status IS NULL;
+    UPDATE sales_orders SET superseded_from_status = 'active' WHERE document_status = 'superseded' AND superseded_from_status IS NULL;
+    UPDATE purchase_orders SET superseded_from_status = 'issued' WHERE status = 'superseded' AND superseded_from_status IS NULL;
+  `);
+}
 
 // ---------------------------------------------------------------------------
 // v56: no party legal name; no account on quote/order lines.

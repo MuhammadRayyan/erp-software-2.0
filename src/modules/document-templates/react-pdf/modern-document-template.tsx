@@ -4,6 +4,7 @@ import { sharedStyles, colors, getLogoDimensions, getFontScale } from "./primiti
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant, DocumentTemplateLine } from "../types";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
+import { documentWatermark } from "../document-watermark";
 
 export type { DocumentTemplateData, DocumentTemplateVariant, DocumentTemplateLine };
 
@@ -18,7 +19,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
   const activeLogo = settings.logoUrl || data.logoUrl;
   const logoDims = getLogoDimensions(settings.logoSize);
   const fontScale = getFontScale(settings.fontSize);
-  const watermark = data.status === "superseded" ? "SUPERSEDED" : settings.watermarkText;
+  const watermark = documentWatermark(data.status, settings.watermarkText);
 
   const showNotes = settings.showNotes !== false && !!data.notes;
   const showTerms = settings.showPaymentTerms !== false && !!data.terms;

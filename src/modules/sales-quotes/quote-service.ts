@@ -8,6 +8,7 @@ import {
   cancelTradeDocument,
   closeTradeDocument,
   createTradeDocumentRevision,
+  makeTradeDocumentRevisionCurrent,
   deleteTradeDocument,
   issueTradeDocument,
   listTradeDocumentRevisions,
@@ -48,6 +49,12 @@ export const salesQuoteDocument: TradeDocumentConfig = {
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Accepted / closed", revisionSource: "quote", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "sales_quotes", lineTable: "sales_quote_lines", headerIdColumn: "id", lineHeaderIdColumn: "quote_id", documentNumberColumn: "quote_number" },
   newRevisionFamily: true,
+  liveDownstream(sqlite, quoteId) {
+    const order = sqlite.prepare("SELECT order_number FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') LIMIT 1").get(quoteId) as { order_number: string } | undefined;
+    if (order) return `order ${order.order_number}`;
+    const invoice = sqlite.prepare("SELECT invoice_number FROM sales_invoices WHERE quote_id = ? AND document_status <> 'void' LIMIT 1").get(quoteId) as { invoice_number: string } | undefined;
+    return invoice ? `invoice ${invoice.invoice_number}` : null;
+  },
 };
 
 export function listSalesQuotes(
@@ -88,7 +95,7 @@ export function getSalesQuote(businessId: string, userId: string, quoteId: strin
   const lines = context.db.select().from(salesQuoteLines).where(eq(salesQuoteLines.quoteId, quoteId)).orderBy(asc(salesQuoteLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
   const linkedOrders = context.sqlite
-    .prepare("SELECT id, order_number, document_status FROM sales_orders WHERE sales_quote_id = ? ORDER BY created_at DESC")
+    .prepare("SELECT id, order_number, document_status FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') ORDER BY created_at DESC")
     .all(quoteId) as { id: string; order_number: string; document_status: string }[];
   const customFields = getCustomFieldValuesForEntities(businessId, userId, "sales_quote_line", lines.map((l) => l.id));
   return {
@@ -121,6 +128,11 @@ export function deleteSalesQuote(businessId: string, userId: string, quoteId: st
 
 export function createSalesQuoteRevision(businessId: string, userId: string, sourceQuoteId: string): string {
   return createTradeDocumentRevision(salesQuoteDocument, businessId, userId, sourceQuoteId);
+}
+
+/** Makes an earlier revision current again (e.g. the customer prefers R1). */
+export function makeSalesQuoteRevisionCurrent(businessId: string, userId: string, revisionId: string) {
+  return makeTradeDocumentRevisionCurrent(salesQuoteDocument, businessId, userId, revisionId);
 }
 
 export function listSalesQuoteRevisions(businessId: string, userId: string, quoteId: string) {

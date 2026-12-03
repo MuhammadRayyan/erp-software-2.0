@@ -2,7 +2,6 @@ import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
-import { PrintButton } from "@/components/print-button";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getSupplier } from "@/modules/suppliers/supplier-service";
 import { getSupplierStatement, getSupplierAging } from "@/modules/reports/supplier-statement-service";
@@ -64,7 +63,6 @@ export default async function SupplierStatementPage({
           </p>
         </div>
         <div className="flex gap-2 print:hidden">
-          <PrintButton />
           <Button permission={"export"} asChild variant="primary">
             <Link href={pdfHref} target="_blank">
               <FileText className="size-4 mr-1.5" /> Export PDF

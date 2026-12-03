@@ -8,6 +8,7 @@ import {
   cancelTradeDocument,
   closeTradeDocument,
   createTradeDocumentRevision,
+  makeTradeDocumentRevisionCurrent,
   deleteTradeDocument,
   issueTradeDocument,
   listTradeDocumentRevisions,
@@ -48,6 +49,10 @@ export const purchaseQuoteDocument: TradeDocumentConfig = {
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Accepted / closed", revisionSource: "purchase quote", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "purchase_quotes", lineTable: "purchase_quote_lines", headerIdColumn: "id", lineHeaderIdColumn: "quote_id", documentNumberColumn: "quote_number" },
   newRevisionFamily: true,
+  liveDownstream(sqlite, quoteId) {
+    const order = sqlite.prepare("SELECT order_number FROM purchase_orders WHERE purchase_quote_id = ? AND status NOT IN ('cancelled', 'superseded') LIMIT 1").get(quoteId) as { order_number: string } | undefined;
+    return order ? `order ${order.order_number}` : null;
+  },
 };
 
 export function listPurchaseQuotes(
@@ -86,7 +91,7 @@ export function getPurchaseQuote(businessId: string, userId: string, quoteId: st
   const lines = context.db.select().from(purchaseQuoteLines).where(eq(purchaseQuoteLines.quoteId, quoteId)).orderBy(asc(purchaseQuoteLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
   const linkedOrders = context.sqlite
-    .prepare("SELECT id, order_number, status FROM purchase_orders WHERE purchase_quote_id = ? ORDER BY created_at DESC")
+    .prepare("SELECT id, order_number, status FROM purchase_orders WHERE purchase_quote_id = ? AND status NOT IN ('cancelled', 'superseded') ORDER BY created_at DESC")
     .all(quoteId) as { id: string; order_number: string; status: string }[];
   const customFields = getCustomFieldValuesForEntities(businessId, userId, "purchase_quote_line", lines.map((l) => l.id));
   return {
@@ -119,6 +124,11 @@ export function deletePurchaseQuote(businessId: string, userId: string, quoteId:
 
 export function createPurchaseQuoteRevision(businessId: string, userId: string, sourceQuoteId: string): string {
   return createTradeDocumentRevision(purchaseQuoteDocument, businessId, userId, sourceQuoteId);
+}
+
+/** Makes an earlier revision current again (e.g. the customer prefers R1). */
+export function makePurchaseQuoteRevisionCurrent(businessId: string, userId: string, revisionId: string) {
+  return makeTradeDocumentRevisionCurrent(purchaseQuoteDocument, businessId, userId, revisionId);
 }
 
 export function listPurchaseQuoteRevisions(businessId: string, userId: string, quoteId: string) {

@@ -436,7 +436,6 @@ export function SalesQuoteTable({
             selected
           );
         }}
-        onPrintSelected={() => window.print()}
       />
     </>
   );

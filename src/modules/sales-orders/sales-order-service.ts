@@ -8,6 +8,7 @@ import {
   cancelTradeDocument,
   closeTradeDocument,
   createTradeDocumentRevision,
+  makeTradeDocumentRevisionCurrent,
   deleteTradeDocument,
   issueTradeDocument,
   listTradeDocumentRevisions,
@@ -52,6 +53,10 @@ export const salesOrderDocument: TradeDocumentConfig = {
     column: "sales_quote_id",
     field: "salesQuoteId",
     invalidParentMessage: "Cannot create a sales order for an accepted or cancelled sales quote.",
+  },
+  liveDownstream(sqlite, orderId) {
+    const invoice = sqlite.prepare("SELECT invoice_number FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void' LIMIT 1").get(orderId) as { invoice_number: string } | undefined;
+    return invoice ? `invoice ${invoice.invoice_number}` : null;
   },
 };
 
@@ -130,6 +135,11 @@ export function deleteSalesOrder(businessId: string, userId: string, orderId: st
 
 export function createSalesOrderRevision(businessId: string, userId: string, sourceOrderId: string): string {
   return createTradeDocumentRevision(salesOrderDocument, businessId, userId, sourceOrderId);
+}
+
+/** Makes an earlier revision current again (e.g. the customer prefers R1). */
+export function makeSalesOrderRevisionCurrent(businessId: string, userId: string, revisionId: string) {
+  return makeTradeDocumentRevisionCurrent(salesOrderDocument, businessId, userId, revisionId);
 }
 
 export function listSalesOrderRevisions(businessId: string, userId: string, orderId: string) {
