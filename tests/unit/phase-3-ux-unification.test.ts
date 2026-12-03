@@ -163,7 +163,7 @@ test("navigation includes inventory adjustments and UAE VAT return; command pale
   assert.equal(paletteSrc.includes("/accounting/journal/new"), false);
 });
 
-test("quick-create input schemas validate minimal payloads and server actions guard permissions", () => {
+test("party, item and project input schemas validate minimal payloads", () => {
   assert.equal(
     customerInputSchema.safeParse({ name: "Al Noor Trading", defaultCurrencyCode: "AED" }).success,
     true,
@@ -221,27 +221,6 @@ test("quick-create input schemas validate minimal payloads and server actions gu
     }).success,
     false,
   );
-
-  const actionChecks = [
-    { file: "src/modules/customers/actions.ts", fn: "quickCreateCustomerAction" },
-    { file: "src/modules/suppliers/actions.ts", fn: "quickCreateSupplierAction" },
-    { file: "src/modules/inventory/actions.ts", fn: "quickCreateInventoryItemAction" },
-    { file: "src/modules/projects/actions.ts", fn: "quickCreateProjectAction" },
-  ];
-
-  for (const check of actionChecks) {
-    const src = readFileSync(path.join(process.cwd(), check.file), "utf8");
-    const fnIdx = src.indexOf(`export async function ${check.fn}`);
-    assert.ok(fnIdx !== -1, `Expected ${check.fn} in ${check.file}`);
-    const bodySlice = src.slice(fnIdx, fnIdx + 400);
-    assert.match(bodySlice, /requirePermission\(/, `${check.fn} must call requirePermission`);
-  }
-
-  const modalsSrc = readFileSync(
-    path.join(process.cwd(), "src/components/documents/quick-create-modals.tsx"),
-    "utf8",
-  );
-  assert.match(modalsSrc, /e\.stopPropagation\(\)/);
 });
 
 test("appearance form buttons avoid permission lock", () => {

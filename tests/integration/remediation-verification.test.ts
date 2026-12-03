@@ -715,9 +715,9 @@ test("Remediation 17: Batch line inserts across document services insert lines a
     exchangeRateSource: "Base",
     amountsIncludeTax: false,
     lines: [
-      { description: "Quote Line 1", quantity: "1", unitPrice: "200.00", salesAccountId: salesAccount.id, taxCodeId: salesTaxCode, discountType: "none", discountValue: "0" },
-      { description: "Quote Line 2", quantity: "1", unitPrice: "300.00", salesAccountId: salesAccount.id, taxCodeId: salesTaxCode, discountType: "none", discountValue: "0" },
-      { description: "Quote Line 3", quantity: "1", unitPrice: "400.00", salesAccountId: salesAccount.id, taxCodeId: salesTaxCode, discountType: "none", discountValue: "0" },
+      { description: "Quote Line 1", quantity: "1", unitPrice: "200.00", taxCodeId: salesTaxCode, discountType: "none", discountValue: "0" },
+      { description: "Quote Line 2", quantity: "1", unitPrice: "300.00", taxCodeId: salesTaxCode, discountType: "none", discountValue: "0" },
+      { description: "Quote Line 3", quantity: "1", unitPrice: "400.00", taxCodeId: salesTaxCode, discountType: "none", discountValue: "0" },
     ],
   }, "draft");
   const quote = getSalesQuote(businessId, adminId, quoteId);
@@ -736,9 +736,9 @@ test("Remediation 17: Batch line inserts across document services insert lines a
     exchangeRateSource: "Base",
     amountsIncludeTax: false,
     lines: [
-      { description: "SO Line 1", quantity: "5", unitPrice: "10.00", salesAccountId: salesAccount.id, taxCodeId: salesTaxCode, discountType: "none", discountValue: "0" },
-      { description: "SO Line 2", quantity: "10", unitPrice: "20.00", salesAccountId: salesAccount.id, taxCodeId: salesTaxCode, discountType: "none", discountValue: "0" },
-      { description: "SO Line 3", quantity: "15", unitPrice: "30.00", salesAccountId: salesAccount.id, taxCodeId: salesTaxCode, discountType: "none", discountValue: "0" },
+      { description: "SO Line 1", quantity: "5", unitPrice: "10.00", taxCodeId: salesTaxCode, discountType: "none", discountValue: "0" },
+      { description: "SO Line 2", quantity: "10", unitPrice: "20.00", taxCodeId: salesTaxCode, discountType: "none", discountValue: "0" },
+      { description: "SO Line 3", quantity: "15", unitPrice: "30.00", taxCodeId: salesTaxCode, discountType: "none", discountValue: "0" },
     ],
   }, "draft");
   const salesOrder = getSalesOrder(businessId, adminId, salesOrderId);
@@ -757,9 +757,9 @@ test("Remediation 17: Batch line inserts across document services insert lines a
     exchangeRateSource: "Base",
     amountsIncludeTax: false,
     lines: [
-      { description: "PO Line 1", quantity: "2", unitPrice: "50.00", expenseAccountId: expenseAccount.id, taxCodeId: purchaseTaxCode, discountType: "none", discountValue: "0" },
-      { description: "PO Line 2", quantity: "4", unitPrice: "25.00", expenseAccountId: expenseAccount.id, taxCodeId: purchaseTaxCode, discountType: "none", discountValue: "0" },
-      { description: "PO Line 3", quantity: "6", unitPrice: "15.00", expenseAccountId: expenseAccount.id, taxCodeId: purchaseTaxCode, discountType: "none", discountValue: "0" },
+      { description: "PO Line 1", quantity: "2", unitPrice: "50.00", taxCodeId: purchaseTaxCode, discountType: "none", discountValue: "0" },
+      { description: "PO Line 2", quantity: "4", unitPrice: "25.00", taxCodeId: purchaseTaxCode, discountType: "none", discountValue: "0" },
+      { description: "PO Line 3", quantity: "6", unitPrice: "15.00", taxCodeId: purchaseTaxCode, discountType: "none", discountValue: "0" },
     ],
   }, "draft");
   const purchaseOrder = getPurchaseOrder(businessId, adminId, poId);

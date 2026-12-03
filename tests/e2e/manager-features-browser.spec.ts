@@ -218,7 +218,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
       const batchBar = page.getByText(/of \d+ selected/i);
       await expect(batchBar).toBeVisible();
       await expect(page.getByRole('button', { name: /Export CSV/i }).first()).toBeVisible();
-      await expect(page.getByRole('button', { name: /Print/i }).first()).toBeVisible();
+      await expect(page.getByRole('button', { name: /^Print$/i })).toHaveCount(0);
 
       // Click "Clear" button in dock
       await page.getByRole('button', { name: /Clear/i }).click();

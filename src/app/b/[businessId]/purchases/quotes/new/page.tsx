@@ -1,5 +1,4 @@
 import { requireModule } from "@/core/permissions/require-module";
-import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { PurchaseQuoteForm } from "@/modules/purchase-quotes/purchase-quote-form";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
@@ -25,7 +24,6 @@ export default async function NewPurchaseQuotePage({
   const formDefaults = getFormDefaults(businessId, user.id, "purchase-quote");
 
   const suppliers = listActiveSuppliers(businessId, user.id);
-  const accounts = getExpenseAccountOptions(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (tax) => ["purchases", "both"].includes(tax.direction) && tax.vatCategory,
   );
@@ -41,10 +39,6 @@ export default async function NewPurchaseQuotePage({
     (formDefaults.defaultTaxCodeId ? taxes.find((tax) => tax.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
     taxes.find((tax) => tax.rateBasisPoints === 500 && tax.vatCategory === "standard")?.id ??
     taxes[0]?.id ??
-    "";
-  const defaultExpenseAccount =
-    (formDefaults.defaultExpenseAccountId ? accounts.find((a) => a.id === formDefaults.defaultExpenseAccountId)?.id : undefined) ??
-    accounts[0]?.id ??
     "";
   const projectId = projects.some((project) => project.id === query.projectId) ? query.projectId! : "";
   const supplierId = suppliers.some((supplier) => supplier.id === query.supplierId) ? query.supplierId! : "";
@@ -63,14 +57,12 @@ export default async function NewPurchaseQuotePage({
       <div className="mb-7">
         <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
         <h1 className="page-title">New Purchase Quote</h1>
-        <p className="page-description">Save a draft or issue an operational supplier quote without ledger impact.</p>
       </div>
       <PurchaseQuoteForm
         key={query.fresh ?? "new"}
         businessId={businessId}
         isPrefilled={Boolean(query.supplierId || query.projectId)}
         suppliers={suppliers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
-        expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
         items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({
@@ -114,7 +106,6 @@ export default async function NewPurchaseQuotePage({
               unitPrice: "0.00",
               discountType: "none",
               discountValue: "0",
-              expenseAccountId: defaultExpenseAccount,
               taxCodeId: defaultTax,
               projectId: "",
             },

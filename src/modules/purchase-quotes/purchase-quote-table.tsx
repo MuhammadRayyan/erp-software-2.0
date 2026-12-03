@@ -44,7 +44,7 @@ type Row = {
 };
 
 const COLUMN_LABELS: Record<string, string> = {
-  expected_date: "Expiry Date",
+  expected_date: "Valid Until",
   total_minor: "Total",
   documentStatus: "Status",
 };
@@ -161,7 +161,7 @@ export function PurchaseQuoteTable({
       },
       {
         accessorKey: "expected_date",
-        header: "Expiry Date",
+        header: "Valid Until",
         cell: ({ row }: any) => (row.original.expected_date ? formatDate(row.original.expected_date) : "—"),
       },
       {
@@ -323,7 +323,7 @@ export function PurchaseQuoteTable({
               { header: "Quote Number", accessorKey: "quote_number" },
               { header: "Supplier", accessorKey: "supplier_name" },
               { header: "Date", accessorKey: "date" },
-              { header: "Expiry Date", accessorKey: "expected_date" },
+              { header: "Valid Until", accessorKey: "expected_date" },
               { header: "Currency", accessorKey: "currency_code" },
               { header: "Total", accessorFn: (r: any) => minorToDecimalString(r.total_minor, r.currency_code, r.currency_minor_unit) },
               { header: "Status", accessorKey: "documentStatus" },

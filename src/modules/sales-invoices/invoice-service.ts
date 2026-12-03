@@ -1,3 +1,4 @@
+import { findDocumentByReference } from "@/modules/documents/engine/document-sql";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
@@ -715,31 +716,10 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
 }
 
 function resolveOrderAndQuoteFromReference(sqlite: any, reference?: string | null, customerId?: string | null): { orderId: string | null; quoteId: string | null } {
-  if (!reference) return { orderId: null, quoteId: null };
-  const trimmed = reference.trim();
-  let orderId: string | null = null;
-  let quoteId: string | null = null;
-
-  const directOrder = sqlite.prepare("SELECT id FROM sales_orders WHERE order_number = ? AND (? IS NULL OR customer_id = ?) LIMIT 1").get(trimmed, customerId ?? null, customerId ?? null) as { id: string } | undefined;
-  if (directOrder) orderId = directOrder.id;
-
-  const directQuote = sqlite.prepare("SELECT id FROM sales_quotes WHERE quote_number = ? AND (? IS NULL OR customer_id = ?) LIMIT 1").get(trimmed, customerId ?? null, customerId ?? null) as { id: string } | undefined;
-  if (directQuote) quoteId = directQuote.id;
-
-  const matches = trimmed.match(/\b([A-Za-z]{1,5}-\d+)\b/g);
-  if (matches) {
-    for (const code of matches) {
-      if (!orderId) {
-        const foundOrder = sqlite.prepare("SELECT id FROM sales_orders WHERE order_number = ? AND (? IS NULL OR customer_id = ?) LIMIT 1").get(code, customerId ?? null, customerId ?? null) as { id: string } | undefined;
-        if (foundOrder) orderId = foundOrder.id;
-      }
-      if (!quoteId) {
-        const foundQuote = sqlite.prepare("SELECT id FROM sales_quotes WHERE quote_number = ? AND (? IS NULL OR customer_id = ?) LIMIT 1").get(code, customerId ?? null, customerId ?? null) as { id: string } | undefined;
-        if (foundQuote) quoteId = foundQuote.id;
-      }
-    }
-  }
-  return { orderId, quoteId };
+  return {
+    orderId: findDocumentByReference(sqlite, reference, { table: "sales_orders", numberColumn: "order_number", partyColumn: "customer_id", partyId: customerId }),
+    quoteId: findDocumentByReference(sqlite, reference, { table: "sales_quotes", numberColumn: "quote_number", partyColumn: "customer_id", partyId: customerId }),
+  };
 }
 
 export function createInvoice(

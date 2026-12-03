@@ -57,7 +57,7 @@ export default async function ModulesPage({ params }: { params: Promise<{ busine
     {
       title: "Cash & Accounting",
       items: [
-        { label: "Bank Accounts", path: "banking/accounts", icon: Banknote, count: counts.bankAccounts, requiredModules: ["banking"] },
+        { label: "Accounts", path: "banking/accounts", icon: Banknote, count: counts.bankAccounts, requiredModules: ["banking"] },
         { label: "Receipts", path: "sales/receipts", icon: ReceiptText, count: counts.receipts, requiredModules: ["banking", "sales"] },
         { label: "Supplier Payments", path: "purchases/payments", icon: Banknote, count: counts.payments, requiredModules: ["banking", "purchases"] },
         { label: "Journal Entries", path: "accounting/journal", icon: Scale, count: counts.journals, requiredModules: ["accounting"] },

@@ -8,6 +8,10 @@ export type NumberKind =
   | "debitNoteDraft"
   | "receiptDraft"
   | "supplierPaymentDraft"
+  | "salesQuoteDraft"
+  | "salesOrderDraft"
+  | "purchaseQuoteDraft"
+  | "purchaseOrderDraft"
   | "receipt"
   | "creditNote"
   | "purchaseOrder"
@@ -35,6 +39,10 @@ const columns: Record<NumberKind, { prefix: string; next: string; padding?: stri
   debitNoteDraft: { prefix: "debit_note_draft_prefix", next: "debit_note_draft_next_number", padding: "debit_note_draft_padding" },
   receiptDraft: { prefix: "receipt_draft_prefix", next: "receipt_draft_next_number", padding: "receipt_draft_padding" },
   supplierPaymentDraft: { prefix: "supplier_payment_draft_prefix", next: "supplier_payment_draft_next_number", padding: "supplier_payment_draft_padding" },
+  salesQuoteDraft: { prefix: "sales_quote_draft_prefix", next: "sales_quote_draft_next_number", padding: "sales_quote_draft_padding" },
+  salesOrderDraft: { prefix: "sales_order_draft_prefix", next: "sales_order_draft_next_number", padding: "sales_order_draft_padding" },
+  purchaseQuoteDraft: { prefix: "purchase_quote_draft_prefix", next: "purchase_quote_draft_next_number", padding: "purchase_quote_draft_padding" },
+  purchaseOrderDraft: { prefix: "purchase_order_draft_prefix", next: "purchase_order_draft_next_number", padding: "purchase_order_draft_padding" },
   receipt: { prefix: "receipt_prefix", next: "receipt_next_number", padding: "receipt_padding" },
   creditNote: { prefix: "credit_note_prefix", next: "credit_note_next_number", padding: "credit_note_padding" },
   purchaseOrder: { prefix: "purchase_order_prefix", next: "purchase_order_next_number", padding: "purchase_order_padding" },
@@ -84,6 +92,10 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
       debitNoteDraft: { table: "debit_notes", column: "debit_note_number" },
       receiptDraft: { table: "receipts", column: "receipt_number" },
       supplierPaymentDraft: { table: "supplier_payments", column: "payment_number" },
+      salesQuoteDraft: { table: "sales_quotes", column: "quote_number" },
+      salesOrderDraft: { table: "sales_orders", column: "order_number" },
+      purchaseQuoteDraft: { table: "purchase_quotes", column: "quote_number" },
+      purchaseOrderDraft: { table: "purchase_orders", column: "order_number" },
       receipt: { table: "receipts", column: "receipt_number" },
       creditNote: { table: "sales_credit_notes", column: "credit_note_number" },
       purchaseOrder: { table: "purchase_orders", column: "order_number" },
@@ -133,9 +145,9 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
 
 
 /**
- * Documents whose number is allocated at posting (D1), with the draft series
- * they carry before that. Their fiscal next number may not be set at or below
- * an issued number.
+ * Documents whose number is allocated at posting (D1) or, for quotes and
+ * orders, when issued, with the draft series they carry before that. Their
+ * next number may not be set at or below an issued number.
  */
 export const POSTING_NUMBERED = {
   invoice: { draftKind: "invoiceDraft", table: "sales_invoices", column: "invoice_number", label: "invoice" },
@@ -144,6 +156,10 @@ export const POSTING_NUMBERED = {
   debitNote: { draftKind: "debitNoteDraft", table: "debit_notes", column: "debit_note_number", label: "debit note" },
   receipt: { draftKind: "receiptDraft", table: "receipts", column: "receipt_number", label: "receipt" },
   supplierPayment: { draftKind: "supplierPaymentDraft", table: "supplier_payments", column: "payment_number", label: "supplier payment" },
+  salesQuote: { draftKind: "salesQuoteDraft", table: "sales_quotes", column: "quote_number", label: "sales quote" },
+  salesOrder: { draftKind: "salesOrderDraft", table: "sales_orders", column: "order_number", label: "sales order" },
+  purchaseQuote: { draftKind: "purchaseQuoteDraft", table: "purchase_quotes", column: "quote_number", label: "purchase quote" },
+  purchaseOrder: { draftKind: "purchaseOrderDraft", table: "purchase_orders", column: "order_number", label: "purchase order" },
 } as const satisfies Record<string, { draftKind: NumberKind; table: string; column: string; label: string }>;
 export type PostingNumberedKind = keyof typeof POSTING_NUMBERED;
 

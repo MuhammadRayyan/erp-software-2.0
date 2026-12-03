@@ -4,9 +4,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { purchaseOrderInputSchema } from "./purchase-order-input";
-import { cancelPurchaseOrder, closePurchaseOrder, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
+import { cancelPurchaseOrder, closePurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
 import { savePurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getBusinessDb } from "@/core/db/business";
+import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 import { addDaysIso } from "@/modules/tax/uae-vat-config";
@@ -15,6 +16,8 @@ import {
   documentCurrencyMinorUnit,
   exchangeRateToInput,
   pricedLinesToInput,
+  withLineAccount,
+  defaultInvoiceLineAccountId,
   revalidateDocumentPaths,
 } from "@/modules/documents/engine/document-action-helpers";
 
@@ -117,7 +120,7 @@ export async function convertPurchaseOrderToInvoiceAction(businessId: string, or
       notes: order.notes || "",
       terms: order.terms || "",
       ...exchangeRateToInput(order, "Manual"),
-      lines: pricedLinesToInput(orderData.lines, order.currencyCode, "expenseAccountId"),
+      lines: withLineAccount(pricedLinesToInput(orderData.lines, order.currencyCode), "expenseAccountId", defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "purchases", getFormDefaults(businessId, user.id, "purchase-invoice").defaultExpenseAccountId)),
     }, "draft");
 
     // Automated status trigger: the invoiced purchase order is closed.
@@ -161,11 +164,22 @@ export async function duplicatePurchaseOrderAction(businessId: string, orderId: 
       notes: order.notes || "",
       terms: order.terms || "",
       ...exchangeRateToInput(order, "Base"),
-      lines: pricedLinesToInput(orderData.lines, order.currencyCode, "expenseAccountId", { minorUnit, customFields: true }),
+      lines: pricedLinesToInput(orderData.lines, order.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
   } catch (error) {
     return { error: actionErrorMessage(error, "The purchase order could not be duplicated.") };
   }
   revalidateDocumentPaths(ordersPath(businessId), newOrderId);
   redirect(`${ordersPath(businessId)}/${newOrderId}?notice=Purchase order duplicated as draft`);
+}
+
+export async function makePurchaseOrderRevisionCurrentAction(businessId: string, revisionId: string) {
+  const { user } = await requirePermission(businessId, "purchases", "edit");
+  try {
+    makePurchaseOrderRevisionCurrent(businessId, user.id, revisionId);
+    revalidateDocumentPaths(ordersPath(businessId), revisionId);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The revision could not be made current.") };
+  }
 }

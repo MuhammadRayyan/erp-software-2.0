@@ -3,6 +3,7 @@
 import Link from "@/components/ui/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { MakeRevisionCurrentButton } from "@/components/documents/make-revision-current-button";
 import { toast } from "@/lib/toast";
 import { GitBranch, RefreshCw, Send, ShoppingCart, ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import {
   closePurchaseQuoteAction,
   deletePurchaseQuoteAction,
   convertPurchaseQuoteToOrderAction,
-  createPurchaseQuoteRevisionAction,
+  makePurchaseQuoteRevisionCurrentAction, createPurchaseQuoteRevisionAction,
   duplicatePurchaseQuoteAction,
   issuePurchaseQuoteAction,
 } from "./actions";
@@ -39,12 +40,15 @@ export function PurchaseQuoteViewActions({
 }) {
   const router = useRouter();
   const canCreate = useActionPermission("create");
+  const canEdit = useActionPermission("edit");
   const canApprove = useActionPermission("approve");
   const editable = documentStatus === "draft" || documentStatus === "sent";
   const showIssue = documentStatus === "draft" && canApprove;
-  const showRevise = documentStatus !== "cancelled" && documentStatus !== "superseded" && canCreate;
+  // Only the current, issued revision can be revised, and only while nothing is made from it yet.
+  const showRevise = (documentStatus === "sent" || documentStatus === "accepted" || documentStatus === "rejected") && !linkedOrder && canCreate;
+  const showMakeCurrent = documentStatus === "superseded" && canEdit && canApprove;
   const showConvertOrLinked = Boolean(linkedOrder || documentStatus === "accepted") || (documentStatus === "sent" && canCreate);
-  const hasExtraPrimary = showIssue || showRevise || showConvertOrLinked;
+  const hasExtraPrimary = showIssue || showRevise || showMakeCurrent || showConvertOrLinked;
   const [issuing, setIssuing] = useState(false);
   const [converting, setConverting] = useState(false);
   const [revising, setRevising] = useState(false);
@@ -171,11 +175,14 @@ export function PurchaseQuoteViewActions({
                   Issue Quote
                 </Button>
               )}
-              {documentStatus !== "cancelled" && documentStatus !== "superseded" && (
+              {showRevise && (
                 <Button press permission="create" variant="secondary" onClick={handleRevise} disabled={revising}>
                   <GitBranch className={`size-4 ${revising ? "animate-spin" : ""}`} />
                   New Revision
                 </Button>
+              )}
+              {showMakeCurrent && (
+                <MakeRevisionCurrentButton documentNumber={quoteNumber} action={() => makePurchaseQuoteRevisionCurrentAction(businessId, quoteId)} />
               )}
               {linkedOrder || documentStatus === "accepted" ? (
                 <Button asChild variant="secondary" className="gap-1.5 border-primary/30 text-primary hover:bg-primary/5">

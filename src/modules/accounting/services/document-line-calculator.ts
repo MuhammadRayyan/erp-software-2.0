@@ -42,6 +42,8 @@ type Config = {
   supportItems: boolean;
   accountFieldOnLine: "salesAccountId" | "expenseAccountId";
   amountsIncludeTax: boolean;
+  /** False for quotes and orders, which never post and store no line account. Defaults to true. */
+  requireAccount?: boolean;
   /** Defaults to CURRENT_CALCULATION_VERSION (new documents). */
   calculationVersion?: number;
 };
@@ -102,7 +104,7 @@ export function calculateLines(
       throw new Error("Cannot save document because an inventory item is missing or inactive.");
     }
     const accountId = item?.account_id ?? line[config.accountFieldOnLine];
-    if (!accountIds.has(accountId) && !(config.supportItems && item)) {
+    if (config.requireAccount !== false && !accountIds.has(accountId) && !(config.supportItems && item)) {
       throw new Error("Cannot save document because a line has no active account.");
     }
     const taxCode = taxCodeById.get(line.taxCodeId);

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
 import { selectComboboxOption } from './helpers/combobox';
+import { enterPricesExcludingVat } from "./helpers/tax-inclusive";
 
 test.describe('Evaluation Suite B: Tax & VAT Calculations', () => {
   test.beforeEach(async ({ page }) => {
@@ -33,6 +34,7 @@ test.describe('Evaluation Suite B: Tax & VAT Calculations', () => {
 
     // Create Invoice
     await page.goto(`/b/${businessId}/sales/invoices/new`);
+    await enterPricesExcludingVat(page);
     
     await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customerName);
     await page.getByLabel('Supply Emirate', { exact: true }).selectOption({ label: 'Dubai' });

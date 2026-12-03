@@ -16,7 +16,11 @@ function registerFonts() {
 
   Font.register({
     family: "Inter",
-    fonts: [{ src: path.join(fontsDir, "inter-400.ttf") }],
+    fonts: [
+      { src: path.join(fontsDir, "inter-400.ttf"), fontWeight: 400 },
+      // Inter Bold (OFL, from @expo-google-fonts/inter) so bold text prints bold.
+      { src: path.join(fontsDir, "inter-700.ttf"), fontWeight: 700 },
+    ],
   });
 
   Font.register({

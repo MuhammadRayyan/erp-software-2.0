@@ -6,7 +6,7 @@ import { purchaseQuoteInputSchema } from "./purchase-quote-input";
 import {
   cancelPurchaseQuote,
   closePurchaseQuote,
-  createPurchaseQuoteRevision,
+  makePurchaseQuoteRevisionCurrent, createPurchaseQuoteRevision,
   deletePurchaseQuote,
   getPurchaseQuote,
   issuePurchaseQuote,
@@ -115,7 +115,7 @@ export async function convertPurchaseQuoteToOrderAction(businessId: string, quot
       notes: quote.notes || "",
       terms: quote.terms || "",
       ...exchangeRateToInput(quote, "Manual"),
-      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, "expenseAccountId"),
+      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode),
     }, "draft");
 
     // Automated status trigger: the converted quote is accepted.
@@ -158,11 +158,22 @@ export async function duplicatePurchaseQuoteAction(businessId: string, quoteId: 
       notes: quote.notes || "",
       terms: quote.terms || "",
       ...exchangeRateToInput(quote, "Base"),
-      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, "expenseAccountId", { minorUnit, customFields: true }),
+      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
   } catch (error) {
     return { error: actionErrorMessage(error, "The purchase quote could not be duplicated.") };
   }
   revalidateDocumentPaths(quotesPath(businessId), newQuoteId);
   redirect(`${quotesPath(businessId)}/${newQuoteId}?notice=Purchase quote duplicated as draft`);
+}
+
+export async function makePurchaseQuoteRevisionCurrentAction(businessId: string, revisionId: string) {
+  const { user } = await requirePermission(businessId, "purchases", "edit");
+  try {
+    makePurchaseQuoteRevisionCurrent(businessId, user.id, revisionId);
+    revalidateDocumentPaths(quotesPath(businessId), revisionId);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The revision could not be made current.") };
+  }
 }

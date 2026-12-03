@@ -3,10 +3,11 @@
 import { redirect } from "next/navigation";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
 import { salesQuoteInputSchema } from "./quote-input";
-import { cancelSalesQuote, closeSalesQuote, createSalesQuoteRevision, deleteSalesQuote, getSalesQuote, issueSalesQuote, saveSalesQuote, type SalesQuoteIntent } from "./quote-service";
+import { cancelSalesQuote, closeSalesQuote, makeSalesQuoteRevisionCurrent, createSalesQuoteRevision, deleteSalesQuote, getSalesQuote, issueSalesQuote, saveSalesQuote, type SalesQuoteIntent } from "./quote-service";
 import { saveSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
+import { parseContentSections, parseDocumentTermsSections, quoteTermsAsText } from "@/modules/document-sections/sections";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 import {
   actionErrorMessage,
@@ -104,10 +105,11 @@ export async function convertSalesQuoteToOrderAction(businessId: string, quoteId
       expectedDate: "",
       reference: quote.quoteNumber,
       salesQuoteId: quoteId,
-      notes: quote.notes || "",
-      terms: quote.terms || "",
+      notes: "",
+      // The quote's terms sections carry over as text (orders have one terms box).
+      terms: quoteTermsAsText(quote.termsSections),
       ...exchangeRateToInput(quote, "Manual"),
-      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, "salesAccountId"),
+      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode),
     }, "draft");
 
     // Automated status trigger: the converted quote is accepted.
@@ -147,14 +149,27 @@ export async function duplicateSalesQuoteAction(businessId: string, quoteId: str
       date: getBusinessTodayIso(),
       expectedDate: "",
       reference: quote.reference || "",
-      notes: quote.notes || "",
-      terms: quote.terms || "",
+      notes: "",
+      terms: "",
+      contentSections: parseContentSections(quote.contentSections),
+      termsSections: parseDocumentTermsSections(quote.termsSections),
       ...exchangeRateToInput(quote, "Base"),
-      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, "salesAccountId", { minorUnit, customFields: true }),
+      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
   } catch (error) {
     return { error: actionErrorMessage(error, "The sales quote could not be duplicated.") };
   }
   revalidateDocumentPaths(quotesPath(businessId), newQuoteId);
   redirect(`${quotesPath(businessId)}/${newQuoteId}?notice=Sales quote duplicated as draft`);
+}
+
+export async function makeSalesQuoteRevisionCurrentAction(businessId: string, revisionId: string) {
+  const { user } = await requirePermission(businessId, "sales", "edit");
+  try {
+    makeSalesQuoteRevisionCurrent(businessId, user.id, revisionId);
+    revalidateDocumentPaths(quotesPath(businessId), revisionId);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The revision could not be made current.") };
+  }
 }

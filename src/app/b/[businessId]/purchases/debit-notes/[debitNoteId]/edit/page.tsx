@@ -60,11 +60,6 @@ export default async function EditDebitNotePage({
       />
       <div className="mb-7">
         <h1 className="page-title">Edit Debit Note</h1>
-        <p className="page-description">
-          {record.note.documentStatus === "posted"
-            ? "Financial changes rebuild the journal atomically."
-            : "Update the draft, or post it when ready."}
-        </p>
       </div>
       <DebitNoteForm
         businessId={businessId}

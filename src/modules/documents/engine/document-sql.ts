@@ -114,14 +114,15 @@ type PricedLine = { id: string; itemId: string | null; taxCodeId: string; projec
  * project and custom field values. `extra` fields sit between the item and
  * the account, matching the historical object shape.
  */
-export function decoratePricedLine<Line extends PricedLine, AccountKey extends string, Extra extends object = object>(
+export function decoratePricedLine<Line extends PricedLine, AccountKey extends string = never, Extra extends object = object>(
   line: Line,
   lookups: LineLookups,
   options: {
     headerProjectId: string | null;
     customFields: Map<string, Record<string, string>>;
-    accountKey: AccountKey;
-    accountId: string | null;
+    /** Omitted for quotes and orders, whose lines carry no ledger account. */
+    accountKey?: AccountKey;
+    accountId?: string | null;
     extra?: Extra;
   },
 ) {
@@ -130,7 +131,7 @@ export function decoratePricedLine<Line extends PricedLine, AccountKey extends s
     ...line,
     item: line.itemId ? lookups.itemById.get(line.itemId) ?? null : null,
     ...options.extra,
-    [options.accountKey]: options.accountId ? lookups.accountById.get(options.accountId) ?? null : null,
+    ...(options.accountKey ? { [options.accountKey]: options.accountId ? lookups.accountById.get(options.accountId) ?? null : null } : {}),
     taxCode: lookups.taxById.get(line.taxCodeId) ?? null,
     project: projectId ? lookups.projectById.get(projectId) ?? null : null,
     customFields: options.customFields.get(line.id) ?? {},
@@ -155,4 +156,49 @@ export function logDocumentActivity(
   } catch (e) {
     console.error(`[ActivityLog] ${input.entityType} ${operation} failed:`, e);
   }
+}
+
+/** True when the text starts with one of the business's draft prefixes (e.g. "DRAFT-SQ-"). */
+export function isDraftReference(sqlite: Sqlite, reference: string): boolean {
+  const settings = sqlite.prepare("SELECT * FROM business_accounting_settings LIMIT 1").get() as Record<string, unknown> | undefined;
+  const text = reference.trim().toUpperCase();
+  return Object.entries(settings ?? {}).some(
+    ([column, prefix]) => column.endsWith("_draft_prefix") && typeof prefix === "string" && prefix.trim() !== "" && text.startsWith(prefix.trim().toUpperCase()),
+  );
+}
+
+/**
+ * Finds a quote or order from a typed reference: its number, the draft
+ * reference it was issued from, or a code inside the text ("Ref SQ-0007
+ * please"). A draft reference is never read as the number inside it
+ * ("SQ-0003" in "DRAFT-SQ-0003"). `excludeStatuses` skips, e.g., drafts.
+ */
+export function findDocumentByReference(
+  sqlite: Sqlite,
+  reference: string | null | undefined,
+  target: {
+    table: string;
+    numberColumn: string;
+    partyColumn: string;
+    partyId?: string | null;
+    excludeStatuses?: { column: string; values: string[] };
+  },
+): string | null {
+  const trimmed = (reference ?? "").trim();
+  if (!trimmed) return null;
+  const exclude = target.excludeStatuses?.values.length
+    ? `AND ${target.excludeStatuses.column} NOT IN (${target.excludeStatuses.values.map(() => "?").join(", ")})`
+    : "";
+  const lookup = sqlite.prepare(
+    `SELECT id FROM ${target.table} WHERE (${target.numberColumn} = ? OR draft_number = ?) ${exclude} AND (? IS NULL OR ${target.partyColumn} = ?) LIMIT 1`,
+  );
+  const find = (code: string) =>
+    (lookup.get(code, code, ...(target.excludeStatuses?.values ?? []), target.partyId ?? null, target.partyId ?? null) as { id: string } | undefined)?.id ?? null;
+  const direct = find(trimmed);
+  if (direct || isDraftReference(sqlite, trimmed)) return direct;
+  for (const code of trimmed.match(/\b[A-Za-z]{1,5}-\d+\b/g) ?? []) {
+    const found = find(code);
+    if (found) return found;
+  }
+  return null;
 }

@@ -1,3 +1,4 @@
+import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, termsSectionsToPlainText, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMajorMoney, formatMoney } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
@@ -102,6 +103,8 @@ export function buildDocumentTemplateData(
   let partyHref: string | undefined = undefined;
   let docNotes: string | undefined = undefined;
   let docTerms: string | undefined = undefined;
+  let contentSections: ContentSection[] = [];
+  let termsSections: DocumentTermsSection[] = [];
   let dateLabel = "";
   let dueLabel: string | undefined = undefined;
   let foreignDetail: string | undefined = undefined;
@@ -142,7 +145,7 @@ export function buildDocumentTemplateData(
     title = "INVOICE";
     number = record.invoice.invoiceNumber;
     status = record.invoice.documentStatus;
-    partyName = (record.invoice as any).customerLegalName || record.customer.legalName || record.customer.name;
+    partyName = (record.invoice as any).customerLegalName || record.customer.name;
     partyHref = `/b/${businessId}/customers/${record.customer.id}`;
     partyAddress =
       (record.invoice as any).customerAddress ||
@@ -275,7 +278,7 @@ export function buildDocumentTemplateData(
     number = record.note.creditNoteNumber;
     status = (record.note as any).documentStatus;
     partyLabel = "CREDIT TO";
-    partyName = (record.note as any).customerLegalName || record.customer.legalName || record.customer.name;
+    partyName = (record.note as any).customerLegalName || record.customer.name;
     partyHref = `/b/${businessId}/customers/${record.customer.id}`;
     partyAddress =
       (record.note as any).customerAddress ||
@@ -359,10 +362,13 @@ export function buildDocumentTemplateData(
     partyTrn = record.customer.trn || undefined;
     partyEmail = record.customer.email || undefined;
     partyPhone = record.customer.phone || undefined;
-    docNotes = (record.quote as any).notes || undefined;
-    docTerms = (record.quote as any).terms || undefined;
+    contentSections = printableContentSections(parseContentSections(record.quote.contentSections));
+    termsSections = printableTermsSections(parseDocumentTermsSections(record.quote.termsSections));
+    docNotes = undefined;
+    // Plain-text terms for custom HTML designs ({{terms}}); the built-in designs print the sections.
+    docTerms = termsSectionsToPlainText(termsSections) || undefined;
     dateLabel = formatDate(record.quote.quoteDate);
-    dueLabel = record.quote.expiryDate ? `Expiry Date: ${formatDate(record.quote.expiryDate)}` : undefined;
+    dueLabel = record.quote.expiryDate ? `Valid Until: ${formatDate(record.quote.expiryDate)}` : undefined;
     if (currency !== baseCurrency) {
       foreignDetail = `Rate: 1 ${currency} = ${record.quote.exchangeRateToBase} ${baseCurrency} • Base Total: ${formatMoney(record.quote.baseTotalMinor, baseCurrency)}`;
     }
@@ -445,7 +451,7 @@ export function buildDocumentTemplateData(
     docNotes = (record.quote as any).notes || undefined;
     docTerms = (record.quote as any).terms || undefined;
     dateLabel = formatDate(record.quote.quoteDate);
-    dueLabel = record.quote.expiryDate ? `Expiry Date: ${formatDate(record.quote.expiryDate)}` : undefined;
+    dueLabel = record.quote.expiryDate ? `Valid Until: ${formatDate(record.quote.expiryDate)}` : undefined;
     if (currency !== baseCurrency) {
       foreignDetail = `Rate: 1 ${currency} = ${record.quote.exchangeRateToBase} ${baseCurrency} • Base Total: ${formatMoney(record.quote.baseTotalMinor, baseCurrency)}`;
     }
@@ -713,6 +719,8 @@ export function buildDocumentTemplateData(
     total: formatMoney(totalMinor, currency),
     notes: docNotes,
     terms: docTerms,
+    contentSections: contentSections.length ? contentSections : undefined,
+    termsSections: termsSections.length ? termsSections : undefined,
     foreignDetail,
     customFields: customFields.length ? customFields : undefined,
     status,

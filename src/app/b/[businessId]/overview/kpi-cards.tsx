@@ -42,19 +42,12 @@ export type KpiCardData = {
 export function KpiCards({ cards }: { cards: KpiCardData[] }) {
   const isVisible = useOverviewCardVisibility();
   const visibleCards = cards.filter((card) => isVisible(card.id));
-  if (cards.length === 0) return null;
+  if (visibleCards.length === 0) return null;
   return (
     <section aria-label="Business summary">
-      {visibleCards.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border bg-surface p-8 text-center">
-          <p className="text-sm font-medium">No summary cards visible</p>
-          <p className="mt-1 text-xs text-muted-foreground">Turn cards back on from the Customize menu.</p>
-        </div>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {visibleCards.map((card) => <KpiCard key={card.id} card={card} />)}
-        </div>
-      )}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {visibleCards.map((card) => <KpiCard key={card.id} card={card} />)}
+      </div>
     </section>
   );
 }

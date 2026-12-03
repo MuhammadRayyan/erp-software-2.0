@@ -25,12 +25,8 @@ async function fillQuote(page: Page, purchase: boolean) {
   );
   await page.getByLabel("Line 1 description", { exact: true }).fill("Synthetic acceptance services");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("2");
-  await page.getByLabel("Line 1 rate", { exact: true }).fill("100.00");
-  await selectComboboxOption(
-    page,
-    page.getByLabel(purchase ? "Line 1 expense account" : "Line 1 sales account", { exact: true }),
-    purchase ? f.expenseAccountId : f.incomeAccountId,
-  );
+  await page.getByLabel("Line 1 unit price", { exact: true }).fill("100.00");
+  // Quotes have no account column: lines keep the default sales / expense account.
   await selectComboboxOption(
     page,
     page.getByLabel("Default Tax:", { exact: true }),

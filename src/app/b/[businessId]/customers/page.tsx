@@ -72,7 +72,6 @@ export default async function CustomersPage({
       <LiveRefresh />
       <PageHeader
         title="Customers"
-        description="The people and companies you sell to."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/customers/new`}>

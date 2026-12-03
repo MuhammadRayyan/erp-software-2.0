@@ -29,6 +29,8 @@ const ESTIMATED_OPTION_HEIGHT = 36;
 
 export interface ComboboxCreateAction {
   label: string;
+  /** Show the action only once something is typed in the search box. */
+  requiresQuery?: boolean;
   onTrigger: (searchQuery: string) => void;
 }
 
@@ -496,7 +498,7 @@ export function Combobox({
                 </>
               )}
             </CommandList>
-            {createAction ? (
+            {createAction && (!createAction.requiresQuery || search.trim()) ? (
               <div className="border-t border-border bg-surface/60 p-1">
                 <button
                   ref={createButtonRef}

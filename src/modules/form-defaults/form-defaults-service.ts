@@ -53,15 +53,18 @@ export function isFormType(value: string): value is FormType {
   return (FORM_TYPES as readonly string[]).includes(value);
 }
 
+/** Used for any value a business has not set: new documents are VAT-inclusive. */
+const BUILT_IN_FORM_DEFAULTS: FormDefaultValues = { amountsIncludeTax: true };
+
 /** Get form defaults for a document type, or empty object if not configured. */
 export function getFormDefaults(businessId: string, userId: string, formType: string): FormDefaultValues {
   const { db } = getBusinessDb(businessId, userId);
   const row = db.select().from(formDefaults).where(eq(formDefaults.formType, formType)).get();
-  if (!row) return {};
+  if (!row) return { ...BUILT_IN_FORM_DEFAULTS };
   try {
-    return JSON.parse(row.payloadJson) as FormDefaultValues;
+    return { ...BUILT_IN_FORM_DEFAULTS, ...(JSON.parse(row.payloadJson) as FormDefaultValues) };
   } catch {
-    return {};
+    return { ...BUILT_IN_FORM_DEFAULTS };
   }
 }
 

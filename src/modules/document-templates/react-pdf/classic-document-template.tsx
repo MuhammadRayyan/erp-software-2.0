@@ -4,16 +4,19 @@ import { classicStyles as styles, colors, getLogoDimensions, getFontScale } from
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
+import { documentWatermark } from "../document-watermark";
+import { PdfContentSections, PdfTermsSections } from "./section-blocks";
 
 export function ClassicDocumentTemplate({ data, settings, variant }: { data: DocumentTemplateData; settings: TemplateSettings; variant: DocumentTemplateVariant }) {
   const primaryColor = settings.primaryColor || colors.text;
   const activeLogo = settings.logoUrl || data.logoUrl;
   const logoDims = getLogoDimensions(settings.logoSize);
   const fontScale = getFontScale(settings.fontSize);
-  const watermark = data.status === "superseded" ? "SUPERSEDED" : settings.watermarkText;
+  const sectionTheme = { accent: primaryColor, body: fontScale.body, small: fontScale.table, bordered: true };
+  const watermark = documentWatermark(data.status, settings.watermarkText);
 
   const showNotes = settings.showNotes !== false && !!data.notes;
-  const showTerms = settings.showPaymentTerms !== false && !!data.terms;
+  const showTerms = settings.showPaymentTerms !== false && !!data.terms && !data.termsSections?.length;
   const hasDiscount = settings.showDiscountColumn !== false && data.lines.some((l) => l.discount);
   const hasTax = variant.showTax && settings.showTaxColumn !== false && data.lines.some((l) => l.tax);
   const hasProject = settings.showProjectColumn && data.lines.some((l) => l.project);
@@ -108,8 +111,8 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             </View>
             {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
               <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>Due Date:</Text>
-                <Text style={{ fontSize: 8.5 }}>{data.dueDate.replace("Due date: ", "")}</Text>
+                <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>{splitDateLabel(data.dueDate).label}</Text>
+                <Text style={{ fontSize: 8.5 }}>{splitDateLabel(data.dueDate).value}</Text>
               </View>
             )}
           </View>
@@ -127,6 +130,9 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             <Text style={{ fontSize: fontScale.subtext, color: colors.muted }}>{data.customerEmail}</Text>
           )}
         </View>
+
+        {/* Quote sections placed above the line items */}
+        <PdfContentSections sections={data.contentSections} placement="above" theme={sectionTheme} />
 
         {/* Table */}
         {data.lines.length > 0 && (
@@ -184,6 +190,9 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             </Text>
           )}
         </View>
+
+        {/* Quote sections placed below the line items */}
+        <PdfContentSections sections={data.contentSections} placement="below" theme={sectionTheme} />
 
         {/* Structured Payment & Bank Remittance Box */}
         {settings.showPaymentInstructions && (
@@ -244,6 +253,9 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             <Text style={{ fontSize: fontScale.subtext, color: colors.muted }}>{data.terms}</Text>
           </View>
         )}
+
+        {/* Terms & conditions sections (quotes) */}
+        <PdfTermsSections sections={data.termsSections} theme={sectionTheme} />
 
         {/* Custom Fields */}
         {settings.showCustomFields && data.customFields && data.customFields.length > 0 && (
@@ -311,4 +323,12 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
       </Page>
     </Document>
   );
+}
+
+/** "Valid Until: 12 Dec 2026" → its own label; a bare date keeps the "Due Date:" label. */
+function splitDateLabel(text: string): { label: string; value: string } {
+  const match = /^([A-Za-z][A-Za-z /]{1,30}):\s*(.+)$/.exec(text);
+  if (!match) return { label: "Due Date:", value: text };
+  const label = match[1].toLowerCase() === "due date" ? "Due Date" : match[1];
+  return { label: `${label}:`, value: match[2] };
 }

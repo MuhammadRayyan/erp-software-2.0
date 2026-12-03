@@ -290,7 +290,7 @@ export function ProjectStakeholders({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="stakeholderNotes">Notes / Scope <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Label htmlFor="stakeholderNotes">Notes / Scope</Label>
               <Input
                 id="stakeholderNotes"
                 placeholder="e.g. Fit-out for Floor 4, or 50% MEP Consortium Partner"

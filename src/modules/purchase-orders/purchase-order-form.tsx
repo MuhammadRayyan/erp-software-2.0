@@ -23,11 +23,6 @@ import {
   useDocumentColumnVisibility,
 } from "@/components/documents";
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
-import {
-  QuickCreateItemDialog,
-  QuickCreateProjectDialog,
-  QuickCreateSupplierDialog,
-} from "@/components/documents/quick-create-modals";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
@@ -36,19 +31,15 @@ import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
 type Option = { id: string; name: string; defaultCurrencyCode: string | null };
-type AccountOption = { id: string; name: string };
 type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 type ProjectOption = { id: string; code: string; name: string };
-type ItemOption = { id: string; sku: string | null; name: string; purchasePriceMinor: number | null; inventoryAssetAccountId: string };
+type ItemOption = { id: string; sku: string | null; name: string; purchasePriceMinor: number | null };
 type QuoteOption = { id: string; quoteNumber: string; supplierId: string; date?: string };
 
-export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, status = "draft", suppliers, expenseAccounts, taxCodes, projects, items, quotes, currency, currencies, rates, initial, lineCustomFields = [] }: { businessId: string; orderId?: string; isPrefilled?: boolean; status?: PurchaseOrderStatus; suppliers: Option[]; expenseAccounts: AccountOption[]; taxCodes: TaxOption[]; projects: ProjectOption[]; items: ItemOption[]; quotes?: QuoteOption[]; currency: string; currencies: DocumentCurrencyOption[]; rates: DocumentRateOption[]; initial: PurchaseOrderInput; lineCustomFields?: CustomFieldInputDefinition[] }) {
+export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, status = "draft", suppliers, taxCodes, projects, items, quotes, currency, currencies, rates, initial, lineCustomFields = [] }: { businessId: string; orderId?: string; isPrefilled?: boolean; status?: PurchaseOrderStatus; suppliers: Option[]; taxCodes: TaxOption[]; projects: ProjectOption[]; items: ItemOption[]; quotes?: QuoteOption[]; currency: string; currencies: DocumentCurrencyOption[]; rates: DocumentRateOption[]; initial: PurchaseOrderInput; lineCustomFields?: CustomFieldInputDefinition[] }) {
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
   const canApprove = useActionPermission("approve");
-  const canCreateSupplier = useActionPermission("create", "purchases");
-  const canCreateProject = useActionPermission("create", "projects");
-  const canCreateItem = useActionPermission("create", "inventory");
   const mustSubmitForApproval = requiresApproval || !canApprove;
   const [serverError, setServerError] = useState("");
   const [supplierList, setSupplierList] = useState(suppliers);
@@ -58,15 +49,6 @@ export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, st
   useEffect(() => { setProjectList(projects); }, [projects]);
   useEffect(() => { setItemList(items); }, [items]);
 
-  const [quickSupplierOpen, setQuickSupplierOpen] = useState(false);
-  const [quickSupplierSeed, setQuickSupplierSeed] = useState("");
-  const [quickProjectOpen, setQuickProjectOpen] = useState(false);
-  const [quickProjectSeed, setQuickProjectSeed] = useState("");
-  const [quickItemState, setQuickItemState] = useState<{ open: boolean; rowIndex: number; seed: string }>({
-    open: false,
-    rowIndex: 0,
-    seed: "",
-  });
 
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(() => initial.lines[0]?.taxCodeId || taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id || taxCodes[0]?.id || "");
   const form = useForm<PurchaseOrderInput>({
@@ -137,20 +119,14 @@ export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, st
     const currentLines = getValues("lines") ?? [];
     currentLines.forEach((_, i) => setValue(`lines.${i}.taxCodeId`, newTaxId, { shouldDirty: true, shouldTouch: true }));
   }
-
-  const defaultExpense = expenseAccounts[0]?.id ?? "";
   function selectItem(index: number, itemId: string, sourceItems = itemList) {
     const item = sourceItems.find((i) => i.id === itemId);
     if (!item) {
-      setValue(`lines.${index}.expenseAccountId`, defaultExpense, { shouldDirty: true });
       return;
     }
     setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
     if (item.purchasePriceMinor != null) {
       setValue(`lines.${index}.unitPrice`, minorToCurrencyInput(item.purchasePriceMinor, minorUnit), { shouldDirty: true, shouldTouch: true });
-    }
-    if (item.inventoryAssetAccountId) {
-      setValue(`lines.${index}.expenseAccountId`, item.inventoryAssetAccountId, { shouldDirty: true });
     }
   }
 
@@ -183,7 +159,6 @@ export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, st
       }
       serverError={serverError}
       headerTitle="Order details"
-      headerSubtitle="Purchase orders are operational documents and never post to the ledger."
       headerBadge={
         !orderId ? (
           <span className="text-xs text-muted-foreground font-medium bg-muted/60 px-2 py-0.5 rounded border border-border/50">
@@ -215,17 +190,6 @@ export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, st
                       setValue("exchangeRateSource", code === currency ? "Base" : "");
                     }
                   }}
-                  createAction={
-                    canCreateSupplier
-                      ? {
-                          label: "New Supplier",
-                          onTrigger: (q) => {
-                            setQuickSupplierSeed(q);
-                            setQuickSupplierOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                   placeholder="Choose a supplier…"
                   searchPlaceholder="Search supplier..."
                 />
@@ -287,17 +251,6 @@ export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, st
                   onValueChange={field.onChange}
                   allowClear
                   clearLabel="No project"
-                  createAction={
-                    canCreateProject
-                      ? {
-                          label: "New Project",
-                          onTrigger: (q) => {
-                            setQuickProjectSeed(q);
-                            setQuickProjectOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                   placeholder="No project"
                   searchPlaceholder="Search project..."
                 />
@@ -325,7 +278,6 @@ export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, st
         </div>
       }
       linesTitle="Line items"
-      linesSubtitle="Select an item or service, or leave it blank for a service line."
       linesActions={
         <div className="flex items-center gap-2">
           <Label htmlFor="globalTax" className="text-sm font-medium whitespace-nowrap">Default Tax:</Label>
@@ -344,6 +296,7 @@ export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, st
       }
       lines={
         <DocumentLineTable
+          direction="purchases"
           register={register}
           control={control}
           setValue={setValue}
@@ -357,7 +310,6 @@ export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, st
               unitPrice: "0.00",
               discountType: "none",
               discountValue: "0",
-              expenseAccountId: defaultExpense,
               taxCodeId: globalTaxCodeId,
               projectId: "",
               customFields: {},
@@ -370,13 +322,6 @@ export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, st
           onMoveDown={moveLineDown}
           items={itemList}
           onItemSelect={selectItem}
-          onRequestCreateItem={
-            canCreateItem
-              ? (rowIndex, q) => setQuickItemState({ open: true, rowIndex, seed: q })
-              : undefined
-          }
-          accounts={expenseAccounts}
-          accountFieldName="expenseAccountId"
           accountAriaLabel="expense account"
           taxCodes={taxCodes}
           projects={projectList}
@@ -398,11 +343,11 @@ export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, st
 
           <div className="form-section grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="notes">Notes <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Label htmlFor="notes">Notes</Label>
               <Textarea id="notes" rows={2} placeholder="Notes..." {...register("notes")} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="terms">Terms &amp; conditions <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Label htmlFor="terms">Terms &amp; conditions</Label>
               <Textarea id="terms" rows={2} placeholder="Purchase order delivery and payment terms..." {...register("terms")} />
             </div>
           </div>
@@ -452,56 +397,6 @@ export function PurchaseOrderForm({ businessId, orderId, isPrefilled = false, st
           )}
         </DocumentFormFooter>
       }
-    />
-    <QuickCreateSupplierDialog
-      businessId={businessId}
-      open={quickSupplierOpen}
-      onOpenChange={setQuickSupplierOpen}
-      initialName={quickSupplierSeed}
-      defaultCurrencyCode={currencyCode}
-      onCreated={(created) => {
-        setSupplierList((prev) => [...prev, created]);
-        setValue("supplierId", created.id, { shouldDirty: true, shouldTouch: true });
-        if (status === "draft") {
-          const code = created.defaultCurrencyCode ?? currency;
-          if (code !== getValues("currencyCode")) {
-            setValue("currencyCode", code);
-            setValue("exchangeRateToBase", code === currency ? "1" : "");
-            setValue("exchangeRateDate", code === currency ? orderDate : "");
-            setValue("exchangeRateSource", code === currency ? "Base" : "");
-          }
-        }
-      }}
-    />
-    <QuickCreateProjectDialog
-      businessId={businessId}
-      open={quickProjectOpen}
-      onOpenChange={setQuickProjectOpen}
-      initialName={quickProjectSeed}
-      onCreated={(created) => {
-        setProjectList((prev) => [...prev, created]);
-        setValue("projectId", created.id, { shouldDirty: true, shouldTouch: true });
-      }}
-    />
-    <QuickCreateItemDialog
-      businessId={businessId}
-      open={quickItemState.open}
-      onOpenChange={(open) => setQuickItemState((prev) => ({ ...prev, open }))}
-      initialName={quickItemState.seed}
-      defaultMode="purchase"
-      onCreated={(created) => {
-        const nextItem: ItemOption = {
-          id: created.id,
-          sku: created.sku,
-          name: created.name,
-          purchasePriceMinor: created.purchasePriceMinor,
-          inventoryAssetAccountId: created.inventoryAssetAccountId,
-        };
-        const nextItems = [...itemList, nextItem];
-        setItemList(nextItems);
-        setValue(`lines.${quickItemState.rowIndex}.itemId`, created.id, { shouldDirty: true, shouldTouch: true });
-        selectItem(quickItemState.rowIndex, created.id, nextItems);
-      }}
     />
     </>
   );

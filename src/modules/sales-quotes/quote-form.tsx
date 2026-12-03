@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { SplitActionButton } from "@/components/ui/split-action-button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { saveSalesQuoteAction } from "./actions";
@@ -24,31 +23,43 @@ import {
   useDocumentColumnVisibility,
 } from "@/components/documents";
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
-import {
-  QuickCreateCustomerDialog,
-  QuickCreateItemDialog,
-  QuickCreateProjectDialog,
-} from "@/components/documents/quick-create-modals";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { useActionPermission } from "@/components/permissions-provider";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
+import { AddSectionButton, ContentSectionCards, newTableSection, newTextSection } from "@/modules/document-sections/components/content-sections-editor";
+import { TermsSectionsEditor } from "@/modules/document-sections/components/terms-sections-editor";
+import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
+import { SECTION_LIMITS, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
+import { toast } from "@/lib/toast";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
 type Option = { id: string; name: string; defaultCurrencyCode: string | null };
-type AccountOption = { id: string; name: string };
 type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 type ProjectOption = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[] };
-type ItemOption = { id: string; sku: string | null; name: string; salesPriceMinor: number | null; salesAccountId: string };
+type ItemOption = { id: string; sku: string | null; name: string; salesPriceMinor: number | null };
 
-export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, status = "draft", customers, salesAccounts, taxCodes, projects, items, currency, currencies, rates, initial, lineCustomFields = [] }: { businessId: string; quoteId?: string; isPrefilled?: boolean; status?: SalesQuoteStatus; customers: Option[]; salesAccounts: AccountOption[]; taxCodes: TaxOption[]; projects: ProjectOption[]; items: ItemOption[]; currency: string; currencies: DocumentCurrencyOption[]; rates: DocumentRateOption[]; initial: SalesQuoteInput; lineCustomFields?: CustomFieldInputDefinition[] }) {
+function firstErrorMessage(value: unknown): string | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const record = value as Record<string, unknown>;
+  if (typeof record.message === "string") return record.message;
+  for (const child of Object.values(record)) {
+    const found = firstErrorMessage(child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function sectionErrorMessage(detail: unknown): string {
+  const text = Array.isArray(detail) ? String(detail[0] ?? "") : typeof detail === "string" ? detail : "";
+  return `A section or terms section can't be saved${text ? `: ${text}` : "."}`;
+}
+
+export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, status = "draft", customers, taxCodes, projects, items, currency, currencies, rates, initial, lineCustomFields = [], termsOptions = [] }: { businessId: string; quoteId?: string; isPrefilled?: boolean; status?: SalesQuoteStatus; customers: Option[]; taxCodes: TaxOption[]; projects: ProjectOption[]; items: ItemOption[]; currency: string; currencies: DocumentCurrencyOption[]; rates: DocumentRateOption[]; initial: SalesQuoteInput; lineCustomFields?: CustomFieldInputDefinition[]; termsOptions?: TermsSectionOption[] }) {
   const router = useRouter();
   const canApprove = useActionPermission("approve");
-  const canCreateCustomer = useActionPermission("create", "sales");
-  const canCreateProject = useActionPermission("create", "projects");
-  const canCreateItem = useActionPermission("create", "inventory");
   const [serverError, setServerError] = useState("");
   const [customerList, setCustomerList] = useState(customers);
   const [projectList, setProjectList] = useState(projects);
@@ -57,15 +68,6 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
   useEffect(() => { setProjectList(projects); }, [projects]);
   useEffect(() => { setItemList(items); }, [items]);
 
-  const [quickCustomerOpen, setQuickCustomerOpen] = useState(false);
-  const [quickCustomerSeed, setQuickCustomerSeed] = useState("");
-  const [quickProjectOpen, setQuickProjectOpen] = useState(false);
-  const [quickProjectSeed, setQuickProjectSeed] = useState("");
-  const [quickItemState, setQuickItemState] = useState<{ open: boolean; rowIndex: number; seed: string }>({
-    open: false,
-    rowIndex: 0,
-    seed: "",
-  });
 
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(() => initial.lines[0]?.taxCodeId || taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id || taxCodes[0]?.id || "");
   const form = useForm<SalesQuoteInput>({
@@ -87,6 +89,24 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
     isSubmitSuccessful,
   });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
+  const contentSections = (useWatch({ control, name: "contentSections" }) ?? []) as ContentSection[];
+  const termsSections = (useWatch({ control, name: "termsSections" }) ?? []) as DocumentTermsSection[];
+  const [focusSectionId, setFocusSectionId] = useState<string | null>(null);
+  const setContentSections = (next: ContentSection[]) => setValue("contentSections", next as SalesQuoteInput["contentSections"], { shouldDirty: true });
+  const setTermsSections = (next: DocumentTermsSection[]) => setValue("termsSections", next as SalesQuoteInput["termsSections"], { shouldDirty: true });
+  function addSection(kind: "table" | "text") {
+    if (contentSections.length >= SECTION_LIMITS.sections) {
+      toast.error(`A quote can have up to ${SECTION_LIMITS.sections} sections.`);
+      return;
+    }
+    const section = kind === "table" ? newTableSection("above") : newTextSection("above");
+    setFocusSectionId(section.id);
+    // New sections land just above the line items.
+    const firstBelow = contentSections.findIndex((entry) => entry.placement === "below");
+    const next = [...contentSections];
+    next.splice(firstBelow < 0 ? next.length : firstBelow, 0, section);
+    setContentSections(next);
+  }
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -139,20 +159,14 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
     const currentLines = getValues("lines") ?? [];
     currentLines.forEach((_, i) => setValue(`lines.${i}.taxCodeId`, newTaxId, { shouldDirty: true, shouldTouch: true }));
   }
-
-  const defaultSalesAccount = salesAccounts[0]?.id ?? "";
   function selectItem(index: number, itemId: string, sourceItems = itemList) {
     const item = sourceItems.find((i) => i.id === itemId);
     if (!item) {
-      setValue(`lines.${index}.salesAccountId`, defaultSalesAccount, { shouldDirty: true });
       return;
     }
     setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
     if (item.salesPriceMinor != null) {
       setValue(`lines.${index}.unitPrice`, minorToCurrencyInput(item.salesPriceMinor, minorUnit), { shouldDirty: true, shouldTouch: true });
-    }
-    if (item.salesAccountId) {
-      setValue(`lines.${index}.salesAccountId`, item.salesAccountId, { shouldDirty: true });
     }
   }
 
@@ -163,12 +177,23 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
     if (result.fieldErrors || result.error) {
       draftRecovery.preserveDraft(values);
     }
-    if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
+    if (result.fieldErrors) {
+      applyServerFieldErrors(setError, result.fieldErrors);
+      const sectionError = Object.entries(result.fieldErrors).find(([path]) => /^(contentSections|termsSections)/.test(path));
+      if (sectionError && !result.error) setServerError(sectionErrorMessage(sectionError[1]));
+    }
     if (result.error) {
       setError("root.serverError", { message: result.error });
       setServerError(result.error);
     }
     if (!result.error && !result.fieldErrors) broadcastLiveRefresh();
+  }
+
+  // Section fields have no inline error slot: say what is wrong above the form.
+  function onInvalid(formErrors: Parameters<typeof focusFirstInvalidField>[0]) {
+    const sectionError = (formErrors as Record<string, unknown>).contentSections ?? (formErrors as Record<string, unknown>).termsSections;
+    if (sectionError) setServerError(sectionErrorMessage(firstErrorMessage(sectionError)));
+    focusFirstInvalidField(formErrors);
   }
 
   const cancelHref = quoteId ? `/b/${businessId}/sales/quotes/${quoteId}` : `/b/${businessId}/sales/quotes`;
@@ -186,7 +211,6 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
       }
       serverError={serverError}
       headerTitle="Quote details"
-      headerSubtitle="Sales quotes are operational documents and never post to the ledger."
       headerBadge={
         !quoteId ? (
           <span className="text-xs text-muted-foreground font-medium bg-muted/60 px-2 py-0.5 rounded border border-border/50">
@@ -218,17 +242,6 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
                       setValue("exchangeRateSource", code === currency ? "Base" : "");
                     }
                   }}
-                  createAction={
-                    canCreateCustomer
-                      ? {
-                          label: "New Customer",
-                          onTrigger: (q) => {
-                            setQuickCustomerSeed(q);
-                            setQuickCustomerOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                   placeholder="Choose a customer…"
                   searchPlaceholder="Search customer..."
                 />
@@ -244,7 +257,7 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="expectedDate">Expected date <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="expectedDate">Valid until <span className="font-normal text-muted-foreground">(optional)</span></Label>
             <Input id="expectedDate" type="date" {...register("expectedDate")} />
           </div>
 
@@ -275,17 +288,6 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
                   onValueChange={field.onChange}
                   allowClear
                   clearLabel="No project"
-                  createAction={
-                    canCreateProject
-                      ? {
-                          label: "New Project",
-                          onTrigger: (q) => {
-                            setQuickProjectSeed(q);
-                            setQuickProjectOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                   placeholder="No project"
                   searchPlaceholder="Search project..."
                 />
@@ -299,8 +301,16 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
           </div>
         </div>
       }
+      beforeLines={
+        <>
+          <ContentSectionCards sections={contentSections} onChange={setContentSections} placement="above" focusId={focusSectionId} />
+          <div className="flex">
+            <AddSectionButton onAdd={addSection} />
+          </div>
+        </>
+      }
+      afterLines={<ContentSectionCards sections={contentSections} onChange={setContentSections} placement="below" focusId={focusSectionId} />}
       linesTitle="Line items"
-      linesSubtitle="Select an item for inventory sales, or leave it blank for a service line."
       linesActions={
         <div className="flex items-center gap-2">
           <Label htmlFor="globalTax" className="text-sm font-medium whitespace-nowrap">Default Tax:</Label>
@@ -332,7 +342,6 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
               unitPrice: "0.00",
               discountType: "none",
               discountValue: "0",
-              salesAccountId: defaultSalesAccount,
               taxCodeId: globalTaxCodeId,
               projectId: "",
               customFields: {},
@@ -345,13 +354,6 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
           onMoveDown={moveLineDown}
           items={itemList}
           onItemSelect={selectItem}
-          onRequestCreateItem={
-            canCreateItem
-              ? (rowIndex, q) => setQuickItemState({ open: true, rowIndex, seed: q })
-              : undefined
-          }
-          accounts={salesAccounts}
-          accountFieldName="salesAccountId"
           taxCodes={taxCodes}
           projects={availableProjects}
           lineCustomFields={lineCustomFields}
@@ -369,17 +371,6 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
             showAmountsIncludeTaxToggle
             className="max-w-none"
           />
-
-          <div className="form-section grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="notes">Notes <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Textarea id="notes" rows={2} placeholder="Notes for customer..." {...register("notes")} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="terms">Terms &amp; conditions <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Textarea id="terms" rows={2} placeholder="Terms and validity conditions..." {...register("terms")} />
-            </div>
-          </div>
         </>
       }
       bottomRight={
@@ -393,6 +384,7 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
           exchangeRateToBase={exchangeRateToBase}
         />
       }
+      afterBottom={<TermsSectionsEditor options={termsOptions} value={termsSections} onChange={setTermsSections} />}
       footer={
         <DocumentFormFooter
           onCancel={() => router.push(cancelHref)}
@@ -405,12 +397,12 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
           }}
         >
           {status === "sent" ? (
-            <Button permission={["save", "approve"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "issue"), focusFirstInvalidField)}>
+            <Button permission={["save", "approve"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "issue"), onInvalid)}>
               {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Save changes
             </Button>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <Button press permission={"save"} variant={canApprove ? "secondary" : "primary"} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "draft"), focusFirstInvalidField)}>
+              <Button press permission={"save"} variant={canApprove ? "secondary" : "primary"} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "draft"), onInvalid)}>
                 {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} {quoteId ? "Save Draft" : "Save Draft Quote"}
               </Button>
               {canApprove && (
@@ -419,22 +411,22 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
                     label="Save & Issue"
                     permission={["save", "approve"]}
                     loading={isSubmitting}
-                    onPrimaryClick={handleSubmit((values) => save(values, "issue", "view"), focusFirstInvalidField)}
+                    onPrimaryClick={handleSubmit((values) => save(values, "issue", "view"), onInvalid)}
                     options={[
                       {
                         label: "Save, Issue & New",
                         description: "Issue this quote and create another right away",
-                        onSelect: handleSubmit((values) => save(values, "issue", "new"), focusFirstInvalidField),
+                        onSelect: handleSubmit((values) => save(values, "issue", "new"), onInvalid),
                       },
                       {
                         label: "Save, Issue & Email",
                         description: "Issue and open the email composer",
-                        onSelect: handleSubmit((values) => save(values, "issue", "email"), focusFirstInvalidField),
+                        onSelect: handleSubmit((values) => save(values, "issue", "email"), onInvalid),
                       },
                     ]}
                   />
                 ) : (
-                  <Button permission={["save", "approve"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "issue"), focusFirstInvalidField)}>
+                  <Button permission={["save", "approve"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "issue"), onInvalid)}>
                     {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Save &amp; Issue
                   </Button>
                 )
@@ -443,60 +435,6 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
           )}
         </DocumentFormFooter>
       }
-    />
-    <QuickCreateCustomerDialog
-      businessId={businessId}
-      open={quickCustomerOpen}
-      onOpenChange={setQuickCustomerOpen}
-      initialName={quickCustomerSeed}
-      defaultCurrencyCode={currencyCode}
-      onCreated={(created) => {
-        setCustomerList((prev) => [...prev, created]);
-        setValue("customerId", created.id, { shouldDirty: true, shouldTouch: true });
-        if (status === "draft") {
-          const code = created.defaultCurrencyCode ?? currency;
-          if (code !== getValues("currencyCode")) {
-            setValue("currencyCode", code);
-            setValue("exchangeRateToBase", code === currency ? "1" : "");
-            setValue("exchangeRateDate", code === currency ? quoteDate : "");
-            setValue("exchangeRateSource", code === currency ? "Base" : "");
-          }
-        }
-      }}
-    />
-    <QuickCreateProjectDialog
-      businessId={businessId}
-      open={quickProjectOpen}
-      onOpenChange={setQuickProjectOpen}
-      initialName={quickProjectSeed}
-      defaultCustomerId={customerId ?? ""}
-      customers={customerList}
-      onCreated={(created) => {
-        setProjectList((prev) => [...prev, created]);
-        if (!created.customerId || !customerId || created.customerId === customerId) {
-          setValue("projectId", created.id, { shouldDirty: true, shouldTouch: true });
-        }
-      }}
-    />
-    <QuickCreateItemDialog
-      businessId={businessId}
-      open={quickItemState.open}
-      onOpenChange={(open) => setQuickItemState((prev) => ({ ...prev, open }))}
-      initialName={quickItemState.seed}
-      defaultMode="sales"
-      onCreated={(created) => {
-        const nextItem: ItemOption = {
-          id: created.id,
-          sku: created.sku,
-          name: created.name,
-          salesPriceMinor: created.salesPriceMinor,
-          salesAccountId: created.salesAccountId,
-        };
-        const updatedItems = [...itemList, nextItem];
-        setItemList(updatedItems);
-        setValue(`lines.${quickItemState.rowIndex}.itemId`, created.id, { shouldDirty: true, shouldTouch: true });
-        selectItem(quickItemState.rowIndex, created.id, updatedItems);
-      }}
     />
     </>
   );

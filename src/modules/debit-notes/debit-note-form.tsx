@@ -24,11 +24,6 @@ import {
   useDocumentColumnVisibility,
 } from "@/components/documents";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { useActionPermission } from "@/components/permissions-provider";
-import {
-  QuickCreateProjectDialog,
-  QuickCreateSupplierDialog,
-} from "@/components/documents/quick-create-modals";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -80,8 +75,6 @@ export function DebitNoteForm({
   initial: DebitNoteInput;
 }) {
   const router = useRouter();
-  const canCreateSupplier = useActionPermission("create", "purchases");
-  const canCreateProject = useActionPermission("create", "projects");
   const [supplierList, setSupplierList] = useState(suppliers);
   useEffect(() => {
     setSupplierList(suppliers);
@@ -90,10 +83,6 @@ export function DebitNoteForm({
   useEffect(() => {
     setProjectList(projects);
   }, [projects]);
-  const [quickCreateSupplierOpen, setQuickCreateSupplierOpen] = useState(false);
-  const [quickCreateSupplierSeed, setQuickCreateSupplierSeed] = useState("");
-  const [quickCreateProjectOpen, setQuickCreateProjectOpen] = useState(false);
-  const [quickCreateProjectSeed, setQuickCreateProjectSeed] = useState("");
   const [serverError, setServerError] = useState("");
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
     () =>
@@ -210,7 +199,6 @@ export function DebitNoteForm({
     <DocumentWorkspaceLayout
       serverError={serverError}
       headerTitle="Debit note details"
-      headerSubtitle="A posted debit note reverses purchase expenses and input VAT while reducing Accounts Payable."
       header={
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">
@@ -235,17 +223,6 @@ export function DebitNoteForm({
                   }}
                   placeholder="Choose a supplier…"
                   searchPlaceholder="Search supplier..."
-                  createAction={
-                    canCreateSupplier
-                      ? {
-                          label: "New Supplier",
-                          onTrigger: (query) => {
-                            setQuickCreateSupplierSeed(query);
-                            setQuickCreateSupplierOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                 />
               )}
             />
@@ -343,17 +320,6 @@ export function DebitNoteForm({
                   clearLabel="No project"
                   placeholder="No project"
                   searchPlaceholder="Search project..."
-                  createAction={
-                    canCreateProject
-                      ? {
-                          label: "New Project",
-                          onTrigger: (query) => {
-                            setQuickCreateProjectSeed(query);
-                            setQuickCreateProjectOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                 />
               )}
             />
@@ -376,7 +342,6 @@ export function DebitNoteForm({
         </div>
       }
       linesTitle="Debited items"
-      linesSubtitle="Use the original expense, VAT, and Project allocations for a clean reversal."
       linesActions={
         <div className="flex items-center gap-2">
           <Label htmlFor="globalTax" className="text-sm font-medium whitespace-nowrap">Default Tax:</Label>
@@ -491,42 +456,6 @@ export function DebitNoteForm({
           )}
         </DocumentFormFooter>
       }
-    />
-    <QuickCreateSupplierDialog
-      businessId={businessId}
-      open={quickCreateSupplierOpen}
-      onOpenChange={setQuickCreateSupplierOpen}
-      initialName={quickCreateSupplierSeed}
-      defaultCurrencyCode={currencyCode}
-      onCreated={(created) => {
-        setSupplierList((prev) =>
-          prev.some((s) => s.id === created.id) ? prev : [...prev, { id: created.id, name: created.name }],
-        );
-        setValue("supplierId", created.id, { shouldValidate: true, shouldDirty: true });
-        setValue("purchaseInvoiceId", "");
-      }}
-    />
-    <QuickCreateProjectDialog
-      businessId={businessId}
-      open={quickCreateProjectOpen}
-      onOpenChange={setQuickCreateProjectOpen}
-      initialName={quickCreateProjectSeed}
-      onCreated={(created) => {
-        setProjectList((prev) =>
-          prev.some((p) => p.id === created.id)
-            ? prev
-            : [
-                ...prev,
-                {
-                  id: created.id,
-                  code: created.code,
-                  name: created.name,
-                  supplierId: null,
-                },
-              ],
-        );
-        setValue("projectId", created.id, { shouldValidate: true, shouldDirty: true });
-      }}
     />
     </>
   );

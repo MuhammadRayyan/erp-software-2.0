@@ -33,7 +33,7 @@ export default async function OrderListPage({
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Sales Orders" description="Draft, issue, and track customer orders.">
+      <PageHeader title="Sales Orders">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/orders/new`}>
             <Plus className="size-4" /> New Order

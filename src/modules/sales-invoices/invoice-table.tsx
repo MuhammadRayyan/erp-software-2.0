@@ -603,7 +603,6 @@ export function InvoiceTable({
                 selectedInvoices
               );
             }}
-            onPrintSelected={() => window.print()}
             onDeleteSelected={selectedDrafts.length > 0 && selectedDrafts.length === selectedCount ? () => setConfirmModal({ type: "delete", open: true }) : undefined}
             deleteLabel={`Delete Drafts (${selectedDrafts.length})`}
             isDeleting={isPending}

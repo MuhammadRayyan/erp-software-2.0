@@ -254,7 +254,6 @@ export default async function OverviewPage({
       <div className="page-header">
         <div>
           <h1 className="page-title">Overview</h1>
-          <p className="page-description">A practical accounting snapshot of {access.business.name}.</p>
         </div>
       </div>
 

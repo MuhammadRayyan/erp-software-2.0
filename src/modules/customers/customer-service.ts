@@ -6,7 +6,8 @@ import { customers } from "@/core/db/business-schema";
 import { saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { customerInputSchema, type CustomerInput } from "./customer-input";
 import { partyIdentityColumns } from "@/core/validation/party-schemas";
-import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency } from "@/modules/currency/currency";
+import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import type { ListSortDir } from "@/lib/list-query-params";
 import {
@@ -162,7 +163,7 @@ export function getCustomer(businessId: string, userId: string, customerId: stri
 }
 
 /** Maps parsed form input to customer columns (empty strings become NULL). */
-function customerColumns(data: ReturnType<typeof customerInputSchema.parse>) {
+function customerColumns(data: ReturnType<typeof customerInputSchema.parse>, baseMinorUnit: number) {
   return {
     name: data.name,
     email: data.email || null,
@@ -172,7 +173,7 @@ function customerColumns(data: ReturnType<typeof customerInputSchema.parse>) {
     einvoicePartyKind: data.einvoicePartyKind,
     deliveryAddress: data.deliveryAddress || null,
     paymentTermsDays: data.paymentTermsDays,
-    creditLimitMinor: data.creditLimitMinor ?? null,
+    creditLimitMinor: data.creditLimit ? parseCurrencyAmountToMinor(data.creditLimit, baseMinorUnit, "Credit limit") : null,
     isActive: data.isActive,
   };
 }
@@ -186,8 +187,8 @@ export function createCustomer(
   assertMutationPermission(businessId, userId, "sales", "create");
   const data = customerInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
-  const defaultCurrencyCode = data.defaultCurrencyCode || getBaseCurrency(context.sqlite).code;
-  getCurrency(context.sqlite, defaultCurrencyCode, true);
+  // Kept up to date by the database: the currency of the customer's latest document (base until then).
+  const base = getBaseCurrency(context.sqlite);
   const now = new Date().toISOString();
   const id = randomUUID();
   const insertCustomer = () =>
@@ -195,8 +196,8 @@ export function createCustomer(
       .insert(customers)
       .values({
         id,
-        ...customerColumns(data),
-        defaultCurrencyCode,
+        ...customerColumns(data, base.minor_unit),
+        defaultCurrencyCode: base.code,
         createdAt: now,
         updatedAt: now,
       })
@@ -235,16 +236,14 @@ export function updateCustomer(
   assertMutationPermission(businessId, userId, "sales", "edit");
   const data = customerInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
-  const defaultCurrencyCode = data.defaultCurrencyCode || getBaseCurrency(context.sqlite).code;
-  getCurrency(context.sqlite, defaultCurrencyCode, true);
+  const base = getBaseCurrency(context.sqlite);
   const current = getCustomer(businessId, userId, customerId);
   if (!current) throw new Error("CUSTOMER_NOT_FOUND");
   const updateCustomerRow = () =>
     context.db
       .update(customers)
       .set({
-        ...customerColumns(data),
-        defaultCurrencyCode,
+        ...customerColumns(data, base.minor_unit),
         updatedAt: new Date().toISOString(),
       })
       .where(eq(customers.id, customerId))

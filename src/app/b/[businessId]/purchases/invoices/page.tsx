@@ -76,7 +76,6 @@ export default async function PurchaseInvoicesPage({
       <LiveRefresh />
       <PageHeader
         title="Purchase Invoices"
-        description="Draft, post, pay, and inspect supplier bills."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/invoices/new`}>

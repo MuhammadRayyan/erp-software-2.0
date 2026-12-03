@@ -1,6 +1,8 @@
 import "server-only";
 
 import type Database from "better-sqlite3";
+import { randomUUID } from "node:crypto";
+import { plainTextToRichDoc } from "@/modules/document-sections/rich-text";
 import { runMigrations, type SqliteMigration } from "./migrations/runner";
 import { detectAndValidateBusinessBaseline } from "./migrations/business-baseline";
 
@@ -3583,7 +3585,262 @@ export const businessMigrations = [
         }
       },
     },
+    {
+      version: 56,
+      name: "drop_party_legal_name_and_quote_order_line_accounts",
+      // Customers and suppliers no longer have a separate legal name, and
+      // quotes and orders no longer carry a ledger account per line (only
+      // invoices post). Rebuilding the line tables needs foreign keys off.
+      foreignKeys: "off",
+      up: (sqlite) => migrateDropLegalNameAndTradeLineAccounts(sqlite),
+    },
+    {
+      version: 57,
+      name: "quote_order_draft_numbers_and_revision_tracking",
+      // Quotes and orders get their number when issued; drafts carry a
+      // reference from their own series (like invoices), so deleting a draft
+      // never leaves a gap. Revisions remember the status they had before being
+      // superseded and which revision they replaced, so "Make current" and
+      // deleting a draft revision restore the right one with its real status.
+      up: (sqlite) => migrateQuoteOrderDraftNumbers(sqlite),
+    },
+    {
+      version: 58,
+      name: "quote_content_and_terms_sections",
+      // Quotes can carry custom tables and text blocks, and terms &
+      // conditions as named sections chosen from a list kept in Settings.
+      // A quote's notes and terms move into sections called "Notes" and
+      // "Terms & Conditions" so nothing is lost.
+      up: (sqlite) => migrateQuoteContentAndTermsSections(sqlite),
+    },
   ] satisfies readonly SqliteMigration[];
+
+// ---------------------------------------------------------------------------
+// v58: custom sections and terms & conditions sections on sales quotes.
+const DEFAULT_TERMS_SECTIONS = [
+  ["terms-payment", "Payment Terms"],
+  ["terms-delivery", "Delivery Terms"],
+  ["terms-warranty", "Warranty Terms"],
+  ["terms-completion", "Completion"],
+  ["terms-validity", "Proposal Validity"],
+  ["terms-general-notes", "General Notes"],
+  ["terms-exclusions", "Exclusions"],
+  ["terms-force-majeure", "Force Majeure Disclaimer"],
+] as const;
+
+export function migrateQuoteContentAndTermsSections(sqlite: Database.Database) {
+  // Party currency triggers: recompute from the latest document (replaces the
+  // first v56 triggers, which followed whichever document was saved last).
+  installPartyCurrencyTriggers(sqlite);
+  const columns = (sqlite.prepare("PRAGMA table_info(sales_quotes)").all() as { name: string }[]).map((c) => c.name);
+  if (!columns.includes("content_sections")) sqlite.exec("ALTER TABLE sales_quotes ADD COLUMN content_sections TEXT;");
+  if (!columns.includes("terms_sections")) sqlite.exec("ALTER TABLE sales_quotes ADD COLUMN terms_sections TEXT;");
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS document_terms_sections (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      default_body TEXT,
+      default_on INTEGER NOT NULL DEFAULT 0,
+      position INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  const now = new Date().toISOString();
+  const insert = sqlite.prepare("INSERT OR IGNORE INTO document_terms_sections (id, name, default_body, default_on, position, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)");
+  DEFAULT_TERMS_SECTIONS.forEach(([id, name], index) => insert.run(id, name, null, 0, index + 1, now, now));
+
+  // Default notes/terms set for the quote form become sections ticked on new quotes.
+  const defaults = sqlite.prepare("SELECT payload_json FROM form_defaults WHERE form_type = 'sales-quote'").get() as { payload_json: string } | undefined;
+  let payload: { defaultNotes?: string; defaultTerms?: string } = {};
+  try {
+    payload = defaults ? JSON.parse(defaults.payload_json) : {};
+  } catch {
+    payload = {};
+  }
+  const extra: [string, string, string | undefined][] = [
+    ["terms-default-terms", "Terms & Conditions", payload.defaultTerms],
+    ["terms-default-notes", "Notes", payload.defaultNotes],
+  ];
+  extra.forEach(([id, name, text], index) => {
+    const body = plainTextToRichDoc(text);
+    if (body) insert.run(id, name, JSON.stringify(body), 1, index - 2, now, now);
+  });
+
+  // Existing quotes: notes and terms become sections.
+  const quotes = sqlite.prepare("SELECT id, notes, terms FROM sales_quotes WHERE (notes IS NOT NULL AND TRIM(notes) <> '') OR (terms IS NOT NULL AND TRIM(terms) <> '')").all() as { id: string; notes: string | null; terms: string | null }[];
+  const update = sqlite.prepare("UPDATE sales_quotes SET terms_sections = ?, notes = NULL, terms = NULL WHERE id = ?");
+  for (const quote of quotes) {
+    const sections = [
+      { id: randomUUID(), sourceId: null, title: "Terms & Conditions", body: plainTextToRichDoc(quote.terms) },
+      { id: randomUUID(), sourceId: null, title: "Notes", body: plainTextToRichDoc(quote.notes) },
+    ].filter((section) => section.body);
+    update.run(sections.length ? JSON.stringify(sections) : null, quote.id);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// v57: draft references for quotes/orders; revision restore tracking.
+const QUOTE_ORDER_DRAFT_SERIES = [
+  { table: "sales_quotes", setting: "sales_quote", prefix: "DRAFT-SQ-" },
+  { table: "sales_orders", setting: "sales_order", prefix: "DRAFT-SO-" },
+  { table: "purchase_quotes", setting: "purchase_quote", prefix: "DRAFT-PQ-" },
+  { table: "purchase_orders", setting: "purchase_order", prefix: "DRAFT-PO-" },
+] as const;
+
+export function migrateQuoteOrderDraftNumbers(sqlite: Database.Database) {
+  const columns = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+  const addColumn = (table: string, column: string, definition: string) => {
+    if (!columns(table).includes(column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  };
+  for (const series of QUOTE_ORDER_DRAFT_SERIES) {
+    addColumn("business_accounting_settings", `${series.setting}_draft_prefix`, `TEXT NOT NULL DEFAULT '${series.prefix}'`);
+    addColumn("business_accounting_settings", `${series.setting}_draft_next_number`, "INTEGER NOT NULL DEFAULT 1");
+    addColumn("business_accounting_settings", `${series.setting}_draft_padding`, "INTEGER NOT NULL DEFAULT 4");
+    addColumn(series.table, "draft_number", "TEXT");
+    addColumn(series.table, "superseded_from_status", "TEXT");
+    addColumn(series.table, "previous_revision_id", "TEXT");
+    sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${series.table}_draft_number_idx ON ${series.table}(draft_number) WHERE draft_number IS NOT NULL;`);
+  }
+  // Superseded revisions recorded before v57 were issued when replaced.
+  sqlite.exec(`
+    UPDATE sales_quotes SET superseded_from_status = 'sent' WHERE document_status = 'superseded' AND superseded_from_status IS NULL;
+    UPDATE purchase_quotes SET superseded_from_status = 'sent' WHERE document_status = 'superseded' AND superseded_from_status IS NULL;
+    UPDATE sales_orders SET superseded_from_status = 'active' WHERE document_status = 'superseded' AND superseded_from_status IS NULL;
+    UPDATE purchase_orders SET superseded_from_status = 'issued' WHERE status = 'superseded' AND superseded_from_status IS NULL;
+  `);
+}
+
+// ---------------------------------------------------------------------------
+// v56: no party legal name; no account on quote/order lines.
+export function migrateDropLegalNameAndTradeLineAccounts(sqlite: Database.Database) {
+  const columns = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+
+  // Draft sales documents that copied the customer's legal name now take the
+  // customer's name. Posted documents keep the buyer name they were issued
+  // with; rows locked by an issued e-invoice are skipped.
+  for (const table of ["sales_invoices", "sales_credit_notes"]) {
+    if (!columns(table).includes("customer_legal_name") || !columns("customers").includes("legal_name")) continue;
+    const draftOnly = columns(table).includes("document_status") ? "AND d.document_status = 'draft'" : "AND 0";
+    const rows = sqlite.prepare(`
+      SELECT d.id, c.name FROM ${table} d JOIN customers c ON c.id = d.customer_id
+      WHERE d.customer_legal_name IS NOT NULL AND d.customer_legal_name = c.legal_name AND c.legal_name <> c.name ${draftOnly}
+    `).all() as { id: string; name: string }[];
+    const update = sqlite.prepare(`UPDATE ${table} SET customer_legal_name = ? WHERE id = ?`);
+    for (const row of rows) {
+      try { update.run(row.name, row.id); } catch { /* locked by an issued e-invoice */ }
+    }
+  }
+  // Legal names that differed from the name are kept in the migration log.
+  const hasLog = Boolean(sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'data_migration_log'").get());
+  for (const table of ["customers", "suppliers"]) {
+    if (!columns(table).includes("legal_name")) continue;
+    if (hasLog) {
+      sqlite.prepare(`
+        INSERT INTO data_migration_log (migration_version, entity_type, entity_id, field, kept_value, dropped_value, note, created_at)
+        SELECT 56, ?, id, 'legal_name', name, legal_name, 'Separate legal name removed; the party name is used on documents and e-invoices.', ?
+        FROM ${table} WHERE legal_name IS NOT NULL AND TRIM(legal_name) <> '' AND legal_name <> name
+      `).run(table === "customers" ? "customer" : "supplier", new Date().toISOString());
+    }
+    sqlite.exec(`ALTER TABLE ${table} DROP COLUMN legal_name;`);
+  }
+
+  // Rebuild the quote/order line tables without their account column.
+  const lineTables: [string, string][] = [
+    ["sales_quote_lines", "sales_account_id"],
+    ["sales_order_lines", "sales_account_id"],
+    ["purchase_quote_lines", "expense_account_id"],
+    ["purchase_order_lines", "expense_account_id"],
+  ];
+  for (const [table, column] of lineTables) {
+    const existing = columns(table);
+    if (!existing.includes(column)) continue;
+    const createSql = (sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as { sql: string }).sql;
+    const withoutColumn = createSql.replace(new RegExp(`\\n\\s*"?${column}"?\\s+TEXT(?:\\s+NOT NULL)?\\s+REFERENCES accounts\\(id\\),`), "");
+    if (withoutColumn === createSql) throw new Error(`v56: could not remove ${column} from ${table}`);
+    const tempName = `${table}_v56`;
+    const createTemp = withoutColumn.replace(/^CREATE\s+TABLE\s+"?[A-Za-z_]+"?/i, `CREATE TABLE "${tempName}"`);
+    const dependents = sqlite
+      .prepare("SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL")
+      .all(table) as { sql: string }[];
+    const kept = existing.filter((name) => name !== column).map((name) => `"${name}"`).join(", ");
+    sqlite.exec(createTemp);
+    sqlite.exec(`INSERT INTO "${tempName}" (${kept}) SELECT ${kept} FROM "${table}";`);
+    sqlite.exec(`DROP TABLE "${table}";`);
+    sqlite.exec(`ALTER TABLE "${tempName}" RENAME TO "${table}";`);
+    for (const dependent of dependents) sqlite.exec(dependent.sql);
+  }
+  for (const [table] of lineTables) {
+    const problems = sqlite.prepare(`PRAGMA foreign_key_check("${table}")`).all();
+    if (problems.length) throw new Error(`v56: foreign key check failed for ${table} (${problems.length} rows)`);
+  }
+
+  // A party's currency is no longer typed in: it follows the currency of its
+  // latest quote, order, invoice or note, so the next document starts there.
+  const base = sqlite.prepare("SELECT code, minor_unit FROM currencies WHERE is_base = 1").get() as { code: string; minor_unit: number } | undefined;
+  const documentTables = PARTY_DOCUMENT_TABLES;
+  if (base) {
+    for (const partyTable of ["customers", "suppliers"] as const) {
+      const partyColumn = partyTable === "customers" ? "customer_id" : "supplier_id";
+      const latest = documentTables
+        .filter(([, owner]) => owner === partyTable)
+        .map(([table]) => `SELECT currency_code, created_at FROM ${table} WHERE ${partyColumn} = p.id`)
+        .join(" UNION ALL ");
+      sqlite.exec(`
+        UPDATE ${partyTable} AS p SET default_currency_code = COALESCE(
+          (SELECT currency_code FROM (${latest}) ORDER BY created_at DESC LIMIT 1),
+          '${base.code.replace(/'/g, "")}'
+        );
+      `);
+    }
+    // Credit limits were saved as typed (e.g. 50000) but read as minor units.
+    sqlite.prepare("UPDATE customers SET credit_limit_minor = credit_limit_minor * ? WHERE credit_limit_minor IS NOT NULL")
+      .run(10 ** base.minor_unit);
+  }
+  installPartyCurrencyTriggers(sqlite);
+}
+
+const PARTY_DOCUMENT_TABLES: [string, "customers" | "suppliers", "customer_id" | "supplier_id"][] = [
+    ["sales_quotes", "customers", "customer_id"],
+    ["sales_orders", "customers", "customer_id"],
+    ["sales_invoices", "customers", "customer_id"],
+    ["sales_credit_notes", "customers", "customer_id"],
+    ["purchase_quotes", "suppliers", "supplier_id"],
+    ["purchase_orders", "suppliers", "supplier_id"],
+    ["purchase_invoices", "suppliers", "supplier_id"],
+    ["debit_notes", "suppliers", "supplier_id"],
+];
+
+/**
+ * A party's currency follows its latest quote, order, invoice or note (by
+ * creation). Recomputed whenever one is added, deleted or changes currency, so
+ * re-saving an older document does not move it.
+ */
+export function installPartyCurrencyTriggers(sqlite: Database.Database) {
+  const base = sqlite.prepare("SELECT code FROM currencies WHERE is_base = 1").get() as { code: string } | undefined;
+  const fallback = base ? `'${base.code.replace(/'/g, "")}'` : "NULL";
+  for (const [table, partyTable, partyColumn] of PARTY_DOCUMENT_TABLES) {
+    const latest = (ref: "NEW" | "OLD") =>
+      PARTY_DOCUMENT_TABLES.filter(([, owner]) => owner === partyTable)
+        .map(([other]) => `SELECT currency_code, created_at FROM ${other} WHERE ${partyColumn} = ${ref}.${partyColumn}`)
+        .join(" UNION ALL ");
+    const recompute = (ref: "NEW" | "OLD") =>
+      `UPDATE ${partyTable} SET default_currency_code = COALESCE((SELECT currency_code FROM (${latest(ref)}) ORDER BY created_at DESC LIMIT 1), ${fallback}, default_currency_code) WHERE id = ${ref}.${partyColumn};`;
+    sqlite.exec(`
+      DROP TRIGGER IF EXISTS ${table}_party_currency_insert;
+      DROP TRIGGER IF EXISTS ${table}_party_currency_update;
+      DROP TRIGGER IF EXISTS ${table}_party_currency_delete;
+      CREATE TRIGGER ${table}_party_currency_insert AFTER INSERT ON ${table}
+      BEGIN ${recompute("NEW")} END;
+      CREATE TRIGGER ${table}_party_currency_update AFTER UPDATE OF currency_code ON ${table}
+      WHEN NEW.currency_code IS NOT OLD.currency_code
+      BEGIN ${recompute("NEW")} END;
+      CREATE TRIGGER ${table}_party_currency_delete AFTER DELETE ON ${table}
+      BEGIN ${recompute("OLD")} END;
+    `);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // v54: email signatures. One business signature (email_settings) and an

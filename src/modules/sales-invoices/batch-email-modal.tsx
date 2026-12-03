@@ -128,7 +128,7 @@ export function BatchEmailModal({
           <div className="space-y-1.5">
             <div className="flex items-center gap-1.5">
               <label htmlFor="batch-note" className="text-[13px] font-medium text-foreground">
-                Note to customers <span className="font-normal text-muted-foreground">(optional)</span>
+                Note to customers
               </label>
               <InfoTip label="About the note">Added to every email, between the message and your signature.</InfoTip>
             </div>

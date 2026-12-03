@@ -239,7 +239,7 @@ export function GoodsReceiptForm({
           </div>
           <div className="space-y-1.5 md:col-span-2">
             <Label htmlFor="notes">
-              Notes <span className="font-normal text-muted-foreground">(optional)</span>
+              Notes
             </Label>
             <Textarea id="notes" rows={2} placeholder="Receiving and storage notes..." {...register("notes")} />
           </div>

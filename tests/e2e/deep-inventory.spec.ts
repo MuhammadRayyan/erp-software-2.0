@@ -19,7 +19,7 @@ test.describe('Deep Inventory Testing', () => {
     await page.getByRole('link', { name: 'Suppliers', exact: true }).click();
     await page.getByRole('link', { name: 'New Supplier' }).first().click();
     await page.getByLabel(/supplier name/i).first().fill(supplier);
-    await page.getByRole('button', { name: /create supplier/i }).click();
+    await page.getByRole('button', { name: /save supplier/i }).click();
     await expect(page.getByRole('heading', { name: supplier })).toBeVisible();
 
     await page.getByRole('link', { name: 'Customers', exact: true }).click();

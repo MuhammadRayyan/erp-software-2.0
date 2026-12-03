@@ -1,6 +1,7 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
-import { getBusinessDb } from "@/core/db/business";
+import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
+import { assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { purchaseOrderLines, purchaseOrders, suppliers } from "@/core/db/business-schema";
 import { purchaseOrderInputSchema, type PurchaseOrderInput } from "./purchase-order-input";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
@@ -9,6 +10,7 @@ import {
   cancelTradeDocument,
   closeTradeDocument,
   createTradeDocumentRevision,
+  makeTradeDocumentRevisionCurrent,
   deleteTradeDocument,
   issueTradeDocument,
   listTradeDocumentRevisions,
@@ -35,8 +37,6 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
   lines: {
     table: "purchase_order_lines",
     parentColumn: "purchase_order_id",
-    accountColumn: "expense_account_id",
-    accountField: "expenseAccountId",
     calculation: { accountTypeFilter: "expense", taxDirection: "purchases" },
     customFieldEntity: "purchase_order_line",
   },
@@ -78,6 +78,12 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
     if (source?.status === "pending_approval") {
       throw new Error("This purchase order is pending approval. Withdraw or reject it to draft before creating a revision.");
     }
+  },
+  liveDownstream(sqlite, orderId) {
+    const invoice = sqlite.prepare("SELECT internal_number FROM purchase_invoices WHERE purchase_order_id = ? AND document_status <> 'void' LIMIT 1").get(orderId) as { internal_number: string } | undefined;
+    if (invoice) return `purchase invoice ${invoice.internal_number}`;
+    const receipt = sqlite.prepare("SELECT receipt_number FROM goods_receipts WHERE purchase_order_id = ? AND document_status <> 'void' LIMIT 1").get(orderId) as { receipt_number: string } | undefined;
+    return receipt ? `goods receipt ${receipt.receipt_number}` : null;
   },
 };
 
@@ -130,8 +136,6 @@ export function getPurchaseOrder(businessId: string, userId: string, orderId: st
       return decoratePricedLine(line, lookups, {
         headerProjectId: header.order.projectId,
         customFields,
-        accountKey: "expenseAccount",
-        accountId: line.expenseAccountId,
         extra: { receivedMicros, remainingMicros: Math.max(0, line.quantityMicros - receivedMicros) },
       });
     }),
@@ -171,11 +175,15 @@ export function issuePendingPurchaseOrder(businessId: string, userId: string, or
     throw new Error(`Cannot issue purchase order in "${order.status}" status.`);
   }
   const now = new Date().toISOString();
-  context.db
-    .update(purchaseOrders)
-    .set({ status: "issued", issuedAt: now, updatedAt: now })
-    .where(eq(purchaseOrders.id, orderId))
-    .run();
+  runImmediateTransaction(context.sqlite, () => {
+    // An approved draft gets its purchase order number now.
+    assignFiscalNumberAtPosting(context.sqlite, "purchaseOrder", orderId);
+    context.db
+      .update(purchaseOrders)
+      .set({ status: "issued", issuedAt: now, updatedAt: now })
+      .where(eq(purchaseOrders.id, orderId))
+      .run();
+  });
 }
 
 export function revertPurchaseOrderToDraft(businessId: string, userId: string, orderId: string) {
@@ -207,6 +215,11 @@ export function deletePurchaseOrder(businessId: string, userId: string, orderId:
 
 export function createPurchaseOrderRevision(businessId: string, userId: string, sourceOrderId: string): string {
   return createTradeDocumentRevision(purchaseOrderDocument, businessId, userId, sourceOrderId);
+}
+
+/** Makes an earlier revision current again (e.g. the customer prefers R1). */
+export function makePurchaseOrderRevisionCurrent(businessId: string, userId: string, revisionId: string) {
+  return makeTradeDocumentRevisionCurrent(purchaseOrderDocument, businessId, userId, revisionId);
 }
 
 export function listPurchaseOrderRevisions(businessId: string, userId: string, orderId: string) {

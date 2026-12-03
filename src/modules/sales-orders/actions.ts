@@ -5,9 +5,10 @@ import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { salesOrderInputSchema } from "./sales-order-input";
-import { cancelSalesOrder, closeSalesOrder, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, type SalesOrderIntent } from "./sales-order-service";
+import { cancelSalesOrder, closeSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, type SalesOrderIntent } from "./sales-order-service";
 import { createInvoice } from "@/modules/sales-invoices/invoice-service";
 import { getBusinessDb } from "@/core/db/business";
+import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 import { addDaysIso } from "@/modules/tax/uae-vat-config";
@@ -16,6 +17,8 @@ import {
   documentCurrencyMinorUnit,
   exchangeRateToInput,
   pricedLinesToInput,
+  withLineAccount,
+  defaultInvoiceLineAccountId,
   revalidateDocumentPaths,
 } from "@/modules/documents/engine/document-action-helpers";
 
@@ -105,7 +108,7 @@ export async function convertSalesOrderToInvoiceAction(businessId: string, order
       notes: order.notes || "",
       terms: order.terms || "",
       ...exchangeRateToInput(order, "Manual"),
-      lines: pricedLinesToInput(orderData.lines, order.currencyCode, "salesAccountId"),
+      lines: withLineAccount(pricedLinesToInput(orderData.lines, order.currencyCode), "salesAccountId", defaultInvoiceLineAccountId(sqlite, "sales", getFormDefaults(businessId, user.id, "sales-invoice").defaultSalesAccountId)),
     }, "draft");
 
     // Automated status trigger: the invoiced order is completed.
@@ -148,11 +151,22 @@ export async function duplicateSalesOrderAction(businessId: string, orderId: str
       notes: order.notes || "",
       terms: order.terms || "",
       ...exchangeRateToInput(order, "Base"),
-      lines: pricedLinesToInput(orderData.lines, order.currencyCode, "salesAccountId", { minorUnit, customFields: true }),
+      lines: pricedLinesToInput(orderData.lines, order.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
   } catch (error) {
     return { error: actionErrorMessage(error, "The sales order could not be duplicated.") };
   }
   revalidateDocumentPaths(ordersPath(businessId), newOrderId);
   redirect(`${ordersPath(businessId)}/${newOrderId}?notice=Sales order duplicated as draft`);
+}
+
+export async function makeSalesOrderRevisionCurrentAction(businessId: string, revisionId: string) {
+  const { user } = await requirePermission(businessId, "sales", "edit");
+  try {
+    makeSalesOrderRevisionCurrent(businessId, user.id, revisionId);
+    revalidateDocumentPaths(ordersPath(businessId), revisionId);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The revision could not be made current.") };
+  }
 }

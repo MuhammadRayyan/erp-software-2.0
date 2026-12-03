@@ -40,7 +40,6 @@ test("Purchase Quotes Lifecycle, Revisions, and One-Click Conversions", async (s
   const supplierId = createSupplier(businessId, adminId, {
     name: "Industrial Suppliers Ltd",
     email: "supplier@industrialsupplies.com",
-    defaultCurrencyCode: "AED",
     isActive: true,
   });
 
@@ -72,7 +71,6 @@ test("Purchase Quotes Lifecycle, Revisions, and One-Click Conversions", async (s
             unitPrice: "100.00",
             discountType: "none",
             discountValue: "0",
-            expenseAccountId: expenseAccount,
             taxCodeId: vatCode,
             projectId: "",
           },
@@ -133,7 +131,6 @@ test("Purchase Quotes Lifecycle, Revisions, and One-Click Conversions", async (s
             unitPrice: "100.00",
             discountType: "percentage",
             discountValue: "15",
-            expenseAccountId: expenseAccount,
             taxCodeId: vatCode,
             projectId: "",
           },
@@ -200,7 +197,6 @@ test("Purchase Quotes Lifecycle, Revisions, and One-Click Conversions", async (s
             unitPrice: "90.00",
             discountType: "fixed",
             discountValue: "100.00",
-            expenseAccountId: expenseAccount,
             taxCodeId: vatCode,
             projectId: "",
           },
@@ -233,7 +229,6 @@ test("Purchase Quotes Lifecycle, Revisions, and One-Click Conversions", async (s
         discountType: (l.discountType as any) || "none",
         discountValue: l.discountValue || "0",
         unitPrice: (l.unitPriceMinor / 100).toFixed(2),
-        expenseAccountId: l.expenseAccountId || "",
         taxCodeId: l.taxCodeId || "",
         projectId: l.projectId || "",
       })),
@@ -285,7 +280,7 @@ test("Purchase Quotes Lifecycle, Revisions, and One-Click Conversions", async (s
         discountType: (l.discountType as any) || "none",
         discountValue: l.discountValue || "0",
         unitPrice: (l.unitPriceMinor / 100).toFixed(2),
-        expenseAccountId: l.expenseAccountId || "",
+        expenseAccountId: expenseAccount,
         taxCodeId: l.taxCodeId || "",
         projectId: l.projectId || "",
       })),

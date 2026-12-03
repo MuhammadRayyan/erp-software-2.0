@@ -73,9 +73,6 @@ test("UI & UX Productivity Enhancements", async (suite) => {
     const salesAccount = (
       sqlite.prepare("SELECT default_sales_account_id FROM business_accounting_settings LIMIT 1").get() as any
     ).default_sales_account_id;
-    const expenseAccount = (
-      sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1").get() as any
-    ).id;
     const vatCode = (
       sqlite.prepare("SELECT id FROM tax_codes WHERE rate_basis_points = 500 AND direction IN ('sales', 'both') LIMIT 1").get() as any
     ).id;
@@ -83,14 +80,12 @@ test("UI & UX Productivity Enhancements", async (suite) => {
     const customerId = createCustomer(businessId, adminId, {
       name: "UI Flow Customer",
       email: "flow@customer.com",
-      defaultCurrencyCode: "AED",
       isActive: true,
     });
 
     const supplierId = createSupplier(businessId, adminId, {
       name: "UI Flow Supplier",
       email: "flow@supplier.com",
-      defaultCurrencyCode: "AED",
       isActive: true,
     });
 
@@ -108,7 +103,6 @@ test("UI & UX Productivity Enhancements", async (suite) => {
             description: "Consulting & Scoping",
             quantity: "1",
             unitPrice: "500",
-            salesAccountId: salesAccount,
             taxCodeId: vatCode,
           },
         ],
@@ -135,7 +129,6 @@ test("UI & UX Productivity Enhancements", async (suite) => {
             description: "Consulting & Scoping",
             quantity: "1",
             unitPrice: "500",
-            salesAccountId: salesAccount,
             taxCodeId: vatCode,
           },
         ],
@@ -199,7 +192,6 @@ test("UI & UX Productivity Enhancements", async (suite) => {
             description: "Dedicated Server",
             quantity: "2",
             unitPrice: "1500",
-            expenseAccountId: expenseAccount,
             taxCodeId: vatCode,
           },
         ],
@@ -223,7 +215,6 @@ test("UI & UX Productivity Enhancements", async (suite) => {
             description: "Dedicated Server",
             quantity: "2",
             unitPrice: "1500",
-            expenseAccountId: expenseAccount,
             taxCodeId: vatCode,
           },
         ],

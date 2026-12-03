@@ -1,3 +1,5 @@
+import type { ContentSection, DocumentTermsSection } from "@/modules/document-sections/sections";
+
 export interface DocumentTemplateLine {
   description: string;
   quantity: string;
@@ -36,6 +38,10 @@ export interface DocumentTemplateData {
   total: string;
   notes?: string;
   terms?: string;
+  /** Custom tables and text blocks printed above or below the line items (quotes). */
+  contentSections?: ContentSection[];
+  /** Terms & conditions sections (quotes); printed in place of notes and terms. */
+  termsSections?: DocumentTermsSection[];
   foreignDetail?: string;
   customFields?: Array<{ name: string; value: string }>;
   status?: string;

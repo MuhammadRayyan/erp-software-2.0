@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
@@ -37,7 +36,6 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
     );
   }
   const customers = listCustomers(businessId, user.id);
-  const salesAccounts = getSalesAccountOptions(businessId, user.id);
   const taxCodes = getActiveTaxCodes(businessId, user.id).filter((code) => code.vatCategory && ["sales", "both"].includes(code.direction));
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
@@ -57,16 +55,15 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
         { label: "Edit" },
       ]}
     />
-    <div className="mb-7"><h1 className="page-title">Edit Sales Order</h1><p className="page-description">Update the draft or active order details.</p></div>
+    <div className="mb-7"><h1 className="page-title">Edit Sales Order</h1></div>
     <SalesOrderForm
       businessId={businessId}
       orderId={orderId}
       status={record.order.documentStatus}
       customers={customers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
-      salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects.map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id }))}
-      items={items.map(({ id, sku, name, salesPriceMinor, salesAccountId }) => ({ id, sku, name, salesPriceMinor, salesAccountId }))}
+      items={items.map(({ id, sku, name, salesPriceMinor }) => ({ id, sku, name, salesPriceMinor }))}
       quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
       currency={access.business.currency}
       lineCustomFields={lineCustomFields}
@@ -93,7 +90,6 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
           unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
           discountType: line.discountType ?? "none",
           discountValue: line.discountValue ?? "0",
-          salesAccountId: line.salesAccountId,
           taxCodeId: line.taxCodeId,
           projectId: line.projectId ?? "",
           customFields: line.customFields ?? {},

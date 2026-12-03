@@ -6,6 +6,8 @@ import { PaymentTermsManager } from "@/modules/payment-terms/components/payment-
 import { listUnitsOfMeasure } from "@/modules/units-of-measure/uom-service";
 import { UomManager } from "@/modules/units-of-measure/components/uom-manager";
 import { FormDefaultsSection } from "../_sections/form-defaults";
+import { listTermsSectionSettings } from "@/modules/document-sections/terms-settings-service";
+import { TermsSettingsManager } from "@/modules/document-sections/components/terms-settings-manager";
 
 export const metadata = { title: "Document defaults" };
 
@@ -17,7 +19,7 @@ export default async function DocumentDefaultsPage({ params }: { params: Promise
     <SettingsShell
       businessId={businessId}
       title="Document defaults"
-      description="What new documents start with: fields and notes, payment terms and units."
+      description="What new documents start with: fields and notes, payment terms, terms & conditions and units."
     >
       <SettingsTabs
         ariaLabel="Document defaults sections"
@@ -27,6 +29,11 @@ export default async function DocumentDefaultsPage({ params }: { params: Promise
             value: "payment-terms",
             label: "Payment terms",
             content: <PaymentTermsManager businessId={businessId} terms={listPaymentTerms(businessId)} />,
+          },
+          {
+            value: "terms",
+            label: "Terms & conditions",
+            content: <TermsSettingsManager businessId={businessId} sections={listTermsSectionSettings(businessId, user.id)} />,
           },
           {
             value: "units",

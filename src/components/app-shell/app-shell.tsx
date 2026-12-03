@@ -205,11 +205,12 @@ function buildCommands(
   }
   if (canCreate("banking") && isNavPathVisible("/banking/accounts", hiddenNavPaths)) {
     actions.push(
-      { group: "Create", label: "New Bank Account", hint: "Create", icon: Banknote, keywords: "new create add bank account cash", onSelect: go("/banking/accounts/new") },
+      { group: "Create", label: "New Bank Account", hint: "Create", icon: Banknote, keywords: "new create add bank account", onSelect: go("/banking/accounts/new?type=bank") },
+      { group: "Create", label: "New Cash Account", hint: "Create", icon: Banknote, keywords: "new create add cash account petty", onSelect: go("/banking/accounts/new?type=cash") },
       { group: "Create", label: "New Bank Transaction", hint: "Create", icon: Banknote, keywords: "new create add bank transaction money in out", onSelect: go("/banking/transactions/new") },
     );
     if (canPost("banking")) {
-      actions.push({ group: "Create", label: "New Bank Transfer", hint: "Create", icon: ArrowRightLeft, keywords: "new create add bank transfer inter account", onSelect: go("/banking/transfers/new") });
+      actions.push({ group: "Create", label: "New Transfer", hint: "Create", icon: ArrowRightLeft, keywords: "new create add bank transfer inter account", onSelect: go("/banking/transfers/new") });
     }
   }
   if (canCreate("projects") && isNavPathVisible("/projects", hiddenNavPaths)) {

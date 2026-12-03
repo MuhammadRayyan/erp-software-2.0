@@ -14,10 +14,9 @@ test.describe('Evaluation Suite E: Currency & Multi-Currency', () => {
     const itemName = `Item ${ts}`;
     const businessId = page.url().match(/\/b\/([^/]+)/)?.[1] || "demo";
 
-    // Create USD Customer
+    // Create a customer (the document currency is chosen on each document)
     await page.goto(`/b/${businessId}/customers/new`);
     await page.getByLabel(/customer name/i).first().fill(customerName);
-    await page.getByLabel(/currency/i).selectOption({ value: 'USD' });
     await page.locator('button[type="submit"]').click();
     await expect(page.getByRole('heading', { name: customerName, exact: true })).toBeVisible({ timeout: 15000 });
 
@@ -33,6 +32,8 @@ test.describe('Evaluation Suite E: Currency & Multi-Currency', () => {
     await page.waitForTimeout(2000);
     await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customerName);
     await expect(page.getByLabel(/customer/i).first()).not.toHaveAttribute('data-value', '');
+    await selectComboboxOption(page, page.locator('#currencyCode'), 'USD');
+    await expect(page.locator('#currencyCode')).toHaveAttribute('data-value', 'USD');
     await selectComboboxOption(page, page.getByLabel(/Line 1 inventory item/i), itemName);
     await page.waitForTimeout(1000); // Wait for form re-render after item selection
     

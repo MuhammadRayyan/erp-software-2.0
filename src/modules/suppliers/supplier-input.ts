@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  defaultCurrencyCodeSchema,
   normalisePartyIdentity,
   partyIdentityShape,
   phoneSchema,
@@ -10,7 +9,6 @@ import {
 const optionalEmail = z.union([z.literal(""), z.email("Enter a valid email address")]);
 
 export const supplierInputSchema = z.object({
-  defaultCurrencyCode: defaultCurrencyCodeSchema,
   name: z.string().trim().min(2, "Enter a supplier name").max(160),
   email: optionalEmail.optional().default(""),
   phone: phoneSchema,

@@ -36,8 +36,8 @@ test.describe('Navigation & Rendering', () => {
   });
 
   test('Banking Accounts page loads', async ({ page }) => {
-    await page.getByRole('link', { name: 'Bank Accounts', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Bank Accounts', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Accounts', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
   });
 
   test('Accounting Journal Entries page loads', async ({ page }) => {

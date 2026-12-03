@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { PurchaseOrderForm } from "@/modules/purchase-orders/purchase-order-form";
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
@@ -46,7 +45,6 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
     );
   }
   const suppliers = listActiveSuppliers(businessId, user.id);
-  const accounts = getExpenseAccountOptions(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter((tax) => ["purchases", "both"].includes(tax.direction) && tax.vatCategory);
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
@@ -68,14 +66,12 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
       />
       <div className="mb-7">
         <h1 className="page-title">Edit Purchase Order</h1>
-        <p className="page-description">Updates remain operational and do not create journal entries.</p>
       </div>
       <PurchaseOrderForm
         businessId={businessId}
         orderId={orderId}
         status={record.order.status}
         suppliers={suppliers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
-        expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
         items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }))}
@@ -105,7 +101,6 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
             unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
             discountType: line.discountType ?? "none",
             discountValue: line.discountValue ?? "0",
-            expenseAccountId: line.expenseAccountId ?? "",
             taxCodeId: line.taxCodeId,
             projectId: line.projectId ?? "",
             customFields: line.customFields ?? {},

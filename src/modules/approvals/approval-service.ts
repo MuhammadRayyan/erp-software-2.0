@@ -237,7 +237,7 @@ export function approveDocumentRequest(
 
   const entityType = String(reqRow.entity_type) as ApprovalEntityType;
   const entityId = String(reqRow.entity_id);
-  const entityNumber = String(reqRow.entity_number);
+  let entityNumber = String(reqRow.entity_number);
   const requestedBy = String(reqRow.requested_by);
   const cfg = getEntityConfig(entityType);
 
@@ -281,6 +281,12 @@ export function approveDocumentRequest(
       postPendingPurchaseInvoice(businessId, userId, entityId);
     } else if (entityType === "purchase_order") {
       issuePendingPurchaseOrder(businessId, userId, entityId);
+      // Approval gave it its number in place of the draft reference.
+      const issued = sqlite.prepare("SELECT order_number FROM purchase_orders WHERE id = ?").get(entityId) as { order_number: string } | undefined;
+      if (issued && issued.order_number !== entityNumber) {
+        entityNumber = issued.order_number;
+        sqlite.prepare("UPDATE approval_requests SET entity_number = ? WHERE id = ?").run(entityNumber, requestId);
+      }
     } else if (entityType === "receipt") {
       postPendingReceipt(businessId, userId, entityId);
     } else if (entityType === "supplier_payment") {

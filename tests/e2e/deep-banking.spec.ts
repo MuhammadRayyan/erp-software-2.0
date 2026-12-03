@@ -11,9 +11,11 @@ test.describe('Deep Banking Testing', () => {
     test.setTimeout(120000); // 2 minutes timeout for this long workflow
 
     // Navigate to Banking
-    await page.getByLabel('Business modules').getByRole('link', { name: 'Bank Accounts', exact: true }).click();
+    await page.getByLabel('Business modules').getByRole('link', { name: 'Accounts', exact: true }).click();
 
-    // 2. Perform a transfer
+    // 2. Perform a transfer (started from an account page)
+    await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
+    await page.locator('table tbody tr').nth(0).getByRole('link').first().click();
     await page.getByRole('link', { name: 'Transfer', exact: true }).click();
     await selectComboboxByIndex(page, page.getByLabel(/from account/i), 1);
     await selectComboboxByIndex(page, page.getByLabel(/to account/i), 2);
@@ -24,7 +26,8 @@ test.describe('Deep Banking Testing', () => {
     await expect(page.getByText('Posted').first()).toBeVisible();
 
     // 3. Perform a manual receipt (Money In)
-    await page.getByLabel('Business modules').getByRole('link', { name: 'Bank Accounts', exact: true }).click();
+    await page.getByLabel('Business modules').getByRole('link', { name: 'Accounts', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
     await page.locator('table tbody tr').nth(0).getByRole('link').first().click();
     await page.getByRole('link', { name: 'New Transaction' }).first().click();
     await page.waitForTimeout(2000);
@@ -38,7 +41,8 @@ test.describe('Deep Banking Testing', () => {
     await expect(page.getByText(/Transaction posted|POSTED/i).first()).toBeVisible({ timeout: 15000 });
 
     // 4. Perform a manual payment (Money Out)
-    await page.getByLabel('Business modules').getByRole('link', { name: 'Bank Accounts', exact: true }).click();
+    await page.getByLabel('Business modules').getByRole('link', { name: 'Accounts', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
     await page.locator('table tbody tr').nth(0).getByRole('link').first().click();
     await page.getByRole('link', { name: 'New Transaction' }).first().click();
     await page.waitForTimeout(2000);

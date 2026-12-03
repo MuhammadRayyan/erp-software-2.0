@@ -518,7 +518,6 @@ test("Top-Down Rigorous Edge Cases & Stress Invariants Suite", async (suite) => 
             description: "Initial Quote Item",
             quantity: "1",
             unitPrice: "1500.00",
-            salesAccountId: salesAccount,
             taxCodeId: standardVat.id,
           },
         ],

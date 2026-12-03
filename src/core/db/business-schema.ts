@@ -63,7 +63,6 @@ export const customers = sqliteTable("customers", {
   name: text("name").notNull(),
   email: text("email"),
   phone: text("phone"),
-  legalName: text("legal_name"),
   trn: text("trn"),
   legalRegistrationIdentifier: text("legal_registration_identifier"),
   legalRegistrationType: text("legal_registration_type"),
@@ -93,7 +92,6 @@ export const suppliers = sqliteTable("suppliers", {
   name: text("name").notNull(),
   email: text("email"),
   phone: text("phone"),
-  legalName: text("legal_name"),
   trn: text("trn"),
   legalRegistrationIdentifier: text("legal_registration_identifier"),
   legalRegistrationType: text("legal_registration_type"),
@@ -222,6 +220,18 @@ export const accountingSettings = sqliteTable("business_accounting_settings", {
   salesOrderPrefix: text("sales_order_prefix").notNull().default("SO-"),
   salesOrderNextNumber: integer("sales_order_next_number").notNull().default(1),
   salesOrderPadding: integer("sales_order_padding").notNull().default(4),
+  salesQuoteDraftPrefix: text("sales_quote_draft_prefix").notNull().default("DRAFT-SQ-"),
+  salesQuoteDraftNextNumber: integer("sales_quote_draft_next_number").notNull().default(1),
+  salesQuoteDraftPadding: integer("sales_quote_draft_padding").notNull().default(4),
+  salesOrderDraftPrefix: text("sales_order_draft_prefix").notNull().default("DRAFT-SO-"),
+  salesOrderDraftNextNumber: integer("sales_order_draft_next_number").notNull().default(1),
+  salesOrderDraftPadding: integer("sales_order_draft_padding").notNull().default(4),
+  purchaseQuoteDraftPrefix: text("purchase_quote_draft_prefix").notNull().default("DRAFT-PQ-"),
+  purchaseQuoteDraftNextNumber: integer("purchase_quote_draft_next_number").notNull().default(1),
+  purchaseQuoteDraftPadding: integer("purchase_quote_draft_padding").notNull().default(4),
+  purchaseOrderDraftPrefix: text("purchase_order_draft_prefix").notNull().default("DRAFT-PO-"),
+  purchaseOrderDraftNextNumber: integer("purchase_order_draft_next_number").notNull().default(1),
+  purchaseOrderDraftPadding: integer("purchase_order_draft_padding").notNull().default(4),
   projectPrefix: text("project_prefix").notNull().default("PRJ-"),
   projectNextNumber: integer("project_next_number").notNull().default(1),
   projectPadding: integer("project_padding").notNull().default(4),
@@ -296,6 +306,20 @@ export const paymentTerms = sqliteTable("payment_terms", {
   days: integer("days").notNull().default(30),
   isEom: integer("is_eom", { mode: "boolean" }).notNull().default(false),
   isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+/** Terms & conditions sections offered on quotes (Payment Terms, Warranty, ...). */
+export const documentTermsSections = sqliteTable("document_terms_sections", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  /** Default text (formatted-text JSON) copied onto a document when the section is ticked. */
+  defaultBody: text("default_body"),
+  /** Ticked automatically on new documents. */
+  defaultOn: integer("default_on", { mode: "boolean" }).notNull().default(false),
+  position: integer("position").notNull().default(0),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
@@ -739,8 +763,15 @@ export const purchaseOrders = sqliteTable(
   
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
     purchaseQuoteId: text("purchase_quote_id"),
+    /** Draft reference while the document is a draft; kept after it is issued. */
+    draftNumber: text("draft_number"),
+    /** Status the revision had when a newer revision superseded it (restored by "Make current"). */
+    supersededFromStatus: text("superseded_from_status"),
+    /** Revision that was current when this revision was created (restored when this draft is deleted). */
+    previousRevisionId: text("previous_revision_id"),
   },
   (table) => [
+    uniqueIndex("purchase_orders_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     unique("purchase_order_number_idx").on(table.orderNumber),
     index("purchase_order_supplier_idx").on(table.supplierId),
     index("purchase_order_project_idx").on(table.projectId),
@@ -757,7 +788,6 @@ export const purchaseOrderLines = sqliteTable(
     description: text("description").notNull(),
     quantityMicros: integer("quantity_micros").notNull(),
     unitPriceMinor: integer("unit_price_minor").notNull(),
-    expenseAccountId: text("expense_account_id").references(() => accounts.id),
     taxCodeId: text("tax_code_id").notNull().references(() => taxCodes.id),
     projectId: text("project_id").references(() => projects.id),
     itemId: text("item_id").references(() => inventoryItems.id),
@@ -2063,8 +2093,19 @@ export const salesQuotes = sqliteTable(
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    /** Draft reference while the document is a draft; kept after it is issued. */
+    draftNumber: text("draft_number"),
+    /** Status the revision had when a newer revision superseded it (restored by "Make current"). */
+    supersededFromStatus: text("superseded_from_status"),
+    /** Revision that was current when this revision was created (restored when this draft is deleted). */
+    previousRevisionId: text("previous_revision_id"),
+    /** Custom tables and text blocks printed above or below the line items (JSON). */
+    contentSections: text("content_sections"),
+    /** Terms & conditions sections (JSON), copied from Settings and edited per quote. */
+    termsSections: text("terms_sections"),
   },
   (table) => [
+    uniqueIndex("sales_quotes_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     uniqueIndex("sales_quote_number_idx").on(table.quoteNumber),
     index("sales_quote_customer_idx").on(table.customerId),
     index("sales_quote_project_idx").on(table.projectId),
@@ -2086,9 +2127,6 @@ export const salesQuoteLines = sqliteTable(
     unitPriceMinor: integer("unit_price_minor").notNull(),
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
     discountValue: text("discount_value").notNull().default("0"),
-    salesAccountId: text("sales_account_id")
-      .notNull()
-      .references(() => accounts.id),
     taxCodeId: text("tax_code_id")
       .notNull()
       .references(() => taxCodes.id),
@@ -2143,8 +2181,15 @@ export const salesOrders = sqliteTable(
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    /** Draft reference while the document is a draft; kept after it is issued. */
+    draftNumber: text("draft_number"),
+    /** Status the revision had when a newer revision superseded it (restored by "Make current"). */
+    supersededFromStatus: text("superseded_from_status"),
+    /** Revision that was current when this revision was created (restored when this draft is deleted). */
+    previousRevisionId: text("previous_revision_id"),
   },
   (table) => [
+    uniqueIndex("sales_orders_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     uniqueIndex("sales_order_number_idx").on(table.orderNumber),
     index("sales_order_customer_idx").on(table.customerId),
     index("sales_order_project_idx").on(table.projectId),
@@ -2164,9 +2209,6 @@ export const salesOrderLines = sqliteTable(
     unitPriceMinor: integer("unit_price_minor").notNull(),
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
     discountValue: text("discount_value").notNull().default("0"),
-    salesAccountId: text("sales_account_id")
-      .notNull()
-      .references(() => accounts.id),
     taxCodeId: text("tax_code_id")
       .notNull()
       .references(() => taxCodes.id),
@@ -2382,8 +2424,15 @@ export const purchaseQuotes = sqliteTable(
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    /** Draft reference while the document is a draft; kept after it is issued. */
+    draftNumber: text("draft_number"),
+    /** Status the revision had when a newer revision superseded it (restored by "Make current"). */
+    supersededFromStatus: text("superseded_from_status"),
+    /** Revision that was current when this revision was created (restored when this draft is deleted). */
+    previousRevisionId: text("previous_revision_id"),
   },
   (table) => [
+    uniqueIndex("purchase_quotes_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     unique("purchase_quote_number_idx").on(table.quoteNumber),
     index("purchase_quote_supplier_idx").on(table.supplierId),
     index("purchase_quote_project_idx").on(table.projectId),
@@ -2405,9 +2454,6 @@ export const purchaseQuoteLines = sqliteTable(
     unitPriceMinor: integer("unit_price_minor").notNull(),
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
     discountValue: text("discount_value").notNull().default("0"),
-    expenseAccountId: text("expense_account_id")
-      .notNull()
-      .references(() => accounts.id),
     taxCodeId: text("tax_code_id")
       .notNull()
       .references(() => taxCodes.id),
