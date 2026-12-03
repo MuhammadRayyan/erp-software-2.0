@@ -28,11 +28,6 @@ import {
   useDocumentColumnVisibility,
 } from "@/components/documents";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { useActionPermission } from "@/components/permissions-provider";
-import {
-  QuickCreateCustomerDialog,
-  QuickCreateProjectDialog,
-} from "@/components/documents/quick-create-modals";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -82,8 +77,6 @@ export function CreditNoteForm({
   initial: CreditNoteInput;
 }) {
   const router = useRouter();
-  const canCreateCustomer = useActionPermission("create", "sales");
-  const canCreateProject = useActionPermission("create", "projects");
   const [customerList, setCustomerList] = useState(customers);
   useEffect(() => {
     setCustomerList(customers);
@@ -92,10 +85,6 @@ export function CreditNoteForm({
   useEffect(() => {
     setProjectList(projects);
   }, [projects]);
-  const [quickCreateCustomerOpen, setQuickCreateCustomerOpen] = useState(false);
-  const [quickCreateCustomerSeed, setQuickCreateCustomerSeed] = useState("");
-  const [quickCreateProjectOpen, setQuickCreateProjectOpen] = useState(false);
-  const [quickCreateProjectSeed, setQuickCreateProjectSeed] = useState("");
   const [serverError, setServerError] = useState("");
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
     () =>
@@ -214,7 +203,6 @@ export function CreditNoteForm({
     <DocumentWorkspaceLayout
       serverError={serverError}
       headerTitle="Credit details"
-      headerSubtitle="A posted credit reverses Sales and output VAT while reducing Accounts Receivable."
       header={
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">
@@ -239,17 +227,6 @@ export function CreditNoteForm({
                   }}
                   placeholder="Choose a customer…"
                   searchPlaceholder="Search customer..."
-                  createAction={
-                    canCreateCustomer
-                      ? {
-                          label: "New Customer",
-                          onTrigger: (query) => {
-                            setQuickCreateCustomerSeed(query);
-                            setQuickCreateCustomerOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                 />
               )}
             />
@@ -358,17 +335,6 @@ export function CreditNoteForm({
                   clearLabel="No project"
                   placeholder="No project"
                   searchPlaceholder="Search project..."
-                  createAction={
-                    canCreateProject
-                      ? {
-                          label: "New Project",
-                          onTrigger: (query) => {
-                            setQuickCreateProjectSeed(query);
-                            setQuickCreateProjectOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                 />
               )}
             />
@@ -384,7 +350,6 @@ export function CreditNoteForm({
         </div>
       }
       linesTitle="Credited items"
-      linesSubtitle="Use the original revenue, VAT, and Project allocations for a clean reversal."
       linesActions={
         <div className="flex items-center gap-2">
           <Label htmlFor="globalTax" className="text-sm font-medium whitespace-nowrap">Default Tax:</Label>
@@ -522,44 +487,6 @@ export function CreditNoteForm({
           )}
         </DocumentFormFooter>
       }
-    />
-    <QuickCreateCustomerDialog
-      businessId={businessId}
-      open={quickCreateCustomerOpen}
-      onOpenChange={setQuickCreateCustomerOpen}
-      initialName={quickCreateCustomerSeed}
-      defaultCurrencyCode={currencyCode}
-      onCreated={(created) => {
-        setCustomerList((prev) =>
-          prev.some((c) => c.id === created.id) ? prev : [...prev, { id: created.id, name: created.name }],
-        );
-        setValue("customerId", created.id, { shouldValidate: true, shouldDirty: true });
-        setValue("sourceInvoiceId", "");
-      }}
-    />
-    <QuickCreateProjectDialog
-      businessId={businessId}
-      open={quickCreateProjectOpen}
-      onOpenChange={setQuickCreateProjectOpen}
-      initialName={quickCreateProjectSeed}
-      defaultCustomerId={customerId || undefined}
-      customers={customerList}
-      onCreated={(created) => {
-        setProjectList((prev) =>
-          prev.some((p) => p.id === created.id)
-            ? prev
-            : [
-                ...prev,
-                {
-                  id: created.id,
-                  code: created.code,
-                  name: created.name,
-                  customerId: created.customerId,
-                },
-              ],
-        );
-        setValue("projectId", created.id, { shouldValidate: true, shouldDirty: true });
-      }}
     />
     </>
   );

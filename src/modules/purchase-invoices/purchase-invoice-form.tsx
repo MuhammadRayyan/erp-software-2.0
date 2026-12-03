@@ -33,11 +33,6 @@ import {
   useDocumentColumnVisibility,
 } from "@/components/documents";
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
-import {
-  QuickCreateItemDialog,
-  QuickCreateProjectDialog,
-  QuickCreateSupplierDialog,
-} from "@/components/documents/quick-create-modals";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
@@ -108,9 +103,6 @@ export function PurchaseInvoiceForm({
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
   const canPost = useActionPermission("post");
-  const canCreateSupplier = useActionPermission("create", "purchases");
-  const canCreateProject = useActionPermission("create", "projects");
-  const canCreateItem = useActionPermission("create", "inventory");
   const mustSubmitForApproval = requiresApproval || !canPost;
   const [serverError, setServerError] = useState("");
   const [supplierList, setSupplierList] = useState(suppliers);
@@ -120,15 +112,6 @@ export function PurchaseInvoiceForm({
   useEffect(() => { setProjectList(projects); }, [projects]);
   useEffect(() => { setItemList(items); }, [items]);
 
-  const [quickSupplierOpen, setQuickSupplierOpen] = useState(false);
-  const [quickSupplierSeed, setQuickSupplierSeed] = useState("");
-  const [quickProjectOpen, setQuickProjectOpen] = useState(false);
-  const [quickProjectSeed, setQuickProjectSeed] = useState("");
-  const [quickItemState, setQuickItemState] = useState<{ open: boolean; rowIndex: number; seed: string }>({
-    open: false,
-    rowIndex: 0,
-    seed: "",
-  });
 
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
     () =>
@@ -287,7 +270,6 @@ export function PurchaseInvoiceForm({
       }
       serverError={serverError}
       headerTitle="Bill details"
-      headerSubtitle="Posting creates the Accounts Payable, expense, and Input VAT journal atomically."
       headerBadge={
         !invoiceId ? (
           <span className="text-xs text-muted-foreground font-medium bg-muted/60 px-2 py-0.5 rounded border border-border/50">
@@ -331,17 +313,6 @@ export function PurchaseInvoiceForm({
                       }
                     }
                   }}
-                  createAction={
-                    canCreateSupplier
-                      ? {
-                          label: "New Supplier",
-                          onTrigger: (q) => {
-                            setQuickSupplierSeed(q);
-                            setQuickSupplierOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                   placeholder="Choose a supplier…"
                   searchPlaceholder="Search supplier..."
                 />
@@ -503,17 +474,6 @@ export function PurchaseInvoiceForm({
                   onValueChange={field.onChange}
                   allowClear
                   clearLabel="No project"
-                  createAction={
-                    canCreateProject
-                      ? {
-                          label: "New Project",
-                          onTrigger: (q) => {
-                            setQuickProjectSeed(q);
-                            setQuickProjectOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                   placeholder="No project"
                   searchPlaceholder="Search project..."
                 />
@@ -530,7 +490,6 @@ export function PurchaseInvoiceForm({
         </div>
       }
       linesTitle="Line items"
-      linesSubtitle="Select an item or service, or leave it blank for a service line."
       linesActions={
         <div className="flex items-center gap-2">
           <Label htmlFor="globalTax" className="text-sm font-medium whitespace-nowrap">Default Tax:</Label>
@@ -574,11 +533,6 @@ export function PurchaseInvoiceForm({
           onMoveDown={moveLineDown}
           items={itemList}
           onItemSelect={selectItem}
-          onRequestCreateItem={
-            canCreateItem
-              ? (rowIndex, q) => setQuickItemState({ open: true, rowIndex, seed: q })
-              : undefined
-          }
           accounts={expenseAccounts}
           accountFieldName="expenseAccountId"
           accountAriaLabel="expense account"
@@ -603,13 +557,13 @@ export function PurchaseInvoiceForm({
           <div className="form-section grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="notes">
-                Notes <span className="font-normal text-muted-foreground">(optional)</span>
+                Notes
               </Label>
               <Textarea id="notes" rows={2} placeholder="Notes..." {...register("notes")} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="terms">
-                Terms &amp; conditions <span className="font-normal text-muted-foreground">(optional)</span>
+                Terms &amp; conditions
               </Label>
               <Textarea id="terms" rows={2} placeholder="Payment terms, delivery instructions..." {...register("terms")} />
             </div>
@@ -700,65 +654,6 @@ export function PurchaseInvoiceForm({
           )}
         </DocumentFormFooter>
       }
-    />
-    <QuickCreateSupplierDialog
-      businessId={businessId}
-      open={quickSupplierOpen}
-      onOpenChange={setQuickSupplierOpen}
-      initialName={quickSupplierSeed}
-      defaultCurrencyCode={currencyCode}
-      onCreated={(created) => {
-        setSupplierList((prev) => [...prev, created]);
-        setValue("supplierId", created.id, { shouldDirty: true, shouldTouch: true });
-        setValue("purchaseOrderId", "");
-        if (documentStatus === "draft") {
-          const code = created.defaultCurrencyCode ?? currency;
-          if (code !== getValues("currencyCode")) {
-            setValue("currencyCode", code);
-            setValue("exchangeRateToBase", code === currency ? "1" : "");
-            setValue("exchangeRateDate", code === currency ? taxDate || invoiceDate : "");
-            setValue("exchangeRateSource", code === currency ? "Base" : "");
-          }
-          if (typeof created.paymentTermsDays === "number") {
-            const baseDate = invoiceDate || getBusinessTodayIso();
-            const d = new Date(baseDate);
-            if (!Number.isNaN(d.valueOf())) {
-              d.setDate(d.getDate() + created.paymentTermsDays);
-              setValue("dueDate", d.toISOString().slice(0, 10));
-            }
-          }
-        }
-      }}
-    />
-    <QuickCreateProjectDialog
-      businessId={businessId}
-      open={quickProjectOpen}
-      onOpenChange={setQuickProjectOpen}
-      initialName={quickProjectSeed}
-      onCreated={(created) => {
-        setProjectList((prev) => [...prev, created]);
-        setValue("projectId", created.id, { shouldDirty: true, shouldTouch: true });
-      }}
-    />
-    <QuickCreateItemDialog
-      businessId={businessId}
-      open={quickItemState.open}
-      onOpenChange={(open) => setQuickItemState((prev) => ({ ...prev, open }))}
-      initialName={quickItemState.seed}
-      defaultMode="purchase"
-      onCreated={(created) => {
-        const nextItem: ItemOption = {
-          id: created.id,
-          sku: created.sku,
-          name: created.name,
-          purchasePriceMinor: created.purchasePriceMinor,
-          inventoryAssetAccountId: created.inventoryAssetAccountId,
-        };
-        const nextItems = [...itemList, nextItem];
-        setItemList(nextItems);
-        setValue(`lines.${quickItemState.rowIndex}.itemId`, created.id, { shouldDirty: true, shouldTouch: true });
-        selectItem(quickItemState.rowIndex, created.id, nextItems);
-      }}
     />
     </>
   );

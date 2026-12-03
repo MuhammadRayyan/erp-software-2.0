@@ -3,6 +3,7 @@ import { openDemoBusiness } from './helpers/session';
 import Database from 'better-sqlite3';
 import { getBusinessPaths, SYSTEM_DB_PATH } from '../../src/core/db/paths';
 import { selectComboboxByIndex, selectComboboxOption } from './helpers/combobox';
+import { enterPricesExcludingVat } from "./helpers/tax-inclusive";
 
 test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
   let businessId = '';
@@ -180,13 +181,14 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
 
     // 2. Create & Post Sales Invoice with line item
     await page.goto(`/b/${businessId}/sales/invoices/new`);
+    await enterPricesExcludingVat(page);
     await page.waitForTimeout(1000);
     await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customerName);
     await expect(page.getByLabel(/customer/i).first()).not.toHaveAttribute('data-value', '');
 
     // Fill line item description and rate
     await page.getByLabel(/Line 1 description/i).fill('Consulting and Strategic Implementation');
-    await page.getByLabel(/Line 1 rate/i).fill('1000.00');
+    await page.getByLabel(/Line 1 unit price/i).fill('1000.00');
 
     // Post the invoice
     await page.getByRole('button', { name: /create & post|save & post|post invoice/i }).click();
@@ -255,10 +257,11 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
 
     // 2. Create and Post Purchase Bill (Purchase Invoice)
     await page.goto(`/b/${businessId}/purchases/invoices/new?supplierId=${supplierRow.id}`);
+    await enterPricesExcludingVat(page);
     await page.waitForTimeout(1000);
     await page.getByLabel(/supplier invoice/i).first().fill(`SUPP-INV-${ts}`);
     await page.getByLabel(/Line 1 description/i).fill('Consulting and Professional Services');
-    await page.getByLabel(/Line 1 rate/i).fill('400.00');
+    await page.getByLabel(/Line 1 unit price/i).fill('400.00');
 
     await page.getByRole('button', { name: /create & post|save & post|post invoice/i }).click();
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });
@@ -311,7 +314,7 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
 
     // 1. Visit Bank Transfer form
     await page.goto(`/b/${businessId}/banking/transfers/new`);
-    await expect(page.getByRole('heading', { name: 'New Bank Transfer' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'New Transfer' })).toBeVisible();
 
     const fromAccount = page.locator('#fromBankAccountId');
     const toAccount = page.locator('#toBankAccountId');

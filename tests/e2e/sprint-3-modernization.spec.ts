@@ -36,7 +36,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
 
     await page.getByLabel("Line 1 description", { exact: true }).fill("Sprint 3 Ergonomics Service");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("2");
-    await page.getByLabel("Line 1 rate", { exact: true }).fill("100.00");
+    await page.getByLabel("Line 1 unit price", { exact: true }).fill("100.00");
     await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
     await selectComboboxByIndex(page, page.getByLabel("Default Tax:", { exact: true }), 1);
 
@@ -53,10 +53,12 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     // Toggle "Amounts are tax inclusive" Radix Checkbox and verify it stays interactive
     const taxIncl = page.getByRole("checkbox", { name: "Amounts are tax inclusive" });
     await expect(taxIncl).toBeVisible();
-    await taxIncl.click();
+    // New documents start VAT-inclusive (built-in form default).
     await expect(taxIncl).toHaveAttribute("aria-checked", "true");
     await taxIncl.click();
     await expect(taxIncl).toHaveAttribute("aria-checked", "false");
+    await taxIncl.click();
+    await expect(taxIncl).toHaveAttribute("aria-checked", "true");
 
     // 3. Combobox Tab inside line grid closes popover and advances focus to next column
     const lineAccountTrigger = page.getByLabel("Line 1 sales account", { exact: true });
@@ -94,8 +96,8 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await selectComboboxByIndex(page, page.getByLabel("Customer", { exact: true }), 1);
     await page.getByLabel("Line 1 description", { exact: true }).fill("Quote Line Sprint 3");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
-    await page.getByLabel("Line 1 rate", { exact: true }).fill("200.00");
-    await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
+    await page.getByLabel("Line 1 unit price", { exact: true }).fill("200.00");
+    await expect(page.getByLabel("Line 1 sales account", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Save & Issue", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/sales/quotes/[a-f0-9-]{36}(?:\\?.*)?$`));
     await expect(page.getByText(/Issued/i).first()).toBeVisible();
@@ -116,7 +118,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
       await page.locator("#dueDate").fill(dueDate);
       await page.getByLabel("Line 1 description", { exact: true }).fill(desc);
       await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
-      await page.getByLabel("Line 1 rate", { exact: true }).fill(rate);
+      await page.getByLabel("Line 1 unit price", { exact: true }).fill(rate);
       await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
       await page.getByRole("button", { name: "Create & Post", exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/sales/invoices/[a-f0-9-]{36}(?:\\?.*)?$`));
@@ -164,16 +166,16 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await expect(rail).toHaveAttribute("data-sidebar-collapsed", "false");
 
     // 2. Collapsible nav group persists across reload
-    const bankingToggle = page.locator("aside nav button", { hasText: "Banking" }).first();
+    const bankingToggle = page.locator("aside nav button", { hasText: "Accounts" }).first();
     await expect(bankingToggle).toHaveAttribute("aria-expanded", "true");
     await bankingToggle.click();
     await expect(bankingToggle).toHaveAttribute("aria-expanded", "false");
     await page.reload();
-    await expect(page.locator("aside nav button", { hasText: "Banking" }).first()).toHaveAttribute(
+    await expect(page.locator("aside nav button", { hasText: "Accounts" }).first()).toHaveAttribute(
       "aria-expanded",
       "false",
     );
-    await page.locator("aside nav button", { hasText: "Banking" }).first().click();
+    await page.locator("aside nav button", { hasText: "Accounts" }).first().click();
 
     // 3. Static active business label on top-left (no Switcher popover; switch lives in profile menu) & no Flow & Audit Guide
     await expect(rail.getByLabel(/Active business:/i)).toBeVisible();
@@ -434,7 +436,7 @@ test.describe("Phase 3 UX Unification", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Inline Combobox Quick-Create Customer and SplitActionButton Create, Post & New on Sales Invoice", async ({ page }) => {
+  test("Customer picker has no quick-create, and SplitActionButton Create, Post & New on Sales Invoice", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
@@ -444,27 +446,19 @@ test.describe("Phase 3 UX Unification", () => {
     await page.goto(`/b/${f.businessId}/sales/invoices/new`);
 
     const customerTrigger = page.getByLabel("Customer", { exact: true });
-    const uniqueName = `Phase3 Quick Cust ${Date.now()}`;
-
     await customerTrigger.click();
     const popover = page.locator('[data-state="open"] [cmdk-root]:visible').last();
     await expect(popover).toBeVisible();
-    await popover.locator("[cmdk-input]").fill(uniqueName);
-    await page.getByRole("button", { name: new RegExp(`New Customer.*${uniqueName}`, "i") }).click();
-
-    const quickNameInput = page.locator("#quick-customer-name");
-    await expect(quickNameInput).toBeVisible();
-    await expect(quickNameInput).toHaveValue(uniqueName);
-    await page.getByRole("button", { name: "Create Customer", exact: true }).click();
-
-    await expect(quickNameInput).toHaveCount(0);
-    await expect(customerTrigger).toContainText(uniqueName);
+    await popover.locator("[cmdk-input]").fill("No such customer");
+    await expect(page.getByRole("button", { name: /New Customer/i })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await selectComboboxByIndex(page, customerTrigger, 1);
 
     await page.locator("#invoiceDate").fill("2026-02-01");
     await page.locator("#dueDate").fill("2026-02-15");
     await page.getByLabel("Line 1 description", { exact: true }).fill("Phase 3 Split Action Line");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
-    await page.getByLabel("Line 1 rate", { exact: true }).fill("150.00");
+    await page.getByLabel("Line 1 unit price", { exact: true }).fill("150.00");
     await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
     await selectComboboxByIndex(page, page.getByLabel("Default Tax:", { exact: true }), 1);
 

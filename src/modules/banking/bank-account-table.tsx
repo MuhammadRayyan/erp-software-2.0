@@ -38,8 +38,8 @@ export type BankAccountRow = {
 };
 
 const COLUMN_LABELS: Record<string, string> = {
-  bank_name: "Institution",
-  ledger_name: "Mapped GL",
+  bank_name: "Bank",
+  account_type: "Account Type",
   currency_code: "Currency",
   book_balance_minor: "Book Balance",
   statement_balance_minor: "Statement Balance",
@@ -75,7 +75,7 @@ export function BankAccountTable({
   const initialColumns = useMemo(
     () => ({
       bank_name: true,
-      ledger_name: true,
+      account_type: true,
       currency_code: true,
       book_balance_minor: true,
       statement_balance_minor: true,
@@ -113,21 +113,22 @@ export function BankAccountTable({
         accessorKey: "name",
         header: "Account",
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
-          <>
-            <Link href={`/b/${businessId}/banking/accounts/${row.original.id}`} className="font-medium text-primary hover:underline">
-              {row.original.name}
-            </Link>
-            <span className="ml-2 text-xs text-muted-foreground">{row.original.is_cash_account ? "Cash" : "Bank"}</span>
-          </>
+          <Link href={`/b/${businessId}/banking/accounts/${row.original.id}`} className="font-medium text-primary hover:underline">
+            {row.original.name}
+          </Link>
         ),
       },
       {
         accessorKey: "bank_name",
-        header: "Institution",
+        header: "Bank",
         cell: ({ row }: { row: { original: BankAccountRow } }) =>
           row.original.is_cash_account ? "—" : row.original.bank_name || "—",
       },
-      { accessorKey: "ledger_name", header: "Mapped GL" },
+      {
+        id: "account_type",
+        accessorFn: (row: BankAccountRow) => (row.is_cash_account ? "Cash" : "Bank"),
+        header: "Account Type",
+      },
       { accessorKey: "currency_code", header: "Currency", meta: { className: "tabular" } },
       {
         accessorKey: "book_balance_minor",
@@ -176,6 +177,7 @@ export function BankAccountTable({
             accountId={row.original.id}
             accountName={row.original.name}
             isCashAccount={Boolean(row.original.is_cash_account)}
+            isActive={Boolean(row.original.is_active)}
           />
         ),
       },
@@ -204,7 +206,7 @@ export function BankAccountTable({
   return (
     <>
       <ListToolbar>
-        <SearchInput value={query} onChange={(val) => setFilter("q", val)} placeholder="Search bank or cash accounts…" ariaLabel="Search bank accounts" />
+        <SearchInput value={query} onChange={(val) => setFilter("q", val)} placeholder="Search bank or cash accounts…" ariaLabel="Search accounts" />
         <ToolbarSelect
           value={kindFilter}
           onChange={(val) => setFilter("type", val)}
@@ -228,13 +230,12 @@ export function BankAccountTable({
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
           <ExportCsvButton
             size="sm"
-            filename={`bank-accounts-${getBusinessTodayIso()}.csv`}
+            filename={`accounts-${getBusinessTodayIso()}.csv`}
             data={rows}
             columns={[
               { header: "Account", accessorKey: "name" },
-              { header: "Type", accessorFn: (r: BankAccountRow) => (r.is_cash_account ? "Cash" : "Bank") },
-              { header: "Institution", accessorKey: "bank_name" },
-              { header: "Mapped GL", accessorKey: "ledger_name" },
+              { header: "Bank", accessorKey: "bank_name" },
+              { header: "Account Type", accessorFn: (r: BankAccountRow) => (r.is_cash_account ? "Cash" : "Bank") },
               { header: "Currency", accessorKey: "currency_code" },
               { header: "Book Balance", accessorFn: (r: BankAccountRow) => minorToDecimalString(Number(r.book_balance_minor || 0), r.currency_code || baseCurrency) },
               { header: "Status", accessorFn: (r: BankAccountRow) => (r.is_active ? "Active" : "Inactive") },

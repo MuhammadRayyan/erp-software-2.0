@@ -155,7 +155,6 @@ test("purchase order line custom fields persist and filter on PDF extraction", (
   });
 
   const supplier = sqlite.prepare("SELECT id FROM suppliers WHERE is_active = 1 LIMIT 1").get() as { id: string };
-  const expenseAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' AND is_active = 1 LIMIT 1").get() as { id: string };
   const taxCode = sqlite.prepare("SELECT id FROM tax_codes WHERE direction IN ('purchases', 'both') AND is_active = 1 LIMIT 1").get() as { id: string };
   const today = new Date().toISOString().slice(0, 10);
 
@@ -174,7 +173,6 @@ test("purchase order line custom fields persist and filter on PDF extraction", (
           description: "Steel Beams",
           quantity: "10",
           unitPrice: "250.00",
-          expenseAccountId: expenseAccount.id,
           taxCodeId: taxCode.id,
           customFields: {
             [poLinePublic]: "Grade A36",

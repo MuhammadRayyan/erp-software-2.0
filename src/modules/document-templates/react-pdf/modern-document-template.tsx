@@ -38,7 +38,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
 
   const descLabel = settings.customDescriptionLabel || "Description";
   const qtyLabel = settings.customQuantityLabel || "Qty";
-  const rateLabel = settings.customUnitPriceLabel || "Rate";
+  const rateLabel = settings.customUnitPriceLabel || "Unit Price";
   const discLabel = settings.customDiscountLabel || "Discount";
   const taxLabel = settings.customTaxLabel || "Tax";
   const amountLabel = settings.customAmountLabel || "Amount";

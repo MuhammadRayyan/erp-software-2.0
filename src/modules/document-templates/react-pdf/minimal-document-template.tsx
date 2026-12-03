@@ -36,7 +36,7 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
 
   const descLabel = settings.customDescriptionLabel || "Description";
   const qtyLabel = settings.customQuantityLabel || "Qty";
-  const rateLabel = settings.customUnitPriceLabel || "Rate";
+  const rateLabel = settings.customUnitPriceLabel || "Unit Price";
   const discLabel = settings.customDiscountLabel || "Disc";
   const taxLabel = settings.customTaxLabel || "VAT";
   const amountLabel = settings.customAmountLabel || "Total";

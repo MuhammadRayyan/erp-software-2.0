@@ -69,7 +69,6 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
       />
       <div className="mb-7">
         <h1 className="page-title">Edit Purchase Invoice</h1>
-        <p className="page-description">{record.invoice.documentStatus === "posted" ? "Financial changes rebuild the AP journal and VAT tax detail atomically." : "Update the draft, or post it when ready."}</p>
       </div>
       <PurchaseInvoiceForm
         businessId={businessId}

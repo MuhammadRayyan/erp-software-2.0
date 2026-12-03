@@ -94,7 +94,7 @@ export default async function NewPurchaseInvoicePage({
         description: line.description,
         quantity: quantityMicrosToInput(line.quantityMicros),
         unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
-        expenseAccountId: line.expenseAccountId ?? settings.defaultPurchaseExpenseAccountId,
+        expenseAccountId: settings.defaultPurchaseExpenseAccountId,
         taxCodeId: line.taxCodeId,
         projectId: line.projectId ?? "",
       }))
@@ -127,7 +127,6 @@ export default async function NewPurchaseInvoicePage({
       <div className="mb-7">
         <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
         <h1 className="page-title">New Purchase Invoice</h1>
-        <p className="page-description">Save a non-posting draft or post the journal and VAT tax detail atomically.</p>
       </div>
       <PurchaseInvoiceForm
         key={query.fresh ?? "new"}
@@ -186,6 +185,11 @@ export default async function NewPurchaseInvoicePage({
             (sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber) ??
             "",
           purchaseOrderId: sourceOrder?.order.id ?? "",
+          amountsIncludeTax: sourceOrder
+            ? Boolean(sourceOrder.order.amountsIncludeTax)
+            : sourceQuote
+              ? Boolean(sourceQuote.quote.amountsIncludeTax)
+              : Boolean(formDefaults.amountsIncludeTax),
           notes: sourceOrder?.order.notes ?? sourceQuote?.quote.notes ?? formDefaults.defaultNotes ?? "",
           terms: sourceOrder?.order.terms ?? sourceQuote?.quote.terms ?? formDefaults.defaultTerms ?? "",
           applyAvailablePrepayment: Boolean(

@@ -16,6 +16,8 @@ import {
   documentCurrencyMinorUnit,
   exchangeRateToInput,
   pricedLinesToInput,
+  withLineAccount,
+  defaultInvoiceLineAccountId,
   revalidateDocumentPaths,
 } from "@/modules/documents/engine/document-action-helpers";
 
@@ -105,7 +107,7 @@ export async function convertSalesOrderToInvoiceAction(businessId: string, order
       notes: order.notes || "",
       terms: order.terms || "",
       ...exchangeRateToInput(order, "Manual"),
-      lines: pricedLinesToInput(orderData.lines, order.currencyCode, "salesAccountId"),
+      lines: withLineAccount(pricedLinesToInput(orderData.lines, order.currencyCode), "salesAccountId", defaultInvoiceLineAccountId(sqlite, "sales")),
     }, "draft");
 
     // Automated status trigger: the invoiced order is completed.
@@ -148,7 +150,7 @@ export async function duplicateSalesOrderAction(businessId: string, orderId: str
       notes: order.notes || "",
       terms: order.terms || "",
       ...exchangeRateToInput(order, "Base"),
-      lines: pricedLinesToInput(orderData.lines, order.currencyCode, "salesAccountId", { minorUnit, customFields: true }),
+      lines: pricedLinesToInput(orderData.lines, order.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
   } catch (error) {
     return { error: actionErrorMessage(error, "The sales order could not be duplicated.") };

@@ -133,7 +133,6 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
       name: "Hardware Vendor LLC",
       email: "orders@hardwarevendor.ae",
     });
-
     const incomeAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' LIMIT 1").get() as { id: string };
     const assetAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'asset' LIMIT 1").get() as { id: string };
     const cogsAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1").get() as { id: string };
@@ -192,7 +191,6 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
           description: "Enterprise Server Node",
           quantity: "2",
           unitPrice: "2500.00",
-          salesAccountId: incomeAccount.id,
           taxCodeId: tax5.id,
           discountType: "none",
           discountValue: "0",
@@ -216,7 +214,6 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
           description: "Enterprise Server Node (Discounted)",
           quantity: "2",
           unitPrice: "2500.00",
-          salesAccountId: incomeAccount.id,
           taxCodeId: tax5.id,
           discountType: "percentage",
           discountValue: "10",
@@ -239,7 +236,6 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
           description: "Enterprise Server Node",
           quantity: "2",
           unitPrice: "2500.00",
-          salesAccountId: incomeAccount.id,
           taxCodeId: tax5.id,
           discountType: "percentage",
           discountValue: "10",
@@ -355,8 +351,6 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
       name: "Guards Customer",
       email: "guards@client.com",
     });
-
-    const incomeAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' LIMIT 1").get() as { id: string };
     const tax5 = (sqlite.prepare("SELECT id FROM tax_codes WHERE rate_basis_points = 500 LIMIT 1").get() ??
       sqlite.prepare("SELECT id FROM tax_codes LIMIT 1").get()) as { id: string };
 
@@ -364,7 +358,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
       customerId,
       date: "2026-10-10",
       amountsIncludeTax: false,
-      lines: [{ description: "Service test", quantity: "1", unitPrice: "100.00", salesAccountId: incomeAccount.id, taxCodeId: tax5.id, discountType: "none", discountValue: "0", projectId: "" }],
+      lines: [{ description: "Service test", quantity: "1", unitPrice: "100.00", taxCodeId: tax5.id, discountType: "none", discountValue: "0", projectId: "" }],
     }, "draft");
 
     // Closing a draft order must fail with sales order specific message
@@ -378,7 +372,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
       customerId,
       date: "2026-10-10",
       amountsIncludeTax: false,
-      lines: [{ description: "Service test", quantity: "1", unitPrice: "100.00", salesAccountId: incomeAccount.id, taxCodeId: tax5.id, discountType: "none", discountValue: "0", projectId: "" }],
+      lines: [{ description: "Service test", quantity: "1", unitPrice: "100.00", taxCodeId: tax5.id, discountType: "none", discountValue: "0", projectId: "" }],
     }, "issue", draftOrderId);
 
     // Close it
@@ -406,7 +400,6 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
       name: "Global Components Inc",
       email: "supply@globalcomponents.com",
     });
-
     const incomeAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' LIMIT 1").get() as { id: string };
     const expenseAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' LIMIT 1").get() as { id: string };
     const assetAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'asset' LIMIT 1").get() as { id: string };
@@ -432,7 +425,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
       expiryDate: "2026-10-30",
       reference: "RFQ-RAM-01",
       amountsIncludeTax: false,
-      lines: [{ itemId, description: "DDR5 ECC RAM 64GB", quantity: "10", unitPrice: "300.00", expenseAccountId: expenseAccount.id, taxCodeId: tax5.id, discountType: "none", discountValue: "0", projectId: "" }],
+      lines: [{ itemId, description: "DDR5 ECC RAM 64GB", quantity: "10", unitPrice: "300.00", taxCodeId: tax5.id, discountType: "none", discountValue: "0", projectId: "" }],
     }, "issue");
     assert.ok(pqId);
 
@@ -444,7 +437,7 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
       expectedDate: "2026-10-25",
       reference: "PO-RAM-01",
       amountsIncludeTax: false,
-      lines: [{ itemId, description: "DDR5 ECC RAM 64GB", quantity: "10", unitPrice: "300.00", expenseAccountId: expenseAccount.id, taxCodeId: tax5.id, discountType: "none", discountValue: "0", projectId: "" }],
+      lines: [{ itemId, description: "DDR5 ECC RAM 64GB", quantity: "10", unitPrice: "300.00", taxCodeId: tax5.id, discountType: "none", discountValue: "0", projectId: "" }],
     }, "issue");
     assert.ok(poId);
 

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
 import { selectComboboxOption } from './helpers/combobox';
+import { enterPricesExcludingVat } from "./helpers/tax-inclusive";
 
 test.describe('Top-Down Visual and Architecture Flow Verification', () => {
   let businessId = '';
@@ -156,13 +157,13 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     // 3. Create Sales Quote
     await page.getByRole('link', { name: 'Sales Quotes', exact: true }).click();
     await page.getByRole('link', { name: 'New Quote' }).first().click();
+    await enterPricesExcludingVat(page);
 
     // Select customer
     await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customerName);
     await page.getByPlaceholder(/description/i).first().fill('Custom Consulting Services');
     await page.getByLabel(/Line 1 quantity/i).fill('10');
-    await page.getByLabel(/Line 1 rate/i).fill('100.00');
-    await selectComboboxOption(page, page.getByLabel(/Line 1 sales account/i), 'Sales');
+    await page.getByLabel(/Line 1 unit price/i).fill('100.00');
 
     // Issue Quote directly
     const issueBtn = page.getByRole('button', { name: /Save & Issue|Issue Quote/i });

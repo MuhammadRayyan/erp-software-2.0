@@ -30,7 +30,6 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
   const customerId = createCustomer(businessId, userId, {
     name: "Emirates Corporate Holdings PJSC",
     email: "finance@emiratescorp.example",
-    defaultCurrencyCode: "AED",
   });
 
   const invoiceId = createInvoice(

@@ -222,7 +222,6 @@ export async function seedDemoData() {
     name: "Emberline Trading LLC",
     email: "accounts@emberline.example",
     phone: "+97145550142",
-    legalName: "Emberline Trading LLC",
     trn: "134567890123003",
     legalRegistrationIdentifier: "112345679000001",
     electronicAddress: "1345678901",
@@ -270,13 +269,13 @@ export async function seedDemoData() {
   const gulfId = ensureSupplier("Gulf Office Solutions", "billing@gulfoffice.example", "+971 4 555 0202", "100000000000045");
   const coastalId = ensureSupplier("Coastal Facility Materials", "finance@coastal.example", "+971 2 555 0203", "100000000000052");
   const updateSupplierIdentity = context.sqlite.prepare(`
-    UPDATE suppliers SET legal_name = ?, trn = ?, legal_registration_identifier = ?,
+    UPDATE suppliers SET trn = ?, legal_registration_identifier = ?,
       electronic_address = ?, electronic_address_scheme = ?, legal_registration_type = 'TL',
       city = ?, country_subdivision = ?, country_code = 'AE', updated_at = ? WHERE id = ?
   `);
-  updateSupplierIdentity.run("Atlas Industrial Supplies LLC", "100000000000003", "ATLAS-TL-1001", "1000000000", "0235", "Dubai", "dubai", new Date().toISOString(), atlasId);
-  updateSupplierIdentity.run("Gulf Office Solutions", "100000000000103", "GULF-TL-1002", "1000000001", "0235", "Dubai", "dubai", new Date().toISOString(), gulfId);
-  updateSupplierIdentity.run("Coastal Facility Materials", "100000000000203", "COASTAL-TL-1003", "1000000002", "0235", "Abu Dhabi", "abu_dhabi", new Date().toISOString(), coastalId);
+  updateSupplierIdentity.run("100000000000003", "ATLAS-TL-1001", "1000000000", "0235", "Dubai", "dubai", new Date().toISOString(), atlasId);
+  updateSupplierIdentity.run("100000000000103", "GULF-TL-1002", "1000000001", "0235", "Dubai", "dubai", new Date().toISOString(), gulfId);
+  updateSupplierIdentity.run("100000000000203", "COASTAL-TL-1003", "1000000002", "0235", "Abu Dhabi", "abu_dhabi", new Date().toISOString(), coastalId);
 
   // Phase 9 demo rates are deliberately labelled as static demo data. They are not live CBUAE rates.
   const fxDate = isoOffset(0);
@@ -294,9 +293,9 @@ export async function seedDemoData() {
   });
 
   const foreignCustomerId = listCustomers(business.id, admin.id).find((customer) => customer.name === "Orion Export Services")?.id
-    ?? createCustomer(business.id, admin.id, { name: "Orion Export Services", email: "finance@orion.example", phone: "+15550100", countryCode: "US", defaultCurrencyCode: "USD" });
+    ?? createCustomer(business.id, admin.id, { name: "Orion Export Services", email: "finance@orion.example", phone: "+15550100", countryCode: "US" });
   const foreignSupplierId = listSuppliers(business.id, admin.id).find((supplier) => supplier.name === "Meridian Components Inc.")?.id
-    ?? createSupplier(business.id, admin.id, { name: "Meridian Components Inc.", email: "billing@meridian.example", phone: "+15550110", countryCode: "US", notes: "Phase 9 foreign-currency demo Supplier", isActive: true, defaultCurrencyCode: "USD" });
+    ?? createSupplier(business.id, admin.id, { name: "Meridian Components Inc.", email: "billing@meridian.example", phone: "+15550110", countryCode: "US", notes: "Phase 9 foreign-currency demo Supplier", isActive: true });
   const foreignSalesReference = "DEMO-FX-USD-SALES";
   const foreignSalesInvoice = findInvoiceByReference(business.id, admin.id, foreignSalesReference);
   const foreignSalesInvoiceId = foreignSalesInvoice?.id ?? createInvoice(business.id, admin.id, {
@@ -328,7 +327,7 @@ export async function seedDemoData() {
   function ensureOrder(reference: string, supplierId: string, intent: "draft" | "issue", description: string, amount: string, projectId = "", itemId = "", quantity = "1") {
     const existing = listPurchaseOrders(business.id, admin.id).find((order) => order.reference === reference);
     if (existing) return existing.id;
-    return savePurchaseOrder(business.id, admin.id, { supplierId, projectId, date: isoOffset(-5), expectedDate: isoOffset(5), reference, notes: "Demo purchase order", lines: [{ itemId, description, quantity, unitPrice: amount, expenseAccountId: settings.defaultPurchaseExpenseAccountId, taxCodeId: vatPurchases.id }] }, intent);
+    return savePurchaseOrder(business.id, admin.id, { supplierId, projectId, date: isoOffset(-5), expectedDate: isoOffset(5), reference, notes: "Demo purchase order", lines: [{ itemId, description, quantity, unitPrice: amount, taxCodeId: vatPurchases.id }] }, intent);
   }
   const orderId = ensureOrder("DEMO-PO-ISSUED", atlasId, "issue", "Electrical service materials", "1000.00");
   ensureOrder("DEMO-PO-DRAFT", coastalId, "draft", "Facility consumables", "750.00");

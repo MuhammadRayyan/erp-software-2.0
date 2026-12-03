@@ -15,6 +15,8 @@ import {
   documentCurrencyMinorUnit,
   exchangeRateToInput,
   pricedLinesToInput,
+  withLineAccount,
+  defaultInvoiceLineAccountId,
   revalidateDocumentPaths,
 } from "@/modules/documents/engine/document-action-helpers";
 
@@ -117,7 +119,7 @@ export async function convertPurchaseOrderToInvoiceAction(businessId: string, or
       notes: order.notes || "",
       terms: order.terms || "",
       ...exchangeRateToInput(order, "Manual"),
-      lines: pricedLinesToInput(orderData.lines, order.currencyCode, "expenseAccountId"),
+      lines: withLineAccount(pricedLinesToInput(orderData.lines, order.currencyCode), "expenseAccountId", defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "purchases")),
     }, "draft");
 
     // Automated status trigger: the invoiced purchase order is closed.
@@ -161,7 +163,7 @@ export async function duplicatePurchaseOrderAction(businessId: string, orderId: 
       notes: order.notes || "",
       terms: order.terms || "",
       ...exchangeRateToInput(order, "Base"),
-      lines: pricedLinesToInput(orderData.lines, order.currencyCode, "expenseAccountId", { minorUnit, customFields: true }),
+      lines: pricedLinesToInput(orderData.lines, order.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
   } catch (error) {
     return { error: actionErrorMessage(error, "The purchase order could not be duplicated.") };

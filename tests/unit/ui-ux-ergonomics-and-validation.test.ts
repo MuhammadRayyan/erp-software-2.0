@@ -150,7 +150,6 @@ test("UI/UX & Validation Suite", async (t) => {
       name: "Al Habtoor Contracting LLC",
       trn: "100-1234 5678 9003",
       countryCode: "AE",
-      defaultCurrencyCode: "AED",
     });
 
     const saved = getCustomer(business.id, userId, custId);
@@ -163,17 +162,15 @@ test("UI/UX & Validation Suite", async (t) => {
     const custId = createCustomer(business.id, userId, {
       name: "Legacy UAE Client LLC",
       trn: "100111111111003",
-      defaultCurrencyCode: "AED",
     });
     updateCustomer(business.id, userId, custId, {
       name: "Legacy UAE Client LLC (Updated)",
       trn: "100999999999003",
-      defaultCurrencyCode: "AED",
     });
     assert.equal(getCustomer(business.id, userId, custId)?.trn, "100999999999003");
 
-    assert.throws(() => updateCustomer(business.id, userId, custId, { name: "Legacy UAE Client LLC", trn: "DE123456789", countryCode: "AE", defaultCurrencyCode: "AED" }));
-    updateCustomer(business.id, userId, custId, { name: "Legacy UAE Client LLC", trn: "DE123456789", countryCode: "DE", defaultCurrencyCode: "AED" });
+    assert.throws(() => updateCustomer(business.id, userId, custId, { name: "Legacy UAE Client LLC", trn: "DE123456789", countryCode: "AE" }));
+    updateCustomer(business.id, userId, custId, { name: "Legacy UAE Client LLC", trn: "DE123456789", countryCode: "DE" });
     assert.equal(getCustomer(business.id, userId, custId)?.trn, "DE123456789");
   });
 
@@ -181,13 +178,11 @@ test("UI/UX & Validation Suite", async (t) => {
     const custId = createCustomer(business.id, userId, {
       name: "Tax Exempt Entity",
       trn: "100555555555003",
-      defaultCurrencyCode: "AED",
     });
 
     updateCustomer(business.id, userId, custId, {
       name: "Tax Exempt Entity",
       trn: "",
-      defaultCurrencyCode: "AED",
     });
 
     const cleared = getCustomer(business.id, userId, custId);

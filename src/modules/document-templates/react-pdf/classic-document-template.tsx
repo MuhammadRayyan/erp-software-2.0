@@ -108,8 +108,8 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             </View>
             {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
               <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>Due Date:</Text>
-                <Text style={{ fontSize: 8.5 }}>{data.dueDate.replace("Due date: ", "")}</Text>
+                <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>{splitDateLabel(data.dueDate).label}</Text>
+                <Text style={{ fontSize: 8.5 }}>{splitDateLabel(data.dueDate).value}</Text>
               </View>
             )}
           </View>
@@ -311,4 +311,12 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
       </Page>
     </Document>
   );
+}
+
+/** "Valid Until: 12 Dec 2026" → its own label; a bare date keeps the "Due Date:" label. */
+function splitDateLabel(text: string): { label: string; value: string } {
+  const match = /^([A-Za-z][A-Za-z /]{1,30}):\s*(.+)$/.exec(text);
+  if (!match) return { label: "Due Date:", value: text };
+  const label = match[1].toLowerCase() === "due date" ? "Due Date" : match[1];
+  return { label: `${label}:`, value: match[2] };
 }

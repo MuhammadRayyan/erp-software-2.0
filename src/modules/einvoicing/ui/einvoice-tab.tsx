@@ -90,7 +90,7 @@ const FIX_GROUP: Record<ReadinessFixTarget, { title: string; action: string }> =
 function fixHref(businessId: string, fix: ReadinessIssue["fix"], editHref: string) {
   const base = `/b/${businessId}`;
   switch (fix.target) {
-    case "customer": return fix.id ? `${base}/customers/${fix.id}/edit` : `${base}/customers`;
+    case "customer": return fix.id ? `${base}/customers/${fix.id}/edit?section=einvoicing` : `${base}/customers`;
     case "item": return fix.id ? `${base}/inventory/items/${fix.id}/edit` : `${base}/inventory/items`;
     case "tax-code": return `${base}/settings/tax?tab=codes`;
     case "unit": return `${base}/settings/form-defaults?tab=units`;

@@ -60,7 +60,7 @@ export function readSellerParty(sqlite: Database.Database, settings: EInvoiceSet
 }
 
 type CustomerRow = {
-  id: string; name: string; legal_name: string | null; trn: string | null;
+  id: string; name: string; trn: string | null;
   legal_registration_identifier: string | null; legal_registration_type: string | null; legal_registration_authority: string | null;
   electronic_address: string | null; electronic_address_scheme: string | null;
   address_line_1: string | null; address_line_2: string | null; city: string | null; country_subdivision: string | null;
@@ -69,7 +69,7 @@ type CustomerRow = {
 
 export function readBuyerParty(sqlite: Database.Database, customerId: string): (CanonicalBuyer & { buyerReference: string | null }) | null {
   const row = sqlite.prepare(`
-    SELECT id, name, legal_name, trn, legal_registration_identifier, legal_registration_type, legal_registration_authority,
+    SELECT id, name, trn, legal_registration_identifier, legal_registration_type, legal_registration_authority,
       electronic_address, electronic_address_scheme, address_line_1, address_line_2, city, country_subdivision,
       postal_code, country_code, buyer_reference, einvoice_party_kind
     FROM customers WHERE id = ?
@@ -80,7 +80,7 @@ export function readBuyerParty(sqlite: Database.Database, customerId: string): (
 
 export function buyerFromCustomerRow(row: CustomerRow): CanonicalBuyer & { buyerReference: string | null } {
   const trn = clean(normalizeTrnInput(row.trn));
-  const legalName = clean(row.legal_name) ?? clean(row.name) ?? "";
+  const legalName = clean(row.name) ?? "";
   const override = clean(row.electronic_address);
   const endpointId = override ?? endpointFromTrn(trn);
   const scheme = override ? clean(row.electronic_address_scheme) ?? UAE_ENDPOINT_SCHEME : UAE_ENDPOINT_SCHEME;

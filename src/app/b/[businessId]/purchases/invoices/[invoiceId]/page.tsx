@@ -291,7 +291,7 @@ export default async function PurchaseInvoiceViewPage({
               <tr>
                 <th>Item / Description</th>
                 <th className="text-right!">Qty</th>
-                <th className="text-right!">Rate</th>
+                <th className="text-right!">Unit Price</th>
                 <th>VAT</th>
                 {showLineProjects && <th>Project</th>}
                 <th className="text-right!">Amount</th>

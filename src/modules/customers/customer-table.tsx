@@ -4,11 +4,12 @@ import { useMemo, useState, useTransition, type ReactNode } from "react";
 import type { RowSelectionState } from "@tanstack/react-table";
 import { BatchDocumentActions } from "@/components/batch/batch-document-actions";
 import { BatchActiveButtons } from "@/components/batch/batch-active-buttons";
+import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
 import { selectionColumn } from "@/components/batch/selection-column";
 import { batchSetCustomersActiveAction } from "./actions";
 import Link from "@/components/ui/link";
 import { debounce, useQueryStates } from "nuqs";
-import { MoreHorizontal, FileEdit, FileText, FilePlus2, BookOpenText } from "lucide-react";
+import { MoreHorizontal, FileEdit, BookOpenText } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import {
   useLegacyTable as useTable,
@@ -54,7 +55,7 @@ export function CustomerTable({
   footer?: ReactNode;
 }) {
   const { density } = useTableDensity(businessId);
-  const canCreatePerm = useActionPermission("create");
+  const canEditPerm = useActionPermission("edit");
 
   const [, startTransition] = useTransition();
   const [urlState, setUrlState] = useQueryStates(directoryListParsers, {
@@ -184,17 +185,8 @@ export function CustomerTable({
                         <BookOpenText className="size-4 text-muted-foreground" /> Statement
                       </Link>
                     </DropdownMenuItem>
-                    {canCreatePerm && <DropdownMenuSeparator />}
-                    <DropdownMenuItem permission="create" asChild>
-                      <Link href={`/b/${cust.businessId}/sales/invoices/new?customerId=${cust.id}`}>
-                        <FileText className="size-4 text-muted-foreground" /> New Invoice
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem permission="create" asChild>
-                      <Link href={`/b/${cust.businessId}/sales/quotes/new?customerId=${cust.id}`}>
-                        <FilePlus2 className="size-4 text-muted-foreground" /> New Quote
-                      </Link>
-                    </DropdownMenuItem>
+                    {canEditPerm && <DropdownMenuSeparator />}
+                    <RowActiveMenuItem id={cust.id} active={cust.isActive} noun={{ one: "customer", many: "customers" }} setActive={(ids, value) => batchSetCustomersActiveAction(businessId, ids, value)} />
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
@@ -203,7 +195,7 @@ export function CustomerTable({
         },
       ];
     },
-    [canCreatePerm, customFields]
+    [canEditPerm, businessId, customFields]
   );
 
   const tableColumns = useMemo(() => [selectionColumn<CustomerRow>((row) => row.name), ...columns], [columns]);

@@ -33,7 +33,7 @@ export default async function QuoteListPage({
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Sales Quotes" description="Draft, send, and track customer quotes.">
+      <PageHeader title="Sales Quotes">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/quotes/new`}>
             <Plus className="size-4" /> New Quote

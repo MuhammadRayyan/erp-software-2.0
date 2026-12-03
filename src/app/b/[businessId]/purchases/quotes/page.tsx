@@ -35,7 +35,6 @@ export default async function PurchaseQuotesPage({
       <LiveRefresh />
       <PageHeader
         title="Purchase Quotes"
-        description="Draft, receive, and track supplier quotes and RFQs."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/quotes/new`}>
@@ -53,7 +52,7 @@ export default async function PurchaseQuotesPage({
         <EmptyState
           icon={<FileText className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No purchase quotes yet"
-          description="Create a purchase quote or RFQ without affecting the ledger."
+          description="Create your first purchase quote."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/quotes/new`}>

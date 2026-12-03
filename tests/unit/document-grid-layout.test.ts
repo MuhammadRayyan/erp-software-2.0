@@ -277,6 +277,7 @@ test("Document Grid & Line Table Layout Engine", async (suite) => {
       items,
       minorUnit: 2,
       accountFieldName: "expenseAccountId",
+      isPurchase: true,
     });
     assert.equal(customPurchaseRow.resolvedItemId, "item-1");
     assert.equal(customPurchaseRow.resolvedDesc, "Custom Batch Widget");
@@ -293,6 +294,7 @@ test("Document Grid & Line Table Layout Engine", async (suite) => {
       items,
       minorUnit: 2,
       accountFieldName: "expenseAccountId",
+      isPurchase: true,
     });
     assert.equal(catalogPurchaseRow.resolvedItemId, "item-1");
     assert.equal(catalogPurchaseRow.resolvedDesc, "Catalog Widget");
@@ -308,6 +310,7 @@ test("Document Grid & Line Table Layout Engine", async (suite) => {
       items,
       minorUnit: 2,
       accountFieldName: "salesAccountId",
+      isPurchase: false,
     });
     assert.equal(catalogSalesRow.resolvedItemId, "item-1");
     assert.equal(catalogSalesRow.resolvedDesc, "Catalog Widget");

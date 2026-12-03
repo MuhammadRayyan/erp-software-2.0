@@ -114,14 +114,15 @@ type PricedLine = { id: string; itemId: string | null; taxCodeId: string; projec
  * project and custom field values. `extra` fields sit between the item and
  * the account, matching the historical object shape.
  */
-export function decoratePricedLine<Line extends PricedLine, AccountKey extends string, Extra extends object = object>(
+export function decoratePricedLine<Line extends PricedLine, AccountKey extends string = never, Extra extends object = object>(
   line: Line,
   lookups: LineLookups,
   options: {
     headerProjectId: string | null;
     customFields: Map<string, Record<string, string>>;
-    accountKey: AccountKey;
-    accountId: string | null;
+    /** Omitted for quotes and orders, whose lines carry no ledger account. */
+    accountKey?: AccountKey;
+    accountId?: string | null;
     extra?: Extra;
   },
 ) {
@@ -130,7 +131,7 @@ export function decoratePricedLine<Line extends PricedLine, AccountKey extends s
     ...line,
     item: line.itemId ? lookups.itemById.get(line.itemId) ?? null : null,
     ...options.extra,
-    [options.accountKey]: options.accountId ? lookups.accountById.get(options.accountId) ?? null : null,
+    ...(options.accountKey ? { [options.accountKey]: options.accountId ? lookups.accountById.get(options.accountId) ?? null : null } : {}),
     taxCode: lookups.taxById.get(line.taxCodeId) ?? null,
     project: projectId ? lookups.projectById.get(projectId) ?? null : null,
     customFields: options.customFields.get(line.id) ?? {},

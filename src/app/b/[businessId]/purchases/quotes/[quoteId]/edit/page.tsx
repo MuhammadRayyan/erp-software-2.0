@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
-import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
 import { PurchaseQuoteForm } from "@/modules/purchase-quotes/purchase-quote-form";
@@ -25,7 +24,6 @@ export default async function EditPurchaseQuotePage({
   if (["accepted", "cancelled", "superseded"].includes(record.quote.documentStatus)) notFound();
 
   const suppliers = listActiveSuppliers(businessId, user.id);
-  const accounts = getExpenseAccountOptions(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (tax) => ["purchases", "both"].includes(tax.direction) && tax.vatCategory,
   );
@@ -50,14 +48,12 @@ export default async function EditPurchaseQuotePage({
       />
       <div className="mb-7">
         <h1 className="page-title">Edit Purchase Quote</h1>
-        <p className="page-description">Updates remain operational and do not affect the ledger.</p>
       </div>
       <PurchaseQuoteForm
         businessId={businessId}
         quoteId={quoteId}
         status={record.quote.documentStatus}
         suppliers={suppliers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
-        expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
         items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({
@@ -100,7 +96,6 @@ export default async function EditPurchaseQuotePage({
             unitPrice: minorToCurrencyInput(line.unitPriceMinor, minorUnit),
             discountType: (line.discountType as any) ?? "none",
             discountValue: line.discountValue ?? "0",
-            expenseAccountId: line.expenseAccountId ?? "",
             taxCodeId: line.taxCodeId,
             projectId: line.projectId ?? "",
             customFields: line.customFields ?? {},

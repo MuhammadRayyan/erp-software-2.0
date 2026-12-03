@@ -1,5 +1,4 @@
 import { requireModule } from "@/core/permissions/require-module";
-import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
@@ -25,7 +24,6 @@ export default async function NewQuotePage({
   const formDefaults = getFormDefaults(businessId, user.id, "sales-quote");
 
   const customers = listCustomers(businessId, user.id);
-  const accounts = getSalesAccountOptions(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (tax) => ["sales", "both"].includes(tax.direction) && tax.vatCategory,
   );
@@ -41,10 +39,6 @@ export default async function NewQuotePage({
     (formDefaults.defaultTaxCodeId ? taxes.find((tax) => tax.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
     taxes.find((tax) => tax.rateBasisPoints === 500 && tax.vatCategory === "standard")?.id ??
     taxes[0]?.id ??
-    "";
-  const defaultSalesAccount =
-    (formDefaults.defaultSalesAccountId ? accounts.find((a) => a.id === formDefaults.defaultSalesAccountId)?.id : undefined) ??
-    accounts[0]?.id ??
     "";
   const projectId = projects.some((project) => project.id === query.projectId) ? query.projectId! : "";
   const customerId = customers.some((customer) => customer.id === query.customerId) ? query.customerId! : "";
@@ -63,22 +57,19 @@ export default async function NewQuotePage({
       <div className="mb-7">
         <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
         <h1 className="page-title">New Sales Quote</h1>
-        <p className="page-description">Save a draft or issue a quote to a customer.</p>
       </div>
       <SalesQuoteForm
         key={query.fresh ?? "new"}
         businessId={businessId}
         isPrefilled={Boolean(query.customerId || query.projectId)}
         customers={customers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
-        salesAccounts={accounts.map(({ id, name }) => ({ id, name }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
-        items={items.map(({ id, sku, name, salesPriceMinor, salesAccountId }) => ({
+        items={items.map(({ id, sku, name, salesPriceMinor }) => ({
           id,
           sku,
           name,
           salesPriceMinor,
-          salesAccountId,
         }))}
         currency={access.business.currency}
         lineCustomFields={lineCustomFields}
@@ -114,7 +105,6 @@ export default async function NewQuotePage({
               unitPrice: "0.00",
               discountType: "none",
               discountValue: "0",
-              salesAccountId: defaultSalesAccount,
               taxCodeId: defaultTax,
               projectId: "",
             },

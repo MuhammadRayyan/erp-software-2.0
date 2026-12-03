@@ -505,10 +505,13 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role
   border-spacing: 0 4px;
   font-size: 13px;
 }
+/* In the base layer so a column's text-right / text-center utility wins. */
+@layer base {
+  .line-item-table th { text-align: left; }
+}
 .line-item-table th {
   font-weight: 600;
   color: var(--muted-foreground);
-  text-align: left;
   padding: 2px 6px 4px;
   white-space: nowrap;
   border: none;

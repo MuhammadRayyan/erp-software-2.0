@@ -137,7 +137,7 @@ export default async function PurchaseQuoteViewPage({
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             Quote date: {formatDate(quote.quoteDate)}
-            {quote.expiryDate ? ` · Expiry: ${formatDate(quote.expiryDate)}` : ""}
+            {quote.expiryDate ? ` · Valid until: ${formatDate(quote.expiryDate)}` : ""}
           </p>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
@@ -205,7 +205,7 @@ export default async function PurchaseQuoteViewPage({
           <dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm sm:justify-self-end">
             <dt className="text-muted-foreground">Quote date</dt>
             <dd className="text-right">{formatDate(quote.quoteDate)}</dd>
-            <dt className="text-muted-foreground">Expiry date</dt>
+            <dt className="text-muted-foreground">Valid until</dt>
             <dd className="text-right">{quote.expiryDate ? formatDate(quote.expiryDate) : "—"}</dd>
             <dt className="text-muted-foreground">Reference / RFQ</dt>
             <dd className="text-right">{quote.reference || "—"}</dd>
@@ -222,10 +222,10 @@ export default async function PurchaseQuoteViewPage({
               <tr>
                 <th>Item / Description</th>
                 <th className="text-right!">Qty</th>
-                <th className="text-right!">Rate</th>
+                <th className="text-right!">Unit Price</th>
                 <th className="text-right!">Discount</th>
-                <th>Expense Account</th>
-                <th>Tax Code</th>
+                <th>Tax code</th>
+                <th className="text-right!">VAT</th>
                 {showLineProjects && <th>Project</th>}
                 <th className="text-right!">Amount</th>
               </tr>
@@ -248,12 +248,8 @@ export default async function PurchaseQuoteViewPage({
                         ? formatMoney(Number(line.discountValue) * 100, currency)
                         : "—"}
                   </td>
-                  <td>
-                    <span className="text-xs text-muted-foreground">
-                      {line.expenseAccount ? line.expenseAccount.name : "—"}
-                    </span>
-                  </td>
                   <td>{line.taxCode ? line.taxCode.name : "—"}</td>
+                  <td className="money text-right">{formatMoney(line.taxAmountMinor, currency)}</td>
                   {showLineProjects && (
                     <td>
                       <ProjectLinks businessId={businessId} projects={line.project ? [line.project] : []} empty="—" />

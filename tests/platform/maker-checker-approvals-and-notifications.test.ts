@@ -250,7 +250,7 @@ test("spend threshold rules enforce approval above threshold even for direct-pos
       exchangeRateDate: today,
       exchangeRateSource: "Base",
       date: today,
-      lines: [{ description: "Small Supplies", quantity: "1", unitPrice: "1000.00", expenseAccountId: expenseAccount.id, taxCodeId: purchaseTax.id }],
+      lines: [{ description: "Small Supplies", quantity: "1", unitPrice: "1000.00", taxCodeId: purchaseTax.id }],
     },
     "issue",
   );
@@ -267,7 +267,7 @@ test("spend threshold rules enforce approval above threshold even for direct-pos
       exchangeRateDate: today,
       exchangeRateSource: "Base",
       date: today,
-      lines: [{ description: "Heavy Equipment", quantity: "1", unitPrice: "6000.00", expenseAccountId: expenseAccount.id, taxCodeId: purchaseTax.id }],
+      lines: [{ description: "Heavy Equipment", quantity: "1", unitPrice: "6000.00", taxCodeId: purchaseTax.id }],
     },
     "issue",
   );
@@ -293,7 +293,7 @@ test("spend threshold rules enforce approval above threshold even for direct-pos
       exchangeRateDate: today,
       exchangeRateSource: "Base",
       date: today,
-      lines: [{ description: "Admin Equipment", quantity: "1", unitPrice: "8000.00", expenseAccountId: expenseAccount.id, taxCodeId: purchaseTax.id }],
+      lines: [{ description: "Admin Equipment", quantity: "1", unitPrice: "8000.00", taxCodeId: purchaseTax.id }],
     },
     "issue",
   );
@@ -591,7 +591,7 @@ test("edit-only users without post/approve can explicitly submit drafts for appr
       exchangeRateDate: today,
       exchangeRateSource: "Base",
       date: today,
-      lines: [{ description: "Draft PO Line", quantity: "1", unitPrice: "400.00", expenseAccountId: expenseAccount.id, taxCodeId: purchaseTax.id }],
+      lines: [{ description: "Draft PO Line", quantity: "1", unitPrice: "400.00", taxCodeId: purchaseTax.id }],
     },
     "draft",
   );

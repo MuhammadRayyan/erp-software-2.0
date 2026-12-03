@@ -75,7 +75,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
   const kit = item("Install kit", "B", { hsCode: "847330", serviceAccountingCode: "998719" });
 
   const customerId = createCustomer(businessId, adminId, {
-    name: "Gulf Buyer", legalName: "Gulf Buyer Trading LLC", trn: "100234567800003", countryCode: "AE",
+    name: "Gulf Buyer", trn: "100234567800003", countryCode: "AE",
     addressLine1: "22 Corniche Road", city: "Abu Dhabi", countrySubdivision: "abu_dhabi",
     legalRegistrationIdentifier: "CN-1234567", legalRegistrationType: "TL", legalRegistrationAuthority: "Abu Dhabi DED",
   } as never);
@@ -259,7 +259,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
 
   await t.test("buyer not on UAE e-invoicing (9900000098) without a TRN uses its registration number", () => {
     const offNetwork = createCustomer(businessId, adminId, {
-      name: "Small Shop", legalName: "Small Shop LLC", countryCode: "AE", addressLine1: "Shop 4, Souk", city: "Sharjah", countrySubdivision: "sharjah",
+      name: "Small Shop", countryCode: "AE", addressLine1: "Shop 4, Souk", city: "Sharjah", countrySubdivision: "sharjah",
       electronicAddress: "9900000098", electronicAddressScheme: "0235", legalRegistrationIdentifier: "SHJ-55821", legalRegistrationType: "TL", legalRegistrationAuthority: "Sharjah SEDD",
     } as never);
     const id = createInvoice(businessId, adminId, invoiceInput([{ unitPrice: "210.00" }], { customerId: offNetwork }), "post");
@@ -313,7 +313,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     const id = post([{ unitPrice: "120.00" }]);
     const before = doc(id);
     updateCustomer(businessId, adminId, customerId, {
-      name: "Gulf Buyer", legalName: "Gulf Buyer Trading LLC (renamed)", trn: "100234567800003", countryCode: "AE",
+      name: "Gulf Buyer Trading LLC (renamed)", trn: "100234567800003", countryCode: "AE",
       addressLine1: "99 New Street", city: "Abu Dhabi", countrySubdivision: "abu_dhabi",
       legalRegistrationIdentifier: "CN-1234567", legalRegistrationType: "TL", legalRegistrationAuthority: "Abu Dhabi DED",
     } as never);

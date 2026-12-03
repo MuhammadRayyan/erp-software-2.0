@@ -29,20 +29,14 @@ import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { useActionPermission } from "@/components/permissions-provider";
-import {
-  QuickCreateItemDialog,
-  QuickCreateProjectDialog,
-  QuickCreateSupplierDialog,
-} from "@/components/documents/quick-create-modals";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
 type Option = { id: string; name: string; defaultCurrencyCode: string | null };
-type AccountOption = { id: string; name: string };
 type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 type ProjectOption = { id: string; code: string; name: string };
-type ItemOption = { id: string; sku: string | null; name: string; purchasePriceMinor: number | null; inventoryAssetAccountId: string };
+type ItemOption = { id: string; sku: string | null; name: string; purchasePriceMinor: number | null };
 
 export function PurchaseQuoteForm({
   businessId,
@@ -50,7 +44,6 @@ export function PurchaseQuoteForm({
   isPrefilled = false,
   status = "draft",
   suppliers,
-  expenseAccounts,
   taxCodes,
   projects,
   items,
@@ -65,7 +58,6 @@ export function PurchaseQuoteForm({
   isPrefilled?: boolean;
   status?: PurchaseQuoteStatus;
   suppliers: Option[];
-  expenseAccounts: AccountOption[];
   taxCodes: TaxOption[];
   projects: ProjectOption[];
   items: ItemOption[];
@@ -77,9 +69,6 @@ export function PurchaseQuoteForm({
 }) {
   const router = useRouter();
   const canApprove = useActionPermission("approve");
-  const canCreateSupplier = useActionPermission("create", "purchases");
-  const canCreateProject = useActionPermission("create", "projects");
-  const canCreateItem = useActionPermission("create", "inventory");
   const [supplierList, setSupplierList] = useState(suppliers);
   useEffect(() => {
     setSupplierList(suppliers);
@@ -92,15 +81,6 @@ export function PurchaseQuoteForm({
   useEffect(() => {
     setItemList(items);
   }, [items]);
-  const [quickCreateSupplierOpen, setQuickCreateSupplierOpen] = useState(false);
-  const [quickCreateSupplierSeed, setQuickCreateSupplierSeed] = useState("");
-  const [quickCreateProjectOpen, setQuickCreateProjectOpen] = useState(false);
-  const [quickCreateProjectSeed, setQuickCreateProjectSeed] = useState("");
-  const [quickCreateItemState, setQuickCreateItemState] = useState<{
-    open: boolean;
-    lineIndex: number | null;
-    seed: string;
-  }>({ open: false, lineIndex: null, seed: "" });
   const [serverError, setServerError] = useState("");
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
     () => initial.lines[0]?.taxCodeId || taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id || taxCodes[0]?.id || "",
@@ -155,7 +135,6 @@ export function PurchaseQuoteForm({
   const quoteDate = useWatch({ control, name: "date" }) || "";
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
   const baseMinorUnit = currencies.find((entry) => entry.code === currency)?.minorUnit ?? 2;
-  const defaultExpense = expenseAccounts[0]?.id ?? "";
 
   const supplierOptions = useMemo<ComboboxOption[]>(
     () => supplierList.map((s) => ({ value: s.id, label: s.name })),
@@ -180,7 +159,6 @@ export function PurchaseQuoteForm({
   function selectItem(index: number, itemId: string) {
     const item = itemList.find((i) => i.id === itemId);
     if (!item) {
-      setValue(`lines.${index}.expenseAccountId`, defaultExpense, { shouldDirty: true });
       return;
     }
     setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
@@ -190,9 +168,6 @@ export function PurchaseQuoteForm({
         minorToCurrencyInput(item.purchasePriceMinor, minorUnit),
         { shouldDirty: true, shouldTouch: true },
       );
-    }
-    if (item.inventoryAssetAccountId) {
-      setValue(`lines.${index}.expenseAccountId`, item.inventoryAssetAccountId, { shouldDirty: true });
     }
   }
 
@@ -228,7 +203,6 @@ export function PurchaseQuoteForm({
       }
       serverError={serverError}
       headerTitle="Quote details"
-      headerSubtitle="Purchase quotes (RFQs) are operational supplier documents and never affect the ledger."
       headerBadge={
         !quoteId ? (
           <span className="text-xs text-muted-foreground font-medium bg-muted/60 px-2 py-0.5 rounded border border-border/50">
@@ -262,17 +236,6 @@ export function PurchaseQuoteForm({
                   }}
                   placeholder="Choose a supplier…"
                   searchPlaceholder="Search supplier..."
-                  createAction={
-                    canCreateSupplier
-                      ? {
-                          label: "New Supplier",
-                          onTrigger: (query) => {
-                            setQuickCreateSupplierSeed(query);
-                            setQuickCreateSupplierOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                 />
               )}
             />
@@ -287,7 +250,7 @@ export function PurchaseQuoteForm({
 
           <div className="space-y-1.5">
             <Label htmlFor="expiryDate">
-              Expiry date <span className="font-normal text-muted-foreground">(optional)</span>
+              Valid until <span className="font-normal text-muted-foreground">(optional)</span>
             </Label>
             <Input id="expiryDate" type="date" {...register("expiryDate")} />
           </div>
@@ -323,17 +286,6 @@ export function PurchaseQuoteForm({
                   clearLabel="No project"
                   placeholder="No project"
                   searchPlaceholder="Search project..."
-                  createAction={
-                    canCreateProject
-                      ? {
-                          label: "New Project",
-                          onTrigger: (query) => {
-                            setQuickCreateProjectSeed(query);
-                            setQuickCreateProjectOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                 />
               )}
             />
@@ -348,7 +300,6 @@ export function PurchaseQuoteForm({
         </div>
       }
       linesTitle="Line items"
-      linesSubtitle="Select an inventory item or enter free-text service details."
       linesActions={
         <div className="flex items-center gap-2">
           <Label htmlFor="globalTax" className="text-sm font-medium whitespace-nowrap">Default Tax:</Label>
@@ -367,6 +318,7 @@ export function PurchaseQuoteForm({
       }
       lines={
         <DocumentLineTable
+          direction="purchases"
           register={register}
           control={control}
           setValue={setValue}
@@ -380,7 +332,6 @@ export function PurchaseQuoteForm({
               unitPrice: "0.00",
               discountType: "none",
               discountValue: "0",
-              expenseAccountId: defaultExpense,
               taxCodeId: globalTaxCodeId,
               projectId: "",
               customFields: {},
@@ -393,13 +344,6 @@ export function PurchaseQuoteForm({
           onMoveDown={moveLineDown}
           items={itemList}
           onItemSelect={selectItem}
-          onRequestCreateItem={
-            canCreateItem
-              ? (lineIndex, query) => setQuickCreateItemState({ open: true, lineIndex, seed: query })
-              : undefined
-          }
-          accounts={expenseAccounts}
-          accountFieldName="expenseAccountId"
           accountAriaLabel="expense account"
           taxCodes={taxCodes}
           projects={projectList}
@@ -422,13 +366,13 @@ export function PurchaseQuoteForm({
           <div className="form-section grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="notes">
-                Notes <span className="font-normal text-muted-foreground">(optional)</span>
+                Notes
               </Label>
               <Textarea id="notes" rows={2} placeholder="Notes..." {...register("notes")} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="terms">
-                Terms &amp; conditions <span className="font-normal text-muted-foreground">(optional)</span>
+                Terms &amp; conditions
               </Label>
               <Textarea id="terms" rows={2} placeholder="Supplier terms and delivery conditions..." {...register("terms")} />
             </div>
@@ -491,76 +435,6 @@ export function PurchaseQuoteForm({
           )}
         </DocumentFormFooter>
       }
-    />
-    <QuickCreateSupplierDialog
-      businessId={businessId}
-      open={quickCreateSupplierOpen}
-      onOpenChange={setQuickCreateSupplierOpen}
-      initialName={quickCreateSupplierSeed}
-      defaultCurrencyCode={currencyCode}
-      onCreated={(created) => {
-        setSupplierList((prev) =>
-          prev.some((s) => s.id === created.id)
-            ? prev
-            : [...prev, { id: created.id, name: created.name, defaultCurrencyCode: created.defaultCurrencyCode }],
-        );
-        setValue("supplierId", created.id, { shouldValidate: true, shouldDirty: true });
-        if (status === "draft") {
-          const code = created.defaultCurrencyCode ?? currency;
-          if (code !== getValues("currencyCode")) {
-            setValue("currencyCode", code);
-            setValue("exchangeRateToBase", code === currency ? "1" : "");
-            setValue("exchangeRateDate", code === currency ? quoteDate : "");
-            setValue("exchangeRateSource", code === currency ? "Base" : "");
-          }
-        }
-      }}
-    />
-    <QuickCreateProjectDialog
-      businessId={businessId}
-      open={quickCreateProjectOpen}
-      onOpenChange={setQuickCreateProjectOpen}
-      initialName={quickCreateProjectSeed}
-      onCreated={(created) => {
-        setProjectList((prev) =>
-          prev.some((p) => p.id === created.id)
-            ? prev
-            : [...prev, { id: created.id, code: created.code, name: created.name }],
-        );
-        setValue("projectId", created.id, { shouldValidate: true, shouldDirty: true });
-      }}
-    />
-    <QuickCreateItemDialog
-      businessId={businessId}
-      open={quickCreateItemState.open}
-      onOpenChange={(open) => setQuickCreateItemState((prev) => ({ ...prev, open }))}
-      initialName={quickCreateItemState.seed}
-      defaultMode="purchase"
-      onCreated={(created) => {
-        const nextItem: ItemOption = {
-          id: created.id,
-          sku: created.sku,
-          name: created.name,
-          purchasePriceMinor: created.purchasePriceMinor,
-          inventoryAssetAccountId: created.inventoryAssetAccountId,
-        };
-        setItemList((prev) => (prev.some((i) => i.id === created.id) ? prev : [...prev, nextItem]));
-        if (quickCreateItemState.lineIndex !== null) {
-          const idx = quickCreateItemState.lineIndex;
-          setValue(`lines.${idx}.itemId`, created.id, { shouldDirty: true, shouldTouch: true });
-          setValue(`lines.${idx}.description`, created.name, { shouldDirty: true, shouldTouch: true });
-          if (created.purchasePriceMinor != null) {
-            setValue(
-              `lines.${idx}.unitPrice`,
-              minorToCurrencyInput(created.purchasePriceMinor, minorUnit),
-              { shouldDirty: true, shouldTouch: true },
-            );
-          }
-          setValue(`lines.${idx}.expenseAccountId`, created.inventoryAssetAccountId || defaultExpense, {
-            shouldDirty: true,
-          });
-        }
-      }}
     />
     </>
   );

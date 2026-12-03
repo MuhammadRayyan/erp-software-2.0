@@ -63,7 +63,6 @@ export const customers = sqliteTable("customers", {
   name: text("name").notNull(),
   email: text("email"),
   phone: text("phone"),
-  legalName: text("legal_name"),
   trn: text("trn"),
   legalRegistrationIdentifier: text("legal_registration_identifier"),
   legalRegistrationType: text("legal_registration_type"),
@@ -93,7 +92,6 @@ export const suppliers = sqliteTable("suppliers", {
   name: text("name").notNull(),
   email: text("email"),
   phone: text("phone"),
-  legalName: text("legal_name"),
   trn: text("trn"),
   legalRegistrationIdentifier: text("legal_registration_identifier"),
   legalRegistrationType: text("legal_registration_type"),
@@ -757,7 +755,6 @@ export const purchaseOrderLines = sqliteTable(
     description: text("description").notNull(),
     quantityMicros: integer("quantity_micros").notNull(),
     unitPriceMinor: integer("unit_price_minor").notNull(),
-    expenseAccountId: text("expense_account_id").references(() => accounts.id),
     taxCodeId: text("tax_code_id").notNull().references(() => taxCodes.id),
     projectId: text("project_id").references(() => projects.id),
     itemId: text("item_id").references(() => inventoryItems.id),
@@ -2086,9 +2083,6 @@ export const salesQuoteLines = sqliteTable(
     unitPriceMinor: integer("unit_price_minor").notNull(),
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
     discountValue: text("discount_value").notNull().default("0"),
-    salesAccountId: text("sales_account_id")
-      .notNull()
-      .references(() => accounts.id),
     taxCodeId: text("tax_code_id")
       .notNull()
       .references(() => taxCodes.id),
@@ -2164,9 +2158,6 @@ export const salesOrderLines = sqliteTable(
     unitPriceMinor: integer("unit_price_minor").notNull(),
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
     discountValue: text("discount_value").notNull().default("0"),
-    salesAccountId: text("sales_account_id")
-      .notNull()
-      .references(() => accounts.id),
     taxCodeId: text("tax_code_id")
       .notNull()
       .references(() => taxCodes.id),
@@ -2405,9 +2396,6 @@ export const purchaseQuoteLines = sqliteTable(
     unitPriceMinor: integer("unit_price_minor").notNull(),
     discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
     discountValue: text("discount_value").notNull().default("0"),
-    expenseAccountId: text("expense_account_id")
-      .notNull()
-      .references(() => accounts.id),
     taxCodeId: text("tax_code_id")
       .notNull()
       .references(() => taxCodes.id),

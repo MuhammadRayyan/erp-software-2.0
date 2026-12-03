@@ -9,9 +9,20 @@ export const bankAccountInputSchema = z.object({
   /** Full IBAN shown to customers as the payment account on invoices. */
   iban: z.string().transform(normalizeIban).pipe(z.union([z.literal(""), z.string().refine(isValidIban, "Enter a valid IBAN (UAE: AE + 21 digits)")])).optional().default(""),
   currencyCode: z.string().trim().length(3, "Use a three-letter currency code").transform((value) => value.toUpperCase()),
-  ledgerAccountId: z.string().min(1, "Choose a Bank or Cash ledger account"),
+  /**
+   * The GL account the balance lives in. Left empty on a new account, a ledger
+   * is picked or created automatically (Bank for bank accounts, Cash for cash).
+   */
+  ledgerAccountId: z.string().optional().default(""),
   isCashAccount: z.boolean().default(false),
   isActive: z.boolean().default(true),
 });
 
 export type BankAccountInput = z.input<typeof bankAccountInputSchema>;
+
+/** What the Accounts screens accept: a bank account must carry an IBAN. */
+export const bankAccountFormSchema = bankAccountInputSchema.superRefine((data, ctx) => {
+  if (!data.isCashAccount && !data.iban) {
+    ctx.addIssue({ code: "custom", path: ["iban"], message: "Enter the IBAN" });
+  }
+});

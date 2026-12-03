@@ -35,6 +35,23 @@ export function documentCurrencyMinorUnit(sqlite: Database.Database, currencyCod
   }
 }
 
+/**
+ * The ledger account a new invoice line starts with when it comes from a quote
+ * or order (which store none): the business default from Accounting settings.
+ * Item lines post to the item's own account whatever this is.
+ */
+export function defaultInvoiceLineAccountId(sqlite: Database.Database, direction: "sales" | "purchases") {
+  const row = sqlite.prepare(`
+    SELECT a.id FROM business_accounting_settings s
+    JOIN accounts a ON a.id = s.${direction === "sales" ? "default_sales_account_id" : "default_purchase_expense_account_id"}
+    WHERE s.id = 'default' AND a.is_active = 1
+  `).get() as { id: string } | undefined;
+  if (row) return row.id;
+  const first = sqlite.prepare("SELECT id FROM accounts WHERE type = ? AND is_active = 1 ORDER BY name LIMIT 1")
+    .get(direction === "sales" ? "income" : "expense") as { id: string } | undefined;
+  return first?.id ?? "";
+}
+
 type StoredPricedLine = {
   itemId: string | null;
   description: string;
@@ -45,21 +62,30 @@ type StoredPricedLine = {
   taxCodeId: string | null;
   projectId: string | null;
   customFields?: Record<string, string>;
-  salesAccountId?: string | null;
-  expenseAccountId?: string | null;
+};
+
+type PricedLineInput = {
+  itemId: string;
+  description: string;
+  quantity: string;
+  discountType: "none" | "percentage" | "fixed";
+  discountValue: string;
+  unitPrice: string;
+  taxCodeId: string;
+  projectId: string;
+  customFields?: Record<string, string>;
 };
 
 /**
- * Stored priced lines → form input lines for another document.
+ * Stored quote/order lines → form input lines for another document.
  * `minorUnit` is passed when duplicating (configured currency precision);
  * `customFields` copies line custom field values (duplicates only).
  */
-export function pricedLinesToInput<AccountField extends "salesAccountId" | "expenseAccountId">(
+export function pricedLinesToInput(
   lines: readonly StoredPricedLine[],
   currencyCode: string,
-  accountField: AccountField,
   options: { minorUnit?: number; customFields?: boolean } = {},
-) {
+): PricedLineInput[] {
   return lines.map((line) => ({
     itemId: line.itemId || "",
     description: line.description,
@@ -67,21 +93,19 @@ export function pricedLinesToInput<AccountField extends "salesAccountId" | "expe
     discountType: (line.discountType || "none") as "none" | "percentage" | "fixed",
     discountValue: line.discountValue || "0",
     unitPrice: minorToDecimalString(line.unitPriceMinor, currencyCode, options.minorUnit),
-    [accountField]: line[accountField] || "",
     taxCodeId: line.taxCodeId || "",
     projectId: line.projectId || "",
     ...(options.customFields ? { customFields: line.customFields ?? {} } : {}),
-  })) as ({
-    itemId: string;
-    description: string;
-    quantity: string;
-    discountType: "none" | "percentage" | "fixed";
-    discountValue: string;
-    unitPrice: string;
-    taxCodeId: string;
-    projectId: string;
-    customFields?: Record<string, string>;
-  } & Record<AccountField, string>)[];
+  }));
+}
+
+/** Invoice lines from an order: every line starts on the given account (item lines post to the item's). */
+export function withLineAccount<Field extends "salesAccountId" | "expenseAccountId">(
+  lines: PricedLineInput[],
+  field: Field,
+  accountId: string,
+) {
+  return lines.map((line) => ({ ...line, [field]: accountId })) as (PricedLineInput & Record<Field, string>)[];
 }
 
 /** Exchange-rate fields of a stored header as form input. */

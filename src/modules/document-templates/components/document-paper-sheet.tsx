@@ -159,7 +159,7 @@ export function DocumentPaperSheet({
               {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
                 <p className="break-words">
                   <span className="text-slate-400">
-                    {/^(due|expected|delivery|expiry|invoice|account|location|paid from):/i.test(data.dueDate) ? "" : "Due: "}
+                    {/^(due|expected|delivery|expiry|valid until|invoice|account|location|paid from):/i.test(data.dueDate) ? "" : "Due: "}
                   </span>
                   <span className="font-medium text-slate-800">{data.dueDate}</span>
                 </p>

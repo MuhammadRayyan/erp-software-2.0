@@ -4,8 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
-import { bankAccountInputSchema } from "./bank-account-input";
-import { saveBankAccount } from "./bank-account-service";
+import { bankAccountFormSchema } from "./bank-account-input";
+import { saveBankAccount, setBankAccountsActive } from "./bank-account-service";
+import type { BatchActionResult } from "@/modules/shared/batch";
 import { bankTransactionInputSchema } from "./bank-transaction-input";
 import { saveBankTransaction, voidBankTransaction } from "./bank-transaction-service";
 import { bankTransferInputSchema } from "./bank-transfer-input";
@@ -33,12 +34,20 @@ export async function saveBankAccountAction(
   businessId: string, bankAccountId: string | null, input: unknown,
 ): Promise<BankingActionResult> {
   const { user } = await requireSavePermission(businessId, "banking", bankAccountId, "draft");
-  const parsed = bankAccountInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the Bank Account fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
+  const parsed = bankAccountFormSchema.safeParse(input);
+  if (!parsed.success) return { error: "Check the account fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
   let id: string;
-  try { id = saveBankAccount(businessId, user.id, parsed.data, bankAccountId ?? undefined); }
-  catch (error) { return { error: message(error, "The Bank Account could not be saved.") }; }
-  redirect(`/b/${businessId}/banking/accounts/${id}?notice=${bankAccountId ? "Bank Account updated" : "Bank Account created"}`);
+  try { id = saveBankAccount(businessId, user.id, parsed.data, bankAccountId ?? undefined, { requireIban: true }); }
+  catch (error) { return { error: message(error, "The account could not be saved.") }; }
+  revalidatePath(`/b/${businessId}/banking/accounts`);
+  redirect(`/b/${businessId}/banking/accounts/${id}?notice=${bankAccountId ? "Account updated" : "Account created"}`);
+}
+
+export async function batchSetBankAccountsActiveAction(businessId: string, ids: string[], active: boolean): Promise<BatchActionResult> {
+  const { user } = await requirePermission(businessId, "banking", "edit");
+  const result = setBankAccountsActive(businessId, user.id, ids, active);
+  revalidatePath(`/b/${businessId}/banking/accounts`);
+  return result;
 }
 
 export async function saveBankTransactionAction(

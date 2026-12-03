@@ -71,9 +71,9 @@ const purchaseVat = (sqlite.prepare("SELECT id FROM tax_codes WHERE direction IN
 const seedItem = sqlite.prepare("SELECT sales_account_id, inventory_asset_account_id, cost_of_sales_account_id FROM inventory_items WHERE is_active = 1 ORDER BY name LIMIT 1").get() as {
   sales_account_id: string; inventory_asset_account_id: string; cost_of_sales_account_id: string;
 };
-const customerId = createCustomer(businessId, adminId, { name: "Characterization Customer LLC", defaultCurrencyCode: "AED", isActive: true });
-const customer2Id = createCustomer(businessId, adminId, { name: "Characterization Other Customer", defaultCurrencyCode: "AED", isActive: true });
-const supplierId = createSupplier(businessId, adminId, { name: "Characterization Supplier FZE", defaultCurrencyCode: "AED", isActive: true });
+const customerId = createCustomer(businessId, adminId, { name: "Characterization Customer LLC", isActive: true });
+const customer2Id = createCustomer(businessId, adminId, { name: "Characterization Other Customer", isActive: true });
+const supplierId = createSupplier(businessId, adminId, { name: "Characterization Supplier FZE", isActive: true });
 const projectId = createProject(businessId, adminId, { code: "CHAR-PRJ", name: "Characterization Project", customerId, status: "active" });
 const itemA = saveInventoryItem(businessId, adminId, {
   sku: "CHAR-A", name: "Characterization Widget A", unitId: "pcs", salesPrice: "50.00", purchasePrice: "20.00",

@@ -190,7 +190,7 @@ export default async function DebitNoteViewPage({
                 <tr>
                   <th>Description</th>
                   <th className="text-right!">Qty</th>
-                  <th className="text-right!">Rate</th>
+                  <th className="text-right!">Unit Price</th>
                   <th>VAT</th>
                   <th className="text-right!">Amount</th>
                 </tr>

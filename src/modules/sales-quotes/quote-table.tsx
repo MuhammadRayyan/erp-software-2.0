@@ -48,7 +48,7 @@ type Row = {
 };
 
 const COLUMN_LABELS: Record<string, string> = {
-  expected_date: "Expected",
+  expected_date: "Valid Until",
   total_minor: "Total",
   documentStatus: "Status",
 };
@@ -192,7 +192,7 @@ export function SalesQuoteTable({
       },
       {
         accessorKey: "expected_date",
-        header: "Expected",
+        header: "Valid Until",
         cell: ({ row }: any) => row.original.expected_date ? formatDate(row.original.expected_date) : "—",
       },
       {
@@ -355,7 +355,7 @@ export function SalesQuoteTable({
               { header: "Quote Number", accessorKey: "quote_number" },
               { header: "Customer", accessorKey: "customer_name" },
               { header: "Date", accessorKey: "date" },
-              { header: "Expected Date", accessorKey: "expected_date" },
+              { header: "Valid Until", accessorKey: "expected_date" },
               { header: "Currency", accessorKey: "currency_code" },
               { header: "Total", accessorFn: (r: any) => minorToDecimalString(r.total_minor, r.currency_code, r.currency_minor_unit) },
               { header: "Status", accessorKey: "documentStatus" },
@@ -428,7 +428,7 @@ export function SalesQuoteTable({
               { header: "Quote Number", accessorKey: "quote_number" },
               { header: "Customer", accessorKey: "customer_name" },
               { header: "Date", accessorKey: "date" },
-              { header: "Expected Date", accessorKey: "expected_date" },
+              { header: "Valid Until", accessorKey: "expected_date" },
               { header: "Currency", accessorKey: "currency_code" },
               { header: "Total", accessorFn: (r: any) => minorToDecimalString(r.total_minor, r.currency_code, r.currency_minor_unit) },
               { header: "Status", accessorKey: "documentStatus" },

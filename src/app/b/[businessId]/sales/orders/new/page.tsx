@@ -1,5 +1,4 @@
 import { requireModule } from "@/core/permissions/require-module";
-import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
@@ -29,7 +28,6 @@ export default async function NewOrderPage({
   const sourceQuote = query.quoteId ? getSalesQuote(businessId, user.id, query.quoteId) : null;
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
   const customers = listCustomers(businessId, user.id);
-  const accounts = getSalesAccountOptions(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (tax) => ["sales", "both"].includes(tax.direction) && tax.vatCategory,
   );
@@ -45,10 +43,6 @@ export default async function NewOrderPage({
     (formDefaults.defaultTaxCodeId ? taxes.find((tax) => tax.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
     taxes.find((tax) => tax.rateBasisPoints === 500 && tax.vatCategory === "standard")?.id ??
     taxes[0]?.id ??
-    "";
-  const defaultSalesAccount =
-    (formDefaults.defaultSalesAccountId ? accounts.find((a) => a.id === formDefaults.defaultSalesAccountId)?.id : undefined) ??
-    accounts[0]?.id ??
     "";
   const projectId = sourceQuote?.quote.projectId ?? (projects.some((project) => project.id === query.projectId) ? query.projectId! : "");
   const customerId = sourceQuote?.quote.customerId ?? (customers.some((customer) => customer.id === query.customerId) ? query.customerId! : "");
@@ -67,7 +61,6 @@ export default async function NewOrderPage({
         unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
         discountType: line.discountType ?? "none",
         discountValue: line.discountValue ?? "0",
-        salesAccountId: line.salesAccountId ?? accounts[0]?.id ?? "",
         taxCodeId: line.taxCodeId ?? defaultTax,
         projectId: line.projectId ?? "",
       }))
@@ -79,7 +72,6 @@ export default async function NewOrderPage({
           unitPrice: "0.00",
           discountType: "none" as const,
           discountValue: "0",
-          salesAccountId: defaultSalesAccount,
           taxCodeId: defaultTax,
           projectId: "",
         },
@@ -96,21 +88,18 @@ export default async function NewOrderPage({
       />
       <div className="mb-7">
         <h1 className="page-title">New Sales Order</h1>
-        <p className="page-description">Save a draft or issue a sales order.</p>
       </div>
       <SalesOrderForm
         businessId={businessId}
         isPrefilled={Boolean(query.quoteId || query.customerId || query.projectId)}
         customers={customers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
-        salesAccounts={accounts.map(({ id, name }) => ({ id, name }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
-        items={items.map(({ id, sku, name, salesPriceMinor, salesAccountId }) => ({
+        items={items.map(({ id, sku, name, salesPriceMinor }) => ({
           id,
           sku,
           name,
           salesPriceMinor,
-          salesAccountId,
         }))}
         quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
         currency={access.business.currency}

@@ -7,7 +7,7 @@ import { suppliers } from "@/core/db/business-schema";
 import { saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { supplierInputSchema, type SupplierInput } from "./supplier-input";
 import { partyIdentityColumns } from "@/core/validation/party-schemas";
-import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
+import { getBaseCurrency } from "@/modules/currency/currency";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import type { ListSortDir } from "@/lib/list-query-params";
 import {
@@ -195,8 +195,8 @@ export function createSupplier(
   assertMutationPermission(businessId, userId, "purchases", "create");
   const data = supplierInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
-  const defaultCurrencyCode = data.defaultCurrencyCode || getBaseCurrency(context.sqlite).code;
-  getCurrency(context.sqlite, defaultCurrencyCode, true);
+  // Kept up to date by the database: the currency of the supplier's latest document (base until then).
+  const defaultCurrencyCode = getBaseCurrency(context.sqlite).code;
   const id = randomUUID();
   const now = new Date().toISOString();
   const insertSupplier = () =>
@@ -247,8 +247,6 @@ export function updateSupplier(
   assertMutationPermission(businessId, userId, "purchases", "edit");
   const data = supplierInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
-  const defaultCurrencyCode = data.defaultCurrencyCode || getBaseCurrency(context.sqlite).code;
-  getCurrency(context.sqlite, defaultCurrencyCode, true);
   const current = context.db.select().from(suppliers).where(eq(suppliers.id, supplierId)).get();
   if (!current) throw new Error("Supplier not found.");
   const updateSupplierRow = () =>
@@ -257,7 +255,6 @@ export function updateSupplier(
       email: data.email || null,
       phone: data.phone || null,
       ...partyIdentityColumns(data),
-      defaultCurrencyCode,
       paymentTermsDays: data.paymentTermsDays !== undefined ? data.paymentTermsDays : current.paymentTermsDays,
       notes: data.notes || null,
       isActive: data.isActive,

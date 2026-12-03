@@ -129,7 +129,7 @@ export default async function NewInvoicePage({
         unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
         discountType: ((line.discountType as any) ?? "none") as "none" | "percentage" | "fixed",
         discountValue: line.discountValue ?? "0",
-        salesAccountId: line.salesAccountId ?? defaultSalesAccount,
+        salesAccountId: defaultSalesAccount,
         taxCodeId: line.taxCodeId ?? defaultTaxCode.id,
         projectId: line.projectId ?? "",
       }))
@@ -161,9 +161,6 @@ export default async function NewInvoicePage({
       <div className="mb-7">
         <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
         <h1 className="page-title">New Sales Invoice</h1>
-        <p className="page-description">
-          Save a non-posting draft or post a balanced Accounts Receivable entry.
-        </p>
       </div>
       {ready ? (
         <InvoiceForm

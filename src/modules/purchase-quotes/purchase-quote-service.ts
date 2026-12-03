@@ -34,8 +34,6 @@ export const purchaseQuoteDocument: TradeDocumentConfig = {
   lines: {
     table: "purchase_quote_lines",
     parentColumn: "quote_id",
-    accountColumn: "expense_account_id",
-    accountField: "expenseAccountId",
     calculation: { accountTypeFilter: "expense", taxDirection: "purchases" },
     customFieldEntity: "purchase_quote_line",
   },
@@ -94,7 +92,7 @@ export function getPurchaseQuote(businessId: string, userId: string, quoteId: st
   return {
     ...header,
     project: header.quote.projectId ? lookups.projectById.get(header.quote.projectId) ?? null : null,
-    lines: lines.map((line) => decoratePricedLine(line, lookups, { headerProjectId: header.quote.projectId, customFields, accountKey: "expenseAccount", accountId: line.expenseAccountId })),
+    lines: lines.map((line) => decoratePricedLine(line, lookups, { headerProjectId: header.quote.projectId, customFields })),
     linkedOrders,
   };
 }

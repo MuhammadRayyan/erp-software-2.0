@@ -34,8 +34,6 @@ export const salesOrderDocument: TradeDocumentConfig = {
   lines: {
     table: "sales_order_lines",
     parentColumn: "order_id",
-    accountColumn: "sales_account_id",
-    accountField: "salesAccountId",
     calculation: { accountTypeFilter: "income", taxDirection: "sales" },
     customFieldEntity: "sales_order_line",
   },
@@ -102,8 +100,6 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
     lines: lines.map((line) => decoratePricedLine(line, lookups, {
       headerProjectId: header.order.projectId,
       customFields,
-      accountKey: "salesAccount",
-      accountId: line.salesAccountId,
       extra: { receivedMicros: 0, remainingMicros: Math.max(0, line.quantityMicros) },
     })),
     relatedInvoices,

@@ -1,5 +1,4 @@
 import { requireModule } from "@/core/permissions/require-module";
-import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
@@ -32,7 +31,6 @@ export default async function NewPurchaseOrderPage({
   const quotes = listPurchaseQuotes(businessId, user.id, { onlyLatest: true });
 
   const suppliers = listActiveSuppliers(businessId, user.id);
-  const accounts = getExpenseAccountOptions(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (tax) => ["purchases", "both"].includes(tax.direction) && tax.vatCategory,
   );
@@ -48,10 +46,6 @@ export default async function NewPurchaseOrderPage({
     (formDefaults.defaultTaxCodeId ? taxes.find((tax) => tax.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
     taxes.find((tax) => tax.rateBasisPoints === 500 && tax.vatCategory === "standard")?.id ??
     taxes[0]?.id ??
-    "";
-  const defaultExpenseAccount =
-    (formDefaults.defaultExpenseAccountId ? accounts.find((a) => a.id === formDefaults.defaultExpenseAccountId)?.id : undefined) ??
-    accounts[0]?.id ??
     "";
 
   const projectId =
@@ -77,7 +71,6 @@ export default async function NewPurchaseOrderPage({
         description: line.description,
         quantity: quantityMicrosToInput(line.quantityMicros),
         unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
-        expenseAccountId: line.expenseAccountId ?? accounts[0]?.id ?? "",
         taxCodeId: line.taxCodeId ?? defaultTax,
         projectId: line.projectId ?? "",
       }))
@@ -89,7 +82,6 @@ export default async function NewPurchaseOrderPage({
           description: line.description,
           quantity: quantityMicrosToInput(line.quantityMicros),
           unitPrice: matchingItem ? minorToCurrencyInput(matchingItem.purchasePriceMinor ?? 0, documentMinorUnit) : "0.00",
-          expenseAccountId: matchingItem?.inventoryAssetAccountId ?? accounts[0]?.id ?? "",
           taxCodeId: defaultTax,
           projectId: line.projectId ?? "",
         };
@@ -100,7 +92,6 @@ export default async function NewPurchaseOrderPage({
           description: "",
           quantity: "1",
           unitPrice: "0.00",
-          expenseAccountId: defaultExpenseAccount,
           taxCodeId: defaultTax,
           projectId: "",
         },
@@ -126,13 +117,11 @@ export default async function NewPurchaseOrderPage({
       />
       <div className="mb-7">
         <h1 className="page-title">New Purchase Order</h1>
-        <p className="page-description">Save a draft or issue an operational order without ledger impact.</p>
       </div>
       <PurchaseOrderForm
         businessId={businessId}
         isPrefilled={Boolean(query.quoteId || query.salesOrderId || query.supplierId || query.projectId)}
         suppliers={suppliers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
-        expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
         items={items.map(({ id, sku, name, purchasePriceMinor, inventoryAssetAccountId }) => ({

@@ -58,7 +58,7 @@ export function FormDefaultsEditor({
 }) {
   const router = useRouter();
   const canEdit = useActionPermission("edit");
-  const [amountsIncludeTax, setAmountsIncludeTax] = useState(initial.amountsIncludeTax ?? false);
+  const [amountsIncludeTax, setAmountsIncludeTax] = useState(initial.amountsIncludeTax ?? true);
   const [showDiscounts, setShowDiscounts] = useState(initial.showDiscounts ?? false);
   const [showLineNumber, setShowLineNumber] = useState(initial.showLineNumber ?? false);
   const [showDescription, setShowDescription] = useState(initial.showDescription ?? true);

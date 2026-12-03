@@ -1,7 +1,6 @@
 import { countries, emirateLabel } from "@/modules/einvoicing/domain/codelists";
 
 type PartyIdentityRecord = {
-  legalName?: string | null;
   trn?: string | null;
   addressLine1?: string | null;
   addressLine2?: string | null;
@@ -19,7 +18,6 @@ type PartyIdentityRecord = {
 /** Form initial values for the shared party identity fields. */
 export function partyIdentityFormValues(record: PartyIdentityRecord) {
   return {
-    legalName: record.legalName ?? "",
     trn: record.trn ?? "",
     addressLine1: record.addressLine1 ?? "",
     addressLine2: record.addressLine2 ?? "",

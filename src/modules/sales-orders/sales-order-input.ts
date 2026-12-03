@@ -14,7 +14,6 @@ export const salesOrderLineSchema = z.object({
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
   unitPrice: moneySchema,
-  salesAccountId: z.string().optional().default(""),
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,
   customFields: lineCustomFieldsSchema,

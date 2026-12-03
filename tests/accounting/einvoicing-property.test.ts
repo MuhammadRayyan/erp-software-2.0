@@ -42,7 +42,7 @@ test("random documents through the posting path pass the official Schematron", {
     address_line_1 = 'Office 1', city = 'Dubai', state_or_emirate = 'dubai', country_code = 'AE'`).run();
   saveEInvoiceSettings(businessId, adminId, { enabled: true, aspEnvironment: "mock", submissionMode: "manual", legalRegistrationType: "TL", legalRegistrationAuthority: "Dubai DET", defaultPaymentMeansCode: "10" } as never);
   const customerId = createCustomer(businessId, adminId, {
-    name: "Property Buyer", legalName: "Property Buyer LLC", trn: "100456789000003", countryCode: "AE", addressLine1: "Tower 2", city: "Ajman", countrySubdivision: "ajman",
+    name: "Property Buyer", trn: "100456789000003", countryCode: "AE", addressLine1: "Tower 2", city: "Ajman", countrySubdivision: "ajman",
     legalRegistrationIdentifier: "AJ-445566", legalRegistrationType: "TL", legalRegistrationAuthority: "Ajman DED",
   } as never);
 

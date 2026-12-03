@@ -34,8 +34,6 @@ export const salesQuoteDocument: TradeDocumentConfig = {
   lines: {
     table: "sales_quote_lines",
     parentColumn: "quote_id",
-    accountColumn: "sales_account_id",
-    accountField: "salesAccountId",
     calculation: { accountTypeFilter: "income", taxDirection: "sales" },
     customFieldEntity: "sales_quote_line",
   },
@@ -96,7 +94,7 @@ export function getSalesQuote(businessId: string, userId: string, quoteId: strin
   return {
     ...header,
     project: header.quote.projectId ? lookups.projectById.get(header.quote.projectId) ?? null : null,
-    lines: lines.map((line) => decoratePricedLine(line, lookups, { headerProjectId: header.quote.projectId, customFields, accountKey: "salesAccount", accountId: line.salesAccountId })),
+    lines: lines.map((line) => decoratePricedLine(line, lookups, { headerProjectId: header.quote.projectId, customFields })),
     linkedOrders,
   };
 }

@@ -35,8 +35,6 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
   lines: {
     table: "purchase_order_lines",
     parentColumn: "purchase_order_id",
-    accountColumn: "expense_account_id",
-    accountField: "expenseAccountId",
     calculation: { accountTypeFilter: "expense", taxDirection: "purchases" },
     customFieldEntity: "purchase_order_line",
   },
@@ -130,8 +128,6 @@ export function getPurchaseOrder(businessId: string, userId: string, orderId: st
       return decoratePricedLine(line, lookups, {
         headerProjectId: header.order.projectId,
         customFields,
-        accountKey: "expenseAccount",
-        accountId: line.expenseAccountId,
         extra: { receivedMicros, remainingMicros: Math.max(0, line.quantityMicros - receivedMicros) },
       });
     }),

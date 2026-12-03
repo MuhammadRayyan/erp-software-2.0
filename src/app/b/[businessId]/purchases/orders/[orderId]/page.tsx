@@ -232,8 +232,9 @@ export default async function PurchaseOrderViewPage({
                 <th className="text-right!">Ordered</th>
                 <th className="text-right!">Received</th>
                 <th className="text-right!">Remaining</th>
-                <th className="text-right!">Rate</th>
-                <th>VAT</th>
+                <th className="text-right!">Unit Price</th>
+                <th>Tax code</th>
+                <th className="text-right!">VAT</th>
                 {showLineProjects && <th>Project</th>}
                 <th className="text-right!">Amount</th>
               </tr>
@@ -244,13 +245,13 @@ export default async function PurchaseOrderViewPage({
                   <td>
                     <span className="font-medium">{line.item ? `${line.item.sku ? `${line.item.sku} · ` : ""}${line.item.name}` : line.description}</span>
                     {line.item && <span className="mt-0.5 block text-xs text-muted-foreground">{line.description}</span>}
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{line.expenseAccount ? line.expenseAccount.name : line.item ? "Inventory Asset from item" : "Expense account chosen on bill"}</span>
                   </td>
                   <td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td>
                   <td className="money text-right">{line.item ? quantityMicrosToInput(line.receivedMicros) : "—"}</td>
                   <td className="money text-right">{line.item ? quantityMicrosToInput(line.remainingMicros) : "—"}</td>
                   <td className="money text-right">{formatMoney(line.unitPriceMinor, currency)}</td>
                   <td>{line.taxCode ? `${line.taxCode.name} (${rateBasisPointsToPercent(line.taxCode.rate_basis_points)}%)` : "—"}</td>
+                  <td className="money text-right">{formatMoney(line.taxAmountMinor, currency)}</td>
                   {showLineProjects && <td><ProjectLinks businessId={businessId} projects={line.project ? [line.project] : []} empty="—" /></td>}
                   <td className="money text-right">{formatMoney(line.grossAmountMinor, currency)}</td>
                 </tr>

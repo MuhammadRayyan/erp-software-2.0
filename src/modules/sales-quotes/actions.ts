@@ -107,7 +107,7 @@ export async function convertSalesQuoteToOrderAction(businessId: string, quoteId
       notes: quote.notes || "",
       terms: quote.terms || "",
       ...exchangeRateToInput(quote, "Manual"),
-      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, "salesAccountId"),
+      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode),
     }, "draft");
 
     // Automated status trigger: the converted quote is accepted.
@@ -150,7 +150,7 @@ export async function duplicateSalesQuoteAction(businessId: string, quoteId: str
       notes: quote.notes || "",
       terms: quote.terms || "",
       ...exchangeRateToInput(quote, "Base"),
-      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, "salesAccountId", { minorUnit, customFields: true }),
+      lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
   } catch (error) {
     return { error: actionErrorMessage(error, "The sales quote could not be duplicated.") };

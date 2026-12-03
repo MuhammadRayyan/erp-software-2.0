@@ -72,7 +72,6 @@ export default async function SuppliersPage({
       <LiveRefresh />
       <PageHeader
         title="Suppliers"
-        description="Supplier records, payable balances, and purchase activity."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/suppliers/new`}>

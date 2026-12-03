@@ -76,8 +76,6 @@ export type TradeDocumentConfig = {
   lines: {
     table: string;
     parentColumn: string;
-    accountColumn: "sales_account_id" | "expense_account_id";
-    accountField: "salesAccountId" | "expenseAccountId";
     calculation: { accountTypeFilter: "income" | "expense"; taxDirection: "sales" | "purchases" };
     customFieldEntity: CustomFieldEntityType;
   };
@@ -168,7 +166,6 @@ function insertTradeLines(sqlite: Sqlite, config: TradeDocumentConfig, documentI
     unit_price_minor: (line) => line.unitPriceMinor,
     discount_type: (line) => line.discountType || "none",
     discount_value: (line) => line.discountValue || "0",
-    [config.lines.accountColumn]: (line) => line[config.lines.accountField],
     tax_code_id: (line) => line.taxCodeId,
     project_id: (line) => line.projectId || null,
     net_amount_minor: (line) => line.netAmountMinor,
@@ -217,10 +214,12 @@ export function saveTradeDocument(
     enforceVatPolicy: false,
   });
   validateProjectReferences(sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId) });
+  // Quotes and orders never post: their lines carry no ledger account.
   const lines = calculateLines(sqlite, data.lines as never, rate.currencyMinorUnit, {
     ...config.lines.calculation,
     supportItems: true,
-    accountFieldOnLine: config.lines.accountField,
+    accountFieldOnLine: config.lines.calculation.taxDirection === "sales" ? "salesAccountId" : "expenseAccountId",
+    requireAccount: false,
     amountsIncludeTax: data.amountsIncludeTax,
   });
   const amounts = totalsForLines(lines);

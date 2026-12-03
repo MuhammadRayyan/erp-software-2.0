@@ -3583,7 +3583,113 @@ export const businessMigrations = [
         }
       },
     },
+    {
+      version: 56,
+      name: "drop_party_legal_name_and_quote_order_line_accounts",
+      // Customers and suppliers no longer have a separate legal name, and
+      // quotes and orders no longer carry a ledger account per line (only
+      // invoices post). Rebuilding the line tables needs foreign keys off.
+      foreignKeys: "off",
+      up: (sqlite) => migrateDropLegalNameAndTradeLineAccounts(sqlite),
+    },
   ] satisfies readonly SqliteMigration[];
+
+// ---------------------------------------------------------------------------
+// v56: no party legal name; no account on quote/order lines.
+export function migrateDropLegalNameAndTradeLineAccounts(sqlite: Database.Database) {
+  const columns = (table: string) => (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+
+  // Buyer snapshots on sales documents fall back to the customer's name. Rows
+  // locked by an issued e-invoice keep what was reported.
+  for (const table of ["sales_invoices", "sales_credit_notes"]) {
+    if (!columns(table).includes("customer_legal_name") || !columns("customers").includes("legal_name")) continue;
+    const rows = sqlite.prepare(`
+      SELECT d.id, c.name FROM ${table} d JOIN customers c ON c.id = d.customer_id
+      WHERE d.customer_legal_name IS NOT NULL AND d.customer_legal_name <> c.name
+    `).all() as { id: string; name: string }[];
+    const update = sqlite.prepare(`UPDATE ${table} SET customer_legal_name = ? WHERE id = ?`);
+    for (const row of rows) {
+      try { update.run(row.name, row.id); } catch { /* locked by an issued e-invoice */ }
+    }
+  }
+  for (const table of ["customers", "suppliers"]) {
+    if (columns(table).includes("legal_name")) sqlite.exec(`ALTER TABLE ${table} DROP COLUMN legal_name;`);
+  }
+
+  // Rebuild the quote/order line tables without their account column.
+  const lineTables: [string, string][] = [
+    ["sales_quote_lines", "sales_account_id"],
+    ["sales_order_lines", "sales_account_id"],
+    ["purchase_quote_lines", "expense_account_id"],
+    ["purchase_order_lines", "expense_account_id"],
+  ];
+  for (const [table, column] of lineTables) {
+    const existing = columns(table);
+    if (!existing.includes(column)) continue;
+    const createSql = (sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as { sql: string }).sql;
+    const withoutColumn = createSql.replace(new RegExp(`\\n\\s*"?${column}"?\\s+TEXT(?:\\s+NOT NULL)?\\s+REFERENCES accounts\\(id\\),`), "");
+    if (withoutColumn === createSql) throw new Error(`v56: could not remove ${column} from ${table}`);
+    const tempName = `${table}_v56`;
+    const createTemp = withoutColumn.replace(/^CREATE\s+TABLE\s+"?[A-Za-z_]+"?/i, `CREATE TABLE "${tempName}"`);
+    const dependents = sqlite
+      .prepare("SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL")
+      .all(table) as { sql: string }[];
+    const kept = existing.filter((name) => name !== column).map((name) => `"${name}"`).join(", ");
+    sqlite.exec(createTemp);
+    sqlite.exec(`INSERT INTO "${tempName}" (${kept}) SELECT ${kept} FROM "${table}";`);
+    sqlite.exec(`DROP TABLE "${table}";`);
+    sqlite.exec(`ALTER TABLE "${tempName}" RENAME TO "${table}";`);
+    for (const dependent of dependents) sqlite.exec(dependent.sql);
+  }
+  for (const [table] of lineTables) {
+    const problems = sqlite.prepare(`PRAGMA foreign_key_check("${table}")`).all();
+    if (problems.length) throw new Error(`v56: foreign key check failed for ${table} (${problems.length} rows)`);
+  }
+
+  // A party's currency is no longer typed in: it follows the currency of its
+  // latest quote, order, invoice or note, so the next document starts there.
+  const base = sqlite.prepare("SELECT code, minor_unit FROM currencies WHERE is_base = 1").get() as { code: string; minor_unit: number } | undefined;
+  const documentTables: [string, "customers" | "suppliers", "customer_id" | "supplier_id"][] = [
+    ["sales_quotes", "customers", "customer_id"],
+    ["sales_orders", "customers", "customer_id"],
+    ["sales_invoices", "customers", "customer_id"],
+    ["sales_credit_notes", "customers", "customer_id"],
+    ["purchase_quotes", "suppliers", "supplier_id"],
+    ["purchase_orders", "suppliers", "supplier_id"],
+    ["purchase_invoices", "suppliers", "supplier_id"],
+    ["debit_notes", "suppliers", "supplier_id"],
+  ];
+  for (const [table, partyTable, partyColumn] of documentTables) {
+    for (const event of ["INSERT", "UPDATE OF currency_code"] as const) {
+      const name = `${table}_party_currency_${event === "INSERT" ? "insert" : "update"}`;
+      sqlite.exec(`
+        DROP TRIGGER IF EXISTS ${name};
+        CREATE TRIGGER ${name} AFTER ${event} ON ${table}
+        BEGIN
+          UPDATE ${partyTable} SET default_currency_code = NEW.currency_code WHERE id = NEW.${partyColumn};
+        END;
+      `);
+    }
+  }
+  if (base) {
+    for (const partyTable of ["customers", "suppliers"] as const) {
+      const partyColumn = partyTable === "customers" ? "customer_id" : "supplier_id";
+      const latest = documentTables
+        .filter(([, owner]) => owner === partyTable)
+        .map(([table]) => `SELECT currency_code, created_at FROM ${table} WHERE ${partyColumn} = p.id`)
+        .join(" UNION ALL ");
+      sqlite.exec(`
+        UPDATE ${partyTable} AS p SET default_currency_code = COALESCE(
+          (SELECT currency_code FROM (${latest}) ORDER BY created_at DESC LIMIT 1),
+          '${base.code.replace(/'/g, "")}'
+        );
+      `);
+    }
+    // Credit limits were saved as typed (e.g. 50000) but read as minor units.
+    sqlite.prepare("UPDATE customers SET credit_limit_minor = credit_limit_minor * ? WHERE credit_limit_minor IS NOT NULL")
+      .run(10 ** base.minor_unit);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // v54: email signatures. One business signature (email_settings) and an
