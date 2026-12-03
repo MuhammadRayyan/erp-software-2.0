@@ -27,15 +27,15 @@ export function sellerSnapshot(sqlite: Database.Database, profile: ResolvedBusin
 /** Customer identity frozen on a sales document. */
 export function customerSnapshot(sqlite: Database.Database, customerId: string): PartySnapshot {
   const row = sqlite.prepare(`
-    SELECT name, legal_name, trn, address_line_1, address_line_2, city, country_subdivision, postal_code, country_code
+    SELECT name, trn, address_line_1, address_line_2, city, country_subdivision, postal_code, country_code
     FROM customers WHERE id = ?
   `).get(customerId) as {
-    name: string; legal_name: string | null; trn: string | null; address_line_1: string | null; address_line_2: string | null;
+    name: string; trn: string | null; address_line_1: string | null; address_line_2: string | null;
     city: string | null; country_subdivision: string | null; postal_code: string | null; country_code: string | null;
   } | undefined;
   if (!row) return { legalName: "", trn: "", address: "" };
   return {
-    legalName: row.legal_name || row.name || "",
+    legalName: row.name || "",
     trn: row.trn ?? "",
     address: formatPartyAddress({
       addressLine1: row.address_line_1,

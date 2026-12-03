@@ -1,0 +1,68 @@
+import { test, expect, type Page } from "@playwright/test";
+import { demoBusinessId, openDemoBusiness } from "./helpers/session";
+import { selectComboboxByIndex } from "./helpers/combobox";
+
+const heading = (page: Page) => page.locator("h1.page-title");
+
+// Draft quotes carry a DRAFT- reference; the quote number is given when issued.
+// Revisions: going back to an earlier one with "Make current", numbering forward.
+test.describe("Quote draft numbering and revisions", () => {
+  test.beforeEach(async ({ page }) => {
+    await openDemoBusiness(page);
+  });
+
+  test("draft → issue → R1 → R2 → make R1 current → R3", async ({ page }) => {
+    test.setTimeout(120_000);
+    const businessId = demoBusinessId();
+    await page.goto(`/b/${businessId}/sales/quotes/new`);
+    await selectComboboxByIndex(page, page.getByRole("combobox", { name: "Customer" }), 0);
+    await page.getByLabel("Line 1 description").fill("Revision flow work");
+    await page.getByLabel("Line 1 unit price").fill("100");
+    await page.getByRole("button", { name: "Save Draft Quote" }).click();
+
+    // Draft: a draft reference, no New Revision.
+    await expect(heading(page)).toHaveText(/^DRAFT-SQ-\d+$/);
+    await expect(page.getByRole("button", { name: "New Revision" })).toHaveCount(0);
+
+    // Issued: the real number.
+    await page.getByRole("button", { name: "Issue Quote" }).click();
+    await expect(heading(page)).toHaveText(/^SQ-\d+$/);
+    const base = (await heading(page).textContent())!.trim();
+    const quoteUrl = page.url();
+
+    // R1, issued.
+    await page.getByRole("button", { name: "New Revision" }).click();
+    await expect(heading(page)).toHaveText(`${base}-R1`);
+    const r1Url = page.url();
+    await page.getByRole("button", { name: "Issue Quote" }).click();
+    await expect(page.getByRole("button", { name: "New Revision" })).toBeVisible();
+
+    // R2, issued.
+    await page.getByRole("button", { name: "New Revision" }).click();
+    await expect(heading(page)).toHaveText(`${base}-R2`);
+    const r2Url = page.url();
+    await page.getByRole("button", { name: "Issue Quote" }).click();
+    await expect(page.getByRole("button", { name: "New Revision" })).toBeVisible();
+
+    // The customer prefers R1: open it and make it current.
+    await page.goto(r1Url);
+    await expect(page.getByRole("button", { name: "New Revision" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Make current" }).click();
+    await expect(page.getByText(`${base}-R1 is now the current revision.`)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Make current" })).toHaveCount(0);
+
+    // R2 now points back to R1 as the current quote, not the newest revision.
+    await page.goto(r2Url);
+    await expect(page.getByRole("link", { name: `Switch to current quote (${base}-R1) →` })).toBeVisible();
+    await page.goto(r1Url);
+
+    // More changes: the next revision is R3 (the customer already has R2).
+    await page.getByRole("button", { name: "New Revision" }).click();
+    await expect(heading(page)).toHaveText(`${base}-R3`);
+
+    // The original quote is history and can be made current too, but not while a draft revision is open.
+    await page.goto(quoteUrl);
+    await page.getByRole("button", { name: "Make current" }).click();
+    await expect(page.getByText(`Delete the draft revision ${base}-R3 first.`)).toBeVisible();
+  });
+});

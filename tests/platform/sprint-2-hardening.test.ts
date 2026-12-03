@@ -113,7 +113,6 @@ test("Sprint 2 hardening verification suite", async (t) => {
   const usdCustomerId = createCustomer(businessId, userId, {
     name: "Pacific USD Client Corp",
     email: "usd-client@example.test",
-    defaultCurrencyCode: "USD",
     isActive: true,
   });
 
@@ -139,7 +138,6 @@ test("Sprint 2 hardening verification suite", async (t) => {
   const usdSupplierId = createSupplier(businessId, userId, {
     name: "Global Freight USD Partners",
     email: "freight-usd@example.test",
-    defaultCurrencyCode: "USD",
     isActive: true,
   });
   createSupplier(businessId, userId, {

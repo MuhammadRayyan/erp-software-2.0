@@ -108,7 +108,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await page.getByLabel("Supplier invoice #", { exact: true }).fill(`SUP-E2E-${Date.now()}`);
   await page.getByLabel("Line 1 description", { exact: true }).fill("AP Drilldown Expense");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
-  await page.getByLabel("Line 1 rate", { exact: true }).fill("200.00");
+  await page.getByLabel("Line 1 unit price", { exact: true }).fill("200.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 expense account", { exact: true }), f.expenseAccountId);
   await selectComboboxOption(page, page.getByLabel("Default Tax:", { exact: true }), f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Supplier", { exact: true }), f.supplierId);
@@ -152,7 +152,7 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Line 1 description", { exact: true }).fill("Line CF Equipment");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
-  await page.getByLabel("Line 1 rate", { exact: true }).fill("300.00");
+  await page.getByLabel("Line 1 unit price", { exact: true }).fill("300.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
   await selectComboboxOption(page, page.getByLabel("Default Tax:", { exact: true }), f.taxCodeId);
   await page.getByLabel("Line 1 Serial E2E", { exact: true }).fill("SN-E2E-777");
@@ -350,7 +350,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
 
   await page.getByLabel("Line 1 description", { exact: true }).fill("Maker Approval E2E Service");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
-  await page.getByLabel("Line 1 rate", { exact: true }).fill("750.00");
+  await page.getByLabel("Line 1 unit price", { exact: true }).fill("750.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
   await selectComboboxOption(page, page.getByLabel("Default Tax:", { exact: true }), f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
@@ -416,7 +416,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Line 1 description", { exact: true }).fill("Reject-Resubmit E2E Service");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
-  await page.getByLabel("Line 1 rate", { exact: true }).fill("250.00");
+  await page.getByLabel("Line 1 unit price", { exact: true }).fill("250.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
   await selectComboboxOption(page, page.getByLabel("Default Tax:", { exact: true }), f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
@@ -455,7 +455,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Line 1 description", { exact: true }).fill("Batch Approval Draft Line");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
-  await page.getByLabel("Line 1 rate", { exact: true }).fill("150.00");
+  await page.getByLabel("Line 1 unit price", { exact: true }).fill("150.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
   await selectComboboxOption(page, page.getByLabel("Default Tax:", { exact: true }), f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
@@ -482,7 +482,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.getByLabel("Supplier invoice #", { exact: true }).fill(`SUP-BATCH-${Date.now()}`);
   await page.getByLabel("Line 1 description", { exact: true }).fill("Batch Approval Bill Line");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
-  await page.getByLabel("Line 1 rate", { exact: true }).fill("180.00");
+  await page.getByLabel("Line 1 unit price", { exact: true }).fill("180.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 expense account", { exact: true }), f.expenseAccountId);
   await selectComboboxOption(page, page.getByLabel("Default Tax:", { exact: true }), f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Supplier", { exact: true }), f.supplierId);

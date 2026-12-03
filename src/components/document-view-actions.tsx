@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "@/components/ui/link";
-import { Ban, CheckCircle2, ChevronDown, Copy, Download, FileEdit, FileText, Mail, MoreHorizontal, Printer, Trash2 } from "lucide-react";
+import { Ban, CheckCircle2, ChevronDown, Copy, Download, FileEdit, FileText, Mail, MoreHorizontal, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
@@ -179,15 +179,6 @@ export function DocumentViewActions({
           </Button>
         )}
 
-        <Button
-          type="button"
-          variant="secondary"
-          className="hidden md:inline-flex"
-          onClick={() => window.print()}
-        >
-          <Printer className="size-4" /> Print
-        </Button>
-
         {pdfHref && (
           <Button permission="export" asChild variant="secondary" className="hidden md:inline-flex">
             <a href={pdfHref} target="_blank" rel="noreferrer"><Download className="size-4" /> Download PDF</a>
@@ -205,9 +196,6 @@ export function DocumentViewActions({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuItem className="md:hidden" onSelect={() => window.print()}>
-              <Printer className="size-4" /> Print
-            </DropdownMenuItem>
             {onEmail && (
               <DropdownMenuItem permission="export" className="md:hidden" onSelect={(e) => { e.preventDefault(); onEmail(); }}>
                 <Mail className="size-4" /> Email

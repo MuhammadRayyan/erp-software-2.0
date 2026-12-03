@@ -98,12 +98,12 @@ export function sellerIssues(seller: CanonicalParty): ReadinessIssue[] {
 export function buyerIssues(buyer: CanonicalParty, options: { customerId?: string | null; outOfScope?: boolean } = {}): ReadinessIssue[] {
   const fix = { target: "customer" as const, id: options.customerId ?? null };
   const found: ReadinessIssue[] = [];
-  if (blank(buyer.legalName)) found.push(issue("BUYER_NAME", "buyer.legalName", "Customer legal name is missing.", ["ibr-021"], fix));
+  if (blank(buyer.legalName)) found.push(issue("BUYER_NAME", "buyer.legalName", "Customer name is missing.", ["ibr-021"], fix));
   if (buyer.trn && !meetsPintAeTrnRule(buyer.trn)) {
     found.push(issue("BUYER_TRN", "buyer.trn", "Customer TRN must be 15 digits, start with 1 and end with 03.", ["ibr-132-ae"], fix));
   }
   if (!buyer.endpoint) {
-    found.push(issue("BUYER_ENDPOINT", "buyer.endpoint", "Customer has no TRN or electronic address. Add the TRN, or mark the customer as not on UAE e-invoicing (9900000098).", ["ibt-049"], fix));
+    found.push(issue("BUYER_ENDPOINT", "buyer.endpoint", "Customer has no TRN or TIN No. Add the TRN, or mark the customer as not on UAE e-invoicing (9900000098).", ["ibt-049"], fix));
   } else if (!/^1\d{9}$/.test(buyer.endpoint.id) && !buyer.trn && blank(buyer.identifier)) {
     found.push(issue("BUYER_IDENTIFIER", "buyer.identifier", "Customer without a UAE e-invoicing address needs a TRN or a registration number.", ["ibr-135-ae"], fix));
   }

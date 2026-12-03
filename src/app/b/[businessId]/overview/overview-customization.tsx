@@ -73,13 +73,11 @@ export function OverviewCustomization({
 /** "Customize" menu listing every card and section with a checkmark toggle. */
 export function OverviewCustomizeMenu() {
   const { cards, sections, isCardVisible, isSectionVisible, toggleCard, toggleSection } = useOverviewVisibility();
-  const hidden = cards.filter((card) => !isCardVisible(card.id)).length + sections.filter((section) => !isSectionVisible(section.id)).length;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="secondary" size="sm" className="gap-1.5">
           <SlidersHorizontal className="size-3.5" /> Customize
-          {hidden > 0 ? <span className="rounded-full bg-surface-muted px-1.5 text-[11px] text-muted-foreground">{hidden} hidden</span> : null}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">

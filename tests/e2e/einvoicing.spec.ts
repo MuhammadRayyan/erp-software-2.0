@@ -105,7 +105,9 @@ test.describe("E-invoicing (mock provider)", () => {
     await expect(page).toHaveURL(new RegExp(`/customers/${customerId}/edit`));
     await expect(page.getByText(/Customer registration type is missing/)).toBeVisible();
     await page.locator("#legalRegistrationType").selectOption("TL");
-    await page.locator("#legalRegistrationAuthority").fill("Dubai DET");
+    await page.locator("#legalRegistrationAuthority").click();
+    await page.locator("[cmdk-input]:visible").fill("Dubai DET");
+    await page.getByRole("button", { name: 'Use: "Dubai DET"' }).click();
     await expect(page.getByText("Ready for e-invoices.")).toBeVisible();
     await page.getByRole("button", { name: /Save/ }).first().click();
     await page.waitForURL((url) => !url.pathname.endsWith("/edit"));
@@ -233,7 +235,7 @@ test.describe("E-invoicing (mock provider)", () => {
     const overdueId = idByReference("sales_invoices", "DEMO-OVERDUE");
     await page.goto(`/b/${businessId}/sales/invoices/${overdueId}/edit`);
     // Only a ledger-affecting change creates an amendment (notes alone are saved in place).
-    const rate = page.getByLabel("Line 1 rate", { exact: true });
+    const rate = page.getByLabel("Line 1 unit price", { exact: true });
     await expect(rate).toHaveValue("800.00"); // the form fills its saved values after it mounts
     await rate.fill("820.00");
     await page.getByRole("button", { name: "Save changes", exact: true }).click();

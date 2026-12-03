@@ -4,11 +4,12 @@ import { useMemo, useState, useTransition, type ReactNode } from "react";
 import type { RowSelectionState } from "@tanstack/react-table";
 import { BatchDocumentActions } from "@/components/batch/batch-document-actions";
 import { BatchActiveButtons } from "@/components/batch/batch-active-buttons";
+import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
 import { selectionColumn } from "@/components/batch/selection-column";
 import { batchSetSuppliersActiveAction } from "./actions";
 import Link from "@/components/ui/link";
 import { debounce, useQueryStates } from "nuqs";
-import { MoreHorizontal, FileEdit, FileText, ShoppingCart, BookOpenText } from "lucide-react";
+import { MoreHorizontal, FileEdit, BookOpenText } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import {
   useLegacyTable as useTable,
@@ -61,7 +62,7 @@ export function SupplierTable({
   footer?: ReactNode;
 }) {
   const { density } = useTableDensity(businessId);
-  const canCreatePerm = useActionPermission("create");
+  const canEditPerm = useActionPermission("edit");
 
   const [, startTransition] = useTransition();
   const [urlState, setUrlState] = useQueryStates(directoryListParsers, {
@@ -200,17 +201,8 @@ export function SupplierTable({
                       <BookOpenText className="size-4 text-muted-foreground" /> Statement
                     </Link>
                   </DropdownMenuItem>
-                  {canCreatePerm && <DropdownMenuSeparator />}
-                  <DropdownMenuItem permission="create" asChild>
-                    <Link href={`/b/${businessId}/purchases/invoices/new?supplierId=${sup.id}`}>
-                      <FileText className="size-4 text-muted-foreground" /> New Bill
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem permission="create" asChild>
-                    <Link href={`/b/${businessId}/purchases/orders/new?supplierId=${sup.id}`}>
-                      <ShoppingCart className="size-4 text-muted-foreground" /> New Order
-                    </Link>
-                  </DropdownMenuItem>
+                  {canEditPerm && <DropdownMenuSeparator />}
+                  <RowActiveMenuItem id={sup.id} active={Boolean(sup.is_active)} noun={{ one: "supplier", many: "suppliers" }} setActive={(ids, value) => batchSetSuppliersActiveAction(businessId, ids, value)} />
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -218,7 +210,7 @@ export function SupplierTable({
         },
       },
     ],
-    [businessId, canCreatePerm, currency, customFields, customValues],
+    [businessId, canEditPerm, currency, customFields, customValues],
   );
 
   const tableColumns = useMemo(() => [selectionColumn<SupplierRow>((row) => row.name), ...columns], [columns]);

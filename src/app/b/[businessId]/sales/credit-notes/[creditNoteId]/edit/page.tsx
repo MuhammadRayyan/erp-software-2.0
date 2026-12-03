@@ -36,7 +36,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
         { label: "Edit" },
       ]}
     />
-    <div className="mb-7"><h1 className="page-title">Edit Sales Credit Note</h1><p className="page-description">{record.note.documentStatus === "posted" ? "Financial changes rebuild the journal atomically." : "Update the draft, or post it when ready."}</p></div>
+    <div className="mb-7"><h1 className="page-title">Edit Sales Credit Note</h1></div>
     <CreditNoteForm
       businessId={businessId}
       noteId={creditNoteId}

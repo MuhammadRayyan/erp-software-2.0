@@ -71,9 +71,9 @@ export const primaryNav: { label?: string; items: NavItem[] }[] = [
     ],
   },
   {
-    label: "Banking",
+    label: "Accounts",
     items: [
-      { label: "Bank Accounts", path: "/banking/accounts", icon: Banknote, module: "banking" },
+      { label: "Accounts", path: "/banking/accounts", icon: Banknote, module: "banking" },
       { label: "Post-Dated Cheques", path: "/banking/pdcs", icon: ReceiptText, module: "banking" },
     ],
   },

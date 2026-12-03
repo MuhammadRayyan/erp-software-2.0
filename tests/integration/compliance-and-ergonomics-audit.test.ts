@@ -54,7 +54,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const customerId = createCustomer(businessId, adminId, {
       name: "Cycle Client LLC",
       email: "cycle@client.ae",
-      defaultCurrencyCode: "AED",
       isActive: true,
     });
 
@@ -64,7 +63,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       date: "2026-11-01",
       expectedDate: "2026-11-15",
       amountsIncludeTax: false,
-      lines: [{ description: "Consulting", quantity: "1", unitPrice: "1000.00", salesAccountId: incomeAccount, taxCodeId: vatCode }],
+      lines: [{ description: "Consulting", quantity: "1", unitPrice: "1000.00", taxCodeId: vatCode }],
     }, "issue");
 
     const quoteBefore = getSalesQuote(businessId, adminId, quoteId);
@@ -76,7 +75,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       salesQuoteId: quoteId,
       date: "2026-11-02",
       amountsIncludeTax: false,
-      lines: [{ description: "Consulting", quantity: "1", unitPrice: "1000.00", salesAccountId: incomeAccount, taxCodeId: vatCode }],
+      lines: [{ description: "Consulting", quantity: "1", unitPrice: "1000.00", taxCodeId: vatCode }],
     }, "draft");
 
     // Mark quote accepted (as conversion does)
@@ -96,7 +95,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const customerId = createCustomer(businessId, adminId, {
       name: "Invoice Client LLC",
       email: "inv@client.ae",
-      defaultCurrencyCode: "AED",
       isActive: true,
     });
 
@@ -104,7 +102,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       customerId,
       date: "2026-11-01",
       amountsIncludeTax: false,
-      lines: [{ description: "Design", quantity: "2", unitPrice: "500.00", salesAccountId: incomeAccount, taxCodeId: vatCode }],
+      lines: [{ description: "Design", quantity: "2", unitPrice: "500.00", taxCodeId: vatCode }],
     }, "issue");
 
     const orderBefore = getSalesOrder(businessId, adminId, orderId);
@@ -138,7 +136,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const supplierId = createSupplier(businessId, adminId, {
       name: "Vendor Reversal FZE",
       email: "vendor@rev.ae",
-      defaultCurrencyCode: "AED",
     });
 
     const pqId = savePurchaseQuote(businessId, adminId, {
@@ -146,7 +143,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       date: "2026-11-01",
       expiryDate: "2026-11-20",
       amountsIncludeTax: false,
-      lines: [{ description: "Materials", quantity: "5", unitPrice: "200.00", expenseAccountId: expenseAccount, taxCodeId: vatCode }],
+      lines: [{ description: "Materials", quantity: "5", unitPrice: "200.00", taxCodeId: vatCode }],
     }, "issue");
 
     const pqBefore = getPurchaseQuote(businessId, adminId, pqId);
@@ -157,7 +154,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       purchaseQuoteId: pqId,
       date: "2026-11-02",
       amountsIncludeTax: false,
-      lines: [{ description: "Materials", quantity: "5", unitPrice: "200.00", expenseAccountId: expenseAccount, taxCodeId: vatCode }],
+      lines: [{ description: "Materials", quantity: "5", unitPrice: "200.00", taxCodeId: vatCode }],
     }, "draft");
 
     // Mark quote accepted (as conversion does)
@@ -175,14 +172,13 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const supplierId = createSupplier(businessId, adminId, {
       name: "PO Bill Supplier LLC",
       email: "pobill@vendor.ae",
-      defaultCurrencyCode: "AED",
     });
 
     const poId = savePurchaseOrder(businessId, adminId, {
       supplierId,
       date: "2026-11-01",
       amountsIncludeTax: false,
-      lines: [{ description: "Steel Rods", quantity: "10", unitPrice: "50.00", expenseAccountId: expenseAccount, taxCodeId: vatCode }],
+      lines: [{ description: "Steel Rods", quantity: "10", unitPrice: "50.00", taxCodeId: vatCode }],
     }, "issue");
 
     // Save draft purchase invoice linked to PO
@@ -213,14 +209,13 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const supplierId = createSupplier(businessId, adminId, {
       name: "Closed PO Supplier LLC",
       email: "closedpo@vendor.ae",
-      defaultCurrencyCode: "AED",
     });
 
     const poId = savePurchaseOrder(businessId, adminId, {
       supplierId,
       date: "2026-11-01",
       amountsIncludeTax: false,
-      lines: [{ description: "Items", quantity: "1", unitPrice: "100.00", expenseAccountId: expenseAccount, taxCodeId: vatCode }],
+      lines: [{ description: "Items", quantity: "1", unitPrice: "100.00", taxCodeId: vatCode }],
     }, "issue");
 
     // Explicitly close the order
@@ -259,7 +254,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const customerId = createCustomer(businessId, adminId, {
       name: "Original Customer FZE",
       email: "original@cust.ae",
-      defaultCurrencyCode: "AED",
       trn: "100987654321003",
       addressLine1: "Suite 404, Silicon Oasis",
       city: "Dubai",
@@ -337,7 +331,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const testCustomer = createCustomer(businessId, adminId, {
       name: "COA Test Customer LLC",
       email: "coatest@customer.ae",
-      defaultCurrencyCode: "AED",
       isActive: true,
     });
 
@@ -378,7 +371,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const customerId = createCustomer(businessId, adminId, {
       name: "Terms Client LLC",
       email: "terms@client.ae",
-      defaultCurrencyCode: "AED",
       paymentTermsDays: 45,
       isActive: true,
     });
@@ -443,7 +435,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const codCustomer = createCustomer(businessId, adminId, {
       name: "Cash On Delivery LLC",
       email: "cod@client.ae",
-      defaultCurrencyCode: "AED",
       paymentTermsDays: 0,
       isActive: true,
     });
@@ -468,7 +459,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const codSupplier = createSupplier(businessId, adminId, {
       name: "COD Supplier LLC",
       email: "cod@supplier.ae",
-      defaultCurrencyCode: "AED",
       paymentTermsDays: 0,
     });
 
@@ -492,7 +482,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const custId = createCustomer(businessId, adminId, {
       name: "Note Duplication Customer",
       email: "notedup@client.ae",
-      defaultCurrencyCode: "AED",
       isActive: true,
     });
 
@@ -540,7 +529,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const suppId = createSupplier(businessId, adminId, {
       name: "DN Supplier LLC",
       email: "dn@supplier.ae",
-      defaultCurrencyCode: "AED",
     });
 
     const origBillId = savePurchaseInvoice(businessId, adminId, {
@@ -584,7 +572,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const custId = createCustomer(businessId, adminId, {
       name: "Sync Client LLC",
       email: "sync@client.ae",
-      defaultCurrencyCode: "AED",
       isActive: true,
     });
 
@@ -593,7 +580,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       date: "2026-11-01",
       expectedDate: "2026-11-15",
       amountsIncludeTax: false,
-      lines: [{ description: "Sync Quote Line", quantity: "1", unitPrice: "300.00", salesAccountId: incomeAccount, taxCodeId: vatCode }],
+      lines: [{ description: "Sync Quote Line", quantity: "1", unitPrice: "300.00", taxCodeId: vatCode }],
     }, "issue");
 
     const sqBefore = getSalesQuote(businessId, adminId, sqId);
@@ -605,7 +592,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       salesQuoteId: sqId,
       date: "2026-11-02",
       amountsIncludeTax: false,
-      lines: [{ description: "Sync Quote Line", quantity: "1", unitPrice: "300.00", salesAccountId: incomeAccount, taxCodeId: vatCode }],
+      lines: [{ description: "Sync Quote Line", quantity: "1", unitPrice: "300.00", taxCodeId: vatCode }],
     }, "draft");
 
     const sqAccepted = getSalesQuote(businessId, adminId, sqId);
@@ -619,7 +606,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
           salesQuoteId: sqId,
           date: "2026-11-03",
           amountsIncludeTax: false,
-          lines: [{ description: "Duplicate Order", quantity: "1", unitPrice: "300.00", salesAccountId: incomeAccount, taxCodeId: vatCode }],
+          lines: [{ description: "Duplicate Order", quantity: "1", unitPrice: "300.00", taxCodeId: vatCode }],
         }, "draft");
       },
       /Cannot create a sales order for an accepted or cancelled sales quote/
@@ -629,7 +616,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const suppId = createSupplier(businessId, adminId, {
       name: "PQ Sync Supplier",
       email: "pqsync@supp.ae",
-      defaultCurrencyCode: "AED",
     });
 
     const pqId = savePurchaseQuote(businessId, adminId, {
@@ -637,7 +623,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       date: "2026-11-01",
       expiryDate: "2026-11-20",
       amountsIncludeTax: false,
-      lines: [{ description: "PQ Line", quantity: "2", unitPrice: "150.00", expenseAccountId: expenseAccount, taxCodeId: vatCode }],
+      lines: [{ description: "PQ Line", quantity: "2", unitPrice: "150.00", taxCodeId: vatCode }],
     }, "issue");
 
     savePurchaseOrder(businessId, adminId, {
@@ -645,7 +631,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       purchaseQuoteId: pqId,
       date: "2026-11-02",
       amountsIncludeTax: false,
-      lines: [{ description: "PQ Line", quantity: "2", unitPrice: "150.00", expenseAccountId: expenseAccount, taxCodeId: vatCode }],
+      lines: [{ description: "PQ Line", quantity: "2", unitPrice: "150.00", taxCodeId: vatCode }],
     }, "draft");
 
     const pqAccepted = getPurchaseQuote(businessId, adminId, pqId);
@@ -658,7 +644,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
           purchaseQuoteId: pqId,
           date: "2026-11-03",
           amountsIncludeTax: false,
-          lines: [{ description: "Duplicate PO", quantity: "2", unitPrice: "150.00", expenseAccountId: expenseAccount, taxCodeId: vatCode }],
+          lines: [{ description: "Duplicate PO", quantity: "2", unitPrice: "150.00", taxCodeId: vatCode }],
         }, "draft");
       },
       /Cannot create a purchase order for an accepted or cancelled purchase quote/
@@ -697,7 +683,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const custId = createCustomer(businessId, adminId, {
       name: "Void Reversal Client LLC",
       email: "voidrev@client.ae",
-      defaultCurrencyCode: "AED",
       isActive: true,
     });
 
@@ -706,7 +691,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       customerId: custId,
       date: "2026-11-01",
       amountsIncludeTax: false,
-      lines: [{ description: "Service", quantity: "1", unitPrice: "500.00", salesAccountId: incomeAccount, taxCodeId: vatCode }],
+      lines: [{ description: "Service", quantity: "1", unitPrice: "500.00", taxCodeId: vatCode }],
     }, "issue");
 
     const soBefore = getSalesOrder(businessId, adminId, soId);
@@ -737,14 +722,13 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const suppId = createSupplier(businessId, adminId, {
       name: "Void Bill Supplier FZE",
       email: "voidbill@supp.ae",
-      defaultCurrencyCode: "AED",
     });
 
     const poId = savePurchaseOrder(businessId, adminId, {
       supplierId: suppId,
       date: "2026-11-01",
       amountsIncludeTax: false,
-      lines: [{ description: "Parts", quantity: "2", unitPrice: "100.00", expenseAccountId: expenseAccount, taxCodeId: vatCode }],
+      lines: [{ description: "Parts", quantity: "2", unitPrice: "100.00", taxCodeId: vatCode }],
     }, "issue");
 
     const poBefore = getPurchaseOrder(businessId, adminId, poId);
@@ -890,7 +874,6 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const suppForDn = createSupplier(businessId, adminId, {
       name: "DN Protect Supplier LLC",
       email: "dnprotect@supplier.ae",
-      defaultCurrencyCode: "AED",
       paymentTermsDays: 14,
     });
 

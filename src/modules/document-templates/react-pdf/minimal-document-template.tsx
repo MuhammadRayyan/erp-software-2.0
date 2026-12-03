@@ -4,6 +4,8 @@ import { minimalStyles as styles, getLogoDimensions, getFontScale } from "./prim
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
+import { documentWatermark } from "../document-watermark";
+import { PdfContentSections, PdfTermsSections } from "./section-blocks";
 
 const localStyles = StyleSheet.create({
   ...styles,
@@ -16,10 +18,11 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
   const activeLogo = settings.logoUrl || data.logoUrl;
   const logoDims = getLogoDimensions(settings.logoSize);
   const fontScale = getFontScale(settings.fontSize);
-  const watermark = data.status === "superseded" ? "SUPERSEDED" : settings.watermarkText;
+  const sectionTheme = { accent: primaryColor, body: fontScale.body, small: fontScale.table };
+  const watermark = documentWatermark(data.status, settings.watermarkText);
 
   const showNotes = settings.showNotes !== false && !!data.notes;
-  const showTerms = settings.showPaymentTerms !== false && !!data.terms;
+  const showTerms = settings.showPaymentTerms !== false && !!data.terms && !data.termsSections?.length;
   const hasDiscount = settings.showDiscountColumn !== false && data.lines.some((l) => l.discount);
   const hasTax = variant.showTax && settings.showTaxColumn !== false && data.lines.some((l) => l.tax);
   const hasProject = settings.showProjectColumn && data.lines.some((l) => l.project);
@@ -36,7 +39,7 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
 
   const descLabel = settings.customDescriptionLabel || "Description";
   const qtyLabel = settings.customQuantityLabel || "Qty";
-  const rateLabel = settings.customUnitPriceLabel || "Rate";
+  const rateLabel = settings.customUnitPriceLabel || "Unit Price";
   const discLabel = settings.customDiscountLabel || "Disc";
   const taxLabel = settings.customTaxLabel || "VAT";
   const amountLabel = settings.customAmountLabel || "Total";
@@ -127,6 +130,9 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
           )}
         </View>
 
+        {/* Quote sections placed above the line items */}
+        <PdfContentSections sections={data.contentSections} placement="above" theme={sectionTheme} />
+
         {/* Minimal Table */}
         <View style={localStyles.table}>
           <View style={localStyles.tableHeaderRow}>
@@ -181,6 +187,9 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
             </Text>
           )}
         </View>
+
+        {/* Quote sections placed below the line items */}
+        <PdfContentSections sections={data.contentSections} placement="below" theme={sectionTheme} />
 
         {/* Structured Payment & Bank Remittance Box */}
         {settings.showPaymentInstructions && (
@@ -241,6 +250,9 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
             <Text style={{ fontSize: fontScale.subtext, color: "#71717a" }}>{data.terms}</Text>
           </View>
         )}
+
+        {/* Terms & conditions sections (quotes) */}
+        <PdfTermsSections sections={data.termsSections} theme={sectionTheme} />
 
         {/* Custom Fields */}
         {settings.showCustomFields && data.customFields && data.customFields.length > 0 && (

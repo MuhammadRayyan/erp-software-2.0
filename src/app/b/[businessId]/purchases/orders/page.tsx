@@ -32,7 +32,6 @@ export default async function PurchaseOrdersPage({
       <LiveRefresh />
       <PageHeader
         title="Purchase Orders"
-        description="Operational orders with no ledger, AP, or Input VAT effect."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/orders/new`}>
@@ -47,7 +46,7 @@ export default async function PurchaseOrdersPage({
         <EmptyState
           icon={<ShoppingCart className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No purchase orders yet"
-          description="Create an order without affecting the ledger."
+          description="Create your first purchase order."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/orders/new`}>

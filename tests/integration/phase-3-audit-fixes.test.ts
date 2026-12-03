@@ -190,7 +190,6 @@ test("Phase 3 Audit Fixes Integration Suite", async (suite) => {
             discountType: "none",
             discountValue: "0",
             unitPrice: "105.00",
-            expenseAccountId: expenseAcct.id,
             taxCodeId: taxCode.id,
           },
         ],

@@ -28,9 +28,6 @@ test("Sales Quote Revisions & Versioning Lifecycle", async (suite) => {
   const adminId = seeded.admin.id;
   const { sqlite } = getBusinessDb(businessId, adminId);
 
-  const salesAccount = (
-    sqlite.prepare("SELECT default_sales_account_id FROM business_accounting_settings LIMIT 1").get() as any
-  ).default_sales_account_id;
   const vatCode = (
     sqlite.prepare("SELECT id FROM tax_codes WHERE rate_basis_points = 500 AND direction IN ('sales', 'both') LIMIT 1").get() as any
   ).id;
@@ -38,7 +35,6 @@ test("Sales Quote Revisions & Versioning Lifecycle", async (suite) => {
   const customerId = createCustomer(businessId, adminId, {
     name: "Acme Corp",
     email: "client@acme.com",
-    defaultCurrencyCode: "AED",
     isActive: true,
   });
 
@@ -61,7 +57,6 @@ test("Sales Quote Revisions & Versioning Lifecycle", async (suite) => {
             quantity: "10",
             unitPrice: "1000",
             taxCodeId: vatCode,
-            salesAccountId: salesAccount,
             discountType: "none",
             discountValue: "0",
           },
@@ -115,7 +110,6 @@ test("Sales Quote Revisions & Versioning Lifecycle", async (suite) => {
             quantity: "10",
             unitPrice: "1000",
             taxCodeId: vatCode,
-            salesAccountId: salesAccount,
             discountType: "percentage",
             discountValue: "10",
           },
@@ -162,7 +156,6 @@ test("Sales Quote Revisions & Versioning Lifecycle", async (suite) => {
             quantity: "10",
             unitPrice: "1000",
             taxCodeId: vatCode,
-            salesAccountId: salesAccount,
             discountType: "percentage",
             discountValue: "10",
           },
@@ -171,7 +164,6 @@ test("Sales Quote Revisions & Versioning Lifecycle", async (suite) => {
             quantity: "1",
             unitPrice: "2000",
             taxCodeId: vatCode,
-            salesAccountId: salesAccount,
             discountType: "none",
             discountValue: "0",
           },

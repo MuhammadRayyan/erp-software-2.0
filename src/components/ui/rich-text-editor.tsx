@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/cn";
+import { RichTextToolbarButton, useEditorRerender } from "./rich-text-toolbar";
 import { IMAGE_ACCEPT, formatKb, prepareImageUpload } from "@/lib/image-upload";
 
 /** Lets the user upload images (embedded in the content) within these limits. */
@@ -63,38 +64,7 @@ export interface RichTextEditorProps {
   disabled?: boolean;
 }
 
-function ToolbarButton({
-  label,
-  active,
-  onClick,
-  disabled,
-  children,
-}: {
-  label: string;
-  active?: boolean;
-  onClick: () => void;
-  disabled?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={active}
-      disabled={disabled}
-      // Keep the editor's selection when the toolbar is clicked.
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-      className={cn(
-        "inline-flex size-7 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40",
-        active && "bg-accent text-accent-foreground",
-      )}
-    >
-      {children}
-    </button>
-  );
-}
+const ToolbarButton = RichTextToolbarButton;
 
 function normaliseUrl(value: string): string {
   const trimmed = value.trim();
@@ -381,14 +351,7 @@ export function RichTextEditor({
   });
 
   // Re-render on every editor transaction so the toolbar shows the current formatting.
-  const [, forceRender] = React.useReducer((count: number) => count + 1, 0);
-  React.useEffect(() => {
-    if (!editor) return;
-    editor.on("transaction", forceRender);
-    return () => {
-      editor.off("transaction", forceRender);
-    };
-  }, [editor]);
+  useEditorRerender(editor);
 
   const ready = Boolean(editor && !editor.isDestroyed);
   const is = (name: string) => (ready && editor ? editor.isActive(name) : false);

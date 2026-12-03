@@ -28,7 +28,7 @@ export function CustomerReadinessHints<T extends FieldValues>({ control }: { con
   if (values.einvoicePartyKind === "consumer") return <p className="text-xs text-muted-foreground">Consumers do not receive e-invoices.</p>;
   if (values.countryCode && values.countryCode !== "AE") return <p className="text-xs text-muted-foreground">Customers outside the UAE (exports) are not e-invoiced yet.</p>;
   const buyer = buyerFromCustomerRow({
-    id: "form", name: values.name ?? "", legal_name: values.legalName ?? null, trn: values.trn ?? null,
+    id: "form", name: values.name ?? "", trn: values.trn ?? null,
     legal_registration_identifier: values.legalRegistrationIdentifier ?? null, legal_registration_type: values.legalRegistrationType ?? null,
     legal_registration_authority: values.legalRegistrationAuthority ?? null, electronic_address: values.electronicAddress ?? null,
     electronic_address_scheme: values.electronicAddressScheme ?? null, address_line_1: values.addressLine1 ?? null, address_line_2: values.addressLine2 ?? null,

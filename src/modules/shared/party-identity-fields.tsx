@@ -1,20 +1,39 @@
 "use client";
 
-import { useWatch, type FieldErrors, type FieldValues, type UseFormReturn } from "react-hook-form";
+import { Controller, useWatch, type FieldErrors, type FieldValues, type UseFormReturn } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectNative } from "@/components/ui/select-native";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field-error";
-import { fieldErrorProps } from "@/lib/form-errors";
+import { InfoTip } from "@/components/ui/info-tip";
+import { Combobox } from "@/components/ui/combobox";
+import { fieldErrorId, fieldErrorProps } from "@/lib/form-errors";
 import {
   COUNTRY_OPTIONS,
   EMIRATE_OPTIONS,
   LEGAL_REGISTRATION_TYPES,
   PREDEFINED_BUYER_ENDPOINTS,
   UAE_ENDPOINT_SCHEME,
-  endpointFromTrn,
 } from "@/modules/einvoicing/domain/codelists";
+import { UAE_ISSUING_AUTHORITIES } from "@/modules/einvoicing/domain/codelists/issuing-authorities";
+
+/** Fields rendered by `PartyEInvoicingFields`; forms open that section when one of them has an error. */
+export const PARTY_EINVOICING_FIELDS = [
+  "legalRegistrationIdentifier",
+  "legalRegistrationType",
+  "legalRegistrationAuthority",
+  "electronicAddress",
+  "electronicAddressScheme",
+  "buyerReference",
+  "einvoicePartyKind",
+] as const;
+
+/** True when any of the given error keys belongs to the e-invoicing section. */
+export function hasEInvoicingError(errorKeys: Iterable<string>) {
+  for (const key of errorKeys) if ((PARTY_EINVOICING_FIELDS as readonly string[]).includes(key)) return true;
+  return false;
+}
 
 // Customer and supplier forms have different value types; both carry the
 // shared party identity fields these components bind to.
@@ -30,28 +49,27 @@ function messageOf(errors: FieldErrors, name: string) {
   return typeof error?.message === "string" ? error.message : undefined;
 }
 
-function TextField({ form, name, label, placeholder, className, maxLength }: { form: PartyForm; name: string; label: React.ReactNode; placeholder?: string; className?: string; maxLength?: number }) {
+function TextField({ form, name, label, info, className, maxLength, inputMode }: { form: PartyForm; name: string; label: React.ReactNode; info?: React.ReactNode; className?: string; maxLength?: number; inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
   const { register, formState: { errors } } = form;
   return (
     <div className={`space-y-1.5 ${className ?? ""}`}>
-      <Label htmlFor={name}>{label}</Label>
-      <Input id={name} placeholder={placeholder} maxLength={maxLength} {...register(name)} {...fieldErrorProps(name, errors[name] as any)} />
+      {info ? (
+        <div className="flex items-center gap-1.5"><Label htmlFor={name}>{label}</Label>{info}</div>
+      ) : (
+        <Label htmlFor={name}>{label}</Label>
+      )}
+      <Input id={name} maxLength={maxLength} inputMode={inputMode} {...register(name)} {...fieldErrorProps(name, errors[name] as any)} />
       <FieldError name={name} message={messageOf(errors, name)} />
     </div>
   );
 }
 
-/** TRN and legal name: the tax identity block shared by customers and suppliers. */
+/** TRN (or a foreign tax id): the tax identity shared by customers and suppliers. */
 export function PartyTaxFields<T extends FieldValues>({ form: typedForm }: { form: AnyPartyForm<T> }) {
   const form = asPartyForm(typedForm);
   const countryCode = useWatch({ control: form.control, name: "countryCode" }) as string | undefined;
   const isUae = !countryCode || countryCode === "AE";
-  return (
-    <>
-      <TextField form={form} name="trn" label={<>{isUae ? "TRN" : "Tax ID"} {optional}</>} placeholder={isUae ? "15 digits, e.g. 100123456700003" : undefined} />
-      <TextField form={form} name="legalName" label={<>Legal name {optional}</>} placeholder="Only if different from the name above" />
-    </>
-  );
+  return <TextField form={form} name="trn" label={<>{isUae ? "TRN" : "Tax ID"} {optional}</>} />;
 }
 
 /** Structured address. The emirate is a picker when the country is the UAE. */
@@ -62,8 +80,8 @@ export function PartyAddressFields<T extends FieldValues>({ form: typedForm }: {
   const isUae = countryCode === "AE";
   return (
     <div className="grid gap-5 sm:grid-cols-2">
-      <TextField form={form} name="addressLine1" label={<>Address line 1 {optional}</>} placeholder="Building, street" className="sm:col-span-2" />
-      <TextField form={form} name="addressLine2" label={<>Address line 2 {optional}</>} placeholder="Area, P.O. Box" className="sm:col-span-2" />
+      <TextField form={form} name="addressLine1" label={<>Address line 1 {optional}</>} className="sm:col-span-2" />
+      <TextField form={form} name="addressLine2" label={<>Address line 2 {optional}</>} className="sm:col-span-2" />
       <TextField form={form} name="city" label={<>City {optional}</>} />
       <div className="space-y-1.5">
         <Label htmlFor="countryCode">Country</Label>
@@ -97,11 +115,10 @@ export function PartyAddressFields<T extends FieldValues>({ form: typedForm }: {
 export function PartyEInvoicingFields<T extends FieldValues>({ form: typedForm, party }: { form: AnyPartyForm<T>; party: "customer" | "supplier" }) {
   const form = asPartyForm(typedForm);
   const { register, setValue, formState: { errors } } = form;
-  const trn = useWatch({ control: form.control, name: "trn" }) as string | undefined;
-  const derived = endpointFromTrn(trn);
+  const who = party === "customer" ? "customer" : "supplier";
   return (
     <div className="grid gap-5 sm:grid-cols-2">
-      <TextField form={form} name="legalRegistrationIdentifier" label={<>Legal registration number {optional}</>} placeholder="e.g. trade licence number" />
+      <TextField form={form} name="legalRegistrationIdentifier" label={<>Legal registration number {optional}</>} />
       <div className="space-y-1.5">
         <Label htmlFor="legalRegistrationType">Registration type {optional}</Label>
         <SelectNative id="legalRegistrationType" {...register("legalRegistrationType")} {...fieldErrorProps("legalRegistrationType", errors.legalRegistrationType as any)}>
@@ -110,12 +127,54 @@ export function PartyEInvoicingFields<T extends FieldValues>({ form: typedForm, 
         </SelectNative>
         <FieldError name="legalRegistrationType" message={messageOf(errors, "legalRegistrationType")} />
       </div>
-      <TextField form={form} name="legalRegistrationAuthority" label={<>Issuing authority {optional}</>} placeholder="e.g. Dubai DET; issuing country for a passport" className="sm:col-span-2" />
-      <TextField form={form} name="electronicAddressScheme" label={<>Electronic address scheme {optional}</>} placeholder={derived ? `Auto: ${UAE_ENDPOINT_SCHEME}` : UAE_ENDPOINT_SCHEME} maxLength={10} />
-      <TextField form={form} name="electronicAddress" label={<>Electronic address {optional}</>} placeholder={derived ? `Auto from TRN: ${derived}` : "Peppol participant ID"} />
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor="legalRegistrationAuthority">Issuing authority {optional}</Label>
+          <InfoTip label="About issuing authority">Pick from the list, or type one that is not listed and choose &quot;Use&quot;. For a passport, type the issuing country.</InfoTip>
+        </div>
+        <Controller
+          control={form.control}
+          name="legalRegistrationAuthority"
+          render={({ field }) => {
+            const current = (field.value as string | undefined) ?? "";
+            const options = [...(current && !(UAE_ISSUING_AUTHORITIES as readonly string[]).includes(current) ? [current] : []), ...UAE_ISSUING_AUTHORITIES]
+              .map((authority) => ({ value: authority, label: authority }));
+            return (
+              <Combobox
+                id="legalRegistrationAuthority"
+                ref={field.ref}
+                options={options}
+                value={current}
+                onValueChange={(value) => field.onChange(value)}
+                placeholder="Not specified"
+                allowClear
+                clearLabel="Not specified"
+                emptyText="Not in the list."
+                createAction={{ label: "Use", requiresQuery: true, onTrigger: (query) => { if (query) field.onChange(query.slice(0, 80)); } }}
+                ariaInvalid={Boolean(errors.legalRegistrationAuthority)}
+                ariaDescribedBy={errors.legalRegistrationAuthority ? fieldErrorId("legalRegistrationAuthority") : undefined}
+              />
+            );
+          }}
+        />
+        <FieldError name="legalRegistrationAuthority" message={messageOf(errors, "legalRegistrationAuthority")} />
+      </div>
+      <TextField
+        form={form}
+        name="electronicAddress"
+        label={<>TIN No. {optional}</>}
+        inputMode="numeric"
+        maxLength={80}
+        info={<InfoTip label="About TIN No.">The {who}&apos;s e-invoicing address: the 10-digit TIN, which is the first 10 digits of the TRN. Leave empty to take it from the TRN automatically.</InfoTip>}
+      />
       {party === "customer" && (
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2 text-xs text-muted-foreground">
-          <span>Leave empty to use the TIN from the TRN. Special cases:</span>
+          <span className="flex items-center gap-1">
+            Special cases
+            <InfoTip label="About special cases">
+              Fills TIN No. with a placeholder when the customer has no UAE e-invoicing address. Deemed supply: VAT is due although nothing was sold, such as free gifts or samples, or business goods used privately. Buyer not on UAE e-invoicing: a UAE customer outside the system. Export: a foreign customer not on Peppol.
+            </InfoTip>
+          </span>
           {PREDEFINED_BUYER_ENDPOINTS.map((endpoint) => (
             <Button
               key={endpoint.value}

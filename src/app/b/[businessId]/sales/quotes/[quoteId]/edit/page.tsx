@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
@@ -14,6 +13,8 @@ import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
+import { parseContentSections, parseDocumentTermsSections } from "@/modules/document-sections/sections";
 
 export default async function EditQuotePage({ params }: { params: Promise<{ businessId: string; quoteId: string }> }) {
   const { businessId, quoteId } = await params;
@@ -36,7 +37,6 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
     );
   }
   const customers = listCustomers(businessId, user.id);
-  const salesAccounts = getSalesAccountOptions(businessId, user.id);
   const taxCodes = getActiveTaxCodes(businessId, user.id).filter((code) => code.vatCategory && ["sales", "both"].includes(code.direction));
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
@@ -54,18 +54,18 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
         { label: "Edit" },
       ]}
     />
-    <div className="mb-7"><h1 className="page-title">Edit Sales Quote</h1><p className="page-description">{["sent", "accepted"].includes(record.quote.documentStatus) ? "Changes will be saved as a new revision." : "Update the draft, or issue it when ready."}</p></div>
+    <div className="mb-7"><h1 className="page-title">Edit Sales Quote</h1>{["sent", "accepted"].includes(record.quote.documentStatus) && <p className="page-description">Changes will be saved as a new revision.</p>}</div>
     <SalesQuoteForm
       businessId={businessId}
       quoteId={quoteId}
       status={record.quote.documentStatus as any}
       customers={customers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
-      salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects.map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id }))}
-      items={items.map(({ id, sku, name, salesPriceMinor, salesAccountId }) => ({ id, sku, name, salesPriceMinor, salesAccountId }))}
+      items={items.map(({ id, sku, name, salesPriceMinor }) => ({ id, sku, name, salesPriceMinor }))}
       currency={access.business.currency}
       lineCustomFields={lineCustomFields}
+      termsOptions={getTermsSectionOptions(businessId, user.id)}
       currencies={currencySettings.currencies.filter((entry) => entry.is_active || entry.code === record.quote.currencyCode).map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}
       rates={currencySettings.rates.map((entry) => ({ id: entry.id, currencyCode: entry.currency_code, rateDate: entry.rate_date, rateToBase: entry.rate_to_base, source: entry.source, sourceReference: entry.source_reference }))}
       initial={{
@@ -78,10 +78,12 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
         date: record.quote.quoteDate,
         expectedDate: record.quote.expiryDate ?? "",
         reference: record.quote.reference ?? "",
-        notes: record.quote.notes ?? "",
-        terms: record.quote.terms ?? "",
+        notes: "",
+        terms: "",
+        contentSections: parseContentSections(record.quote.contentSections),
+        termsSections: parseDocumentTermsSections(record.quote.termsSections),
         amountsIncludeTax: record.quote.amountsIncludeTax ?? false,
-        lines: record.lines.map((line: any) => ({ itemId: line.itemId ?? "", description: line.description, quantity: quantityMicrosToInput(line.quantityMicros), unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit), discountType: line.discountType ?? "none", discountValue: line.discountValue ?? "0", salesAccountId: line.salesAccountId ?? "", taxCodeId: line.taxCodeId, projectId: line.projectId ?? "", customFields: line.customFields ?? {} })),
+        lines: record.lines.map((line: any) => ({ itemId: line.itemId ?? "", description: line.description, quantity: quantityMicrosToInput(line.quantityMicros), unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit), discountType: line.discountType ?? "none", discountValue: line.discountValue ?? "0", taxCodeId: line.taxCodeId, projectId: line.projectId ?? "", customFields: line.customFields ?? {} })),
       }}
     />
   </div>;

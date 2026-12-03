@@ -56,7 +56,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
         { label: "Edit" },
       ]}
     />
-    <div className="mb-7"><h1 className="page-title">Edit Sales Invoice</h1><p className="page-description">{record.invoice.documentStatus === "posted" ? "Financial changes rebuild the journal atomically." : "Update the draft, or post it when ready."}</p></div>
+    <div className="mb-7"><h1 className="page-title">Edit Sales Invoice</h1></div>
     <InvoiceForm
       businessId={businessId}
       invoiceId={invoiceId}

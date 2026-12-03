@@ -36,11 +36,6 @@ import {
   useDocumentColumnVisibility,
 } from "@/components/documents";
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
-import {
-  QuickCreateCustomerDialog,
-  QuickCreateItemDialog,
-  QuickCreateProjectDialog,
-} from "@/components/documents/quick-create-modals";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
@@ -106,9 +101,6 @@ export function InvoiceForm({
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
   const canPost = useActionPermission("post");
-  const canCreateCustomer = useActionPermission("create", "sales");
-  const canCreateProject = useActionPermission("create", "projects");
-  const canCreateItem = useActionPermission("create", "inventory");
   const mustSubmitForApproval = requiresApproval || !canPost;
   const [serverError, setServerError] = useState("");
   const [customerList, setCustomerList] = useState(customers);
@@ -118,15 +110,6 @@ export function InvoiceForm({
   useEffect(() => { setProjectList(projects); }, [projects]);
   useEffect(() => { setItemList(items); }, [items]);
 
-  const [quickCustomerOpen, setQuickCustomerOpen] = useState(false);
-  const [quickCustomerSeed, setQuickCustomerSeed] = useState("");
-  const [quickProjectOpen, setQuickProjectOpen] = useState(false);
-  const [quickProjectSeed, setQuickProjectSeed] = useState("");
-  const [quickItemState, setQuickItemState] = useState<{ open: boolean; rowIndex: number; seed: string }>({
-    open: false,
-    rowIndex: 0,
-    seed: "",
-  });
 
   const initialCustomValues = useMemo(
     () => buildInitialCustomFieldValues(customFields, customFieldValues),
@@ -344,17 +327,6 @@ export function InvoiceForm({
                     field.onChange(next);
                     handleCustomerChange(next);
                   }}
-                  createAction={
-                    canCreateCustomer
-                      ? {
-                          label: "New Customer",
-                          onTrigger: (q) => {
-                            setQuickCustomerSeed(q);
-                            setQuickCustomerOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                   placeholder="Choose a customer…"
                   searchPlaceholder="Search customer..."
                 />
@@ -553,17 +525,6 @@ export function InvoiceForm({
                   onValueChange={field.onChange}
                   allowClear
                   clearLabel="No project"
-                  createAction={
-                    canCreateProject
-                      ? {
-                          label: "New Project",
-                          onTrigger: (q) => {
-                            setQuickProjectSeed(q);
-                            setQuickProjectOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                   placeholder="No project"
                   searchPlaceholder="Search project..."
                 />
@@ -579,7 +540,6 @@ export function InvoiceForm({
         </div>
       }
       linesTitle="Line items"
-      linesSubtitle="Select an item for inventory sales, or leave it blank for a service line."
       linesActions={
         <div className="flex items-center gap-2">
           <Label htmlFor="globalTax" className="text-sm font-medium whitespace-nowrap">Default Tax:</Label>
@@ -623,11 +583,6 @@ export function InvoiceForm({
           onMoveDown={moveLineDown}
           items={itemList}
           onItemSelect={selectItem}
-          onRequestCreateItem={
-            canCreateItem
-              ? (rowIndex, q) => setQuickItemState({ open: true, rowIndex, seed: q })
-              : undefined
-          }
           accounts={salesAccounts}
           accountFieldName="salesAccountId"
           taxCodes={taxCodes}
@@ -650,11 +605,11 @@ export function InvoiceForm({
 
           <div className="form-section grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="notes">Notes <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Label htmlFor="notes">Notes</Label>
               <Textarea id="notes" rows={2} placeholder="Customer-facing notes..." {...register("notes")} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="terms">Terms &amp; conditions <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Label htmlFor="terms">Terms &amp; conditions</Label>
               <Textarea id="terms" rows={2} placeholder="Payment or warranty terms..." {...register("terms")} />
             </div>
           </div>
@@ -740,54 +695,6 @@ export function InvoiceForm({
           )}
         </DocumentFormFooter>
       }
-    />
-    <QuickCreateCustomerDialog
-      businessId={businessId}
-      open={quickCustomerOpen}
-      onOpenChange={setQuickCustomerOpen}
-      initialName={quickCustomerSeed}
-      defaultCurrencyCode={currencyCode}
-      onCreated={(created) => {
-        const nextCustomer: CustomerOption = { ...created, creditLimitMinor: null };
-        const nextList = [...customerList, nextCustomer];
-        setCustomerList(nextList);
-        setValue("customerId", created.id, { shouldDirty: true, shouldTouch: true });
-        handleCustomerChange(created.id, nextList);
-      }}
-    />
-    <QuickCreateProjectDialog
-      businessId={businessId}
-      open={quickProjectOpen}
-      onOpenChange={setQuickProjectOpen}
-      initialName={quickProjectSeed}
-      defaultCustomerId={customerId ?? ""}
-      customers={customerList}
-      onCreated={(created) => {
-        setProjectList((prev) => [...prev, created]);
-        if (!created.customerId || !customerId || created.customerId === customerId) {
-          setValue("projectId", created.id, { shouldDirty: true, shouldTouch: true });
-        }
-      }}
-    />
-    <QuickCreateItemDialog
-      businessId={businessId}
-      open={quickItemState.open}
-      onOpenChange={(open) => setQuickItemState((prev) => ({ ...prev, open }))}
-      initialName={quickItemState.seed}
-      defaultMode="sales"
-      onCreated={(created) => {
-        const nextItem: ItemOption = {
-          id: created.id,
-          sku: created.sku,
-          name: created.name,
-          salesPriceMinor: created.salesPriceMinor,
-          salesAccountId: created.salesAccountId,
-        };
-        const nextItems = [...itemList, nextItem];
-        setItemList(nextItems);
-        setValue(`lines.${quickItemState.rowIndex}.itemId`, created.id, { shouldDirty: true, shouldTouch: true });
-        selectItem(quickItemState.rowIndex, created.id, nextItems);
-      }}
     />
     </>
   );

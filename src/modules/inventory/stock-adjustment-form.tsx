@@ -214,7 +214,7 @@ export function StockAdjustmentForm({
           </div>
           <div className="space-y-1.5 md:col-span-2">
             <Label htmlFor="notes">
-              Notes <span className="font-normal text-muted-foreground">(optional)</span>
+              Notes
             </Label>
             <Textarea id="notes" rows={2} placeholder="Reason for inventory adjustment / discrepancy notes..." {...register("notes")} {...fieldErrorProps("notes", errors.notes)} />
             <FieldError name="notes" message={errors.notes?.message} />

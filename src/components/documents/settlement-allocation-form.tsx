@@ -11,10 +11,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SplitActionButton } from "@/components/ui/split-action-button";
 import { DocumentFormFooter } from "@/components/document-form-footer";
-import {
-  QuickCreateCustomerDialog,
-  QuickCreateSupplierDialog,
-} from "@/components/documents/quick-create-modals";
 import { FormError } from "@/components/form-error";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
@@ -149,7 +145,6 @@ const settlementResolver =
 
 export function SettlementAllocationForm({
   direction,
-  businessId,
   currency,
   counterparties,
   documents,
@@ -164,14 +159,11 @@ export function SettlementAllocationForm({
   const isReceipt = direction === "receipt";
   const { requiresApproval } = useApprovalPolicy();
   const canPost = useActionPermission("post");
-  const canCreateCounterparty = useActionPermission("create", isReceipt ? "sales" : "purchases");
   const mustSubmitForApproval = requiresApproval || !canPost;
   const [counterpartyList, setCounterpartyList] = useState(counterparties);
   useEffect(() => {
     setCounterpartyList(counterparties);
   }, [counterparties]);
-  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
-  const [quickCreateSeed, setQuickCreateSeed] = useState("");
   const [serverError, setServerError] = useState("");
 
   const copy = useMemo(
@@ -463,17 +455,6 @@ export function SettlementAllocationForm({
                   emptyText={copy.counterpartyEmpty}
                   allowClear
                   ariaInvalid={!!errors.counterpartyId} ariaDescribedBy={errors.counterpartyId ? fieldErrorId("counterpartyId") : undefined}
-                  createAction={
-                    canCreateCounterparty
-                      ? {
-                          label: isReceipt ? "New Customer" : "New Supplier",
-                          onTrigger: (query) => {
-                            setQuickCreateSeed(query);
-                            setQuickCreateOpen(true);
-                          },
-                        }
-                      : undefined
-                  }
                 />
               )}
             />
@@ -824,47 +805,6 @@ export function SettlementAllocationForm({
         )}
       </DocumentFormFooter>
     </form>
-    {isReceipt ? (
-      <QuickCreateCustomerDialog
-        businessId={businessId}
-        open={quickCreateOpen}
-        onOpenChange={setQuickCreateOpen}
-        initialName={quickCreateSeed}
-        defaultCurrencyCode={currencyCode || currency}
-        onCreated={(created) => {
-          setCounterpartyList((prev) =>
-            prev.some((c) => c.id === created.id) ? prev : [...prev, { id: created.id, name: created.name }],
-          );
-          handleCounterpartyChange(created.id);
-          if (created.defaultCurrencyCode && created.defaultCurrencyCode !== currencyCode) {
-            setValue("currencyCode", created.defaultCurrencyCode);
-            setValue("exchangeRateToBase", created.defaultCurrencyCode === currency ? "1" : "");
-            setValue("exchangeRateDate", created.defaultCurrencyCode === currency ? settlementDate : "");
-            setValue("exchangeRateSource", created.defaultCurrencyCode === currency ? "Base" : "");
-          }
-        }}
-      />
-    ) : (
-      <QuickCreateSupplierDialog
-        businessId={businessId}
-        open={quickCreateOpen}
-        onOpenChange={setQuickCreateOpen}
-        initialName={quickCreateSeed}
-        defaultCurrencyCode={currencyCode || currency}
-        onCreated={(created) => {
-          setCounterpartyList((prev) =>
-            prev.some((c) => c.id === created.id) ? prev : [...prev, { id: created.id, name: created.name }],
-          );
-          handleCounterpartyChange(created.id);
-          if (created.defaultCurrencyCode && created.defaultCurrencyCode !== currencyCode) {
-            setValue("currencyCode", created.defaultCurrencyCode);
-            setValue("exchangeRateToBase", created.defaultCurrencyCode === currency ? "1" : "");
-            setValue("exchangeRateDate", created.defaultCurrencyCode === currency ? settlementDate : "");
-            setValue("exchangeRateSource", created.defaultCurrencyCode === currency ? "Base" : "");
-          }
-        }}
-      />
-    )}
     </>
   );
 }

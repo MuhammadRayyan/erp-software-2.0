@@ -2,6 +2,8 @@ import React from "react";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import type { TemplateSettings } from "../template-settings";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
+import { documentWatermark } from "../document-watermark";
+import { PaperContentSections, PaperTermsSections } from "./paper-section-blocks";
 
 export interface DocumentPaperSheetProps {
   data: DocumentTemplateData;
@@ -24,7 +26,7 @@ export function DocumentPaperSheet({
   const shouldHideFooter = isPreprinted || settings.hideDigitalFooter;
 
   const showNotes = settings.showNotes !== false && Boolean(data.notes);
-  const showTerms = settings.showPaymentTerms !== false && Boolean(data.terms);
+  const showTerms = settings.showPaymentTerms !== false && Boolean(data.terms) && !data.termsSections?.length;
   const hasDiscount = settings.showDiscountColumn !== false && data.lines.some((l) => Boolean(l.discount));
   const hasTax = variant.showTax && settings.showTaxColumn !== false && data.lines.some((l) => Boolean(l.tax));
   const hasProject = settings.showProjectColumn && data.lines.some((l) => Boolean(l.project));
@@ -36,12 +38,7 @@ export function DocumentPaperSheet({
   const taxLabel = settings.customTaxLabel || "Tax";
   const amountLabel = settings.customAmountLabel || "Amount";
 
-  const watermark =
-    data.status === "superseded"
-      ? "SUPERSEDED"
-      : data.status === "void"
-      ? "VOID"
-      : settings.watermarkText;
+  const watermark = documentWatermark(data.status, settings.watermarkText);
 
   const logoDims =
     settings.logoSize === "small"
@@ -159,7 +156,7 @@ export function DocumentPaperSheet({
               {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
                 <p className="break-words">
                   <span className="text-slate-400">
-                    {/^(due|expected|delivery|expiry|invoice|account|location|paid from):/i.test(data.dueDate) ? "" : "Due: "}
+                    {/^(due|expected|delivery|expiry|valid until|invoice|account|location|paid from):/i.test(data.dueDate) ? "" : "Due: "}
                   </span>
                   <span className="font-medium text-slate-800">{data.dueDate}</span>
                 </p>
@@ -198,6 +195,8 @@ export function DocumentPaperSheet({
             {data.customerPhone && <span>{data.customerPhone}</span>}
           </div>
         </div>
+
+        <PaperContentSections sections={data.contentSections} placement="above" color={primaryColor} />
 
         {/* Line Items Table */}
         <div className="overflow-x-auto my-2">
@@ -312,6 +311,8 @@ export function DocumentPaperSheet({
           </div>
         </div>
 
+        <PaperContentSections sections={data.contentSections} placement="below" color={primaryColor} />
+
         {/* Structured Bank & Remittance Box */}
         {settings.showPaymentInstructions && (
           <div className="my-3 p-4 rounded-md border border-slate-200 bg-slate-50/70 text-xs">
@@ -376,6 +377,8 @@ export function DocumentPaperSheet({
             <p className="whitespace-pre-line leading-relaxed">{data.terms}</p>
           </div>
         )}
+
+        <PaperTermsSections sections={data.termsSections} />
 
         {/* Custom Fields */}
         {settings.showCustomFields && data.customFields && data.customFields.length > 0 && (

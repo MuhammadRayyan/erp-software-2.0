@@ -596,14 +596,13 @@ export function importManagerBackupToNewBusiness(
       // 4.4 Insert Customers
       const insertCustomer = context.sqlite.prepare(`
         INSERT OR IGNORE INTO customers (
-          id, name, legal_name, trn, phone, email, address_line_1, address_line_2, country_code, default_currency_code, is_active, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+          id, name, trn, phone, email, address_line_1, address_line_2, country_code, default_currency_code, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
       `);
       for (const cust of extracted.customers) {
         const address = splitManagerAddress(cust.address);
         insertCustomer.run(
           cust.id,
-          cust.name,
           cust.name,
           cust.trn || null,
           cust.phone || null,
@@ -620,14 +619,13 @@ export function importManagerBackupToNewBusiness(
       // 4.5 Insert Suppliers
       const insertSupplier = context.sqlite.prepare(`
         INSERT OR IGNORE INTO suppliers (
-          id, name, legal_name, trn, phone, email, address_line_1, address_line_2, country_code, default_currency_code, is_active, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+          id, name, trn, phone, email, address_line_1, address_line_2, country_code, default_currency_code, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
       `);
       for (const supp of extracted.suppliers) {
         const address = splitManagerAddress(supp.address);
         insertSupplier.run(
           supp.id,
-          supp.name,
           supp.name,
           supp.trn || null,
           supp.phone || null,
@@ -825,11 +823,11 @@ export function importManagerBackupToNewBusiness(
       const insertQuoteLine = sqlite.prepare(`
         INSERT INTO sales_quote_lines (
           id, quote_id, description, quantity_micros, unit_price_minor,
-          discount_type, discount_value, sales_account_id, tax_code_id, project_id, item_id,
+          discount_type, discount_value, tax_code_id, project_id, item_id,
           net_amount_minor, tax_amount_minor, gross_amount_minor, position
         ) VALUES (
           ?, ?, ?, ?, ?,
-          ?, ?, 'acct-sales-4000', ?, NULL, NULL,
+          ?, ?, ?, NULL, NULL,
           ?, ?, ?, ?
         )
       `);
@@ -891,11 +889,11 @@ export function importManagerBackupToNewBusiness(
       const insertOrderLine = sqlite.prepare(`
         INSERT INTO sales_order_lines (
           id, order_id, description, quantity_micros, unit_price_minor,
-          discount_type, discount_value, sales_account_id, tax_code_id, project_id, item_id,
+          discount_type, discount_value, tax_code_id, project_id, item_id,
           net_amount_minor, tax_amount_minor, gross_amount_minor, position
         ) VALUES (
           ?, ?, ?, ?, ?,
-          ?, ?, 'acct-sales-4000', ?, NULL, NULL,
+          ?, ?, ?, NULL, NULL,
           ?, ?, ?, ?
         )
       `);

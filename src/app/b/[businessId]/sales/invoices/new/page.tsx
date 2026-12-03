@@ -5,7 +5,6 @@ import { ContactRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
-import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
@@ -21,10 +20,13 @@ import { getAllCustomersUnallocatedCredit } from "@/modules/receipts/receipt-ser
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
+import { getBusinessDb } from "@/core/db/business";
+import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 
 import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
 import { getBusinessTodayIso } from "@/core/format";
+import { quoteTermsAsText } from "@/modules/document-sections/sections";
 
 export default async function NewInvoicePage({
   params,
@@ -47,7 +49,6 @@ export default async function NewInvoicePage({
   const taxCodes = getActiveTaxCodes(businessId, user.id).filter(
     (code) => code.vatCategory && ["sales", "both"].includes(code.direction),
   );
-  const settings = getAccountingSettings(businessId, user.id);
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
   const customFields = listCustomFieldDefinitions(businessId, user.id, "sales_invoice").map(
@@ -116,9 +117,7 @@ export default async function NewInvoicePage({
     (formDefaults.defaultTaxCodeId ? taxCodes.find((t) => t.id === formDefaults.defaultTaxCodeId) : undefined) ??
     taxCodes.find((taxCode) => taxCode.vatCategory === "standard" && taxCode.rateBasisPoints === 500) ??
     taxCodes[0];
-  const defaultSalesAccount =
-    (formDefaults.defaultSalesAccountId ? salesAccounts.find((a) => a.id === formDefaults.defaultSalesAccountId)?.id : undefined) ??
-    settings.defaultSalesAccountId;
+  const defaultSalesAccount = defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "sales", formDefaults.defaultSalesAccountId);
 
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
   const lines = sourceLines.length
@@ -129,7 +128,7 @@ export default async function NewInvoicePage({
         unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
         discountType: ((line.discountType as any) ?? "none") as "none" | "percentage" | "fixed",
         discountValue: line.discountValue ?? "0",
-        salesAccountId: line.salesAccountId ?? defaultSalesAccount,
+        salesAccountId: defaultSalesAccount,
         taxCodeId: line.taxCodeId ?? defaultTaxCode.id,
         projectId: line.projectId ?? "",
       }))
@@ -161,9 +160,6 @@ export default async function NewInvoicePage({
       <div className="mb-7">
         <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
         <h1 className="page-title">New Sales Invoice</h1>
-        <p className="page-description">
-          Save a non-posting draft or post a balanced Accounts Receivable entry.
-        </p>
       </div>
       {ready ? (
         <InvoiceForm
@@ -229,8 +225,8 @@ export default async function NewInvoicePage({
               sourceOrder?.order.orderNumber ??
               (sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber) ??
               "",
-            notes: sourceOrder?.order.notes ?? sourceQuote?.quote.notes ?? formDefaults.defaultNotes ?? "",
-            terms: sourceOrder?.order.terms ?? sourceQuote?.quote.terms ?? formDefaults.defaultTerms ?? "",
+            notes: sourceOrder?.order.notes ?? formDefaults.defaultNotes ?? "",
+            terms: sourceOrder?.order.terms ?? ((sourceQuote ? quoteTermsAsText(sourceQuote.quote.termsSections) : "") || formDefaults.defaultTerms || ""),
             amountsIncludeTax: sourceOrder
               ? Boolean(sourceOrder.order.amountsIncludeTax)
               : sourceQuote

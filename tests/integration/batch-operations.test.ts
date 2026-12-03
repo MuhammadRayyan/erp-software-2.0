@@ -54,12 +54,10 @@ test("Batch Operations & Bulk Document Actions Suite", async (t) => {
   const customerId = createCustomer(businessId, userId, {
     name: "Batch Operations Customer LLC",
     email: "billing@batchcustomer.com",
-    defaultCurrencyCode: "AED",
   });
 
   const supplierId = createSupplier(businessId, userId, {
     name: "Batch Operations Supplier Ltd",
-    defaultCurrencyCode: "AED",
   });
 
   await t.test("1. Sales Invoices: Batch Post Drafts to General Ledger", async () => {

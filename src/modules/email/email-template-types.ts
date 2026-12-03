@@ -68,7 +68,7 @@ export const TEMPLATE_VARIABLES: { key: string; label: string; example: string }
   { key: "{{total_amount}}", label: "Total Amount", example: "AED 5,250.00" },
   { key: "{{balance_due}}", label: "Remaining Balance Due", example: "AED 5,250.00" },
   { key: "{{document_date}}", label: "Issue Date", example: "15 Oct 2026" },
-  { key: "{{due_date}}", label: "Due / Expiry Date", example: "14 Nov 2026" },
+  { key: "{{due_date}}", label: "Due / Valid Until Date", example: "14 Nov 2026" },
   { key: "{{currency}}", label: "Currency Code", example: "AED" },
 ];
 

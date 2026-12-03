@@ -85,7 +85,7 @@ export default async function InvoiceListPage({
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Sales Invoices" description="Draft, post, collect, and inspect customer invoices.">
+      <PageHeader title="Sales Invoices">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/invoices/new`}>
             <Plus className="size-4" /> New Invoice

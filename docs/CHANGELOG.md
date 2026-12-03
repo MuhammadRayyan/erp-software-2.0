@@ -4,6 +4,16 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-03 (Quotes: draft numbering, revisions, custom sections and terms — schema v56–v58)
+
+- **Parties and lines (v56)**: customers and suppliers have one name (no separate legal name); quote and order lines no longer carry a ledger account (only invoices post, and an invoice made from a quote or order starts on the default account); a party's currency follows its latest document. Banking "Accounts" reworked; Issuing authority uses the app's combobox with free text; the e-invoicing section on parties starts collapsed; prices are tax-inclusive by default (Form defaults setting).
+- **Draft numbering (v57)**: draft quotes, orders, purchase quotes and purchase orders carry a `DRAFT-…` reference and get their number when issued (or when a purchase order is approved), so deleted drafts leave no gaps. Draft series in Settings → Numbering. PDFs of drafts show a DRAFT watermark.
+- **Revisions (v57)**: *Make current* restores an earlier revision with its real status; numbering continues forward (R1 → R2 → back to R1 → R3). Deleting a draft revision restores the one it replaced. *New Revision* is not offered on drafts, older revisions, or documents with a live order or invoice. Cancelling an order frees its quote. The older-revision banner links to the current revision.
+- **Print buttons removed** everywhere; *Download PDF* remains (Ctrl+P still prints the page).
+- **Quote custom sections (v58)**: tables (named columns, add row/column, paste from Excel or Word, drag column widths, numbered rows, total row) and formatted text blocks (optionally printed as a table with a numbered row), placed above or below the line items.
+- **Terms & conditions (v58)**: named sections kept in Settings → Document defaults → Terms & conditions (Payment, Delivery, Warranty, Completion, Proposal Validity, General Notes, Exclusions, Force Majeure, plus your own), added to a quote from one dropdown or as a one-off "Other", and edited per quote. The quote's Notes box is replaced; existing quote notes and terms were moved into sections. On orders and invoices made from a quote the terms carry over as text.
+- **PDF**: sections print on all three designs and the on-screen document; Inter Bold added so bold text prints bold; the Modern title no longer overlaps the document number.
+
 ## 2026-12-02 (Subtle motion and clearer toasts)
 
 - **Toasts**: shown as a readable list instead of a collapsed stack, on the app's own surface with a coloured icon and a thin status accent; placed above the sticky footer and bulk-action bar. Errors stay 10 s, identical messages replace each other, a bulk action reports once (failures listed underneath), batch ZIP downloads show one toast from "Generating…" to "Download started", and a saved notice no longer reappears on reload.

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DOCUMENT_TERMS_MAX } from "@/modules/document-sections/sections";
 import { PAYMENT_MEANS_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
 import { emirates } from "@/modules/tax/uae-vat-config";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
@@ -37,7 +38,7 @@ export const invoiceInputSchema = z.object({
   dueDate: z.iso.date("Enter a valid due date"),
   reference: z.string().trim().max(100).optional().default(""),
   notes: z.string().trim().max(1_000).optional().default(""),
-  terms: z.string().trim().max(10_000).optional().default(""),
+  terms: z.string().trim().max(DOCUMENT_TERMS_MAX).optional().default(""),
   salesOrderId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   quoteId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   applyAvailableCredit: z.boolean().optional().default(false),

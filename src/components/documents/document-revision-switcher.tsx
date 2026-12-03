@@ -56,7 +56,7 @@ export function DocumentRevisionSwitcher({
         <span>Rev {currentRevNum}</span>
         {current?.isLatestRevision ? (
           <span className="rounded bg-primary/10 px-1 py-0.2 text-[10px] font-semibold text-primary">
-            Latest
+            Current
           </span>
         ) : null}
         <ChevronDown className="size-3 text-muted-foreground" />
@@ -89,7 +89,7 @@ export function DocumentRevisionSwitcher({
                       </span>
                       {rev.isLatestRevision ? (
                         <span className="rounded bg-primary/10 px-1 py-0.2 text-[10px] font-semibold text-primary">
-                          Latest
+                          Current
                         </span>
                       ) : null}
                     </div>

@@ -1,3 +1,4 @@
+import { findDocumentByReference } from "@/modules/documents/engine/document-sql";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
@@ -459,16 +460,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
 }
 
 function resolvePurchaseOrderIdFromReference(sqlite: any, reference?: string | null, supplierId?: string | null): string | null {
-  if (!reference) return null;
-  const trimmed = reference.trim();
-  const directMatch = sqlite.prepare("SELECT id FROM purchase_orders WHERE order_number = ? AND (? IS NULL OR supplier_id = ?) LIMIT 1").get(trimmed, supplierId ?? null, supplierId ?? null) as { id: string } | undefined;
-  if (directMatch) return directMatch.id;
-  const match = trimmed.match(/\b([A-Za-z]{1,5}-\d+)\b/);
-  if (match) {
-    const codeMatch = sqlite.prepare("SELECT id FROM purchase_orders WHERE order_number = ? AND (? IS NULL OR supplier_id = ?) LIMIT 1").get(match[1], supplierId ?? null, supplierId ?? null) as { id: string } | undefined;
-    if (codeMatch) return codeMatch.id;
-  }
-  return null;
+  return findDocumentByReference(sqlite, reference, { table: "purchase_orders", numberColumn: "order_number", partyColumn: "supplier_id", partyId: supplierId });
 }
 
 export function savePurchaseInvoice(

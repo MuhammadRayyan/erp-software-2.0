@@ -139,15 +139,11 @@ export function deleteAccount(businessId: string, userId: string, accountId: str
       { table: "sales_invoice_lines", query: "SELECT 1 FROM sales_invoice_lines WHERE sales_account_id = ? LIMIT 1" },
       { table: "receipts", query: "SELECT 1 FROM receipts WHERE bank_account_id = ? LIMIT 1" },
       { table: "tax_codes", query: "SELECT 1 FROM tax_codes WHERE sales_tax_account_id = ? OR purchase_tax_account_id = ? LIMIT 1" },
-      { table: "purchase_order_lines", query: "SELECT 1 FROM purchase_order_lines WHERE expense_account_id = ? LIMIT 1" },
       { table: "purchase_invoice_lines", query: "SELECT 1 FROM purchase_invoice_lines WHERE expense_account_id = ? LIMIT 1" },
       { table: "supplier_payments", query: "SELECT 1 FROM supplier_payments WHERE bank_account_id = ? LIMIT 1" },
       { table: "bank_accounts", query: "SELECT 1 FROM bank_accounts WHERE ledger_account_id = ? LIMIT 1" },
       { table: "bank_transaction_lines", query: "SELECT 1 FROM bank_transaction_lines WHERE account_id = ? LIMIT 1" },
       { table: "sales_credit_note_lines", query: "SELECT 1 FROM sales_credit_note_lines WHERE sales_account_id = ? LIMIT 1" },
-      { table: "sales_quote_lines", query: "SELECT 1 FROM sales_quote_lines WHERE sales_account_id = ? LIMIT 1" },
-      { table: "sales_order_lines", query: "SELECT 1 FROM sales_order_lines WHERE sales_account_id = ? LIMIT 1" },
-      { table: "purchase_quote_lines", query: "SELECT 1 FROM purchase_quote_lines WHERE expense_account_id = ? LIMIT 1" },
       { table: "debit_note_lines", query: "SELECT 1 FROM debit_note_lines WHERE expense_account_id = ? LIMIT 1" },
       { table: "bank_rules", query: "SELECT 1 FROM bank_rules WHERE target_account_id = ? LIMIT 1" },
       {
@@ -194,9 +190,25 @@ export function deleteAccount(businessId: string, userId: string, accountId: str
   }
 }
 
+/** The business's default line accounts (Accounting settings), or null when unset. */
+function defaultLineAccountIds(businessId: string, userId: string) {
+  const row = getBusinessDb(businessId, userId).sqlite.prepare(`
+    SELECT default_sales_account_id AS sales, default_purchase_expense_account_id AS purchase
+    FROM business_accounting_settings WHERE id = 'default'
+  `).get() as { sales: string | null; purchase: string | null } | undefined;
+  return { sales: row?.sales ?? null, purchase: row?.purchase ?? null };
+}
+
+/** Puts the default account first: forms use the first option as a new line's account. */
+function defaultFirst<T extends { id: string }>(accounts: T[], defaultId: string | null) {
+  const index = defaultId ? accounts.findIndex((account) => account.id === defaultId) : -1;
+  return index > 0 ? [accounts[index], ...accounts.slice(0, index), ...accounts.slice(index + 1)] : accounts;
+}
+
 export function getSalesAccountOptions(businessId: string, userId: string) {
-  return listAccounts(businessId, userId).filter(
-    (account) => account.isActive && account.type === "income",
+  return defaultFirst(
+    listAccounts(businessId, userId).filter((account) => account.isActive && account.type === "income"),
+    defaultLineAccountIds(businessId, userId).sales,
   );
 }
 
@@ -216,8 +228,9 @@ export function getBankAccountOptions(businessId: string, userId: string) {
 }
 
 export function getExpenseAccountOptions(businessId: string, userId: string) {
-  return listAccounts(businessId, userId).filter(
-    (account) => account.isActive && account.type === "expense",
+  return defaultFirst(
+    listAccounts(businessId, userId).filter((account) => account.isActive && account.type === "expense"),
+    defaultLineAccountIds(businessId, userId).purchase,
   );
 }
 

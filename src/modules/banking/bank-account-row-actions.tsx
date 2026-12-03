@@ -1,13 +1,7 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import {
-  MoreHorizontal,
-  FileEdit,
-  CheckCheck,
-  Upload,
-  PlusCircle,
-} from "lucide-react";
+import { MoreHorizontal, FileEdit, CheckCheck, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -17,23 +11,26 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
+import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
+import { batchSetBankAccountsActiveAction } from "./actions";
 
 export function BankAccountRowActions({
   businessId,
   accountId,
   accountName,
   isCashAccount,
+  isActive,
 }: {
   businessId: string;
   accountId: string;
   accountName: string;
   isCashAccount: boolean;
+  isActive: boolean;
 }) {
   const canEdit = useActionPermission("edit");
   const canCreate = useActionPermission("create");
-  const hasUpper = canEdit || (!isCashAccount && canCreate);
-  const hasLower = canCreate;
-  if (!hasUpper && !hasLower) return null;
+  const showBankTools = !isCashAccount && canCreate;
+  if (!canEdit && !showBankTools) return null;
 
   return (
     <div className="flex items-center justify-end gap-1">
@@ -54,9 +51,9 @@ export function BankAccountRowActions({
               <FileEdit className="size-4 text-muted-foreground" /> Edit Account
             </Link>
           </DropdownMenuItem>
-          {!isCashAccount && (
+          {showBankTools && (
             <>
-              {canEdit && canCreate && <DropdownMenuSeparator />}
+              {canEdit && <DropdownMenuSeparator />}
               <DropdownMenuItem permission="create" asChild>
                 <Link href={`/b/${businessId}/banking/accounts/${accountId}/reconcile`}>
                   <CheckCheck className="size-4 text-muted-foreground" /> Reconcile
@@ -69,12 +66,17 @@ export function BankAccountRowActions({
               </DropdownMenuItem>
             </>
           )}
-          {hasUpper && hasLower && <DropdownMenuSeparator />}
-          <DropdownMenuItem permission="create" asChild>
-            <Link href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}`}>
-              <PlusCircle className="size-4 text-muted-foreground" /> New Transaction
-            </Link>
-          </DropdownMenuItem>
+          {canEdit && (
+            <>
+              <DropdownMenuSeparator />
+              <RowActiveMenuItem
+                id={accountId}
+                active={isActive}
+                noun={{ one: "account", many: "accounts" }}
+                setActive={(ids, value) => batchSetBankAccountsActiveAction(businessId, ids, value)}
+              />
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

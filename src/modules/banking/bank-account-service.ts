@@ -5,6 +5,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { bankAccountInputSchema, type BankAccountInput } from "./bank-account-input";
 import { BANK_AMOUNT_SQL } from "./bank-currency";
+import { runBatch } from "@/modules/shared/batch";
 
 export type BankAccountRow = {
   id: string;
@@ -67,20 +68,6 @@ export function getBankAccount(businessId: string, userId: string, bankAccountId
   return sqlite.prepare(`${ACCOUNT_SELECT} WHERE ba.id = ?`).get(bankAccountId) as BankAccountRow | undefined;
 }
 
-export function listBankLedgerOptions(businessId: string, userId: string, currentBankAccountId?: string) {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  return sqlite.prepare(`
-    SELECT a.id, a.name, a.subtype,
-      CASE WHEN ba.id IS NULL OR ba.id = ? THEN 1 ELSE 0 END AS available
-    FROM accounts a
-    LEFT JOIN bank_accounts ba ON ba.ledger_account_id = a.id
-    WHERE a.is_active = 1 AND a.type = 'asset' AND a.subtype IN ('bank', 'cash')
-    ORDER BY a.name
-  `).all(currentBankAccountId ?? "") as {
-    id: string; name: string; subtype: "bank" | "cash"; available: number;
-  }[];
-}
-
 function validateLedger(
   sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
   ledgerAccountId: string,
@@ -103,24 +90,94 @@ function validateLedger(
   if (duplicate) throw new Error("This ledger account is already mapped to another Bank Account.");
 }
 
+/**
+ * Picks the GL account for a new bank or cash account so the user never has
+ * to: the business's default Bank ledger for its first base-currency bank
+ * account, the first unmapped Cash ledger for cash, otherwise a new ledger
+ * named after the account. A foreign-currency account always gets a new,
+ * empty ledger (its entries must all carry the account currency).
+ */
+function resolveLedgerForNewAccount(
+  sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
+  name: string,
+  isCashAccount: boolean,
+  isForeign: boolean,
+  now: string,
+): { id: string; created: boolean } {
+  const subtype = isCashAccount ? "cash" : "bank";
+  if (!isForeign) {
+    const existing = isCashAccount
+      ? sqlite.prepare(`
+          SELECT a.id FROM accounts a
+          WHERE a.subtype = 'cash' AND a.type = 'asset' AND a.is_active = 1
+            AND a.id NOT IN (SELECT ledger_account_id FROM bank_accounts)
+          ORDER BY a.name LIMIT 1
+        `).get() as { id: string } | undefined
+      : sqlite.prepare(`
+          SELECT a.id FROM business_accounting_settings s
+          JOIN accounts a ON a.id = s.default_bank_account_id
+          WHERE s.id = 'default' AND a.subtype = 'bank' AND a.type = 'asset' AND a.is_active = 1
+            AND a.id NOT IN (SELECT ledger_account_id FROM bank_accounts)
+        `).get() as { id: string } | undefined;
+    if (existing) return { id: existing.id, created: false };
+  }
+  const id = randomUUID();
+  sqlite.prepare(`
+    INSERT INTO accounts (id, name, type, subtype, is_system, is_active, created_at, updated_at)
+    VALUES (?, ?, 'asset', ?, 0, 1, ?, ?)
+  `).run(id, name, subtype, now, now);
+  return { id, created: true };
+}
+
+/** Activates or deactivates accounts (the row menu and bulk actions). */
+export function setBankAccountsActive(businessId: string, userId: string, ids: readonly string[], active: boolean) {
+  assertMutationPermission(businessId, userId, "banking", "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const update = sqlite.prepare("UPDATE bank_accounts SET is_active = ?, updated_at = ? WHERE id = ?");
+  const name = sqlite.prepare("SELECT name FROM bank_accounts WHERE id = ?");
+  const now = new Date().toISOString();
+  return runBatch(ids, (id) => {
+    if (update.run(active ? 1 : 0, now, id).changes !== 1) throw new Error("Account not found.");
+  }, (id) => (name.get(id) as { name: string } | undefined)?.name);
+}
+
 export function saveBankAccount(
   businessId: string,
   userId: string,
   input: BankAccountInput,
   bankAccountId?: string,
+  options: { requireIban?: boolean } = {},
 ) {
   assertSavePermission(businessId, userId, "banking", bankAccountId, "draft");
   const data = bankAccountInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
+  // One transaction: a ledger created or renamed here is rolled back if a later check fails.
+  return context.sqlite.transaction(() => {
   const base = getBaseCurrency(context.sqlite);
   if (data.currencyCode !== base.code) getCurrency(context.sqlite, data.currencyCode, true);
-  validateLedger(context.sqlite, data.ledgerAccountId, data.isCashAccount, bankAccountId);
   const now = new Date().toISOString();
   const id = bankAccountId ?? randomUUID();
   const current = bankAccountId
-    ? context.sqlite.prepare("SELECT id, ledger_account_id, currency_code FROM bank_accounts WHERE id = ?").get(bankAccountId) as { id: string; ledger_account_id: string; currency_code: string } | undefined
+    ? context.sqlite.prepare("SELECT id, name, ledger_account_id, currency_code, is_cash_account FROM bank_accounts WHERE id = ?").get(bankAccountId) as { id: string; name: string; ledger_account_id: string; currency_code: string; is_cash_account: number } | undefined
     : undefined;
   if (bankAccountId && !current) throw new Error("Bank Account not found.");
+  // The type (bank or cash) is chosen when the account is created and never changes.
+  if (current) data.isCashAccount = Boolean(current.is_cash_account);
+  if (options.requireIban && !data.isCashAccount && !data.iban) throw new Error("Enter the IBAN.");
+  if (!data.ledgerAccountId) {
+    if (current) {
+      data.ledgerAccountId = current.ledger_account_id;
+    } else {
+      const resolved = resolveLedgerForNewAccount(context.sqlite, data.name, data.isCashAccount, data.currencyCode !== base.code, now);
+      data.ledgerAccountId = resolved.id;
+    }
+  }
+  validateLedger(context.sqlite, data.ledgerAccountId, data.isCashAccount, bankAccountId);
+  // A ledger that carries the account's name follows a rename.
+  if (current && current.name !== data.name && current.ledger_account_id === data.ledgerAccountId) {
+    context.sqlite.prepare("UPDATE accounts SET name = ?, updated_at = ? WHERE id = ? AND name = ? AND is_system = 0")
+      .run(data.name, now, data.ledgerAccountId, current.name);
+  }
   const hasBankingActivity = () => Boolean(bankAccountId && context.sqlite.prepare(`
     SELECT 1 FROM (
       SELECT bank_account_id FROM bank_statement_imports WHERE bank_account_id = ?
@@ -145,7 +202,11 @@ export function saveBankAccount(
       SELECT default_bank_account_id FROM business_accounting_settings WHERE id = 'default'
     `).get() as { default_bank_account_id: string | null } | undefined;
     if (settings?.default_bank_account_id === data.ledgerAccountId) {
-      throw new Error(`The default bank ledger must stay in ${base.code}. Map the ${data.currencyCode} account to its own Bank ledger.`);
+      // The ledger is not chosen on screen: give the account its own new ledger.
+      if (current && hasBankingActivity()) {
+        throw new Error(`The default bank ledger must stay in ${base.code}. Create a separate ${data.currencyCode} account instead.`);
+      }
+      data.ledgerAccountId = resolveLedgerForNewAccount(context.sqlite, data.name, data.isCashAccount, true, now).id;
     }
     const ledgerIsNew = !current || current.ledger_account_id !== data.ledgerAccountId || current.currency_code !== data.currencyCode;
     if (ledgerIsNew && ledgerHasEntries(data.ledgerAccountId)) {
@@ -174,6 +235,7 @@ export function saveBankAccount(
       data.isCashAccount ? 1 : 0, data.isActive ? 1 : 0, now, now);
   }
   return id;
+  })();
 }
 
 /** True once the account (or its ledger) has entries, after which its currency is fixed. */

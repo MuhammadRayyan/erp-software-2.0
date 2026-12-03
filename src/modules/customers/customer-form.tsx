@@ -20,7 +20,7 @@ import {
 } from "@/modules/custom-fields/custom-field-display";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { createCustomerAction, updateCustomerAction } from "./actions";
-import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields } from "@/modules/shared/party-identity-fields";
+import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicingError } from "@/modules/shared/party-identity-fields";
 import { CustomerReadinessHints } from "@/modules/einvoicing/ui/readiness-hints";
 import { customerInputSchema, type CustomerInput } from "./customer-input";
 import { FieldError } from "@/components/ui/field-error";
@@ -31,17 +31,18 @@ type Values = CustomerInput;
 export function CustomerForm({
   businessId,
   customerId,
-  currencies,
   initial,
   customFields = [],
   customFieldValues,
   eInvoicingActive = false,
+  openEInvoicing = false,
 }: {
   businessId: string;
   customerId?: string;
   /** Shows live e-invoice readiness in the E-invoicing section. */
   eInvoicingActive?: boolean;
-  currencies: { code: string; name: string }[];
+  /** Open the e-invoicing section on load (the e-invoice tab's "Edit customer" link). */
+  openEInvoicing?: boolean;
   initial?: Values;
   customFields?: CustomFieldInputDefinition[];
   customFieldValues?: Record<string, string>;
@@ -57,7 +58,6 @@ export function CustomerForm({
       name: "",
       email: "",
       phone: "",
-      legalName: "",
       trn: "",
       legalRegistrationIdentifier: "",
       legalRegistrationType: "",
@@ -72,9 +72,8 @@ export function CustomerForm({
       countryCode: "AE",
       buyerReference: "",
       einvoicePartyKind: "business",
-      defaultCurrencyCode: currencies[0]?.code ?? "AED",
       paymentTermsDays: 0,
-      creditLimitMinor: "",
+      creditLimit: "",
       deliveryAddress: "",
       isActive: true,
     },
@@ -89,6 +88,10 @@ export function CustomerForm({
 
   // The delivery address is free text; it is shown only when it differs from the
   // structured address (empty means "deliver to the address above").
+  // The e-invoicing section starts collapsed; it opens itself when one of its
+  // fields fails validation so the error is never hidden behind the fold.
+  const [eInvoicingOpen, setEInvoicingOpen] = useState(openEInvoicing);
+
   const [separateDelivery, setSeparateDelivery] = useState(() => Boolean(initial?.deliveryAddress));
 
   const initialCustomValues = useMemo(
@@ -110,6 +113,7 @@ export function CustomerForm({
       ? await updateCustomerAction(businessId, customerId, values, customValues)
       : await createCustomerAction(businessId, values, customValues);
     if (result.fieldErrors) {
+      if (hasEInvoicingError(Object.keys(result.fieldErrors))) setEInvoicingOpen(true);
       applyServerFieldErrors(setError, result.fieldErrors);
     }
     if (result.error) setServerError(result.error);
@@ -118,7 +122,11 @@ export function CustomerForm({
   const cancelHref = customerId ? `/b/${businessId}/customers/${customerId}` : `/b/${businessId}/customers`;
 
   return (
-    <form onSubmit={handleSubmit(submit, focusFirstInvalidField)} className="space-y-7 max-w-4xl" noValidate>
+    <form
+      onSubmit={handleSubmit(submit, (invalid, event) => {
+        if (hasEInvoicingError(Object.keys(invalid))) setEInvoicingOpen(true);
+        focusFirstInvalidField(invalid, event);
+      })} className="space-y-7 max-w-4xl" noValidate>
       {serverError && <FormError message={serverError} />}
 
       {/* Primary Section: Contact & Billing Information */}
@@ -129,19 +137,19 @@ export function CustomerForm({
             <Label htmlFor="name">
               Customer name <span className="text-destructive">*</span>
             </Label>
-            <Input id="name" autoFocus placeholder="e.g. Al Futtaim Trading LLC" {...register("name")} {...fieldErrorProps("name", errors.name)} />
+            <Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} />
             <FieldError name="name" message={errors.name?.message} />
           </div>
 
           <div className="space-y-1.5">
             <Label htmlFor="email">Email <span className="font-normal text-muted-foreground">(optional)</span></Label>
-            <Input id="email" type="email" placeholder="e.g. accounts@client.ae" {...register("email")} {...fieldErrorProps("email", errors.email)} />
+            <Input id="email" type="email" {...register("email")} {...fieldErrorProps("email", errors.email)} />
             <FieldError name="email" message={errors.email?.message} />
           </div>
 
           <div className="space-y-1.5">
             <Label htmlFor="phone">Phone <span className="font-normal text-muted-foreground">(optional)</span></Label>
-            <Input id="phone" type="tel" placeholder="e.g. +971 4 123 4567" {...register("phone")} {...fieldErrorProps("phone", errors.phone)} />
+            <Input id="phone" type="tel" {...register("phone")} {...fieldErrorProps("phone", errors.phone)} />
             <FieldError name="phone" message={errors.phone?.message} />
           </div>
 
@@ -170,7 +178,6 @@ export function CustomerForm({
               <Textarea
                 id="deliveryAddress"
                 rows={3}
-                placeholder="Warehouse or delivery destination..."
                 {...register("deliveryAddress")}
                 {...fieldErrorProps("deliveryAddress", errors.deliveryAddress)}
               />
@@ -185,27 +192,12 @@ export function CustomerForm({
         <h2 className="text-base font-semibold">Additional options</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="defaultCurrencyCode">Document Currency</Label>
-            <SelectNative
-              id="defaultCurrencyCode"
-              {...register("defaultCurrencyCode")}
-            >
-              {currencies.map((currency) => (
-                <option key={currency.code} value={currency.code}>
-                  {currency.code} — {currency.name}
-                </option>
-              ))}
-            </SelectNative>
-          </div>
-
-          <div className="space-y-1.5">
             <Label htmlFor="paymentTermsDays">Payment terms (days) <span className="font-normal text-muted-foreground">(optional)</span></Label>
             <Input
               id="paymentTermsDays"
               type="number"
               min="0"
               max="365"
-              placeholder="0 (Due on receipt)"
               {...register("paymentTermsDays")}
               {...fieldErrorProps("paymentTermsDays", errors.paymentTermsDays)}
             />
@@ -213,16 +205,15 @@ export function CustomerForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="creditLimitMinor">Credit limit <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="creditLimit">Credit limit <span className="font-normal text-muted-foreground">(optional)</span></Label>
             <Input
-              id="creditLimitMinor"
+              id="creditLimit"
               type="number"
               min="0"
-              placeholder="No limit"
-              {...register("creditLimitMinor")}
-              {...fieldErrorProps("creditLimitMinor", errors.creditLimitMinor)}
+              {...register("creditLimit")}
+              {...fieldErrorProps("creditLimit", errors.creditLimit)}
             />
-            <FieldError name="creditLimitMinor" message={errors.creditLimitMinor?.message} />
+            <FieldError name="creditLimit" message={errors.creditLimit?.message} />
           </div>
 
           <div className="space-y-1.5 sm:col-span-2 pt-2">
@@ -244,9 +235,13 @@ export function CustomerForm({
         </div>
       </section>
 
-      <details open={eInvoicingActive || Boolean(initial?.legalRegistrationIdentifier || initial?.electronicAddress || initial?.buyerReference || (initial?.einvoicePartyKind && initial.einvoicePartyKind !== "business"))} className="group border-b border-border pb-7">
+      <details
+        open={eInvoicingOpen}
+        onToggle={(event) => setEInvoicingOpen(event.currentTarget.open)}
+        className="group border-b border-border pb-7"
+      >
         <summary className="cursor-pointer text-base font-semibold text-foreground select-none">
-          E-invoicing <span className="text-xs font-normal text-muted-foreground">(UAE PINT AE, optional)</span>
+          E-invoicing <span className="text-xs font-normal text-muted-foreground">(optional)</span>
         </summary>
         <div className="mt-5 space-y-5">
           <div className="grid gap-5 sm:grid-cols-2">
@@ -260,7 +255,7 @@ export function CustomerForm({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="buyerReference">Buyer reference <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Input id="buyerReference" placeholder="Reference the customer asks you to quote" {...register("buyerReference")} {...fieldErrorProps("buyerReference", errors.buyerReference)} />
+              <Input id="buyerReference" {...register("buyerReference")} {...fieldErrorProps("buyerReference", errors.buyerReference)} />
               <FieldError name="buyerReference" message={errors.buyerReference?.message} />
             </div>
           </div>
