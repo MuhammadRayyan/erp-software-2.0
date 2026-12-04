@@ -1,3 +1,5 @@
+import { SubtotalRows } from "@/components/documents/subtotal-rows";
+import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -11,6 +13,7 @@ import { PurchaseInvoiceViewActions } from "@/modules/purchase-invoices/purchase
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
+import { settlementFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getSupplierUnallocatedCredit } from "@/modules/supplier-payments/supplier-payment-service";
 import { listPartyNoteCredits } from "@/modules/settlement/party-credit-service";
@@ -72,6 +75,7 @@ export default async function PurchaseInvoiceViewPage({
       label: "Purchase Order",
       documentNumber: record.order?.orderNumber,
       href: record.order ? `/b/${businessId}/purchases/orders/${record.order.id}` : undefined,
+      statusLabel: record.order?.status,
       state: record.order ? "completed" : "skipped",
     },
     {
@@ -81,26 +85,21 @@ export default async function PurchaseInvoiceViewPage({
       statusLabel: invoice.documentStatus,
       state: "current",
     },
-    {
+    settlementFlowStep({
       key: "settlement",
       label: "Payment & Goods Receipt",
-      documentNumber:
-        record.paymentStatus === "paid" && record.goodsReceipts.length
-          ? "Paid & Received"
-          : record.paymentStatus === "paid"
-          ? "Paid"
-          : record.payments.length
-          ? "Partially Paid"
-          : "Pending",
-      statusLabel: record.paymentStatus ?? undefined,
+      documentStatus: invoice.documentStatus,
+      paymentStatus: record.paymentStatus,
+      totalMinor: invoice.totalMinor,
+      balanceMinor: record.balanceMinor,
+      goods: access.modules.includes("inventory") && record.goodsReceived !== null ? { done: record.goodsReceived, doneLabel: "Received" } : null,
       detail:
         invoice.documentStatus === "posted"
           ? record.balanceMinor === 0
             ? "Full settlement"
             : `Balance: ${formatMoney(record.balanceMinor, currency)}`
-          : "Draft non-posting",
-      state: record.paymentStatus === "paid" ? "completed" : "pending",
-    },
+          : undefined,
+    }),
   ];
 
   return (
@@ -309,7 +308,7 @@ export default async function PurchaseInvoiceViewPage({
                   <td className="money text-right">{formatMoney(line.unitPriceMinor, currency)}</td>
                   <td>{line.taxCode ? `${line.taxCode.name} (${rateBasisPointsToPercent(line.taxCode.rate_basis_points)}%)` : "—"}</td>
                   {showLineProjects && <td><ProjectLinks businessId={businessId} projects={line.project ? [line.project] : []} empty="—" /></td>}
-                  <td className="money text-right">{formatMoney(line.grossAmountMinor, currency)}</td>
+                  <td className="money text-right">{formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency)}</td>
                 </tr>
               ))}
             </tbody>
@@ -317,10 +316,7 @@ export default async function PurchaseInvoiceViewPage({
         </div>
 
         <dl className="mt-6 ml-auto w-full max-w-xs space-y-2 text-sm">
-          <div className="flex justify-between">
-            <dt className="text-muted-foreground">Subtotal</dt>
-            <dd className="money">{formatMoney(invoice.subtotalMinor, currency)}</dd>
-          </div>
+          <SubtotalRows subtotalMinor={invoice.subtotalMinor} discount={documentDiscountSummary(invoice, lines)} currency={currency} />
           <div className="flex justify-between">
             <dt className="text-muted-foreground">Input VAT</dt>
             <dd className="money">{formatMoney(invoice.taxMinor, currency)}</dd>

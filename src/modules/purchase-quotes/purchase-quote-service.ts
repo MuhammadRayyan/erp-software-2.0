@@ -93,12 +93,22 @@ export function getPurchaseQuote(businessId: string, userId: string, quoteId: st
   const linkedOrders = context.sqlite
     .prepare("SELECT id, order_number, status FROM purchase_orders WHERE purchase_quote_id = ? AND status NOT IN ('cancelled', 'superseded') ORDER BY created_at DESC")
     .all(quoteId) as { id: string; order_number: string; status: string }[];
+  // Bills made through one of this quote's orders.
+  const linkedInvoices = context.sqlite
+    .prepare(
+      `SELECT id, internal_number, document_status FROM purchase_invoices
+       WHERE document_status <> 'void'
+         AND purchase_order_id IN (SELECT id FROM purchase_orders WHERE purchase_quote_id = ? AND status NOT IN ('cancelled', 'superseded'))
+       ORDER BY created_at DESC`
+    )
+    .all(quoteId) as { id: string; internal_number: string; document_status: string }[];
   const customFields = getCustomFieldValuesForEntities(businessId, userId, "purchase_quote_line", lines.map((l) => l.id));
   return {
     ...header,
     project: header.quote.projectId ? lookups.projectById.get(header.quote.projectId) ?? null : null,
     lines: lines.map((line) => decoratePricedLine(line, lookups, { headerProjectId: header.quote.projectId, customFields })),
     linkedOrders,
+    linkedInvoices,
   };
 }
 

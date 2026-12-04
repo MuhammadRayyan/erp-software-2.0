@@ -23,7 +23,7 @@ import { RichDocField } from "./rich-doc-field";
 
 type Editing = { id: string | null; name: string; defaultBody: RichDoc | null; defaultOn: boolean };
 
-/** Settings → Document defaults → Terms & conditions: the sections quotes offer as tick-chips. */
+/** Settings → Document defaults → Terms & conditions: the sections every document can add. */
 export function TermsSettingsManager({ businessId, sections }: { businessId: string; sections: TermsSectionSetting[] }) {
   const router = useRouter();
   const canEdit = useActionPermission("edit");
@@ -91,7 +91,7 @@ export function TermsSettingsManager({ businessId, sections }: { businessId: str
                       >
                         {section.name}
                       </button>
-                      {section.defaultOn && section.isActive ? <Badge tone="info" className="text-xs">On new quotes</Badge> : null}
+                      {section.defaultOn && section.isActive ? <Badge tone="info" className="text-xs">Default</Badge> : null}
                       {!section.isActive ? <Badge tone="neutral" className="text-xs">Inactive</Badge> : null}
                     </div>
                     {preview ? <p className="mt-0.5 truncate text-xs text-muted-foreground">{preview}</p> : null}
@@ -120,7 +120,7 @@ export function TermsSettingsManager({ businessId, sections }: { businessId: str
                         onSelect={() =>
                           ask({
                             title: `Delete ${section.name}?`,
-                            description: "Quotes that already include it keep their own copy of the text.",
+                            description: "Documents that already include it keep their own copy of the text.",
                             confirmLabel: "Delete section",
                             tone: "danger",
                             onConfirm: async () => {
@@ -155,7 +155,7 @@ export function TermsSettingsManager({ businessId, sections }: { businessId: str
               </div>
               <label className="flex cursor-pointer items-center gap-2 text-sm">
                 <Checkbox checked={editing.defaultOn} onCheckedChange={(checked) => setEditing({ ...editing, defaultOn: checked === true })} />
-                <span>Include on new quotes</span>
+                <span>Include on new sales documents</span>
               </label>
             </div>
           ) : null}

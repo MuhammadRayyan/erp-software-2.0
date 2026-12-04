@@ -1,3 +1,4 @@
+import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
 import { DOCUMENT_TERMS_MAX } from "@/modules/document-sections/sections";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
@@ -6,7 +7,7 @@ import {
   moneySchema,
   projectIdField,
   quantitySchema,
-amountsIncludeTaxSchema, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
+amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
 
 export const salesOrderLineSchema = z.object({
   itemId: itemIdField,
@@ -25,6 +26,8 @@ export const salesOrderInputSchema = z.object({
   customerId: z.string().uuid("Choose a customer"),
   projectId: projectIdField,
   amountsIncludeTax: amountsIncludeTaxSchema,
+  ...documentDiscountShape,
+  ...documentSectionsShape,
   date: z.iso.date("Enter a valid order date"),
   expectedDate: z.union([z.literal(""), z.iso.date("Enter a valid expected date")]).optional().default(""),
   reference: z.string().trim().max(100).optional().default(""),

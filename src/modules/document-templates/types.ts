@@ -25,6 +25,8 @@ export interface DocumentTemplateData {
   invoiceNumber: string;
   invoiceDate: string;
   dueDate?: string;
+  /** On a revision: this revision's date (invoiceDate is then the original's). */
+  revisedDate?: string;
   customerLabel?: string;
   customerName: string;
   partyHref?: string;
@@ -33,7 +35,12 @@ export interface DocumentTemplateData {
   customerEmail?: string;
   customerPhone?: string;
   lines: DocumentTemplateLine[];
+  /** Before the discount on the total when there is one. */
   subtotal: string;
+  /** Discount on the total (net), e.g. "Discount (10%)", and the taxable amount after it. */
+  discountLabel?: string;
+  discount?: string;
+  taxableAmount?: string;
   tax: string;
   total: string;
   notes?: string;

@@ -171,7 +171,9 @@ export function isDraftReference(sqlite: Sqlite, reference: string): boolean {
  * Finds a quote or order from a typed reference: its number, the draft
  * reference it was issued from, or a code inside the text ("Ref SQ-0007
  * please"). A draft reference is never read as the number inside it
- * ("SQ-0003" in "DRAFT-SQ-0003"). `excludeStatuses` skips, e.g., drafts.
+ * ("SQ-0003" in "DRAFT-SQ-0003"). With `rootColumn`, a number from a
+ * revision family (SO-0003, SO-0003-R1, …) resolves to the family's current
+ * revision. `excludeStatuses` skips, e.g., drafts and cancelled documents.
  */
 export function findDocumentByReference(
   sqlite: Sqlite,
@@ -182,18 +184,33 @@ export function findDocumentByReference(
     partyColumn: string;
     partyId?: string | null;
     excludeStatuses?: { column: string; values: string[] };
+    rootColumn?: string;
   },
 ): string | null {
   const trimmed = (reference ?? "").trim();
   if (!trimmed) return null;
-  const exclude = target.excludeStatuses?.values.length
-    ? `AND ${target.excludeStatuses.column} NOT IN (${target.excludeStatuses.values.map(() => "?").join(", ")})`
-    : "";
-  const lookup = sqlite.prepare(
-    `SELECT id FROM ${target.table} WHERE (${target.numberColumn} = ? OR draft_number = ?) ${exclude} AND (? IS NULL OR ${target.partyColumn} = ?) LIMIT 1`,
-  );
-  const find = (code: string) =>
-    (lookup.get(code, code, ...(target.excludeStatuses?.values ?? []), target.partyId ?? null, target.partyId ?? null) as { id: string } | undefined)?.id ?? null;
+  const excluded = target.excludeStatuses?.values ?? [];
+  const exclude = excluded.length ? `AND ${target.excludeStatuses!.column} NOT IN (${excluded.map(() => "?").join(", ")})` : "";
+  const party = target.partyId ?? null;
+  let find: (code: string) => string | null;
+  if (target.rootColumn) {
+    const root = target.rootColumn;
+    const match = sqlite.prepare(
+      `SELECT COALESCE(${root}, id) AS root FROM ${target.table} WHERE (${target.numberColumn} = ? OR draft_number = ?) AND (? IS NULL OR ${target.partyColumn} = ?) LIMIT 1`,
+    );
+    const current = sqlite.prepare(
+      `SELECT id FROM ${target.table} WHERE (${root} = ? OR id = ?) ${exclude} ORDER BY COALESCE(is_latest_revision, 1) DESC, COALESCE(revision_number, 0) DESC LIMIT 1`,
+    );
+    find = (code) => {
+      const family = match.get(code, code, party, party) as { root: string } | undefined;
+      return family ? ((current.get(family.root, family.root, ...excluded) as { id: string } | undefined)?.id ?? null) : null;
+    };
+  } else {
+    const lookup = sqlite.prepare(
+      `SELECT id FROM ${target.table} WHERE (${target.numberColumn} = ? OR draft_number = ?) ${exclude} AND (? IS NULL OR ${target.partyColumn} = ?) LIMIT 1`,
+    );
+    find = (code) => (lookup.get(code, code, ...excluded, party, party) as { id: string } | undefined)?.id ?? null;
+  }
   const direct = find(trimmed);
   if (direct || isDraftReference(sqlite, trimmed)) return direct;
   for (const code of trimmed.match(/\b[A-Za-z]{1,5}-\d+\b/g) ?? []) {
@@ -202,3 +219,7 @@ export function findDocumentByReference(
   }
   return null;
 }
+
+/** Statuses a typed reference never links to: unfinished, replaced or dead documents. */
+export const UNLINKABLE_ORDER_STATUSES = ["draft", "pending_approval", "cancelled", "superseded"];
+export const UNLINKABLE_QUOTE_STATUSES = ["draft", "pending_approval", "cancelled", "superseded", "rejected"];

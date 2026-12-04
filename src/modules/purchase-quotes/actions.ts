@@ -24,6 +24,8 @@ import {
   pricedLinesToInput,
   revalidateDocumentPaths,
 } from "@/modules/documents/engine/document-action-helpers";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export type PurchaseQuoteActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
 
@@ -108,6 +110,8 @@ export async function convertPurchaseQuoteToOrderAction(businessId: string, quot
       supplierId: quote.supplierId,
       projectId: quote.projectId || "",
       amountsIncludeTax: quote.amountsIncludeTax,
+      ...documentDiscountInputOf(quote),
+      ...documentSectionsInputOf(quote),
       date: getBusinessTodayIso(),
       expectedDate: "",
       reference: quote.quoteNumber,
@@ -152,6 +156,8 @@ export async function duplicatePurchaseQuoteAction(businessId: string, quoteId: 
       supplierId: quote.supplierId,
       projectId: quote.projectId || "",
       amountsIncludeTax: Boolean(quote.amountsIncludeTax),
+      ...documentDiscountInputOf(quote),
+      ...documentSectionsInputOf(quote),
       date: getBusinessTodayIso(),
       expiryDate: "",
       reference: quote.reference || "",

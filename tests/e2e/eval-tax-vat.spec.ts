@@ -49,9 +49,10 @@ test.describe('Evaluation Suite B: Tax & VAT Calculations', () => {
     await selectComboboxOption(page, page.getByLabel(/Line 2 tax code/i), /Zero/i);
 
     // Assert UI totals
-    await expect(page.locator('text=Subtotal').locator('..').getByText('200.00').first()).toBeVisible();
-    await expect(page.locator('text=VAT').locator('..').getByText('5.00').first()).toBeVisible();
-    await expect(page.locator('text=Total').locator('..').getByText('205.00').first()).toBeVisible();
+    const totalsRow = (label: string) => page.locator('dl > div').filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) }).first();
+    await expect(totalsRow('Subtotal')).toContainText('200.00');
+    await expect(totalsRow('VAT')).toContainText('5.00');
+    await expect(totalsRow('Total')).toContainText('205.00');
   });
 
     test('B3: Standard-Rated Sale Missing Emirate', async ({ page }) => {

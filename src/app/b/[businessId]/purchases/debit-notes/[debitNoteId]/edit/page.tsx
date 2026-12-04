@@ -1,3 +1,4 @@
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,8 @@ import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export default async function EditDebitNotePage({
   params,
@@ -22,6 +25,7 @@ export default async function EditDebitNotePage({
 }) {
   const { businessId, debitNoteId } = await params;
   const { user, access } = await requireModule(businessId, "purchases");
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
   const record = getDebitNote(businessId, user.id, debitNoteId);
   if (!record) notFound();
   if (record.note.documentStatus === "void") {
@@ -61,7 +65,7 @@ export default async function EditDebitNotePage({
       <div className="mb-7">
         <h1 className="page-title">Edit Debit Note</h1>
       </div>
-      <DebitNoteForm
+      <DebitNoteForm termsOptions={termsOptions}
         businessId={businessId}
         noteId={debitNoteId}
         documentStatus={record.note.documentStatus}
@@ -97,6 +101,8 @@ export default async function EditDebitNotePage({
           projectId: record.note.projectId ?? "",
           purchaseInvoiceId: record.note.purchaseInvoiceId ?? "",
           amountsIncludeTax: record.note.amountsIncludeTax,
+          ...documentDiscountInputOf(record.note),
+          ...documentSectionsInputOf(record.note),
           date: record.note.debitNoteDate,
           taxDate: record.note.taxDate,
           reference: record.note.reference ?? "",

@@ -117,6 +117,9 @@ export type CanonicalVatBreakdown = CanonicalVat & {
   taxAmount: string;
 };
 
+/** IBG-20 document level allowance: the discount on the total, one per VAT category (reason 95). */
+export type CanonicalAllowance = { amount: string; reasonCode: "95"; reason: string; vat: CanonicalVat };
+
 export type CanonicalDocument = {
   canonicalVersion: typeof CANONICAL_VERSION;
   specificationVersion: string;
@@ -160,9 +163,13 @@ export type CanonicalDocument = {
     precedingInvoice: { number: string; issueDate: string; id: string } | null;
   } | null;
   vatBreakdown: CanonicalVatBreakdown[];
+  /** IBG-20; absent on snapshots built before document discounts (v59). */
+  allowances?: CanonicalAllowance[];
   totals: {
     /** IBT-106 */
     lineExtension: string;
+    /** IBT-107: sum of the document level allowances; absent when there are none. */
+    allowanceTotal?: string;
     /** IBT-109 */
     taxExclusive: string;
     /** IBT-110 */

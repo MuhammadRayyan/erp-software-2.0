@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
 import { selectComboboxOption } from './helpers/combobox';
+import { saveDraftThen } from "./helpers/document-actions";
 
 test.describe('Deep Workflow Testing', () => {
   test.beforeEach(async ({ page }) => {
@@ -36,7 +37,7 @@ test.describe('Deep Workflow Testing', () => {
     await page.getByLabel(/Line 1 quantity/i).fill('2');
     
     // Save as draft and then issue (or directly issue)
-    await page.getByRole('button', { name: /Save & Issue|Issue Quote/i }).click();
+    await saveDraftThen(page, /Issue Quote/i);
     
     // Sometimes there are notifications or direct navigation
     await expect(page).toHaveURL(/.*\/sales\/quotes\/.*/);
@@ -51,7 +52,7 @@ test.describe('Deep Workflow Testing', () => {
 
     // Now on Sales Order edit form
     await expect(page.getByRole('heading', { name: /Edit Sales Order/i })).toBeVisible({ timeout: 15000 });
-    await page.getByRole('button', { name: /Save & Issue|Issue Order/i }).click();
+    await saveDraftThen(page, /Issue Order|Activate Order/i);
     
     // Back to Sales Order view
     await expect(page).toHaveURL(/.*\/sales\/orders\/[a-zA-Z0-9-]{10,}.*/);
@@ -66,7 +67,7 @@ test.describe('Deep Workflow Testing', () => {
 
     // Now on Sales Invoice edit form
     await expect(page.getByRole('heading', { name: /Edit Sales Invoice/i })).toBeVisible({ timeout: 15000 });
-    await page.getByRole('button', { name: /Save & Post|Create & Post|Post Invoice/i }).click();
+    await saveDraftThen(page, /Post Invoice|Post Bill/i);
     
     // Back to Sales Invoice view
     await expect(page).toHaveURL(/.*\/sales\/invoices\/[a-zA-Z0-9-]{10,}.*/);

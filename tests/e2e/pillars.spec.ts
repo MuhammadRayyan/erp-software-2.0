@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { generateUaeTrnWithChecksum } from "../../src/modules/tax/trn-validation";
 import { login } from "./helpers/session";
 import { selectComboboxOption } from "./helpers/combobox";
+import { saveDraftThen } from "./helpers/document-actions";
 
 type Fixture = {
   businessId: string;
@@ -110,10 +111,10 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("200.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 expense account", { exact: true }), f.expenseAccountId);
-  await selectComboboxOption(page, page.getByLabel("Default Tax:", { exact: true }), f.taxCodeId);
+  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Supplier", { exact: true }), f.supplierId);
   await expect(page.getByLabel("Supplier", { exact: true })).toHaveAttribute("data-value", f.supplierId);
-  await page.getByRole("button", { name: "Create & Post", exact: true }).click();
+  await saveDraftThen(page, "Post Bill");
   await expect(page).toHaveURL(/\/purchases\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
 
   await page.goto(`/b/${f.businessId}/reports/accounts-payable`);
@@ -154,12 +155,12 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("300.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
-  await selectComboboxOption(page, page.getByLabel("Default Tax:", { exact: true }), f.taxCodeId);
+  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
   await page.getByLabel("Line 1 Serial E2E", { exact: true }).fill("SN-E2E-777");
   await page.getByLabel("Line 1 Internal Cost E2E", { exact: true }).fill("SECRET-MARGIN-99");
   await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
   await expect(page.getByLabel("Customer", { exact: true })).toHaveAttribute("data-value", f.customerId);
-  await page.getByRole("button", { name: "Create & Post", exact: true }).click();
+  await saveDraftThen(page, "Post Invoice");
 
   await expect(page).toHaveURL(/\/sales\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
   const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
@@ -291,7 +292,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   expect(empOption).toBeTruthy();
   await page.locator("#employeeId").selectOption(empOption!);
   await page.getByLabel("Period Description").fill("E2E WPS Run");
-  await page.getByRole("button", { name: "Save & Post to Ledger", exact: true }).click();
+  await saveDraftThen(page, "Post to Ledger");
   await expect(page).toHaveURL(/\/payroll\/payslips\/[a-f0-9-]{36}(?:\?.*)?$/);
 
   await page.goto(`/b/${f.businessId}/payroll/payslips`);
@@ -311,10 +312,10 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
 test("Pillar 3: selectable per-user approval policy, Maker submission, Approver notification & approval, Maker notification back", async ({ page }) => {
   const f = fixture();
 
-  // 1. Standard user initially has "Can proceed without approval" -> sees "Create & Post"
+  // 1. Standard user initially has "Can proceed without approval": the form saves a draft
   await login(page, "standard");
   await page.goto(`/b/${f.businessId}/sales/invoices/new`);
-  await expect(page.getByRole("button", { name: "Create & Post", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeVisible();
 
   // 2. Admin configures Approval Rule & toggles standard user to "Requires approval before posting"
   await login(page, "admin");
@@ -341,21 +342,20 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.reload();
   await expect(page.locator("article", { hasText: "standard@demo.local" }).getByLabel(/Approval policy for/i)).toHaveValue("requires_approval");
 
-  // 3. Maker logs in -> "Submit for Approval" replaces "Create & Post"
+  // 3. Maker logs in -> saves a draft, then "Submit for Approval" on the invoice page
   await login(page, "standard");
   await page.goto(`/b/${f.businessId}/sales/invoices/new`);
   await page.waitForLoadState("networkidle");
-  await expect(page.getByRole("button", { name: "Submit for Approval", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Create & Post", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeVisible();
 
   await page.getByLabel("Line 1 description", { exact: true }).fill("Maker Approval E2E Service");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("750.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
-  await selectComboboxOption(page, page.getByLabel("Default Tax:", { exact: true }), f.taxCodeId);
+  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
   await expect(page.getByLabel("Customer", { exact: true })).toHaveAttribute("data-value", f.customerId);
-  await page.getByRole("button", { name: "Submit for Approval", exact: true }).click();
+  await saveDraftThen(page, "Submit for Approval");
 
   await expect(page).toHaveURL(/\/sales\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
   const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
@@ -418,10 +418,10 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("250.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
-  await selectComboboxOption(page, page.getByLabel("Default Tax:", { exact: true }), f.taxCodeId);
+  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
   await expect(page.getByLabel("Customer", { exact: true })).toHaveAttribute("data-value", f.customerId);
-  await page.getByRole("button", { name: "Submit for Approval", exact: true }).click();
+  await saveDraftThen(page, "Submit for Approval");
   await expect(page).toHaveURL(/\/sales\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
   const rejInvoiceId = new URL(page.url()).pathname.split("/").pop()!;
   const rejRow = query<{ invoice_number: string }>("SELECT invoice_number FROM sales_invoices WHERE id = ?", rejInvoiceId);
@@ -457,9 +457,9 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("150.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
-  await selectComboboxOption(page, page.getByLabel("Default Tax:", { exact: true }), f.taxCodeId);
+  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
-  await page.getByRole("button", { name: "Save Draft Invoice", exact: true }).click();
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page).toHaveURL(/\/sales\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
   const batchDraftId = new URL(page.url()).pathname.split("/").pop()!;
   const batchDraftNum = query<{ invoice_number: string }>("SELECT invoice_number FROM sales_invoices WHERE id = ?", batchDraftId).invoice_number;
@@ -484,9 +484,9 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("180.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 expense account", { exact: true }), f.expenseAccountId);
-  await selectComboboxOption(page, page.getByLabel("Default Tax:", { exact: true }), f.taxCodeId);
+  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Supplier", { exact: true }), f.supplierId);
-  await page.getByRole("button", { name: "Save Draft Bill", exact: true }).click();
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page).toHaveURL(/\/purchases\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
   const batchBillId = new URL(page.url()).pathname.split("/").pop()!;
   const batchBillNum = query<{ internal_number: string }>("SELECT internal_number FROM purchase_invoices WHERE id = ?", batchBillId).internal_number;

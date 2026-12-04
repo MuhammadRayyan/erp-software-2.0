@@ -4,6 +4,7 @@ import { Controller, type Control, type FieldValues, type Path, type UseFormRegi
 import { SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import type { ComboboxOption } from "@/components/ui/combobox";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,12 +13,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
+import { DocumentDiscountField, compactSelectClass } from "./document-discount-field";
 
-export interface DocumentColumnTogglesProps<
-  TFieldValues extends FieldValues = FieldValues,
-  TContext = any,
-  TTransformedValues = TFieldValues,
-> {
+export interface LineColumnsMenuProps {
   showLineNumber: boolean;
   onShowLineNumberChange: (show: boolean) => void;
   showDescription: boolean;
@@ -28,19 +26,10 @@ export interface DocumentColumnTogglesProps<
   onShowLineProjectsChange: (show: boolean) => void;
   showLineTaxCodes?: boolean;
   onShowLineTaxCodesChange?: (show: boolean) => void;
-  control?: Control<TFieldValues, TContext, TTransformedValues>;
-  amountsIncludeTax?: boolean;
-  onAmountsIncludeTaxChange?: (checked: boolean) => void;
-  showAmountsIncludeTaxToggle?: boolean;
-  registerAmountsIncludeTax?: UseFormRegisterReturn;
-  className?: string;
 }
 
-export function DocumentColumnToggles<
-  TFieldValues extends FieldValues = FieldValues,
-  TContext = any,
-  TTransformedValues = TFieldValues,
->({
+/** "Line columns": which optional columns the line table shows (in the Line items header). */
+export function LineColumnsMenu({
   showLineNumber,
   onShowLineNumberChange,
   showDescription,
@@ -51,139 +40,101 @@ export function DocumentColumnToggles<
   onShowLineProjectsChange,
   showLineTaxCodes,
   onShowLineTaxCodesChange,
+}: LineColumnsMenuProps) {
+  const option = (label: string, checked: boolean, onChange: (show: boolean) => void) => (
+    <label className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer select-none transition-colors">
+      <Checkbox checked={checked} onCheckedChange={(value) => onChange(Boolean(value))} aria-label={`Column ${label}`} />
+      <span>Column · {label}</span>
+    </label>
+  );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="secondary" size="sm" className="h-7 gap-1.5 text-xs">
+          <SlidersHorizontal className="size-3.5 text-muted-foreground" />
+          <span>Line columns</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52 p-2">
+        <DropdownMenuLabel className="px-1.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Visible Line Columns
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <div className="space-y-2 px-1.5 py-1.5">
+          {option("Line number", showLineNumber, onShowLineNumberChange)}
+          {option("Description", showDescription, onShowDescriptionChange)}
+          {option("Discount", showDiscounts, onShowDiscountsChange)}
+          {onShowLineTaxCodesChange && showLineTaxCodes !== undefined ? option("Tax code", showLineTaxCodes, onShowLineTaxCodesChange) : null}
+          {option("Project", showLineProjects, onShowLineProjectsChange)}
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export interface DocumentPricingOptionsProps<TFieldValues extends FieldValues = FieldValues> {
+  control?: Control<TFieldValues>;
+  /** Default tax for new lines; changing it updates the lines (handled by the form). */
+  defaultTax?: { options: ComboboxOption[]; value: string; onChange: (taxCodeId: string) => void };
+  showAmountsIncludeTaxToggle?: boolean;
+  registerAmountsIncludeTax?: UseFormRegisterReturn;
+  /** "Discount on total" (needs `control`). */
+  showDocumentDiscount?: boolean;
+  className?: string;
+}
+
+const optionLabel = "flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none";
+
+/**
+ * How the document is priced, below the line items: default tax, whether
+ * amounts include tax, and the discount on the total.
+ */
+export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldValues>({
   control,
-  amountsIncludeTax,
-  onAmountsIncludeTaxChange,
+  defaultTax,
   showAmountsIncludeTaxToggle = false,
   registerAmountsIncludeTax,
+  showDocumentDiscount = false,
   className,
-}: DocumentColumnTogglesProps<TFieldValues, TContext, TTransformedValues>) {
-  const renderTaxInclusiveToggle = () => {
-    if (onAmountsIncludeTaxChange !== undefined && amountsIncludeTax !== undefined) {
-      return (
-        <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none">
-          <Checkbox
-            checked={amountsIncludeTax}
-            onCheckedChange={(checked) => onAmountsIncludeTaxChange(Boolean(checked))}
-            aria-label="Amounts are tax inclusive"
-          />
-          <span>Amounts are tax inclusive</span>
+}: DocumentPricingOptionsProps<TFieldValues>) {
+  const formControl = control as unknown as Control<FieldValues> | undefined;
+  return (
+    <div className={cn("flex flex-col gap-2 rounded-lg border border-border/80 bg-surface-muted/20 px-3.5 py-2.5", className)}>
+      {defaultTax ? (
+        <label className={cn(optionLabel, "gap-3")}>
+          <span>Default tax</span>
+          <select
+            aria-label="Default tax"
+            value={defaultTax.value}
+            onChange={(event) => defaultTax.onChange(event.target.value)}
+            className={cn(compactSelectClass, "w-44 rounded-[6px] border border-border-strong")}
+          >
+            {defaultTax.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         </label>
-      );
-    }
-
-    if (control && (showAmountsIncludeTaxToggle || registerAmountsIncludeTax)) {
-      return (
+      ) : null}
+      {formControl && showAmountsIncludeTaxToggle ? (
         <Controller
-          control={control as unknown as Control<FieldValues>}
+          control={formControl}
           name={"amountsIncludeTax" as Path<FieldValues>}
           render={({ field }) => (
-            <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none">
-              <Checkbox
-                checked={Boolean(field.value)}
-                onCheckedChange={(checked) => field.onChange(Boolean(checked))}
-                aria-label="Amounts are tax inclusive"
-              />
+            <label className={optionLabel}>
+              <Checkbox checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} aria-label="Amounts are tax inclusive" />
               <span>Amounts are tax inclusive</span>
             </label>
           )}
         />
-      );
-    }
-
-    if (registerAmountsIncludeTax) {
-      return (
-        <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none">
-          <input
-            type="checkbox"
-            className="size-4 rounded-[4px] border-border-strong accent-primary cursor-pointer"
-            {...registerAmountsIncludeTax}
-          />
+      ) : registerAmountsIncludeTax ? (
+        <label className={optionLabel}>
+          <input type="checkbox" className="size-4 rounded-[4px] border-border-strong accent-primary cursor-pointer" {...registerAmountsIncludeTax} />
           <span>Amounts are tax inclusive</span>
         </label>
-      );
-    }
-
-    return null;
-  };
-
-  const taxToggle = renderTaxInclusiveToggle();
-
-  return (
-    <div
-      className={cn(
-        "flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 bg-surface-muted/20 px-3.5 py-2 transition-all",
-        className
-      )}
-    >
-      <div className="flex items-center gap-3">
-        {taxToggle ?? (
-          <span className="text-xs font-medium text-muted-foreground">Line item display</span>
-        )}
-      </div>
-
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button type="button" variant="secondary" size="sm" className="h-7 gap-1.5 text-xs">
-            <SlidersHorizontal className="size-3.5 text-muted-foreground" />
-            <span>Line columns</span>
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52 p-2">
-          <DropdownMenuLabel className="px-1.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Visible Line Columns
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <div className="space-y-2 px-1.5 py-1.5">
-            <label className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer select-none transition-colors">
-              <Checkbox
-                checked={showLineNumber}
-                onCheckedChange={(checked) => onShowLineNumberChange(Boolean(checked))}
-                aria-label="Column Line number"
-              />
-              <span>Column · Line number</span>
-            </label>
-
-            <label className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer select-none transition-colors">
-              <Checkbox
-                checked={showDescription}
-                onCheckedChange={(checked) => onShowDescriptionChange(Boolean(checked))}
-                aria-label="Column Description"
-              />
-              <span>Column · Description</span>
-            </label>
-
-            <label className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer select-none transition-colors">
-              <Checkbox
-                checked={showDiscounts}
-                onCheckedChange={(checked) => onShowDiscountsChange(Boolean(checked))}
-                aria-label="Column Discount"
-              />
-              <span>Column · Discount</span>
-            </label>
-
-            {onShowLineTaxCodesChange && showLineTaxCodes !== undefined && (
-              <label className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer select-none transition-colors">
-                <Checkbox
-                  checked={showLineTaxCodes}
-                  onCheckedChange={(checked) => onShowLineTaxCodesChange(Boolean(checked))}
-                  aria-label="Column Tax code"
-                />
-                <span>Column · Tax code</span>
-              </label>
-            )}
-
-            <label className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer select-none transition-colors">
-              <Checkbox
-                checked={showLineProjects}
-                onCheckedChange={(checked) => onShowLineProjectsChange(Boolean(checked))}
-                aria-label="Column Project"
-              />
-              <span>Column · Project</span>
-            </label>
-          </div>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      ) : null}
+      {showDocumentDiscount && formControl ? <DocumentDiscountField control={formControl} /> : null}
     </div>
   );
 }

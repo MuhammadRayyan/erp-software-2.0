@@ -6,7 +6,7 @@ import { parseTransactionFlags, transactionFlagString } from "@/modules/einvoici
 import {
   CANONICAL_VERSION,
   type CanonicalDocument,
-  type CanonicalLine,
+  type CanonicalAllowance, type CanonicalLine, type CanonicalVat,
   type CanonicalVatBreakdown,
   type DocumentTypeCode,
 } from "@/modules/einvoicing/domain/canonical";
@@ -41,6 +41,8 @@ type HeaderRow = {
 type LineRow = {
   id: string; position: number; description: string; quantity_micros: number; unit_price_minor: number;
   net_amount_minor: number; tax_amount_minor: number; gross_amount_minor: number;
+  /** What the discount on the total took off the line (v59). */
+  document_discount_net_minor: number; document_discount_tax_minor: number; document_discount_gross_minor: number;
   item_id: string | null; item_name: string | null; item_sku: string | null; item_type: string | null; hs_code: string | null; service_accounting_code: string | null;
   unit_code: string | null; unit_name: string | null; unece_code: string | null;
   vat_category: VatCategory | null; rate_basis_points: number; exemption_reason_code: string | null;
@@ -72,7 +74,7 @@ function readLines(sqlite: Database.Database, sourceType: EInvoiceSourceType, so
   const parent = sourceType === "sales_invoice" ? "invoice_id" : "credit_note_id";
   return sqlite.prepare(`
     SELECT l.id, l.position, l.description, l.quantity_micros, l.unit_price_minor, l.net_amount_minor, l.tax_amount_minor,
-      l.gross_amount_minor, l.item_id, i.name AS item_name, i.sku AS item_sku, i.item_type, i.hs_code, i.service_accounting_code,
+      l.gross_amount_minor, l.document_discount_net_minor, l.document_discount_tax_minor, l.document_discount_gross_minor, l.item_id, i.name AS item_name, i.sku AS item_sku, i.item_type, i.hs_code, i.service_accounting_code,
       u.code AS unit_code, u.name AS unit_name, u.unece_code,
       t.vat_category, t.rate_basis_points, t.exemption_reason_code
     FROM ${table} l
@@ -141,9 +143,18 @@ export function buildCanonicalDocument(
   const amountsIncludeTax = Boolean(header.amounts_include_tax);
   const isInvoice = input.sourceType === "sales_invoice";
 
+  // Lines are emitted before the discount on the total, which becomes one
+  // document level allowance per VAT category (IBG-20), so that line nets −
+  // allowances = taxable amounts (ibr-co-13) and the line pricing rules still hold.
+  const beforeDiscount = (row: LineRow) => ({
+    net: row.net_amount_minor + (row.document_discount_net_minor ?? 0),
+    tax: row.tax_amount_minor + (row.document_discount_tax_minor ?? 0),
+    gross: row.gross_amount_minor + (row.document_discount_gross_minor ?? 0),
+  });
   const lines: CanonicalLine[] = rows.map((row, index) => {
     const vat = vatOf(row);
-    const { netPrice, allowanceMinor } = linePricing(row, amountsIncludeTax);
+    const before = beforeDiscount(row);
+    const { netPrice, allowanceMinor } = linePricing({ ...row, net_amount_minor: before.net, gross_amount_minor: before.gross }, amountsIncludeTax);
     const itemType = row.item_id && (row.item_type === "G" || row.item_type === "S" || row.item_type === "B") ? row.item_type : null;
     return {
       id: String(index + 1),
@@ -151,7 +162,7 @@ export function buildCanonicalDocument(
       quantity: storedQuantityToDecimal(row.quantity_micros),
       unitCode: row.unece_code ?? null,
       unitLabel: row.unit_code ?? row.unit_name ?? null,
-      netAmount: amount(row.net_amount_minor),
+      netAmount: amount(before.net),
       netPrice,
       grossPrice: netPrice,
       baseQuantity: "1",
@@ -166,8 +177,8 @@ export function buildCanonicalDocument(
         itemId: row.item_id,
       },
       vat,
-      lineVatAed: amount(row.tax_amount_minor),
-      lineAmountAed: amount(row.net_amount_minor + row.tax_amount_minor),
+      lineVatAed: amount(before.tax),
+      lineAmountAed: amount(before.net + before.tax),
     };
   });
 
@@ -186,6 +197,23 @@ export function buildCanonicalDocument(
     taxableAmount: amount(taxableMinor),
     taxAmount: amount(taxMinor),
   }));
+
+  // The discount on the total, per VAT category (same grouping as the breakdown).
+  const allowanceGroups = new Map<string, { vat: CanonicalVat; minor: number }>();
+  rows.forEach((row, index) => {
+    const discountMinor = row.document_discount_net_minor ?? 0;
+    if (!discountMinor) return;
+    const vat = lines[index].vat;
+    const key = `${vat.category}|${vat.rate ?? ""}`;
+    const group = allowanceGroups.get(key) ?? { vat, minor: 0 };
+    group.minor += discountMinor;
+    allowanceGroups.set(key, group);
+  });
+  const allowances: CanonicalAllowance[] = [...allowanceGroups.values()]
+    .filter((group) => group.minor > 0)
+    .map((group) => ({ amount: amount(group.minor), reasonCode: "95", reason: "Discount", vat: group.vat }));
+  const allowanceMinor = [...allowanceGroups.values()].reduce((sum, group) => sum + group.minor, 0);
+  const lineExtensionMinor = rows.reduce((sum, row) => sum + beforeDiscount(row).net, 0);
 
   const netMinor = rows.reduce((sum, row) => sum + row.net_amount_minor, 0);
   const taxMinor = rows.reduce((sum, row) => sum + row.tax_amount_minor, 0);
@@ -245,8 +273,10 @@ export function buildCanonicalDocument(
     paymentTerms: header.terms?.trim() || null,
     creditNote,
     vatBreakdown,
+    ...(allowances.length ? { allowances } : {}),
     totals: {
-      lineExtension: amount(netMinor),
+      lineExtension: amount(lineExtensionMinor),
+      ...(allowanceMinor ? { allowanceTotal: amount(allowanceMinor) } : {}),
       taxExclusive: amount(netMinor),
       tax: amount(taxMinor),
       taxInclusive: amount(netMinor + taxMinor),

@@ -21,6 +21,8 @@ import {
   defaultInvoiceLineAccountId,
   revalidateDocumentPaths,
 } from "@/modules/documents/engine/document-action-helpers";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export type SalesOrderActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
 
@@ -99,6 +101,8 @@ export async function convertSalesOrderToInvoiceAction(businessId: string, order
       customerId: order.customerId,
       projectId: order.projectId || "",
       amountsIncludeTax: order.amountsIncludeTax,
+      ...documentDiscountInputOf(order),
+      ...documentSectionsInputOf(order),
       invoiceDate: getBusinessTodayIso(),
       taxDate: getBusinessTodayIso(),
       dueDate,
@@ -144,6 +148,8 @@ export async function duplicateSalesOrderAction(businessId: string, orderId: str
       customerId: order.customerId,
       projectId: order.projectId || "",
       amountsIncludeTax: Boolean(order.amountsIncludeTax),
+      ...documentDiscountInputOf(order),
+      ...documentSectionsInputOf(order),
       date: getBusinessTodayIso(),
       expectedDate: "",
       reference: order.salesQuoteId ? "" : (order.reference || ""),

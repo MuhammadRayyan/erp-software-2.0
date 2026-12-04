@@ -1,11 +1,11 @@
 "use client";
+
+import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LoaderCircle } from "lucide-react";
+
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
-import { Button } from "@/components/ui/button";
-import { SplitActionButton } from "@/components/ui/split-action-button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,9 +14,10 @@ import { saveSalesQuoteAction } from "./actions";
 import { salesQuoteInputSchema, type SalesQuoteInput } from "./quote-input";
 import type { SalesQuoteStatus } from "./quote-service";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
-import { DocumentFormFooter } from "@/components/document-form-footer";
+import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
 import {
-  DocumentColumnToggles,
+  DocumentPricingOptions,
+  LineColumnsMenu,
   DocumentLineTable,
   DocumentWorkspaceLayout,
   IsolatedDocumentTotals,
@@ -26,14 +27,11 @@ import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banne
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
-import { useActionPermission } from "@/components/permissions-provider";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
-import { AddSectionButton, ContentSectionCards, newTableSection, newTextSection } from "@/modules/document-sections/components/content-sections-editor";
-import { TermsSectionsEditor } from "@/modules/document-sections/components/terms-sections-editor";
+
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
-import { SECTION_LIMITS, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
-import { toast } from "@/lib/toast";
+
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
 type Option = { id: string; name: string; defaultCurrencyCode: string | null };
@@ -41,25 +39,9 @@ type TaxOption = { id: string; name: string; rateBasisPoints: number; vatCategor
 type ProjectOption = { id: string; code: string; name: string; customerId?: string | null; customerIds?: string[] };
 type ItemOption = { id: string; sku: string | null; name: string; salesPriceMinor: number | null };
 
-function firstErrorMessage(value: unknown): string | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const record = value as Record<string, unknown>;
-  if (typeof record.message === "string") return record.message;
-  for (const child of Object.values(record)) {
-    const found = firstErrorMessage(child);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-function sectionErrorMessage(detail: unknown): string {
-  const text = Array.isArray(detail) ? String(detail[0] ?? "") : typeof detail === "string" ? detail : "";
-  return `A section or terms section can't be saved${text ? `: ${text}` : "."}`;
-}
 
 export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, status = "draft", customers, taxCodes, projects, items, currency, currencies, rates, initial, lineCustomFields = [], termsOptions = [] }: { businessId: string; quoteId?: string; isPrefilled?: boolean; status?: SalesQuoteStatus; customers: Option[]; taxCodes: TaxOption[]; projects: ProjectOption[]; items: ItemOption[]; currency: string; currencies: DocumentCurrencyOption[]; rates: DocumentRateOption[]; initial: SalesQuoteInput; lineCustomFields?: CustomFieldInputDefinition[]; termsOptions?: TermsSectionOption[] }) {
   const router = useRouter();
-  const canApprove = useActionPermission("approve");
   const [serverError, setServerError] = useState("");
   const [customerList, setCustomerList] = useState(customers);
   const [projectList, setProjectList] = useState(projects);
@@ -67,7 +49,6 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
   useEffect(() => { setCustomerList(customers); }, [customers]);
   useEffect(() => { setProjectList(projects); }, [projects]);
   useEffect(() => { setItemList(items); }, [items]);
-
 
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(() => initial.lines[0]?.taxCodeId || taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id || taxCodes[0]?.id || "");
   const form = useForm<SalesQuoteInput>({
@@ -89,24 +70,7 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
     isSubmitSuccessful,
   });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
-  const contentSections = (useWatch({ control, name: "contentSections" }) ?? []) as ContentSection[];
-  const termsSections = (useWatch({ control, name: "termsSections" }) ?? []) as DocumentTermsSection[];
-  const [focusSectionId, setFocusSectionId] = useState<string | null>(null);
-  const setContentSections = (next: ContentSection[]) => setValue("contentSections", next as SalesQuoteInput["contentSections"], { shouldDirty: true });
-  const setTermsSections = (next: DocumentTermsSection[]) => setValue("termsSections", next as SalesQuoteInput["termsSections"], { shouldDirty: true });
-  function addSection(kind: "table" | "text") {
-    if (contentSections.length >= SECTION_LIMITS.sections) {
-      toast.error(`A quote can have up to ${SECTION_LIMITS.sections} sections.`);
-      return;
-    }
-    const section = kind === "table" ? newTableSection("above") : newTextSection("above");
-    setFocusSectionId(section.id);
-    // New sections land just above the line items.
-    const firstBelow = contentSections.findIndex((entry) => entry.placement === "below");
-    const next = [...contentSections];
-    next.splice(firstBelow < 0 ? next.length : firstBelow, 0, section);
-    setContentSections(next);
-  }
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -179,8 +143,8 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
     }
     if (result.fieldErrors) {
       applyServerFieldErrors(setError, result.fieldErrors);
-      const sectionError = Object.entries(result.fieldErrors).find(([path]) => /^(contentSections|termsSections)/.test(path));
-      if (sectionError && !result.error) setServerError(sectionErrorMessage(sectionError[1]));
+      const sectionError = sectionServerError(result.fieldErrors);
+      if (sectionError && !result.error) setServerError(sectionError);
     }
     if (result.error) {
       setError("root.serverError", { message: result.error });
@@ -191,8 +155,8 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
 
   // Section fields have no inline error slot: say what is wrong above the form.
   function onInvalid(formErrors: Parameters<typeof focusFirstInvalidField>[0]) {
-    const sectionError = (formErrors as Record<string, unknown>).contentSections ?? (formErrors as Record<string, unknown>).termsSections;
-    if (sectionError) setServerError(sectionErrorMessage(firstErrorMessage(sectionError)));
+    const sectionError = sectionFormError(formErrors as Record<string, unknown>);
+    if (sectionError) setServerError(sectionError);
     focusFirstInvalidField(formErrors);
   }
 
@@ -211,13 +175,6 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
       }
       serverError={serverError}
       headerTitle="Quote details"
-      headerBadge={
-        !quoteId ? (
-          <span className="text-xs text-muted-foreground font-medium bg-muted/60 px-2 py-0.5 rounded border border-border/50">
-            Quote # Auto-allocated on save
-          </span>
-        ) : undefined
-      }
       header={
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">
@@ -301,32 +258,10 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
           </div>
         </div>
       }
-      beforeLines={
-        <>
-          <ContentSectionCards sections={contentSections} onChange={setContentSections} placement="above" focusId={focusSectionId} />
-          <div className="flex">
-            <AddSectionButton onAdd={addSection} />
-          </div>
-        </>
-      }
-      afterLines={<ContentSectionCards sections={contentSections} onChange={setContentSections} placement="below" focusId={focusSectionId} />}
+      beforeLines={sectionSlots.beforeLines}
+      afterLines={sectionSlots.afterLines}
       linesTitle="Line items"
-      linesActions={
-        <div className="flex items-center gap-2">
-          <Label htmlFor="globalTax" className="text-sm font-medium whitespace-nowrap">Default Tax:</Label>
-          <div className="w-44">
-            <Combobox
-              id="globalTax"
-              options={taxOptions}
-              value={globalTaxCodeId}
-              onValueChange={updateGlobalTax}
-              size="sm"
-              placeholder="Default Tax"
-              searchPlaceholder="Search tax..."
-            />
-          </div>
-        </div>
-      }
+      linesActions={<LineColumnsMenu {...colVis.togglesProps} />}
       lines={
         <DocumentLineTable
           register={register}
@@ -359,17 +294,16 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
           lineCustomFields={lineCustomFields}
           currencyCode={currencyCode}
           minorUnit={minorUnit}
-          showTotalsSection={false}
           {...colVis.tableProps}
         />
       }
       bottomLeft={
         <>
-          <DocumentColumnToggles
-            {...colVis.togglesProps}
+          <DocumentPricingOptions
             control={control}
+            defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
             showAmountsIncludeTaxToggle
-            className="max-w-none"
+            showDocumentDiscount
           />
         </>
       }
@@ -384,55 +318,16 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
           exchangeRateToBase={exchangeRateToBase}
         />
       }
-      afterBottom={<TermsSectionsEditor options={termsOptions} value={termsSections} onChange={setTermsSections} />}
+      afterBottom={sectionSlots.termsEditor}
       footer={
-        <DocumentFormFooter
-          onCancel={() => router.push(cancelHref)}
-          status={status}
-          liveTotals={{
-            control,
-            taxCodes,
-            currencyCode,
-            minorUnit,
-          }}
-        >
-          {status === "sent" ? (
-            <Button permission={["save", "approve"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "issue"), onInvalid)}>
-              {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Save changes
-            </Button>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button press permission={"save"} variant={canApprove ? "secondary" : "primary"} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "draft"), onInvalid)}>
-                {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} {quoteId ? "Save Draft" : "Save Draft Quote"}
-              </Button>
-              {canApprove && (
-                !quoteId ? (
-                  <SplitActionButton
-                    label="Save & Issue"
-                    permission={["save", "approve"]}
-                    loading={isSubmitting}
-                    onPrimaryClick={handleSubmit((values) => save(values, "issue", "view"), onInvalid)}
-                    options={[
-                      {
-                        label: "Save, Issue & New",
-                        description: "Issue this quote and create another right away",
-                        onSelect: handleSubmit((values) => save(values, "issue", "new"), onInvalid),
-                      },
-                      {
-                        label: "Save, Issue & Email",
-                        description: "Issue and open the email composer",
-                        onSelect: handleSubmit((values) => save(values, "issue", "email"), onInvalid),
-                      },
-                    ]}
-                  />
-                ) : (
-                  <Button permission={["save", "approve"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "issue"), onInvalid)}>
-                    {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Save &amp; Issue
-                  </Button>
-                )
-              )}
-            </div>
-          )}
+        <DocumentFormFooter onCancel={() => router.push(cancelHref)} status={status}>
+          <DocumentSaveButton
+            issued={status === "sent"}
+            issuedPermission="approve"
+            isSubmitting={isSubmitting}
+            onSaveDraft={handleSubmit((values) => save(values, "draft"), onInvalid)}
+            onSaveChanges={handleSubmit((values) => save(values, "issue"), onInvalid)}
+          />
         </DocumentFormFooter>
       }
     />

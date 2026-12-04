@@ -73,6 +73,7 @@ skills-lock.json
 /backups/
 /scratch/
 /.next-validate/
+/.next-preview/
 /.ops/
 /runtime.env
 /.release.env

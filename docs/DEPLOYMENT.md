@@ -81,6 +81,14 @@ Released 2026-11-30 after the owner's dev-server test ([EINVOICING_PLAN.md 6.7](
 - **Rollback**: migrations are one-way; rolling the image back to a release before v53 needs the pre-deploy backup.
 - **Dev-server test data**: e-invoices created in the mock environment can be reset by turning e-invoicing off (sent mock documents return to Ready).
 
+## Sections on every document (business schema v60)
+
+v60 adds `content_sections` and `terms_sections` to sales orders, invoices, credit notes, purchase quotes, orders, invoices and debit notes, and moves each document's notes and terms into sections (Notes / Terms & Conditions), keeping the plain text in `terms` and clearing `notes`. Documents locked by an issued e-invoice are left unchanged. Rolling back past v60 needs the pre-deploy backup (older code would show these documents without their notes).
+
+## Discount on total (business schema v59)
+
+v59 only adds columns (three on each of the eight document headers, three on each of their line tables), all with defaults, so existing documents read exactly as before (no discount). It is safe to roll the image back without restoring the backup; the extra columns are ignored by older code. Existing purchase invoices keep `amounts_include_tax = 0` even where they were entered tax-inclusive (the flag was not saved before v59); their stored amounts are correct.
+
 ## Quotes: draft numbering, revisions, sections and terms (business schema v56–v58)
 
 Released 2026-12-03 after the owner's dev-server test. Production still holds only test data (owner, 2026-11-29), so the usual pre-deploy backup is the only data step. The migrations are one-way: v56 rebuilds the party and quote/order line tables, v57 adds draft series and revision tracking, v58 moves each sales quote's notes and terms into terms sections. Rolling the image back past them needs the pre-deploy backup.

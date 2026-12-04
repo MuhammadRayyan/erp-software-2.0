@@ -7,7 +7,7 @@ import { cancelSalesQuote, closeSalesQuote, makeSalesQuoteRevisionCurrent, creat
 import { saveSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
-import { parseContentSections, parseDocumentTermsSections, quoteTermsAsText } from "@/modules/document-sections/sections";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 import {
   actionErrorMessage,
@@ -16,6 +16,7 @@ import {
   pricedLinesToInput,
   revalidateDocumentPaths,
 } from "@/modules/documents/engine/document-action-helpers";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 
 export type SalesQuoteActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
 
@@ -101,13 +102,12 @@ export async function convertSalesQuoteToOrderAction(businessId: string, quoteId
       customerId: quote.customerId,
       projectId: quote.projectId || "",
       amountsIncludeTax: quote.amountsIncludeTax,
+      ...documentDiscountInputOf(quote),
+      ...documentSectionsInputOf(quote),
       date: getBusinessTodayIso(),
       expectedDate: "",
       reference: quote.quoteNumber,
       salesQuoteId: quoteId,
-      notes: "",
-      // The quote's terms sections carry over as text (orders have one terms box).
-      terms: quoteTermsAsText(quote.termsSections),
       ...exchangeRateToInput(quote, "Manual"),
       lines: pricedLinesToInput(quoteData.lines, quote.currencyCode),
     }, "draft");
@@ -146,13 +146,11 @@ export async function duplicateSalesQuoteAction(businessId: string, quoteId: str
       customerId: quote.customerId,
       projectId: quote.projectId || "",
       amountsIncludeTax: Boolean(quote.amountsIncludeTax),
+      ...documentDiscountInputOf(quote),
+      ...documentSectionsInputOf(quote),
       date: getBusinessTodayIso(),
       expectedDate: "",
       reference: quote.reference || "",
-      notes: "",
-      terms: "",
-      contentSections: parseContentSections(quote.contentSections),
-      termsSections: parseDocumentTermsSections(quote.termsSections),
       ...exchangeRateToInput(quote, "Base"),
       lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, { minorUnit, customFields: true }),
     }, "draft");

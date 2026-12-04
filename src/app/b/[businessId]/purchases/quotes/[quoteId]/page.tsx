@@ -1,3 +1,5 @@
+import { SubtotalRows } from "@/components/documents/subtotal-rows";
+import { documentDiscountSummary, lineDocumentDiscountGross, lineDocumentDiscountTax } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -13,6 +15,7 @@ import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
+import { DONE_INVOICE_STATUSES, DONE_ORDER_STATUSES, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 
@@ -69,19 +72,17 @@ export default async function PurchaseQuoteViewPage({
       statusLabel: quote.documentStatus,
       state: "current",
     },
-    {
-      key: "order",
-      label: "Purchase Order",
-      documentNumber: linkedOrder?.order_number,
-      href: linkedOrder ? `/b/${businessId}/purchases/orders/${linkedOrder.id}` : undefined,
-      statusLabel: linkedOrder ? linkedOrder.status : quote.documentStatus === "accepted" ? "Ready" : undefined,
-      state: linkedOrder ? "completed" : "pending",
-    },
-    {
-      key: "invoice",
-      label: "Purchase Invoice",
-      state: "pending",
-    },
+    // Invoiced straight from the quote: there is no order step to take.
+    record.linkedOrders.length === 0 && record.linkedInvoices.length > 0
+      ? { key: "order", label: "Purchase Order", documentNumber: "Not required", state: "skipped" }
+      : linkedDocumentsFlowStep(
+          record.linkedOrders.map((order) => ({ id: order.id, number: order.order_number, status: order.status })),
+          { key: "order", label: "Purchase Order", href: (id) => `/b/${businessId}/purchases/orders/${id}`, listHref: `/b/${businessId}/purchases/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined }
+        ),
+    linkedDocumentsFlowStep(
+      record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.document_status })),
+      { key: "invoice", label: "Purchase Invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Bills", doneStatuses: DONE_INVOICE_STATUSES }
+    ),
     {
       key: "receipt",
       label: "Goods Receipt",
@@ -232,13 +233,13 @@ export default async function PurchaseQuoteViewPage({
                         : "—"}
                   </td>
                   <td>{line.taxCode ? line.taxCode.name : "—"}</td>
-                  <td className="money text-right">{formatMoney(line.taxAmountMinor, currency)}</td>
+                  <td className="money text-right">{formatMoney(line.taxAmountMinor + lineDocumentDiscountTax(line), currency)}</td>
                   {showLineProjects && (
                     <td>
                       <ProjectLinks businessId={businessId} projects={line.project ? [line.project] : []} empty="—" />
                     </td>
                   )}
-                  <td className="money text-right">{formatMoney(line.grossAmountMinor, currency)}</td>
+                  <td className="money text-right">{formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency)}</td>
                 </tr>
               ))}
             </tbody>
@@ -246,10 +247,7 @@ export default async function PurchaseQuoteViewPage({
         </div>
 
         <dl className="mt-6 ml-auto w-full max-w-xs space-y-2 text-sm">
-          <div className="flex justify-between">
-            <dt className="text-muted-foreground">Subtotal</dt>
-            <dd className="money">{formatMoney(quote.subtotalMinor, currency)}</dd>
-          </div>
+          <SubtotalRows subtotalMinor={quote.subtotalMinor} discount={documentDiscountSummary(quote, lines)} currency={currency} />
           <div className="flex justify-between">
             <dt className="text-muted-foreground">VAT</dt>
             <dd className="money">{formatMoney(quote.taxMinor, currency)}</dd>
@@ -260,18 +258,6 @@ export default async function PurchaseQuoteViewPage({
           </div>
         </dl>
 
-        {quote.notes && (
-          <div className="mt-6 border-t border-border pt-4 text-sm text-muted-foreground">
-            <p className="font-medium text-foreground">Notes</p>
-            <p className="mt-1 whitespace-pre-wrap">{quote.notes}</p>
-          </div>
-        )}
-        {quote.terms && (
-          <div className="mt-4 border-t border-border pt-4 text-sm text-muted-foreground">
-            <p className="font-medium text-foreground">Terms & Conditions</p>
-            <p className="mt-1 whitespace-pre-wrap">{quote.terms}</p>
-          </div>
-        )}
       </article>
       </DocumentViewLayout>
     </div>

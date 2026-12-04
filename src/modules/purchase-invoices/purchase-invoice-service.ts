@@ -1,4 +1,4 @@
-import { findDocumentByReference } from "@/modules/documents/engine/document-sql";
+import { findDocumentByReference, UNLINKABLE_ORDER_STATUSES } from "@/modules/documents/engine/document-sql";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
@@ -38,7 +38,7 @@ import {
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getSupplierUnallocatedPrepayments, supplierPaymentConfig, type SupplierUnallocatedPrepayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -86,6 +86,8 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as businessSchema from "@/core/db/business-schema";
 import { getBusinessTodayIso } from "@/core/format";
 import { addDaysIso } from "@/modules/tax/uae-vat-config";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 function insertLines(
   dbOrSqlite: ReturnType<typeof getBusinessDb>["db"] | ReturnType<typeof getBusinessDb>["sqlite"],
@@ -109,6 +111,7 @@ function insertLines(
     netAmountMinor: line.netAmountMinor,
     taxAmountMinor: line.taxAmountMinor,
     grossAmountMinor: line.grossAmountMinor,
+    ...documentDiscountLineFields(line),
     position: line.lineIndex,
   }));
   db.insert(purchaseInvoiceLines).values(linesArray).run();
@@ -427,7 +430,19 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
   const payments = context.sqlite.prepare(`SELECT sp.id, sp.payment_number, sp.date, sp.reference, spa.amount_minor AS allocated_minor FROM supplier_payment_allocations spa INNER JOIN supplier_payments sp ON sp.id = spa.payment_id WHERE spa.purchase_invoice_id = ? AND sp.document_status = 'posted' ORDER BY sp.date DESC, sp.created_at DESC`).all(invoiceId) as { id: string; payment_number: string; date: string; reference: string | null; allocated_minor: number }[];
   const journal = context.sqlite.prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'purchase_invoice' AND source_id = ?").get(invoiceId) as { id: string; entry_number: string } | undefined;
   const reversalJournal = context.sqlite.prepare("SELECT id, entry_number FROM journal_entries WHERE source_type = 'purchase_invoice_void' AND source_id = ?").get(invoiceId) as { id: string; entry_number: string } | undefined;
-  const order = header.invoice.purchaseOrderId ? context.sqlite.prepare("SELECT id, order_number FROM purchase_orders WHERE id = ?").get(header.invoice.purchaseOrderId) as { id: string; order_number: string } | undefined : undefined;
+  const order = header.invoice.purchaseOrderId ? context.sqlite.prepare("SELECT id, order_number, status FROM purchase_orders WHERE id = ?").get(header.invoice.purchaseOrderId) as { id: string; order_number: string; status: string } | undefined : undefined;
+  // Stock on the bill is received once posted goods receipts (against the bill or its order) cover every item.
+  const billedByItem = new Map<string, number>();
+  for (const line of lines) if (line.itemId) billedByItem.set(line.itemId, (billedByItem.get(line.itemId) ?? 0) + line.quantityMicros);
+  const receivedByItem = new Map(
+    (context.sqlite.prepare(
+      `SELECT grl.item_id, SUM(grl.quantity_micros) AS received_micros FROM goods_receipt_lines grl
+       INNER JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id AND gr.document_status = 'posted'
+       WHERE gr.purchase_invoice_id = ? OR (? IS NOT NULL AND gr.purchase_order_id = ?)
+       GROUP BY grl.item_id`
+    ).all(invoiceId, header.invoice.purchaseOrderId ?? null, header.invoice.purchaseOrderId ?? null) as { item_id: string; received_micros: number }[]).map((row) => [row.item_id, row.received_micros])
+  );
+  const goodsReceived = billedByItem.size ? [...billedByItem].every(([itemId, quantity]) => (receivedByItem.get(itemId) ?? 0) >= quantity) : null;
   const lineCustomFieldsMap = getCustomFieldValuesForEntities(
     businessId,
     userId,
@@ -451,7 +466,9 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     amendmentJournals: listAmendmentJournals(context.sqlite, "purchase_invoice", invoiceId).map((row) => ({
       id: row.id, entryNumber: row.entry_number, kind: row.source_type.endsWith("_superseded") ? "superseded" as const : "reversal" as const, postedAt: row.posted_at,
     })),
-    order: order ? { id: order.id, orderNumber: order.order_number } : null,
+    order: order ? { id: order.id, orderNumber: order.order_number, status: order.status } : null,
+    /** null when the bill has no stock lines. */
+    goodsReceived,
     linkedQuote: header.invoice.purchaseOrderId
       ? (context.sqlite.prepare("SELECT pq.id, pq.quote_number, pq.document_status FROM purchase_quotes pq INNER JOIN purchase_orders po ON po.purchase_quote_id = pq.id WHERE po.id = ?").get(header.invoice.purchaseOrderId) as { id: string; quote_number: string; document_status: string } | undefined)
       : undefined,
@@ -460,7 +477,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
 }
 
 function resolvePurchaseOrderIdFromReference(sqlite: any, reference?: string | null, supplierId?: string | null): string | null {
-  return findDocumentByReference(sqlite, reference, { table: "purchase_orders", numberColumn: "order_number", partyColumn: "supplier_id", partyId: supplierId });
+  return findDocumentByReference(sqlite, reference, { table: "purchase_orders", numberColumn: "order_number", partyColumn: "supplier_id", partyId: supplierId, rootColumn: "root_order_id", excludeStatuses: { column: "status", values: UNLINKABLE_ORDER_STATUSES } });
 }
 
 export function savePurchaseInvoice(
@@ -516,7 +533,7 @@ export function savePurchaseInvoice(
     if (!order || order.supplier_id !== data.supplierId) throw new Error("Choose a purchase order for the selected supplier.");
     if (order.status === "cancelled") throw new Error("A cancelled purchase order cannot be billed.");
   }
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax, calculationVersion });
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion });
   const amounts = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
   const now = new Date().toISOString();
@@ -660,6 +677,10 @@ export function savePurchaseInvoice(
       `).run(id, internalNumber, data.supplierId, data.projectId || null, data.supplierInvoiceNumber, data.invoiceDate, taxDate, data.dueDate, data.reference || null, resolvedOrderId || null, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, userId, now, now, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, base.baseTotalMinor, data.notes || null, data.terms || null);
       if (!shouldPost) context.sqlite.prepare("UPDATE purchase_invoices SET draft_number = ? WHERE id = ?").run(internalNumber, id);
     }
+    // The lines were priced with this flag, so it must be stored with them (it was not before v59).
+    context.sqlite.prepare("UPDATE purchase_invoices SET amounts_include_tax = ? WHERE id = ?").run(data.amountsIncludeTax ? 1 : 0, id);
+    saveDocumentDiscountHeader(context.sqlite, "purchase_invoices", id, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
+    saveDocumentSections(context.sqlite, "purchase_invoices", id, data);
     insertLines(context.db, id, lines);
     saveLineCustomFieldValuesInTransaction(
       context.sqlite,
@@ -854,6 +875,8 @@ export function duplicatePurchaseInvoice(businessId: string, userId: string, inv
     notes: record.invoice.notes ?? "",
     terms: record.invoice.terms ?? "",
     amountsIncludeTax: Boolean(record.invoice.amountsIncludeTax),
+    ...documentDiscountInputOf(record.invoice),
+    ...documentSectionsInputOf(record.invoice),
     lines: record.lines.map((line) => ({
       itemId: line.itemId ?? "",
       description: line.description,
@@ -963,6 +986,8 @@ function buildPurchaseInvoiceInputFromRecord(
     terms: record.invoice.terms ?? "",
     purchaseOrderId: record.invoice.purchaseOrderId ?? "",
     amountsIncludeTax: Boolean(record.invoice.amountsIncludeTax),
+    ...documentDiscountInputOf(record.invoice),
+    ...documentSectionsInputOf(record.invoice),
     lines: record.lines.map((line) => ({
       itemId: line.itemId ?? "",
       description: line.description,

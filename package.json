@@ -8,6 +8,8 @@
     "build": "node scripts/build-workers.mjs && next build",
     "build:workers": "node scripts/build-workers.mjs",
     "start": "next start",
+    "preview:build": "NEXT_DIST_DIR=.next-preview npm run build",
+    "preview:start": "NEXT_DIST_DIR=.next-preview next start -p 3000",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "typecheck:validate": "NEXT_DIST_DIR=.next-validate next typegen && tsc --noEmit -p tsconfig.validate.json",

@@ -1,3 +1,5 @@
+import { SubtotalRows } from "@/components/documents/subtotal-rows";
+import { documentDiscountSummary, lineDocumentDiscountGross, lineDocumentDiscountTax } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -13,6 +15,7 @@ import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { OrderRevisionSwitcher } from "@/modules/purchase-orders/order-revision-switcher";
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
+import { DONE_INVOICE_STATUSES, fulfillmentFlowStep, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
@@ -47,9 +50,6 @@ export default async function PurchaseOrderViewPage({
     orderId
   );
 
-  const allReceived = lines.every((l) => !l.itemId || l.remainingMicros === 0);
-  const partiallyReceived = lines.some((l) => l.receivedMicros > 0);
-
   const flowSteps: FlowStep[] = [
     {
       key: "quote",
@@ -66,31 +66,11 @@ export default async function PurchaseOrderViewPage({
       statusLabel: order.status,
       state: "current",
     },
-    {
-      key: "invoice",
-      label: "Purchase Invoice",
-      documentNumber:
-        record.relatedInvoices.length > 0
-          ? record.relatedInvoices.length === 1
-            ? record.relatedInvoices[0].internal_number
-            : `${record.relatedInvoices.length} Bills`
-          : undefined,
-      href:
-        record.relatedInvoices.length === 1
-          ? `/b/${businessId}/purchases/invoices/${record.relatedInvoices[0].id}`
-          : record.relatedInvoices.length > 1
-          ? `/b/${businessId}/purchases/invoices`
-          : undefined,
-      statusLabel: record.relatedInvoices.length > 0 ? record.relatedInvoices[0].document_status : "Not billed",
-      state: record.relatedInvoices.length > 0 ? "completed" : "pending",
-    },
-    {
-      key: "receipt",
-      label: "Goods Receipt",
-      documentNumber: allReceived ? "Received" : partiallyReceived ? "Partially Received" : "Awaiting Receipt",
-      statusLabel: allReceived ? "Complete" : partiallyReceived ? "Partial" : "Pending",
-      state: allReceived ? "completed" : "pending",
-    },
+    linkedDocumentsFlowStep(
+      record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.document_status })),
+      { key: "invoice", label: "Purchase Invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Bills", doneStatuses: DONE_INVOICE_STATUSES, emptyStatus: "Not billed" }
+    ),
+    fulfillmentFlowStep(lines, { key: "receipt", label: "Goods Receipt", kind: "receipt", inventoryEnabled: access.modules.includes("inventory") }),
   ];
 
   const emailContext = buildDocumentEmailContext(
@@ -253,9 +233,9 @@ export default async function PurchaseOrderViewPage({
                   <td className="money text-right">{line.item ? quantityMicrosToInput(line.remainingMicros) : "—"}</td>
                   <td className="money text-right">{formatMoney(line.unitPriceMinor, currency)}</td>
                   <td>{line.taxCode ? `${line.taxCode.name} (${rateBasisPointsToPercent(line.taxCode.rate_basis_points)}%)` : "—"}</td>
-                  <td className="money text-right">{formatMoney(line.taxAmountMinor, currency)}</td>
+                  <td className="money text-right">{formatMoney(line.taxAmountMinor + lineDocumentDiscountTax(line), currency)}</td>
                   {showLineProjects && <td><ProjectLinks businessId={businessId} projects={line.project ? [line.project] : []} empty="—" /></td>}
-                  <td className="money text-right">{formatMoney(line.grossAmountMinor, currency)}</td>
+                  <td className="money text-right">{formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency)}</td>
                 </tr>
               ))}
             </tbody>
@@ -263,10 +243,7 @@ export default async function PurchaseOrderViewPage({
         </div>
 
         <dl className="mt-6 ml-auto w-full max-w-xs space-y-2 text-sm">
-          <div className="flex justify-between">
-            <dt className="text-muted-foreground">Subtotal</dt>
-            <dd className="money">{formatMoney(order.subtotalMinor, currency)}</dd>
-          </div>
+          <SubtotalRows subtotalMinor={order.subtotalMinor} discount={documentDiscountSummary(order, lines)} currency={currency} />
           <div className="flex justify-between">
             <dt className="text-muted-foreground">VAT</dt>
             <dd className="money">{formatMoney(order.taxMinor, currency)}</dd>
@@ -276,13 +253,6 @@ export default async function PurchaseOrderViewPage({
             <dd className="money">{formatMoney(order.totalMinor, currency)}</dd>
           </div>
         </dl>
-
-        {order.notes && (
-          <section className="mt-8 border-t border-border pt-5">
-            <h2 className="text-sm font-semibold">Notes</h2>
-            <p className="mt-2 text-sm text-muted-foreground">{order.notes}</p>
-          </section>
-        )}
 
         <section className="mt-8 border-t border-border pt-5">
           <h2 className="text-sm font-semibold">Related Purchase Invoices</h2>

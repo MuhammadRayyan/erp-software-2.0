@@ -144,9 +144,40 @@ export function termsSectionsToPlainText(sections: DocumentTermsSection[]): stri
     .join("\n\n");
 }
 
-/** A quote's stored terms sections as text for an order or invoice made from it. */
-export function quoteTermsAsText(stored: unknown): string {
-  return termsSectionsToPlainText(parseDocumentTermsSections(stored)).slice(0, DOCUMENT_TERMS_MAX);
+// ---------------------------------------------------------------------------
+// Every commercial document (quotes, orders, invoices, credit and debit notes)
+// carries the same two section lists; these helpers keep them in one shape.
+
+/** Spread into each document's input schema. */
+export const documentSectionsShape = {
+  contentSections: contentSectionsSchema,
+  termsSections: documentTermsSectionsSchema,
+};
+
+/**
+ * The stored `terms` text: the terms sections as plain text (for e-invoices,
+ * emails and custom templates). Input without sections keeps its own text.
+ */
+export function documentTermsText(data: { termsSections?: unknown; terms?: string | null }): string | null {
+  const fromSections = termsSectionsToPlainText(parseDocumentTermsSections(data.termsSections ?? [])).slice(0, DOCUMENT_TERMS_MAX);
+  return fromSections || data.terms?.trim() || null;
+}
+
+/** Header columns for a document's sections. */
+export function documentSectionColumns(data: { contentSections?: unknown; termsSections?: unknown; terms?: string | null }) {
+  return {
+    content_sections: serializeSections(parseContentSections(data.contentSections ?? [])),
+    terms_sections: serializeSections(parseDocumentTermsSections(data.termsSections ?? [])),
+    terms: documentTermsText(data),
+  };
+}
+
+/** Form values for a stored document's sections (edit, duplicate, convert). */
+export function documentSectionsInputOf(header?: { contentSections?: unknown; termsSections?: unknown } | null) {
+  return {
+    contentSections: parseContentSections(header?.contentSections ?? null),
+    termsSections: parseDocumentTermsSections(header?.termsSections ?? null),
+  };
 }
 
 // ---------------------------------------------------------------------------

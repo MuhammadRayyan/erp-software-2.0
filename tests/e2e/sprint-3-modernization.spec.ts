@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { login } from "./helpers/session";
 import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
+import { saveDraftThen } from "./helpers/document-actions";
 
 type Fixture = {
   businessId: string;
@@ -13,7 +14,7 @@ function fixture(): Fixture {
 }
 
 test.describe("Sprint 3 UI & Workflow Modernization", () => {
-  test("Ctrl+K CommandPalette navigates, Sales Invoice uses Combobox + Z-pattern + non-duplicative sticky footer", async ({ page }) => {
+  test("Ctrl+K CommandPalette navigates, Sales Invoice uses Combobox + Z-pattern + in-page form actions", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
@@ -38,17 +39,15 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("2");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("100.00");
     await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
-    await selectComboboxByIndex(page, page.getByLabel("Default Tax:", { exact: true }), 1);
+    await page.getByLabel("Default tax", { exact: true }).selectOption({ index: 1 });
 
-    // Sticky footer shows Total pill without redundant Subtotal/VAT breakdown inside the sticky footer
+    // Totals live in the totals panel; the form ends with Cancel + Save draft, no sticky bar or repeated total.
     const totalsSummary = page.locator("dl", { hasText: "Subtotal" });
     await expect(totalsSummary).toBeVisible();
     await expect(totalsSummary).toContainText("200.00");
-
-    const stickyFooter = page.locator("div.sticky.bottom-0");
-    await expect(stickyFooter).toBeVisible();
-    await expect(stickyFooter).toContainText(/Total:/i);
-    await expect(stickyFooter).not.toContainText(/Subtotal:/i);
+    await expect(page.locator("div.sticky.bottom-0")).toHaveCount(0);
+    await expect(page.getByText(/^Total:$/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeVisible();
 
     // Toggle "Amounts are tax inclusive" Radix Checkbox and verify it stays interactive
     const taxIncl = page.getByRole("checkbox", { name: "Amounts are tax inclusive" });
@@ -81,31 +80,31 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Quotes & Orders expose Save Draft and Save & Issue and support FIFO receipt settlement", async ({ page }) => {
+  test("Quotes & Orders save drafts, issue from the page, and support FIFO receipt settlement", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
     const f = fixture();
     await login(page);
 
-    // 1. Sales Quote Save Draft Quote + Save & Issue
+    // 1. Sales Quote: Save draft only on the form; Issue Quote on the page
     await page.goto(`/b/${f.businessId}/sales/quotes/new`);
-    await expect(page.getByRole("button", { name: "Save Draft Quote", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save & Issue", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save & Issue", exact: true })).toHaveCount(0);
 
     await selectComboboxByIndex(page, page.getByLabel("Customer", { exact: true }), 1);
     await page.getByLabel("Line 1 description", { exact: true }).fill("Quote Line Sprint 3");
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("200.00");
     await expect(page.getByLabel("Line 1 sales account", { exact: true })).toHaveCount(0);
-    await page.getByRole("button", { name: "Save & Issue", exact: true }).click();
+    await saveDraftThen(page, "Issue Quote");
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/sales/quotes/[a-f0-9-]{36}(?:\\?.*)?$`));
     await expect(page.getByText(/Issued/i).first()).toBeVisible();
 
-    // 2. Sales Order exposes Save Draft Order + Save & Issue
+    // 2. Sales Order: Save draft only
     await page.goto(`/b/${f.businessId}/sales/orders/new`);
-    await expect(page.getByRole("button", { name: "Save Draft Order", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save & Issue", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save & Issue", exact: true })).toHaveCount(0);
 
     // 3. Create 2 posted invoices for Customer 1 and verify SettlementAllocationForm Auto-Allocate FIFO
     for (const [desc, rate, dueDate] of [
@@ -120,7 +119,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
       await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
       await page.getByLabel("Line 1 unit price", { exact: true }).fill(rate);
       await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
-      await page.getByRole("button", { name: "Create & Post", exact: true }).click();
+      await saveDraftThen(page, "Post Invoice");
       await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/sales/invoices/[a-f0-9-]{36}(?:\\?.*)?$`));
     }
 
@@ -436,7 +435,7 @@ test.describe("Phase 3 UX Unification", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Customer picker has no quick-create, and SplitActionButton Create, Post & New on Sales Invoice", async ({ page }) => {
+  test("Customer picker has no quick-create, and a saved draft invoice posts from its page", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
@@ -460,14 +459,12 @@ test.describe("Phase 3 UX Unification", () => {
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("150.00");
     await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
-    await selectComboboxByIndex(page, page.getByLabel("Default Tax:", { exact: true }), 1);
+    await page.getByLabel("Default tax", { exact: true }).selectOption({ index: 1 });
 
-    await page.getByRole("button", { name: "More save options", exact: true }).click();
-    await page.getByRole("menuitem", { name: /Create, Post & New/i }).click();
-
-    // The notice is shown as a toast and then removed from the URL (see notice-toast.tsx).
-    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/sales/invoices/new(?:\\?(?!.*notice=).*)?$`));
+    await expect(page.getByRole("button", { name: "More save options", exact: true })).toHaveCount(0);
+    await saveDraftThen(page, "Post Invoice");
     await expect(page.locator("[data-sonner-toast]").first()).toBeVisible();
+    await expect(page.getByText("POSTED").first()).toBeVisible();
     expect(errors).toEqual([]);
   });
 
