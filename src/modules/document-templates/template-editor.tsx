@@ -78,6 +78,7 @@ const HTML_VARIABLES = [
   "{{invoiceNumber}}",
   "{{invoiceDate}}",
   "{{dueDate}}",
+  "{{revisedDate}}",
   "{{customerLabel}}",
   "{{customerName}}",
   "{{customerAddress}}",

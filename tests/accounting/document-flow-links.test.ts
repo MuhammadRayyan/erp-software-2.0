@@ -100,4 +100,37 @@ test("an order's delivered quantity comes from posted delivery notes made from i
     lines: [{ itemId: item.id, description: item.name, quantity: "2", projectId: "", salesInvoiceLineId: "" }],
   }, "post");
   assert.deepEqual([itemLine().receivedMicros, itemLine().remainingMicros], [(ordered * 2) / 5, (ordered * 3) / 5]);
+  // A revision would take a new number and lose the delivery, so it is refused.
+  assert.throws(() => orders.createSalesOrderRevision(businessId, userId, orderId), /linked to delivery note/);
+});
+
+test("a revised quote dates the revision today, keeps the original date for print, and the order links to the revision it came from", async () => {
+  const { tradeDocumentRevisionDates } = await import("../../src/modules/documents/engine/trade-document-engine");
+  const today = getBusinessTodayIso();
+  const quoteInput = { customerId, date: "2026-11-01", expectedDate: "2026-11-16", lines: [line()] } as never;
+  const r0 = quotes.saveSalesQuote(businessId, userId, quoteInput, "issue");
+  assert.equal(tradeDocumentRevisionDates(quotes.salesQuoteDocument, businessId, userId, r0), null);
+
+  const r1 = quotes.createSalesQuoteRevision(businessId, userId, r0);
+  quotes.issueSalesQuote(businessId, userId, r1);
+  const r2 = quotes.createSalesQuoteRevision(businessId, userId, r1);
+  quotes.issueSalesQuote(businessId, userId, r2);
+  const rev = quotes.getSalesQuote(businessId, userId, r2)!.quote;
+  assert.equal(rev.quoteDate, today);
+  // The 15-day validity moves with the new date.
+  assert.equal(rev.expiryDate, new Date(Date.parse(today) + 15 * 86_400_000).toISOString().slice(0, 10));
+  // Only the original and the latest date are printed, not R1's.
+  assert.deepEqual(tradeDocumentRevisionDates(quotes.salesQuoteDocument, businessId, userId, r2), { originalDate: "2026-11-01", revisedDate: today });
+
+  // Converted (as the convert action does): the order points at R2, not R0 or R1.
+  const orderId = orders.saveSalesOrder(businessId, userId, orderInput({ salesQuoteId: r2, reference: rev.quoteNumber }), "draft");
+  const linked = order(orderId);
+  assert.equal(linked.linkedQuote?.id, r2);
+  assert.equal(linked.linkedQuote?.quote_number, rev.quoteNumber);
+  assert.ok(rev.quoteNumber.endsWith("-R2"));
+  assert.equal(quotes.getSalesQuote(businessId, userId, r2)!.linkedOrders.length, 1);
+  for (const older of [r0, r1]) assert.equal(quotes.getSalesQuote(businessId, userId, older)!.linkedOrders.length, 0);
+  // A linked quote can't be revised or replaced by an older revision.
+  assert.throws(() => quotes.createSalesQuoteRevision(businessId, userId, r2), /linked to/);
+  assert.throws(() => quotes.makeSalesQuoteRevisionCurrent(businessId, userId, r1), /linked to/);
 });

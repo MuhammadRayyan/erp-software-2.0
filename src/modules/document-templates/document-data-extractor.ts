@@ -8,7 +8,11 @@ import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
 import { getCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
-import { getSalesQuote } from "@/modules/sales-quotes/quote-service";
+import { getSalesQuote, salesQuoteDocument } from "@/modules/sales-quotes/quote-service";
+import { purchaseQuoteDocument } from "@/modules/purchase-quotes/purchase-quote-service";
+import { salesOrderDocument } from "@/modules/sales-orders/sales-order-service";
+import { purchaseOrderDocument } from "@/modules/purchase-orders/purchase-order-service";
+import { tradeDocumentRevisionDates, type TradeDocumentConfig } from "@/modules/documents/engine/trade-document-engine";
 import { getSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
 import { getGoodsReceipt } from "@/modules/inventory/goods-receipt-service";
@@ -717,6 +721,11 @@ export function buildDocumentTemplateData(
   if (snapshotSellerAddress) resolvedCompanyAddress = snapshotSellerAddress;
   if (snapshotSellerTrn) resolvedSellerTrn = snapshotSellerTrn;
 
+  // A revision prints the original date as its date and its own date as "Revised".
+  const revisable = ({ "sales-quote": salesQuoteDocument, "purchase-quote": purchaseQuoteDocument, "sales-order": salesOrderDocument, "purchase-order": purchaseOrderDocument } as Record<string, TradeDocumentConfig | undefined>)[documentType];
+  const revisionDates = revisable ? tradeDocumentRevisionDates(revisable, businessId, userId, documentId) : null;
+  if (revisionDates) dateLabel = formatDate(revisionDates.originalDate);
+
   // Plain-text terms for custom HTML designs ({{terms}}); the built-in designs print the sections.
   if (!docTerms && termsSections.length) docTerms = termsSectionsToPlainText(termsSections);
 
@@ -739,6 +748,7 @@ export function buildDocumentTemplateData(
     customerPhone: partyPhone,
     invoiceDate: dateLabel,
     dueDate: dueLabel,
+    revisedDate: revisionDates ? formatDate(revisionDates.revisedDate) : undefined,
     lines: rows,
     subtotal: formatMoney(subtotalMinor + (documentDiscount?.netMinor ?? 0), currency),
     ...(documentDiscount

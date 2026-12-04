@@ -4,6 +4,11 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-04 (Revision dates on quotes and orders)
+
+- **Revised date**: a revision (R1 and later) of a sales or purchase quote or order prints the original document's date as *Date* and its own date as *Revised* (on the page and all PDF designs; `{{revisedDate}}` in custom HTML designs). Intermediate revisions' dates are not listed; the revision number and the revision history show them.
+- **New revisions are dated today** (never earlier than the revision they replace) instead of copying the old date; a quote keeps its validity period (the *Valid until* date moves with it).
+
 ## 2026-12-04 (Form clean-up and sections on every document — schema v60)
 
 - **Form actions**: every form ends with Cancel and one save button in the page (as on the customer form); the sticky footer bar with the repeated total and status is gone (document forms, payslips, projects, receipts/payments, bank and cash accounts, transfers, bank transactions, inventory items, locations, delivery notes, goods receipts, stock adjustments). Document forms have one button: **Save draft** (or **Save changes** on an issued or posted document). Issuing, posting and submitting for approval are done from the document page; the "Save & Issue / Create & Post" split buttons and their "& New / & Email" options are removed. Credit and debit notes get a **Post** button on their page. Receipts and payments keep one Record/Post button (no dropdown).

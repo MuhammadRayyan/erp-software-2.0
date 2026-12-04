@@ -56,7 +56,12 @@ export const salesOrderDocument: TradeDocumentConfig = {
   },
   liveDownstream(sqlite, orderId) {
     const invoice = sqlite.prepare("SELECT invoice_number FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void' LIMIT 1").get(orderId) as { invoice_number: string } | undefined;
-    return invoice ? `invoice ${invoice.invoice_number}` : null;
+    if (invoice) return `invoice ${invoice.invoice_number}`;
+    // Delivery notes made from the order itself carry its number as their
+    // reference; a revision's new number would lose them (and their quantities).
+    const delivery = sqlite.prepare(`SELECT dn.delivery_number FROM delivery_notes dn INNER JOIN sales_orders so ON so.id = ?
+      WHERE dn.customer_id = so.customer_id AND dn.reference = so.order_number AND dn.document_status <> 'void' LIMIT 1`).get(orderId) as { delivery_number: string } | undefined;
+    return delivery ? `delivery note ${delivery.delivery_number}` : null;
   },
 };
 

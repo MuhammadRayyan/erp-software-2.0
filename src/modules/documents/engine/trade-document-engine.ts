@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { z } from "zod";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
+import { getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import { createDocumentRevision, deleteDraftRevision, type RevisionEngineConfig } from "@/core/versioning/revision-engine";
@@ -566,6 +567,7 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
   const linked = config.liveDownstream?.(sqlite, sourceDocumentId);
   if (linked) throw new Error(`${label(config)} ${number} is linked to ${linked}. Cancel or delete it before creating a revision.`);
   const newId = createDocumentRevision(sqlite, config.revision, userId, sourceDocumentId);
+  dateRevisionToday(sqlite, config, newId, source);
   const revision = sqlite
     .prepare(`SELECT ${config.numberColumn} AS number, revision_number FROM ${config.table} WHERE id = ?`)
     .get(newId) as { number: string; revision_number: number } | undefined;
@@ -582,6 +584,39 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
     });
   }
   return newId;
+}
+
+/**
+ * A new revision is dated the day it is made (the original date stays on the
+ * first revision and is printed beside it). A quote keeps its validity period.
+ */
+function dateRevisionToday(sqlite: Sqlite, config: TradeDocumentConfig, revisionId: string, source: Row) {
+  const sourceDate = source[config.dateColumn] as string | null;
+  // Never earlier than the revision it replaces (e.g. a quote dated ahead).
+  const today = sourceDate && sourceDate > getBusinessTodayIso() ? sourceDate : getBusinessTodayIso();
+  const expiry = source.expiry_date as string | null | undefined;
+  const days = expiry && sourceDate ? Math.round((Date.parse(expiry) - Date.parse(sourceDate)) / 86_400_000) : NaN;
+  if (Number.isFinite(days)) {
+    const shifted = new Date(Date.parse(today) + Math.max(days, 0) * 86_400_000).toISOString().slice(0, 10);
+    sqlite.prepare(`UPDATE ${config.table} SET ${config.dateColumn} = ?, expiry_date = ? WHERE id = ?`).run(today, shifted, revisionId);
+  } else {
+    sqlite.prepare(`UPDATE ${config.table} SET ${config.dateColumn} = ? WHERE id = ?`).run(today, revisionId);
+  }
+}
+
+/**
+ * For a revision (R1 and later): the date of the original document (R0) and
+ * this revision's own date. Earlier revisions in between are not listed; the
+ * revision number already says how many there were. Null for an original.
+ */
+export function tradeDocumentRevisionDates(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string): { originalDate: string; revisedDate: string } | null {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const current = loadHeader(sqlite, config, documentId);
+  if (!current || !Number(current.revision_number)) return null;
+  const rootId = current[rootColumn(config)] as string | null;
+  const root = rootId ? (sqlite.prepare(`SELECT ${config.dateColumn} AS date FROM ${config.table} WHERE id = ?`).get(rootId) as { date: string } | undefined) : undefined;
+  if (!root?.date) return null;
+  return { originalDate: root.date, revisedDate: current[config.dateColumn] as string };
 }
 
 /** All revisions in a document's family, newest first. */

@@ -109,6 +109,12 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
               <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>Date:</Text>
               <Text style={{ fontSize: 8.5 }}>{data.invoiceDate.replace("Invoice date: ", "").replace("Date: ", "")}</Text>
             </View>
+            {data.revisedDate && (
+              <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 3 }}>
+                <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>Revised:</Text>
+                <Text style={{ fontSize: 8.5 }}>{data.revisedDate}</Text>
+              </View>
+            )}
             {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
               <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
                 <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>{splitDateLabel(data.dueDate).label}</Text>

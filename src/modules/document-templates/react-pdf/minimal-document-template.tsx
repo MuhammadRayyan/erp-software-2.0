@@ -107,6 +107,7 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
             <Text style={[localStyles.invoiceTitle, { color: primaryColor }]}>{variant.title}</Text>
             <Text style={{ fontSize: 10, fontWeight: "heavy", marginTop: 4, letterSpacing: 0.5 }}>#{data.invoiceNumber}</Text>
             <Text style={{ fontSize: fontScale.subtext, color: "#71717a", marginTop: 2 }}>{data.invoiceDate}</Text>
+            {data.revisedDate && <Text style={{ fontSize: fontScale.subtext, color: "#71717a", marginTop: 1 }}>Revised: {data.revisedDate}</Text>}
             {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
               <Text style={{ fontSize: fontScale.subtext, color: "#71717a", marginTop: 1 }}>{data.dueDate}</Text>
             )}

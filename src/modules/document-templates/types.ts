@@ -25,6 +25,8 @@ export interface DocumentTemplateData {
   invoiceNumber: string;
   invoiceDate: string;
   dueDate?: string;
+  /** On a revision: this revision's date (invoiceDate is then the original's). */
+  revisedDate?: string;
   customerLabel?: string;
   customerName: string;
   partyHref?: string;

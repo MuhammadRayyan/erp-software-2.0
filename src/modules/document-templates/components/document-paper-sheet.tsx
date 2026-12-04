@@ -153,6 +153,12 @@ export function DocumentPaperSheet({
                 <span className="text-slate-400">Date: </span>
                 <span className="font-medium text-slate-800">{data.invoiceDate}</span>
               </p>
+              {data.revisedDate && (
+                <p>
+                  <span className="text-slate-400">Revised: </span>
+                  <span className="font-medium text-slate-800">{data.revisedDate}</span>
+                </p>
+              )}
               {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
                 <p className="break-words">
                   <span className="text-slate-400">
