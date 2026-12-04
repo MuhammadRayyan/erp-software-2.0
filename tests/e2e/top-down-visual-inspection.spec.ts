@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
 import { selectComboboxOption } from './helpers/combobox';
 import { enterPricesExcludingVat } from "./helpers/tax-inclusive";
+import { saveDraftThen } from "./helpers/document-actions";
 
 test.describe('Top-Down Visual and Architecture Flow Verification', () => {
   let businessId = '';
@@ -165,8 +166,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await page.getByLabel(/Line 1 unit price/i).fill('100.00');
 
     // Issue Quote directly
-    const issueBtn = page.getByRole('button', { name: /Save & Issue|Issue Quote/i });
-    await issueBtn.click();
+    await saveDraftThen(page, /Issue Quote/i);
 
     // Wait for the quote view to load
     await expect(page.locator('#printable-document-sheet')).toBeVisible({ timeout: 20000 });
@@ -191,9 +191,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     // Edit and Issue the order
     const editOrderLink = page.getByRole('link', { name: 'Edit', exact: true });
     await editOrderLink.click();
-    const issueOrderBtn = page.getByRole('button', { name: /Save & Issue|Issue Order/i });
-    await expect(issueOrderBtn).toBeVisible({ timeout: 15000 });
-    await issueOrderBtn.click();
+    await saveDraftThen(page, /Activate Order|Issue Order/i);
 
     // Wait for issued order paper canvas
     await expect(page.locator('#printable-document-sheet')).toBeVisible({ timeout: 15000 });
@@ -212,9 +210,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await expect(page).toHaveURL(/.*\/sales\/invoices\/[a-zA-Z0-9-]{10,}.*/);
     const editInvoiceLink = page.getByRole('link', { name: 'Edit', exact: true });
     await editInvoiceLink.click();
-    const postInvoiceBtn = page.getByRole('button', { name: /Save & Post|Create & Post|Post Invoice/i });
-    await expect(postInvoiceBtn).toBeVisible({ timeout: 15000 });
-    await postInvoiceBtn.click();
+    await saveDraftThen(page, /Post Invoice/i);
 
     // Wait for posted invoice paper canvas
     await expect(page.locator('#printable-document-sheet')).toBeVisible({ timeout: 15000 });

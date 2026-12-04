@@ -1,3 +1,4 @@
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import Link from "@/components/ui/link";
 import { Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessTodayIso } from "@/core/format";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 
 export default async function NewDebitNotePage({
   params,
@@ -27,6 +29,7 @@ export default async function NewDebitNotePage({
   const { businessId } = await params;
   const query = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "debit-note");
 
   const sourceInvoice = query.invoiceId ? getPurchaseInvoice(businessId, user.id, query.invoiceId) : null;
@@ -111,7 +114,7 @@ export default async function NewDebitNotePage({
         <h1 className="page-title">New Debit Note</h1>
       </div>
       {ready ? (
-        <DebitNoteForm
+        <DebitNoteForm termsOptions={termsOptions}
           businessId={businessId}
           suppliers={suppliers.map(({ id, name }) => ({ id, name }))}
           invoices={eligibleInvoices.map((inv) => ({
@@ -149,6 +152,7 @@ export default async function NewDebitNotePage({
             projectId: selectedProject?.id ?? "",
             purchaseInvoiceId: query.invoiceId ?? "",
             amountsIncludeTax: sourceInvoice ? Boolean(sourceInvoice.invoice.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
+            ...documentDiscountInputOf(sourceInvoice?.invoice),
             date: iso(today),
             taxDate: iso(today),
             reference:

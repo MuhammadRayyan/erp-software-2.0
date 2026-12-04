@@ -1,3 +1,4 @@
+import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
@@ -5,7 +6,7 @@ import {
   moneySchema,
   projectIdField,
   quantitySchema,
-  amountsIncludeTaxSchema,
+  amountsIncludeTaxSchema, documentDiscountShape,
   discountTypeSchema,
   discountValueSchema,
   lineCustomFieldsSchema,
@@ -28,6 +29,8 @@ export const purchaseQuoteInputSchema = z.object({
   supplierId: z.string().uuid("Choose a supplier"),
   projectId: projectIdField,
   amountsIncludeTax: amountsIncludeTaxSchema,
+  ...documentDiscountShape,
+  ...documentSectionsShape,
   date: z.iso.date("Enter a valid quote date"),
   expiryDate: z.union([z.literal(""), z.iso.date("Enter a valid date")]).optional().default(""),
   reference: z.string().trim().max(100).optional().default(""),

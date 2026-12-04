@@ -1,7 +1,8 @@
 "use client";
+
+import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 
-import Link from "@/components/ui/link";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { LoaderCircle, Plus, Trash2 } from "lucide-react";
@@ -20,7 +21,6 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { Callout } from "@/components/ui/callout";
-
 
 export function BankTransactionForm({ businessId, transactionId, bankAccounts, counterAccounts, taxCodes, projects, initial, currency: baseCurrency }: {
   businessId: string; transactionId?: string;
@@ -164,6 +164,6 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       {errors.lines?.root?.message && <p className="field-error">{errors.lines.root.message}</p>}
       <div className="mt-4 flex justify-end"><div className="min-w-64 border-t border-border pt-3 text-sm"><div className="flex justify-between gap-6"><span className="text-muted-foreground">Transaction total{currency !== baseCurrency ? ` (${currency}, converted to ${baseCurrency} at the stored rate)` : ""}</span><span className="money font-semibold">{formatMoney(totalMinor, currency)}</span></div></div></div>
     </section>
-    <div className="sticky bottom-0 z-20 -mx-4 flex justify-between border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:mx-0 sm:rounded-t-lg sm:border-x"><Button press asChild variant="ghost"><Link href={transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}>Cancel</Link></Button><div className="flex gap-2"><Button press permission={"save"} type="submit" variant="secondary" disabled={isSubmitting || !!initial.statementLineId} onClick={() => setIntent("draft")}>Save Draft</Button><Button permission={["save", "post"]} type="submit" disabled={isSubmitting} onClick={() => setIntent("post")}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Post Transaction</Button></div></div>
+    <DocumentFormFooter cancelHref={transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}><div className="flex gap-2"><Button press permission={"save"} type="submit" variant="secondary" disabled={isSubmitting || !!initial.statementLineId} onClick={() => setIntent("draft")}>Save draft</Button><Button permission={["save", "post"]} type="submit" disabled={isSubmitting} onClick={() => setIntent("post")}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Post Transaction</Button></div></DocumentFormFooter>
   </form>;
 }

@@ -1,7 +1,8 @@
 "use client";
+
+import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 
-import Link from "@/components/ui/link";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { LoaderCircle } from "lucide-react";
@@ -16,7 +17,6 @@ import { bankAccountFormSchema, type BankAccountInput } from "./bank-account-inp
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
-
 
 export function BankAccountForm({ businessId, accountId, initial, currencies, baseCurrency, currencyLocked = false }: {
   businessId: string; accountId?: string;
@@ -74,6 +74,6 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
         <FieldError name="currencyCode" message={errors.currencyCode?.message} /></div>
     </div></section>
     <div className="flex flex-wrap gap-5"><label className="flex items-center gap-2 text-sm cursor-pointer select-none"><Controller control={control} name="isActive" render={({ field }) => <Checkbox checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(Boolean(c))} aria-label="Active" />} /> Active</label></div>
-    <div className="sticky bottom-0 z-20 -mx-4 flex justify-between border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:mx-0 sm:rounded-t-lg sm:border-x"><Button press asChild variant="ghost"><Link href={accountId ? `/b/${businessId}/banking/accounts/${accountId}` : `/b/${businessId}/banking/accounts`}>Cancel</Link></Button><Button permission={"save"} type="submit" disabled={isSubmitting}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />} {accountId ? "Save changes" : isCash ? "Create cash account" : "Create bank account"}</Button></div>
+    <DocumentFormFooter cancelHref={accountId ? `/b/${businessId}/banking/accounts/${accountId}` : `/b/${businessId}/banking/accounts`}><Button permission={"save"} type="submit" disabled={isSubmitting}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />} {accountId ? "Save changes" : isCash ? "Create cash account" : "Create bank account"}</Button></DocumentFormFooter>
   </form>;
 }

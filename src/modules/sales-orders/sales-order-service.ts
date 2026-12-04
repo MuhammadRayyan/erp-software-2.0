@@ -92,8 +92,25 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
   if (!header) return null;
   const lines = context.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, orderId)).orderBy(asc(salesOrderLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
-  const relatedInvoices = context.sqlite.prepare("SELECT id, invoice_number, document_status, total_minor FROM sales_invoices WHERE sales_order_id = ? ORDER BY created_at DESC").all(orderId) as { id: string; invoice_number: string; document_status: string; total_minor: number }[];
+  const relatedInvoices = context.sqlite.prepare("SELECT id, invoice_number, document_status, total_minor FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void' ORDER BY created_at DESC").all(orderId) as { id: string; invoice_number: string; document_status: string; total_minor: number }[];
   const goodsReceipts = [] as { id: string; receipt_number: string; date: string; document_status: string }[];
+  // Delivered: posted delivery notes made from this order's invoices, or from
+  // the order itself (those carry the order number as their reference).
+  const deliveredRows = context.sqlite.prepare(
+    `SELECT dnl.item_id, SUM(dnl.quantity_micros) AS delivered_micros
+     FROM delivery_note_lines dnl
+     INNER JOIN delivery_notes dn ON dn.id = dnl.delivery_note_id AND dn.document_status = 'posted'
+     WHERE dn.sales_invoice_id IN (SELECT id FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void')
+        OR (dn.sales_invoice_id IS NULL AND dn.customer_id = ? AND dn.reference = ?)
+     GROUP BY dnl.item_id`
+  ).all(orderId, header.order.customerId, header.order.orderNumber) as { item_id: string; delivered_micros: number }[];
+  const deliveredPool = new Map(deliveredRows.map((row) => [row.item_id, row.delivered_micros]));
+  const deliveredFor = (itemId: string | null, quantityMicros: number) => {
+    if (!itemId) return 0;
+    const delivered = Math.min(Math.max(0, quantityMicros), deliveredPool.get(itemId) ?? 0);
+    deliveredPool.set(itemId, (deliveredPool.get(itemId) ?? 0) - delivered);
+    return delivered;
+  };
   const linkedQuote = header.order.salesQuoteId
     ? (context.sqlite.prepare("SELECT id, quote_number, document_status FROM sales_quotes WHERE id = ?").get(header.order.salesQuoteId) as { id: string; quote_number: string; document_status: string } | undefined)
     : undefined;
@@ -101,12 +118,15 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
   return {
     ...header,
     project: header.order.projectId ? lookups.projectById.get(header.order.projectId) ?? null : null,
-    // Sales orders are not received; the fields keep the order-line shape shared with purchase orders.
-    lines: lines.map((line) => decoratePricedLine(line, lookups, {
-      headerProjectId: header.order.projectId,
-      customFields,
-      extra: { receivedMicros: 0, remainingMicros: Math.max(0, line.quantityMicros) },
-    })),
+    // "received" is the delivered quantity: the fields keep the order-line shape shared with purchase orders.
+    lines: lines.map((line) => {
+      const receivedMicros = deliveredFor(line.itemId, line.quantityMicros);
+      return decoratePricedLine(line, lookups, {
+        headerProjectId: header.order.projectId,
+        customFields,
+        extra: { receivedMicros, remainingMicros: Math.max(0, line.quantityMicros - receivedMicros) },
+      });
+    }),
     relatedInvoices,
     goodsReceipts,
     linkedQuote,

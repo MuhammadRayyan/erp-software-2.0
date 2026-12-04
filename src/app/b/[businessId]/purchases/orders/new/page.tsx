@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { plainTextToRichDoc } from "@/modules/document-sections/rich-text";
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
@@ -13,6 +16,8 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getBusinessTodayIso } from "@/core/format";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export default async function NewPurchaseOrderPage({
   params,
@@ -24,6 +29,7 @@ export default async function NewPurchaseOrderPage({
   const { businessId } = await params;
   const query = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "purchase-order");
 
   const sourceQuote = query.quoteId ? getPurchaseQuote(businessId, user.id, query.quoteId) : null;
@@ -102,9 +108,10 @@ export default async function NewPurchaseOrderPage({
     sourceQuote?.quote.quoteNumber ||
     (sourceSalesOrder?.order.orderNumber ? `SO-${sourceSalesOrder.order.orderNumber}` : "");
 
-  const notes =
-    sourceQuote?.quote.notes ||
-    (sourceSalesOrder?.order.orderNumber ? `Back-to-back purchase for Sales Order ${sourceSalesOrder.order.orderNumber}` : "");
+  // A back-to-back order notes the sales order it was made for.
+  const backToBackNote = sourceSalesOrder?.order.orderNumber
+    ? { id: randomUUID(), sourceId: null, title: "Notes", body: plainTextToRichDoc(`Back-to-back purchase for Sales Order ${sourceSalesOrder.order.orderNumber}`) }
+    : null;
 
   return (
     <div className="page-container">
@@ -118,7 +125,7 @@ export default async function NewPurchaseOrderPage({
       <div className="mb-7">
         <h1 className="page-title">New Purchase Order</h1>
       </div>
-      <PurchaseOrderForm
+      <PurchaseOrderForm termsOptions={termsOptions}
         businessId={businessId}
         isPrefilled={Boolean(query.quoteId || query.salesOrderId || query.supplierId || query.projectId)}
         suppliers={suppliers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
@@ -162,9 +169,9 @@ export default async function NewPurchaseOrderPage({
           date: today,
           expectedDate: sourceQuote?.quote.expiryDate ?? "",
           reference,
-          notes: notes || formDefaults.defaultNotes || "",
-          terms: sourceQuote?.quote.terms ?? formDefaults.defaultTerms ?? "",
           amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
+          ...documentDiscountInputOf(sourceQuote?.quote),
+          ...(sourceQuote ? documentSectionsInputOf(sourceQuote.quote) : { contentSections: [], termsSections: backToBackNote ? [backToBackNote] : [] }),
           lines,
         }}
       />

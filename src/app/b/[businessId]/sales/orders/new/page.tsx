@@ -12,7 +12,10 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getBusinessTodayIso } from "@/core/format";
-import { quoteTermsAsText } from "@/modules/document-sections/sections";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { defaultTermsSections } from "@/modules/document-sections/terms-options";
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 
 export default async function NewOrderPage({
   params,
@@ -24,6 +27,7 @@ export default async function NewOrderPage({
   const { businessId } = await params;
   const query = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "sales-order");
 
   const sourceQuote = query.quoteId ? getSalesQuote(businessId, user.id, query.quoteId) : null;
@@ -90,7 +94,7 @@ export default async function NewOrderPage({
       <div className="mb-7">
         <h1 className="page-title">New Sales Order</h1>
       </div>
-      <SalesOrderForm
+      <SalesOrderForm termsOptions={termsOptions}
         businessId={businessId}
         isPrefilled={Boolean(query.quoteId || query.customerId || query.projectId)}
         customers={customers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
@@ -127,10 +131,9 @@ export default async function NewOrderPage({
           date: today,
           expectedDate: sourceQuote?.quote.expiryDate ?? "",
           reference: sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber || "",
-          notes: formDefaults.defaultNotes ?? "",
-          // The quote's terms sections carry over as text (orders have one terms box).
-          terms: (sourceQuote ? quoteTermsAsText(sourceQuote.quote.termsSections) : "") || formDefaults.defaultTerms || "",
           amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
+          ...documentDiscountInputOf(sourceQuote?.quote),
+          ...(sourceQuote ? documentSectionsInputOf(sourceQuote.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),
           lines,
         }}
       />

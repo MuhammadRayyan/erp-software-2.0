@@ -35,10 +35,9 @@ test("administrator payroll uses the shared footer and preserves input after val
   await page.goto(`/b/${businessId()}/payroll/payslips/new`);
   await expect(page.getByRole("heading", { name: "New Payslip", exact: true })).toBeVisible();
   await page.getByLabel("Period Description").fill("Synthetic monthly payroll");
-  await page.getByRole("button", { name: "Save as Draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Please select an employee" })).toBeVisible();
   await expect(page.getByLabel("Period Description")).toHaveValue("Synthetic monthly payroll");
-  await expect(page.getByRole("button", { name: "Save & Post to Ledger", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
 });
 

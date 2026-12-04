@@ -1,3 +1,4 @@
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { listPaymentBankAccounts } from "@/modules/banking/bank-account-service";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
@@ -17,10 +18,13 @@ import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export default async function EditInvoicePage({ params }: { params: Promise<{ businessId: string; invoiceId: string }> }) {
   const { businessId, invoiceId } = await params;
   const { user, access } = await requireModule(businessId, "sales");
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
   const record = getInvoice(businessId, user.id, invoiceId);
   if (!record) notFound();
   if (record.invoice.documentStatus === "void") {
@@ -57,7 +61,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       ]}
     />
     <div className="mb-7"><h1 className="page-title">Edit Sales Invoice</h1></div>
-    <InvoiceForm
+    <InvoiceForm termsOptions={termsOptions}
       businessId={businessId}
       invoiceId={invoiceId}
       documentStatus={record.invoice.documentStatus}
@@ -91,9 +95,9 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
         paymentBankAccountId: record.invoice.paymentBankAccountId ?? "",
         dueDate: record.invoice.dueDate,
         reference: record.invoice.reference ?? "",
-        notes: record.invoice.notes ?? "",
-        terms: record.invoice.terms ?? "",
         amountsIncludeTax: record.invoice.amountsIncludeTax,
+        ...documentDiscountInputOf(record.invoice),
+        ...documentSectionsInputOf(record.invoice),
         salesOrderId: record.invoice.salesOrderId ?? "",
         quoteId: (record.invoice as any).quoteId ?? "",
         lines: record.lines.map((line: any) => ({

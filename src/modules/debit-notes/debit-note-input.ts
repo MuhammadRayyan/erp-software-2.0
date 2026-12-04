@@ -1,10 +1,11 @@
+import { documentSectionsShape } from "@/modules/document-sections/sections";
 ﻿import { z } from "zod";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
   moneySchema,
   projectIdField,
   quantitySchema,
-  amountsIncludeTaxSchema, 
+  amountsIncludeTaxSchema, documentDiscountShape, 
   discountTypeSchema, 
   discountValueSchema 
 } from "@/core/validation/document-schemas";
@@ -26,6 +27,8 @@ export const debitNoteInputSchema = z.object({
   projectId: projectIdField,
   purchaseInvoiceId: z.union([z.literal(""), z.string().uuid("Choose a posted invoice")]).optional().nullable(),
   amountsIncludeTax: amountsIncludeTaxSchema,
+  ...documentDiscountShape,
+  ...documentSectionsShape,
   date: z.iso.date("Enter a valid debit note date"),
   taxDate: z.union([z.literal(""), z.iso.date("Enter a valid VAT tax date")]).optional().default(""),
   reference: z.string().trim().max(100).optional().default(""),

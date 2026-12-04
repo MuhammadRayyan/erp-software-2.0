@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SplitActionButton } from "@/components/ui/split-action-button";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
@@ -770,14 +769,7 @@ export function SettlementAllocationForm({
         )}
       </section>
 
-      <DocumentFormFooter
-        onCancel={() => router.push(cancelHref)}
-        totals={{
-          totalMinor: totalAmountMinor,
-          currencyCode,
-          minorUnit,
-        }}
-      >
+      <DocumentFormFooter onCancel={() => router.push(cancelHref)}>
         {mustSubmitForApproval ? (
           <Button
             permission="create"
@@ -787,21 +779,14 @@ export function SettlementAllocationForm({
             {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Submit for Approval
           </Button>
         ) : (
-          <SplitActionButton
-            label={copy.submitLabel}
+          <Button
             permission={["create", "post"]}
             type="button"
-            loading={isSubmitting}
-            disabled={isOverAllocated}
-            onPrimaryClick={handleSubmit((v) => submit(v, "view"), focusFirstInvalidField)}
-            options={[
-              {
-                label: "Post & Record Another",
-                description: isReceipt ? "Post this receipt and start another" : "Post this payment and start another",
-                onSelect: handleSubmit((v) => submit(v, "new"), focusFirstInvalidField),
-              },
-            ]}
-          />
+            disabled={isSubmitting || isOverAllocated}
+            onClick={handleSubmit((v) => submit(v), focusFirstInvalidField)}
+          >
+            {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} {copy.submitLabel}
+          </Button>
         )}
       </DocumentFormFooter>
     </form>

@@ -5,9 +5,10 @@ import { BookOpenText } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { deleteDebitNoteAction, duplicateDebitNoteAction, voidDebitNoteAction } from "./actions";
+import { deleteDebitNoteAction, duplicateDebitNoteAction, voidDebitNoteAction, postDraftDebitNoteAction } from "./actions";
 import type { DebitNoteStatus } from "./debit-note-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
+import { PostDocumentButton } from "@/components/documents/post-document-button";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { useActionPermission } from "@/components/permissions-provider";
 
@@ -33,6 +34,7 @@ export function DebitNoteViewActions({
   return (
     <>
       <DocumentViewActions
+        extraPrimaryActions={documentStatus === "draft" ? <PostDocumentButton label="Post Debit Note" success="Debit note posted." action={() => postDraftDebitNoteAction(businessId, noteId)} /> : undefined}
         documentNumber={debitNoteNumber}
         documentType="Debit Note"
         editHref={documentStatus !== "void" ? `/b/${businessId}/purchases/debit-notes/${noteId}/edit` : undefined}

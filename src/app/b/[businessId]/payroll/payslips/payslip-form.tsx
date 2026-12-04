@@ -1,7 +1,8 @@
 "use client";
 
+
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { LoaderCircle, Plus, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -290,7 +291,7 @@ export function PayslipForm({
   const deductionsTotal = addMinor(lines.filter(line => line.type === "deduction").map(line => previewMinor(line.amount)));
   const netPay = addMinor([grossTotal, -deductionsTotal]);
 
-  const handleSubmit = async (autoPost: boolean) => {
+  const handleSubmit = async () => {
     setError(null);
 
     if (!employeeId) {
@@ -318,7 +319,7 @@ export function PayslipForm({
       date,
       periodDescription: periodDescription.trim() || null,
       notes: notes.trim() || null,
-      autoPost,
+      autoPost: false,
       lines: lines.map((l, pos) => ({
         id: l.id,
         itemId: l.itemId || null,
@@ -677,23 +678,9 @@ export function PayslipForm({
       </div>
 
       <DocumentFormFooter onCancel={() => router.push(`/b/${businessId}/payroll/payslips`)} status="draft">
-        <div className="flex items-center gap-2">
-          <Button press permission={"save"}
-            type="button"
-            variant="secondary"
-            onClick={() => handleSubmit(false)}
-            disabled={loading}
-          >
-            {loading ? "Saving..." : "Save as Draft"}
-          </Button>
-          <Button permission={["save", "post"]}
-            type="button"
-            onClick={() => handleSubmit(true)}
-            disabled={loading}
-          >
-            {loading ? "Saving..." : "Save & Post to Ledger"}
-          </Button>
-        </div>
+        <Button press permission={"save"} type="button" onClick={() => handleSubmit()} disabled={loading}>
+          {loading && <LoaderCircle className="size-4 animate-spin" />} Save draft
+        </Button>
       </DocumentFormFooter>
     </div>
   );

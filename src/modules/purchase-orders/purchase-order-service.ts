@@ -120,7 +120,7 @@ export function getPurchaseOrder(businessId: string, userId: string, orderId: st
   if (!header) return null;
   const lines = context.db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.purchaseOrderId, orderId)).orderBy(asc(purchaseOrderLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
-  const relatedInvoices = context.sqlite.prepare("SELECT id, internal_number, document_status, total_minor FROM purchase_invoices WHERE purchase_order_id = ? ORDER BY created_at DESC").all(orderId) as { id: string; internal_number: string; document_status: string; total_minor: number }[];
+  const relatedInvoices = context.sqlite.prepare("SELECT id, internal_number, document_status, total_minor FROM purchase_invoices WHERE purchase_order_id = ? AND document_status <> 'void' ORDER BY created_at DESC").all(orderId) as { id: string; internal_number: string; document_status: string; total_minor: number }[];
   const receivedRows = context.sqlite.prepare(`SELECT grl.purchase_order_line_id AS line_id, SUM(grl.quantity_micros) AS received_micros FROM goods_receipt_lines grl INNER JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id AND gr.document_status = 'posted' WHERE gr.purchase_order_id = ? GROUP BY grl.purchase_order_line_id`).all(orderId) as { line_id: string; received_micros: number }[];
   const receivedByLine = new Map(receivedRows.map((row) => [row.line_id, row.received_micros]));
   const goodsReceipts = context.sqlite.prepare("SELECT id, receipt_number, date, document_status FROM goods_receipts WHERE purchase_order_id = ? ORDER BY date DESC, created_at DESC").all(orderId) as { id: string; receipt_number: string; date: string; document_status: string }[];

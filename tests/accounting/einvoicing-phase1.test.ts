@@ -157,6 +157,18 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
       ]],
       ["VAT point before the issue date, PO number and payment terms", [{ unitPrice: "640.00" }], { taxDate: "2026-11-18", reference: "PO-7781", terms: "Payable within 30 days" }],
       ["card payment", [{ unitPrice: "99.00" }], { paymentMeansCode: "54", paymentBankAccountId: "" }],
+      ["discount on the total (percentage) over S, Z, E and O lines with line discounts", [
+        { quantity: "2.5", unitPrice: "100.00", discountType: "percentage", discountValue: "10" },
+        { unitPrice: "250.00", taxCodeId: zero },
+        { unitPrice: "300.00", taxCodeId: exempt, description: "Exempt financial service" },
+        { unitPrice: "50.00", taxCodeId: outOfScope, description: "Disbursement" },
+      ], { documentDiscountType: "percentage", documentDiscountValue: "7.5" }],
+      ["discount on the total (fixed) with odd fils over many lines", Array.from({ length: 13 }, (_, i) => ({ description: `Line ${i + 1}`, quantity: "1", unitPrice: (0.1 + i * 0.37).toFixed(2) })), { documentDiscountType: "fixed", documentDiscountValue: "1.01" }],
+      ["discount on the total, tax-inclusive prices", [
+        { quantity: "3", unitPrice: "105.00", discountType: "percentage", discountValue: "5" },
+        { quantity: "1.75", unitPrice: "49.99" },
+        { unitPrice: "80.00", taxCodeId: zero },
+      ], { amountsIncludeTax: true, documentDiscountType: "fixed", documentDiscountValue: "25.25" }],
     ];
     for (const [label, lines, extra] of scenarios) {
       const id = post(lines, extra);
@@ -165,6 +177,10 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
       assert.ok(row.xml_payload && row.payload_hash, `${label}: XML stored`);
       assertOfficiallyValid(row.xml_payload!, label);
       if (label.startsWith("out-of-scope")) assert.match(row.xml_payload!, /<cbc:InvoiceTypeCode>480</);
+      if (label.startsWith("discount on the total")) {
+        assert.match(row.xml_payload!, /<cac:AllowanceCharge>\s*<cbc:ChargeIndicator>false<\/cbc:ChargeIndicator>\s*<cbc:AllowanceChargeReasonCode>95</, `${label}: document level allowance`);
+        assert.match(row.xml_payload!, /<cbc:AllowanceTotalAmount currencyID="AED">/, `${label}: allowance total`);
+      }
       if (label.startsWith("VAT point")) assert.match(row.xml_payload!, /<cbc:TaxPointDate>2026-11-18</);
       assert.equal(row.report_due_date, label.startsWith("VAT point") ? "2026-12-08" : "2026-12-10", `${label}: 14 business days from the VAT point date`);
     }

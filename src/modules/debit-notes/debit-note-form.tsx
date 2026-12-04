@@ -1,10 +1,12 @@
 "use client";
+
+import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
+import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LoaderCircle } from "lucide-react";
+
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
-import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,9 +17,10 @@ import {
   type DebitNoteInput,
 } from "./debit-note-input";
 import type { DebitNoteStatus } from "./debit-note-service";
-import { DocumentFormFooter } from "@/components/document-form-footer";
+import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
 import {
-  DocumentColumnToggles,
+  DocumentPricingOptions,
+  LineColumnsMenu,
   DocumentLineTable,
   DocumentWorkspaceLayout,
   IsolatedDocumentTotals,
@@ -61,7 +64,9 @@ export function DebitNoteForm({
   projects,
   currency,
   initial,
+  termsOptions = [],
 }: {
+  termsOptions?: TermsSectionOption[];
   businessId: string;
   noteId?: string;
   documentStatus?: DebitNoteStatus;
@@ -106,6 +111,7 @@ export function DebitNoteForm({
   } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: true, lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -187,12 +193,21 @@ export function DebitNoteForm({
       intent,
     );
     applyServerFieldErrors(setError, result.fieldErrors);
+    const sectionError = sectionServerError(result.fieldErrors);
+    if (sectionError) setServerError(sectionError);
     if (result.error) setServerError(result.error);
   }
 
   const cancelHref = noteId
     ? `/b/${businessId}/purchases/debit-notes/${noteId}`
     : `/b/${businessId}/purchases/debit-notes`;
+
+  // Sections have no inline error slot: say what is wrong above the form.
+  function onInvalid(formErrors: Parameters<typeof focusFirstInvalidField>[0]) {
+    const sectionError = sectionFormError(formErrors as Record<string, unknown>);
+    if (sectionError) setServerError(sectionError);
+    focusFirstInvalidField(formErrors);
+  }
 
   return (
     <>
@@ -341,23 +356,10 @@ export function DebitNoteForm({
           )}
         </div>
       }
+      beforeLines={sectionSlots.beforeLines}
+      afterLines={sectionSlots.afterLines}
       linesTitle="Debited items"
-      linesActions={
-        <div className="flex items-center gap-2">
-          <Label htmlFor="globalTax" className="text-sm font-medium whitespace-nowrap">Default Tax:</Label>
-          <div className="w-44">
-            <Combobox
-              id="globalTax"
-              options={taxOptions}
-              value={globalTaxCodeId}
-              onValueChange={updateGlobalTax}
-              size="sm"
-              placeholder="Default Tax"
-              searchPlaceholder="Search tax..."
-            />
-          </div>
-        </div>
-      }
+      linesActions={<LineColumnsMenu {...colVis.togglesProps} />}
       lines={
         <DocumentLineTable
           register={register}
@@ -391,17 +393,16 @@ export function DebitNoteForm({
           projects={eligibleProjects}
           currencyCode={currencyCode}
           minorUnit={minorUnit}
-          showTotalsSection={false}
           {...colVis.tableProps}
         />
       }
       bottomLeft={
-        <DocumentColumnToggles
-          {...colVis.togglesProps}
-          control={control}
-          showAmountsIncludeTaxToggle
-          className="max-w-none"
-        />
+        <DocumentPricingOptions
+            control={control}
+            defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
+            showAmountsIncludeTaxToggle
+            showDocumentDiscount
+          />
       }
       bottomRight={
         <IsolatedDocumentTotals
@@ -411,49 +412,16 @@ export function DebitNoteForm({
           minorUnit={minorUnit}
         />
       }
+      afterBottom={sectionSlots.termsEditor}
       footer={
-        <DocumentFormFooter
-          onCancel={() => router.push(cancelHref)}
-          status={documentStatus}
-          liveTotals={{
-            control,
-            taxCodes,
-            currencyCode,
-            minorUnit,
-          }}
-        >
-          {documentStatus === "posted" ? (
-            <Button
-              permission={["save", "post"]}
-              type="button"
-              disabled={isSubmitting}
-              onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}
-            >
-              {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}{" "}
-              Update Posted Debit Note
-            </Button>
-          ) : (
-            <div className="flex gap-2">
-              <Button press
-                permission={"save"}
-                type="button"
-                variant="secondary"
-                disabled={isSubmitting}
-                onClick={handleSubmit((values) => save(values, "draft"), focusFirstInvalidField)}
-              >
-                Save Draft
-              </Button>
-              <Button
-                permission={["save", "post"]}
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}
-              >
-                {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}{" "}
-                Post Debit Note
-              </Button>
-            </div>
-          )}
+        <DocumentFormFooter onCancel={() => router.push(cancelHref)} status={documentStatus}>
+          <DocumentSaveButton
+            issued={documentStatus === "posted"}
+            issuedPermission="post"
+            isSubmitting={isSubmitting}
+            onSaveDraft={handleSubmit((values) => save(values, "draft"), onInvalid)}
+            onSaveChanges={handleSubmit((values) => save(values, "post"), onInvalid)}
+          />
         </DocumentFormFooter>
       }
     />

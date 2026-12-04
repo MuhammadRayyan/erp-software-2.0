@@ -223,6 +223,21 @@ export function generatePintAe104Xml(doc: CanonicalDocument): string {
     });
   }
   if (doc.paymentTerms) w.group("cac:PaymentTerms", () => w.leaf("cbc:Note", doc.paymentTerms!.slice(0, 1000)));
+  // IBG-20: the discount on the total, one allowance per VAT category.
+  for (const allowance of doc.allowances ?? []) {
+    w.group("cac:AllowanceCharge", () => {
+      w.leaf("cbc:ChargeIndicator", "false");
+      w.leaf("cbc:AllowanceChargeReasonCode", allowance.reasonCode);
+      w.leaf("cbc:AllowanceChargeReason", allowance.reason);
+      w.leaf("cbc:Amount", allowance.amount, AED);
+      // Allowance VAT category (ibt-95/96): a rate for every category but O, 0 for E (aligned-ibrp-e-06); no exemption reason.
+      w.group("cac:TaxCategory", () => {
+        w.leaf("cbc:ID", allowance.vat.category);
+        if (allowance.vat.category !== "O") w.leaf("cbc:Percent", allowance.vat.category === "E" ? "0.00" : allowance.vat.rate ?? "0.00");
+        w.group("cac:TaxScheme", () => w.leaf("cbc:ID", "VAT"));
+      });
+    });
+  }
   w.group("cac:TaxTotal", () => {
     w.leaf("cbc:TaxAmount", doc.totals.tax, AED);
     for (const group of doc.vatBreakdown) {
@@ -237,6 +252,7 @@ export function generatePintAe104Xml(doc: CanonicalDocument): string {
     w.leaf("cbc:LineExtensionAmount", doc.totals.lineExtension, AED);
     w.leaf("cbc:TaxExclusiveAmount", doc.totals.taxExclusive, AED);
     w.leaf("cbc:TaxInclusiveAmount", doc.totals.taxInclusive, AED);
+    if (doc.totals.allowanceTotal) w.leaf("cbc:AllowanceTotalAmount", doc.totals.allowanceTotal, AED);
     w.leaf("cbc:PayableAmount", doc.totals.payable, AED);
   });
   for (const line of doc.lines) writeLine(w, doc, line);

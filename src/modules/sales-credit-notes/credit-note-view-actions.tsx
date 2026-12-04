@@ -5,9 +5,10 @@ import { BookOpenText } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { deleteCreditNoteAction, duplicateCreditNoteAction, voidCreditNoteAction } from "./actions";
+import { deleteCreditNoteAction, duplicateCreditNoteAction, voidCreditNoteAction, postDraftCreditNoteAction } from "./actions";
 import type { CreditNoteStatus } from "./credit-note-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
+import { PostDocumentButton } from "@/components/documents/post-document-button";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { useActionPermission } from "@/components/permissions-provider";
 import { useState } from "react";
@@ -37,6 +38,7 @@ export function CreditNoteViewActions({
   return (
     <>
       <DocumentViewActions
+        extraPrimaryActions={documentStatus === "draft" ? <PostDocumentButton label="Post Credit Note" success="Credit note posted." action={() => postDraftCreditNoteAction(businessId, noteId)} /> : undefined}
         documentNumber={creditNoteNumber}
         documentType="Credit Note"
         editHref={documentStatus !== "void" && !eInvoiceLock ? `/b/${businessId}/sales/credit-notes/${noteId}/edit` : undefined}

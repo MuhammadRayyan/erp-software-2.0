@@ -1,3 +1,4 @@
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
@@ -14,10 +15,13 @@ import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export default async function EditPurchaseOrderPage({ params }: { params: Promise<{ businessId: string; orderId: string }> }) {
   const { businessId, orderId } = await params;
   const { user, access } = await requireModule(businessId, "purchases");
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
   const record = getPurchaseOrder(businessId, user.id, orderId);
   if (!record) notFound();
   if (record.order.status === "pending_approval") {
@@ -67,7 +71,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
       <div className="mb-7">
         <h1 className="page-title">Edit Purchase Order</h1>
       </div>
-      <PurchaseOrderForm
+      <PurchaseOrderForm termsOptions={termsOptions}
         businessId={businessId}
         orderId={orderId}
         status={record.order.status}
@@ -91,9 +95,9 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
           date: record.order.date,
           expectedDate: record.order.expectedDate ?? "",
           reference: record.order.reference ?? "",
-          notes: record.order.notes ?? "",
-          terms: record.order.terms ?? "",
           amountsIncludeTax: record.order.amountsIncludeTax,
+          ...documentDiscountInputOf(record.order),
+          ...documentSectionsInputOf(record.order),
           lines: record.lines.map((line: any) => ({
             itemId: line.itemId ?? "",
             description: line.description,

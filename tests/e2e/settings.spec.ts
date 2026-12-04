@@ -106,7 +106,8 @@ test.describe('Settings Module', () => {
 
     // Check payment terms input and toggle
     await page.locator('#defaultPaymentTermsDays').fill('45');
-    await page.locator('#defaultNotes').fill('Thank you for choosing us.');
+    // Notes and terms come from Settings → Terms & conditions for commercial documents.
+    await expect(page.locator('#defaultNotes')).toHaveCount(0);
     await page.getByRole('button', { name: /Save defaults/i }).click();
     await expect(page.getByText(/Form defaults saved/i)).toBeVisible();
   });

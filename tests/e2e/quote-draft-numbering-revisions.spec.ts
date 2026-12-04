@@ -18,7 +18,7 @@ test.describe("Quote draft numbering and revisions", () => {
     await selectComboboxByIndex(page, page.getByRole("combobox", { name: "Customer" }), 0);
     await page.getByLabel("Line 1 description").fill("Revision flow work");
     await page.getByLabel("Line 1 unit price").fill("100");
-    await page.getByRole("button", { name: "Save Draft Quote" }).click();
+    await page.getByRole("button", { name: "Save draft" }).click();
 
     // Draft: a draft reference, no New Revision.
     await expect(heading(page)).toHaveText(/^DRAFT-SQ-\d+$/);

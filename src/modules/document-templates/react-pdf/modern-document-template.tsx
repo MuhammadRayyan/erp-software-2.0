@@ -173,6 +173,18 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
             <Text style={{ color: colors.muted }}>Subtotal</Text>
             <Text>{data.subtotal}</Text>
           </View>
+          {data.discount ? (
+            <>
+            <View style={styles.totalsRow}>
+              <Text style={{ color: colors.muted }}>{data.discountLabel}</Text>
+              <Text>-{data.discount}</Text>
+            </View>
+            <View style={styles.totalsRow}>
+              <Text style={{ color: colors.muted }}>Taxable amount</Text>
+              <Text>{data.taxableAmount}</Text>
+            </View>
+            </>
+          ) : null}
           {variant.showTax && settings.showTaxColumn !== false && (
             <View style={styles.totalsRow}>
               <Text style={{ color: colors.muted }}>VAT</Text>

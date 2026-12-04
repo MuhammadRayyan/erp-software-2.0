@@ -1,4 +1,4 @@
-import { findDocumentByReference } from "@/modules/documents/engine/document-sql";
+import { findDocumentByReference, UNLINKABLE_ORDER_STATUSES, UNLINKABLE_QUOTE_STATUSES } from "@/modules/documents/engine/document-sql";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
@@ -44,7 +44,7 @@ import {
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { getCustomerUnallocatedCredit, receiptConfig } from "@/modules/receipts/receipt-service";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -128,6 +128,7 @@ function insertLines(
     netAmountMinor: line.netAmountMinor,
     taxAmountMinor: line.taxAmountMinor,
     grossAmountMinor: line.grossAmountMinor,
+    ...documentDiscountLineFields(line),
     position: line.lineIndex,
   }));
   db.insert(salesInvoiceLines).values(linesArray).run();
@@ -717,8 +718,8 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
 
 function resolveOrderAndQuoteFromReference(sqlite: any, reference?: string | null, customerId?: string | null): { orderId: string | null; quoteId: string | null } {
   return {
-    orderId: findDocumentByReference(sqlite, reference, { table: "sales_orders", numberColumn: "order_number", partyColumn: "customer_id", partyId: customerId }),
-    quoteId: findDocumentByReference(sqlite, reference, { table: "sales_quotes", numberColumn: "quote_number", partyColumn: "customer_id", partyId: customerId }),
+    orderId: findDocumentByReference(sqlite, reference, { table: "sales_orders", numberColumn: "order_number", partyColumn: "customer_id", partyId: customerId, rootColumn: "root_order_id", excludeStatuses: { column: "document_status", values: UNLINKABLE_ORDER_STATUSES } }),
+    quoteId: findDocumentByReference(sqlite, reference, { table: "sales_quotes", numberColumn: "quote_number", partyColumn: "customer_id", partyId: customerId, rootColumn: "root_quote_id", excludeStatuses: { column: "document_status", values: UNLINKABLE_QUOTE_STATUSES } }),
   };
 }
 
@@ -745,7 +746,7 @@ export function createInvoice(
     enforceVatPolicy: true,
   });
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true });
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax });
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data) });
   const totals = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
 
@@ -830,6 +831,8 @@ export function createInvoice(
         now,
       );
     if (isDraftReference) context.sqlite.prepare("UPDATE sales_invoices SET draft_number = ? WHERE id = ?").run(invoiceNumber, id);
+    saveDocumentDiscountHeader(context.sqlite, "sales_invoices", id, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
+    saveDocumentSections(context.sqlite, "sales_invoices", id, data);
     insertLines(context.db, id, lines);
     savePaymentInstructions(context.sqlite, id, data);
     saveLineCustomFieldValuesInTransaction(
@@ -1014,7 +1017,7 @@ export function updateInvoice(
   }
   // Issued invoices keep the VAT rounding they were calculated with (D3); drafts move to the current method.
   const calculationVersion = calculationVersionFor(current);
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, calculationVersion });
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: true, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion });
   const totals = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
   if (totals.totalMinor < allocatedMinor) {
@@ -1183,6 +1186,8 @@ export function updateInvoice(
       context.sqlite.prepare("SELECT id FROM sales_invoice_lines WHERE invoice_id = ?").all(invoiceId) as { id: string }[]
     ).map((r) => r.id);
     context.sqlite.prepare("DELETE FROM sales_invoice_lines WHERE invoice_id = ?").run(invoiceId);
+    saveDocumentDiscountHeader(context.sqlite, "sales_invoices", invoiceId, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
+    saveDocumentSections(context.sqlite, "sales_invoices", invoiceId, data);
     insertLines(context.db, invoiceId, lines);
     context.sqlite.prepare("UPDATE sales_invoices SET calculation_version = ? WHERE id = ?").run(calculationVersion, invoiceId);
     // Callers that rebuild the input without payment fields keep the stored ones.
@@ -1410,6 +1415,8 @@ export function duplicateInvoice(businessId: string, userId: string, invoiceId: 
       notes: record.invoice.notes ?? "",
       terms: record.invoice.terms ?? "",
       amountsIncludeTax: Boolean(record.invoice.amountsIncludeTax),
+      ...documentDiscountInputOf(record.invoice),
+      ...documentSectionsInputOf(record.invoice),
       lines: record.lines.map((line) => ({
         itemId: line.itemId ?? "",
         description: line.description,
@@ -1521,6 +1528,8 @@ function buildInvoiceInputFromRecord(
     salesOrderId: record.invoice.salesOrderId ?? "",
     quoteId: record.invoice.quoteId ?? "",
     amountsIncludeTax: Boolean(record.invoice.amountsIncludeTax),
+    ...documentDiscountInputOf(record.invoice),
+    ...documentSectionsInputOf(record.invoice),
     lines: record.lines.map((line) => ({
       itemId: line.itemId ?? "",
       description: line.description,
@@ -1613,6 +1622,8 @@ export type { BatchActionResult } from "@/modules/shared/batch";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { getBusinessTodayIso } from "@/core/format";
 import { addDaysIso } from "@/modules/tax/uae-vat-config";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export function batchPostInvoices(
   businessId: string,

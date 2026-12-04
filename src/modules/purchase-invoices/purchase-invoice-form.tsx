@@ -1,17 +1,18 @@
 "use client";
+
+import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
+import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Coins, LoaderCircle } from "lucide-react";
+
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
-import { Button } from "@/components/ui/button";
-import { SplitActionButton } from "@/components/ui/split-action-button";
-import { Checkbox } from "@/components/ui/checkbox";
+
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+
 import { Label } from "@/components/ui/label";
-import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { getBusinessTodayIso } from "@/core/format";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { savePurchaseInvoiceAction } from "./actions";
 import {
@@ -24,9 +25,10 @@ import {
   type DocumentCurrencyOption,
   type DocumentRateOption,
 } from "@/modules/currency/document-currency-fields";
-import { DocumentFormFooter } from "@/components/document-form-footer";
+import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
 import {
-  DocumentColumnToggles,
+  DocumentPricingOptions,
+  LineColumnsMenu,
   DocumentLineTable,
   DocumentWorkspaceLayout,
   IsolatedDocumentTotals,
@@ -35,7 +37,6 @@ import {
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
-import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
@@ -57,13 +58,6 @@ type ItemOption = {
   purchasePriceMinor: number | null;
   inventoryAssetAccountId: string;
 };
-export type SupplierPrepaymentOption = {
-  paymentId: string;
-  paymentNumber: string;
-  date: string;
-  currencyCode: string;
-  unallocatedAmountMinor: number;
-};
 
 export function PurchaseInvoiceForm({
   businessId,
@@ -80,9 +74,10 @@ export function PurchaseInvoiceForm({
   currencies,
   rates,
   initial,
-  availableSupplierPrepayments,
   lineCustomFields = [],
+  termsOptions = [],
 }: {
+  termsOptions?: TermsSectionOption[];
   businessId: string;
   invoiceId?: string;
   isPrefilled?: boolean;
@@ -97,13 +92,9 @@ export function PurchaseInvoiceForm({
   currencies: DocumentCurrencyOption[];
   rates: DocumentRateOption[];
   initial: PurchaseInvoiceInput;
-  availableSupplierPrepayments?: Record<string, SupplierPrepaymentOption[]>;
   lineCustomFields?: CustomFieldInputDefinition[];
 }) {
   const router = useRouter();
-  const { requiresApproval } = useApprovalPolicy();
-  const canPost = useActionPermission("post");
-  const mustSubmitForApproval = requiresApproval || !canPost;
   const [serverError, setServerError] = useState("");
   const [supplierList, setSupplierList] = useState(suppliers);
   const [projectList, setProjectList] = useState(projects);
@@ -111,7 +102,6 @@ export function PurchaseInvoiceForm({
   useEffect(() => { setSupplierList(suppliers); }, [suppliers]);
   useEffect(() => { setProjectList(projects); }, [projects]);
   useEffect(() => { setItemList(items); }, [items]);
-
 
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
     () =>
@@ -149,6 +139,7 @@ export function PurchaseInvoiceForm({
     isSubmitSuccessful,
   });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -169,21 +160,8 @@ export function PurchaseInvoiceForm({
   const exchangeRateSource = useWatch({ control, name: "exchangeRateSource" }) || "";
   const invoiceDate = useWatch({ control, name: "invoiceDate" }) || "";
   const taxDate = useWatch({ control, name: "taxDate" }) || invoiceDate;
-  const applyAvailablePrepayment = useWatch({ control, name: "applyAvailablePrepayment" });
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
   const baseMinorUnit = currencies.find((entry) => entry.code === currency)?.minorUnit ?? 2;
-
-  const currentPrepayments: SupplierPrepaymentOption[] = (availableSupplierPrepayments?.[supplierId] || []).filter(
-    (p: SupplierPrepaymentOption) => p.currencyCode === currencyCode
-  );
-  const totalAvailablePrepaymentMinor = currentPrepayments.reduce(
-    (s: number, p: SupplierPrepaymentOption) => s + p.unallocatedAmountMinor,
-    0
-  );
-  const availablePrepaymentForTotals =
-    !invoiceId && applyAvailablePrepayment && totalAvailablePrepaymentMinor > 0
-      ? totalAvailablePrepaymentMinor
-      : 0;
 
   const supplierOptions = useMemo<ComboboxOption[]>(
     () => supplierList.map((s) => ({ value: s.id, label: s.name })),
@@ -247,6 +225,8 @@ export function PurchaseInvoiceForm({
       draftRecovery.preserveDraft(values);
     }
     applyServerFieldErrors(setError, result.fieldErrors);
+    const sectionError = sectionServerError(result.fieldErrors);
+    if (sectionError) setServerError(sectionError);
     if (result.error) {
       setError("root.serverError", { message: result.error });
       setServerError(result.error);
@@ -256,6 +236,13 @@ export function PurchaseInvoiceForm({
   const cancelHref = invoiceId
     ? `/b/${businessId}/purchases/invoices/${invoiceId}`
     : `/b/${businessId}/purchases/invoices`;
+
+  // Sections have no inline error slot: say what is wrong above the form.
+  function onInvalid(formErrors: Parameters<typeof focusFirstInvalidField>[0]) {
+    const sectionError = sectionFormError(formErrors as Record<string, unknown>);
+    if (sectionError) setServerError(sectionError);
+    focusFirstInvalidField(formErrors);
+  }
 
   return (
     <>
@@ -270,13 +257,6 @@ export function PurchaseInvoiceForm({
       }
       serverError={serverError}
       headerTitle="Bill details"
-      headerBadge={
-        !invoiceId ? (
-          <span className="text-xs text-muted-foreground font-medium bg-muted/60 px-2 py-0.5 rounded border border-border/50">
-            Internal Bill # Auto-allocated on save
-          </span>
-        ) : undefined
-      }
       header={
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">
@@ -364,40 +344,6 @@ export function PurchaseInvoiceForm({
               )}
             />
           </div>
-
-          {!invoiceId && totalAvailablePrepaymentMinor > 0 && (
-            <div className="md:col-span-3 rounded-lg border border-success/30 bg-success/10 p-3 text-sm">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="flex items-start gap-2.5">
-                  <Coins className="size-5 shrink-0 text-success mt-0.5" />
-                  <div>
-                    <p className="font-semibold text-success">
-                      Supplier Prepayment Balance Available: {formatMoney(totalAvailablePrepaymentMinor, currencyCode, minorUnit)}
-                    </p>
-                    <p className="mt-0.5 text-xs text-success">
-                      {currentPrepayments.length === 1
-                        ? `Payment ${currentPrepayments[0].paymentNumber} (${formatDate(currentPrepayments[0].date)}) has unallocated advance funds.`
-                        : `${currentPrepayments.length} payments have unallocated advance funds. Prepayment will be applied automatically upon posting.`}
-                    </p>
-                  </div>
-                </div>
-                <label className="flex items-center gap-2 cursor-pointer select-none font-medium text-success">
-                  <Controller
-                    control={control}
-                    name="applyAvailablePrepayment"
-                    render={({ field }) => (
-                      <Checkbox
-                        checked={Boolean(field.value)}
-                        onCheckedChange={(checked) => field.onChange(Boolean(checked))}
-                        aria-label="Apply prepayment upon posting"
-                      />
-                    )}
-                  />
-                  <span className="text-xs sm:text-sm">Apply prepayment upon posting</span>
-                </label>
-              </div>
-            </div>
-          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="invoiceDate">Invoice date</Label>
@@ -489,23 +435,10 @@ export function PurchaseInvoiceForm({
           </div>
         </div>
       }
+      beforeLines={sectionSlots.beforeLines}
+      afterLines={sectionSlots.afterLines}
       linesTitle="Line items"
-      linesActions={
-        <div className="flex items-center gap-2">
-          <Label htmlFor="globalTax" className="text-sm font-medium whitespace-nowrap">Default Tax:</Label>
-          <div className="w-44">
-            <Combobox
-              id="globalTax"
-              options={taxOptions}
-              value={globalTaxCodeId}
-              onValueChange={updateGlobalTax}
-              size="sm"
-              placeholder="Default Tax"
-              searchPlaceholder="Search tax..."
-            />
-          </div>
-        </div>
-      }
+      linesActions={<LineColumnsMenu {...colVis.togglesProps} />}
       lines={
         <DocumentLineTable
           register={register}
@@ -541,33 +474,18 @@ export function PurchaseInvoiceForm({
           currencyCode={currencyCode}
           minorUnit={minorUnit}
           lineCustomFields={lineCustomFields}
-          showTotalsSection={false}
           {...colVis.tableProps}
         />
       }
       bottomLeft={
         <>
-          <DocumentColumnToggles
-            {...colVis.togglesProps}
+          <DocumentPricingOptions
             control={control}
+            defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
             showAmountsIncludeTaxToggle
-            className="max-w-none"
+            showDocumentDiscount
           />
 
-          <div className="form-section grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="notes">
-                Notes
-              </Label>
-              <Textarea id="notes" rows={2} placeholder="Notes..." {...register("notes")} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="terms">
-                Terms &amp; conditions
-              </Label>
-              <Textarea id="terms" rows={2} placeholder="Payment terms, delivery instructions..." {...register("terms")} />
-            </div>
-          </div>
         </>
       }
       bottomRight={
@@ -576,82 +494,22 @@ export function PurchaseInvoiceForm({
           taxCodes={taxCodes}
           currencyCode={currencyCode}
           minorUnit={minorUnit}
-          availableCreditMinor={availablePrepaymentForTotals}
           creditLabel="Supplier prepayment"
           baseCurrencyCode={currency}
           baseMinorUnit={baseMinorUnit}
           exchangeRateToBase={exchangeRateToBase}
         />
       }
+      afterBottom={sectionSlots.termsEditor}
       footer={
-        <DocumentFormFooter
-          onCancel={() => router.push(cancelHref)}
-          status={documentStatus}
-          liveTotals={{
-            control,
-            taxCodes,
-            currencyCode,
-            minorUnit,
-            availableCreditMinor: availablePrepaymentForTotals,
-          }}
-        >
-          {documentStatus === "posted" ? (
-            <Button
-              permission={["save", "post"]}
-              type="button"
-              disabled={isSubmitting}
-              onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}
-            >
-              {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Save changes
-            </Button>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button press
-                permission={"save"}
-                variant="secondary"
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleSubmit((values) => save(values, "draft"), focusFirstInvalidField)}
-              >
-                {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}{" "}
-                {invoiceId ? "Save Draft" : "Save Draft Bill"}
-              </Button>
-              {mustSubmitForApproval ? (
-                <Button
-                  permission={"save"}
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={handleSubmit((values) => save(values, "submit_approval"), focusFirstInvalidField)}
-                >
-                  {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Submit for Approval
-                </Button>
-              ) : !invoiceId ? (
-                <SplitActionButton
-                  label="Create & Post"
-                  permission={["save", "post"]}
-                  loading={isSubmitting}
-                  onPrimaryClick={handleSubmit((values) => save(values, "post", "view"), focusFirstInvalidField)}
-                  options={[
-                    {
-                      label: "Create, Post & New",
-                      description: "Post this bill and start a new one right away",
-                      onSelect: handleSubmit((values) => save(values, "post", "new"), focusFirstInvalidField),
-                    },
-                  ]}
-                />
-              ) : (
-                <Button
-                  permission={["save", "post"]}
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}
-                >
-                  {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}{" "}
-                  Save &amp; Post
-                </Button>
-              )}
-            </div>
-          )}
+        <DocumentFormFooter onCancel={() => router.push(cancelHref)} status={documentStatus}>
+          <DocumentSaveButton
+            issued={documentStatus === "posted"}
+            issuedPermission="post"
+            isSubmitting={isSubmitting}
+            onSaveDraft={handleSubmit((values) => save(values, "draft"), onInvalid)}
+            onSaveChanges={handleSubmit((values) => save(values, "post"), onInvalid)}
+          />
         </DocumentFormFooter>
       }
     />

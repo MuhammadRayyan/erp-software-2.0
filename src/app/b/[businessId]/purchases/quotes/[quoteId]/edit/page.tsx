@@ -1,3 +1,4 @@
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
@@ -11,6 +12,8 @@ import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export default async function EditPurchaseQuotePage({
   params,
@@ -19,6 +22,7 @@ export default async function EditPurchaseQuotePage({
 }) {
   const { businessId, quoteId } = await params;
   const { user, access } = await requireModule(businessId, "purchases");
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
   const record = getPurchaseQuote(businessId, user.id, quoteId);
   if (!record) notFound();
   if (["accepted", "cancelled", "superseded"].includes(record.quote.documentStatus)) notFound();
@@ -49,7 +53,7 @@ export default async function EditPurchaseQuotePage({
       <div className="mb-7">
         <h1 className="page-title">Edit Purchase Quote</h1>
       </div>
-      <PurchaseQuoteForm
+      <PurchaseQuoteForm termsOptions={termsOptions}
         businessId={businessId}
         quoteId={quoteId}
         status={record.quote.documentStatus}
@@ -86,9 +90,9 @@ export default async function EditPurchaseQuotePage({
           date: record.quote.quoteDate,
           expiryDate: record.quote.expiryDate ?? "",
           reference: record.quote.reference ?? "",
-          notes: record.quote.notes ?? "",
-          terms: record.quote.terms ?? "",
           amountsIncludeTax: record.quote.amountsIncludeTax,
+          ...documentDiscountInputOf(record.quote),
+          ...documentSectionsInputOf(record.quote),
           lines: record.lines.map((line: any) => ({
             itemId: line.itemId ?? "",
             description: line.description,

@@ -9,7 +9,6 @@ export interface DocumentWorkspaceLayoutProps {
   serverError?: string | null;
   headerTitle: string;
   headerSubtitle?: string;
-  headerBadge?: ReactNode;
   header: ReactNode;
   linesTitle?: string;
   linesSubtitle?: string;
@@ -33,7 +32,6 @@ export function DocumentWorkspaceLayout({
   serverError,
   headerTitle,
   headerSubtitle,
-  headerBadge,
   header,
   linesTitle = "Line items",
   linesSubtitle,
@@ -65,7 +63,6 @@ export function DocumentWorkspaceLayout({
               <p className="mt-0.5 text-sm text-muted-foreground">{headerSubtitle}</p>
             )}
           </div>
-          {headerBadge}
         </div>
         <div className="mt-4">{header}</div>
       </section>

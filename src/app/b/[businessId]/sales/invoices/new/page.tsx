@@ -16,7 +16,7 @@ import { getSalesOrder, listSalesOrders } from "@/modules/sales-orders/sales-ord
 import { InvoiceForm } from "@/modules/sales-invoices/invoice-form";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
-import { getAllCustomersUnallocatedCredit } from "@/modules/receipts/receipt-service";
+
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
@@ -26,7 +26,10 @@ import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 
 import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
 import { getBusinessTodayIso } from "@/core/format";
-import { quoteTermsAsText } from "@/modules/document-sections/sections";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { defaultTermsSections } from "@/modules/document-sections/terms-options";
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 
 export default async function NewInvoicePage({
   params,
@@ -38,6 +41,7 @@ export default async function NewInvoicePage({
   const { businessId } = await params;
   const query = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
 
   const sourceQuote = query.quoteId ? getSalesQuote(businessId, user.id, query.quoteId) : null;
   const sourceOrder = query.orderId ? getSalesOrder(businessId, user.id, query.orderId) : null;
@@ -73,7 +77,6 @@ export default async function NewInvoicePage({
   const paymentBankAccounts = listPaymentBankAccounts(businessId, user.id);
   const einvoiceSettings = getEInvoiceSettings(businessId, user.id);
   const einvoiceDefaults = { default_payment_means_code: einvoiceSettings.defaultPaymentMeansCode, default_payment_bank_account_id: einvoiceSettings.defaultPaymentBankAccountId };
-  const availableCustomerCredits = getAllCustomersUnallocatedCredit(businessId, user.id);
 
   const selectedProject =
     (sourceOrder?.order.projectId ? projects.find((p) => p.id === sourceOrder.order.projectId) : null) ??
@@ -162,7 +165,7 @@ export default async function NewInvoicePage({
         <h1 className="page-title">New Sales Invoice</h1>
       </div>
       {ready ? (
-        <InvoiceForm
+        <InvoiceForm termsOptions={termsOptions}
           key={query.fresh ?? "new"}
           businessId={businessId}
           isPrefilled={Boolean(query.quoteId || query.orderId || query.customerId || query.projectId)}
@@ -225,21 +228,15 @@ export default async function NewInvoicePage({
               sourceOrder?.order.orderNumber ??
               (sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber) ??
               "",
-            notes: sourceOrder?.order.notes ?? formDefaults.defaultNotes ?? "",
-            terms: sourceOrder?.order.terms ?? ((sourceQuote ? quoteTermsAsText(sourceQuote.quote.termsSections) : "") || formDefaults.defaultTerms || ""),
             amountsIncludeTax: sourceOrder
               ? Boolean(sourceOrder.order.amountsIncludeTax)
               : sourceQuote
               ? Boolean(sourceQuote.quote.amountsIncludeTax)
               : Boolean(formDefaults.amountsIncludeTax),
-            applyAvailableCredit: Boolean(
-              selectedCustomerId && (availableCustomerCredits[selectedCustomerId]?.length ?? 0) > 0
-            ),
-            applyCreditReceiptId: "",
-            applyCreditAmount: "",
+            ...documentDiscountInputOf(sourceOrder?.order ?? sourceQuote?.quote),
+            ...(sourceOrder || sourceQuote ? documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),
             lines,
           }}
-          availableCustomerCredits={availableCustomerCredits}
         />
       ) : (
         <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">

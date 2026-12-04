@@ -1,4 +1,5 @@
 import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, termsSectionsToPlainText, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
+import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMajorMoney, formatMoney } from "@/core/format";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
@@ -83,6 +84,14 @@ export function resolveDocumentVariant(
   };
 }
 
+/** A document's sections as printed (hidden and empty ones left out). */
+function printableDocumentSections(header: { contentSections?: unknown; termsSections?: unknown }) {
+  return {
+    contentSections: printableContentSections(parseContentSections(header.contentSections ?? null)),
+    termsSections: printableTermsSections(parseDocumentTermsSections(header.termsSections ?? null)),
+  };
+}
+
 export function buildDocumentTemplateData(
   businessId: string,
   userId: string,
@@ -110,6 +119,7 @@ export function buildDocumentTemplateData(
   let foreignDetail: string | undefined = undefined;
   let status: string | undefined = undefined;
   let subtotalMinor = 0;
+  let documentDiscount: { netMinor: number; label: string } | null = null;
   let taxMinor = 0;
   let totalMinor = 0;
   // Unit codes for line units (unit_id on every document line table).
@@ -162,6 +172,8 @@ export function buildDocumentTemplateData(
       foreignDetail = `Rate: 1 ${currency} = ${record.invoice.exchangeRateToBase} ${baseCurrency} (${record.invoice.exchangeRateSource}, ${record.invoice.exchangeRateDate}) • Base Total: ${formatMoney(record.invoice.baseTotalMinor, baseCurrency)} • Base VAT: ${formatMoney(record.invoice.baseTaxMinor, baseCurrency)}`;
     }
     subtotalMinor = record.invoice.subtotalMinor;
+    documentDiscount = documentDiscountSummary(record.invoice, record.lines);
+    ({ contentSections, termsSections } = printableDocumentSections(record.invoice));
     taxMinor = record.invoice.taxMinor;
     totalMinor = record.invoice.totalMinor;
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "sales_invoice_line", record.lines.map((l) => l.id), { forPdf: true });
@@ -170,7 +182,7 @@ export function buildDocumentTemplateData(
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
-      amount: formatMoney(line.grossAmountMinor, currency),
+      amount: formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency),
       discount:
         (line as any).discountType === "percentage"
           ? `${(line as any).discountValue}%`
@@ -204,6 +216,8 @@ export function buildDocumentTemplateData(
       foreignDetail = `Rate: 1 ${currency} = ${record.invoice.exchangeRateToBase} ${baseCurrency} (${record.invoice.exchangeRateSource}, ${record.invoice.exchangeRateDate}) • Base Total: ${formatMoney(record.invoice.baseTotalMinor, baseCurrency)} • Base VAT: ${formatMoney(record.invoice.baseTaxMinor, baseCurrency)}`;
     }
     subtotalMinor = record.invoice.subtotalMinor;
+    documentDiscount = documentDiscountSummary(record.invoice, record.lines);
+    ({ contentSections, termsSections } = printableDocumentSections(record.invoice));
     taxMinor = record.invoice.taxMinor;
     totalMinor = record.invoice.totalMinor;
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "purchase_invoice_line", record.lines.map((l) => l.id), { forPdf: true });
@@ -212,7 +226,7 @@ export function buildDocumentTemplateData(
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
-      amount: formatMoney(line.grossAmountMinor, currency),
+      amount: formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency),
       discount:
         (line as any).discountType === "percentage"
           ? `${(line as any).discountValue}%`
@@ -249,6 +263,8 @@ export function buildDocumentTemplateData(
       foreignDetail = `Rate: 1 ${currency} = ${record.order.exchangeRateToBase} ${baseCurrency} • Base Total: ${formatMoney(record.order.baseTotalMinor, baseCurrency)}`;
     }
     subtotalMinor = record.order.subtotalMinor;
+    documentDiscount = documentDiscountSummary(record.order, record.lines);
+    ({ contentSections, termsSections } = printableDocumentSections(record.order));
     taxMinor = record.order.taxMinor;
     totalMinor = record.order.totalMinor;
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "purchase_order_line", record.lines.map((l) => l.id), { forPdf: true });
@@ -257,7 +273,7 @@ export function buildDocumentTemplateData(
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
-      amount: formatMoney(line.grossAmountMinor, currency),
+      amount: formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency),
       discount:
         (line as any).discountType === "percentage"
           ? `${(line as any).discountValue}%`
@@ -295,6 +311,8 @@ export function buildDocumentTemplateData(
       foreignDetail = `Original Rate: 1 ${currency} = ${record.note.exchangeRateToBase} ${baseCurrency} (${record.note.exchangeRateSource}, ${record.note.exchangeRateDate}) • Base Carrying Reduction: ${formatMoney(record.note.baseTotalMinor, baseCurrency)} • Base VAT: ${formatMoney(record.note.baseTaxMinor, baseCurrency)}`;
     }
     subtotalMinor = record.note.subtotalMinor;
+    documentDiscount = documentDiscountSummary(record.note, record.lines);
+    ({ contentSections, termsSections } = printableDocumentSections(record.note));
     taxMinor = record.note.taxMinor;
     totalMinor = record.note.totalMinor;
     rows = record.lines.map((line) => ({
@@ -302,7 +320,7 @@ export function buildDocumentTemplateData(
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
-      amount: formatMoney(line.grossAmountMinor, currency),
+      amount: formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency),
       discount:
         (line as any).discountType === "percentage"
           ? `${(line as any).discountValue}%`
@@ -331,6 +349,8 @@ export function buildDocumentTemplateData(
     dateLabel = formatDate(record.note.debitNoteDate);
     dueLabel = undefined;
     subtotalMinor = record.note.subtotalMinor;
+    documentDiscount = documentDiscountSummary(record.note, record.lines);
+    ({ contentSections, termsSections } = printableDocumentSections(record.note));
     taxMinor = record.note.taxMinor;
     totalMinor = record.note.totalMinor;
     rows = record.lines.map((line) => ({
@@ -338,7 +358,7 @@ export function buildDocumentTemplateData(
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
-      amount: formatMoney(line.grossAmountMinor, currency),
+      amount: formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency),
       discount:
         (line as any).discountType === "percentage"
           ? `${(line as any).discountValue}%`
@@ -362,17 +382,16 @@ export function buildDocumentTemplateData(
     partyTrn = record.customer.trn || undefined;
     partyEmail = record.customer.email || undefined;
     partyPhone = record.customer.phone || undefined;
-    contentSections = printableContentSections(parseContentSections(record.quote.contentSections));
-    termsSections = printableTermsSections(parseDocumentTermsSections(record.quote.termsSections));
-    docNotes = undefined;
-    // Plain-text terms for custom HTML designs ({{terms}}); the built-in designs print the sections.
-    docTerms = termsSectionsToPlainText(termsSections) || undefined;
+    docNotes = record.quote.notes || undefined;
+    docTerms = record.quote.terms || undefined;
     dateLabel = formatDate(record.quote.quoteDate);
     dueLabel = record.quote.expiryDate ? `Valid Until: ${formatDate(record.quote.expiryDate)}` : undefined;
     if (currency !== baseCurrency) {
       foreignDetail = `Rate: 1 ${currency} = ${record.quote.exchangeRateToBase} ${baseCurrency} • Base Total: ${formatMoney(record.quote.baseTotalMinor, baseCurrency)}`;
     }
     subtotalMinor = record.quote.subtotalMinor;
+    documentDiscount = documentDiscountSummary(record.quote, record.lines);
+    ({ contentSections, termsSections } = printableDocumentSections(record.quote));
     taxMinor = record.quote.taxMinor;
     totalMinor = record.quote.totalMinor;
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "sales_quote_line", record.lines.map((l) => l.id), { forPdf: true });
@@ -381,7 +400,7 @@ export function buildDocumentTemplateData(
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
-      amount: formatMoney(line.grossAmountMinor, currency),
+      amount: formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency),
       discount:
         (line as any).discountType === "percentage"
           ? `${(line as any).discountValue}%`
@@ -415,6 +434,8 @@ export function buildDocumentTemplateData(
       foreignDetail = `Rate: 1 ${currency} = ${record.order.exchangeRateToBase} ${baseCurrency} • Base Total: ${formatMoney(record.order.baseTotalMinor, baseCurrency)}`;
     }
     subtotalMinor = record.order.subtotalMinor;
+    documentDiscount = documentDiscountSummary(record.order, record.lines);
+    ({ contentSections, termsSections } = printableDocumentSections(record.order));
     taxMinor = record.order.taxMinor;
     totalMinor = record.order.totalMinor;
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "sales_order_line", record.lines.map((l) => l.id), { forPdf: true });
@@ -423,7 +444,7 @@ export function buildDocumentTemplateData(
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
-      amount: formatMoney(line.grossAmountMinor, currency),
+      amount: formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency),
       discount:
         (line as any).discountType === "percentage"
           ? `${(line as any).discountValue}%`
@@ -456,6 +477,8 @@ export function buildDocumentTemplateData(
       foreignDetail = `Rate: 1 ${currency} = ${record.quote.exchangeRateToBase} ${baseCurrency} • Base Total: ${formatMoney(record.quote.baseTotalMinor, baseCurrency)}`;
     }
     subtotalMinor = record.quote.subtotalMinor;
+    documentDiscount = documentDiscountSummary(record.quote, record.lines);
+    ({ contentSections, termsSections } = printableDocumentSections(record.quote));
     taxMinor = record.quote.taxMinor;
     totalMinor = record.quote.totalMinor;
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "purchase_quote_line", record.lines.map((l) => l.id), { forPdf: true });
@@ -464,7 +487,7 @@ export function buildDocumentTemplateData(
       quantity: quantityMicrosToInput(line.quantityMicros),
       unit: unitCodeOf(line),
       unitPrice: formatMoney(line.unitPriceMinor, currency),
-      amount: formatMoney(line.grossAmountMinor, currency),
+      amount: formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency),
       discount:
         (line as any).discountType === "percentage"
           ? `${(line as any).discountValue}%`
@@ -694,6 +717,9 @@ export function buildDocumentTemplateData(
   if (snapshotSellerAddress) resolvedCompanyAddress = snapshotSellerAddress;
   if (snapshotSellerTrn) resolvedSellerTrn = snapshotSellerTrn;
 
+  // Plain-text terms for custom HTML designs ({{terms}}); the built-in designs print the sections.
+  if (!docTerms && termsSections.length) docTerms = termsSectionsToPlainText(termsSections);
+
   const data: DocumentTemplateData = {
     companyName: resolvedCompanyName,
     companyAddress: resolvedCompanyAddress,
@@ -714,7 +740,10 @@ export function buildDocumentTemplateData(
     invoiceDate: dateLabel,
     dueDate: dueLabel,
     lines: rows,
-    subtotal: formatMoney(subtotalMinor, currency),
+    subtotal: formatMoney(subtotalMinor + (documentDiscount?.netMinor ?? 0), currency),
+    ...(documentDiscount
+      ? { discountLabel: documentDiscount.label, discount: formatMoney(documentDiscount.netMinor, currency), taxableAmount: formatMoney(subtotalMinor, currency) }
+      : {}),
     tax: formatMoney(taxMinor, currency),
     total: formatMoney(totalMinor, currency),
     notes: docNotes,

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
 import { selectComboboxOption } from './helpers/combobox';
+import { saveDraftThen } from "./helpers/document-actions";
 
 test.describe('Purchases Deep Workflow Testing', () => {
   test.beforeEach(async ({ page }) => {
@@ -36,7 +37,7 @@ test.describe('Purchases Deep Workflow Testing', () => {
     await page.getByLabel(/Line 1 quantity/i).fill('5');
     
     // Save as draft and then issue (or directly issue)
-    await page.getByRole('button', { name: /Save & Issue|Issue Quote/i }).click();
+    await saveDraftThen(page, /Issue Quote/i);
     
     // Wait for the quote view to render with the convert button
     await expect(page.getByRole('button', { name: /convert to order/i })).toBeVisible();
@@ -49,8 +50,7 @@ test.describe('Purchases Deep Workflow Testing', () => {
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
     await expect(page).toHaveURL(/.*\/orders\/.*\/edit/);
     
-    await expect(page.getByRole('button', { name: /Save & Issue/i })).toBeVisible({ timeout: 30000 });
-    await page.getByRole('button', { name: /Save & Issue/i }).click();
+    await saveDraftThen(page, /Issue Order/i);
     
     await expect(page.getByRole('button', { name: /Create Invoice/i })).toBeVisible({ timeout: 30000 });
 
@@ -63,9 +63,9 @@ test.describe('Purchases Deep Workflow Testing', () => {
     await expect(page).toHaveURL(/.*\/purchases\/invoices\/[a-zA-Z0-9-]{10,}\/edit/);
     
     // On the Purchase Invoice form
-    await expect(page.getByRole('button', { name: /Save & Post|Create & Post|Post Invoice/i })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible({ timeout: 30000 });
     // Intentionally omit Due Date
-    await page.getByRole('button', { name: /Save & Post|Create & Post|Post Invoice/i }).click();
+    await saveDraftThen(page, /Post Invoice|Post Bill/i);
     
     // We should see a success marker (like POSTED status)
     await expect(page.getByText('POSTED').first()).toBeVisible();

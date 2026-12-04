@@ -1,7 +1,8 @@
 "use client";
+
+import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 
-import Link from "@/components/ui/link";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { LoaderCircle } from "lucide-react";
@@ -32,7 +33,6 @@ type Item = {
 
 type Location = { id: string; code: string; name: string };
 type Project = { id: string; code: string; name: string };
-
 
 export function StockAdjustmentForm({
   businessId,
@@ -222,18 +222,7 @@ export function StockAdjustmentForm({
         </div>
       </section>
 
-      <div className="sticky bottom-0 z-20 -mx-4 flex justify-between border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:mx-0 sm:rounded-t-lg sm:border-x">
-        <Button press asChild variant="ghost">
-          <Link
-            href={
-              adjustmentId
-                ? `/b/${businessId}/inventory/adjustments/${adjustmentId}`
-                : `/b/${businessId}/inventory/adjustments`
-            }
-          >
-            Cancel
-          </Link>
-        </Button>
+      <DocumentFormFooter cancelHref={adjustmentId ? `/b/${businessId}/inventory/adjustments/${adjustmentId}` : `/b/${businessId}/inventory/adjustments`}>
         {status === "posted" ? (
           <Button permission={["save", "post"]}
             type="button"
@@ -251,7 +240,7 @@ export function StockAdjustmentForm({
               disabled={isSubmitting}
               onClick={handleSubmit((values) => save(values, "draft"), focusFirstInvalidField)}
             >
-              Save Draft
+              Save draft
             </Button>
             <Button permission={["save", "post"]}
               type="button"
@@ -263,7 +252,7 @@ export function StockAdjustmentForm({
             </Button>
           </div>
         )}
-      </div>
+      </DocumentFormFooter>
     </form>
   );
 }

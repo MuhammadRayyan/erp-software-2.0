@@ -174,6 +174,18 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             <Text style={{ fontSize: 9 }}>Subtotal</Text>
             <Text style={{ fontSize: 9 }}>{data.subtotal}</Text>
           </View>
+          {data.discount ? (
+            <>
+            <View style={styles.totalsRow}>
+              <Text style={{ fontSize: 9 }}>{data.discountLabel}</Text>
+              <Text style={{ fontSize: 9 }}>-{data.discount}</Text>
+            </View>
+            <View style={styles.totalsRow}>
+              <Text style={{ fontSize: 9 }}>Taxable amount</Text>
+              <Text style={{ fontSize: 9 }}>{data.taxableAmount}</Text>
+            </View>
+            </>
+          ) : null}
           {variant.showTax && settings.showTaxColumn !== false && (
             <View style={styles.totalsRow}>
               <Text style={{ fontSize: 9 }}>VAT</Text>

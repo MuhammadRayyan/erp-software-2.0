@@ -37,10 +37,10 @@ test.describe("Quote custom sections and terms & conditions", () => {
     await dialog.getByLabel("Name").fill("Retention");
     await dialog.getByRole("textbox", { name: "Default text" }).click();
     await page.keyboard.type("10% retention released after handover");
-    await dialog.getByText("Include on new quotes").click();
+    await dialog.getByText("Include on new sales documents").click();
     await shot(page, "01-settings-dialog");
     await dialog.getByRole("button", { name: "Add section" }).click();
-    await expect(page.locator("[data-terms-setting='Retention']")).toContainText("On new quotes");
+    await expect(page.locator("[data-terms-setting='Retention']")).toContainText("Default");
     await shot(page, "02-settings-list");
 
     await page.goto(`/b/${businessId}/sales/quotes/new`);
@@ -125,7 +125,7 @@ test.describe("Quote custom sections and terms & conditions", () => {
     await page.keyboard.type("Client arranges access permits");
     await shot(page, "04-quote-filled");
 
-    await page.getByRole("button", { name: "Save Draft Quote" }).click();
+    await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+$/);
     const quoteUrl = page.url();
 
@@ -158,7 +158,7 @@ test.describe("Quote custom sections and terms & conditions", () => {
     await page.getByRole("button", { name: "Remove Retention" }).click();
     await expect(page.getByRole("textbox", { name: "Retention text" })).toHaveCount(0);
     await shot(page, "06-quote-edit");
-    await page.getByRole("button", { name: "Save Draft" }).click();
+    await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page).toHaveURL(quoteUrl);
     await expect(sheet.locator("[data-paper-section='Product Detail']")).toHaveCount(0);
     await expect(sheet.locator("[data-paper-terms]")).not.toContainText("10% retention");

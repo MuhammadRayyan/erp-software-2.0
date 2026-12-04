@@ -1,3 +1,4 @@
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
@@ -15,10 +16,13 @@ import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export default async function EditPurchaseInvoicePage({ params }: { params: Promise<{ businessId: string; invoiceId: string }> }) {
   const { businessId, invoiceId } = await params;
   const { user, access } = await requireModule(businessId, "purchases");
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
   const record = getPurchaseInvoice(businessId, user.id, invoiceId);
   if (!record || record.invoice.documentStatus === "void") notFound();
   if (record.invoice.documentStatus === "pending_approval") {
@@ -70,7 +74,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
       <div className="mb-7">
         <h1 className="page-title">Edit Purchase Invoice</h1>
       </div>
-      <PurchaseInvoiceForm
+      <PurchaseInvoiceForm termsOptions={termsOptions}
         businessId={businessId}
         invoiceId={invoiceId}
         documentStatus={record.invoice.documentStatus}
@@ -98,9 +102,9 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
           taxDate: record.invoice.taxDate,
           dueDate: record.invoice.dueDate,
           reference: record.invoice.reference ?? "",
-          notes: record.invoice.notes ?? "",
-          terms: record.invoice.terms ?? "",
           amountsIncludeTax: record.invoice.amountsIncludeTax,
+          ...documentDiscountInputOf(record.invoice),
+          ...documentSectionsInputOf(record.invoice),
           purchaseOrderId: record.invoice.purchaseOrderId ?? "",
           lines: record.lines.map((line: any) => ({
             itemId: line.itemId ?? "",

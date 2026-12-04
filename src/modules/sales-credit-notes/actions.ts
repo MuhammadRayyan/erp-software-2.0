@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { creditNoteInputSchema } from "./credit-note-input";
-import { deleteCreditNote, duplicateCreditNote, saveCreditNote, voidCreditNote, type CreditNoteIntent } from "./credit-note-service";
+import { deleteCreditNote, duplicateCreditNote, saveCreditNote, voidCreditNote, type CreditNoteIntent, postDraftCreditNote } from "./credit-note-service";
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 
@@ -67,4 +67,17 @@ export async function voidCreditNoteAction(businessId: string, noteId: string) {
   } catch (error) {
     return { error: error instanceof Error ? error.message : "The credit note could not be voided." };
   }
+}
+
+/** Posts a draft credit note from its page. */
+export async function postDraftCreditNoteAction(businessId: string, noteId: string): Promise<{ error?: string }> {
+  const { user } = await requirePermission(businessId, "sales", "post");
+  try {
+    postDraftCreditNote(businessId, user.id, noteId);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "The credit note could not be posted." };
+  }
+  revalidatePath(`/b/${businessId}/sales/credit-notes`);
+  revalidatePath(`/b/${businessId}/sales/credit-notes/${noteId}`);
+  return {};
 }

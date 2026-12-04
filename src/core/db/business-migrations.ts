@@ -3,6 +3,7 @@ import "server-only";
 import type Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { plainTextToRichDoc } from "@/modules/document-sections/rich-text";
+import { termsSectionsToPlainText, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import { runMigrations, type SqliteMigration } from "./migrations/runner";
 import { detectAndValidateBusinessBaseline } from "./migrations/business-baseline";
 
@@ -3613,7 +3614,91 @@ export const businessMigrations = [
       // "Terms & Conditions" so nothing is lost.
       up: (sqlite) => migrateQuoteContentAndTermsSections(sqlite),
     },
+    {
+      version: 59,
+      name: "document_discount",
+      // A discount on the whole document (percentage or fixed), before VAT.
+      // The header keeps what was entered and its amount; each line keeps how
+      // much the discount took off its net, VAT and gross, so the line table
+      // can show figures before the discount and the totals reconcile.
+      up: (sqlite) => migrateDocumentDiscount(sqlite),
+    },
+    {
+      version: 60,
+      name: "document_sections_on_all_documents",
+      // Orders, invoices, purchase documents and credit/debit notes get the
+      // quote's custom sections and terms & conditions sections. Their notes
+      // and terms move into "Notes" and "Terms & Conditions" sections; the
+      // terms column keeps the sections as plain text (e-invoices, emails).
+      up: (sqlite) => migrateDocumentSectionsEverywhere(sqlite),
+    },
   ] satisfies readonly SqliteMigration[];
+
+// ---------------------------------------------------------------------------
+// v60: custom sections and terms sections on every commercial document.
+const SECTION_DOCUMENT_TABLES = ["sales_orders", "sales_invoices", "sales_credit_notes", "purchase_quotes", "purchase_orders", "purchase_invoices", "debit_notes"] as const;
+
+export function migrateDocumentSectionsEverywhere(sqlite: Database.Database) {
+  for (const table of SECTION_DOCUMENT_TABLES) {
+    const columns = new Set((sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
+    if (!columns.has("content_sections")) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN content_sections TEXT;`);
+    if (!columns.has("terms_sections")) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN terms_sections TEXT;`);
+    const notesColumn = columns.has("notes") ? "notes" : "NULL";
+    const termsColumn = columns.has("terms") ? "terms" : "NULL";
+    const rows = sqlite.prepare(`SELECT id, ${notesColumn} AS notes, ${termsColumn} AS terms FROM ${table} WHERE terms_sections IS NULL AND (TRIM(COALESCE(${notesColumn}, '')) <> '' OR TRIM(COALESCE(${termsColumn}, '')) <> '')`).all() as { id: string; notes: string | null; terms: string | null }[];
+    const set = [`terms_sections = ?`, columns.has("notes") ? "notes = NULL" : "", columns.has("terms") ? "terms = ?" : ""].filter(Boolean).join(", ");
+    const update = sqlite.prepare(`UPDATE ${table} SET ${set} WHERE id = ?`);
+    for (const row of rows) {
+      const sections = [
+        { id: randomUUID(), sourceId: null, title: "Terms & Conditions", body: plainTextToRichDoc(row.terms) },
+        { id: randomUUID(), sourceId: null, title: "Notes", body: plainTextToRichDoc(row.notes) },
+      ].filter((section) => section.body);
+      if (!sections.length) continue;
+      const text = termsSectionsToPlainText(sections as DocumentTermsSection[]) || null;
+      try {
+        if (columns.has("terms")) update.run(JSON.stringify(sections), text, row.id);
+        else update.run(JSON.stringify(sections), row.id);
+      } catch {
+        // A document locked by an issued e-invoice keeps its notes and terms as they are.
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// v59: discount on the whole document.
+export const DOCUMENT_DISCOUNT_TABLES = [
+  ["sales_quotes", "sales_quote_lines"],
+  ["sales_orders", "sales_order_lines"],
+  ["sales_invoices", "sales_invoice_lines"],
+  ["sales_credit_notes", "sales_credit_note_lines"],
+  ["purchase_quotes", "purchase_quote_lines"],
+  ["purchase_orders", "purchase_order_lines"],
+  ["purchase_invoices", "purchase_invoice_lines"],
+  ["debit_notes", "debit_note_lines"],
+] as const;
+
+export function migrateDocumentDiscount(sqlite: Database.Database) {
+  const columnsOf = (table: string) => new Set((sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
+  for (const [header, lines] of DOCUMENT_DISCOUNT_TABLES) {
+    const headerColumns = columnsOf(header);
+    if (!headerColumns.has("document_discount_type")) {
+      sqlite.exec(`
+        ALTER TABLE ${header} ADD COLUMN document_discount_type TEXT NOT NULL DEFAULT 'none' CHECK (document_discount_type IN ('none', 'percentage', 'fixed'));
+        ALTER TABLE ${header} ADD COLUMN document_discount_value TEXT NOT NULL DEFAULT '0';
+        ALTER TABLE ${header} ADD COLUMN document_discount_minor INTEGER NOT NULL DEFAULT 0 CHECK (document_discount_minor >= 0);
+      `);
+    }
+    const lineColumns = columnsOf(lines);
+    if (!lineColumns.has("document_discount_net_minor")) {
+      sqlite.exec(`
+        ALTER TABLE ${lines} ADD COLUMN document_discount_net_minor INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE ${lines} ADD COLUMN document_discount_tax_minor INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE ${lines} ADD COLUMN document_discount_gross_minor INTEGER NOT NULL DEFAULT 0;
+      `);
+    }
+  }
+}
 
 // ---------------------------------------------------------------------------
 // v58: custom sections and terms & conditions sections on sales quotes.

@@ -1,3 +1,4 @@
+import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
 import { DOCUMENT_TERMS_MAX } from "@/modules/document-sections/sections";
 import { PAYMENT_MEANS_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
@@ -8,7 +9,7 @@ import {
   moneySchema,
   projectIdField,
   quantitySchema,
-amountsIncludeTaxSchema, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
+amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
 
 export const invoiceLineSchema = z.object({
   itemId: itemIdField,
@@ -35,6 +36,8 @@ export const invoiceInputSchema = z.object({
   /** Bank account the customer pays into; its IBAN is the payment account. */
   paymentBankAccountId: z.string().trim().max(80).optional().default(""),
   amountsIncludeTax: amountsIncludeTaxSchema,
+  ...documentDiscountShape,
+  ...documentSectionsShape,
   dueDate: z.iso.date("Enter a valid due date"),
   reference: z.string().trim().max(100).optional().default(""),
   notes: z.string().trim().max(1_000).optional().default(""),

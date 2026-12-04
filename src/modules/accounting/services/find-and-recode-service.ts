@@ -423,6 +423,17 @@ function recodedLineAmounts(line: { net_amount_minor: number; gross_amount_minor
   return { net: line.net_amount_minor, tax, gross: line.net_amount_minor + tax };
 }
 
+/**
+ * A discount on the whole document is split over its lines by their amounts and
+ * VAT; changing one line's tax code in bulk would leave that split stale, so it
+ * needs a document edit (which prices every line again).
+ */
+function assertNoDocumentDiscountForTaxRecode(document: { document_discount_minor?: number | null }, actionType: string) {
+  if (actionType === "taxCode" && Number(document.document_discount_minor ?? 0) > 0) {
+    throw new Error("This document has a discount on the total. Edit the document to change its tax codes.");
+  }
+}
+
 /** Self-assessed (reverse charge, import) lines carry tax outside the total; recoding them needs a document edit. */
 function assertRecodableTaxCodes(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], taxCodeIds: string[]) {
   const placeholders = taxCodeIds.map(() => "?").join(",");
@@ -554,6 +565,7 @@ export function recodeSelectedLines(
         .prepare("SELECT * FROM sales_invoices WHERE id = ?")
         .get(invoiceId) as any;
       if (!inv || inv.document_status !== "posted") continue;
+      assertNoDocumentDiscountForTaxRecode(inv, payload.action.type);
 
       assertFinancialLock(sqlite, inv.invoice_date, "Recode Transactions");
       const invTaxCodeIds = (sqlite
@@ -712,6 +724,7 @@ export function recodeSelectedLines(
         .prepare("SELECT * FROM purchase_invoices WHERE id = ?")
         .get(billId) as any;
       if (!bill || bill.document_status !== "posted") continue;
+      assertNoDocumentDiscountForTaxRecode(bill, payload.action.type);
 
       assertFinancialLock(sqlite, bill.invoice_date, "Recode Transactions");
       const billTaxCodeIds = (sqlite
