@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
 import { selectComboboxOption } from './helpers/combobox';
+import { saveDraftThen } from "./helpers/document-actions";
 
 test.describe('Evaluation Suite C: AR/AP Financial Integrity', () => {
   test.beforeEach(async ({ page }) => {
@@ -34,7 +35,7 @@ test.describe('Evaluation Suite C: AR/AP Financial Integrity', () => {
     await expect(page.getByLabel(/customer/i).first()).not.toHaveAttribute('data-value', '');
     await selectComboboxOption(page, page.getByLabel(/Line 1 inventory item/i), item);
     
-    await page.getByRole('button', { name: /Create & Post|Save & Post|Post Invoice/i }).click();
+    await saveDraftThen(page, /Post Invoice|Post Bill/i);
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });
     
     // C1: Over-payment Guard

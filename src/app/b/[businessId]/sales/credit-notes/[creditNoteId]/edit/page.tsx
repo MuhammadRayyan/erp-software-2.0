@@ -1,3 +1,4 @@
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
@@ -11,10 +12,13 @@ import { listInvoices } from "@/modules/sales-invoices/invoice-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export default async function EditCreditNotePage({ params }: { params: Promise<{ businessId: string; creditNoteId: string }> }) {
   const { businessId, creditNoteId } = await params;
   const { user, access } = await requireModule(businessId, "sales");
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
   const record = getCreditNote(businessId, user.id, creditNoteId);
   if (!record || record.note.documentStatus === "void") notFound();
   const customers = listCustomers(businessId, user.id);
@@ -37,7 +41,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
       ]}
     />
     <div className="mb-7"><h1 className="page-title">Edit Sales Credit Note</h1></div>
-    <CreditNoteForm
+    <CreditNoteForm termsOptions={termsOptions}
       businessId={businessId}
       noteId={creditNoteId}
       documentStatus={record.note.documentStatus}
@@ -58,14 +62,14 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
         projectId: record.note.projectId ?? "",
         sourceInvoiceId: record.note.sourceInvoiceId,
         amountsIncludeTax: Boolean(record.note.amountsIncludeTax),
+        ...documentDiscountInputOf(record.note),
+        ...documentSectionsInputOf(record.note),
         date: record.note.date,
         taxDate: record.note.taxDate,
         supplyEmirate: record.note.supplyEmirate ?? "",
         reference: record.note.reference ?? "",
         reason: record.note.reason ?? "",
         einvoiceReasonCode: (record.note.eInvoiceReasonCode ?? "") as any,
-        notes: record.note.notes ?? "",
-        terms: record.note.terms ?? "",
         lines: record.lines.map((line) => ({
           description: line.description,
           quantity: quantityMicrosToInput(line.quantityMicros),

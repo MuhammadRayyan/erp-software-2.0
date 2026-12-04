@@ -47,6 +47,9 @@ function Toggle({
   );
 }
 
+/** Forms whose notes and terms are terms sections (Settings → Terms & conditions). */
+const SECTION_DOCUMENT_FORMS = ["sales-quote", "sales-order", "sales-invoice", "sales-credit-note", "purchase-quote", "purchase-order", "purchase-invoice", "debit-note"];
+
 export function FormDefaultsEditor({
   businessId,
   formType,
@@ -170,8 +173,8 @@ export function FormDefaultsEditor({
         </div>
       )}
 
-      {/* Quotes take their terms from Settings → Document defaults → Terms & conditions. */}
-      {formType !== "sales-quote" && <div className="rounded-lg border border-border bg-surface p-5">
+      {/* Commercial documents take their terms from Settings → Document defaults → Terms & conditions. */}
+      {!SECTION_DOCUMENT_FORMS.includes(formType) && <div className="rounded-lg border border-border bg-surface p-5">
         <h2 className="text-sm font-semibold">Document text</h2>
         <div className="mt-4 space-y-4">
           <div>

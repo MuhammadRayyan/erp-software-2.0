@@ -1,3 +1,4 @@
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
@@ -12,12 +13,14 @@ import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
-import { getAllSuppliersUnallocatedPrepayments } from "@/modules/supplier-payments/supplier-payment-service";
+
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessDb } from "@/core/db/business";
 import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getBusinessTodayIso } from "@/core/format";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export default async function NewPurchaseInvoicePage({
   params,
@@ -29,6 +32,7 @@ export default async function NewPurchaseInvoicePage({
   const { businessId } = await params;
   const query = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "purchase-invoice");
 
   const suppliers = listActiveSuppliers(businessId, user.id);
@@ -40,7 +44,6 @@ export default async function NewPurchaseInvoicePage({
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
   const currencySettings = getCurrencySettings(businessId, user.id);
-  const availableSupplierPrepayments = getAllSuppliersUnallocatedPrepayments(businessId, user.id);
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "purchase_invoice_line").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }));
 
   const sourceOrder = query.orderId ? getPurchaseOrder(businessId, user.id, query.orderId) : null;
@@ -126,7 +129,7 @@ export default async function NewPurchaseInvoicePage({
         <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
         <h1 className="page-title">New Purchase Invoice</h1>
       </div>
-      <PurchaseInvoiceForm
+      <PurchaseInvoiceForm termsOptions={termsOptions}
         key={query.fresh ?? "new"}
         businessId={businessId}
         isPrefilled={Boolean(query.quoteId || query.orderId || query.supplierId || query.projectId)}
@@ -188,16 +191,10 @@ export default async function NewPurchaseInvoicePage({
             : sourceQuote
               ? Boolean(sourceQuote.quote.amountsIncludeTax)
               : Boolean(formDefaults.amountsIncludeTax),
-          notes: sourceOrder?.order.notes ?? sourceQuote?.quote.notes ?? formDefaults.defaultNotes ?? "",
-          terms: sourceOrder?.order.terms ?? sourceQuote?.quote.terms ?? formDefaults.defaultTerms ?? "",
-          applyAvailablePrepayment: Boolean(
-            supplierId && (availableSupplierPrepayments[supplierId]?.length ?? 0) > 0
-          ),
-          applyPrepaymentPaymentId: "",
-          applyPrepaymentAmount: "",
+          ...documentDiscountInputOf(sourceOrder?.order ?? sourceQuote?.quote),
+          ...documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote),
           lines,
         }}
-        availableSupplierPrepayments={availableSupplierPrepayments}
         lineCustomFields={lineCustomFields}
       />
     </div>

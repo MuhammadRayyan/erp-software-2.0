@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { debitNoteInputSchema } from "./debit-note-input";
-import { deleteDebitNote, duplicateDebitNote, saveDebitNote, voidDebitNote } from "./debit-note-service";
+import { deleteDebitNote, duplicateDebitNote, saveDebitNote, voidDebitNote, postDraftDebitNote } from "./debit-note-service";
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 
@@ -81,4 +81,17 @@ export async function voidDebitNoteAction(businessId: string, noteId: string) {
       error: error instanceof Error ? error.message : "The debit note could not be voided.",
     };
   }
+}
+
+/** Posts a draft debit note from its page. */
+export async function postDraftDebitNoteAction(businessId: string, noteId: string): Promise<{ error?: string }> {
+  const { user } = await requirePermission(businessId, "purchases", "post");
+  try {
+    postDraftDebitNote(businessId, user.id, noteId);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "The debit note could not be posted." };
+  }
+  revalidatePath(`/b/${businessId}/purchases/debit-notes`);
+  revalidatePath(`/b/${businessId}/purchases/debit-notes/${noteId}`);
+  return {};
 }

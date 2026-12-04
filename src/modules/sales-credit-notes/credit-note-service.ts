@@ -15,7 +15,7 @@ import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input
 import { convertDocumentLinesToBase, convertToBase, minorToCurrencyInput,  proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import { storedRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
@@ -87,6 +87,8 @@ export function getCreditableInvoiceAmount(businessId: string, userId: string, i
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as businessSchema from "@/core/db/business-schema";
 import { getBusinessTodayIso } from "@/core/format";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 function insertLines(
   dbOrSqlite: ReturnType<typeof getBusinessDb>["db"] | ReturnType<typeof getBusinessDb>["sqlite"],
@@ -110,6 +112,7 @@ function insertLines(
     netAmountMinor: line.netAmountMinor,
     taxAmountMinor: line.taxAmountMinor,
     grossAmountMinor: line.grossAmountMinor,
+    ...documentDiscountLineFields(line),
     position: line.lineIndex,
   }));
   db.insert(salesCreditNoteLines).values(linesArray).run();
@@ -195,7 +198,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   }
   const rate = storedRateSnapshot(context.sqlite, invoice);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true });
-  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: false, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, calculationVersion });
+  const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "income", taxDirection: "sales", supportItems: false, accountFieldOnLine: "salesAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion });
   // Credit notes do not move stock, so items are not "supported" by the calculator;
   // the item reference is still stored for the e-invoice line (name, unit, type).
   lines.forEach((line, index) => { line.itemId = data.lines[index]?.itemId || null; });
@@ -316,6 +319,8 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       );
       context.sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = ?, draft_number = ? WHERE id = ?").run(data.einvoiceReasonCode || null, shouldPost ? null : number, id);
     }
+    saveDocumentDiscountHeader(context.sqlite, "sales_credit_notes", id, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
+    saveDocumentSections(context.sqlite, "sales_credit_notes", id, data);
     insertLines(context.db, id, lines);
     if (shouldPost) assertMutationPermission(businessId, userId, "sales", "post");
     if (shouldPost && !replace && noteId) {
@@ -375,28 +380,31 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   return id;
 }
 
-export function duplicateCreditNote(businessId: string, userId: string, noteId: string) {
-  assertMutationPermission(businessId, userId, "sales", "create");
-  const record = getCreditNote(businessId, userId, noteId);
-  if (!record) throw new Error("Credit note not found.");
-  const rate = storedRateSnapshot(getBusinessDb(businessId, userId).sqlite, record.note);
-  const today = getBusinessTodayIso();
-  return saveCreditNote(businessId, userId, {
+/** A stored credit note as save input, dated as given (duplicate: today; post: its own dates). */
+function creditNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], record: NonNullable<ReturnType<typeof getCreditNote>>, dates: { date: string; taxDate: string }) {
+  const { note, lines } = record;
+  const rate = storedRateSnapshot(sqlite, note);
+  const input = {
     currencyCode: rate.currencyCode,
     exchangeRateToBase: rate.exchangeRateToBase,
-    exchangeRateDate: rate.currencyCode === rate.baseCurrencyCode ? today : rate.exchangeRateDate,
+    exchangeRateDate: rate.currencyCode === rate.baseCurrencyCode ? dates.date : rate.exchangeRateDate,
     exchangeRateSource: rate.exchangeRateSource,
-    customerId: record.note.customerId,
-    projectId: record.note.projectId ?? "",
-    sourceInvoiceId: record.note.sourceInvoiceId,
-    amountsIncludeTax: Boolean(record.note.amountsIncludeTax),
-    date: today,
-    taxDate: today,
-    supplyEmirate: record.note.supplyEmirate ?? "",
-    reference: record.note.reference ?? "",
-    reason: record.note.reason ?? "",
-    einvoiceReasonCode: (record.note.eInvoiceReasonCode ?? "") as any,
-    lines: record.lines.map((line) => ({
+    customerId: note.customerId,
+    projectId: note.projectId ?? "",
+    sourceInvoiceId: note.sourceInvoiceId,
+    amountsIncludeTax: Boolean(note.amountsIncludeTax),
+    ...documentDiscountInputOf(note),
+    ...documentSectionsInputOf(note),
+    date: dates.date,
+    taxDate: dates.taxDate,
+    supplyEmirate: note.supplyEmirate ?? "",
+    reference: note.reference ?? "",
+    reason: note.reason ?? "",
+    einvoiceReasonCode: (note.eInvoiceReasonCode ?? "") as any,
+    notes: note.notes ?? "",
+    terms: note.terms ?? "",
+    lines: lines.map((line) => ({
+      itemId: line.itemId ?? "",
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
       unitPrice: minorToCurrencyInput(line.unitPriceMinor, rate.currencyMinorUnit),
@@ -406,7 +414,26 @@ export function duplicateCreditNote(businessId: string, userId: string, noteId: 
       taxCodeId: line.taxCodeId,
       projectId: line.projectId ?? "",
     })),
-  }, "draft");
+  };
+  return input as CreditNoteInput;
+}
+
+export function duplicateCreditNote(businessId: string, userId: string, noteId: string) {
+  assertMutationPermission(businessId, userId, "sales", "create");
+  const record = getCreditNote(businessId, userId, noteId);
+  if (!record) throw new Error("Credit note not found.");
+  const today = getBusinessTodayIso();
+  return saveCreditNote(businessId, userId, creditNoteInputOf(getBusinessDb(businessId, userId).sqlite, record, { date: today, taxDate: today }), "draft");
+}
+
+/** Posts a draft credit note as it was saved (from its page). */
+export function postDraftCreditNote(businessId: string, userId: string, noteId: string) {
+  assertMutationPermission(businessId, userId, "sales", "post");
+  const record = getCreditNote(businessId, userId, noteId);
+  if (!record) throw new Error("Credit note not found.");
+  if (record.note.documentStatus !== "draft") throw new Error("Only a draft credit note can be posted.");
+  const input = creditNoteInputOf(getBusinessDb(businessId, userId).sqlite, record, { date: record.note.date, taxDate: record.note.taxDate ?? record.note.date });
+  return saveCreditNote(businessId, userId, input, "post", noteId);
 }
 
 export function deleteCreditNote(businessId: string, userId: string, noteId: string) {
@@ -495,6 +522,7 @@ export function cancelInvoiceWithCreditNote(businessId: string, userId: string, 
     projectId: invoice.projectId ?? "",
     sourceInvoiceId: invoiceId,
     amountsIncludeTax: Boolean(invoice.amountsIncludeTax),
+    ...documentDiscountInputOf(invoice),
     date: today,
     taxDate: today,
     supplyEmirate: invoice.supplyEmirate ?? "",

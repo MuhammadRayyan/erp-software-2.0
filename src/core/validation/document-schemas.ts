@@ -47,6 +47,12 @@ export const discountValueSchema = z
   .transform((val) => (val === "" ? "0" : val))
   .default("0");
 
+/** Discount on the whole document (before VAT): spread into each document's input schema. */
+export const documentDiscountShape = {
+  documentDiscountType: discountTypeSchema,
+  documentDiscountValue: discountValueSchema,
+};
+
 export const lineCustomFieldsSchema = z
   .record(
     z.string(),

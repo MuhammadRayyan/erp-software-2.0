@@ -47,11 +47,11 @@ export default async function NewDeliveryNotePage({
   const sourceOrder = query.orderId ? getSalesOrder(businessId, user.id, query.orderId) : null;
   const sourceOrderLines = sourceOrder
     ? sourceOrder.lines
-        .filter((l) => Boolean(l.itemId))
+        .filter((l) => Boolean(l.itemId) && l.remainingMicros > 0)
         .map((line) => ({
           itemId: String(line.itemId),
           description: line.description,
-          quantity: quantityMicrosToInput(line.quantityMicros),
+          quantity: quantityMicrosToInput(line.remainingMicros),
           projectId: String(line.projectId ?? ""),
           salesInvoiceLineId: "",
         }))

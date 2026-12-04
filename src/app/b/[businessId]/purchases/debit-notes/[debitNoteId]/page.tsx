@@ -1,3 +1,5 @@
+import { SubtotalRows } from "@/components/documents/subtotal-rows";
+import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -38,6 +40,7 @@ export default async function DebitNoteViewPage({
       ? [{
           key: "invoice",
           label: "Purchase Invoice",
+          documentNumber: note.purchaseInvoiceNumber ?? undefined,
           href: `/b/${businessId}/purchases/invoices/${note.purchaseInvoiceId}`,
           state: "completed" as const,
         }]
@@ -207,17 +210,14 @@ export default async function DebitNoteViewPage({
                     <td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td>
                     <td className="money text-right">{formatMoney(line.unitPriceMinor, currency, currencyMinorUnit)}</td>
                     <td>{line.taxCodeName ? `${line.taxCodeName} (${rateBasisPointsToPercent(line.taxCodeRate)}%)` : "-"}</td>
-                    <td className="money text-right">{formatMoney(line.grossAmountMinor, currency, currencyMinorUnit)}</td>
+                    <td className="money text-right">{formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency, currencyMinorUnit)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <dl className="mt-6 ml-auto w-full max-w-xs space-y-2 text-sm">
-            <div className="flex justify-between">
-              <dt className="text-muted-foreground">Subtotal</dt>
-              <dd className="money">{formatMoney(note.subtotalMinor, currency, currencyMinorUnit)}</dd>
-            </div>
+            <SubtotalRows subtotalMinor={note.subtotalMinor} discount={documentDiscountSummary(note, lines)} currency={currency} minorUnit={currencyMinorUnit} />
             <div className="flex justify-between">
               <dt className="text-muted-foreground">VAT</dt>
               <dd className="money">{formatMoney(note.taxMinor, currency, currencyMinorUnit)}</dd>

@@ -1,3 +1,4 @@
+import { documentSectionsShape } from "@/modules/document-sections/sections";
 import { z } from "zod";
 import { CREDIT_NOTE_REASON_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
@@ -7,7 +8,7 @@ import {
   moneySchema,
   projectIdField,
   quantitySchema,
-amountsIncludeTaxSchema, discountTypeSchema, discountValueSchema } from "@/core/validation/document-schemas";
+amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema } from "@/core/validation/document-schemas";
 
 export const creditNoteLineSchema = z.object({
   description: z.string().trim().min(1, "Enter a description").max(300),
@@ -28,6 +29,8 @@ export const creditNoteInputSchema = z.object({
   projectId: projectIdField,
   sourceInvoiceId: z.string().uuid("Choose a posted invoice"),
   amountsIncludeTax: amountsIncludeTaxSchema,
+  ...documentDiscountShape,
+  ...documentSectionsShape,
   date: z.iso.date("Enter a valid credit note date"),
   taxDate: z.union([z.literal(""), z.iso.date("Enter a valid VAT tax date")]).optional().default(""),
   supplyEmirate: z.union([z.literal(""), z.enum(emirates)]).optional().default(""),

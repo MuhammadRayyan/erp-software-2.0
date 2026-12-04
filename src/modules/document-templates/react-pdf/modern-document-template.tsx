@@ -109,6 +109,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
             <Text style={[styles.invoiceTitle, { color: primaryColor }]}>{variant.title}</Text>
             <Text style={{ fontSize: 11, fontWeight: "heavy", marginTop: 4 }}>{data.invoiceNumber}</Text>
             <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 2 }}>Date: {data.invoiceDate}</Text>
+            {data.revisedDate && <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 1 }}>Revised: {data.revisedDate}</Text>}
             {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
               <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 1 }}>{data.dueDate}</Text>
             )}
@@ -173,6 +174,18 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
             <Text style={{ color: colors.muted }}>Subtotal</Text>
             <Text>{data.subtotal}</Text>
           </View>
+          {data.discount ? (
+            <>
+            <View style={styles.totalsRow}>
+              <Text style={{ color: colors.muted }}>{data.discountLabel}</Text>
+              <Text>-{data.discount}</Text>
+            </View>
+            <View style={styles.totalsRow}>
+              <Text style={{ color: colors.muted }}>Taxable amount</Text>
+              <Text>{data.taxableAmount}</Text>
+            </View>
+            </>
+          ) : null}
           {variant.showTax && settings.showTaxColumn !== false && (
             <View style={styles.totalsRow}>
               <Text style={{ color: colors.muted }}>VAT</Text>

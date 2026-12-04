@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useCallback } from "react";
-import { Controller, type UseFormRegister, type FieldErrors, type UseFormRegisterReturn } from "react-hook-form";
+import { Controller, type UseFormRegister, type FieldErrors } from "react-hook-form";
 import { ArrowDown, ArrowUp, Copy, MoreHorizontal, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -19,8 +19,6 @@ import { formatMoney } from "@/core/format";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { cn } from "@/lib/cn";
 import type { DocumentLinePreview, DocumentLineTaxOption } from "./document-calculations";
-import { DocumentTotalsPanel } from "./document-totals-panel";
-import { DocumentColumnToggles } from "./document-column-toggles";
 import { SearchableItemSelect } from "./searchable-item-select";
 import { DocumentGrid } from "./grid/document-grid";
 import type { DocumentGridColumnDef } from "./grid/document-grid-types";
@@ -313,15 +311,6 @@ export interface DocumentLineTableProps {
   initialShowLineTaxCodes?: boolean;
 
   // Totals panel & toggles integration
-  showTotalsSection?: boolean;
-  subtotalMinor?: number;
-  taxMinor?: number;
-  totalMinor?: number;
-  baseEquivalentMinor?: number | null;
-  baseCurrencyCode?: string;
-  baseMinorUnit?: number;
-  showAmountsIncludeTaxToggle?: boolean;
-  registerAmountsIncludeTax?: UseFormRegisterReturn;
 }
 
 export function DocumentLineTable({
@@ -356,57 +345,39 @@ export function DocumentLineTable({
   amountsIncludeTax = false,
   lineCustomFields = [],
   showLineNumber: controlledShowLineNumber,
-  onShowLineNumberChange,
   showDescription: controlledShowDescription,
-  onShowDescriptionChange,
   showDiscounts: controlledShowDiscounts,
-  onShowDiscountsChange,
   showLineProjects: controlledShowLineProjects,
-  onShowLineProjectsChange,
   initialShowLineNumber = true,
   initialShowDescription = true,
   initialShowDiscounts,
   initialShowProjects,
-  showTotalsSection = true,
-  subtotalMinor = 0,
-  taxMinor = 0,
-  totalMinor,
-  baseEquivalentMinor,
-  baseCurrencyCode,
-  baseMinorUnit,
-  showAmountsIncludeTaxToggle = false,
-  registerAmountsIncludeTax,
 }: DocumentLineTableProps) {
   // Uncontrolled state fallbacks
-  const [internalShowLineNumber, setInternalShowLineNumber] = useState(initialShowLineNumber);
-  const [internalShowDescription, setInternalShowDescription] = useState(initialShowDescription);
-  const [internalShowDiscounts, setInternalShowDiscounts] = useState(
+  const [internalShowLineNumber] = useState(initialShowLineNumber);
+  const [internalShowDescription] = useState(initialShowDescription);
+  const [internalShowDiscounts] = useState(
     () => initialShowDiscounts ?? (lines?.some((l) => l?.discountType && l?.discountType !== "none") ?? false)
   );
-  const [internalShowProjects, setInternalShowProjects] = useState(
+  const [internalShowProjects] = useState(
     () => initialShowProjects ?? (lines?.some((l) => Boolean(l?.projectId)) ?? false)
   );
-  const [internalShowLineTaxCodes, setInternalShowLineTaxCodes] = useState(
+  const [internalShowLineTaxCodes] = useState(
     () => initialShowLineTaxCodes ?? controlledShowLineTaxCodes ?? true
   );
 
   const showLineNumber = controlledShowLineNumber ?? internalShowLineNumber;
-  const setShowLineNumber = onShowLineNumberChange ?? setInternalShowLineNumber;
 
   const showDescription = controlledShowDescription ?? internalShowDescription;
-  const setShowDescription = onShowDescriptionChange ?? setInternalShowDescription;
 
   const showDiscounts = controlledShowDiscounts ?? internalShowDiscounts;
-  const setShowDiscounts = onShowDiscountsChange ?? setInternalShowDiscounts;
 
   const showLineProjects = controlledShowLineProjects ?? internalShowProjects;
-  const setShowLineProjects = onShowLineProjectsChange ?? setInternalShowProjects;
 
   const showLineTaxCodes =
     onShowLineTaxCodesChange !== undefined
       ? controlledShowLineTaxCodes ?? internalShowLineTaxCodes
       : internalShowLineTaxCodes;
-  const setShowLineTaxCodes = onShowLineTaxCodesChange ?? setInternalShowLineTaxCodes;
 
   // Only read when the account column is shown (accountFieldName given).
   const accountField = accountFieldName ?? "salesAccountId";
@@ -1112,35 +1083,6 @@ export function DocumentLineTable({
         onPasteTSV={onPasteTSV ?? defaultPasteTSV}
       />
 
-      {showTotalsSection && (
-        <div className="mt-5 flex flex-col md:flex-row items-start justify-between gap-6">
-          <DocumentColumnToggles
-            showLineNumber={showLineNumber}
-            onShowLineNumberChange={setShowLineNumber}
-            showDescription={showDescription}
-            onShowDescriptionChange={setShowDescription}
-            showDiscounts={showDiscounts}
-            onShowDiscountsChange={setShowDiscounts}
-            showLineProjects={showLineProjects}
-            onShowLineProjectsChange={setShowLineProjects}
-            showLineTaxCodes={showLineTaxCodes}
-            onShowLineTaxCodesChange={setShowLineTaxCodes}
-            control={control}
-            showAmountsIncludeTaxToggle={showAmountsIncludeTaxToggle}
-            registerAmountsIncludeTax={registerAmountsIncludeTax}
-          />
-          <DocumentTotalsPanel
-            subtotalMinor={subtotalMinor}
-            taxMinor={taxMinor}
-            totalMinor={totalMinor}
-            currencyCode={currencyCode}
-            minorUnit={minorUnit}
-            baseEquivalentMinor={baseEquivalentMinor}
-            baseCurrencyCode={baseCurrencyCode}
-            baseMinorUnit={baseMinorUnit}
-          />
-        </div>
-      )}
     </div>
   );
 }

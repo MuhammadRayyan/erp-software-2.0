@@ -1,6 +1,8 @@
 import type { BaseStoredLine } from "@/modules/documents/document-types";
 
-import { addMinor, calculateTax, multiplyMoneyByQuantity, parseQuantityToMicros, splitTaxInclusive, calculateDiscount } from "@/modules/accounting/calculations/money";
+import { addMinor, multiplyMoneyByQuantity, parseQuantityToMicros, calculateDiscount } from "@/modules/accounting/calculations/money";
+import { documentSectionColumns } from "@/modules/document-sections/sections";
+import { NO_DOCUMENT_DISCOUNT, normalizeDocumentDiscount, priceDocumentLines, type DocumentDiscount, type PricingLine } from "@/modules/accounting/calculations/document-pricing";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { randomUUID } from "node:crypto";
@@ -21,6 +23,10 @@ export type StoredLine = BaseStoredLine & {
   netAmountMinor: number;
   taxAmountMinor: number;
   grossAmountMinor: number;
+  /** How much the document discount lowered this line's net, VAT and gross amounts. */
+  documentDiscountNetMinor: number;
+  documentDiscountTaxMinor: number;
+  documentDiscountGrossMinor: number;
   lineIndex: number;
   customFields?: Record<string, string>;
 };
@@ -46,6 +52,8 @@ type Config = {
   requireAccount?: boolean;
   /** Defaults to CURRENT_CALCULATION_VERSION (new documents). */
   calculationVersion?: number;
+  /** Discount on the whole document; none by default. */
+  documentDiscount?: DocumentDiscount;
 };
 
 /** Version to use when saving a document: drafts move to the current version; issued documents keep theirs. */
@@ -96,7 +104,7 @@ export function calculateLines(
     ? (sqlite.prepare(`SELECT id, ${config.accountFieldOnLine === "salesAccountId" ? "sales_account_id" : "inventory_asset_account_id"} AS account_id FROM inventory_items WHERE is_active = 1`).all() as { id: string; account_id: string }[])
     : [];
   const itemById = new Map(itemRows.map((item) => [item.id, item]));
-  const vatGroups = new Map<string, VatGroupInfo>();
+  const pricing: PricingLine[] = [];
 
   const calculated = lines.map((line: any, position: number): StoredLine => {
     const item = config.supportItems && line.itemId ? itemById.get(line.itemId) : null;
@@ -116,50 +124,16 @@ export function calculateLines(
 
     const quantityMicros = parseQuantityToMicros(line.quantity);
     const unitPriceMinor = parseCurrencyAmountToMinor(line.unitPrice, minorUnit, "Unit price");
-    
-    // Calculate un-discounted line total based on price * qty
+    // Price × quantity, less the line's own discount: the amount the document discount and VAT work from.
     const lineTotalMinor = multiplyMoneyByQuantity(unitPriceMinor, quantityMicros);
-    
-    // Apply discount
-    const discountMinor = calculateDiscount(lineTotalMinor, line.discountType || "none", line.discountValue || "0", minorUnit);
-    const discountedTotalMinor = lineTotalMinor - discountMinor;
-
-    let netAmountMinor = 0;
-    let taxAmountMinor = 0;
-    let grossAmountMinor = 0;
+    const baseMinor = lineTotalMinor - calculateDiscount(lineTotalMinor, line.discountType || "none", line.discountValue || "0", minorUnit);
     // Reverse charge and (on purchases) imported goods: VAT is self-assessed,
     // so the supplier is owed the net only.
     const selfAssessed = taxCode.vat_category === "reverse_charge"
       || (config.taxDirection === "purchases" && isSelfAssessedVatCategory(taxCode.vat_category));
-
-    if (config.amountsIncludeTax) {
-      // The discounted total is the GROSS amount
-      grossAmountMinor = discountedTotalMinor;
-      if (selfAssessed) {
-        // The supplier charges no VAT under reverse charge or on imports, so the entered
-        // price is the net. VAT is still self-assessed on it (VAT201 output
-        // and recoverable input), exactly as on tax-exclusive documents.
-        netAmountMinor = grossAmountMinor;
-        taxAmountMinor = calculateTax(netAmountMinor, taxCode.rate_basis_points);
-      } else {
-        const split = splitTaxInclusive(grossAmountMinor, taxCode.rate_basis_points);
-        netAmountMinor = split.netMinor;
-        taxAmountMinor = split.taxMinor;
-      }
-    } else {
-      // The discounted total is the NET amount
-      netAmountMinor = discountedTotalMinor;
-      taxAmountMinor = calculateTax(netAmountMinor, taxCode.rate_basis_points);
-      grossAmountMinor = selfAssessed ? netAmountMinor : addMinor([netAmountMinor, taxAmountMinor]);
-    }
+    pricing.push({ baseMinor, rateBasisPoints: taxCode.rate_basis_points, selfAssessed, groupKey: `${taxCode.vat_category}|${taxCode.rate_basis_points}|${selfAssessed ? "self" : "charged"}` });
 
     const id = randomUUID();
-    vatGroups.set(id, {
-      key: `${taxCode.vat_category}|${taxCode.rate_basis_points}|${selfAssessed ? "self" : "charged"}`,
-      rate: taxCode.rate_basis_points,
-      inclusive: config.amountsIncludeTax,
-      selfAssessed,
-    });
     return {
       id,
       itemId: config.supportItems ? line.itemId || null : null,
@@ -172,17 +146,30 @@ export function calculateLines(
       expenseAccountId: accountId,
       taxCodeId: line.taxCodeId,
       projectId: line.projectId || null,
-      netAmountMinor,
-      taxAmountMinor,
-      grossAmountMinor,
+      netAmountMinor: 0,
+      taxAmountMinor: 0,
+      grossAmountMinor: 0,
+      documentDiscountNetMinor: 0,
+      documentDiscountTaxMinor: 0,
+      documentDiscountGrossMinor: 0,
       lineIndex: position,
       customFields: line.customFields,
     };
   });
-  if ((config.calculationVersion ?? CURRENT_CALCULATION_VERSION) >= 2) allocateCategoryVat(calculated, (line) => vatGroups.get(line.id)!);
+  const priced = priceDocumentLines(pricing, {
+    amountsIncludeTax: config.amountsIncludeTax,
+    calculationVersion: config.calculationVersion ?? CURRENT_CALCULATION_VERSION,
+    discount: config.documentDiscount ?? NO_DOCUMENT_DISCOUNT,
+    minorUnit,
+  });
+  calculated.forEach((line, index) => {
+    const { netAmountMinor, taxAmountMinor, grossAmountMinor, documentDiscountNetMinor, documentDiscountTaxMinor, documentDiscountGrossMinor } = priced.lines[index];
+    Object.assign(line, { netAmountMinor, taxAmountMinor, grossAmountMinor, documentDiscountNetMinor, documentDiscountTaxMinor, documentDiscountGrossMinor });
+  });
   return calculated;
 }
 
+/** Document totals. `subtotalMinor` is the taxable amount (after the document discount). */
 export function totalsForLines(lines: StoredLine[]) {
   const subtotalMinor = addMinor(lines.map((line) => line.netAmountMinor));
   const taxMinor = addMinor(lines.map((line) => line.taxAmountMinor));
@@ -190,6 +177,55 @@ export function totalsForLines(lines: StoredLine[]) {
     subtotalMinor,
     taxMinor,
     totalMinor: addMinor(lines.map((line) => line.grossAmountMinor)),
+    documentDiscountNetMinor: addMinor(lines.map((line) => line.documentDiscountNetMinor ?? 0)),
   };
 }
 
+/** The document discount a save asked for (validated input or a stored header). */
+export function documentDiscountOf(data: { documentDiscountType?: unknown; documentDiscountValue?: unknown }): DocumentDiscount {
+  return normalizeDocumentDiscount(data.documentDiscountType, data.documentDiscountValue);
+}
+
+/**
+ * Header columns for the document discount. The amount is in the document's
+ * price terms (what the lines' own amounts are in): exactly the net the lines
+ * lost when amounts exclude tax, and the gross when they include it.
+ */
+export function documentDiscountHeaderValues(discount: DocumentDiscount, lines: StoredLine[], amountsIncludeTax: boolean) {
+  const amount = addMinor(lines.map((line) => (amountsIncludeTax ? line.documentDiscountGrossMinor : line.documentDiscountNetMinor)));
+  return {
+    document_discount_type: amount > 0 ? discount.type : "none",
+    document_discount_value: amount > 0 ? discount.value : "0",
+    document_discount_minor: amount,
+  };
+}
+
+/** Line columns for the document discount (what it took off this line). */
+export const documentDiscountLineColumns = {
+  document_discount_net_minor: (line: StoredLine) => line.documentDiscountNetMinor,
+  document_discount_tax_minor: (line: StoredLine) => line.documentDiscountTaxMinor,
+  document_discount_gross_minor: (line: StoredLine) => line.documentDiscountGrossMinor,
+};
+
+/** The same line columns, for Drizzle inserts. */
+export function documentDiscountLineFields(line: StoredLine) {
+  return {
+    documentDiscountNetMinor: line.documentDiscountNetMinor,
+    documentDiscountTaxMinor: line.documentDiscountTaxMinor,
+    documentDiscountGrossMinor: line.documentDiscountGrossMinor,
+  };
+}
+
+/** Writes the document discount header columns of an invoice or note (inside the save transaction). */
+export function saveDocumentDiscountHeader(sqlite: any, table: "sales_invoices" | "sales_credit_notes" | "purchase_invoices" | "debit_notes", id: string, discount: DocumentDiscount, lines: StoredLine[], amountsIncludeTax: boolean) {
+  const values = documentDiscountHeaderValues(discount, lines, amountsIncludeTax);
+  sqlite
+    .prepare(`UPDATE ${table} SET document_discount_type = ?, document_discount_value = ?, document_discount_minor = ? WHERE id = ?`)
+    .run(values.document_discount_type, values.document_discount_value, values.document_discount_minor, id);
+}
+
+/** Writes a document's sections and their plain-text terms (inside the save transaction). */
+export function saveDocumentSections(sqlite: any, table: "sales_invoices" | "sales_credit_notes" | "purchase_invoices" | "debit_notes", id: string, data: { contentSections?: unknown; termsSections?: unknown; terms?: string | null }) {
+  const values = documentSectionColumns(data);
+  sqlite.prepare(`UPDATE ${table} SET content_sections = ?, terms_sections = ?, terms = ? WHERE id = ?`).run(values.content_sections, values.terms_sections, values.terms, id);
+}

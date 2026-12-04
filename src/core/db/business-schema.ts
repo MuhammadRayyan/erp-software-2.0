@@ -6,6 +6,29 @@ import { accountSubtypes, accountTypes } from "./account-types";
 
 export { accountSubtypes, accountTypes };
 
+/** Custom sections and terms & conditions sections (JSON; v58 quotes, v60 all documents). */
+const documentSectionColumns = () => ({
+  /** Custom tables and text blocks printed above or below the line items (JSON). */
+  contentSections: text("content_sections"),
+  /** Terms & conditions sections (JSON); the terms column keeps them as plain text. */
+  termsSections: text("terms_sections"),
+});
+
+/** Discount on the whole document (v59): what was entered and its amount. */
+const documentDiscountHeaderColumns = () => ({
+  documentDiscountType: text("document_discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
+  documentDiscountValue: text("document_discount_value").notNull().default("0"),
+  /** In the document's price terms: net when amounts exclude tax, gross when they include it. */
+  documentDiscountMinor: integer("document_discount_minor").notNull().default(0),
+});
+
+/** How much the document discount took off this line (before − after). */
+const documentDiscountLineColumns = () => ({
+  documentDiscountNetMinor: integer("document_discount_net_minor").notNull().default(0),
+  documentDiscountTaxMinor: integer("document_discount_tax_minor").notNull().default(0),
+  documentDiscountGrossMinor: integer("document_discount_gross_minor").notNull().default(0),
+});
+
 export const schemaMigrations = sqliteTable("schema_migrations", {
   version: integer("version").primaryKey(),
   name: text("name").notNull(),
@@ -545,6 +568,8 @@ export const salesInvoices = sqliteTable(
     voidedAt: text("voided_at"),
   
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
+    ...documentSectionColumns(),
+    ...documentDiscountHeaderColumns(),
     salesOrderId: text("sales_order_id"),
     quoteId: text("quote_id"),
     sellerLegalName: text("seller_legal_name"),
@@ -589,6 +614,7 @@ export const salesInvoiceLines = sqliteTable(
     projectId: text("project_id").references(() => projects.id),
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
+    ...documentDiscountLineColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
@@ -762,6 +788,8 @@ export const purchaseOrders = sqliteTable(
     cancelledAt: text("cancelled_at"),
   
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
+    ...documentSectionColumns(),
+    ...documentDiscountHeaderColumns(),
     purchaseQuoteId: text("purchase_quote_id"),
     /** Draft reference while the document is a draft; kept after it is issued. */
     draftNumber: text("draft_number"),
@@ -792,6 +820,7 @@ export const purchaseOrderLines = sqliteTable(
     projectId: text("project_id").references(() => projects.id),
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
+    ...documentDiscountLineColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
@@ -842,6 +871,8 @@ export const purchaseInvoices = sqliteTable(
     inboundEInvoiceDocumentId: text("inbound_einvoice_document_id"),
   
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
+    ...documentSectionColumns(),
+    ...documentDiscountHeaderColumns(),
     /** VAT rounding method the document was calculated with (1 per line, 2 per category). */
     calculationVersion: integer("calculation_version").notNull().default(2),
   
@@ -876,6 +907,7 @@ export const purchaseInvoiceLines = sqliteTable(
     projectId: text("project_id").references(() => projects.id),
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
+    ...documentDiscountLineColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
@@ -989,6 +1021,8 @@ export const salesCreditNotes = sqliteTable(
     voidedAt: text("voided_at"),
   
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
+    ...documentSectionColumns(),
+    ...documentDiscountHeaderColumns(),
     sellerLegalName: text("seller_legal_name"),
     sellerTrn: text("seller_trn"),
     sellerAddress: text("seller_address"),
@@ -1021,6 +1055,7 @@ export const salesCreditNoteLines = sqliteTable(
     taxCodeId: text("tax_code_id").notNull().references(() => taxCodes.id),
     projectId: text("project_id").references(() => projects.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
+    ...documentDiscountLineColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
@@ -2078,6 +2113,7 @@ export const salesQuotes = sqliteTable(
       .notNull()
       .default("draft"),
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
+    ...documentDiscountHeaderColumns(),
     subtotalMinor: integer("subtotal_minor").notNull(),
     taxMinor: integer("tax_minor").notNull(),
     totalMinor: integer("total_minor").notNull(),
@@ -2099,10 +2135,7 @@ export const salesQuotes = sqliteTable(
     supersededFromStatus: text("superseded_from_status"),
     /** Revision that was current when this revision was created (restored when this draft is deleted). */
     previousRevisionId: text("previous_revision_id"),
-    /** Custom tables and text blocks printed above or below the line items (JSON). */
-    contentSections: text("content_sections"),
-    /** Terms & conditions sections (JSON), copied from Settings and edited per quote. */
-    termsSections: text("terms_sections"),
+    ...documentSectionColumns(),
   },
   (table) => [
     uniqueIndex("sales_quotes_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
@@ -2133,6 +2166,7 @@ export const salesQuoteLines = sqliteTable(
     projectId: text("project_id").references(() => projects.id),
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
+    ...documentDiscountLineColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
@@ -2166,6 +2200,8 @@ export const salesOrders = sqliteTable(
       .notNull()
       .default("draft"),
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
+    ...documentSectionColumns(),
+    ...documentDiscountHeaderColumns(),
     subtotalMinor: integer("subtotal_minor").notNull(),
     taxMinor: integer("tax_minor").notNull(),
     totalMinor: integer("total_minor").notNull(),
@@ -2215,6 +2251,7 @@ export const salesOrderLines = sqliteTable(
     projectId: text("project_id").references(() => projects.id),
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
+    ...documentDiscountLineColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
@@ -2244,6 +2281,8 @@ export const debitNotes = sqliteTable(
       .notNull()
       .default("draft"),
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
+    ...documentSectionColumns(),
+    ...documentDiscountHeaderColumns(),
     subtotalMinor: integer("subtotal_minor").notNull(),
     taxMinor: integer("tax_minor").notNull(),
     totalMinor: integer("total_minor").notNull(),
@@ -2369,6 +2408,7 @@ export const debitNoteLines = sqliteTable(
     projectId: text("project_id").references(() => projects.id),
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
+    ...documentDiscountLineColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),
@@ -2409,6 +2449,8 @@ export const purchaseQuotes = sqliteTable(
       .notNull()
       .default("draft"),
     amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
+    ...documentSectionColumns(),
+    ...documentDiscountHeaderColumns(),
     subtotalMinor: integer("subtotal_minor").notNull(),
     taxMinor: integer("tax_minor").notNull(),
     totalMinor: integer("total_minor").notNull(),
@@ -2460,6 +2502,7 @@ export const purchaseQuoteLines = sqliteTable(
     projectId: text("project_id").references(() => projects.id),
     itemId: text("item_id").references(() => inventoryItems.id),
     netAmountMinor: integer("net_amount_minor").notNull(),
+    ...documentDiscountLineColumns(),
     taxAmountMinor: integer("tax_amount_minor").notNull(),
     grossAmountMinor: integer("gross_amount_minor").notNull(),
     position: integer("position").notNull(),

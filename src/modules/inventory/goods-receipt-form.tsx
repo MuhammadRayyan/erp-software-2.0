@@ -1,7 +1,8 @@
 "use client";
+
+import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 
-import Link from "@/components/ui/link";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Columns3, LoaderCircle, Plus, Trash2 } from "lucide-react";
@@ -33,7 +34,6 @@ type Option = { id: string; name: string };
 type Location = { id: string; code: string; name: string };
 type Source = { id: string; number: string; supplierId: string };
 type Project = { id: string; code: string; name: string };
-
 
 export function GoodsReceiptForm({
   businessId,
@@ -367,12 +367,7 @@ export function GoodsReceiptForm({
         </div>
       </section>
 
-      <div className="sticky bottom-0 z-20 -mx-4 flex justify-between border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:mx-0 sm:rounded-t-lg sm:border-x">
-        <Button press asChild variant="ghost">
-          <Link href={receiptId ? `/b/${businessId}/purchases/goods-receipts/${receiptId}` : `/b/${businessId}/purchases/goods-receipts`}>
-            Cancel
-          </Link>
-        </Button>
+      <DocumentFormFooter cancelHref={receiptId ? `/b/${businessId}/purchases/goods-receipts/${receiptId}` : `/b/${businessId}/purchases/goods-receipts`}>
         {status === "posted" ? (
           <Button permission={["save", "post"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}>
             {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}
@@ -381,7 +376,7 @@ export function GoodsReceiptForm({
         ) : (
           <div className="flex gap-2">
             <Button press permission={"save"} type="button" variant="secondary" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "draft"), focusFirstInvalidField)}>
-              Save Draft
+              Save draft
             </Button>
             <Button permission={["save", "post"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}>
               {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}
@@ -389,7 +384,7 @@ export function GoodsReceiptForm({
             </Button>
           </div>
         )}
-      </div>
+      </DocumentFormFooter>
     </form>
   );
 }

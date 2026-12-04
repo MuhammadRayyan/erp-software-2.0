@@ -27,11 +27,7 @@ async function fillQuote(page: Page, purchase: boolean) {
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("2");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("100.00");
   // Quotes have no account column: lines keep the default sales / expense account.
-  await selectComboboxOption(
-    page,
-    page.getByLabel("Default Tax:", { exact: true }),
-    f.taxCodeId,
-  );
+  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
 }
 
 test("assigned business/module routes and export boundaries reject another business", async ({ page }) => {
@@ -51,7 +47,7 @@ for (const purchase of [false, true]) {
     await login(page);
     await page.goto(`/b/${f.businessId}/${area}/quotes/new`);
     await fillQuote(page, purchase);
-    await page.getByRole("button", { name: "Save Draft Quote", exact: true }).click();
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/quotes/[a-f0-9-]{36}(?:\\?.*)?$`));
     const quoteId = new URL(page.url()).pathname.split("/").pop()!;
     await page.getByRole("button", { name: "Issue Quote", exact: true }).click();
@@ -133,11 +129,12 @@ test("keyboard validation recovery and long mobile list stay usable", async ({ p
   await page.goto(`/b/${f.businessId}/payroll/payslips/new`);
   const period = page.getByLabel("Period Description");
   await period.fill("Preserve this keyboard input");
-  await page.getByRole("button", { name: "Save as Draft", exact: true }).focus();
+  await page.getByRole("button", { name: "Save draft", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("alert").filter({ hasText: "Please select an employee" })).toBeVisible();
   await expect(period).toHaveValue("Preserve this keyboard input");
-  await page.keyboard.press("Tab");
+  // Focus stays in the form after the error ("Save draft" is the last control, so step back to Cancel).
+  await page.keyboard.press("Shift+Tab");
   expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/b/${f.businessId}/customers`);

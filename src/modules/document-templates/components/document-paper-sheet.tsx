@@ -153,6 +153,12 @@ export function DocumentPaperSheet({
                 <span className="text-slate-400">Date: </span>
                 <span className="font-medium text-slate-800">{data.invoiceDate}</span>
               </p>
+              {data.revisedDate && (
+                <p>
+                  <span className="text-slate-400">Revised: </span>
+                  <span className="font-medium text-slate-800">{data.revisedDate}</span>
+                </p>
+              )}
               {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
                 <p className="break-words">
                   <span className="text-slate-400">
@@ -290,6 +296,18 @@ export function DocumentPaperSheet({
               <span>Subtotal</span>
               <span className="font-mono font-semibold text-slate-900">{data.subtotal}</span>
             </div>
+            {data.discount ? (
+              <>
+              <div className="flex justify-between py-1 text-slate-600">
+                <span>{data.discountLabel}</span>
+                <span className="font-mono font-semibold text-slate-900">-{data.discount}</span>
+              </div>
+              <div className="flex justify-between py-1 text-slate-600">
+                <span>Taxable amount</span>
+                <span className="font-mono font-semibold text-slate-900">{data.taxableAmount}</span>
+              </div>
+              </>
+            ) : null}
             {variant.showTax && settings.showTaxColumn !== false && (
               <div className="flex justify-between py-1 text-slate-600">
                 <span>VAT</span>

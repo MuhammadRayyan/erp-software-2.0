@@ -109,6 +109,12 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
               <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>Date:</Text>
               <Text style={{ fontSize: 8.5 }}>{data.invoiceDate.replace("Invoice date: ", "").replace("Date: ", "")}</Text>
             </View>
+            {data.revisedDate && (
+              <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 3 }}>
+                <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>Revised:</Text>
+                <Text style={{ fontSize: 8.5 }}>{data.revisedDate}</Text>
+              </View>
+            )}
             {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
               <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
                 <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>{splitDateLabel(data.dueDate).label}</Text>
@@ -174,6 +180,18 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             <Text style={{ fontSize: 9 }}>Subtotal</Text>
             <Text style={{ fontSize: 9 }}>{data.subtotal}</Text>
           </View>
+          {data.discount ? (
+            <>
+            <View style={styles.totalsRow}>
+              <Text style={{ fontSize: 9 }}>{data.discountLabel}</Text>
+              <Text style={{ fontSize: 9 }}>-{data.discount}</Text>
+            </View>
+            <View style={styles.totalsRow}>
+              <Text style={{ fontSize: 9 }}>Taxable amount</Text>
+              <Text style={{ fontSize: 9 }}>{data.taxableAmount}</Text>
+            </View>
+            </>
+          ) : null}
           {variant.showTax && settings.showTaxColumn !== false && (
             <View style={styles.totalsRow}>
               <Text style={{ fontSize: 9 }}>VAT</Text>

@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { getBusinessPaths, SYSTEM_DB_PATH } from '../../src/core/db/paths';
 import { selectComboboxByIndex, selectComboboxOption } from './helpers/combobox';
 import { enterPricesExcludingVat } from "./helpers/tax-inclusive";
+import { saveDraftThen } from "./helpers/document-actions";
 
 test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
   let businessId = '';
@@ -191,7 +192,7 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
     await page.getByLabel(/Line 1 unit price/i).fill('1000.00');
 
     // Post the invoice
-    await page.getByRole('button', { name: /create & post|save & post|post invoice/i }).click();
+    await saveDraftThen(page, /Post Invoice|Post Bill/i);
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });
 
     // Verify Relational & Accounting Integrity in Database
@@ -263,7 +264,7 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
     await page.getByLabel(/Line 1 description/i).fill('Consulting and Professional Services');
     await page.getByLabel(/Line 1 unit price/i).fill('400.00');
 
-    await page.getByRole('button', { name: /create & post|save & post|post invoice/i }).click();
+    await saveDraftThen(page, /Post Invoice|Post Bill/i);
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });
 
     // Verify Bill persistence in SQLite

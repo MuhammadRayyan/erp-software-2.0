@@ -107,6 +107,7 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
             <Text style={[localStyles.invoiceTitle, { color: primaryColor }]}>{variant.title}</Text>
             <Text style={{ fontSize: 10, fontWeight: "heavy", marginTop: 4, letterSpacing: 0.5 }}>#{data.invoiceNumber}</Text>
             <Text style={{ fontSize: fontScale.subtext, color: "#71717a", marginTop: 2 }}>{data.invoiceDate}</Text>
+            {data.revisedDate && <Text style={{ fontSize: fontScale.subtext, color: "#71717a", marginTop: 1 }}>Revised: {data.revisedDate}</Text>}
             {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
               <Text style={{ fontSize: fontScale.subtext, color: "#71717a", marginTop: 1 }}>{data.dueDate}</Text>
             )}
@@ -171,6 +172,18 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
             <Text style={{ color: "#71717a", fontSize: 8.5 }}>Subtotal</Text>
             <Text style={{ fontSize: 8.5 }}>{data.subtotal}</Text>
           </View>
+          {data.discount ? (
+            <>
+            <View style={localStyles.totalsRow}>
+              <Text style={{ color: "#71717a", fontSize: 8.5 }}>{data.discountLabel}</Text>
+              <Text style={{ fontSize: 8.5 }}>-{data.discount}</Text>
+            </View>
+            <View style={localStyles.totalsRow}>
+              <Text style={{ color: "#71717a", fontSize: 8.5 }}>Taxable amount</Text>
+              <Text style={{ fontSize: 8.5 }}>{data.taxableAmount}</Text>
+            </View>
+            </>
+          ) : null}
           {variant.showTax && settings.showTaxColumn !== false && (
             <View style={localStyles.totalsRow}>
               <Text style={{ color: "#71717a", fontSize: 8.5 }}>VAT</Text>

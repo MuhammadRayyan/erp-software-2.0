@@ -1,20 +1,22 @@
+import { documentSectionColumns } from "@/modules/document-sections/sections";
 import { assignLineUnitsSql, type LineTable } from "@/modules/units-of-measure/line-units";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { z } from "zod";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
+import { getBusinessTodayIso } from "@/core/format";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import { createDocumentRevision, deleteDraftRevision, type RevisionEngineConfig } from "@/core/versioning/revision-engine";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
-import { calculateLines, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, documentDiscountHeaderValues, documentDiscountLineColumns, documentDiscountOf, totalsForLines, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
-import { findDocumentByReference, insertLineRows, insertRow, logDocumentActivity, updateRow, type ColumnValues } from "./document-sql";
+import { findDocumentByReference, UNLINKABLE_QUOTE_STATUSES, insertLineRows, insertRow, logDocumentActivity, updateRow, type ColumnValues } from "./document-sql";
 
 /**
  * Config-driven engine for priced, revisable trade documents: sales quotes,
@@ -38,6 +40,10 @@ type Row = Record<string, unknown>;
 type Data = Record<string, unknown> & {
   projectId: string;
   amountsIncludeTax: boolean;
+  documentDiscountType?: string;
+  documentDiscountValue?: string;
+  contentSections?: unknown;
+  termsSections?: unknown;
   date: string;
   reference: string;
   notes: string;
@@ -168,14 +174,22 @@ function releaseSourceIfUnused(sqlite: Sqlite, config: TradeDocumentConfig, docu
   }
 }
 
-/** Finds an upstream quote from the order's reference; a quote still in draft is not linked. */
+/** A quote can start only one order: an already accepted (or cancelled) quote cannot be linked again. */
+function assertSourceLinkable(sqlite: Sqlite, config: TradeDocumentConfig, sourceId: string) {
+  const source = config.source!;
+  const parent = sqlite.prepare(`SELECT document_status FROM ${source.table} WHERE id = ?`).get(sourceId) as { document_status: string } | undefined;
+  if (parent && (parent.document_status === "accepted" || parent.document_status === "cancelled")) throw new Error(source.invalidParentMessage);
+}
+
+/** Finds an upstream quote from the order's reference: the current revision, never a draft, rejected or dead quote. */
 function resolveSourceFromReference(sqlite: Sqlite, config: TradeDocumentConfig, reference: string, partyId: string) {
   return findDocumentByReference(sqlite, reference, {
     table: config.source!.table,
     numberColumn: "quote_number",
     partyColumn: config.party.column,
     partyId,
-    excludeStatuses: { column: "document_status", values: ["draft", "pending_approval"] },
+    rootColumn: "root_quote_id",
+    excludeStatuses: { column: "document_status", values: UNLINKABLE_QUOTE_STATUSES },
   });
 }
 
@@ -201,6 +215,7 @@ function insertTradeLines(sqlite: Sqlite, config: TradeDocumentConfig, documentI
     net_amount_minor: (line) => line.netAmountMinor,
     tax_amount_minor: (line) => line.taxAmountMinor,
     gross_amount_minor: (line) => line.grossAmountMinor,
+    ...documentDiscountLineColumns,
     position: (line) => line.lineIndex,
   });
   assignLineUnitsSql(sqlite as never, config.lines.table as LineTable, documentId);
@@ -251,6 +266,7 @@ export function saveTradeDocument(
     accountFieldOnLine: config.lines.calculation.taxDirection === "sales" ? "salesAccountId" : "expenseAccountId",
     requireAccount: false,
     amountsIncludeTax: data.amountsIncludeTax,
+    documentDiscount: documentDiscountOf(data),
   });
   const amounts = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
@@ -276,6 +292,7 @@ export function saveTradeDocument(
     [config.expected.column]: (data[config.expected.field] as string) || config.expected.empty,
     reference: data.reference || null,
     amounts_include_tax: data.amountsIncludeTax ? 1 : 0,
+    ...documentDiscountHeaderValues(documentDiscountOf(data), lines, data.amountsIncludeTax),
     subtotal_minor: amounts.subtotalMinor,
     tax_minor: amounts.taxMinor,
     total_minor: amounts.totalMinor,
@@ -287,10 +304,11 @@ export function saveTradeDocument(
     base_tax_minor: base.baseTaxMinor,
     base_total_minor: base.baseTotalMinor,
     notes: data.notes || null,
-    terms: data.terms || null,
+    ...documentSectionColumns(data),
     ...config.extraHeader?.(data),
   };
 
+  let releaseAfterUpdate: string | null = null;
   runImmediateTransaction(sqlite, () => {
     let oldLineIds: string[] = [];
     if (documentId) {
@@ -302,7 +320,12 @@ export function saveTradeDocument(
       finalStatus = nextStatus(config, current[config.statusColumn] as string, effectiveIntent);
       if (finalStatus === config.statuses.open) assertMutationPermission(businessId, userId, config.module, "approve");
       const values: ColumnValues = { ...header, [config.statusColumn]: finalStatus, updated_at: now };
-      if (source) values[source.column] = resolvedSourceId || (source.field in input ? null : current[source.column]) || null;
+      const previousSourceId = source ? ((current[source.column] as string | null) ?? null) : null;
+      if (source) {
+        if (resolvedSourceId && resolvedSourceId !== previousSourceId) assertSourceLinkable(sqlite, config, resolvedSourceId);
+        values[source.column] = resolvedSourceId || (source.field in input ? null : previousSourceId) || null;
+        if (previousSourceId && values[source.column] !== previousSourceId) releaseAfterUpdate = previousSourceId;
+      }
       if (config.timestamps) {
         values[config.timestamps.issued] = { sql: `CASE WHEN ? = '${config.statuses.open}' THEN COALESCE(${config.timestamps.issued}, ?) ELSE ${config.timestamps.issued} END`, params: [finalStatus, now] };
       }
@@ -315,10 +338,7 @@ export function saveTradeDocument(
       const issuedNow = finalStatus === config.statuses.open;
       number = allocateDocumentNumber(sqlite, config.numbering, issuedNow);
       if (config.approval && finalStatus === config.statuses.open) assertMutationPermission(businessId, userId, config.module, "approve");
-      if (source && resolvedSourceId) {
-        const parent = sqlite.prepare(`SELECT document_status FROM ${source.table} WHERE id = ?`).get(resolvedSourceId) as { document_status: string } | undefined;
-        if (parent && (parent.document_status === "accepted" || parent.document_status === "cancelled")) throw new Error(source.invalidParentMessage);
-      }
+      if (resolvedSourceId) assertSourceLinkable(sqlite, config, resolvedSourceId);
       const values: ColumnValues = { id, [config.numberColumn]: number, draft_number: issuedNow ? null : number };
       if (config.newRevisionFamily) Object.assign(values, { base_quote_number: number, root_quote_id: id, revision_number: 0, is_latest_revision: 1 });
       Object.assign(values, header, { [config.statusColumn]: finalStatus, created_by: userId, created_at: now, updated_at: now });
@@ -351,6 +371,7 @@ export function saveTradeDocument(
     if (source && resolvedSourceId) {
       sqlite.prepare(`UPDATE ${source.table} SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'`).run(resolvedSourceId);
     }
+    if (releaseAfterUpdate) releaseSourceIfUnused(sqlite, config, id, releaseAfterUpdate);
   });
 
   const details: Record<string, unknown> = { [config.numberDetailKey]: number, totalMinor: amounts.totalMinor, currency: rate.currencyCode, [config.party.field]: partyId };
@@ -485,6 +506,8 @@ export function cancelTradeDocument(config: TradeDocumentConfig, businessId: str
   const status = header[config.statusColumn];
   if (status === "cancelled") throw new Error(`${label(config)} has already been cancelled.`);
   if (status === config.statuses.closed) throw new Error(config.messages.cancelClosed);
+  const linked = config.liveDownstream?.(sqlite, documentId);
+  if (linked) throw new Error(`${label(config)} ${header[config.numberColumn]} is linked to ${linked}. Void or delete it before cancelling.`);
   runImmediateTransaction(sqlite, () => {
     applyStatusChange(config, businessId, sqlite, userId, header, {
       status: "cancelled",
@@ -544,6 +567,7 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
   const linked = config.liveDownstream?.(sqlite, sourceDocumentId);
   if (linked) throw new Error(`${label(config)} ${number} is linked to ${linked}. Cancel or delete it before creating a revision.`);
   const newId = createDocumentRevision(sqlite, config.revision, userId, sourceDocumentId);
+  dateRevisionToday(sqlite, config, newId, source);
   const revision = sqlite
     .prepare(`SELECT ${config.numberColumn} AS number, revision_number FROM ${config.table} WHERE id = ?`)
     .get(newId) as { number: string; revision_number: number } | undefined;
@@ -560,6 +584,39 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
     });
   }
   return newId;
+}
+
+/**
+ * A new revision is dated the day it is made (the original date stays on the
+ * first revision and is printed beside it). A quote keeps its validity period.
+ */
+function dateRevisionToday(sqlite: Sqlite, config: TradeDocumentConfig, revisionId: string, source: Row) {
+  const sourceDate = source[config.dateColumn] as string | null;
+  // Never earlier than the revision it replaces (e.g. a quote dated ahead).
+  const today = sourceDate && sourceDate > getBusinessTodayIso() ? sourceDate : getBusinessTodayIso();
+  const expiry = source.expiry_date as string | null | undefined;
+  const days = expiry && sourceDate ? Math.round((Date.parse(expiry) - Date.parse(sourceDate)) / 86_400_000) : NaN;
+  if (Number.isFinite(days)) {
+    const shifted = new Date(Date.parse(today) + Math.max(days, 0) * 86_400_000).toISOString().slice(0, 10);
+    sqlite.prepare(`UPDATE ${config.table} SET ${config.dateColumn} = ?, expiry_date = ? WHERE id = ?`).run(today, shifted, revisionId);
+  } else {
+    sqlite.prepare(`UPDATE ${config.table} SET ${config.dateColumn} = ? WHERE id = ?`).run(today, revisionId);
+  }
+}
+
+/**
+ * For a revision (R1 and later): the date of the original document (R0) and
+ * this revision's own date. Earlier revisions in between are not listed; the
+ * revision number already says how many there were. Null for an original.
+ */
+export function tradeDocumentRevisionDates(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string): { originalDate: string; revisedDate: string } | null {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const current = loadHeader(sqlite, config, documentId);
+  if (!current || !Number(current.revision_number)) return null;
+  const rootId = current[rootColumn(config)] as string | null;
+  const root = rootId ? (sqlite.prepare(`SELECT ${config.dateColumn} AS date FROM ${config.table} WHERE id = ?`).get(rootId) as { date: string } | undefined) : undefined;
+  if (!root?.date) return null;
+  return { originalDate: root.date, revisedDate: current[config.dateColumn] as string };
 }
 
 /** All revisions in a document's family, newest first. */

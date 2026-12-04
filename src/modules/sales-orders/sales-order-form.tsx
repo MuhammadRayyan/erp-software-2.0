@@ -1,22 +1,25 @@
 "use client";
+
+import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
+import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LoaderCircle } from "lucide-react";
+
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
-import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+
 import { Label } from "@/components/ui/label";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import { saveSalesOrderAction } from "./actions";
 import { salesOrderInputSchema, type SalesOrderInput } from "./sales-order-input";
 import type { SalesOrderStatus } from "./sales-order-service";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
-import { DocumentFormFooter } from "@/components/document-form-footer";
+import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
 import {
-  DocumentColumnToggles,
+  DocumentPricingOptions,
+  LineColumnsMenu,
   DocumentLineTable,
   DocumentWorkspaceLayout,
   IsolatedDocumentTotals,
@@ -25,7 +28,6 @@ import {
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
-import { useActionPermission } from "@/components/permissions-provider";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
@@ -51,7 +53,9 @@ export function SalesOrderForm({
   rates,
   initial,
   lineCustomFields = [],
+  termsOptions = [],
 }: {
+  termsOptions?: TermsSectionOption[];
   businessId: string;
   orderId?: string;
   isPrefilled?: boolean;
@@ -68,7 +72,6 @@ export function SalesOrderForm({
   lineCustomFields?: CustomFieldInputDefinition[];
 }) {
   const router = useRouter();
-  const canApprove = useActionPermission("approve");
   const [serverError, setServerError] = useState("");
   const [customerList, setCustomerList] = useState(customers);
   const [projectList, setProjectList] = useState(projects);
@@ -76,7 +79,6 @@ export function SalesOrderForm({
   useEffect(() => { setCustomerList(customers); }, [customers]);
   useEffect(() => { setProjectList(projects); }, [projects]);
   useEffect(() => { setItemList(items); }, [items]);
-
 
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(() => initial.lines[0]?.taxCodeId || taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id || taxCodes[0]?.id || "");
   const form = useForm<SalesOrderInput>({
@@ -98,6 +100,7 @@ export function SalesOrderForm({
     isSubmitSuccessful,
   });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
+  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: false, lines: initial.lines });
 
   function duplicateLine(index: number) {
@@ -177,7 +180,11 @@ export function SalesOrderForm({
     if (result.fieldErrors || result.error) {
       draftRecovery.preserveDraft(values);
     }
-    if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
+    if (result.fieldErrors) {
+      applyServerFieldErrors(setError, result.fieldErrors);
+      const sectionError = sectionServerError(result.fieldErrors);
+      if (sectionError) setServerError(sectionError);
+    }
     if (result.error) {
       setError("root.serverError", { message: result.error });
       setServerError(result.error);
@@ -185,6 +192,13 @@ export function SalesOrderForm({
   }
 
   const cancelHref = orderId ? `/b/${businessId}/sales/orders/${orderId}` : `/b/${businessId}/sales/orders`;
+
+  // Sections have no inline error slot: say what is wrong above the form.
+  function onInvalid(formErrors: Parameters<typeof focusFirstInvalidField>[0]) {
+    const sectionError = sectionFormError(formErrors as Record<string, unknown>);
+    if (sectionError) setServerError(sectionError);
+    focusFirstInvalidField(formErrors);
+  }
 
   return (
     <>
@@ -199,13 +213,6 @@ export function SalesOrderForm({
       }
       serverError={serverError}
       headerTitle="Order details"
-      headerBadge={
-        !orderId ? (
-          <span className="text-xs text-muted-foreground font-medium bg-muted/60 px-2 py-0.5 rounded border border-border/50">
-            Order # Auto-allocated on save
-          </span>
-        ) : undefined
-      }
       header={
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">
@@ -317,23 +324,10 @@ export function SalesOrderForm({
           />
         </div>
       }
+      beforeLines={sectionSlots.beforeLines}
+      afterLines={sectionSlots.afterLines}
       linesTitle="Line items"
-      linesActions={
-        <div className="flex items-center gap-2">
-          <Label htmlFor="globalTax" className="text-sm font-medium whitespace-nowrap">Default Tax:</Label>
-          <div className="w-44">
-            <Combobox
-              id="globalTax"
-              options={taxOptions}
-              value={globalTaxCodeId}
-              onValueChange={updateGlobalTax}
-              size="sm"
-              placeholder="Default Tax"
-              searchPlaceholder="Search tax..."
-            />
-          </div>
-        </div>
-      }
+      linesActions={<LineColumnsMenu {...colVis.togglesProps} />}
       lines={
         <DocumentLineTable
           register={register}
@@ -367,29 +361,18 @@ export function SalesOrderForm({
           lineCustomFields={lineCustomFields}
           currencyCode={currencyCode}
           minorUnit={minorUnit}
-          showTotalsSection={false}
           {...colVis.tableProps}
         />
       }
       bottomLeft={
         <>
-          <DocumentColumnToggles
-            {...colVis.togglesProps}
+          <DocumentPricingOptions
             control={control}
+            defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
             showAmountsIncludeTaxToggle
-            className="max-w-none"
+            showDocumentDiscount
           />
 
-          <div className="form-section grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="notes">Notes</Label>
-              <Textarea id="notes" rows={2} placeholder="Notes for customer..." {...register("notes")} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="terms">Terms &amp; conditions</Label>
-              <Textarea id="terms" rows={2} placeholder="Order delivery and payment terms..." {...register("terms")} />
-            </div>
-          </div>
         </>
       }
       bottomRight={
@@ -403,33 +386,16 @@ export function SalesOrderForm({
           exchangeRateToBase={exchangeRateToBase}
         />
       }
+      afterBottom={sectionSlots.termsEditor}
       footer={
-        <DocumentFormFooter
-          onCancel={() => router.push(cancelHref)}
-          status={status}
-          liveTotals={{
-            control,
-            taxCodes,
-            currencyCode,
-            minorUnit,
-          }}
-        >
-          {status === "active" ? (
-            <Button permission={["save", "approve"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "issue"), focusFirstInvalidField)}>
-              {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Save changes
-            </Button>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button press permission={"save"} variant={canApprove ? "secondary" : "primary"} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "draft"), focusFirstInvalidField)}>
-                {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} {orderId ? "Save Draft" : "Save Draft Order"}
-              </Button>
-              {canApprove && (
-                <Button permission={["save", "approve"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "issue"), focusFirstInvalidField)}>
-                  {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Save &amp; Issue
-                </Button>
-              )}
-            </div>
-          )}
+        <DocumentFormFooter onCancel={() => router.push(cancelHref)} status={status}>
+          <DocumentSaveButton
+            issued={status === "active"}
+            issuedPermission="approve"
+            isSubmitting={isSubmitting}
+            onSaveDraft={handleSubmit((values) => save(values, "draft"), onInvalid)}
+            onSaveChanges={handleSubmit((values) => save(values, "issue"), onInvalid)}
+          />
         </DocumentFormFooter>
       }
     />

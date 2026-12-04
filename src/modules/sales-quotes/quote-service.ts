@@ -2,7 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { salesQuoteLines, salesQuotes, customers } from "@/core/db/business-schema";
 import { salesQuoteInputSchema, type SalesQuoteInput } from "./quote-input";
-import { serializeSections } from "@/modules/document-sections/sections";
+
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import {
@@ -50,10 +50,6 @@ export const salesQuoteDocument: TradeDocumentConfig = {
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Accepted / closed", revisionSource: "quote", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "sales_quotes", lineTable: "sales_quote_lines", headerIdColumn: "id", lineHeaderIdColumn: "quote_id", documentNumberColumn: "quote_number" },
   newRevisionFamily: true,
-  extraHeader: (data) => ({
-    content_sections: serializeSections(data.contentSections as unknown[]),
-    terms_sections: serializeSections(data.termsSections as unknown[]),
-  }),
   liveDownstream(sqlite, quoteId) {
     const order = sqlite.prepare("SELECT order_number FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') LIMIT 1").get(quoteId) as { order_number: string } | undefined;
     if (order) return `order ${order.order_number}`;
@@ -102,12 +98,22 @@ export function getSalesQuote(businessId: string, userId: string, quoteId: strin
   const linkedOrders = context.sqlite
     .prepare("SELECT id, order_number, document_status FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') ORDER BY created_at DESC")
     .all(quoteId) as { id: string; order_number: string; document_status: string }[];
+  // Invoices made from this quote directly or through one of its orders.
+  const linkedInvoices = context.sqlite
+    .prepare(
+      `SELECT id, invoice_number, document_status FROM sales_invoices
+       WHERE document_status <> 'void'
+         AND (quote_id = ? OR sales_order_id IN (SELECT id FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded')))
+       ORDER BY created_at DESC`
+    )
+    .all(quoteId, quoteId) as { id: string; invoice_number: string; document_status: string }[];
   const customFields = getCustomFieldValuesForEntities(businessId, userId, "sales_quote_line", lines.map((l) => l.id));
   return {
     ...header,
     project: header.quote.projectId ? lookups.projectById.get(header.quote.projectId) ?? null : null,
     lines: lines.map((line) => decoratePricedLine(line, lookups, { headerProjectId: header.quote.projectId, customFields })),
     linkedOrders,
+    linkedInvoices,
   };
 }
 

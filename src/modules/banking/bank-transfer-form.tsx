@@ -1,7 +1,8 @@
 "use client";
+
+import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
 
-import Link from "@/components/ui/link";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight, LoaderCircle } from "lucide-react";
@@ -69,6 +70,6 @@ export function BankTransferForm({ businessId, accounts, initial }: { businessId
         <FieldError name="description" message={errors.description?.message} />
       </div>
     </div></section>
-    <div className="sticky bottom-0 z-20 -mx-4 flex justify-between border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:mx-0 sm:rounded-t-lg sm:border-x"><Button press asChild variant="ghost"><Link href={`/b/${businessId}/banking/accounts`}>Cancel</Link></Button><Button permission="create" type="submit" disabled={isSubmitting}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Post Transfer</Button></div>
+    <DocumentFormFooter cancelHref={`/b/${businessId}/banking/accounts`}><Button permission="create" type="submit" disabled={isSubmitting}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Post Transfer</Button></DocumentFormFooter>
   </form>;
 }

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
 import { selectComboboxOption } from './helpers/combobox';
+import { saveDraftThen } from "./helpers/document-actions";
 
 test.describe('Evaluation Suite E: Currency & Multi-Currency', () => {
   test.beforeEach(async ({ page }) => {
@@ -43,7 +44,7 @@ test.describe('Evaluation Suite E: Currency & Multi-Currency', () => {
     await expect(page.locator('#storedExchangeRate')).toHaveCount(0);
     
     // Automatically should have USD and exchange rate
-    await page.getByRole('button', { name: /Create & Post|Save & Post|Post Invoice/i }).click();
+    await saveDraftThen(page, /Post Invoice|Post Bill/i);
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });
 
     // Try to record a receipt against it

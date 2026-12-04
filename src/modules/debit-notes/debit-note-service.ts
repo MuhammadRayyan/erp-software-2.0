@@ -9,7 +9,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { DebitNoteInput } from "./debit-note-input";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
-import { calculateLines, calculationVersionFor, totalsForLines } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionFor, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
@@ -27,24 +27,9 @@ import { reverseTransaction } from "@/modules/accounting/services/posting-servic
 import { quantityMicrosToInput, minorToInput } from "@/modules/accounting/calculations/money";
 import { getBusinessTodayIso } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
-type StoredLine = {
-  id: string;
-  itemId?: string | null;
-  description: string;
-  quantityMicros: number;
-  unitPriceMinor: number;
-  discountType: "percentage" | "fixed" | "none";
-  discountValue: string;
-  salesAccountId?: string;
-  expenseAccountId?: string;
-  taxCodeId: string;
-  projectId: string | null;
-  netAmountMinor: number;
-  taxAmountMinor: number;
-  grossAmountMinor: number;
-  lineIndex: number;
-};
 
 export type DebitNoteStatus = "draft" | "posted" | "void";
 
@@ -166,7 +151,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     taxDirection: "purchases",
     supportItems: false,
     accountFieldOnLine: "expenseAccountId",
-    amountsIncludeTax: data.amountsIncludeTax ?? false,
+    amountsIncludeTax: data.amountsIncludeTax ?? false, documentDiscount: documentDiscountOf(data),
     calculationVersion,
   });
   const totals = totalsForLines(lines);
@@ -201,6 +186,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       netAmountMinor: line.netAmountMinor,
       taxAmountMinor: line.taxAmountMinor,
       grossAmountMinor: line.grossAmountMinor,
+      ...documentDiscountLineFields(line),
       position: line.lineIndex,
     }));
     db.insert(debitNoteLines).values(linesArray).run();
@@ -297,6 +283,10 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       if (!shouldPost) context.sqlite.prepare("UPDATE debit_notes SET draft_number = ? WHERE id = ?").run(number, id);
     }
     
+    saveDocumentDiscountHeader(context.sqlite, "debit_notes", id, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
+    
+    saveDocumentSections(context.sqlite, "debit_notes", id, data);
+    
     insertLines(context.db, id, lines);
     
     if (shouldPost) assertMutationPermission(businessId, userId, "purchases", "post");
@@ -349,25 +339,25 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   return id;
 }
 
-export function duplicateDebitNote(businessId: string, userId: string, noteId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "create");
-  const record = getDebitNote(businessId, userId, noteId);
-  if (!record) throw new Error("Debit note not found.");
-  const rate = storedRateSnapshot(getBusinessDb(businessId, userId).sqlite, record.note);
-  const today = getBusinessTodayIso();
-  return saveDebitNote(businessId, userId, { 
+/** A stored debit note as save input, dated as given (duplicate: today; post: its own dates). */
+function debitNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], record: NonNullable<ReturnType<typeof getDebitNote>>, dates: { date: string; taxDate: string }) {
+  const { note, lines } = record;
+  const rate = storedRateSnapshot(sqlite, note);
+  const input = { 
     currencyCode: rate.currencyCode, 
     exchangeRateToBase: rate.exchangeRateToBase, 
-    exchangeRateDate: rate.currencyCode === rate.baseCurrencyCode ? today : rate.exchangeRateDate, 
+    exchangeRateDate: rate.currencyCode === rate.baseCurrencyCode ? dates.date : rate.exchangeRateDate, 
     exchangeRateSource: rate.exchangeRateSource, 
-    supplierId: record.note.supplierId, 
-    projectId: record.note.projectId ?? "", 
-    purchaseInvoiceId: record.note.purchaseInvoiceId, 
-    amountsIncludeTax: record.note.amountsIncludeTax, 
-    date: today, 
-    taxDate: today, 
-    reference: record.note.reference ?? "", 
-    lines: record.lines.map((line: any) => ({ 
+    supplierId: note.supplierId, 
+    projectId: note.projectId ?? "", 
+    purchaseInvoiceId: note.purchaseInvoiceId, 
+    amountsIncludeTax: note.amountsIncludeTax, 
+    ...documentDiscountInputOf(note),
+    ...documentSectionsInputOf(note),
+    date: dates.date,
+    taxDate: dates.taxDate, 
+    reference: note.reference ?? "", 
+    lines: lines.map((line: any) => ({ 
       description: line.description, 
       quantity: quantityMicrosToInput(line.quantityMicros), 
       unitPrice: minorToInput(line.unitPriceMinor, rate.currencyMinorUnit), 
@@ -377,7 +367,26 @@ export function duplicateDebitNote(businessId: string, userId: string, noteId: s
       taxCodeId: line.taxCodeId, 
       projectId: line.projectId ?? null 
     })) 
-  }, "draft");
+  };
+  return input as DebitNoteInput;
+}
+
+export function duplicateDebitNote(businessId: string, userId: string, noteId: string) {
+  assertMutationPermission(businessId, userId, "purchases", "create");
+  const record = getDebitNote(businessId, userId, noteId);
+  if (!record) throw new Error("Debit note not found.");
+  const today = getBusinessTodayIso();
+  return saveDebitNote(businessId, userId, debitNoteInputOf(getBusinessDb(businessId, userId).sqlite, record, { date: today, taxDate: today }), "draft");
+}
+
+/** Posts a draft debit note as it was saved (from its page). */
+export function postDraftDebitNote(businessId: string, userId: string, noteId: string) {
+  assertMutationPermission(businessId, userId, "purchases", "post");
+  const record = getDebitNote(businessId, userId, noteId);
+  if (!record) throw new Error("Debit note not found.");
+  if (record.note.documentStatus !== "draft") throw new Error("Only a draft debit note can be posted.");
+  const input = debitNoteInputOf(getBusinessDb(businessId, userId).sqlite, record, { date: record.note.debitNoteDate, taxDate: record.note.taxDate ?? record.note.debitNoteDate });
+  return saveDebitNote(businessId, userId, input, "post", noteId);
 }
 
 export function deleteDebitNote(businessId: string, userId: string, noteId: string) {
@@ -442,9 +451,10 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
 export function getDebitNote(businessId: string, userId: string, noteId: string) {
   const context = getBusinessDb(businessId, userId);
   const header = context.sqlite.prepare(`
-    SELECT n.*, s.name as supplierName, s.email as supplierEmail, s.default_currency_code as supplierCurrency 
+    SELECT n.*, s.name as supplierName, s.email as supplierEmail, s.default_currency_code as supplierCurrency, pi.internal_number as purchaseInvoiceNumber
     FROM debit_notes n
     JOIN suppliers s ON n.supplier_id = s.id
+    LEFT JOIN purchase_invoices pi ON pi.id = n.purchase_invoice_id
     WHERE n.id = ?
   `).get(noteId) as any;
   
@@ -473,8 +483,16 @@ export function getDebitNote(businessId: string, userId: string, noteId: string)
       supplierEmail: header.supplierEmail ?? null,
       supplierCurrency: header.supplierCurrency,
       purchaseInvoiceId: header.purchase_invoice_id,
+      purchaseInvoiceNumber: (header.purchaseInvoiceNumber as string | null) ?? null,
       projectId: header.project_id,
       amountsIncludeTax: header.amounts_include_tax === 1,
+      documentDiscountType: header.document_discount_type as "none" | "percentage" | "fixed",
+      documentDiscountValue: header.document_discount_value as string,
+      documentDiscountMinor: header.document_discount_minor as number,
+      contentSections: (header.content_sections as string | null) ?? null,
+      termsSections: (header.terms_sections as string | null) ?? null,
+      notes: (header.notes as string | null) ?? null,
+      terms: (header.terms as string | null) ?? null,
       debitNoteDate: header.debit_note_date,
       taxDate: header.tax_date,
       reference: header.reference,
@@ -510,6 +528,9 @@ export function getDebitNote(businessId: string, userId: string, noteId: string)
       netAmountMinor: line.net_amount_minor,
       taxAmountMinor: line.tax_amount_minor,
       grossAmountMinor: line.gross_amount_minor,
+      documentDiscountNetMinor: line.document_discount_net_minor as number,
+      documentDiscountTaxMinor: line.document_discount_tax_minor as number,
+      documentDiscountGrossMinor: line.document_discount_gross_minor as number,
     }))
   };
 }

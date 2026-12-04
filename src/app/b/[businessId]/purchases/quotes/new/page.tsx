@@ -1,3 +1,4 @@
+import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { PurchaseQuoteForm } from "@/modules/purchase-quotes/purchase-quote-form";
@@ -21,6 +22,7 @@ export default async function NewPurchaseQuotePage({
   const { businessId } = await params;
   const query = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
+  const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "purchase-quote");
 
   const suppliers = listActiveSuppliers(businessId, user.id);
@@ -58,7 +60,7 @@ export default async function NewPurchaseQuotePage({
         <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
         <h1 className="page-title">New Purchase Quote</h1>
       </div>
-      <PurchaseQuoteForm
+      <PurchaseQuoteForm termsOptions={termsOptions}
         key={query.fresh ?? "new"}
         businessId={businessId}
         isPrefilled={Boolean(query.supplierId || query.projectId)}
@@ -95,8 +97,6 @@ export default async function NewPurchaseQuotePage({
           date: today,
           expiryDate: "",
           reference: "",
-          notes: formDefaults.defaultNotes ?? "",
-          terms: formDefaults.defaultTerms ?? "",
           amountsIncludeTax: Boolean(formDefaults.amountsIncludeTax),
           lines: [
             {
