@@ -106,7 +106,11 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
   test("customer list menu offers Deactivate / Activate, not new documents", async ({ page }) => {
     await page.goto(`/b/${demoBusinessId()}/customers`);
     const firstMenu = page.getByRole("button", { name: /^Actions for / }).first();
-    await firstMenu.click();
+    // A click before the list has hydrated does nothing; retry until the menu opens.
+    await expect(async () => {
+      if (!(await page.getByRole("menu").isVisible())) await firstMenu.click();
+      await expect(page.getByRole("menu")).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
     await expect(page.getByRole("menuitem", { name: /New Invoice|New Quote/ })).toHaveCount(0);
     await expect(page.getByRole("menuitem", { name: /^(Deactivate|Activate)$/ })).toHaveCount(1);
     await page.keyboard.press("Escape");
