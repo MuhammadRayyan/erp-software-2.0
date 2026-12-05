@@ -6,7 +6,21 @@ import { requireModule } from "@/core/permissions/require-module";
 import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/journal-source";
 import { listBankAccounts } from "@/modules/banking/bank-account-service";
 import { getAllBankTransactionsReport } from "@/modules/banking/banking-report-service";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
+
+const SOURCE_OPTIONS = [
+  { value: "", label: "All sources" },
+  { value: "receipt", label: "Receipts" },
+  { value: "supplier_payment", label: "Supplier Payments" },
+  { value: "bank_transaction", label: "Bank Transactions" },
+  { value: "bank_transfer", label: "Transfers" },
+];
+
+const RECONCILED_OPTIONS = [
+  { value: "", label: "All" },
+  { value: "yes", label: "Yes" },
+  { value: "no", label: "No" },
+];
 import { BackLink } from "@/components/back-link";
 import { parsePageParam, parsePageSizeParam } from "@/lib/params";
 import { ListPagination } from "@/components/list-pagination";
@@ -98,30 +112,36 @@ export default async function BankTransactionsReportPage({
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
           Account
-          <SelectNative name="bankAccountId" defaultValue={filters.bankAccountId ?? ""} className="mt-1 block min-w-48 text-foreground">
-            <option value="">All accounts</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
-            ))}
-          </SelectNative>
+          <Select searchable
+            key={filters.bankAccountId ?? ""}
+            name="bankAccountId"
+            ariaLabel="Account"
+            defaultValue={filters.bankAccountId ?? ""}
+            options={[{ value: "", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]}
+            className="mt-1 min-w-48 text-foreground"
+          />
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
           Source
-          <SelectNative name="sourceType" defaultValue={filters.sourceType ?? ""} className="mt-1 block min-w-44 text-foreground">
-            <option value="">All sources</option>
-            <option value="receipt">Receipts</option>
-            <option value="supplier_payment">Supplier Payments</option>
-            <option value="bank_transaction">Bank Transactions</option>
-            <option value="bank_transfer">Transfers</option>
-          </SelectNative>
+          <Select
+            key={filters.sourceType ?? ""}
+            name="sourceType"
+            ariaLabel="Source"
+            defaultValue={filters.sourceType ?? ""}
+            options={SOURCE_OPTIONS}
+            className="mt-1 min-w-44 text-foreground"
+          />
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
           Reconciled
-          <SelectNative name="reconciled" defaultValue={filters.reconciled ?? ""} className="mt-1 block min-w-36 text-foreground">
-            <option value="">All</option>
-            <option value="yes">Yes</option>
-            <option value="no">No</option>
-          </SelectNative>
+          <Select
+            key={filters.reconciled ?? ""}
+            name="reconciled"
+            ariaLabel="Reconciled"
+            defaultValue={filters.reconciled ?? ""}
+            options={RECONCILED_OPTIONS}
+            className="mt-1 min-w-36 text-foreground"
+          />
         </label>
         <Button type="submit" variant="secondary">Apply</Button>
       </form>

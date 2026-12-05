@@ -38,9 +38,7 @@ test.describe('Evaluation Suite E: Currency & Multi-Currency', () => {
     await selectComboboxOption(page, page.getByLabel(/Line 1 inventory item/i), itemName);
     await page.waitForTimeout(1000); // Wait for form re-render after item selection
     
-    // Keep invoice date and tax date aligned with today's seeded CBUAE USD FX rate (resolved automatically by backend)
-    const todayDate = await page.getByLabel(/invoice date/i).inputValue();
-    await page.getByLabel(/vat tax date/i).fill(todayDate);
+    // The VAT date is the invoice date (today), matching today's seeded CBUAE USD rate.
     await expect(page.locator('#storedExchangeRate')).toHaveCount(0);
     
     // Automatically should have USD and exchange rate

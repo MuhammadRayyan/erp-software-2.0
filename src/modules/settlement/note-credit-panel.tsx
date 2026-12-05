@@ -8,7 +8,7 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
@@ -220,11 +220,13 @@ function ApplyCreditDialog({ businessId, side, noteId, noteNumber, currencyCode,
           {error && <FormError message={error} />}
           <div className="space-y-1.5">
             <Label htmlFor="creditDocument">Open {text.documentLabel}</Label>
-            <SelectNative id="creditDocument" value={selected?.id ?? ""} onChange={(event) => reset(event.target.value)}>
-              {openDocuments.map((row) => (
-                <option key={row.id} value={row.id}>{row.number} ({formatDate(row.date)}) · Open {formatMoney(row.openMinor, currencyCode, minorUnit)}</option>
-              ))}
-            </SelectNative>
+            <Select searchable
+              id="creditDocument"
+              ariaLabel={`Open ${text.documentLabel}`}
+              value={selected?.id ?? ""}
+              onValueChange={reset}
+              options={openDocuments.map((row) => ({ value: row.id, label: `${row.number} (${formatDate(row.date)}) · Open ${formatMoney(row.openMinor, currencyCode, minorUnit)}` }))}
+            />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="creditAmount">Amount ({currencyCode}) · max {formatMoney(maxMinor, currencyCode, minorUnit)}</Label>
@@ -255,7 +257,7 @@ function RefundDialog({ businessId, side, noteId, noteNumber, noteDate, currency
     description: "",
   });
   const foreign = currencyCode !== baseCurrencyCode;
-  const update = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+  const update = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) =>
     setForm((current) => ({ ...current, [key]: event.target.value }));
 
   return (
@@ -304,9 +306,13 @@ function RefundDialog({ businessId, side, noteId, noteNumber, noteDate, currency
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="refundBank">Bank or cash account</Label>
-              <SelectNative id="refundBank" value={form.bankAccountId} onChange={update("bankAccountId")}>
-                {bankAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-              </SelectNative>
+              <Select searchable
+                id="refundBank"
+                ariaLabel="Bank or cash account"
+                value={form.bankAccountId}
+                onValueChange={(value) => setForm((current) => ({ ...current, bankAccountId: value }))}
+                options={bankAccounts.map((account) => ({ value: account.id, label: account.name }))}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="refundAmount">Amount ({currencyCode}) · max {formatMoney(unallocatedMinor, currencyCode, minorUnit)}</Label>

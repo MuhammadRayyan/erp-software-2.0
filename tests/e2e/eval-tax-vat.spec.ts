@@ -37,7 +37,6 @@ test.describe('Evaluation Suite B: Tax & VAT Calculations', () => {
     await enterPricesExcludingVat(page);
     
     await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customerName);
-    await page.getByLabel('Supply Emirate', { exact: true }).selectOption({ label: 'Dubai' });
 
     // Line 1: Standard
     await selectComboboxOption(page, page.getByLabel(/Line 1 inventory item/i), item1);
@@ -69,7 +68,7 @@ test.describe('Evaluation Suite B: Tax & VAT Calculations', () => {
     }
     
     // Attempt to clear default supply emirate while VAT is registered
-    await page.getByLabel(/default supply emirate/i).selectOption({ index: 0 }); // none
+    await selectComboboxOption(page, page.getByLabel(/default supply emirate/i), "Choose Emirate"); // none
     await page.locator('button', { hasText: 'Save VAT settings' }).click();
 
     // Assert that the settings page itself prevents this

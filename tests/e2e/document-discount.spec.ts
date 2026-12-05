@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
-import { selectComboboxByIndex } from "./helpers/combobox";
+import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
 
 // Set DOCUMENT_DISCOUNT_SHOTS to a folder to save screenshots of each step.
 const shotsDir = process.env.DOCUMENT_DISCOUNT_SHOTS;
@@ -44,7 +44,7 @@ test.describe("Discount on total", () => {
 
     // Tax-inclusive with a fixed amount: the total drops by exactly that amount.
     await inclusive.click();
-    await page.getByLabel("Discount on total type").selectOption("fixed");
+    await selectComboboxOption(page, page.getByLabel("Discount on total type"), "fixed");
     await page.getByLabel("Discount on total value").fill("10.50");
     await expect(totalsRow(page, "Discount")).toContainText("10.00"); // net value of 10.50 gross
     await expect(totalsRow(page, "Taxable amount")).toContainText("90.00");
@@ -81,7 +81,7 @@ test.describe("Discount on total", () => {
     await page.getByLabel("Line 2 description").fill("Fittings");
     await page.getByLabel("Line 2 unit price").fill("100");
     await page.getByRole("checkbox", { name: "Discount on total" }).click();
-    await page.getByLabel("Discount on total type").selectOption("fixed");
+    await selectComboboxOption(page, page.getByLabel("Discount on total type"), "fixed");
     await page.getByLabel("Discount on total value").fill("30");
     await expect(totalsRow(page, "Taxable amount")).toContainText("270.00");
     await expect(totalsRow(page, /^VAT$/)).toContainText("13.50");

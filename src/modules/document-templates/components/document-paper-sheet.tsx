@@ -329,6 +329,10 @@ export function DocumentPaperSheet({
           </div>
         </div>
 
+        {data.totalInWords && (
+          <p className="mt-3 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800">{data.totalInWords}</p>
+        )}
+
         <PaperContentSections sections={data.contentSections} placement="below" color={primaryColor} />
 
         {/* Structured Bank & Remittance Box */}

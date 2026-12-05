@@ -1,5 +1,5 @@
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
-import { listPaymentBankAccounts } from "@/modules/banking/bank-account-service";
+
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -44,7 +44,6 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
   const orders = listSalesOrders(businessId, user.id, { onlyLatest: true });
   const currencySettings = getCurrencySettings(businessId, user.id);
-  const paymentBankAccounts = listPaymentBankAccounts(businessId, user.id);
   const documentMinorUnit = currencySettings.currencies.find((entry) => entry.code === record.invoice.currencyCode)?.minor_unit ?? 2;
   const customFields = listCustomFieldDefinitions(businessId, user.id, "sales_invoice").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }));
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "sales_invoice_line").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }));
@@ -68,7 +67,6 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       customFields={customFields}
       customFieldValues={customFieldValues}
       lineCustomFields={lineCustomFields}
-      bankAccounts={paymentBankAccounts}
       customers={customers as any}
       salesAccounts={salesAccounts.map(({ id, name }) => ({ id, name }))}
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
@@ -89,10 +87,8 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
         customerId: record.invoice.customerId,
         projectId: record.invoice.projectId ?? "",
         invoiceDate: record.invoice.invoiceDate,
-        taxDate: record.invoice.taxDate,
+        // The VAT date follows the invoice date; the supply emirate is kept as saved.
         supplyEmirate: record.invoice.supplyEmirate ?? "",
-        paymentMeansCode: (record.invoice.paymentMeansCode ?? "") as any,
-        paymentBankAccountId: record.invoice.paymentBankAccountId ?? "",
         dueDate: record.invoice.dueDate,
         reference: record.invoice.reference ?? "",
         amountsIncludeTax: record.invoice.amountsIncludeTax,

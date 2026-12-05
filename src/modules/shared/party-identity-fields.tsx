@@ -3,7 +3,7 @@
 import { Controller, useWatch, type FieldErrors, type FieldValues, type UseFormReturn } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { FormSelect } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field-error";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -42,6 +42,10 @@ type PartyForm = UseFormReturn<any>;
 type AnyPartyForm<T extends FieldValues> = UseFormReturn<T, any, any>;
 const asPartyForm = <T extends FieldValues>(form: AnyPartyForm<T>) => form as unknown as PartyForm;
 
+const NOT_SPECIFIED = { value: "", label: "Not specified" };
+const COUNTRY_SELECT_OPTIONS = [NOT_SPECIFIED, ...COUNTRY_OPTIONS.map((country) => ({ value: country.value, label: country.label }))];
+const EMIRATE_SELECT_OPTIONS = [NOT_SPECIFIED, ...EMIRATE_OPTIONS.map((emirate) => ({ value: emirate.value, label: emirate.label }))];
+
 const optional = <span className="font-normal text-muted-foreground">(optional)</span>;
 
 function messageOf(errors: FieldErrors, name: string) {
@@ -75,7 +79,7 @@ export function PartyTaxFields<T extends FieldValues>({ form: typedForm }: { for
 /** Structured address. The emirate is a picker when the country is the UAE. */
 export function PartyAddressFields<T extends FieldValues>({ form: typedForm }: { form: AnyPartyForm<T> }) {
   const form = asPartyForm(typedForm);
-  const { register, formState: { errors } } = form;
+  const { formState: { errors } } = form;
   const countryCode = useWatch({ control: form.control, name: "countryCode" }) as string | undefined;
   const isUae = countryCode === "AE";
   return (
@@ -85,19 +89,13 @@ export function PartyAddressFields<T extends FieldValues>({ form: typedForm }: {
       <TextField form={form} name="city" label={<>City {optional}</>} />
       <div className="space-y-1.5">
         <Label htmlFor="countryCode">Country</Label>
-        <SelectNative id="countryCode" {...register("countryCode")} {...fieldErrorProps("countryCode", errors.countryCode as any)}>
-          <option value="">Not specified</option>
-          {COUNTRY_OPTIONS.map((country) => <option key={country.value} value={country.value}>{country.label}</option>)}
-        </SelectNative>
+        <FormSelect searchable control={form.control} name="countryCode" id="countryCode" ariaLabel="Country" options={COUNTRY_SELECT_OPTIONS} ariaDescribedBy={errors.countryCode ? fieldErrorId("countryCode") : undefined} />
         <FieldError name="countryCode" message={messageOf(errors, "countryCode")} />
       </div>
       {isUae ? (
         <div className="space-y-1.5">
           <Label htmlFor="countrySubdivision">Emirate {optional}</Label>
-          <SelectNative id="countrySubdivision" {...register("countrySubdivision")} {...fieldErrorProps("countrySubdivision", errors.countrySubdivision as any)}>
-            <option value="">Not specified</option>
-            {EMIRATE_OPTIONS.map((emirate) => <option key={emirate.value} value={emirate.value}>{emirate.label}</option>)}
-          </SelectNative>
+          <FormSelect control={form.control} name="countrySubdivision" id="countrySubdivision" ariaLabel="Emirate (optional)" options={EMIRATE_SELECT_OPTIONS} ariaDescribedBy={errors.countrySubdivision ? fieldErrorId("countrySubdivision") : undefined} />
           <FieldError name="countrySubdivision" message={messageOf(errors, "countrySubdivision")} />
         </div>
       ) : (
@@ -114,17 +112,21 @@ export function PartyAddressFields<T extends FieldValues>({ form: typedForm }: {
  */
 export function PartyEInvoicingFields<T extends FieldValues>({ form: typedForm, party }: { form: AnyPartyForm<T>; party: "customer" | "supplier" }) {
   const form = asPartyForm(typedForm);
-  const { register, setValue, formState: { errors } } = form;
+  const { setValue, formState: { errors } } = form;
   const who = party === "customer" ? "customer" : "supplier";
   return (
     <div className="grid gap-5 sm:grid-cols-2">
       <TextField form={form} name="legalRegistrationIdentifier" label={<>Legal registration number {optional}</>} />
       <div className="space-y-1.5">
         <Label htmlFor="legalRegistrationType">Registration type {optional}</Label>
-        <SelectNative id="legalRegistrationType" {...register("legalRegistrationType")} {...fieldErrorProps("legalRegistrationType", errors.legalRegistrationType as any)}>
-          <option value="">Not specified</option>
-          {LEGAL_REGISTRATION_TYPES.filter((type) => party === "customer" || (type.parties as readonly string[]).includes("seller")).map((type) => <option key={type.code} value={type.code}>{type.name}</option>)}
-        </SelectNative>
+        <FormSelect
+          control={form.control}
+          name="legalRegistrationType"
+          id="legalRegistrationType"
+          ariaLabel="Registration type (optional)"
+          options={[NOT_SPECIFIED, ...LEGAL_REGISTRATION_TYPES.filter((type) => party === "customer" || (type.parties as readonly string[]).includes("seller")).map((type) => ({ value: type.code, label: type.name }))]}
+          ariaDescribedBy={errors.legalRegistrationType ? fieldErrorId("legalRegistrationType") : undefined}
+        />
         <FieldError name="legalRegistrationType" message={messageOf(errors, "legalRegistrationType")} />
       </div>
       <div className="space-y-1.5">

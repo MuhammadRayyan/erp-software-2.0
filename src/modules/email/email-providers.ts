@@ -23,6 +23,8 @@ export interface EmailProvider {
   guidance?: string;
   /** Host names that identify this provider when reading saved settings. */
   hostPattern?: RegExp;
+  /** The provider's published limit for attachments in one email (bytes), when lower than what its server announces. */
+  maxAttachmentBytes?: number;
 }
 
 export const EMAIL_PROVIDERS: EmailProvider[] = [
@@ -38,6 +40,7 @@ export const EMAIL_PROVIDERS: EmailProvider[] = [
     guidance:
       "Google needs an app password, not your normal password. Turn on 2-Step Verification for the account, then create an app password in your Google Account under Security → App passwords.",
     hostPattern: /(^|\.)gmail\.com$|(^|\.)googlemail\.com$/i,
+    maxAttachmentBytes: 25 * 1024 * 1024,
   },
   {
     id: "microsoft",
@@ -51,6 +54,7 @@ export const EMAIL_PROVIDERS: EmailProvider[] = [
     guidance:
       "Microsoft 365 only accepts this if “Authenticated SMTP” is turned on for the mailbox. If sign-in fails, ask your Microsoft 365 administrator to enable it. If the account uses multi-factor sign-in, use an app password.",
     hostPattern: /office365\.com$|outlook\.com$|(^|\.)live\.com$/i,
+    maxAttachmentBytes: 20 * 1024 * 1024,
   },
   {
     id: "hostinger",

@@ -27,7 +27,7 @@ async function fillQuote(page: Page, purchase: boolean) {
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("2");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("100.00");
   // Quotes have no account column: lines keep the default sales / expense account.
-  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
+  await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
 }
 
 test("assigned business/module routes and export boundaries reject another business", async ({ page }) => {

@@ -9,7 +9,7 @@ import { DialogClose, DialogContent, DialogDescription, DialogRoot, DialogTitle 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { formatMoney } from "@/core/format";
 import { FormError } from "@/components/form-error";
 import { addProjectCustomerAction, removeProjectCustomerAction } from "./actions";
@@ -17,6 +17,16 @@ import { ProjectCustomerRoleBadge } from "./project-status";
 import { useActionPermission } from "@/components/permissions-provider";
 import type { ProjectCustomerSummary } from "./project-service";
 import type { ProjectCustomerRole } from "./project-input";
+
+const PROJECT_ROLE_OPTIONS = [
+  { value: "co_client", label: "Co-Client" },
+  { value: "joint_venture", label: "Joint Venture Partner" },
+  { value: "tenant", label: "Tenant / Fit-Out" },
+  { value: "bill_to", label: "Bill-To Party" },
+  { value: "sponsor", label: "Project Sponsor" },
+  { value: "consultant", label: "Consultant / Rep" },
+  { value: "primary_client", label: "Primary Client" },
+];
 
 export function ProjectStakeholders({
   businessId,
@@ -238,19 +248,13 @@ export function ProjectStakeholders({
           <form onSubmit={handleAdd} className="mt-4 space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="customerSelect">Customer</Label>
-              <SelectNative
+              <Select searchable
                 id="customerSelect"
+                ariaLabel="Customer"
                 value={selectedCustomerId}
-                onChange={(e) => setSelectedCustomerId(e.target.value)}
-                required
-              >
-                <option value="">Select a customer…</option>
-                {availableCustomers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </SelectNative>
+                onValueChange={setSelectedCustomerId}
+                options={[{ value: "", label: "Select a customer…" }, ...availableCustomers.map((c) => ({ value: c.id, label: c.name }))]}
+              />
               {availableCustomers.length === 0 && (
                 <p className="text-xs text-muted-foreground">All existing customers are already attached to this project.</p>
               )}
@@ -259,19 +263,13 @@ export function ProjectStakeholders({
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="roleSelect">Project Role</Label>
-                <SelectNative
+                <Select
                   id="roleSelect"
+                  ariaLabel="Project Role"
                   value={selectedRole}
-                  onChange={(e) => setSelectedRole(e.target.value as ProjectCustomerRole)}
-                >
-                  <option value="co_client">Co-Client</option>
-                  <option value="joint_venture">Joint Venture Partner</option>
-                  <option value="tenant">Tenant / Fit-Out</option>
-                  <option value="bill_to">Bill-To Party</option>
-                  <option value="sponsor">Project Sponsor</option>
-                  <option value="consultant">Consultant / Rep</option>
-                  <option value="primary_client">Primary Client</option>
-                </SelectNative>
+                  onValueChange={(value) => setSelectedRole(value as ProjectCustomerRole)}
+                  options={PROJECT_ROLE_OPTIONS}
+                />
               </div>
 
               <div className="space-y-1.5">

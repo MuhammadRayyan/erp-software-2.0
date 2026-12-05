@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { selectComboboxOption } from "./helpers/combobox";
 import { openDemoBusiness } from './helpers/session';
 
 test.describe('Evaluation Suite F: Banking & Reconciliation', () => {
@@ -15,7 +16,7 @@ test.describe('Evaluation Suite F: Banking & Reconciliation', () => {
     await page.waitForTimeout(2000);
 
     // Select money in
-    await page.getByLabel(/direction/i).selectOption({ label: 'Money In' });
+    await selectComboboxOption(page, page.getByLabel(/direction/i), 'Money In');
     
     // Open counter-account combobox and verify AR/AP control accounts are excluded
     const accountTrigger = page.getByLabel('Line 1 counter account', { exact: true });

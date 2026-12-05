@@ -310,18 +310,6 @@ export function SalesOrderForm({
             <Input id="reference" {...register("reference")} />
           </div>
 
-          <DocumentCurrencyFields
-            baseCurrencyCode={currency}
-            currencies={currencies}
-            rates={rates}
-            currencyCode={currencyCode}
-            exchangeRateToBase={exchangeRateToBase}
-            exchangeRateDate={exchangeRateDate}
-            exchangeRateSource={exchangeRateSource}
-            relevantDate={orderDate}
-            disabled={status === "active"}
-            onChange={(field, value) => setValue(field, value)}
-          />
         </div>
       }
       beforeLines={sectionSlots.beforeLines}
@@ -371,6 +359,21 @@ export function SalesOrderForm({
             defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
             showAmountsIncludeTaxToggle
             showDocumentDiscount
+            currency={
+              <DocumentCurrencyFields
+              compact
+              baseCurrencyCode={currency}
+              currencies={currencies}
+              rates={rates}
+              currencyCode={currencyCode}
+              exchangeRateToBase={exchangeRateToBase}
+              exchangeRateDate={exchangeRateDate}
+              exchangeRateSource={exchangeRateSource}
+              relevantDate={orderDate}
+              disabled={status === "active"}
+              onChange={(field, value) => setValue(field, value)}
+            />
+            }
           />
 
         </>

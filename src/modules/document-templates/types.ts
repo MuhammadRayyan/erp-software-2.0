@@ -43,6 +43,8 @@ export interface DocumentTemplateData {
   taxableAmount?: string;
   tax: string;
   total: string;
+  /** The total in words ("AED One Hundred Only"), under the totals. */
+  totalInWords?: string;
   notes?: string;
   terms?: string;
   /** Custom tables and text blocks printed above or below the line items (quotes). */

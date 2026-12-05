@@ -218,19 +218,6 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
             <Input id="expectedDate" type="date" {...register("expectedDate")} />
           </div>
 
-          <DocumentCurrencyFields
-            baseCurrencyCode={currency}
-            currencies={currencies}
-            rates={rates}
-            currencyCode={currencyCode}
-            exchangeRateToBase={exchangeRateToBase}
-            exchangeRateDate={exchangeRateDate}
-            exchangeRateSource={exchangeRateSource}
-            relevantDate={quoteDate}
-            disabled={status === "sent"}
-            onChange={(field, value) => setValue(field, value)}
-          />
-
           <div className="space-y-1.5">
             <Label htmlFor="projectId">Project <span className="font-normal text-muted-foreground">(optional)</span></Label>
             <Controller
@@ -304,6 +291,21 @@ export function SalesQuoteForm({ businessId, quoteId, isPrefilled = false, statu
             defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
             showAmountsIncludeTaxToggle
             showDocumentDiscount
+            currency={
+              <DocumentCurrencyFields
+              compact
+              baseCurrencyCode={currency}
+              currencies={currencies}
+              rates={rates}
+              currencyCode={currencyCode}
+              exchangeRateToBase={exchangeRateToBase}
+              exchangeRateDate={exchangeRateDate}
+              exchangeRateSource={exchangeRateSource}
+              relevantDate={quoteDate}
+              disabled={status === "sent"}
+              onChange={(field, value) => setValue(field, value)}
+            />
+            }
           />
         </>
       }

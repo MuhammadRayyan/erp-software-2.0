@@ -8,9 +8,10 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetRoot, SheetTitle } from "@/components/ui/sheet";
 import { FormError } from "@/components/form-error";
+import { fieldErrorId } from "@/lib/form-errors";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { formatMoney } from "@/core/format";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -236,13 +237,17 @@ export function RecordPaymentSheet({
                       onChange={(event) => update("date", event.target.value)} />
                   </FormField>
                   <FormField label={copy.bankLabel} htmlFor="record-payment-bankAccountId" required error={errors.bankAccountId}>
-                    <SelectNative id="record-payment-bankAccountId" value={values.bankAccountId}
-                      onChange={(event) => update("bankAccountId", event.target.value)}>
-                      {context.bankAccounts.length === 0 ? <option value="">No bank or cash accounts</option> : null}
-                      {context.bankAccounts.map((account) => (
-                        <option key={account.id} value={account.id}>{account.name}</option>
-                      ))}
-                    </SelectNative>
+                    <Select searchable
+                      id="record-payment-bankAccountId"
+                      ariaLabel={copy.bankLabel}
+                      ariaInvalid={errors.bankAccountId ? true : undefined}
+                      ariaDescribedBy={errors.bankAccountId ? fieldErrorId("record-payment-bankAccountId") : undefined}
+                      value={values.bankAccountId}
+                      onValueChange={(value) => update("bankAccountId", value)}
+                      options={context.bankAccounts.length === 0
+                        ? [{ value: "", label: "No bank or cash accounts" }]
+                        : context.bankAccounts.map((account) => ({ value: account.id, label: account.name }))}
+                    />
                   </FormField>
                 </div>
                 {foreign ? (

@@ -10,7 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 import type { CustomFieldDefinitionRow } from "./custom-field-service";
 import {
@@ -76,6 +76,19 @@ const lineGroups: CustomFieldEntityType[] = [
   "purchase_invoice_line",
   "purchase_quote_line",
   "purchase_order_line",
+];
+
+const ENTITY_TYPE_OPTIONS = [
+  ...headerGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Parties & Document Headers" })),
+  ...lineGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Document Line Items" })),
+];
+
+const FIELD_TYPE_OPTIONS = [
+  { value: "text", label: "Text" },
+  { value: "number", label: "Number" },
+  { value: "date", label: "Date" },
+  { value: "select", label: "Select" },
+  { value: "checkbox", label: "Checkbox" },
 ];
 
 export function CustomFieldsManager({
@@ -286,28 +299,11 @@ export function CustomFieldsManager({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="custom-field-entity">Applies to</Label>
-                <SelectNative id="custom-field-entity" value={values.entityType} onChange={(event) => setValues((current) => ({ ...current, entityType: event.target.value as CustomFieldEntityType }))}>
-                  <optgroup label="Parties &amp; Document Headers">
-                    {headerGroups.map((et) => (
-                      <option key={et} value={et}>{entityTypeLabels[et]}</option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Document Line Items">
-                    {lineGroups.map((et) => (
-                      <option key={et} value={et}>{entityTypeLabels[et]}</option>
-                    ))}
-                  </optgroup>
-                </SelectNative>
+                <Select id="custom-field-entity" ariaLabel="Applies to" value={values.entityType} onValueChange={(value) => setValues((current) => ({ ...current, entityType: value as CustomFieldEntityType }))} options={ENTITY_TYPE_OPTIONS} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="custom-field-type">Field type</Label>
-                <SelectNative id="custom-field-type" value={values.fieldType} onChange={(event) => setValues((current) => ({ ...current, fieldType: event.target.value as CustomFieldFieldType, selectOptions: event.target.value === "select" ? current.selectOptions : [] }))}>
-                  <option value="text">Text</option>
-                  <option value="number">Number</option>
-                  <option value="date">Date</option>
-                  <option value="select">Select</option>
-                  <option value="checkbox">Checkbox</option>
-                </SelectNative>
+                <Select id="custom-field-type" ariaLabel="Field type" value={values.fieldType} onValueChange={(value) => setValues((current) => ({ ...current, fieldType: value as CustomFieldFieldType, selectOptions: value === "select" ? current.selectOptions : [] }))} options={FIELD_TYPE_OPTIONS} />
               </div>
             </div>
             <div className="space-y-1.5">

@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { copyToClipboard } from "@/lib/clipboard";
 import { Callout } from "@/components/ui/callout";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -52,6 +52,19 @@ const TYPE_LABELS: Record<string, string> = {
   "goods-receipt": "Goods Receipt",
   "delivery-note": "Delivery Note",
 };
+
+const FONT_OPTIONS = [
+  { value: "Inter", label: "Inter (Clean & Modern)" },
+  { value: "Roboto", label: "Roboto (Geometric)" },
+  { value: "Open Sans", label: "Open Sans (Humanist)" },
+  { value: "Lato", label: "Lato (Warm & Elegant)" },
+];
+
+const FONT_SIZE_OPTIONS = [
+  { value: "small", label: "Small (fits more lines)" },
+  { value: "normal", label: "Normal" },
+  { value: "large", label: "Large (easier to read)" },
+];
 
 const COLOR_PRESETS = [
   { name: "Executive Navy", color: "#1e3a8a" },
@@ -100,6 +113,7 @@ const HTML_VARIABLES = [
   "{{taxableAmount}}",
   "{{tax}}",
   "{{total}}",
+  "{{totalInWords}}",
   "{{foreignDetail}}",
   "{{notes}}",
   "{{terms}}",
@@ -924,29 +938,24 @@ export function TemplateEditor({
                   <div className="mt-3 grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
                       <Label htmlFor="fontName" className="text-xs">Font</Label>
-                      <SelectNative
+                      <Select
                         id="fontName"
+                        ariaLabel="Font"
                         value={settings.fontName}
-                        onChange={(e) => update("fontName", e.target.value as TemplateSettings["fontName"])}
-                      >
-                        <option value="Inter">Inter (Clean & Modern)</option>
-                        <option value="Roboto">Roboto (Geometric)</option>
-                        <option value="Open Sans">Open Sans (Humanist)</option>
-                        <option value="Lato">Lato (Warm & Elegant)</option>
-                      </SelectNative>
+                        onValueChange={(value) => update("fontName", value as TemplateSettings["fontName"])}
+                        options={FONT_OPTIONS}
+                      />
                     </div>
 
                     <div className="space-y-1.5">
                       <Label htmlFor="fontSize" className="text-xs">Text size</Label>
-                      <SelectNative
+                      <Select
                         id="fontSize"
+                        ariaLabel="Text size"
                         value={settings.fontSize ?? "normal"}
-                        onChange={(e) => update("fontSize", e.target.value as TemplateSettings["fontSize"])}
-                      >
-                        <option value="small">Small (fits more lines)</option>
-                        <option value="normal">Normal</option>
-                        <option value="large">Large (easier to read)</option>
-                      </SelectNative>
+                        onValueChange={(value) => update("fontSize", value as TemplateSettings["fontSize"])}
+                        options={FONT_SIZE_OPTIONS}
+                      />
                     </div>
                   </div>
                 </section>

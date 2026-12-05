@@ -7,7 +7,7 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import { addMinor, minorToInput } from "@/modules/accounting/calculations/money";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -47,6 +47,8 @@ interface PayslipFormProps {
     periodDescription?: string;
   };
 }
+
+const CUSTOM_ITEM_OPTION = { value: "", label: "Custom Item" };
 
 export function PayslipForm({
   businessId,
@@ -371,19 +373,17 @@ export function PayslipForm({
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="employeeId">Employee *</Label>
-            <SelectNative
+            <Select searchable
               id="employeeId"
+              ariaLabel="Employee"
               value={employeeId}
-              onChange={(e) => handleEmployeeChange(e.target.value)}
+              onValueChange={handleEmployeeChange}
               disabled={isEdit}
-              required
-            >
-              {employees.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.name} {emp.code ? `(${emp.code})` : ""} {emp.designation ? `- ${emp.designation}` : ""}
-                </option>
-              ))}
-            </SelectNative>
+              options={employees.map((emp) => ({
+                value: emp.id,
+                label: `${emp.name} ${emp.code ? `(${emp.code})` : ""} ${emp.designation ? `- ${emp.designation}` : ""}`,
+              }))}
+            />
           </div>
 
           <div className="space-y-1.5">
@@ -473,20 +473,13 @@ export function PayslipForm({
                 earningsLines.map(({ line, originalIndex }) => (
                   <tr key={originalIndex}>
                     <td>
-                      <SelectNative
+                      <Select searchable
+                        ariaLabel="Earnings item"
+                        size="sm"
                         value={line.itemId || ""}
-                        onChange={(e) => updateLine(originalIndex, { itemId: e.target.value || undefined })}
-                        className="h-8 text-xs"
-                      >
-                        <option value="">Custom Item</option>
-                        {items
-                          .filter((i) => i.type === "earnings")
-                          .map((i) => (
-                            <option key={i.id} value={i.id}>
-                              {i.name}
-                            </option>
-                          ))}
-                      </SelectNative>
+                        onValueChange={(value) => updateLine(originalIndex, { itemId: value || undefined })}
+                        options={[CUSTOM_ITEM_OPTION, ...items.filter((i) => i.type === "earnings").map((i) => ({ value: i.id, label: i.name }))]}
+                      />
                     </td>
                     <td>
                       <Input
@@ -497,17 +490,13 @@ export function PayslipForm({
                       />
                     </td>
                     <td>
-                      <SelectNative
+                      <Select searchable
+                        ariaLabel="Earnings account"
+                        size="sm"
                         value={line.accountId}
-                        onChange={(e) => updateLine(originalIndex, { accountId: e.target.value })}
-                        className="h-8 text-xs"
-                      >
-                        {accounts.map((acct) => (
-                          <option key={acct.id} value={acct.id}>
-                            {acct.name}
-                          </option>
-                        ))}
-                      </SelectNative>
+                        onValueChange={(value) => updateLine(originalIndex, { accountId: value })}
+                        options={accounts.map((acct) => ({ value: acct.id, label: acct.name }))}
+                      />
                     </td>
                     <td>
                       <Input
@@ -581,20 +570,13 @@ export function PayslipForm({
                 deductionLines.map(({ line, originalIndex }) => (
                   <tr key={originalIndex}>
                     <td>
-                      <SelectNative
+                      <Select searchable
+                        ariaLabel="Deduction item"
+                        size="sm"
                         value={line.itemId || ""}
-                        onChange={(e) => updateLine(originalIndex, { itemId: e.target.value || undefined })}
-                        className="h-8 text-xs"
-                      >
-                        <option value="">Custom Item</option>
-                        {items
-                          .filter((i) => i.type === "deduction")
-                          .map((i) => (
-                            <option key={i.id} value={i.id}>
-                              {i.name}
-                            </option>
-                          ))}
-                      </SelectNative>
+                        onValueChange={(value) => updateLine(originalIndex, { itemId: value || undefined })}
+                        options={[CUSTOM_ITEM_OPTION, ...items.filter((i) => i.type === "deduction").map((i) => ({ value: i.id, label: i.name }))]}
+                      />
                     </td>
                     <td>
                       <Input
@@ -605,17 +587,13 @@ export function PayslipForm({
                       />
                     </td>
                     <td>
-                      <SelectNative
+                      <Select searchable
+                        ariaLabel="Deduction account"
+                        size="sm"
                         value={line.accountId}
-                        onChange={(e) => updateLine(originalIndex, { accountId: e.target.value })}
-                        className="h-8 text-xs"
-                      >
-                        {accounts.map((acct) => (
-                          <option key={acct.id} value={acct.id}>
-                            {acct.name}
-                          </option>
-                        ))}
-                      </SelectNative>
+                        onValueChange={(value) => updateLine(originalIndex, { accountId: value })}
+                        options={accounts.map((acct) => ({ value: acct.id, label: acct.name }))}
+                      />
                     </td>
                     <td>
                       <Input

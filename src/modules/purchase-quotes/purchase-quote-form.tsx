@@ -260,19 +260,6 @@ export function PurchaseQuoteForm({
             <Input id="expiryDate" type="date" {...register("expiryDate")} />
           </div>
 
-          <DocumentCurrencyFields
-            baseCurrencyCode={currency}
-            currencies={currencies}
-            rates={rates}
-            currencyCode={currencyCode}
-            exchangeRateToBase={exchangeRateToBase}
-            exchangeRateDate={exchangeRateDate}
-            exchangeRateSource={exchangeRateSource}
-            relevantDate={quoteDate}
-            disabled={status === "sent"}
-            onChange={(field, value) => setValue(field, value)}
-          />
-
           <div className="space-y-1.5">
             <Label htmlFor="projectId">
               Project <span className="font-normal text-muted-foreground">(optional)</span>
@@ -352,6 +339,21 @@ export function PurchaseQuoteForm({
             defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
             showAmountsIncludeTaxToggle
             showDocumentDiscount
+            currency={
+              <DocumentCurrencyFields
+              compact
+              baseCurrencyCode={currency}
+              currencies={currencies}
+              rates={rates}
+              currencyCode={currencyCode}
+              exchangeRateToBase={exchangeRateToBase}
+              exchangeRateDate={exchangeRateDate}
+              exchangeRateSource={exchangeRateSource}
+              relevantDate={quoteDate}
+              disabled={status === "sent"}
+              onChange={(field, value) => setValue(field, value)}
+            />
+            }
           />
 
         </>

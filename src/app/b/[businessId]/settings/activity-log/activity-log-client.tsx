@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { Input } from "@/components/ui/input";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { formatDate, formatDateTime, getBusinessDateIso, getBusinessTodayIso } from "@/core/format";
 import {
   type ActivityLogItem,
@@ -52,6 +52,46 @@ interface ActivityLogClientProps {
   currentUserId: string;
   isAdmin: boolean;
 }
+
+const RETENTION_OPTIONS = [
+  { value: "30", label: "30 Days (1 Month)" },
+  { value: "60", label: "60 Days (2 Months)" },
+  { value: "90", label: "90 Days (Recommended)" },
+  { value: "180", label: "180 Days (6 Months)" },
+  { value: "365", label: "365 Days (1 Year)" },
+  { value: "730", label: "730 Days (2 Years)" },
+  { value: "2555", label: "2,555 Days (7 Years · Statutory Tax)" },
+];
+
+const ENTITY_TYPE_OPTIONS = [
+  { value: "all", label: "All Document Types" },
+  { value: "sales_invoice", label: "Sales Invoices", description: "Sales" },
+  { value: "sales_quote", label: "Sales Quotes", description: "Sales" },
+  { value: "sales_order", label: "Sales Orders", description: "Sales" },
+  { value: "sales_credit_note", label: "Credit Notes", description: "Sales" },
+  { value: "receipt", label: "Payment Receipts", description: "Sales" },
+  { value: "customer", label: "Customers", description: "Sales" },
+  { value: "purchase_invoice", label: "Purchase Invoices", description: "Purchases" },
+  { value: "purchase_quote", label: "Purchase Quotes", description: "Purchases" },
+  { value: "purchase_order", label: "Purchase Orders", description: "Purchases" },
+  { value: "debit_note", label: "Debit Notes", description: "Purchases" },
+  { value: "supplier_payment", label: "Supplier Payments", description: "Purchases" },
+  { value: "supplier", label: "Suppliers", description: "Purchases" },
+  { value: "inventory_item", label: "Inventory Items", description: "Inventory & Projects" },
+  { value: "stock_adjustment", label: "Stock Adjustments", description: "Inventory & Projects" },
+  { value: "project", label: "Projects", description: "Inventory & Projects" },
+  { value: "account", label: "Chart of Accounts", description: "Accounting & Operations" },
+  { value: "bank_rule", label: "Bank Rules", description: "Accounting & Operations" },
+  { value: "post_dated_cheque", label: "Post-Dated Cheques", description: "Accounting & Operations" },
+  { value: "email", label: "Emails", description: "Accounting & Operations" },
+  { value: "email_dispatch", label: "Email Dispatches", description: "Accounting & Operations" },
+  { value: "financial_lock", label: "Financial Lock", description: "Accounting & Operations" },
+  { value: "user_access", label: "User Access", description: "Accounting & Operations" },
+  { value: "business_profile", label: "Business Profile", description: "Accounting & Operations" },
+  { value: "tax_settings", label: "Tax Settings", description: "Accounting & Operations" },
+  { value: "custom_field", label: "Custom Fields", description: "Accounting & Operations" },
+  { value: "activity_log_retention", label: "Retention Policy", description: "Accounting & Operations" },
+];
 
 function getActionBadge(action: string) {
   switch (action) {
@@ -611,20 +651,14 @@ export function ActivityLogClient({
                   <label htmlFor="retentionDays" className="text-xs font-semibold text-foreground">
                     Retention Window
                   </label>
-                  <SelectNative
+                  <Select
                     id="retentionDays"
+                    ariaLabel="Retention Window"
+                    size="sm"
                     value={String(retentionDays)}
-                    onChange={(e) => setRetentionDays(Number(e.target.value))}
-                    className="h-8 text-xs w-full"
-                  >
-                    <option value="30">30 Days (1 Month)</option>
-                    <option value="60">60 Days (2 Months)</option>
-                    <option value="90">90 Days (Recommended)</option>
-                    <option value="180">180 Days (6 Months)</option>
-                    <option value="365">365 Days (1 Year)</option>
-                    <option value="730">730 Days (2 Years)</option>
-                    <option value="2555">2,555 Days (7 Years · Statutory Tax)</option>
-                  </SelectNative>
+                    onValueChange={(value) => setRetentionDays(Number(value))}
+                    options={RETENTION_OPTIONS}
+                  />
                 </div>
 
                 {/* Status info */}
@@ -730,73 +764,37 @@ export function ActivityLogClient({
         <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/60">
           {/* User selector for Admin */}
           {isAdmin && (
-            <div className="flex items-center gap-1.5 min-w-44">
+            <div className="flex w-56 items-center gap-1.5">
               <User className="size-3.5 text-muted-foreground" />
-              <SelectNative
+              <Select searchable
+                ariaLabel="Team member"
+                size="sm"
                 value={selectedUser}
-                onChange={(e) => {
-                  setSelectedUser(e.target.value);
-                  handleFilterChange({ userId: e.target.value });
+                onValueChange={(value) => {
+                  setSelectedUser(value);
+                  handleFilterChange({ userId: value });
                 }}
-                className="h-8 text-xs"
-              >
-                <option value="all">All Team Members</option>
-                {usersList.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.role === "administrator" ? "Admin" : "Standard"})
-                  </option>
-                ))}
-              </SelectNative>
+                options={[
+                  { value: "all", label: "All Team Members" },
+                  ...usersList.map((u) => ({ value: u.id, label: `${u.name} (${u.role === "administrator" ? "Admin" : "Standard"})` })),
+                ]}
+              />
             </div>
           )}
 
           {/* Entity Type selector */}
-          <div className="flex items-center gap-1.5 min-w-40">
+          <div className="flex w-56 items-center gap-1.5">
             <Layers className="size-3.5 text-muted-foreground" />
-            <SelectNative
+            <Select
+              ariaLabel="Document type"
+              size="sm"
               value={selectedEntityType}
-              onChange={(e) => {
-                setSelectedEntityType(e.target.value);
-                handleFilterChange({ entityType: e.target.value });
+              onValueChange={(value) => {
+                setSelectedEntityType(value);
+                handleFilterChange({ entityType: value });
               }}
-              className="h-8 text-xs"
-            >
-              <option value="all">All Document Types</option>
-              <optgroup label="Sales">
-                <option value="sales_invoice">Sales Invoices</option>
-                <option value="sales_quote">Sales Quotes</option>
-                <option value="sales_order">Sales Orders</option>
-                <option value="sales_credit_note">Credit Notes</option>
-                <option value="receipt">Payment Receipts</option>
-                <option value="customer">Customers</option>
-              </optgroup>
-              <optgroup label="Purchases">
-                <option value="purchase_invoice">Purchase Invoices</option>
-                <option value="purchase_quote">Purchase Quotes</option>
-                <option value="purchase_order">Purchase Orders</option>
-                <option value="debit_note">Debit Notes</option>
-                <option value="supplier_payment">Supplier Payments</option>
-                <option value="supplier">Suppliers</option>
-              </optgroup>
-              <optgroup label="Inventory & Projects">
-                <option value="inventory_item">Inventory Items</option>
-                <option value="stock_adjustment">Stock Adjustments</option>
-                <option value="project">Projects</option>
-              </optgroup>
-              <optgroup label="Accounting & Operations">
-                <option value="account">Chart of Accounts</option>
-                <option value="bank_rule">Bank Rules</option>
-                <option value="post_dated_cheque">Post-Dated Cheques</option>
-                <option value="email">Emails</option>
-                <option value="email_dispatch">Email Dispatches</option>
-                <option value="financial_lock">Financial Lock</option>
-                <option value="user_access">User Access</option>
-                <option value="business_profile">Business Profile</option>
-                <option value="tax_settings">Tax Settings</option>
-                <option value="custom_field">Custom Fields</option>
-                <option value="activity_log_retention">Retention Policy</option>
-              </optgroup>
-            </SelectNative>
+              options={ENTITY_TYPE_OPTIONS}
+            />
           </div>
 
           {/* Date Range pills */}

@@ -5,7 +5,7 @@ import Link from "@/components/ui/link";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronDown, LoaderCircle } from "lucide-react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,11 +14,21 @@ import { emirateLabels, emirates } from "@/modules/tax/uae-vat-config";
 import { InfoTip } from "@/components/ui/info-tip";
 import { cn } from "@/lib/cn";
 import { createBusinessAction } from "../actions";
-import { SelectNative } from "@/components/ui/select-native";
+import { FormSelect, Select } from "@/components/ui/select";
 import { FieldError } from "@/components/ui/field-error";
-import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { fieldErrorId, fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
 type Values = NewBusinessInput;
+
+const COUNTRY_OPTIONS = ["United Arab Emirates", "Saudi Arabia", "Oman", "Qatar", "Bahrain", "Kuwait"].map((country) => ({ value: country, label: country }));
+const CURRENCY_OPTIONS = [
+  { value: "AED", label: "AED — UAE Dirham" },
+  { value: "SAR", label: "SAR — Saudi Riyal" },
+  { value: "USD", label: "USD — US Dollar" },
+  { value: "EUR", label: "EUR — Euro" },
+];
+const MONTH_OPTIONS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((month, index) => ({ value: String(index + 1), label: month }));
+const EMIRATE_OPTIONS = [{ value: "", label: "Choose…" }, ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] }))];
 
 export function BusinessForm() {
   const [serverError, setServerError] = useState("");
@@ -59,9 +69,9 @@ export function BusinessForm() {
         <h2 className="text-base font-semibold">Business details</h2><p className="mt-1 text-sm text-muted-foreground">Only the name is needed now. Everything can be changed later in Settings.</p>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="name">Business name</Label><Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
-          <div className="space-y-1.5"><Label htmlFor="country">Country</Label><SelectNative id="country"  {...register("country")}><option>United Arab Emirates</option><option>Saudi Arabia</option><option>Oman</option><option>Qatar</option><option>Bahrain</option><option>Kuwait</option></SelectNative></div>
-          <div className="space-y-1.5"><Label htmlFor="currency">Currency</Label><SelectNative id="currency"  {...register("currency")}><option value="AED">AED — UAE Dirham</option><option value="SAR">SAR — Saudi Riyal</option><option value="USD">USD — US Dollar</option><option value="EUR">EUR — Euro</option></SelectNative><FieldError name="currency" message={errors.currency?.message} /></div>
-          <div className="space-y-1.5"><Label htmlFor="financialYearStartMonth">Financial year starts</Label><SelectNative id="financialYearStartMonth"  {...register("financialYearStartMonth", { valueAsNumber: true })}>{["January","February","March","April","May","June","July","August","September","October","November","December"].map((month, index) => <option value={index + 1} key={month}>{month}</option>)}</SelectNative></div>
+          <div className="space-y-1.5"><Label htmlFor="country">Country</Label><FormSelect searchable control={control} name="country" id="country" ariaLabel="Country" options={COUNTRY_OPTIONS} /></div>
+          <div className="space-y-1.5"><Label htmlFor="currency">Currency</Label><FormSelect searchable control={control} name="currency" id="currency" ariaLabel="Currency" options={CURRENCY_OPTIONS} ariaDescribedBy={errors.currency ? fieldErrorId("currency") : undefined} /><FieldError name="currency" message={errors.currency?.message} /></div>
+          <div className="space-y-1.5"><Label htmlFor="financialYearStartMonth">Financial year starts</Label><Controller control={control} name="financialYearStartMonth" render={({ field }) => <Select ref={field.ref} id="financialYearStartMonth" ariaLabel="Financial year starts" value={String(field.value)} onValueChange={(value) => field.onChange(Number(value))} options={MONTH_OPTIONS} />} /></div>
         </div>
       </section>
       <section className="border-b border-border pb-7">
@@ -85,7 +95,7 @@ export function BusinessForm() {
           <div className="mt-5 grid gap-5 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="addressLine1">Address</Label><Input id="addressLine1" placeholder="Building, street" {...register("addressLine1")} /></div>
             <div className="space-y-1.5"><Label htmlFor="city">City</Label><Input id="city" {...register("city")} /></div>
-            <div className="space-y-1.5"><Label htmlFor="emirate">Emirate</Label><SelectNative id="emirate" {...register("emirate")} {...fieldErrorProps("emirate", errors.emirate)}><option value="">Choose…</option>{emirates.map((emirate) => <option key={emirate} value={emirate}>{emirateLabels[emirate]}</option>)}</SelectNative><FieldError name="emirate" message={errors.emirate?.message} /></div>
+            <div className="space-y-1.5"><Label htmlFor="emirate">Emirate</Label><FormSelect control={control} name="emirate" id="emirate" ariaLabel="Emirate" options={EMIRATE_OPTIONS} ariaDescribedBy={errors.emirate ? fieldErrorId("emirate") : undefined} /><FieldError name="emirate" message={errors.emirate?.message} /></div>
             <fieldset className="space-y-2 sm:col-span-2">
               <legend className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
                 Is the business VAT registered?

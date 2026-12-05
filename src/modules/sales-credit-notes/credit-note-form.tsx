@@ -18,10 +18,9 @@ import {
   type CreditNoteInput,
 } from "./credit-note-input";
 import type { CreditNoteStatus } from "./credit-note-service";
-import { emirateLabels, emirates } from "@/modules/tax/uae-vat-config";
 import { CREDIT_NOTE_REASON_CODES } from "@/modules/einvoicing/domain/codelists";
 import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
-import { SelectNative } from "@/components/ui/select-native";
+import { FormSelect } from "@/components/ui/select";
 import {
   DocumentPricingOptions,
   LineColumnsMenu,
@@ -55,6 +54,11 @@ type ProjectOption = {
   name: string;
   customerId: string | null;
 };
+
+const EINVOICE_REASON_OPTIONS = [
+  { value: "", label: "Not specified" },
+  ...CREDIT_NOTE_REASON_CODES.map((reason) => ({ value: reason.code, label: `${reason.code} — ${reason.name}` })),
+];
 
 export function CreditNoteForm({
   businessId,
@@ -310,29 +314,6 @@ export function CreditNoteForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="taxDate">VAT tax date</Label>
-            <Input
-              id="taxDate"
-              type="date"
-              {...register("taxDate")}
-              {...fieldErrorProps("taxDate", errors.taxDate)}
-            />
-            <FieldError name="taxDate" message={errors.taxDate?.message} />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="supplyEmirate">Supply Emirate</Label>
-            <SelectNative id="supplyEmirate" {...register("supplyEmirate")}>
-              <option value="">Use business default</option>
-              {emirates.map((emirate) => (
-                <option key={emirate} value={emirate}>
-                  {emirateLabels[emirate]}
-                </option>
-              ))}
-            </SelectNative>
-          </div>
-
-          <div className="space-y-1.5">
             <Label htmlFor="projectId">
               Project <span className="font-normal text-muted-foreground">(optional)</span>
             </Label>
@@ -428,12 +409,7 @@ export function CreditNoteForm({
               <Label htmlFor="einvoiceReasonCode">
                 Credit reason code <span className="font-normal text-muted-foreground">(for e-invoices)</span>
               </Label>
-              <SelectNative id="einvoiceReasonCode" {...register("einvoiceReasonCode")}>
-                <option value="">Not specified</option>
-                {CREDIT_NOTE_REASON_CODES.map((reason) => (
-                  <option key={reason.code} value={reason.code}>{reason.code} — {reason.name}</option>
-                ))}
-              </SelectNative>
+              <FormSelect control={control} name="einvoiceReasonCode" id="einvoiceReasonCode" ariaLabel="Credit reason code (for e-invoices)" options={EINVOICE_REASON_OPTIONS} />
             </div>
           </div>
         </>

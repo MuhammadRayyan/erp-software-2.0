@@ -4,7 +4,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { generateUaeTrnWithChecksum } from "../../src/modules/tax/trn-validation";
 import { login } from "./helpers/session";
-import { selectComboboxOption } from "./helpers/combobox";
+import { selectComboboxOption, selectComboboxByIndex } from "./helpers/combobox";
 import { saveDraftThen } from "./helpers/document-actions";
 
 type Fixture = {
@@ -44,14 +44,14 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await page.goto(`/b/${f.businessId}/reports/profit-loss`);
   await expect(page.getByRole("heading", { name: "Profit & Loss", exact: true })).toBeVisible();
 
-  await page.locator('select[name="compareMode"]').selectOption("prior_period");
+  await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "prior_period");
   await page.getByRole("button", { name: "Update", exact: true }).click();
   await expect(page).toHaveURL(/compareMode=prior_period/);
   await expect(page.getByRole("columnheader", { name: "Variance" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Var %" })).toBeVisible();
 
   // Custom date inputs toggle immediately client-side before submitting & submit cleanly
-  await page.locator('select[name="compareMode"]').selectOption("custom");
+  await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "custom");
   await expect(page.locator('input[name="compareDateFrom"]')).toBeVisible();
   await expect(page.locator('input[name="compareDateTo"]')).toBeVisible();
   await page.locator('input[name="compareDateFrom"]').fill("2025-01-01");
@@ -61,13 +61,13 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await expect(page).toHaveURL(/compareDateFrom=2025-01-01/);
   await expect(page.getByRole("columnheader", { name: "2025-01-01 – 2025-12-31" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Variance" })).toBeVisible();
-  await page.locator('select[name="compareMode"]').selectOption("prior_period");
+  await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "prior_period");
   await expect(page.locator('input[name="compareDateFrom"]')).toHaveCount(0);
 
   // Balance Sheet custom date input toggles immediately client-side & submits cleanly
   await page.goto(`/b/${f.businessId}/reports/balance-sheet`);
   await expect(page.getByRole("heading", { name: "Balance Sheet", exact: true })).toBeVisible();
-  await page.locator('select[name="compareMode"]').selectOption("custom");
+  await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "custom");
   await expect(page.locator('input[name="compareThroughDate"]')).toBeVisible();
   await page.locator('input[name="compareThroughDate"]').fill("2025-12-31");
   await page.getByRole("button", { name: "Update", exact: true }).click();
@@ -97,9 +97,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await page.goto(`/b/${f.businessId}/reports/profit-loss`);
   const savedSelect = page.getByLabel("Load saved report view");
   await expect(savedSelect).toBeVisible();
-  const optionValue = await savedSelect.locator("option", { hasText: "E2E Comparative View" }).getAttribute("value");
-  expect(optionValue).toBeTruthy();
-  await savedSelect.selectOption(optionValue!);
+  await selectComboboxOption(page, savedSelect, "E2E Comparative View");
   await expect(page).toHaveURL(/compareMode=prior_period/);
   await expect(page.getByRole("columnheader", { name: "Variance" })).toBeVisible();
 
@@ -111,7 +109,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("200.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 expense account", { exact: true }), f.expenseAccountId);
-  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
+  await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Supplier", { exact: true }), f.supplierId);
   await expect(page.getByLabel("Supplier", { exact: true })).toHaveAttribute("data-value", f.supplierId);
   await saveDraftThen(page, "Post Bill");
@@ -135,14 +133,14 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
 
   // Create showOnPdf = true line custom field on sales_invoice_line
   await page.getByRole("button", { name: "New Custom Field", exact: true }).first().click();
-  await page.getByLabel("Applies to").selectOption("sales_invoice_line");
+  await selectComboboxOption(page, page.getByLabel("Applies to"), "sales_invoice_line");
   await page.getByLabel("Name", { exact: true }).fill("Serial E2E");
   await page.getByRole("button", { name: "Create field", exact: true }).click();
   await expect(page.getByText("Serial E2E", { exact: true })).toBeVisible();
 
   // Create showOnPdf = false (internal only) line custom field on sales_invoice_line
   await page.getByRole("button", { name: "New Custom Field", exact: true }).first().click();
-  await page.getByLabel("Applies to").selectOption("sales_invoice_line");
+  await selectComboboxOption(page, page.getByLabel("Applies to"), "sales_invoice_line");
   await page.getByLabel("Name", { exact: true }).fill("Internal Cost E2E");
   await page.getByLabel(/Show on printed PDFs/i).uncheck();
   await page.getByRole("button", { name: "Create field", exact: true }).click();
@@ -155,7 +153,7 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("300.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
-  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
+  await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
   await page.getByLabel("Line 1 Serial E2E", { exact: true }).fill("SN-E2E-777");
   await page.getByLabel("Line 1 Internal Cost E2E", { exact: true }).fill("SECRET-MARGIN-99");
   await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
@@ -197,9 +195,9 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await expect(page.getByRole("heading", { name: /Post-Dated Cheques/i })).toBeVisible();
   await page.getByRole("button", { name: "Register PDC", exact: true }).click();
   const pdcDialog = page.getByRole("dialog");
-  await pdcDialog.getByLabel("Direction", { exact: true }).selectOption("receivable");
-  await pdcDialog.getByLabel("Designated Clearing Bank", { exact: true }).selectOption({ index: 0 });
-  await pdcDialog.getByLabel("Customer", { exact: true }).selectOption(f.customerId);
+  await selectComboboxOption(page, pdcDialog.getByLabel("Direction", { exact: true }), "receivable");
+  await selectComboboxByIndex(page, pdcDialog.getByLabel("Designated Clearing Bank", { exact: true }), 1);
+  await selectComboboxOption(page, pdcDialog.getByLabel("Customer", { exact: true }), f.customerId);
   await pdcDialog.getByLabel("Amount", { exact: true }).fill("1500.00");
   await pdcDialog.getByLabel("Cheque Number", { exact: true }).fill("CHQ-E2E-101");
   await pdcDialog.getByLabel("Issuing Bank Name", { exact: true }).fill("Emirates NBD");
@@ -230,9 +228,9 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   // Register a second PDC and exercise the Bounce flow in Chromium
   await page.getByRole("button", { name: "Register PDC", exact: true }).click();
   const bouncePdcDialog = page.getByRole("dialog");
-  await bouncePdcDialog.getByLabel("Direction", { exact: true }).selectOption("receivable");
-  await bouncePdcDialog.getByLabel("Designated Clearing Bank", { exact: true }).selectOption({ index: 0 });
-  await bouncePdcDialog.getByLabel("Customer", { exact: true }).selectOption(f.customerId);
+  await selectComboboxOption(page, bouncePdcDialog.getByLabel("Direction", { exact: true }), "receivable");
+  await selectComboboxByIndex(page, bouncePdcDialog.getByLabel("Designated Clearing Bank", { exact: true }), 1);
+  await selectComboboxOption(page, bouncePdcDialog.getByLabel("Customer", { exact: true }), f.customerId);
   await bouncePdcDialog.getByLabel("Amount", { exact: true }).fill("500.00");
   await bouncePdcDialog.getByLabel("Cheque Number", { exact: true }).fill("CHQ-BOUNCE-202");
   await bouncePdcDialog.getByRole("button", { name: "Register PDC", exact: true }).click();
@@ -288,9 +286,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await expect(page.getByText("Tariq WPS E2E")).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/payroll/payslips/new`);
-  const empOption = await page.locator("#employeeId option", { hasText: "Tariq WPS E2E" }).getAttribute("value");
-  expect(empOption).toBeTruthy();
-  await page.locator("#employeeId").selectOption(empOption!);
+  await selectComboboxOption(page, page.locator("#employeeId"), "Tariq WPS E2E");
   await page.getByLabel("Period Description").fill("E2E WPS Run");
   await saveDraftThen(page, "Post to Ledger");
   await expect(page).toHaveURL(/\/payroll\/payslips\/[a-f0-9-]{36}(?:\?.*)?$/);
@@ -329,8 +325,8 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   const stdCard = page.locator("article", { hasText: "standard@demo.local" });
   await expect(stdCard).toBeVisible();
   const approvalSelect = stdCard.getByLabel(/Approval policy for/i);
-  await expect(approvalSelect).toHaveValue("direct");
-  await approvalSelect.selectOption("requires_approval");
+  await expect(approvalSelect).toHaveAttribute("data-value", "direct");
+  await selectComboboxOption(page, approvalSelect, "requires_approval");
   const configurePermissionsBtn = stdCard.getByRole("button", { name: /Configure permissions/i });
   if ((await configurePermissionsBtn.count()) > 0) {
     await configurePermissionsBtn.click();
@@ -340,7 +336,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await expect(page.getByText(/Access updated for/i)).toBeVisible();
 
   await page.reload();
-  await expect(page.locator("article", { hasText: "standard@demo.local" }).getByLabel(/Approval policy for/i)).toHaveValue("requires_approval");
+  await expect(page.locator("article", { hasText: "standard@demo.local" }).getByLabel(/Approval policy for/i)).toHaveAttribute("data-value", "requires_approval");
 
   // 3. Maker logs in -> saves a draft, then "Submit for Approval" on the invoice page
   await login(page, "standard");
@@ -352,7 +348,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("750.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
-  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
+  await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
   await expect(page.getByLabel("Customer", { exact: true })).toHaveAttribute("data-value", f.customerId);
   await saveDraftThen(page, "Submit for Approval");
@@ -418,7 +414,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("250.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
-  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
+  await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
   await expect(page.getByLabel("Customer", { exact: true })).toHaveAttribute("data-value", f.customerId);
   await saveDraftThen(page, "Submit for Approval");
@@ -457,7 +453,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("150.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
-  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
+  await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page).toHaveURL(/\/sales\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
@@ -484,7 +480,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("180.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 expense account", { exact: true }), f.expenseAccountId);
-  await page.getByLabel("Default tax", { exact: true }).selectOption(f.taxCodeId);
+  await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
   await selectComboboxOption(page, page.getByLabel("Supplier", { exact: true }), f.supplierId);
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page).toHaveURL(/\/purchases\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);

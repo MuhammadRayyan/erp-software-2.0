@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { selectComboboxOption } from "./helpers/combobox";
 import { openDemoBusiness } from './helpers/session';
 import { selectComboboxByIndex } from './helpers/combobox';
 
@@ -31,7 +32,7 @@ test.describe('Deep Banking Testing', () => {
     await page.locator('table tbody tr').nth(0).getByRole('link').first().click();
     await page.getByRole('link', { name: 'New Transaction' }).first().click();
     await page.waitForTimeout(2000);
-    await page.locator('select#type').selectOption({ value: 'money_in' });
+    await selectComboboxOption(page, page.locator('#type'), 'money_in');
     await page.locator('input#description').fill('Initial deposit');
     await page.locator('input[name="lines.0.description"]').fill('Line deposit');
     await selectComboboxByIndex(page, page.getByLabel('Line 1 counter account', { exact: true }), 1);
@@ -46,7 +47,7 @@ test.describe('Deep Banking Testing', () => {
     await page.locator('table tbody tr').nth(0).getByRole('link').first().click();
     await page.getByRole('link', { name: 'New Transaction' }).first().click();
     await page.waitForTimeout(2000);
-    await page.locator('select#type').selectOption({ value: 'money_out' });
+    await selectComboboxOption(page, page.locator('#type'), 'money_out');
     await page.locator('input#description').fill('Office supplies');
     await page.locator('input[name="lines.0.description"]').fill('Line supplies');
     await selectComboboxByIndex(page, page.getByLabel('Line 1 counter account', { exact: true }), 2);

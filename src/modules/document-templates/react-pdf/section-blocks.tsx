@@ -1,6 +1,6 @@
-import { Text, View } from "@react-pdf/renderer";
+import { Polygon, Rect, Svg, Text, View } from "@react-pdf/renderer";
 import type { Style } from "@react-pdf/types";
-import { RICH_TEXT_ACCENT, type RichBlock, type RichDoc, type RichInline } from "@/modules/document-sections/rich-text";
+import { RICH_TEXT_ACCENT, bulletStyleOf, type BulletStyle, type RichBlock, type RichDoc, type RichInline } from "@/modules/document-sections/rich-text";
 import { NUMBER_COLUMN_WIDTH, TERMS_HEADING, TOTAL_LABEL, resolveColumnWidths, tableTotalRow, type ContentSection, type DocumentTermsSection, type TableSection, type TextSection } from "@/modules/document-sections/sections";
 import { colors } from "./primitives";
 
@@ -24,6 +24,23 @@ function inlineStyle(node: RichInline): Style {
   return style;
 }
 
+/**
+ * A bullet. The arrow (➢) and square (▪) are drawn, not typed, so they print
+ * the same whatever font the design uses.
+ */
+function BulletMarker({ style, size }: { style: BulletStyle; size: number }) {
+  const box = size * 0.62;
+  const shape = (child: React.ReactNode) => (
+    <View style={{ width: 10, height: size * 1.25, justifyContent: "center" }}>
+      <Svg width={box} height={box} viewBox="0 0 10 10">{child}</Svg>
+    </View>
+  );
+  // Word's ➢: an arrowhead with a notch, slightly shaded on its lower half.
+  if (style === "arrow") return shape(<><Polygon points="0,0.5 10,5 0,9.5 3,5" fill="#1f2937" /><Polygon points="3,5 10,5 0,9.5" fill="#4b5563" /></>);
+  if (style === "square") return shape(<Rect x="2" y="2" width="5.5" height="5.5" fill="#1f2937" />);
+  return <Text style={{ fontSize: size, width: 10 }}>{style === "dash" ? "–" : "•"}</Text>;
+}
+
 function Blocks({ blocks, size }: { blocks: RichBlock[]; size: number }) {
   return (
     <>
@@ -43,7 +60,9 @@ function Blocks({ blocks, size }: { blocks: RichBlock[]; size: number }) {
           <View key={index} style={{ marginBottom: 2 }}>
             {block.content.map((item, n) => (
               <View key={n} style={{ flexDirection: "row" }}>
-                <Text style={{ fontSize: size, width: block.type === "orderedList" ? 14 : 10 }}>{block.type === "orderedList" ? `${n + 1}.` : "•"}</Text>
+                {block.type === "orderedList"
+                  ? <Text style={{ fontSize: size, width: 14 }}>{`${n + 1}.`}</Text>
+                  : <BulletMarker style={bulletStyleOf(block)} size={size} />}
                 <View style={{ flex: 1 }}>
                   <Blocks blocks={item.content} size={size} />
                 </View>
@@ -191,6 +210,16 @@ export function PdfTermsSections({ sections, theme }: { sections?: DocumentTerms
           </View>
         </View>
       ))}
+    </View>
+  );
+}
+
+/** The total in words, in a light band (the line-table header colour) under the totals. */
+export function PdfTotalInWords({ text, size }: { text?: string; size: number }) {
+  if (!text) return null;
+  return (
+    <View style={{ marginTop: 8, paddingVertical: 5, paddingHorizontal: 8, backgroundColor: colors.surfaceMuted }} wrap={false}>
+      <Text style={{ fontSize: size, fontWeight: 700 }}>{text}</Text>
     </View>
   );
 }

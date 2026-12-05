@@ -6,7 +6,7 @@ import { Calculator, ArrowRight, ShieldCheck, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { formatMoney, getBusinessTodayIso, getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -125,19 +125,16 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
         <form onSubmit={handleCalculate} className="space-y-3.5">
           <div className="space-y-1.5">
             <Label htmlFor="employee">Select Employee (Optional pre-fill)</Label>
-            <SelectNative
+            <Select searchable
               id="employee"
+              ariaLabel="Select Employee (Optional pre-fill)"
               value={selectedEmpId}
-              onChange={(e) => handleEmployeeSelect(e.target.value)}
-              className="text-xs"
-            >
-              <option value="">-- Choose employee to auto-fill --</option>
-              {employees.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.name} {e.code ? `(${e.code})` : ""}
-                </option>
-              ))}
-            </SelectNative>
+              onValueChange={handleEmployeeSelect}
+              options={[
+                { value: "", label: "-- Choose employee to auto-fill --" },
+                ...employees.map((e) => ({ value: e.id, label: `${e.name} ${e.code ? `(${e.code})` : ""}` })),
+              ]}
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

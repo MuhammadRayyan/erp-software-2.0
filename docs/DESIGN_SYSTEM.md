@@ -68,6 +68,7 @@ Configured via [components.json](../components.json) (`new-york` conventions, `l
 | **Button** | [button.tsx](../src/components/ui/button.tsx) | Variants: `primary`, `secondary`, `ghost`, `danger`; Sizes: `default` (`h-9`), `sm` (`h-8`), `lg` (`h-10`), `icon` (`size-9`). Accepts optional `permission?: ActionKey \| ActionKey[]` and automatically hides when unauthorized via `useActionPermission()`. |
 | **Callout** | [callout.tsx](../src/components/ui/callout.tsx) | Inline notice (read-only mode, locks, test mode, things to fix, load errors). Tones `info`, `warning`, `danger`, `success`; optional leading `icon`; `role="status"` for states that change while the page is open, `role="alert"` for errors. Use it instead of hand-styled `border-*/bg-*` boxes. |
 | **Badge** | [badge.tsx](../src/components/ui/badge.tsx) | Semantic tones: `neutral`, `info`, `warning`, `success`, `danger` (`h-[22px] rounded-[5px] text-[11.5px]`). |
+| **Select / FormSelect** | [select.tsx](../src/components/ui/select.tsx) | The one dropdown for picking a value (see *Dropdowns* below). |
 | **Combobox** | [combobox.tsx](../src/components/ui/combobox.tsx) | Searchable Radix `Popover` + `cmdk` selector with `allowClear`, `disabled`, keyboard `Escape`/`Arrow` navigation, grid cell focus advance (`onGridTabAdvance`), and automatic `@tanstack/react-virtual` list virtualization when `options.length > 40`. |
 | **InfoTip** | [info-tip.tsx](../src/components/ui/info-tip.tsx) | Small muted info icon that opens on hover, keyboard focus and tap. Use for background a field doesn't strictly need; keep format rules, irreversible effects and tax/legal consequences as visible text. Place it next to a `<Label>`, never inside it. `FormField` accepts it as `info` (and still links it via `aria-describedby`). The bubble renders at the page root, so dialogs never clip it. |
 | **FormField** | [form-field.tsx](../src/components/ui/form-field.tsx) | Label + control + error. `hint` = always-visible text (use sparingly); `info` = InfoTip beside the label; `required` / `optional` markers. New forms use it instead of hand-built label/input/`<p>` stacks. |
@@ -81,6 +82,21 @@ Configured via [components.json](../components.json) (`new-york` conventions, `l
 | **Checkbox / Popover / Tabs / Tooltip** | `src/components/ui/*.tsx` | Built on `@radix-ui/react-checkbox`, `react-popover`, `react-tabs`, and `react-tooltip` (`TooltipProvider` delay `250ms`) with unified focus rings (`focus-visible:ring-2 focus-visible:ring-ring`) and `z-[70]` overlays. |
 
 ---
+
+### Dropdowns (one look everywhere)
+
+Every "pick one value" field uses **`Select`** ([select.tsx](../src/components/ui/select.tsx)), or **`FormSelect`** inside a react-hook-form form. It is the `Combobox` popover with the app's styling; the operating system's native select list is not used anywhere.
+
+- **Search**: lists of **records** always have a search box, so a name or number can be typed or pasted: customers, suppliers, employees, items, accounts, tax codes, bank accounts, currencies, countries, locations, projects, and documents to link (quotes, orders, invoices). `Combobox` searches by default; on a `Select` pass `searchable`. **Fixed lists** (status, type, direction, emirate, role, %/Amount, calculation type) have no search box unless they are longer than 10 options (`COMBOBOX_SEARCH_THRESHOLD`).
+- **Type or paste to search**: on a closed record picker, typing a letter or pasting text (an invoice number, a customer name) opens it already filtered; only the first pasted line is used.
+- **Empty option**: an option with the value `""` ("All", "None", "Not set") becomes the placeholder and the clear row.
+- **Forms**: `FormSelect control={control} name="…"` replaces `register("…")`; side effects go in `onValueChange`. Plain HTML forms (server-rendered report filters) pass `name` and `defaultValue`; the value is submitted through a hidden input.
+- **Size**: `size="sm"` in compact places (the pricing box under line items, line-table cells, toolbars).
+- **Groups**: set `group` on options to show them under headings.
+- **Record pickers with "create new" or rich rows** (customers, suppliers, items on line items) use `Combobox` directly.
+- **Menus of actions** (Add section, Add terms, row menus) use `DropdownMenu`, not `Select`.
+- Options are module-level constants when fixed; labels are sentence case and match the visible field label (`ariaLabel`), which browser tests select by.
+- ESLint rejects `<select>` elements and the old `SelectNative` import outside `src/components/ui/`.
 
 ## 5. Three Standardized Table Paradigms
 

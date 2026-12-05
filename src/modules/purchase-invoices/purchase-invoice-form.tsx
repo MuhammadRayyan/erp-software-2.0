@@ -391,19 +391,6 @@ export function PurchaseInvoiceForm({
             <FieldError name="dueDate" message={errors.dueDate?.message} />
           </div>
 
-          <DocumentCurrencyFields
-            baseCurrencyCode={currency}
-            currencies={currencies}
-            rates={rates}
-            currencyCode={currencyCode}
-            exchangeRateToBase={exchangeRateToBase}
-            exchangeRateDate={exchangeRateDate}
-            exchangeRateSource={exchangeRateSource}
-            relevantDate={taxDate || invoiceDate}
-            disabled={documentStatus === "posted"}
-            onChange={(field, value) => setValue(field, value)}
-          />
-
           <div className="space-y-1.5">
             <Label htmlFor="projectId">
               Project <span className="font-normal text-muted-foreground">(optional)</span>
@@ -484,6 +471,21 @@ export function PurchaseInvoiceForm({
             defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
             showAmountsIncludeTaxToggle
             showDocumentDiscount
+            currency={
+              <DocumentCurrencyFields
+              compact
+              baseCurrencyCode={currency}
+              currencies={currencies}
+              rates={rates}
+              currencyCode={currencyCode}
+              exchangeRateToBase={exchangeRateToBase}
+              exchangeRateDate={exchangeRateDate}
+              exchangeRateSource={exchangeRateSource}
+              relevantDate={taxDate || invoiceDate}
+              disabled={documentStatus === "posted"}
+              onChange={(field, value) => setValue(field, value)}
+            />
+            }
           />
 
         </>
