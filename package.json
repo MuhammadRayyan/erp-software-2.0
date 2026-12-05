@@ -92,7 +92,7 @@
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
     "tsx": "4.23.11",
-    "typescript": "6.0.3",
+    "typescript": "7.0.2",
     "xslt3": "2.7.0"
   },
   "_comment_puppeteer": "puppeteer-core renders custom-HTML templates with the system Chromium (PUPPETEER_EXECUTABLE_PATH)",
