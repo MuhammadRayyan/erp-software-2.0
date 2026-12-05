@@ -1,5 +1,5 @@
-import { listPaymentBankAccounts } from "@/modules/banking/bank-account-service";
-import { getEInvoiceSettings } from "@/modules/einvoicing/settings-service";
+
+
 import Link from "@/components/ui/link";
 import { ContactRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,9 +22,7 @@ import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessDb } from "@/core/db/business";
 import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
-import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 
-import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
 import { getBusinessTodayIso } from "@/core/format";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { defaultTermsSections } from "@/modules/document-sections/terms-options";
@@ -74,9 +72,6 @@ export default async function NewInvoicePage({
     }),
   );
   const currencySettings = getCurrencySettings(businessId, user.id);
-  const paymentBankAccounts = listPaymentBankAccounts(businessId, user.id);
-  const einvoiceSettings = getEInvoiceSettings(businessId, user.id);
-  const einvoiceDefaults = { default_payment_means_code: einvoiceSettings.defaultPaymentMeansCode, default_payment_bank_account_id: einvoiceSettings.defaultPaymentBankAccountId };
 
   const selectedProject =
     (sourceOrder?.order.projectId ? projects.find((p) => p.id === sourceOrder.order.projectId) : null) ??
@@ -113,9 +108,6 @@ export default async function NewInvoicePage({
   const due = new Date(today);
   due.setUTCDate(due.getUTCDate() + termDays);
   const iso = (date: Date) => date.toISOString().slice(0, 10);
-  const taxSettings = getTaxSettings(businessId, user.id);
-  const customerEmirate = parseEmirate(selectedCustomer?.countrySubdivision);
-  const supplyEmirate = customerEmirate || (taxSettings.defaultSupplyEmirate as any) || "dubai";
   const defaultTaxCode =
     (formDefaults.defaultTaxCodeId ? taxCodes.find((t) => t.id === formDefaults.defaultTaxCodeId) : undefined) ??
     taxCodes.find((taxCode) => taxCode.vatCategory === "standard" && taxCode.rateBasisPoints === 500) ??
@@ -189,7 +181,6 @@ export default async function NewInvoicePage({
           quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
           customFields={customFields}
           lineCustomFields={lineCustomFields}
-          bankAccounts={paymentBankAccounts}
           currency={access.business.currency}
           currencies={currencySettings.currencies
             .filter((entry) => entry.is_active)
@@ -216,13 +207,10 @@ export default async function NewInvoicePage({
               ((sourceOrder?.order.exchangeRateSource ?? sourceQuote?.quote.exchangeRateSource) as any) ??
               (documentCurrency === access.business.currency ? "Base" : ""),
             salesOrderId: sourceOrder?.order.id ?? "",
+            quoteId: sourceOrder?.order.salesQuoteId ?? sourceQuote?.quote.id ?? "",
             customerId: selectedCustomerId,
             projectId: selectedProject?.id ?? "",
             invoiceDate: iso(today),
-            taxDate: iso(today),
-            supplyEmirate,
-            paymentMeansCode: (einvoiceDefaults?.default_payment_means_code ?? "") as any,
-            paymentBankAccountId: einvoiceDefaults?.default_payment_bank_account_id ?? "",
             dueDate: iso(due),
             reference:
               sourceOrder?.order.orderNumber ??

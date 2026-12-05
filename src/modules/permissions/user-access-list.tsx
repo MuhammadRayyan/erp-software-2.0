@@ -62,7 +62,7 @@ import {
   updateMembershipAction,
 } from "./actions";
 import { FormError } from "@/components/form-error";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { copyToClipboard } from "@/lib/clipboard";
 
 export type UserAccess = {
@@ -78,6 +78,23 @@ export type UserAccess = {
   status: "registered" | "invited" | "suspended";
   isOwner?: boolean;
 };
+
+const ROW_ROLE_OPTIONS = [
+  { value: "administrator", label: "Administrator" },
+  { value: "standard", label: "Standard User" },
+];
+const ROW_APPROVAL_OPTIONS = [
+  { value: "direct", label: "Can proceed without approval" },
+  { value: "requires_approval", label: "Requires approval before posting" },
+];
+const INVITE_ROLE_OPTIONS = [
+  { value: "standard", label: "Standard User (Selective module access)" },
+  { value: "administrator", label: "Administrator (Full business access)" },
+];
+const INVITE_APPROVAL_OPTIONS = [
+  { value: "direct", label: "Can proceed without approval (posts directly if permitted)" },
+  { value: "requires_approval", label: "Requires approval before posting / issuing" },
+];
 
 function StatusBadge({ status }: { status: UserAccess["status"] }) {
   if (status === "invited") {
@@ -371,10 +388,8 @@ function AccessRow({
           <Label htmlFor={`role-${entry.membershipId}`} className="sr-only">
             Role
           </Label>
-          <SelectNative
-            id={`role-${entry.membershipId}`}
-            value={role}
-            disabled={entry.current || entry.isOwner}
+          <div
+            className="w-40"
             title={
               entry.isOwner
                 ? "The workspace owner must remain an administrator"
@@ -382,31 +397,35 @@ function AccessRow({
                   ? "Another administrator must change your access"
                   : undefined
             }
-            onChange={(event) => {
-              const nextRole = event.target.value as typeof role;
-              setRole(nextRole);
-              if (role === "administrator" && nextRole === "standard") {
-                setMatrixOpen(true);
-              }
-            }}
-            className="text-xs h-8"
           >
-            <option value="administrator">Administrator</option>
-            <option value="standard">Standard User</option>
-          </SelectNative>
-          {role === "standard" && (
-            <SelectNative
-              id={`approval-${entry.membershipId}`}
-              aria-label={`Approval policy for ${entry.name}`}
-              value={requiresApproval ? "requires_approval" : "direct"}
+            <Select
+              id={`role-${entry.membershipId}`}
+              ariaLabel="Role"
+              size="sm"
+              value={role}
               disabled={entry.current || entry.isOwner}
-              onChange={(event) => setRequiresApproval(event.target.value === "requires_approval")}
-              className="text-xs h-8"
-              title="Choose whether this user requires checker approval before posting/issuing documents"
-            >
-              <option value="direct">Can proceed without approval</option>
-              <option value="requires_approval">Requires approval before posting</option>
-            </SelectNative>
+              onValueChange={(value) => {
+                const nextRole = value as typeof role;
+                setRole(nextRole);
+                if (role === "administrator" && nextRole === "standard") {
+                  setMatrixOpen(true);
+                }
+              }}
+              options={ROW_ROLE_OPTIONS}
+            />
+          </div>
+          {role === "standard" && (
+            <div className="w-64" title="Choose whether this user requires checker approval before posting/issuing documents">
+              <Select
+                id={`approval-${entry.membershipId}`}
+                ariaLabel={`Approval policy for ${entry.name}`}
+                size="sm"
+                value={requiresApproval ? "requires_approval" : "direct"}
+                disabled={entry.current || entry.isOwner}
+                onValueChange={(value) => setRequiresApproval(value === "requires_approval")}
+                options={ROW_APPROVAL_OPTIONS}
+              />
+            </div>
           )}
           {role === "standard" && (
             <Button
@@ -907,28 +926,26 @@ export function UserAccessList({ businessId, users }: { businessId: string; user
 
                   <div className="space-y-1.5">
                     <Label htmlFor="new-user-role">Role</Label>
-                    <SelectNative
+                    <Select
                       id="new-user-role"
+                      ariaLabel="Role"
                       value={role}
-                      onChange={(e) => setRole(e.target.value as typeof role)}
-                    >
-                      <option value="standard">Standard User (Selective module access)</option>
-                      <option value="administrator">Administrator (Full business access)</option>
-                    </SelectNative>
+                      onValueChange={(value) => setRole(value as typeof role)}
+                      options={INVITE_ROLE_OPTIONS}
+                    />
                   </div>
 
                   {role === "standard" && (
                     <div className="space-y-3 border-t border-border pt-3">
                       <div className="space-y-1.5">
                         <Label htmlFor="new-user-approval">Posting Approval Control</Label>
-                        <SelectNative
+                        <Select
                           id="new-user-approval"
+                          ariaLabel="Posting Approval Control"
                           value={inviteRequiresApproval ? "requires_approval" : "direct"}
-                          onChange={(e) => setInviteRequiresApproval(e.target.value === "requires_approval")}
-                        >
-                          <option value="direct">Can proceed without approval (posts directly if permitted)</option>
-                          <option value="requires_approval">Requires approval before posting / issuing</option>
-                        </SelectNative>
+                          onValueChange={(value) => setInviteRequiresApproval(value === "requires_approval")}
+                          options={INVITE_APPROVAL_OPTIONS}
+                        />
                       </div>
                       <div className="flex items-center justify-between">
                         <Label>Initial Visible Modules & Actions</Label>

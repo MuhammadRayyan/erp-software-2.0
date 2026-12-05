@@ -3,7 +3,29 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
+
+const BASIS_OPTIONS = [
+  { value: "accrual", label: "Accrual Basis" },
+  { value: "cash", label: "Cash Basis" },
+];
+
+const PL_COMPARE_OPTIONS = [
+  { value: "none", label: "No comparison" },
+  { value: "prior_period", label: "Prior period + variance" },
+  { value: "prior_year", label: "Prior year + variance" },
+  { value: "last_3_months", label: "Last 3 months" },
+  { value: "last_4_quarters", label: "Last 4 quarters" },
+  { value: "custom", label: "Custom dates" },
+];
+
+const BS_COMPARE_OPTIONS = [
+  { value: "none", label: "No comparison" },
+  { value: "prior_month", label: "Prior month" },
+  { value: "prior_quarter", label: "Prior quarter" },
+  { value: "prior_year", label: "Prior year" },
+  { value: "custom", label: "Custom date" },
+];
 
 export function ProfitLossFilterForm({
   dateFrom = "",
@@ -45,31 +67,29 @@ export function ProfitLossFilterForm({
       </label>
       <label className="space-y-1 text-xs text-muted-foreground">
         Basis
-        <SelectNative
-          name="basis"
-          value={selectedBasis}
-          onChange={(e) => setSelectedBasis(e.target.value === "cash" ? "cash" : "accrual")}
-          className="mt-1 block w-36 text-foreground"
-        >
-          <option value="accrual">Accrual Basis</option>
-          <option value="cash">Cash Basis</option>
-        </SelectNative>
+        <div className="mt-1 w-36">
+          <Select
+            name="basis"
+            ariaLabel="Basis"
+            value={selectedBasis}
+            onValueChange={(next) => setSelectedBasis(next === "cash" ? "cash" : "accrual")}
+            options={BASIS_OPTIONS}
+            className="text-foreground"
+          />
+        </div>
       </label>
       <label className="space-y-1 text-xs text-muted-foreground">
         Compare
-        <SelectNative
-          name="compareMode"
-          value={selectedCompareMode}
-          onChange={(e) => setSelectedCompareMode(e.target.value)}
-          className="mt-1 block w-44 text-foreground"
-        >
-          <option value="none">No comparison</option>
-          <option value="prior_period">Prior period + variance</option>
-          <option value="prior_year">Prior year + variance</option>
-          <option value="last_3_months">Last 3 months</option>
-          <option value="last_4_quarters">Last 4 quarters</option>
-          <option value="custom">Custom dates</option>
-        </SelectNative>
+        <div className="mt-1 w-44">
+          <Select
+            name="compareMode"
+            ariaLabel="Compare"
+            value={selectedCompareMode}
+            onValueChange={setSelectedCompareMode}
+            options={PL_COMPARE_OPTIONS}
+            className="text-foreground"
+          />
+        </div>
       </label>
       {selectedCompareMode === "custom" && (
         <>
@@ -127,18 +147,16 @@ export function BalanceSheetFilterForm({
       </label>
       <label className="space-y-1 text-xs text-muted-foreground">
         Compare
-        <SelectNative
-          name="compareMode"
-          value={selectedCompareMode}
-          onChange={(e) => setSelectedCompareMode(e.target.value)}
-          className="mt-1 block w-44 text-foreground"
-        >
-          <option value="none">No comparison</option>
-          <option value="prior_month">Prior month</option>
-          <option value="prior_quarter">Prior quarter</option>
-          <option value="prior_year">Prior year</option>
-          <option value="custom">Custom date</option>
-        </SelectNative>
+        <div className="mt-1 w-44">
+          <Select
+            name="compareMode"
+            ariaLabel="Compare"
+            value={selectedCompareMode}
+            onValueChange={setSelectedCompareMode}
+            options={BS_COMPARE_OPTIONS}
+            className="text-foreground"
+          />
+        </div>
       </label>
       {selectedCompareMode === "custom" && (
         <label className="space-y-1 text-xs text-muted-foreground">

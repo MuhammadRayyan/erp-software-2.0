@@ -16,11 +16,20 @@ import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { saveBankTransactionAction } from "./actions";
 import { bankTransactionInputSchema, type BankTransactionInput } from "./bank-transaction-input";
 import { emirateLabels, emirates, isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
-import { SelectNative } from "@/components/ui/select-native";
+import { FormSelect } from "@/components/ui/select";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { Callout } from "@/components/ui/callout";
+
+const DIRECTION_OPTIONS = [
+  { value: "money_out", label: "Money Out" },
+  { value: "money_in", label: "Money In" },
+];
+const SUPPLY_EMIRATE_OPTIONS = [
+  { value: "", label: "Use business default" },
+  ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] })),
+];
 
 export function BankTransactionForm({ businessId, transactionId, bankAccounts, counterAccounts, taxCodes, projects, initial, currency: baseCurrency }: {
   businessId: string; transactionId?: string;
@@ -88,10 +97,10 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
         />
         <FieldError name="bankAccountId" message={errors.bankAccountId?.message} />
       </div>
-      <div className="space-y-1.5"><Label htmlFor="type">Direction</Label><SelectNative id="type"  {...register("type")}><option value="money_out">Money Out</option><option value="money_in">Money In</option></SelectNative></div>
+      <div className="space-y-1.5"><Label htmlFor="type">Direction</Label><FormSelect control={control} name="type" id="type" ariaLabel="Direction" options={DIRECTION_OPTIONS} /></div>
       <div className="space-y-1.5"><Label htmlFor="date">Date</Label><Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} /><FieldError name="date" message={errors.date?.message} /></div>
       <div className="space-y-1.5"><Label htmlFor="taxDate">VAT tax date</Label><Input id="taxDate" type="date" {...register("taxDate")} {...fieldErrorProps("taxDate", errors.taxDate)} /><FieldError name="taxDate" message={errors.taxDate?.message} /></div>
-      {type === "money_in" && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Supply Emirate</Label><SelectNative id="supplyEmirate"  {...register("supplyEmirate")}><option value="">Use business default</option>{emirates.map((emirate) => <option key={emirate} value={emirate}>{emirateLabels[emirate]}</option>)}</SelectNative></div>}
+      {type === "money_in" && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Supply Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Supply Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
       <div className="space-y-1.5"><Label htmlFor="reference">Reference <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="reference" {...register("reference")} /></div>
       <div className="space-y-1.5 md:col-span-2"><Label htmlFor="description">Description</Label><Input id="description" {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} /></div>
     </div></section>

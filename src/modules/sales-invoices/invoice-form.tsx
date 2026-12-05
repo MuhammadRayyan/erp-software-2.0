@@ -24,11 +24,8 @@ import {
 import { createInvoiceAction, updateInvoiceAction } from "./actions";
 import { invoiceInputSchema, type InvoiceInput } from "./invoice-input";
 import type { DocumentStatus, InvoiceSaveIntent } from "./invoice-service";
-import { emirateLabels, emirates } from "@/modules/tax/uae-vat-config";
-import { PAYMENT_MEANS_CODES } from "@/modules/einvoicing/domain/codelists";
 import { CustomerEInvoiceNotice } from "@/modules/einvoicing/ui/customer-readiness-notice";
 import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
-import { SelectNative } from "@/components/ui/select-native";
 import {
   DocumentPricingOptions,
   LineColumnsMenu,
@@ -42,7 +39,6 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
-import { InfoTip } from "@/components/ui/info-tip";
 
 type CustomerOption = { id: string; name: string; defaultCurrencyCode: string | null; paymentTermsDays: number; creditLimitMinor: number | null };
 type AccountOption = { id: string; name: string };
@@ -72,7 +68,6 @@ export function InvoiceForm({
   customFields = [],
   customFieldValues,
   lineCustomFields = [],
-  bankAccounts = [],
   termsOptions = [],
 }: {
   termsOptions?: TermsSectionOption[];
@@ -96,7 +91,6 @@ export function InvoiceForm({
   customFieldValues?: Record<string, string>;
   lineCustomFields?: CustomFieldInputDefinition[];
   /** Active non-cash bank accounts the customer can pay into. */
-  bankAccounts?: { id: string; name: string; iban: string | null }[];
 }) {
   const router = useRouter();
   const [serverError, setServerError] = useState("");
@@ -155,7 +149,6 @@ export function InvoiceForm({
   const exchangeRateDate = useWatch({ control, name: "exchangeRateDate" }) || "";
   const exchangeRateSource = useWatch({ control, name: "exchangeRateSource" }) || "";
   const invoiceDate = useWatch({ control, name: "invoiceDate" }) || "";
-  const taxDate = useWatch({ control, name: "taxDate" }) || invoiceDate;
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
   const baseMinorUnit = currencies.find((entry) => entry.code === currency)?.minorUnit ?? 2;
 
@@ -209,7 +202,7 @@ export function InvoiceForm({
       if (code !== getValues("currencyCode")) {
         setValue("currencyCode", code);
         setValue("exchangeRateToBase", code === currency ? "1" : "");
-        setValue("exchangeRateDate", code === currency ? (taxDate || invoiceDate) : "");
+        setValue("exchangeRateDate", code === currency ? invoiceDate : "");
         setValue("exchangeRateSource", code === currency ? "Base" : "");
       }
       if (customer?.paymentTermsDays) {
@@ -413,64 +406,10 @@ export function InvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="taxDate">VAT tax date</Label>
-            <Input id="taxDate" type="date" {...register("taxDate")} {...fieldErrorProps("taxDate", errors.taxDate)} />
-            <FieldError name="taxDate" message={errors.taxDate?.message} />
-          </div>
-
-          <div className="space-y-1.5">
             <Label htmlFor="dueDate">Due date</Label>
             <Input id="dueDate" type="date" {...register("dueDate")} {...fieldErrorProps("dueDate", errors.dueDate)} />
             <FieldError name="dueDate" message={errors.dueDate?.message} />
           </div>
-
-          <DocumentCurrencyFields
-            baseCurrencyCode={currency}
-            currencies={currencies}
-            rates={rates}
-            currencyCode={currencyCode}
-            exchangeRateToBase={exchangeRateToBase}
-            exchangeRateDate={exchangeRateDate}
-            exchangeRateSource={exchangeRateSource}
-            relevantDate={taxDate || invoiceDate}
-            disabled={documentStatus === "posted"}
-            onChange={(field, value) => setValue(field, value)}
-          />
-
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5">
-              <Label htmlFor="supplyEmirate">Supply Emirate</Label>
-              <InfoTip label="About supply emirate">The emirate where the supply takes place. It decides which box of the VAT return standard-rated sales go into. Leave it on the business default unless this sale is different.</InfoTip>
-            </div>
-            <SelectNative id="supplyEmirate" {...register("supplyEmirate")}>
-              <option value="">Use business default</option>
-              {emirates.map((emirate) => (
-                <option key={emirate} value={emirate}>{emirateLabels[emirate]}</option>
-              ))}
-            </SelectNative>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="paymentMeansCode">Payment method <span className="font-normal text-muted-foreground">(optional)</span></Label>
-            <SelectNative id="paymentMeansCode" {...register("paymentMeansCode")}>
-              <option value="">Not specified</option>
-              {PAYMENT_MEANS_CODES.map((means) => (
-                <option key={means.code} value={means.code}>{means.name}</option>
-              ))}
-            </SelectNative>
-          </div>
-
-          {bankAccounts.length > 0 && (
-            <div className="space-y-1.5">
-              <Label htmlFor="paymentBankAccountId">Pay into <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <SelectNative id="paymentBankAccountId" {...register("paymentBankAccountId")}>
-                <option value="">Not specified</option>
-                {bankAccounts.map((account) => (
-                  <option key={account.id} value={account.id}>{account.name}{account.iban ? ` — ${account.iban}` : ""}</option>
-                ))}
-              </SelectNative>
-            </div>
-          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="projectId">Project <span className="font-normal text-muted-foreground">(optional)</span></Label>
@@ -549,6 +488,21 @@ export function InvoiceForm({
             defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
             showAmountsIncludeTaxToggle
             showDocumentDiscount
+            currency={
+              <DocumentCurrencyFields
+              compact
+              baseCurrencyCode={currency}
+              currencies={currencies}
+              rates={rates}
+              currencyCode={currencyCode}
+              exchangeRateToBase={exchangeRateToBase}
+              exchangeRateDate={exchangeRateDate}
+              exchangeRateSource={exchangeRateSource}
+              relevantDate={invoiceDate}
+              disabled={documentStatus === "posted"}
+              onChange={(field, value) => setValue(field, value)}
+            />
+            }
           />
 
           {customFields.length > 0 && (

@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 
 export type PaginationInfo = {
@@ -112,19 +112,16 @@ export function PaginationBar({
         {/* Page-size selector — `aria-label` exposes the control to AT. */}
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span className="sr-only">Rows per page</span>
-          <SelectNative
-            size="sm"
-            value={info.pageSize}
-            onChange={(event) => onPageSizeChange(Number(event.target.value))}
-            aria-label="Rows per page"
-            className="w-auto h-7 border-border bg-surface text-xs"
-          >
-            {pageSizeOptions.map((option) => (
-              <option key={option} value={option}>
-                {option} / page
-              </option>
-            ))}
-          </SelectNative>
+          <div>
+            <Select
+              size="sm"
+              value={String(info.pageSize)}
+              onValueChange={(next) => onPageSizeChange(Number(next))}
+              options={pageSizeOptions.map((option) => ({ value: String(option), label: `${option} / page` }))}
+              ariaLabel="Rows per page"
+              className="w-auto h-7 border-border bg-surface text-xs"
+            />
+          </div>
         </label>
       </div>
       <div className="flex items-center gap-1.5">

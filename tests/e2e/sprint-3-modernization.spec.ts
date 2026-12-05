@@ -39,7 +39,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("2");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("100.00");
     await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
-    await page.getByLabel("Default tax", { exact: true }).selectOption({ index: 1 });
+    await selectComboboxByIndex(page, page.getByLabel("Default tax", { exact: true }), 2);
 
     // Totals live in the totals panel; the form ends with Cancel + Save draft, no sticky bar or repeated total.
     const totalsSummary = page.locator("dl", { hasText: "Subtotal" });
@@ -297,8 +297,8 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await page.goto(`/b/${f.secondaryBusinessId}/settings/custom-fields`);
     await page.getByRole("button", { name: /Line Item Fields/i }).click();
     await page.getByRole("button", { name: /New Custom Field/i }).first().click();
-    await page.locator("#custom-field-entity").selectOption("sales_invoice_line");
-    await page.locator("#custom-field-type").selectOption("checkbox");
+    await selectComboboxOption(page, page.locator("#custom-field-entity"), "sales_invoice_line");
+    await selectComboboxOption(page, page.locator("#custom-field-type"), "checkbox");
     await page.locator("#custom-field-name").fill("Tax Exempt Line");
     await page.getByRole("button", { name: "Create field", exact: true }).click();
     await expect(page.getByText("Tax Exempt Line")).toBeVisible();
@@ -459,7 +459,7 @@ test.describe("Phase 3 UX Unification", () => {
     await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
     await page.getByLabel("Line 1 unit price", { exact: true }).fill("150.00");
     await selectComboboxByIndex(page, page.getByLabel("Line 1 sales account", { exact: true }), 1);
-    await page.getByLabel("Default tax", { exact: true }).selectOption({ index: 1 });
+    await selectComboboxByIndex(page, page.getByLabel("Default tax", { exact: true }), 2);
 
     await expect(page.getByRole("button", { name: "More save options", exact: true })).toHaveCount(0);
     await saveDraftThen(page, "Post Invoice");

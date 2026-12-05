@@ -1,7 +1,8 @@
 import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, termsSectionsToPlainText, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import { getBusinessDb } from "@/core/db/business";
-import { formatDate, formatMajorMoney, formatMoney } from "@/core/format";
+import { formatDate, formatMajorMoney, formatMoney, getCurrencyMinorUnit } from "@/core/format";
+import { amountInWords } from "@/lib/amount-in-words";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
@@ -756,6 +757,8 @@ export function buildDocumentTemplateData(
       : {}),
     tax: formatMoney(taxMinor, currency),
     total: formatMoney(totalMinor, currency),
+    // Stock documents carry no amount to spell out.
+    totalInWords: documentType === "goods-receipt" || documentType === "delivery-note" ? undefined : amountInWords(totalMinor, currency, getCurrencyMinorUnit(currency)),
     notes: docNotes,
     terms: docTerms,
     contentSections: contentSections.length ? contentSections : undefined,

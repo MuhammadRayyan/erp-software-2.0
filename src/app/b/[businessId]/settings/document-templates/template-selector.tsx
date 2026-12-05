@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { requestGuardedNavigation } from "@/hooks/use-unsaved-changes";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { FileText, ShoppingCart, Truck, Receipt } from "lucide-react";
 
 export const SUPPORTED_DOCUMENT_TYPES = [
@@ -17,6 +17,12 @@ export const SUPPORTED_DOCUMENT_TYPES = [
   { value: "delivery-note", label: "Delivery Note", category: "Inventory" },
   { value: "goods-receipt", label: "Goods Receipt", category: "Inventory" },
 ];
+
+const CATEGORY_GROUP_LABELS: Record<string, string> = {
+  Sales: "Sales Documents",
+  Purchases: "Purchase Documents",
+  Inventory: "Inventory Documents",
+};
 
 const POPULAR_TYPES = [
   { value: "sales-invoice", label: "Invoice", icon: Receipt },
@@ -77,27 +83,20 @@ export function TemplateSelector({
       {/* Full Dropdown */}
       <div className="flex items-center gap-2">
         <span className="whitespace-nowrap text-sm font-medium text-muted-foreground">All documents:</span>
-        <SelectNative
-          value={currentType}
-          onChange={(e) => selectType(e.target.value)}
-          className="h-9 text-sm min-w-50"
-        >
-          <optgroup label="Sales Documents">
-            {SUPPORTED_DOCUMENT_TYPES.filter((t) => t.category === "Sales").map((t) => (
-              <option key={t.value} value={t.value}>{t.label}{t.value !== "sales-invoice" && own.has(t.value) ? " (own design)" : ""}</option>
-            ))}
-          </optgroup>
-          <optgroup label="Purchase Documents">
-            {SUPPORTED_DOCUMENT_TYPES.filter((t) => t.category === "Purchases").map((t) => (
-              <option key={t.value} value={t.value}>{t.label}{t.value !== "sales-invoice" && own.has(t.value) ? " (own design)" : ""}</option>
-            ))}
-          </optgroup>
-          <optgroup label="Inventory Documents">
-            {SUPPORTED_DOCUMENT_TYPES.filter((t) => t.category === "Inventory").map((t) => (
-              <option key={t.value} value={t.value}>{t.label}{t.value !== "sales-invoice" && own.has(t.value) ? " (own design)" : ""}</option>
-            ))}
-          </optgroup>
-        </SelectNative>
+        <div className="w-56">
+          <Select
+            ariaLabel="All documents"
+            value={currentType}
+            onValueChange={selectType}
+            options={["Sales", "Purchases", "Inventory"].flatMap((category) =>
+              SUPPORTED_DOCUMENT_TYPES.filter((t) => t.category === category).map((t) => ({
+                value: t.value,
+                label: `${t.label}${t.value !== "sales-invoice" && own.has(t.value) ? " (own design)" : ""}`,
+                description: CATEGORY_GROUP_LABELS[category],
+              })),
+            )}
+          />
+        </div>
       </div>
     </div>
   );

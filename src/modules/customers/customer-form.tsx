@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { FormSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import {
@@ -27,6 +27,12 @@ import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
 type Values = CustomerInput;
+
+const PARTY_KIND_OPTIONS = [
+  { value: "business", label: "Business" },
+  { value: "government", label: "Government entity" },
+  { value: "consumer", label: "Consumer (no e-invoice)" },
+];
 
 export function CustomerForm({
   businessId,
@@ -247,11 +253,7 @@ export function CustomerForm({
           <div className="grid gap-5 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="einvoicePartyKind">Customer type</Label>
-              <SelectNative id="einvoicePartyKind" {...register("einvoicePartyKind")}>
-                <option value="business">Business</option>
-                <option value="government">Government entity</option>
-                <option value="consumer">Consumer (no e-invoice)</option>
-              </SelectNative>
+              <FormSelect control={control} name="einvoicePartyKind" id="einvoicePartyKind" ariaLabel="Customer type" options={PARTY_KIND_OPTIONS} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="buyerReference">Buyer reference <span className="font-normal text-muted-foreground">(optional)</span></Label>

@@ -1,0 +1,196 @@
+import "server-only";
+import { z } from "zod";
+import { parseRecipientList, sendEmail } from "./email-service";
+import { defaultSender } from "./email-template";
+import { generateDocumentPdf } from "@/modules/document-templates/pdf-service";
+import { EmailImageLimitError, emailHtmlToText, extractInlineImages, isEmptyEmailHtml, sanitizeEmailHtml } from "./email-html";
+import { EMBEDDED_IMAGE_LIMITS } from "./email-image-limits";
+import { renderEmail } from "./email-layout";
+import { getEmailStyle } from "./email-signature-service";
+import { documentEmailLabel } from "./email-document-labels";
+import { getEmailSettings } from "./email-settings-service";
+import { describeSendFailure } from "./smtp-errors";
+import { getEmailAttachmentLimit } from "./attachment-limit-service";
+import { formatFileSize } from "./attachment-rules";
+
+export type SendDocumentEmailResult =
+  | { ok: true; emailId: string; status: "sent" | "failed"; errorMessage?: string; failureReason?: string }
+  | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const recipientList = (message: string) =>
+  z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .refine((raw) => !raw || parseRecipientList(raw).every((r) => EMAIL_PATTERN.test(r.email)), message);
+
+const sendDocumentEmailSchema = z.object({
+  to: z
+    .string()
+    .trim()
+    .min(1, "Enter at least one recipient.")
+    .refine((raw) => {
+      const recipients = parseRecipientList(raw);
+      return recipients.length > 0 && recipients.every((r) => EMAIL_PATTERN.test(r.email));
+    }, "Enter valid email addresses separated by commas."),
+  cc: recipientList("Enter valid Cc addresses separated by commas."),
+  bcc: recipientList("Enter valid Bcc addresses separated by commas."),
+  /** Send a hidden copy to the signed-in user. */
+  sendCopyToMe: z.boolean().default(false),
+  subject: z.string().trim().min(1, "Subject is required.").max(200, "Subject is too long."),
+  /** The message (and signature) as written in the compose editor. */
+  messageHtml: z.string().max(950_000, "The message is too long. Use fewer or smaller images."),
+  attachPdf: z.boolean().default(true),
+});
+
+/**
+ * Server action invoked by the "Email" modal on the document view. Validates
+ * the form, generates the PDF attachment (if requested), composes the email,
+ * and hands off to `sendEmail` for persistence + driver dispatch.
+ */
+/** Who is sending, resolved by the caller's permission check. */
+export type DocumentEmailContext = { userId: string; userEmail: string | null | undefined; businessName: string; businessCurrency: string };
+
+/** A file added in the compose window: passed to the mail server, never stored. */
+export type ExtraAttachment = { filename: string; data: Buffer; contentType: string };
+
+/**
+ * Validates the compose form, makes the PDF (if attached), checks the
+ * attachments against the mail server's limit, composes the email and hands
+ * it to `sendEmail`, which records it in Sent Emails.
+ */
+export async function sendDocumentEmail(
+  context: DocumentEmailContext,
+  businessId: string,
+  documentType: string,
+  documentId: string,
+  documentNumber: string,
+  input: unknown,
+  extraAttachments: ExtraAttachment[] = [],
+): Promise<SendDocumentEmailResult> {
+  const parsed = sendDocumentEmailSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "Check the highlighted fields.",
+      fieldErrors: z.flattenError(parsed.error).fieldErrors,
+    };
+  }
+
+  const to = parseRecipientList(parsed.data.to);
+  const cc = parsed.data.cc ? parseRecipientList(parsed.data.cc) : [];
+  const bcc = parsed.data.bcc ? parseRecipientList(parsed.data.bcc) : [];
+  if (parsed.data.sendCopyToMe && context.userEmail) {
+    const self = context.userEmail.toLowerCase();
+    if (![...to, ...cc, ...bcc].some((r) => r.email === self)) bcc.push({ email: self });
+  }
+
+  let messageHtml: string;
+  try {
+    // Uploaded images (e.g. in the signature) are allowed, within limits.
+    messageHtml = sanitizeEmailHtml(parsed.data.messageHtml, { embeddedImages: EMBEDDED_IMAGE_LIMITS });
+  } catch (error) {
+    if (error instanceof EmailImageLimitError) {
+      return { ok: false, error: error.message, fieldErrors: { messageHtml: [error.message] } };
+    }
+    throw error;
+  }
+  if (isEmptyEmailHtml(messageHtml)) {
+    return { ok: false, error: "Write a message before sending.", fieldErrors: { messageHtml: ["Write a message before sending."] } };
+  }
+
+  let attachment:
+    | { filename: string; data: Buffer; contentType: string; }
+    | undefined;
+    
+  if (parsed.data.attachPdf) {
+    try {
+      const { pdf, filename } = await generateDocumentPdf(
+        businessId,
+        context.userId,
+        context.businessName,
+        context.businessCurrency,
+        documentType,
+        documentId
+      );
+      attachment = {
+        filename,
+        data: pdf,
+        contentType: "application/pdf",
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        error:
+          error instanceof Error
+            ? `PDF generation failed: ${error.message}`
+            : "PDF generation failed.",
+      };
+    }
+  }
+
+  if (extraAttachments.length) {
+    const total = extraAttachments.reduce((sum, file) => sum + file.data.byteLength, attachment?.data.byteLength ?? 0);
+    const limit = await getEmailAttachmentLimit(businessId);
+    if (total > limit.maxBytes) {
+      return { ok: false, error: `The attachments come to ${formatFileSize(total)}; your mail server accepts up to ${formatFileSize(limit.maxBytes)}. Remove some files and send again.` };
+    }
+  }
+
+  // Determine entity type for the email relationship (replace ALL hyphens so
+  // e.g. "sales-credit-note" → "sales_credit_note", not "sales_credit-note").
+  const entityType = documentType.replaceAll("-", "_") as any;
+
+  try {
+    const logBodyHtml = renderEmail(getEmailStyle(businessId, context.userId), {
+      businessName: context.businessName,
+      documentLabel: documentEmailLabel(documentType),
+      documentNumber,
+      messageHtml,
+      attachmentName: [attachment?.filename, ...extraAttachments.map((file) => file.filename)].filter(Boolean).join(", ") || null,
+    });
+    // Uploaded images travel inside the email as inline attachments (cid:).
+    const inline = extractInlineImages(logBodyHtml);
+    const result = await sendEmail(businessId, context.userId, {
+      from: defaultSender(context.businessName),
+      to,
+      cc,
+      bcc,
+      subject: parsed.data.subject,
+      bodyHtml: inline.html,
+      logBodyHtml,
+      bodyText: emailHtmlToText(messageHtml),
+      attachments: [...(attachment ? [attachment] : []), ...extraAttachments, ...inline.attachments],
+      relatedEntityType: entityType,
+      relatedEntityId: documentId,
+      relatedDocumentNumber: documentNumber,
+    });
+    const status: "sent" | "failed" = result.status === "sent" || result.status === "delivered" ? "sent" : "failed";
+    let failureReason: string | undefined;
+    if (status === "failed") {
+      const settings = getEmailSettings(businessId);
+      failureReason = describeSendFailure(result.errorMessage, {
+        host: settings.smtpHost ?? "the mail server",
+        port: settings.smtpPort ?? 587,
+        secure: Boolean(settings.smtpSecure),
+        user: settings.smtpUser,
+      });
+    }
+    return {
+      ok: true,
+      emailId: result.id,
+      status,
+      errorMessage: result.errorMessage,
+      failureReason,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Failed to send email.",
+    };
+  }
+}
+

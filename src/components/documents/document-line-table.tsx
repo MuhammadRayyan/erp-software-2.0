@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -22,6 +22,13 @@ import type { DocumentLinePreview, DocumentLineTaxOption } from "./document-calc
 import { SearchableItemSelect } from "./searchable-item-select";
 import { DocumentGrid } from "./grid/document-grid";
 import type { DocumentGridColumnDef } from "./grid/document-grid-types";
+
+/** The line discount's kind, picked in the narrow cell before its value. */
+const LINE_DISCOUNT_OPTIONS = [
+  { value: "none", label: "—" },
+  { value: "percentage", label: "%" },
+  { value: "fixed", label: "Fix" },
+];
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 
 export interface DocumentLineItemOption {
@@ -629,18 +636,20 @@ export function DocumentLineTable({
       isEditable: true,
       renderCell: ({ index, line, handleKeyDown }) => (
         <div className="flex items-center h-8 w-full min-w-0 rounded-[6px] border border-border-strong bg-surface-raised overflow-hidden focus-within:border-primary focus-within:ring-1 focus-within:ring-ring">
-          <select
-            data-grid-row={index}
-            data-grid-col-id="discount"
-            aria-label={`Line ${index + 1} discount type`}
-            className="h-full w-8 shrink-0 bg-surface-muted/60 text-[11px] font-medium text-foreground px-0.5 text-center border-r border-border-strong/60 outline-none cursor-pointer hover:bg-surface-muted"
-            {...register(`lines.${index}.discountType`)}
-            onKeyDown={(e) => handleKeyDown(e, "discount")}
-          >
-            <option value="none">—</option>
-            <option value="percentage">%</option>
-            <option value="fixed">Fix</option>
-          </select>
+          <div className="w-11 shrink-0 border-r border-border-strong/60 [&_button]:h-full [&_button]:rounded-none [&_button]:border-0 [&_button]:bg-surface-muted/60 [&_button]:px-1 [&_button]:shadow-none">
+            <Select
+              size="sm"
+              dataGridRow={index}
+              dataGridColId="discount"
+              ariaLabel={`Line ${index + 1} discount type`}
+              value={line?.discountType ?? "none"}
+              onValueChange={(next) => setValue?.(`lines.${index}.discountType`, next as never, { shouldDirty: true })}
+              onKeyDown={(e) => handleKeyDown(e, "discount")}
+              contentClassName="min-w-28"
+              options={LINE_DISCOUNT_OPTIONS}
+            />
+            <input type="hidden" {...register(`lines.${index}.discountType`)} />
+          </div>
           {line?.discountType && line.discountType !== "none" ? (
             <input
               data-grid-row={index}
@@ -878,19 +887,19 @@ export function DocumentLineTable({
           }
           if (cf.fieldType === "select") {
             return (
-              <SelectNative
-                data-grid-row={index}
-                data-grid-col-id={colId}
-                aria-label={`Line ${index + 1} ${cf.name}`}
-                className="w-full text-xs h-8 px-1.5 truncate"
-                {...register(fieldPath)}
-                onKeyDown={(e) => handleKeyDown(e, colId)}
-              >
-                <option value="">—</option>
-                {cf.selectOptions.map((opt) => (
-                  <option key={opt} value={opt}>{opt}</option>
-                ))}
-              </SelectNative>
+              <>
+                <Select
+                  size="sm"
+                  dataGridRow={index}
+                  dataGridColId={colId}
+                  ariaLabel={`Line ${index + 1} ${cf.name}`}
+                  value={String(line?.customFields?.[cf.id] ?? "")}
+                  onValueChange={(next) => setValue?.(fieldPath, next as never, { shouldDirty: true })}
+                  onKeyDown={(e) => handleKeyDown(e, colId)}
+                  options={[{ value: "", label: "—" }, ...cf.selectOptions.map((opt) => ({ value: opt, label: opt }))]}
+                />
+                <input type="hidden" {...register(fieldPath)} />
+              </>
             );
           }
           return (

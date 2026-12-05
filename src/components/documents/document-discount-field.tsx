@@ -3,11 +3,14 @@
 import { useRef } from "react";
 import { useController, type Control, type FieldValues, type Path } from "react-hook-form";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Select } from "@/components/ui/select";
+import { controlFocus, controlSurface } from "@/components/ui/control-styles";
 import { cn } from "@/lib/cn";
 
-/** Compact select used by the pricing options (default tax, discount type). */
-export const compactSelectClass =
-  "h-7 cursor-pointer bg-surface-raised px-1.5 text-xs font-medium text-foreground outline-none hover:bg-surface-muted focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-ring";
+const DISCOUNT_TYPE_OPTIONS = [
+  { value: "percentage", label: "%" },
+  { value: "fixed", label: "Amount" },
+];
 
 /**
  * "Discount on total": a discount on the whole document, before VAT, as a
@@ -35,21 +38,10 @@ export function DocumentDiscountField<TFieldValues extends FieldValues = FieldVa
           <span>Discount on total</span>
         </label>
         {enabled ? (
-          <div
-            className={cn(
-              "flex h-7 w-44 items-center overflow-hidden rounded-[6px] border border-border-strong bg-surface-raised focus-within:border-primary focus-within:ring-1 focus-within:ring-ring",
-              error && "border-danger focus-within:border-danger focus-within:ring-danger"
-            )}
-          >
-            <select
-              aria-label="Discount on total type"
-              value={type.value as string}
-              onChange={(event) => type.onChange(event.target.value)}
-              className={cn(compactSelectClass, "h-full w-[5.5rem] shrink-0 border-r border-border-strong/60 bg-surface-muted/60")}
-            >
-              <option value="percentage">%</option>
-              <option value="fixed">Amount</option>
-            </select>
+          <div className="flex w-44 items-center gap-1.5">
+            <div className="w-[5.5rem] shrink-0">
+              <Select size="sm" ariaLabel="Discount on total type" value={type.value as string} onValueChange={type.onChange} options={DISCOUNT_TYPE_OPTIONS} />
+            </div>
             <input
               ref={(node) => {
                 inputRef.current = node;
@@ -61,7 +53,7 @@ export function DocumentDiscountField<TFieldValues extends FieldValues = FieldVa
               value={(value.value as string) ?? ""}
               onChange={(event) => value.onChange(event.target.value)}
               onBlur={value.onBlur}
-              className="money h-full w-full min-w-0 bg-transparent px-2 text-right text-xs text-foreground outline-none"
+              className={cn(controlSurface, controlFocus, "money h-8 w-full min-w-0 px-2 text-right text-xs", error && "border-danger")}
             />
           </div>
         ) : null}

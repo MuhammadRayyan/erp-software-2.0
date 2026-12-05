@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { selectComboboxOption } from "./helpers/combobox";
 import { openDemoBusiness } from './helpers/session';
 
 test.describe('Activity & Audit Log Browser Verification Suite', () => {
@@ -58,7 +59,9 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     await expect(retentionDaysSelect).toBeVisible();
 
     // Check options in the retention days select
-    const options = await retentionDaysSelect.locator('option').allTextContents();
+    await retentionDaysSelect.click();
+    const options = await page.locator('[cmdk-item]').allTextContents();
+    await page.keyboard.press('Escape');
     expect(options.some((o) => o.includes('90 Days'))).toBeTruthy();
     expect(options.some((o) => o.includes('365 Days'))).toBeTruthy();
     expect(options.some((o) => o.includes('7 Years'))).toBeTruthy();
@@ -67,7 +70,7 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     await enableCheckbox.check();
 
     // Select 180 Days
-    await retentionDaysSelect.selectOption('180');
+    await selectComboboxOption(page, retentionDaysSelect, '180');
 
     // Click Save Retention Policy
     const saveBtn = page.getByRole('button', { name: /Save Retention Policy/i });
@@ -96,18 +99,13 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     await page.goto(`/b/${businessId}/settings/activity-log`);
 
     // Verify Document Types dropdown contains grouped options
-    const entitySelect = page.locator('select').nth(1); // Document types selector
+    const entitySelect = page.getByRole('combobox', { name: 'Document type' });
     await expect(entitySelect).toBeVisible();
-
-    // Check optgroups
-    const salesInvoicesOption = entitySelect.locator('option[value="sales_invoice"]');
-    await expect(salesInvoicesOption).toBeAttached();
-
-    const salesQuotesOption = entitySelect.locator('option[value="sales_quote"]');
-    await expect(salesQuotesOption).toBeAttached();
-
-    const salesOrdersOption = entitySelect.locator('option[value="sales_order"]');
-    await expect(salesOrdersOption).toBeAttached();
+    await entitySelect.click();
+    for (const value of ['sales_invoice', 'sales_quote', 'sales_order']) {
+      await expect(page.locator(`[cmdk-item][data-option-value="${value}"]`)).toBeAttached();
+    }
+    await page.keyboard.press('Escape');
 
     // Filter by Posted actions
     const postedActionBtn = page.getByRole('button', { name: 'Posted', exact: true });

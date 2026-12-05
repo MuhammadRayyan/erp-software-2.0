@@ -185,16 +185,16 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await expect(page.getByRole('heading', { name: 'Profit & Loss', exact: true })).toBeVisible();
 
     // Verify Cash vs Accrual basis select dropdown exists
-    const basisSelect = page.locator('select[name="basis"]');
+    const basisSelect = page.getByRole('combobox', { name: 'Basis' });
     await expect(basisSelect).toBeVisible();
 
     // Switch to Cash Basis and submit form
-    await basisSelect.selectOption('cash');
+    await selectComboboxOption(page, basisSelect, 'cash');
     await page.getByRole('button', { name: 'Update', exact: true }).click();
     await expect(page).toHaveURL(/basis=cash/);
 
     // Switch back to Accrual Basis
-    await basisSelect.selectOption('accrual');
+    await selectComboboxOption(page, basisSelect, 'accrual');
     await page.getByRole('button', { name: 'Update', exact: true }).click();
     await expect(page).not.toHaveURL(/basis=cash/);
 

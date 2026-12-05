@@ -5,7 +5,7 @@ import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { documentWatermark } from "../document-watermark";
-import { PdfContentSections, PdfTermsSections } from "./section-blocks";
+import { PdfContentSections, PdfTermsSections, PdfTotalInWords } from "./section-blocks";
 
 export function ClassicDocumentTemplate({ data, settings, variant }: { data: DocumentTemplateData; settings: TemplateSettings; variant: DocumentTemplateVariant }) {
   const primaryColor = settings.primaryColor || colors.text;
@@ -208,6 +208,8 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             </Text>
           )}
         </View>
+
+        <PdfTotalInWords text={data.totalInWords} size={fontScale.subtext} />
 
         {/* Quote sections placed below the line items */}
         <PdfContentSections sections={data.contentSections} placement="below" theme={sectionTheme} />

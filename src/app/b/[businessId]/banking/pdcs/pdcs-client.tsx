@@ -39,7 +39,7 @@ import { ClientListPagination } from "@/components/list-pagination";
 import { TableTotalsBar } from "@/components/table-totals-bar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import {
   DialogRoot,
   DialogContent,
@@ -79,6 +79,11 @@ const PDC_COLUMN_LABELS: Record<string, string> = {
   amountMinor: "Amount",
   status: "Status",
 };
+
+const PDC_DIRECTION_OPTIONS = [
+  { value: "receivable", label: "Receivable (From Customer)" },
+  { value: "payable", label: "Payable (To Supplier)" },
+];
 
 export function PdcsClient({
   businessId,
@@ -591,59 +596,46 @@ export function PdcsClient({
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="pdc-direction">Direction</Label>
-                <SelectNative
+                <Select
                   id="pdc-direction"
+                  ariaLabel="Direction"
                   value={direction}
-                  onChange={(e) => setDirection(e.target.value as "receivable" | "payable")}
-                >
-                  <option value="receivable">Receivable (From Customer)</option>
-                  <option value="payable">Payable (To Supplier)</option>
-                </SelectNative>
+                  onValueChange={(value) => setDirection(value as "receivable" | "payable")}
+                  options={PDC_DIRECTION_OPTIONS}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="pdc-bank-account">Designated Clearing Bank</Label>
-                <SelectNative
+                <Select searchable
                   id="pdc-bank-account"
+                  ariaLabel="Designated Clearing Bank"
                   value={bankAccountId}
-                  onChange={(e) => setBankAccountId(e.target.value)}
-                >
-                  {bankAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.currencyCode})
-                    </option>
-                  ))}
-                </SelectNative>
+                  onValueChange={setBankAccountId}
+                  options={bankAccounts.map((a) => ({ value: a.id, label: `${a.name} (${a.currencyCode})` }))}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="pdc-party">
                   {direction === "receivable" ? "Customer" : "Supplier"}
                 </Label>
                 {direction === "receivable" ? (
-                  <SelectNative
+                  <Select searchable
+                    key="customer"
                     id="pdc-party"
+                    ariaLabel="Customer"
                     value={customerId}
-                    onChange={(e) => setCustomerId(e.target.value)}
-                  >
-                    <option value="">Select customer…</option>
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </SelectNative>
+                    onValueChange={setCustomerId}
+                    options={[{ value: "", label: "Select customer…" }, ...customers.map((c) => ({ value: c.id, label: c.name }))]}
+                  />
                 ) : (
-                  <SelectNative
+                  <Select searchable
+                    key="supplier"
                     id="pdc-party"
+                    ariaLabel="Supplier"
                     value={supplierId}
-                    onChange={(e) => setSupplierId(e.target.value)}
-                  >
-                    <option value="">Select supplier…</option>
-                    {suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </SelectNative>
+                    onValueChange={setSupplierId}
+                    options={[{ value: "", label: "Select supplier…" }, ...suppliers.map((s) => ({ value: s.id, label: s.name }))]}
+                  />
                 )}
               </div>
               <div className="space-y-1.5">

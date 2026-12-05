@@ -17,6 +17,8 @@ process.env.ERP_DATA_DIR = root;
 // ERP_BROWSER_PORT lets several shards run side by side on one machine.
 const port = Number(process.env.ERP_BROWSER_PORT ?? 3310);
 const baseURL = `http://localhost:${port}`;
+// Shards run side by side (npm run test:e2e:parallel) keep their results apart.
+const runTag = process.env.ERP_BROWSER_RUN_TAG ? `-${process.env.ERP_BROWSER_RUN_TAG}` : "";
 const defaultDistDir = existsSync(path.resolve(process.cwd(), ".next-validate")) ? ".next-validate" : ".next";
 
 export default defineConfig({
@@ -28,8 +30,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   timeout: 90_000,
-  outputDir: "test-results/browser",
-  reporter: [["list"], ["json", { outputFile: "test-results/browser-summary.json" }]],
+  outputDir: `test-results/browser${runTag}`,
+  reporter: [["list"], ["json", { outputFile: `test-results/browser-summary${runTag}.json` }]],
   use: {
     ...devices["Desktop Chrome"],
     baseURL,

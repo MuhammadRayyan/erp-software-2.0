@@ -183,7 +183,7 @@ export function getCreditNote(businessId: string, userId: string, noteId: string
 
 export function saveCreditNote(businessId: string, userId: string, input: CreditNoteInput, intent: CreditNoteIntent, noteId?: string) {
   assertSavePermission(businessId, userId, "sales", noteId, intent);
-  const data = creditNoteInputSchema.parse(input);
+  let data = creditNoteInputSchema.parse(input);
   const context = getBusinessDb(businessId, userId);
   const existingNote = noteId ? context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get() : undefined;
   if (existingNote?.documentStatus === "posted") {
@@ -223,6 +223,11 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   const now = new Date().toISOString();
   const id = noteId ?? randomUUID();
   const taxDate = data.taxDate || data.date;
+  // The credit goes to the same VAT-return emirate as the invoice it reduces.
+  if (!data.supplyEmirate) {
+    const source = context.sqlite.prepare("SELECT supply_emirate FROM sales_invoices WHERE id = ?").get(data.sourceInvoiceId) as { supply_emirate: string | null } | undefined;
+    if (source?.supply_emirate) data = { ...data, supplyEmirate: source.supply_emirate as typeof data.supplyEmirate };
+  }
   const customer = context.sqlite.prepare("SELECT name FROM customers WHERE id = ?").get(data.customerId) as { name: string };
 
   const { legalName: sellerLegalName, trn: sellerTrn, address: sellerAddress } = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));

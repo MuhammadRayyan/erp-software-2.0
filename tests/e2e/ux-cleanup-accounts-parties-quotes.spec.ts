@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { selectComboboxOption } from "./helpers/combobox";
 import type { Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 
@@ -96,7 +97,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     // A registration type without a number opens the collapsed section to show the error.
     await page.getByRole("link", { name: "Edit", exact: true }).first().click();
     await setEInvoicingOpen(page, true);
-    await page.getByLabel(/Registration type/).selectOption("TL");
+    await selectComboboxOption(page, page.getByLabel(/Registration type/), "TL");
     await setEInvoicingOpen(page, false);
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Enter the registration number for the selected type")).toBeVisible();

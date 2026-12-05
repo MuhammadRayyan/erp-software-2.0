@@ -26,6 +26,7 @@
     "test:integration": "node --import tsx --import ./scripts/server-only-node.mjs --import ./scripts/test-isolation.mjs --test-force-exit --test \"tests/integration/**/*.test.ts\"",
     "test:e2e": "playwright test",
     "test:e2e:gate": "playwright test --project gate",
+    "test:e2e:parallel": "node scripts/test-e2e-parallel.mjs",
     "build:ops": "node scripts/build-ops.mjs",
     "test:hardening": "tsx --import ./scripts/server-only-node.mjs --test-force-exit --test tests/platform/production-hardening.test.ts",
     "check:permissions": "node scripts/check-permissions.mjs && node scripts/check-source-mutability.mjs",

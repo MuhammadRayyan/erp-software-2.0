@@ -126,9 +126,12 @@ jobs:
           echo "static=$STATIC browser=$BROWSER"
           [[ "$STATIC" == success && "$BROWSER" == success ]]
 
+  # Builds and tests the image while the source checks run (no `needs`), so a
+  # release waits for the slower of the two, not both in turn. On main it is
+  # pushed only under a candidate tag; `publish` gives it the release tag once
+  # every check has passed, so rollbacks can only find verified images.
   image:
     name: Verify ARM64 production image
-    needs: verify
     if: ${{ !inputs.rollback_revision }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
@@ -136,7 +139,7 @@ jobs:
       contents: read
       packages: write
     outputs:
-      image: ${{ steps.publish.outputs.image }}
+      candidate: ${{ steps.candidate.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -165,8 +168,8 @@ jobs:
           name: release-evidence-${{ github.sha }}
           path: release-evidence
           retention-days: 30
-      - name: Publish verified immutable release
-        id: publish
+      - name: Push the tested image as a release candidate
+        id: candidate
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -174,22 +177,55 @@ jobs:
           set -Eeuo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker tag erp-verified:"$GITHUB_SHA" "$image:$GITHUB_SHA"
-          docker push "$image:$GITHUB_SHA"
-          digest="$(docker image inspect "$image:$GITHUB_SHA" --format '{{index .RepoDigests 0}}')"
+          docker tag erp-verified:"$GITHUB_SHA" "$image:candidate-$GITHUB_SHA"
+          docker push "$image:candidate-$GITHUB_SHA"
+          digest="$(docker image inspect "$image:candidate-$GITHUB_SHA" --format '{{index .RepoDigests 0}}')"
           [[ "$digest" =~ @sha256:[a-f0-9]{64}$ ]]
           echo "image=$digest" >> "$GITHUB_OUTPUT"
           docker logout ghcr.io
 
+  # Gives the tested candidate (same digest, no rebuild) its release tag, only
+  # after the source checks and the image checks have both passed.
+  publish:
+    name: Publish verified release
+    needs: [verify, image]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && !inputs.rollback_revision && needs.verify.result == 'success' && needs.image.result == 'success'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Publish verified immutable release
+        id: publish
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CANDIDATE: ${{ needs.image.outputs.candidate }}
+        run: |
+          set -Eeuo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          [[ "$CANDIDATE" == "$image@sha256:"* ]]
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create --tag "$image:$GITHUB_SHA" "$CANDIDATE"
+          digest="$(docker buildx imagetools inspect "$image:$GITHUB_SHA" --format '{{json .Manifest}}' | jq -r .digest)"
+          [[ "$CANDIDATE" == "$image@$digest" ]]
+          echo "image=$image@$digest" >> "$GITHUB_OUTPUT"
+          docker logout ghcr.io
+
   deploy:
     name: Deploy and verify production
-    needs: [verify, image]
+    needs: [verify, image, publish]
     # A normal release needs verified jobs; a manual rollback skips straight to
     # deploying an image that an earlier main run already verified and published.
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' && (
         ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !inputs.rollback_revision
-          && needs.verify.result == 'success' && needs.image.result == 'success')
+          && needs.verify.result == 'success' && needs.image.result == 'success' && needs.publish.result == 'success')
         || (github.event_name == 'workflow_dispatch' && inputs.rollback_revision)
       )
     runs-on: ubuntu-24.04
@@ -208,7 +244,7 @@ jobs:
       SERVER_KNOWN_HOSTS: ${{ vars.SERVER_KNOWN_HOSTS }}
       RELEASE_REVISION: ${{ inputs.rollback_revision || github.sha }}
       ROLLBACK_REVISION: ${{ inputs.rollback_revision }}
-      VERIFIED_IMAGE: ${{ needs.image.outputs.image }}
+      VERIFIED_IMAGE: ${{ needs.publish.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

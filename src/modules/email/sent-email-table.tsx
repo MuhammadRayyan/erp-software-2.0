@@ -22,6 +22,7 @@ import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatBytes, formatDateTime, getBusinessTodayIso } from "@/core/format";
 import { parseMailboxes } from "./mailbox-utils";
+import { sentAttachmentNames } from "./attachment-rules";
 import { getRelatedDocumentPath } from "./email-links";
 
 export type SentEmailRow = {
@@ -150,13 +151,18 @@ export function SentEmailTable({
         accessorKey: "attachmentFilename",
         header: "Attachment",
         cell: ({ row }: { row: { original: SentEmailRow } }) =>
-          row.original.attachmentFilename ? (
-            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Paperclip className="size-3.5" />
-              {row.original.attachmentFilename}
-              <span className="text-muted-foreground/60">· {formatBytes(row.original.attachmentSizeBytes)}</span>
-            </span>
-          ) : (
+          row.original.attachmentFilename ? (() => {
+            // The document's PDF comes first; further files are counted, all named on hover.
+            const names = sentAttachmentNames(row.original.attachmentFilename);
+            return (
+              <span className="inline-flex max-w-72 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground" title={names.join("\n")}>
+                <Paperclip className="size-3.5 shrink-0" />
+                <span className="truncate">{names[0]}</span>
+                {names.length > 1 ? <span className="shrink-0 rounded bg-surface-muted px-1.5 py-0.5 font-medium text-foreground">+{names.length - 1} more</span> : null}
+                <span className="shrink-0 text-muted-foreground/60">· {formatBytes(row.original.attachmentSizeBytes)}</span>
+              </span>
+            );
+          })() : (
             <span className="text-muted-foreground">—</span>
           ),
       },

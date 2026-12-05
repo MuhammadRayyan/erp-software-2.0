@@ -1,21 +1,29 @@
 "use client";
 
 import { cn } from "@/lib/cn";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select, type SelectOption } from "@/components/ui/select";
 
 /**
  * A status filter option. Use a flat string for a simple list, or an
- * `{ label, options }` group for an optgroup (e.g. Document vs Payment).
+ * `{ label, options }` group for a headed group (e.g. Document vs Payment).
  */
 export type StatusOption =
   | { value: string; label: string }
   | { label: string; options: { value: string; label: string }[] };
 
+function toSelectOptions(options: StatusOption[]): SelectOption[] {
+  return options.flatMap((option) =>
+    "options" in option
+      ? option.options.map((child) => ({ value: child.value, label: child.label, group: option.label }))
+      : [{ value: option.value, label: option.label }],
+  );
+}
+
 /**
- * Shared status filter `<select>` for list tables. Renders a native
- * `<select>` with optional optgroups, styled consistently with
- * `ToolbarSelect`. Replaces the 3 inconsistent patterns that existed
- * (ToolbarSelect flat list, DropdownMenu grouped, raw <select> grouped).
+ * Shared status filter dropdown for list tables: the app's `Select` with
+ * optional headed groups, styled consistently with `ToolbarSelect`.
+ * Replaces the 3 inconsistent patterns that existed (ToolbarSelect flat list,
+ * DropdownMenu grouped, raw native select grouped).
  */
 export function StatusFilterSelect({
   value,
@@ -31,30 +39,14 @@ export function StatusFilterSelect({
   className?: string;
 }) {
   return (
-    <SelectNative
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      aria-label={ariaLabel}
-      className={cn("w-auto", className)}
-    >
-      {options.map((option, index) => {
-        if ("options" in option) {
-          return (
-            <optgroup key={`${option.label}-${index}`} label={option.label}>
-              {option.options.map((child) => (
-                <option key={child.value} value={child.value}>
-                  {child.label}
-                </option>
-              ))}
-            </optgroup>
-          );
-        }
-        return (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        );
-      })}
-    </SelectNative>
+    <div>
+      <Select
+        value={value}
+        onValueChange={onChange}
+        options={toSelectOptions(options)}
+        ariaLabel={ariaLabel}
+        className={cn("w-auto", className)}
+      />
+    </div>
   );
 }
