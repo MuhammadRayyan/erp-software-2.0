@@ -11,7 +11,19 @@ export type RichHardBreak = { type: "hardBreak" };
 export type RichInline = RichText | RichHardBreak;
 export type RichParagraph = { type: "paragraph"; content?: RichInline[] };
 export type RichListItem = { type: "listItem"; content: RichBlock[] };
-export type RichList = { type: "bulletList" | "orderedList"; content: RichListItem[] };
+/** Bullet shapes: round (the default), arrow (➢), square (▪) and dash (–). */
+export const BULLET_STYLES = ["disc", "arrow", "square", "dash"] as const;
+export type BulletStyle = (typeof BULLET_STYLES)[number];
+export const BULLET_STYLE_LABELS: Record<BulletStyle, string> = { disc: "Round bullets", arrow: "Arrow bullets", square: "Square bullets", dash: "Dash bullets" };
+/** The character for each bullet in plain text and on screen. */
+export const BULLET_GLYPHS: Record<BulletStyle, string> = { disc: "•", arrow: "➢", square: "▪", dash: "–" };
+
+export type RichList = { type: "bulletList" | "orderedList"; attrs?: { bulletStyle?: BulletStyle }; content: RichListItem[] };
+
+export function bulletStyleOf(list: RichList): BulletStyle {
+  const style = list.attrs?.bulletStyle;
+  return style && (BULLET_STYLES as readonly string[]).includes(style) ? style : "disc";
+}
 export type RichBlock = RichParagraph | RichList;
 export type RichDoc = { type: "doc"; content: RichBlock[] };
 
@@ -52,7 +64,12 @@ function cleanBlocks(nodes: unknown, depth: number, budget: { chars: number }): 
         .filter((item) => isObject(item) && item.type === "listItem")
         .map((item) => ({ type: "listItem" as const, content: cleanBlocks((item as { content?: unknown }).content, depth + 1, budget) }))
         .filter((item) => item.content.length > 0);
-      if (items.length) blocks.push({ type: node.type, content: items });
+      if (!items.length) continue;
+      const style = isObject(node.attrs) ? String(node.attrs.bulletStyle ?? "") : "";
+      // Only a bullet list carries a style, and the default round one is not stored.
+      blocks.push(node.type === "bulletList" && style !== "disc" && (BULLET_STYLES as readonly string[]).includes(style)
+        ? { type: node.type, attrs: { bulletStyle: style as BulletStyle }, content: items }
+        : { type: node.type, content: items });
     }
   }
   return blocks;
@@ -87,7 +104,7 @@ export function richDocFirstLine(doc: RichDoc | null | undefined): string {
   return richDocToPlainText(doc).split("\n").find((line) => line.trim()) ?? "";
 }
 
-/** Plain text with "•" / "1." list markers, e.g. for carrying terms onto an order. */
+/** Plain text with "•" (or ➢ ▪ –) / "1." list markers, e.g. for carrying terms onto an order. */
 export function richDocToPlainText(doc: RichDoc | null | undefined): string {
   if (!doc) return "";
   const lines: string[] = [];
@@ -97,7 +114,7 @@ export function richDocToPlainText(doc: RichDoc | null | undefined): string {
         lines.push(indent + inlineText(block.content));
       } else {
         block.content.forEach((item, index) => {
-          const marker = block.type === "orderedList" ? `${index + 1}. ` : "• ";
+          const marker = block.type === "orderedList" ? `${index + 1}. ` : `${BULLET_GLYPHS[bulletStyleOf(block)]} `;
           const start = lines.length;
           walk(item.content, indent + "   ");
           if (lines.length > start) lines[start] = indent + marker + lines[start].trimStart();
@@ -109,9 +126,18 @@ export function richDocToPlainText(doc: RichDoc | null | undefined): string {
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-const BULLET = /^\s*(?:[-*•●▪➢➤>]|\d+[.)])\s+/;
+const BULLET = /^\s*(?:[-–*•●▪■➢➤>]|\d+[.)])\s+/;
 
-/** Turns plain text into formatted text: lines starting with "-", "•" or "1." become a bullet list. */
+function bulletStyleOfLine(line: string): BulletStyle {
+  const marker = line.trimStart()[0];
+  if (marker === "➢" || marker === "➤" || marker === ">") return "arrow";
+  if (marker === "▪" || marker === "■") return "square";
+  // A typed "-" is an ordinary bullet; "–" is what a dash list is written as.
+  if (marker === "–") return "dash";
+  return "disc";
+}
+
+/** Turns plain text into formatted text: lines starting with "•", "-", "➢", "▪", "–" or "1." become a bullet list in that style. */
 export function plainTextToRichDoc(text: string | null | undefined): RichDoc | null {
   const source = (text ?? "").replace(/\r\n?/g, "\n").trim();
   if (!source) return null;
@@ -121,8 +147,9 @@ export function plainTextToRichDoc(text: string | null | undefined): RichDoc | n
     const isItem = BULLET.test(raw);
     const line = raw.replace(BULLET, "").trimEnd();
     if (isItem) {
-      if (!list) {
-        list = { type: "bulletList", content: [] };
+      const style = bulletStyleOfLine(raw);
+      if (!list || bulletStyleOf(list) !== style) {
+        list = style === "disc" ? { type: "bulletList", content: [] } : { type: "bulletList", attrs: { bulletStyle: style }, content: [] };
         blocks.push(list);
       }
       list.content.push({ type: "listItem", content: [{ type: "paragraph", content: line ? [{ type: "text", text: line }] : undefined }] });

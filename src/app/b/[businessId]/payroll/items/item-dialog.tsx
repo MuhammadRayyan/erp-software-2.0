@@ -11,10 +11,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 import { type PayslipItemRecord } from "@/modules/payroll/services/payroll-service";
 import { savePayslipItemAction } from "@/modules/payroll/actions/payroll-actions";
+
+const ITEM_TYPE_OPTIONS = [
+  { value: "earnings", label: "Earnings (Addition)" },
+  { value: "deduction", label: "Deduction (Subtraction)" },
+];
 
 interface ItemDialogProps {
   businessId: string;
@@ -128,32 +133,28 @@ export function ItemDialog({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="type">Item Type *</Label>
-              <SelectNative
+              <Select
                 id="type"
                 name="type"
+                ariaLabel="Item Type"
                 defaultValue={item?.type || "earnings"}
-                required
-              >
-                <option value="earnings">Earnings (Addition)</option>
-                <option value="deduction">Deduction (Subtraction)</option>
-              </SelectNative>
+                options={ITEM_TYPE_OPTIONS}
+              />
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="accountId">GL Account *</Label>
-              <SelectNative
+              <Select searchable
                 id="accountId"
                 name="accountId"
-                defaultValue={item?.accountId || "acct-salaries-expense-6100"}
-                required
-                aria-invalid={!!fieldErrors.accountId}
-              >
-                {accounts.map((acct) => (
-                  <option key={acct.id} value={acct.id}>
-                    {acct.name} ({acct.type})
-                  </option>
-                ))}
-              </SelectNative>
+                ariaLabel="GL Account"
+                defaultValue={
+                  // Like a native select: an id missing from the list falls back to the first account.
+                  [item?.accountId || "acct-salaries-expense-6100"].find((id) => accounts.some((acct) => acct.id === id)) ?? accounts[0]?.id ?? ""
+                }
+                ariaInvalid={!!fieldErrors.accountId}
+                options={accounts.map((acct) => ({ value: acct.id, label: `${acct.name} (${acct.type})` }))}
+              />
               {fieldErrors.accountId && <p className="field-error">{fieldErrors.accountId}</p>}
             </div>
           </div>

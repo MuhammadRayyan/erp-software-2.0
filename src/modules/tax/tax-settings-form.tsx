@@ -12,10 +12,12 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { saveTaxSettingsAction } from "./actions";
 import type { TaxSettingsInput } from "./tax-settings-input";
 import { emirateLabels, emirates, type Emirate } from "./uae-vat-config";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { validateUaeTrn } from "./trn-validation";
 import { Callout } from "@/components/ui/callout";
+
+const EMIRATE_SELECT_OPTIONS = [{ value: "", label: "Choose Emirate" }, ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] }))];
 
 
 export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: string; initial: TaxSettingsInput; isAdmin: boolean }) {
@@ -71,7 +73,7 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
         />
         <p className="text-xs text-muted-foreground">{trnCheck.message}</p>
       </div>
-      <div className="space-y-1.5"><Label htmlFor="default-emirate">Default supply Emirate</Label><SelectNative id="default-emirate" disabled={!isAdmin} value={values.defaultSupplyEmirate ?? ""} onChange={(event) => setValues((current) => ({ ...current, defaultSupplyEmirate: event.target.value as Emirate }))}><option value="">Choose Emirate</option>{emirates.map((emirate) => <option key={emirate} value={emirate}>{emirateLabels[emirate]}</option>)}</SelectNative></div>
+      <div className="space-y-1.5"><Label htmlFor="default-emirate">Default supply Emirate</Label><Select id="default-emirate" ariaLabel="Default supply Emirate" disabled={!isAdmin} value={values.defaultSupplyEmirate ?? ""} onValueChange={(value) => setValues((current) => ({ ...current, defaultSupplyEmirate: value as Emirate }))} options={EMIRATE_SELECT_OPTIONS} /></div>
       <div className="space-y-1.5"><Label htmlFor="effective-date">Registration effective date</Label><Input id="effective-date" type="date" disabled={!isAdmin} value={values.vatRegistrationEffectiveDate ?? ""} onChange={(event) => setValues((current) => ({ ...current, vatRegistrationEffectiveDate: event.target.value }))} /></div>
       <div className="space-y-1.5"><Label htmlFor="deregistration-date">Deregistration date <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="deregistration-date" type="date" disabled={!isAdmin} value={values.vatDeregistrationDate ?? ""} onChange={(event) => setValues((current) => ({ ...current, vatDeregistrationDate: event.target.value }))} /></div>
     </div>

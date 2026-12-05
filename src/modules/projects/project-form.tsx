@@ -13,10 +13,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { createProjectAction, updateProjectAction } from "./actions";
 import { projectInputSchema, type ProjectInput } from "./project-input";
 import { DocumentFormFooter } from "@/components/document-form-footer";
-import { SelectNative } from "@/components/ui/select-native";
+import { FormSelect } from "@/components/ui/select";
 import { requestGuardedNavigation, useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { FieldError } from "@/components/ui/field-error";
-import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { fieldErrorId, fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+
+const PROJECT_STATUS_OPTIONS = [
+  { value: "draft", label: "Draft" },
+  { value: "active", label: "Active" },
+  { value: "on_hold", label: "On Hold" },
+  { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled" },
+];
 
 type CustomerOption = { id: string; name: string };
 
@@ -24,7 +32,7 @@ export function ProjectForm({ businessId, projectId, customers, initial }: { bus
   const router = useRouter();
   const [serverError, setServerError] = useState("");
   const form = useForm<ProjectInput>({ resolver: zodResolver(projectInputSchema), defaultValues: initial });
-  const { register, handleSubmit, setError, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
+  const { register, control, handleSubmit, setError, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
   const cancelHref = projectId ? `/b/${businessId}/projects/${projectId}` : `/b/${businessId}/projects`;
 
@@ -45,8 +53,8 @@ export function ProjectForm({ businessId, projectId, customers, initial }: { bus
       <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5 lg:col-span-2"><Label htmlFor="name">Project name</Label><Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="code">Project code <span className="font-normal text-muted-foreground">(automatic if blank)</span></Label><Input id="code" placeholder="PRJ-00001" className="tabular" {...register("code")} {...fieldErrorProps("code", errors.code)} /><FieldError name="code" message={errors.code?.message} /></div>
-        <div className="space-y-1.5"><Label htmlFor="customerId">Customer <span className="font-normal text-muted-foreground">(optional)</span></Label><SelectNative id="customerId"  {...register("customerId")} {...fieldErrorProps("customerId", errors.customerId)}><option value="">No customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</SelectNative><FieldError name="customerId" message={errors.customerId?.message} /></div>
-        <div className="space-y-1.5"><Label htmlFor="status">Status</Label><SelectNative id="status"  {...register("status")}><option value="draft">Draft</option><option value="active">Active</option><option value="on_hold">On Hold</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></SelectNative></div>
+        <div className="space-y-1.5"><Label htmlFor="customerId">Customer <span className="font-normal text-muted-foreground">(optional)</span></Label><FormSelect searchable control={control} name="customerId" id="customerId" ariaLabel="Customer (optional)" ariaDescribedBy={errors.customerId ? fieldErrorId("customerId") : undefined} options={[{ value: "", label: "No customer" }, ...customers.map((customer) => ({ value: customer.id, label: customer.name }))]} /><FieldError name="customerId" message={errors.customerId?.message} /></div>
+        <div className="space-y-1.5"><Label htmlFor="status">Status</Label><FormSelect control={control} name="status" id="status" ariaLabel="Status" options={PROJECT_STATUS_OPTIONS} /></div>
         <div className="space-y-1.5"><Label htmlFor="managerName">Project manager / contact <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="managerName" {...register("managerName")} /></div>
         <div className="space-y-1.5"><Label htmlFor="startDate">Start date</Label><Input id="startDate" type="date" {...register("startDate")} {...fieldErrorProps("startDate", errors.startDate)} /><FieldError name="startDate" message={errors.startDate?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="targetEndDate">Target end date</Label><Input id="targetEndDate" type="date" {...register("targetEndDate")} {...fieldErrorProps("targetEndDate", errors.targetEndDate)} /><FieldError name="targetEndDate" message={errors.targetEndDate?.message} /></div>

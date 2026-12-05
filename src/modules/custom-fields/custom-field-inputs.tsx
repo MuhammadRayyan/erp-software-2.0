@@ -3,7 +3,7 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import type { CustomFieldFieldType } from "./custom-field-input";
 
 // Definition shape rendered inside the customer/supplier/document forms.
@@ -58,18 +58,13 @@ export function CustomFieldInputs({
               )}
             </Label>
             {definition.fieldType === "select" ? (
-              <SelectNative
+              <Select
                 id={`custom-field-${definition.id}`}
+                ariaLabel={`${definition.name}${definition.isRequired ? "" : " (optional)"}`}
                 value={value}
-                onChange={(event) => onChange(definition.id, event.target.value)}
-              >
-                <option value=""></option>
-                {definition.selectOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </SelectNative>
+                onValueChange={(next) => onChange(definition.id, next)}
+                options={[{ value: "", label: "None" }, ...definition.selectOptions.map((option) => ({ value: option, label: option }))]}
+              />
             ) : (
               <Input
                 id={`custom-field-${definition.id}`}

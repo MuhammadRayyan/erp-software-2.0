@@ -18,7 +18,7 @@ import {
   type StockAdjustmentInput,
 } from "./stock-adjustment-input";
 import type { InventoryDocumentStatus } from "./inventory-document";
-import { SelectNative } from "@/components/ui/select-native";
+import { FormSelect } from "@/components/ui/select";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
@@ -33,6 +33,13 @@ type Item = {
 
 type Location = { id: string; code: string; name: string };
 type Project = { id: string; code: string; name: string };
+
+const REASON_OPTIONS = [
+  { value: "Stock count correction", label: "Stock count correction" },
+  { value: "Damaged", label: "Damaged" },
+  { value: "Opening Balance", label: "Opening Balance" },
+  { value: "Other", label: "Other" },
+];
 
 export function StockAdjustmentForm({
   businessId,
@@ -159,22 +166,19 @@ export function StockAdjustmentForm({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="reason">Reason</Label>
-            <SelectNative
+            <FormSelect
+              control={control}
+              name="reason"
               id="reason"
-              {...register("reason", {
-                onChange: (event) => {
-                  if (event.target.value !== "Opening Balance") {
-                    setValue("unitCost", "");
-                  }
-                },
-              })}
-              {...fieldErrorProps("reason", errors.reason)}
-            >
-              <option value="Stock count correction">Stock count correction</option>
-              <option value="Damaged">Damaged</option>
-              <option value="Opening Balance">Opening Balance</option>
-              <option value="Other">Other</option>
-            </SelectNative>
+              ariaLabel="Reason"
+              ariaDescribedBy={errors.reason ? fieldErrorId("reason") : undefined}
+              options={REASON_OPTIONS}
+              onValueChange={(value) => {
+                if (value !== "Opening Balance") {
+                  setValue("unitCost", "");
+                }
+              }}
+            />
             <FieldError name="reason" message={errors.reason?.message} />
           </div>
           {reason === "Opening Balance" && (

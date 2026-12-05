@@ -148,8 +148,12 @@ export async function sendEmail(
   const fromDisplay = resolvedFrom.name
     ? `${resolvedFrom.name} <${resolvedFrom.email}>`
     : resolvedFrom.email;
-  // The file attachment shown in the log; inline images (cid) are part of the message.
-  const attachment = resolvedInput.attachments?.find((item) => !item.cid);
+  // The files shown in the log (names and total size only; the files are not
+  // kept). Inline images (cid) are part of the message.
+  const files = (resolvedInput.attachments ?? []).filter((item) => !item.cid);
+  const attachment = files.length
+    ? { filename: files.map((item) => item.filename).join("\n"), data: { byteLength: files.reduce((sum, item) => sum + item.data.byteLength, 0) } }
+    : undefined;
   const createdAt = new Date().toISOString();
 
   // Insert the row with status="queued" first so the audit log captures the

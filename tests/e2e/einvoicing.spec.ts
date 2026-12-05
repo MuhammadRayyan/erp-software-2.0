@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { selectComboboxOption } from "./helpers/combobox";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -77,10 +78,10 @@ test.describe("E-invoicing (mock provider)", () => {
     await expect(page.getByRole("heading", { name: /^Tax/ })).toBeVisible();
     await expect(page.getByRole("tab", { name: /E-invoicing/ })).toHaveAttribute("data-state", "active");
     await page.getByLabel("Enable e-invoicing").click();
-    await page.locator("#einv-reg-type").selectOption("TL");
+    await selectComboboxOption(page, page.locator("#einv-reg-type"), "TL");
     await page.locator("#einv-reg-authority").fill("Dubai Department of Economy and Tourism");
-    await page.locator("#einv-payment").selectOption("10");
-    await page.locator("#einv-scenario").selectOption("provider_rejected");
+    await selectComboboxOption(page, page.locator("#einv-payment"), "10");
+    await selectComboboxOption(page, page.locator("#einv-scenario"), "provider_rejected");
     await page.getByRole("button", { name: "Save e-invoicing settings" }).click();
     await expect(page.getByRole("tab", { name: /E-invoicing/ }).getByLabel("On")).toBeVisible();
     await shot(page, "01-settings");
@@ -104,7 +105,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.getByRole("link", { name: "Edit customer" }).click();
     await expect(page).toHaveURL(new RegExp(`/customers/${customerId}/edit`));
     await expect(page.getByText(/Customer registration type is missing/)).toBeVisible();
-    await page.locator("#legalRegistrationType").selectOption("TL");
+    await selectComboboxOption(page, page.locator("#legalRegistrationType"), "TL");
     await page.locator("#legalRegistrationAuthority").click();
     await page.locator("[cmdk-input]:visible").fill("Dubai DET");
     await page.getByRole("button", { name: 'Use: "Dubai DET"' }).click();

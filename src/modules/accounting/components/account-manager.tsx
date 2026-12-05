@@ -31,9 +31,11 @@ import {
 } from "../account-input";
 import { deleteAccountAction, saveAccountAction } from "../actions";
 import { FormError } from "@/components/form-error";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { useActionPermission } from "@/components/permissions-provider";
 import { fieldErrorProps } from "@/lib/form-errors";
+
+const ACCOUNT_TYPE_OPTIONS = accountTypes.map((type) => ({ value: type, label: accountTypeLabels[type] }));
 
 type AccountRow = AccountInput & {
   id: string;
@@ -177,8 +179,8 @@ export function AccountManager({
           <DialogDescription>Set the account name, type, and reporting subtype.</DialogDescription>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="account-name">Name</Label><Input id="account-name" value={values.name} onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))} {...fieldErrorProps("name", errors.name)} />{errors.name && <p className="field-error">{errors.name[0]}</p>}</div>
-            <div className="space-y-1.5"><Label htmlFor="account-type">Type</Label><SelectNative id="account-type"  value={values.type} disabled={!!editing?.isSystem} onChange={(event) => { const type = event.target.value as AccountInput["type"]; setValues((current) => ({ ...current, type, subtype: accountSubtypesByType[type][0] })); }}>{accountTypes.map((type) => <option key={type} value={type}>{accountTypeLabels[type]}</option>)}</SelectNative></div>
-            <div className="space-y-1.5"><Label htmlFor="account-subtype">Subtype</Label><SelectNative id="account-subtype"  value={values.subtype} disabled={!!editing?.isSystem} onChange={(event) => setValues((current) => ({ ...current, subtype: event.target.value as AccountInput["subtype"] }))}>{accountSubtypesByType[values.type].map((subtype) => <option key={subtype} value={subtype}>{accountSubtypeLabels[subtype]}</option>)}</SelectNative></div>
+            <div className="space-y-1.5"><Label htmlFor="account-type">Type</Label><Select id="account-type" ariaLabel="Type" value={values.type} disabled={!!editing?.isSystem} onValueChange={(value) => { const type = value as AccountInput["type"]; setValues((current) => ({ ...current, type, subtype: accountSubtypesByType[type][0] })); }} options={ACCOUNT_TYPE_OPTIONS} /></div>
+            <div className="space-y-1.5"><Label htmlFor="account-subtype">Subtype</Label><Select id="account-subtype" ariaLabel="Subtype" value={values.subtype} disabled={!!editing?.isSystem} onValueChange={(value) => setValues((current) => ({ ...current, subtype: value as AccountInput["subtype"] }))} options={accountSubtypesByType[values.type].map((subtype) => ({ value: subtype, label: accountSubtypeLabels[subtype] }))} /></div>
             <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm sm:col-span-2">
               <Checkbox
                 checked={values.isActive}

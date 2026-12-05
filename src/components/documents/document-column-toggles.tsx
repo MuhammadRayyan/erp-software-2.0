@@ -13,7 +13,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
-import { DocumentDiscountField, compactSelectClass } from "./document-discount-field";
+import { DocumentDiscountField } from "./document-discount-field";
+import { Select } from "@/components/ui/select";
 
 export interface LineColumnsMenuProps {
   showLineNumber: boolean;
@@ -80,14 +81,16 @@ export interface DocumentPricingOptionsProps<TFieldValues extends FieldValues = 
   registerAmountsIncludeTax?: UseFormRegisterReturn;
   /** "Discount on total" (needs `control`). */
   showDocumentDiscount?: boolean;
+  /** The document's currency (a compact DocumentCurrencyFields), first in the box. */
+  currency?: React.ReactNode;
   className?: string;
 }
 
 const optionLabel = "flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none";
 
 /**
- * How the document is priced, below the line items: default tax, whether
- * amounts include tax, and the discount on the total.
+ * How the document is priced, below the line items: currency, default tax,
+ * whether amounts include tax, and the discount on the total.
  */
 export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldValues>({
   control,
@@ -95,27 +98,20 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
   showAmountsIncludeTaxToggle = false,
   registerAmountsIncludeTax,
   showDocumentDiscount = false,
+  currency,
   className,
 }: DocumentPricingOptionsProps<TFieldValues>) {
   const formControl = control as unknown as Control<FieldValues> | undefined;
   return (
     <div className={cn("flex flex-col gap-2 rounded-lg border border-border/80 bg-surface-muted/20 px-3.5 py-2.5", className)}>
+      {currency}
       {defaultTax ? (
-        <label className={cn(optionLabel, "gap-3")}>
-          <span>Default tax</span>
-          <select
-            aria-label="Default tax"
-            value={defaultTax.value}
-            onChange={(event) => defaultTax.onChange(event.target.value)}
-            className={cn(compactSelectClass, "w-44 rounded-[6px] border border-border-strong")}
-          >
-            {defaultTax.options.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className={cn(optionLabel, "cursor-default gap-3")}>
+          <span className="w-20 shrink-0">Default tax</span>
+          <div className="w-44">
+            <Select searchable size="sm" ariaLabel="Default tax" value={defaultTax.value} onValueChange={defaultTax.onChange} options={defaultTax.options} />
+          </div>
+        </div>
       ) : null}
       {formControl && showAmountsIncludeTaxToggle ? (
         <Controller

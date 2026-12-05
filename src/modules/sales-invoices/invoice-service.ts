@@ -716,6 +716,12 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
   };
 }
 
+/** An invoice made from an order also belongs to the order's quote. */
+function quoteOfOrder(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], orderId: string | null): string | null {
+  if (!orderId) return null;
+  return (sqlite.prepare("SELECT sales_quote_id FROM sales_orders WHERE id = ?").get(orderId) as { sales_quote_id: string | null } | undefined)?.sales_quote_id ?? null;
+}
+
 function resolveOrderAndQuoteFromReference(sqlite: any, reference?: string | null, customerId?: string | null): { orderId: string | null; quoteId: string | null } {
   return {
     orderId: findDocumentByReference(sqlite, reference, { table: "sales_orders", numberColumn: "order_number", partyColumn: "customer_id", partyId: customerId, rootColumn: "root_order_id", excludeStatuses: { column: "document_status", values: UNLINKABLE_ORDER_STATUSES } }),
@@ -768,7 +774,7 @@ export function createInvoice(
   let recordedInvoiceNumber = "";
   const autoRefs = (!data.salesOrderId || !data.quoteId) ? resolveOrderAndQuoteFromReference(context.sqlite, data.reference, data.customerId) : { orderId: null, quoteId: null };
   const effectiveSalesOrderId = data.salesOrderId || autoRefs.orderId || null;
-  const effectiveQuoteId = data.quoteId || autoRefs.quoteId || null;
+  const effectiveQuoteId = data.quoteId || quoteOfOrder(context.sqlite, effectiveSalesOrderId) || autoRefs.quoteId || null;
 
   const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
   const buyer = customerSnapshot(context.sqlite, data.customerId);
@@ -1121,7 +1127,7 @@ export function updateInvoice(
     }
     const autoRefs = (!data.salesOrderId || !data.quoteId) ? resolveOrderAndQuoteFromReference(context.sqlite, data.reference, data.customerId) : { orderId: null, quoteId: null };
     const effectiveSalesOrderId = data.salesOrderId || autoRefs.orderId || ("salesOrderId" in input ? null : current.salesOrderId) || null;
-    const effectiveQuoteId = data.quoteId || autoRefs.quoteId || ("quoteId" in input ? null : current.quoteId) || null;
+    const effectiveQuoteId = data.quoteId || quoteOfOrder(context.sqlite, effectiveSalesOrderId) || autoRefs.quoteId || ("quoteId" in input ? null : current.quoteId) || null;
 
     const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
     const buyer = customerSnapshot(context.sqlite, data.customerId);

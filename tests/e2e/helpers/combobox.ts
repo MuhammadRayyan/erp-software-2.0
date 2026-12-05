@@ -62,6 +62,15 @@ export async function selectComboboxOption(
       });
     }
 
+    // Short lists (Select) have no search box: pick by visible text.
+    if ((await input.count()) === 0) {
+      const exact = popover.locator("[cmdk-item]").filter({ hasText: new RegExp(`^\\s*${valueOrText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }).first();
+      const item = (await exact.count()) > 0 ? exact : popover.locator("[cmdk-item]").filter({ hasText: valueOrText }).first();
+      await expect(item).toBeVisible();
+      await item.click();
+      return;
+    }
+
     await input.fill(valueOrText);
     const byValueAfterFilter = popover.locator(`[data-option-value="${valueOrText}"]`);
     if ((await byValueAfterFilter.count()) > 0) {

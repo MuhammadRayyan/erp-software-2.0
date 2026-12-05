@@ -65,7 +65,6 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
         ...documentDiscountInputOf(record.note),
         ...documentSectionsInputOf(record.note),
         date: record.note.date,
-        taxDate: record.note.taxDate,
         supplyEmirate: record.note.supplyEmirate ?? "",
         reference: record.note.reference ?? "",
         reason: record.note.reason ?? "",

@@ -1,5 +1,5 @@
 "use client";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
@@ -24,6 +24,11 @@ import { SettingsTabs } from "@/components/settings-tabs";
 type Currency = { code: string; name: string; symbol: string | null; minor_unit: number; is_base: number; is_active: number };
 type Rate = { id: string; currency_code: string; rate_date: string; rate_to_base: string; source: "Manual" | "CBUAE"; source_reference: string | null };
 type Account = { id: string; name: string };
+
+const RATE_SOURCE_OPTIONS = [
+  { value: "Manual", label: "Manual" },
+  { value: "CBUAE", label: "CBUAE" },
+];
 
 export function CurrencySettingsForm({
   businessId, baseCode, baseLocked, isAdmin, currencies, rates, gainAccounts, lossAccounts, gainAccountId, lossAccountId,
@@ -74,10 +79,10 @@ export function CurrencySettingsForm({
 
       <p className="text-sm text-muted-foreground">Convention: {baseCode} units per 1 foreign unit. CBUAE is a manual label in this phase; no rates are downloaded.</p>
       {isAdmin && <div className="grid gap-3 rounded-lg border border-border bg-surface-raised p-4 sm:grid-cols-2 lg:grid-cols-[100px_140px_1fr_120px_1fr_auto]">
-        <div><Label htmlFor="rate-currency">Currency</Label><SelectNative id="rate-currency"  value={rate.currencyCode} onChange={(event) => setRate((current) => ({ ...current, currencyCode: event.target.value }))}>{foreign.map((currency) => <option key={currency.code}>{currency.code}</option>)}</SelectNative></div>
+        <div><Label htmlFor="rate-currency">Currency</Label><Select searchable id="rate-currency" ariaLabel="Currency" value={rate.currencyCode} onValueChange={(value) => setRate((current) => ({ ...current, currencyCode: value }))} options={foreign.map((currency) => ({ value: currency.code, label: currency.code }))} /></div>
         <div><Label htmlFor="rate-date">Date</Label><Input id="rate-date" type="date" value={rate.rateDate} onChange={(event) => setRate((current) => ({ ...current, rateDate: event.target.value }))} /></div>
         <div><Label htmlFor="rate-value">Rate to {baseCode}</Label><Input id="rate-value" inputMode="decimal" placeholder="3.672500" value={rate.rateToBase} onChange={(event) => setRate((current) => ({ ...current, rateToBase: event.target.value }))} /></div>
-        <div><Label htmlFor="rate-source">Source</Label><SelectNative id="rate-source"  value={rate.source} onChange={(event) => setRate((current) => ({ ...current, source: event.target.value as "Manual" | "CBUAE" }))}><option>Manual</option><option>CBUAE</option></SelectNative></div>
+        <div><Label htmlFor="rate-source">Source</Label><Select id="rate-source" ariaLabel="Source" value={rate.source} onValueChange={(value) => setRate((current) => ({ ...current, source: value as "Manual" | "CBUAE" }))} options={RATE_SOURCE_OPTIONS} /></div>
         <div><Label htmlFor="rate-reference">Reference</Label><Input id="rate-reference" placeholder="Demo / bulletin reference" value={rate.sourceReference} onChange={(event) => setRate((current) => ({ ...current, sourceReference: event.target.value }))} /></div>
         <Button permission={"save"} className="self-end" disabled={Boolean(pending) || foreign.length === 0} onClick={() => run("rate", () => saveExchangeRateAction(businessId, rate), "Exchange rate saved.")}>{pending === "rate" && <LoaderCircle className="size-4 animate-spin" />} Save rate</Button>
       </div>}
@@ -89,8 +94,8 @@ export function CurrencySettingsForm({
 
       <p className="text-sm text-muted-foreground">Settlement differences post automatically to these base-currency GL accounts.</p>
       <div className="grid gap-4 rounded-lg border border-border bg-surface-raised p-4 sm:grid-cols-2">
-        <div><Label htmlFor="fx-gain">Realized FX Gain</Label><SelectNative id="fx-gain"  disabled={!isAdmin} value={fxAccounts.gainAccountId} onChange={(event) => setFxAccounts((current) => ({ ...current, gainAccountId: event.target.value }))}>{gainAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</SelectNative></div>
-        <div><Label htmlFor="fx-loss">Realized FX Loss</Label><SelectNative id="fx-loss"  disabled={!isAdmin} value={fxAccounts.lossAccountId} onChange={(event) => setFxAccounts((current) => ({ ...current, lossAccountId: event.target.value }))}>{lossAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</SelectNative></div>
+        <div><Label htmlFor="fx-gain">Realized FX Gain</Label><Select searchable id="fx-gain" ariaLabel="Realized FX Gain" disabled={!isAdmin} value={fxAccounts.gainAccountId} onValueChange={(value) => setFxAccounts((current) => ({ ...current, gainAccountId: value }))} options={gainAccounts.map((account) => ({ value: account.id, label: account.name }))} /></div>
+        <div><Label htmlFor="fx-loss">Realized FX Loss</Label><Select searchable id="fx-loss" ariaLabel="Realized FX Loss" disabled={!isAdmin} value={fxAccounts.lossAccountId} onValueChange={(value) => setFxAccounts((current) => ({ ...current, lossAccountId: value }))} options={lossAccounts.map((account) => ({ value: account.id, label: account.name }))} /></div>
         {isAdmin && <div className="sm:col-span-2 flex justify-end"><Button permission={"save"} disabled={Boolean(pending)} onClick={() => run("accounts", () => saveRealizedFxAccountsAction(businessId, fxAccounts), "Realized FX accounts saved.")}>Save accounts</Button></div>}
       </div>
       </div> }

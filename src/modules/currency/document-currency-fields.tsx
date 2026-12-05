@@ -51,6 +51,7 @@ export function DocumentCurrencyFields({
   relevantDate,
   disabled = false,
   lockCurrency = false,
+  compact = false,
   onChange,
 }: {
   baseCurrencyCode: string;
@@ -63,6 +64,8 @@ export function DocumentCurrencyFields({
   relevantDate: string;
   disabled?: boolean;
   lockCurrency?: boolean;
+  /** One row (label beside a small picker), for the pricing box under the line items. */
+  compact?: boolean;
   onChange: (field: "currencyCode" | "exchangeRateToBase" | "exchangeRateDate" | "exchangeRateSource", value: string) => void;
 }) {
   const foreign = currencyCode !== baseCurrencyCode;
@@ -135,19 +138,33 @@ export function DocumentCurrencyFields({
     }
   }
 
+  const picker = (
+    <Combobox
+      id="currencyCode"
+      ariaLabel="Currency"
+      options={currencyOptions}
+      value={currencyCode}
+      disabled={disabled || lockCurrency}
+      onValueChange={selectCurrency}
+      placeholder="Select currency"
+      searchPlaceholder="Search currency..."
+      {...(compact ? { size: "sm" as const } : {})}
+    />
+  );
+
   return (
-    <div className="space-y-1.5">
-      <Label htmlFor="currencyCode">Currency</Label>
-      <Combobox
-        id="currencyCode"
-        ariaLabel="Currency"
-        options={currencyOptions}
-        value={currencyCode}
-        disabled={disabled || lockCurrency}
-        onValueChange={selectCurrency}
-        placeholder="Select currency"
-        searchPlaceholder="Search currency..."
-      />
+    <div className={compact ? "space-y-1" : "space-y-1.5"}>
+      {compact ? (
+        <div className="flex items-center gap-3 text-xs font-medium text-foreground">
+          <label htmlFor="currencyCode" className="w-20 shrink-0">Currency</label>
+          <div className="w-44">{picker}</div>
+        </div>
+      ) : (
+        <>
+          <Label htmlFor="currencyCode">Currency</Label>
+          {picker}
+        </>
+      )}
       {foreign && !matchedRate && (
         <p className="text-xs text-danger">
           No stored FX rate for {currencyCode}. Configure in Settings → Currencies.

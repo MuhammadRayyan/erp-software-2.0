@@ -42,7 +42,7 @@ test.describe("Sprint 2 browser verification", () => {
     // 1. Sales Invoices: zero-match filter preserves toolbar + deep link ?status=unpaid populates filter select
     await page.goto(`/b/${f.businessId}/sales/invoices?status=unpaid`);
     await expect(page.getByRole("heading", { name: "Sales Invoices" })).toBeVisible();
-    await expect(page.getByLabel("Filter invoices")).toHaveValue("payment:open");
+    await expect(page.getByLabel("Filter invoices")).toHaveAttribute("data-value", "payment:open");
     await expect(page.getByRole("button", { name: /Reset all/i })).toBeVisible();
 
     const invSearch = page.getByPlaceholder("Search invoices…");

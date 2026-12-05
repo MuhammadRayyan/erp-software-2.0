@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Search, X, Calendar, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Input } from "@/components/ui/input";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 export { FilterChip } from "@/components/ui/filter-chip";
 export { StatusFilterSelect, type StatusOption } from "@/components/status-filter-select";
 
@@ -68,22 +68,19 @@ export function ToolbarSelect({
   const isFiltered = Boolean(value);
 
   return (
-    <SelectNative
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      aria-label={ariaLabel}
-      className={cn(
-        "w-auto text-xs sm:text-sm transition-all",
-        isFiltered && "border-primary/50 bg-primary/5 font-medium text-primary",
-        className
-      )}
-    >
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </SelectNative>
+    <div>
+      <Select
+        value={value}
+        onValueChange={onChange}
+        options={options}
+        ariaLabel={ariaLabel}
+        className={cn(
+          "w-auto text-xs sm:text-sm transition-all",
+          isFiltered && "border-primary/50 bg-primary/5 font-medium text-primary",
+          className
+        )}
+      />
+    </div>
   );
 }
 

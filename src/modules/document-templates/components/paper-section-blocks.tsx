@@ -1,5 +1,5 @@
 import React from "react";
-import { RICH_TEXT_ACCENT, type RichBlock, type RichDoc, type RichInline } from "@/modules/document-sections/rich-text";
+import { RICH_TEXT_ACCENT, bulletStyleOf, type RichBlock, type RichDoc, type RichInline } from "@/modules/document-sections/rich-text";
 import { NUMBER_COLUMN_WIDTH, TERMS_HEADING, TOTAL_LABEL, resolveColumnWidths, tableTotalRow, type ContentSection, type DocumentTermsSection, type TableSection, type TextSection } from "@/modules/document-sections/sections";
 
 /** Quote sections on the on-screen document, matching the PDF (section-blocks.tsx). */
@@ -28,8 +28,9 @@ function Blocks({ blocks }: { blocks: RichBlock[] }) {
           );
         }
         const List = block.type === "orderedList" ? "ol" : "ul";
+        const bulletStyle = block.type === "bulletList" ? bulletStyleOf(block) : "disc";
         return (
-          <List key={index} className={`mb-0.5 pl-5 ${block.type === "orderedList" ? "list-decimal" : "list-disc"}`}>
+          <List key={index} data-bullet-style={bulletStyle === "disc" ? undefined : bulletStyle} className={`mb-0.5 pl-5 ${block.type === "orderedList" ? "list-decimal" : bulletStyle === "disc" ? "list-disc" : ""}`}>
             {block.content.map((item, n) => (
               <li key={n}>
                 <Blocks blocks={item.content} />

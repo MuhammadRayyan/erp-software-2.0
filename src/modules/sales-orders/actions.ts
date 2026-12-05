@@ -1,6 +1,5 @@
 "use server";
 
-import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
 
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
@@ -88,10 +87,7 @@ export async function convertSalesOrderToInvoiceAction(businessId: string, order
 
     const { sqlite } = getBusinessDb(businessId, user.id);
     const { order } = orderData;
-    const customer = sqlite.prepare("SELECT payment_terms_days, country_subdivision FROM customers WHERE id = ?").get(order.customerId) as { payment_terms_days: number; country_subdivision: string } | undefined;
-    const taxSettings = sqlite.prepare("SELECT default_supply_emirate FROM business_tax_settings WHERE id = 'default'").get() as { default_supply_emirate: string } | undefined;
-
-    const supplyEmirate = parseEmirate(customer?.country_subdivision) || parseEmirate(taxSettings?.default_supply_emirate) || "dubai";
+    const customer = sqlite.prepare("SELECT payment_terms_days FROM customers WHERE id = ?").get(order.customerId) as { payment_terms_days: number } | undefined;
 
     const rawTerms = customer?.payment_terms_days;
     const daysToAdd = (rawTerms !== null && rawTerms !== undefined) ? Number(rawTerms) : 30;
@@ -104,11 +100,10 @@ export async function convertSalesOrderToInvoiceAction(businessId: string, order
       ...documentDiscountInputOf(order),
       ...documentSectionsInputOf(order),
       invoiceDate: getBusinessTodayIso(),
-      taxDate: getBusinessTodayIso(),
       dueDate,
-      supplyEmirate,
       reference: order.orderNumber,
       salesOrderId: orderId,
+      quoteId: order.salesQuoteId ?? "",
       notes: order.notes || "",
       terms: order.terms || "",
       ...exchangeRateToInput(order, "Manual"),

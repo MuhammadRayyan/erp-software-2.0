@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { FormError } from "@/components/form-error";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
@@ -33,6 +33,18 @@ type Values = {
 };
 
 const SELLER_TYPES = LEGAL_REGISTRATION_TYPES.filter((type) => (type.parties as readonly string[]).includes("seller"));
+
+const ENVIRONMENT_OPTIONS = [
+  { value: "mock", label: "Mock provider (testing, nothing leaves the server)" },
+  { value: "sandbox", label: "Provider sandbox — available with a real provider (Phase 2)", disabled: true },
+  { value: "production", label: "Production — available with a real provider (Phase 2)", disabled: true },
+];
+const SUBMISSION_OPTIONS = [
+  { value: "manual", label: "Manual — submit from the document or the register" },
+  { value: "auto_on_post", label: "Automatic — queue as soon as a posted document is ready" },
+];
+const REGISTRATION_TYPE_OPTIONS = [{ value: "", label: "Choose…" }, ...SELLER_TYPES.map((type) => ({ value: type.code, label: type.name }))];
+const PAYMENT_MEANS_OPTIONS = [{ value: "", label: "None" }, ...PAYMENT_MEANS_CODES.map((means) => ({ value: means.code, label: means.name }))];
 
 export function EInvoiceSettingsForm({
   businessId, canConfigure, initial, seller, vatRegistered, sellerIssues, validatorInstalled, counts, bankAccounts, mockScenarios,
@@ -88,26 +100,17 @@ export function EInvoiceSettingsForm({
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="einv-environment">Environment</Label>
-            <SelectNative id="einv-environment" disabled={!canConfigure || !values.enabled} value={values.aspEnvironment} onChange={(event) => set("aspEnvironment", event.target.value as Values["aspEnvironment"])}>
-              <option value="mock">Mock provider (testing, nothing leaves the server)</option>
-              <option value="sandbox" disabled>Provider sandbox — available with a real provider (Phase 2)</option>
-              <option value="production" disabled>Production — available with a real provider (Phase 2)</option>
-            </SelectNative>
+            <Select id="einv-environment" ariaLabel="Environment" disabled={!canConfigure || !values.enabled} value={values.aspEnvironment} onValueChange={(value) => set("aspEnvironment", value as Values["aspEnvironment"])} options={ENVIRONMENT_OPTIONS} />
             {fieldError("aspEnvironment")}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="einv-mode">Submission</Label>
-            <SelectNative id="einv-mode" disabled={!canConfigure} value={values.submissionMode} onChange={(event) => set("submissionMode", event.target.value as Values["submissionMode"])}>
-              <option value="manual">Manual — submit from the document or the register</option>
-              <option value="auto_on_post">Automatic — queue as soon as a posted document is ready</option>
-            </SelectNative>
+            <Select id="einv-mode" ariaLabel="Submission" disabled={!canConfigure} value={values.submissionMode} onValueChange={(value) => set("submissionMode", value as Values["submissionMode"])} options={SUBMISSION_OPTIONS} />
           </div>
           {values.enabled && values.aspEnvironment === "mock" && (
             <div className="space-y-1.5 md:col-span-2">
               <Label htmlFor="einv-scenario">Mock outcome</Label>
-              <SelectNative id="einv-scenario" disabled={!canConfigure} value={values.mockScenario} onChange={(event) => set("mockScenario", event.target.value)}>
-                {mockScenarios.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
-              </SelectNative>
+              <Select id="einv-scenario" ariaLabel="Mock outcome" disabled={!canConfigure} value={values.mockScenario} onValueChange={(value) => set("mockScenario", value)} options={mockScenarios.map((entry) => ({ value: entry.value, label: entry.label }))} />
               {scenario && <p className="text-xs text-muted-foreground">{scenario.description} Applies to documents submitted from now on.</p>}
             </div>
           )}
@@ -141,10 +144,7 @@ export function EInvoiceSettingsForm({
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="einv-reg-type">Registration type</Label>
-            <SelectNative id="einv-reg-type" disabled={!canConfigure} value={values.legalRegistrationType} onChange={(event) => set("legalRegistrationType", event.target.value)}>
-              <option value="">Choose…</option>
-              {SELLER_TYPES.map((type) => <option key={type.code} value={type.code}>{type.name}</option>)}
-            </SelectNative>
+            <Select id="einv-reg-type" ariaLabel="Registration type" disabled={!canConfigure} value={values.legalRegistrationType} onValueChange={(value) => set("legalRegistrationType", value)} options={REGISTRATION_TYPE_OPTIONS} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="einv-reg-authority">{values.legalRegistrationType === "PAS" ? "Passport issuing country (ISO code)" : "Issuing authority"}</Label>
@@ -169,17 +169,11 @@ export function EInvoiceSettingsForm({
               <Label htmlFor="einv-payment">Payment method</Label>
               <InfoTip label="About payment method">Used when an invoice doesn&apos;t name its own payment method.</InfoTip>
             </div>
-            <SelectNative id="einv-payment" disabled={!canConfigure} value={values.defaultPaymentMeansCode} onChange={(event) => set("defaultPaymentMeansCode", event.target.value)}>
-              <option value="">None</option>
-              {PAYMENT_MEANS_CODES.map((means) => <option key={means.code} value={means.code}>{means.name}</option>)}
-            </SelectNative>
+            <Select id="einv-payment" ariaLabel="Payment method" disabled={!canConfigure} value={values.defaultPaymentMeansCode} onValueChange={(value) => set("defaultPaymentMeansCode", value)} options={PAYMENT_MEANS_OPTIONS} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="einv-bank">Pay into</Label>
-            <SelectNative id="einv-bank" disabled={!canConfigure} value={values.defaultPaymentBankAccountId} onChange={(event) => set("defaultPaymentBankAccountId", event.target.value)}>
-              <option value="">None</option>
-              {bankAccounts.map((bank) => <option key={bank.id} value={bank.id}>{bank.name}{bank.iban ? ` · ${bank.iban}` : " · no IBAN"}</option>)}
-            </SelectNative>
+            <Select searchable id="einv-bank" ariaLabel="Pay into" disabled={!canConfigure} value={values.defaultPaymentBankAccountId} onValueChange={(value) => set("defaultPaymentBankAccountId", value)} options={[{ value: "", label: "None" }, ...bankAccounts.map((bank) => ({ value: bank.id, label: `${bank.name}${bank.iban ? ` · ${bank.iban}` : " · no IBAN"}` }))]} />
             {values.defaultPaymentMeansCode === "30" && !bankAccounts.find((bank) => bank.id === values.defaultPaymentBankAccountId)?.iban && <p className="text-xs text-warning">Credit transfer needs a bank account with an IBAN.</p>}
           </div>
         </div>

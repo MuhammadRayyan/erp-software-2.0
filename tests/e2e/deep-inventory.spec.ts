@@ -51,7 +51,7 @@ test.describe('Deep Inventory Testing', () => {
     await page.getByRole('link', { name: 'Adjust Stock' }).first().click();
     await selectComboboxOption(page, page.getByLabel(/inventory item/i), item);
     await page.getByLabel(/quantity change/i).fill('-2');
-    await page.getByLabel(/reason/i).selectOption({ label: 'Damaged' });
+    await selectComboboxOption(page, page.getByLabel(/reason/i), 'Damaged');
     await page.getByRole('button', { name: /post adjustment/i }).click();
     await expect(page.getByText('POSTED').first()).toBeVisible();
 

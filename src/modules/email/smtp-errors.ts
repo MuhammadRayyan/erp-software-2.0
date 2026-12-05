@@ -141,6 +141,20 @@ export function describeSmtpError(
     };
   }
   // Errors after sign-in, while sending the message.
+  if (text.includes("5.7.0") && (text.includes("security issue") || text.includes("blocked")) || text.includes("blockedmessage")) {
+    return {
+      stage: "send",
+      message: "The mail provider blocked the message because an attachment looks unsafe to it, usually a program or script inside a zip file, or a password-protected archive. Remove that file and send again.",
+      detail,
+    };
+  }
+  if (text.includes("5.3.4") || (responseCode === 552 && text.includes("size"))) {
+    return {
+      stage: "send",
+      message: "The message is larger than the mail server accepts. Remove some attachments and send again.",
+      detail,
+    };
+  }
   if (text.includes("sendasdenied") || text.includes("5.2.252") || text.includes("not owned by user") || responseCode === 553) {
     return {
       stage: "send",

@@ -9,7 +9,7 @@ import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/jour
 import { listCustomers } from "@/modules/customers/customer-service";
 import { getGeneralLedger } from "@/modules/reports/report-service";
 import { listSavedReports } from "@/modules/reports/saved-report-service";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { BackLink } from "@/components/back-link";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 
@@ -69,21 +69,25 @@ export default async function GeneralLedgerPage({
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
           Account
-          <SelectNative name="accountId" defaultValue={filters.accountId ?? ""} className="mt-1 block min-w-52 text-foreground">
-            <option value="">All accounts</option>
-            {accounts.map((account) => (
-              <option key={account.id} value={account.id}>{account.name}</option>
-            ))}
-          </SelectNative>
+          <Select searchable
+            key={filters.accountId ?? ""}
+            name="accountId"
+            ariaLabel="Account"
+            defaultValue={filters.accountId ?? ""}
+            options={[{ value: "", label: "All accounts" }, ...accounts.map((account) => ({ value: account.id, label: account.name }))]}
+            className="mt-1 min-w-52 text-foreground"
+          />
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
           Customer
-          <SelectNative name="customerId" defaultValue={filters.customerId ?? ""} className="mt-1 block min-w-48 text-foreground">
-            <option value="">All customers</option>
-            {customers.map((customer) => (
-              <option key={customer.id} value={customer.id}>{customer.name}</option>
-            ))}
-          </SelectNative>
+          <Select searchable
+            key={filters.customerId ?? ""}
+            name="customerId"
+            ariaLabel="Customer"
+            defaultValue={filters.customerId ?? ""}
+            options={[{ value: "", label: "All customers" }, ...customers.map((customer) => ({ value: customer.id, label: customer.name }))]}
+            className="mt-1 min-w-48 text-foreground"
+          />
         </label>
         <Button type="submit" variant="secondary">Apply</Button>
       </form>

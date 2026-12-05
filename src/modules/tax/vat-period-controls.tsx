@@ -15,8 +15,13 @@ import {
   reopenVatPeriodAction,
 } from "./actions";
 import { addDaysIso } from "./uae-vat-config";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { getBusinessTodayIso } from "@/core/format";
+
+const ADJUSTMENT_TYPE_OPTIONS = [
+  { value: "output_vat_adjustment", label: "Output VAT adjustment" },
+  { value: "input_vat_adjustment", label: "Input VAT adjustment" },
+];
 
 
 export function NewVatPeriodForm({ businessId }: { businessId: string }) {
@@ -110,7 +115,7 @@ export function VatAdjustmentForm({ businessId, periodId, disabled }: { business
     <h2 className="font-semibold">Manual VAT adjustment</h2>
     <p className="mt-1 text-sm text-muted-foreground">Calculated figures remain unchanged; adjustments are shown separately in Return Total.</p>
     <div className="mt-4 grid gap-3 md:grid-cols-5">
-      <div className="space-y-1"><Label htmlFor="vat-adjustment-type">Adjustment type</Label><SelectNative id="vat-adjustment-type"  value={values.reportBucket} onChange={(event) => setValues((current) => ({ ...current, reportBucket: event.target.value }))}><option value="output_vat_adjustment">Output VAT adjustment</option><option value="input_vat_adjustment">Input VAT adjustment</option></SelectNative></div>
+      <div className="space-y-1"><Label htmlFor="vat-adjustment-type">Adjustment type</Label><Select id="vat-adjustment-type" ariaLabel="Adjustment type" value={values.reportBucket} onValueChange={(value) => setValues((current) => ({ ...current, reportBucket: value }))} options={ADJUSTMENT_TYPE_OPTIONS} /></div>
       <div className="space-y-1"><Label htmlFor="vat-adjustment-net">Net amount</Label><Input id="vat-adjustment-net" value={values.amount} onChange={(event) => setValues((current) => ({ ...current, amount: event.target.value }))} inputMode="decimal" /></div>
       <div className="space-y-1"><Label htmlFor="vat-adjustment-vat">VAT amount</Label><Input id="vat-adjustment-vat" value={values.vatAmount} onChange={(event) => setValues((current) => ({ ...current, vatAmount: event.target.value }))} inputMode="decimal" /></div>
       <div className="space-y-1"><Label htmlFor="vat-adjustment-reason">Required reason</Label><Input id="vat-adjustment-reason" value={values.reason} onChange={(event) => setValues((current) => ({ ...current, reason: event.target.value }))} /></div>

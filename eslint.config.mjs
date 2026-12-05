@@ -26,5 +26,16 @@ export default defineConfig([
         ]
       }]
     }
+  },
+  {
+    // One dropdown look: Select / FormSelect (docs/DESIGN_SYSTEM.md, "Dropdowns").
+    files: ["src/**/*.tsx"],
+    ignores: ["src/components/ui/**"],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        selector: "JSXOpeningElement[name.name='select']",
+        message: "Use Select or FormSelect from \"@/components/ui/select\" (docs/DESIGN_SYSTEM.md, Dropdowns)."
+      }]
+    }
   }
 ]);

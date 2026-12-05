@@ -13,7 +13,7 @@ import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { SelectNative } from "@/components/ui/select-native";
+import { FormSelect } from "@/components/ui/select";
 import { saveInventoryItemAction } from "./actions";
 import { inventoryItemInputSchema, type InventoryItemInput } from "./inventory-item-input";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
@@ -24,6 +24,12 @@ import { ItemReadinessHints } from "@/modules/einvoicing/ui/readiness-hints";
 type AccountOption = { id: string; name: string };
 
 type UnitOption = { id: string; code: string; name: string };
+
+const ITEM_TYPE_OPTIONS = [
+  { value: "G", label: "Goods" },
+  { value: "S", label: "Services" },
+  { value: "B", label: "Goods and services" },
+];
 
 export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAccounts, expenseAccounts, units, initial }: { businessId: string; itemId?: string; salesAccounts: AccountOption[]; assetAccounts: AccountOption[]; expenseAccounts: AccountOption[]; units: UnitOption[]; initial: InventoryItemInput }) {
   const [serverError, setServerError] = useState("");
@@ -48,13 +54,13 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
     <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Item details</h2><div className="mt-5 grid gap-5 md:grid-cols-3">
       <div className="space-y-1.5"><Label htmlFor="sku">SKU <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="sku" {...register("sku")} {...fieldErrorProps("sku", errors.sku)} /><FieldError name="sku" message={errors.sku?.message} /></div>
       <div className="space-y-1.5 md:col-span-2"><Label htmlFor="name">Item name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
-      <div className="space-y-1.5"><Label htmlFor="unitId">Unit</Label><SelectNative id="unitId" {...register("unitId")} {...fieldErrorProps("unitId", errors.unitId)}><option value="">Choose unit</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} — {unit.name}</option>)}</SelectNative><FieldError name="unitId" message={errors.unitId?.message} /></div>
+      <div className="space-y-1.5"><Label htmlFor="unitId">Unit</Label><FormSelect searchable control={control} name="unitId" id="unitId" ariaLabel="Unit" ariaDescribedBy={errors.unitId ? fieldErrorId("unitId") : undefined} options={[{ value: "", label: "Choose unit" }, ...units.map((unit) => ({ value: unit.id, label: `${unit.code} — ${unit.name}` }))]} /><FieldError name="unitId" message={errors.unitId?.message} /></div>
       <div className="space-y-1.5"><Label htmlFor="salesPrice">Sales price <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="salesPrice" inputMode="decimal" {...register("salesPrice")} {...fieldErrorProps("salesPrice", errors.salesPrice)} /><FieldError name="salesPrice" message={errors.salesPrice?.message} /></div>
       <div className="space-y-1.5"><Label htmlFor="purchasePrice">Purchase price <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="purchasePrice" inputMode="decimal" {...register("purchasePrice")} {...fieldErrorProps("purchasePrice", errors.purchasePrice)} /><FieldError name="purchasePrice" message={errors.purchasePrice?.message} /></div>
       <div className="space-y-1.5 md:col-span-3"><Label htmlFor="description">Description <span className="font-normal text-muted-foreground">(optional)</span></Label><Textarea id="description" rows={3} {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} /></div>
     </div></section>
     <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">E-invoicing</h2><p className="mt-1 text-xs text-muted-foreground">Used on UAE e-invoices (PINT AE). Goods need an HS code; services need a service accounting code (SAC).</p><div className="mt-5 grid gap-5 md:grid-cols-3">
-      <div className="space-y-1.5"><Label htmlFor="itemType">Item type</Label><SelectNative id="itemType" {...register("itemType")}><option value="G">Goods</option><option value="S">Services</option><option value="B">Goods and services</option></SelectNative></div>
+      <div className="space-y-1.5"><Label htmlFor="itemType">Item type</Label><FormSelect control={control} name="itemType" id="itemType" ariaLabel="Item type" options={ITEM_TYPE_OPTIONS} /></div>
       <div className="space-y-1.5"><Label htmlFor="hsCode">HS code <span className="font-normal text-muted-foreground">(goods)</span></Label><Input id="hsCode" inputMode="numeric" placeholder="e.g. 847130" {...register("hsCode")} {...fieldErrorProps("hsCode", errors.hsCode)} /><FieldError name="hsCode" message={errors.hsCode?.message} /></div>
       <div className="space-y-1.5"><Label htmlFor="serviceAccountingCode">Service accounting code <span className="font-normal text-muted-foreground">(services)</span></Label><Input id="serviceAccountingCode" placeholder="e.g. 998313" {...register("serviceAccountingCode")} {...fieldErrorProps("serviceAccountingCode", errors.serviceAccountingCode)} /><FieldError name="serviceAccountingCode" message={errors.serviceAccountingCode?.message} /></div>
       <div className="md:col-span-3"><ItemReadinessHints control={control} /></div>

@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import type { BankRule, BankRuleDirection, BankRuleMatchField, BankRuleMatchType } from "@/modules/banking/bank-rule-service";
 import {
   deleteBankRuleAction,
@@ -38,6 +38,22 @@ import { Callout } from "@/components/ui/callout";
 type AccountOption = { id: string; name: string; type: string };
 type TaxCodeOption = { id: string; name: string; rateBasisPoints: number };
 type BankAccountOption = { id: string; name: string; currency_code: string };
+
+const DIRECTION_OPTIONS = [
+  { value: "money_out", label: "Money Out (Payment)" },
+  { value: "money_in", label: "Money In (Receipt)" },
+  { value: "both", label: "Both (Any)" },
+];
+const MATCH_FIELD_OPTIONS = [
+  { value: "description", label: "Description" },
+  { value: "reference", label: "Reference" },
+  { value: "any", label: "Description or Reference" },
+];
+const MATCH_TYPE_OPTIONS = [
+  { value: "contains", label: "Contains (substring)" },
+  { value: "exact", label: "Exact Match" },
+  { value: "starts_with", label: "Starts With" },
+];
 
 export function BankRulesManager({
   businessId,
@@ -415,35 +431,28 @@ export function BankRulesManager({
                   <Label htmlFor="rule-direction" className="text-xs font-semibold">
                     Direction
                   </Label>
-                  <SelectNative
+                  <Select
                     id="rule-direction"
+                    ariaLabel="Direction"
+                    size="sm"
                     value={direction}
-                    onChange={(e) => setDirection(e.target.value as BankRuleDirection)}
-                    className="h-8.5 text-xs"
-                  >
-                    <option value="money_out">Money Out (Payment)</option>
-                    <option value="money_in">Money In (Receipt)</option>
-                    <option value="both">Both (Any)</option>
-                  </SelectNative>
+                    onValueChange={(value) => setDirection(value as BankRuleDirection)}
+                    options={DIRECTION_OPTIONS}
+                  />
                 </div>
 
                 <div className="space-y-1">
                   <Label htmlFor="rule-bank-account" className="text-xs font-semibold">
                     Bank Account Scope
                   </Label>
-                  <SelectNative
+                  <Select searchable
                     id="rule-bank-account"
+                    ariaLabel="Bank Account Scope"
+                    size="sm"
                     value={bankAccountId}
-                    onChange={(e) => setBankAccountId(e.target.value)}
-                    className="h-8.5 text-xs"
-                  >
-                    <option value="all">All Bank Accounts</option>
-                    {bankAccounts.map((ba) => (
-                      <option key={ba.id} value={ba.id}>
-                        {ba.name} ({ba.currency_code})
-                      </option>
-                    ))}
-                  </SelectNative>
+                    onValueChange={setBankAccountId}
+                    options={[{ value: "all", label: "All Bank Accounts" }, ...bankAccounts.map((ba) => ({ value: ba.id, label: `${ba.name} (${ba.currency_code})` }))]}
+                  />
                 </div>
               </div>
 
@@ -456,30 +465,26 @@ export function BankRulesManager({
                 <div className="grid grid-cols-2 gap-2.5">
                   <div className="space-y-1">
                     <Label htmlFor="rule-match-field" className="text-[11px] text-muted-foreground">Match In</Label>
-                    <SelectNative
+                    <Select
                       id="rule-match-field"
+                      ariaLabel="Match In"
+                      size="sm"
                       value={matchField}
-                      onChange={(e) => setMatchField(e.target.value as BankRuleMatchField)}
-                      className="h-8 text-xs bg-surface"
-                    >
-                      <option value="description">Description</option>
-                      <option value="reference">Reference</option>
-                      <option value="any">Description or Reference</option>
-                    </SelectNative>
+                      onValueChange={(value) => setMatchField(value as BankRuleMatchField)}
+                      options={MATCH_FIELD_OPTIONS}
+                    />
                   </div>
 
                   <div className="space-y-1">
                     <Label htmlFor="rule-match-type" className="text-[11px] text-muted-foreground">Condition</Label>
-                    <SelectNative
+                    <Select
                       id="rule-match-type"
+                      ariaLabel="Condition"
+                      size="sm"
                       value={matchType}
-                      onChange={(e) => setMatchType(e.target.value as BankRuleMatchType)}
-                      className="h-8 text-xs bg-surface"
-                    >
-                      <option value="contains">Contains (substring)</option>
-                      <option value="exact">Exact Match</option>
-                      <option value="starts_with">Starts With</option>
-                    </SelectNative>
+                      onValueChange={(value) => setMatchType(value as BankRuleMatchType)}
+                      options={MATCH_TYPE_OPTIONS}
+                    />
                   </div>
                 </div>
 
@@ -504,38 +509,28 @@ export function BankRulesManager({
                   <Label htmlFor="rule-target-account" className="text-xs font-semibold">
                     Target GL Account *
                   </Label>
-                  <SelectNative
+                  <Select searchable
                     id="rule-target-account"
+                    ariaLabel="Target GL Account"
+                    size="sm"
                     value={targetAccountId}
-                    onChange={(e) => setTargetAccountId(e.target.value)}
-                    className="h-8.5 text-xs"
-                    required
-                  >
-                    {accounts.map((acct) => (
-                      <option key={acct.id} value={acct.id}>
-                        {acct.name} ({acct.type})
-                      </option>
-                    ))}
-                  </SelectNative>
+                    onValueChange={setTargetAccountId}
+                    options={accounts.map((acct) => ({ value: acct.id, label: `${acct.name} (${acct.type})` }))}
+                  />
                 </div>
 
                 <div className="space-y-1">
                   <Label htmlFor="rule-target-tax" className="text-xs font-semibold">
                     Tax Code
                   </Label>
-                  <SelectNative
+                  <Select searchable
                     id="rule-target-tax"
+                    ariaLabel="Tax Code"
+                    size="sm"
                     value={targetTaxCodeId}
-                    onChange={(e) => setTargetTaxCodeId(e.target.value)}
-                    className="h-8.5 text-xs"
-                  >
-                    <option value="none">No VAT (0%)</option>
-                    {taxCodes.map((tc) => (
-                      <option key={tc.id} value={tc.id}>
-                        {tc.name} ({tc.rateBasisPoints / 100}%)
-                      </option>
-                    ))}
-                  </SelectNative>
+                    onValueChange={setTargetTaxCodeId}
+                    options={[{ value: "none", label: "No VAT (0%)" }, ...taxCodes.map((tc) => ({ value: tc.id, label: `${tc.name} (${tc.rateBasisPoints / 100}%)` }))]}
+                  />
                 </div>
               </div>
 

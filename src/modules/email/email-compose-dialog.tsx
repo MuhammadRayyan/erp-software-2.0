@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Eye, ExternalLink, Mail, Paperclip, PenLine, Send } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Eye, ExternalLink, FileText, Mail, Paperclip, PenLine, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
@@ -12,7 +12,8 @@ import { Input } from "@/components/ui/input";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { FormError } from "@/components/form-error";
 import { cn } from "@/lib/cn";
-import { sendDocumentEmailAction } from "./actions";
+import { getEmailAttachmentLimitAction, sendDocumentEmailAction, type SendDocumentEmailResult } from "./actions";
+import { MAX_EXTRA_ATTACHMENTS, archiveRejection, attachmentRejection, formatFileSize, isZipName, type EmailAttachmentLimit } from "./attachment-rules";
 import { documentEmailLabel } from "./email-document-labels";
 import { renderEmail } from "./email-layout";
 import type { DocumentEmailDefaults } from "./email-defaults";
@@ -56,6 +57,11 @@ export function DocumentEmailDialog({
   const [editorKey, setEditorKey] = useState(0);
   const [attachPdf, setAttachPdf] = useState(true);
   const [sendCopyToMe, setSendCopyToMe] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+  const [limit, setLimit] = useState<EmailAttachmentLimit | null>(null);
+  const [pdfSize, setPdfSize] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
@@ -77,9 +83,45 @@ export function DocumentEmailDialog({
     setEditorKey((key) => key + 1);
     setAttachPdf(true);
     setSendCopyToMe(false);
+    setFiles([]);
+    setPdfSize(null);
     setPreview(false);
     setError("");
     setFieldErrors({});
+  }
+
+  // The sending limit (from the mail server) and the PDF's size, once the window opens.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    if (!limit) getEmailAttachmentLimitAction(businessId).then((value) => { if (!cancelled) setLimit(value); }).catch(() => undefined);
+    if (withPdf && pdfSize === null) {
+      fetch(pdfUrl).then((response) => (response.ok ? response.blob() : null)).then((blob) => { if (!cancelled && blob) setPdfSize(blob.size); }).catch(() => undefined);
+    }
+    return () => { cancelled = true; };
+  }, [open, limit, withPdf, pdfSize, pdfUrl, businessId]);
+
+  const usedBytes = files.reduce((sum, file) => sum + file.size, withPdf && attachPdf ? pdfSize ?? 0 : 0);
+
+  /** Adds files in order while they fit; says which were left out and why. Zips are opened to check what is inside. */
+  async function addFiles(list: FileList | File[]) {
+    const added: File[] = [];
+    const refused: string[] = [];
+    let used = usedBytes;
+    for (const file of Array.from(list)) {
+      const rejection = attachmentRejection(file.name, file.size)
+        ?? (isZipName(file.name) ? archiveRejection(file.name, new Uint8Array(await file.arrayBuffer())) : null);
+      if (rejection) refused.push(rejection);
+      else if (files.length + added.length >= MAX_EXTRA_ATTACHMENTS) refused.push(`${file.name}: up to ${MAX_EXTRA_ATTACHMENTS} files can be added.`);
+      else if (files.some((existing) => existing.name === file.name && existing.size === file.size)) continue;
+      else if (limit && used + file.size > limit.maxBytes) refused.push(`${file.name} (${formatFileSize(file.size)}) doesn't fit: the limit is ${formatFileSize(limit.maxBytes)} per email.`);
+      else {
+        added.push(file);
+        used += file.size;
+      }
+    }
+    if (added.length) setFiles((current) => [...current, ...added]);
+    if (refused.length) toast.error(refused.length === 1 ? "A file wasn't attached" : `${refused.length} files weren't attached`, { description: refused.join("\n"), duration: 10_000 });
   }
 
   const clearFieldError = (field: string) =>
@@ -122,20 +164,27 @@ export function DocumentEmailDialog({
       showErrors(errors);
       return;
     }
+    if (limit && limit.maxBytes > 0 && usedBytes > limit.maxBytes) {
+      setError(`The attachments come to ${formatFileSize(usedBytes)}; the limit is ${formatFileSize(limit.maxBytes)} per email. Remove some files.`);
+      return;
+    }
     setFieldErrors({});
     onOpenChange(false);
 
     const toastId = toast.loading(`Sending ${documentNumber}…`);
     const releaseGuard = holdPageWhileSending();
-    sendDocumentEmailAction(businessId, documentType, documentId, documentNumber, {
-      to,
-      cc,
-      bcc,
-      sendCopyToMe,
-      subject,
-      messageHtml,
-      attachPdf: withPdf ? attachPdf : false,
-    })
+    const payload = { to, cc, bcc, sendCopyToMe, subject, messageHtml, attachPdf: withPdf ? attachPdf : false };
+    // Added files go as an upload (too large for an action); otherwise the action.
+    const sending: Promise<SendDocumentEmailResult> = files.length
+      ? (() => {
+          const form = new FormData();
+          form.set("payload", JSON.stringify({ ...payload, documentNumber }));
+          for (const file of files) form.append("attachments", file, file.name);
+          return fetch(`/api/businesses/${businessId}/documents/${documentType}/${documentId}/email`, { method: "POST", body: form })
+            .then((response) => response.json() as Promise<SendDocumentEmailResult>);
+        })()
+      : sendDocumentEmailAction(businessId, documentType, documentId, documentNumber, payload);
+    sending
       .then((result) => {
         if (!result.ok) {
           // Nothing was sent (e.g. the PDF could not be made). Keep the draft so it can be fixed.
@@ -184,7 +233,7 @@ export function DocumentEmailDialog({
         documentLabel: documentEmailLabel(documentType),
         documentNumber,
         messageHtml,
-        attachmentName: withPdf && attachPdf ? fileName : null,
+        attachmentName: [withPdf && attachPdf ? fileName : null, ...files.map((file) => file.name)].filter(Boolean).join(", ") || null,
       })
     : "";
 
@@ -297,33 +346,72 @@ export function DocumentEmailDialog({
             {fieldErrors.messageHtml?.[0] ? <p className="field-error">{fieldErrors.messageHtml[0]}</p> : null}
           </div>
 
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-            {withPdf ? (
-              <div className="flex items-center gap-2.5 text-sm">
-                <Checkbox id="email-attach" checked={attachPdf} onCheckedChange={(value) => setAttachPdf(value === true)} />
-                <label htmlFor="email-attach" className="flex cursor-pointer items-center gap-1.5">
-                  <Paperclip className="size-4 text-muted-foreground" />
-                  Attach <span className="font-medium">{fileName}</span>
-                </label>
-                <a
-                  href={pdfUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                >
-                  View
-                  <ExternalLink className="size-3" />
-                </a>
-              </div>
-            ) : (
-              <span />
-            )}
-            <div className="flex items-center gap-2.5 text-sm">
-              <Checkbox id="email-copy-me" checked={sendCopyToMe} onCheckedChange={(value) => setSendCopyToMe(value === true)} />
-              <label htmlFor="email-copy-me" className="cursor-pointer">
-                Send me a copy
-              </label>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[13px] font-medium text-foreground">Attachments</span>
+              {limit && limit.maxBytes > 0 ? (
+                <span className={cn("text-xs tabular-nums", usedBytes > limit.maxBytes ? "text-danger" : "text-muted-foreground")}>
+                  {formatFileSize(usedBytes)} of {formatFileSize(limit.maxBytes)}
+                </span>
+              ) : null}
             </div>
+            <ul className="divide-y divide-border rounded-md border border-border">
+              {withPdf ? (
+                <li className="flex items-center gap-2.5 px-3 py-2 text-sm">
+                  <Checkbox id="email-attach" checked={attachPdf} onCheckedChange={(value) => setAttachPdf(value === true)} aria-label={`Attach ${fileName}`} />
+                  <label htmlFor="email-attach" className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5">
+                    <Paperclip className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate font-medium">{fileName}</span>
+                  </label>
+                  {pdfSize !== null ? <span className="text-xs tabular-nums text-muted-foreground">{formatFileSize(pdfSize)}</span> : null}
+                  <a href={pdfUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                    View
+                    <ExternalLink className="size-3" />
+                  </a>
+                </li>
+              ) : null}
+              {files.map((file, index) => (
+                <li key={`${file.name}-${index}`} className="flex items-center gap-2.5 px-3 py-2 text-sm">
+                  <FileText className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                  <span className="text-xs tabular-nums text-muted-foreground">{formatFileSize(file.size)}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${file.name}`}
+                    onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
+                    className="rounded p-0.5 text-muted-foreground hover:bg-surface-muted hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </li>
+              ))}
+              <li
+                onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(event) => { event.preventDefault(); setDragging(false); if (event.dataTransfer.files.length) void addFiles(event.dataTransfer.files); }}
+                className={cn("flex items-center justify-center gap-1.5 px-3 py-3 text-sm text-muted-foreground transition-colors", dragging && "bg-accent text-accent-foreground")}
+              >
+                Drop files here or
+                <button type="button" className="font-medium text-primary hover:underline" onClick={() => fileInput.current?.click()}>
+                  browse
+                </button>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  multiple
+                  hidden
+                  aria-label="Add attachments"
+                  onChange={(event) => { if (event.target.files?.length) void addFiles(Array.from(event.target.files)); event.target.value = ""; }}
+                />
+              </li>
+            </ul>
+          </div>
+
+          <div className="flex items-center gap-2.5 text-sm">
+            <Checkbox id="email-copy-me" checked={sendCopyToMe} onCheckedChange={(value) => setSendCopyToMe(value === true)} />
+            <label htmlFor="email-copy-me" className="cursor-pointer">
+              Send me a copy
+            </label>
           </div>
 
           {error ? <FormError message={error} /> : null}

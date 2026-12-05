@@ -12,8 +12,10 @@ import { updateBusinessProfileAction } from "./actions";
 import { LogoField } from "./logo-field";
 import type { BusinessProfileInput } from "./business-profile-input";
 import type { ResolvedBusinessProfile } from "./business-profile-service";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { COUNTRY_OPTIONS, EMIRATE_OPTIONS, countries, emirateLabel, parseEmirate } from "@/modules/einvoicing/domain/codelists";
+
+const EMIRATE_SELECT_OPTIONS = [{ value: "", label: "Choose emirate" }, ...EMIRATE_OPTIONS.map((e) => ({ value: e.value, label: e.label }))];
 
 
 export function BusinessProfileForm({
@@ -315,15 +317,14 @@ export function BusinessProfileForm({
           <div className="space-y-1.5">
             <Label htmlFor="stateOrEmirate">{values.countryCode === "AE" ? "Emirate" : "State / Province"}</Label>
             {values.countryCode === "AE" ? (
-              <SelectNative
+              <Select
                 id="stateOrEmirate"
+                ariaLabel="Emirate"
                 value={parseEmirate(values.stateOrEmirate) ?? ""}
-                onChange={(e) => setValues({ ...values, stateOrEmirate: e.target.value })}
+                onValueChange={(value) => setValues({ ...values, stateOrEmirate: value })}
                 disabled={!isAdmin}
-              >
-                <option value="">Choose emirate</option>
-                {EMIRATE_OPTIONS.map((e) => <option key={e.value} value={e.value}>{e.label}</option>)}
-              </SelectNative>
+                options={EMIRATE_SELECT_OPTIONS}
+              />
             ) : (
               <Input
                 id="stateOrEmirate"
@@ -347,19 +348,19 @@ export function BusinessProfileForm({
 
           <div className="space-y-1.5">
             <Label htmlFor="country">Country</Label>
-            <SelectNative
+            <Select searchable
               id="country"
+              ariaLabel="Country"
               value={values.countryCode}
-              onChange={(e) => setValues({
+              onValueChange={(value) => setValues({
                 ...values,
-                countryCode: e.target.value,
-                country: countries.name(e.target.value) ?? e.target.value,
-                stateOrEmirate: e.target.value === "AE" ? (parseEmirate(values.stateOrEmirate) ?? "") : values.stateOrEmirate,
+                countryCode: value,
+                country: countries.name(value) ?? value,
+                stateOrEmirate: value === "AE" ? (parseEmirate(values.stateOrEmirate) ?? "") : values.stateOrEmirate,
               })}
               disabled={!isAdmin}
-            >
-              {COUNTRY_OPTIONS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-            </SelectNative>
+              options={COUNTRY_OPTIONS}
+            />
           </div>
         </div>
       </section>

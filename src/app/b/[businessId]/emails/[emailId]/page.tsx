@@ -9,6 +9,7 @@ import { getSentEmail } from "@/modules/email/email-service";
 import { parseMailboxes } from "@/modules/email/email-driver";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getRelatedDocumentPath } from "@/modules/email/email-links";
+import { sentAttachmentNames } from "@/modules/email/attachment-rules";
 
 export const metadata = { title: "Sent Email" };
 
@@ -26,6 +27,7 @@ export default async function SentEmailViewPage({ params }: { params: Promise<{ 
   if (!email) notFound();
   const to = parseMailboxes(email.toAddresses);
   const cc = parseMailboxes(email.ccAddresses);
+  const attachments = sentAttachmentNames(email.attachmentFilename);
   const bcc = parseMailboxes(email.bccAddresses ?? "");
   const documentPath = getRelatedDocumentPath(businessId, email.relatedEntityType, email.relatedEntityId);
 
@@ -83,16 +85,6 @@ export default async function SentEmailViewPage({ params }: { params: Promise<{ 
               <dd className="mt-1 text-foreground">{displayMailbox(bcc)}</dd>
             </div>
           ) : null}
-          {email.attachmentFilename && (
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Attachment</dt>
-              <dd className="mt-1 inline-flex items-center gap-1.5 text-foreground">
-                <Paperclip className="size-3.5 text-muted-foreground" />
-                {email.attachmentFilename}
-                <span className="text-xs text-muted-foreground">· {formatBytes(email.attachmentSizeBytes)}</span>
-              </dd>
-            </div>
-          )}
           <div>
             <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Message-ID</dt>
             <dd className="mt-1 text-xs text-muted-foreground tabular break-all">{email.messageId}</dd>
@@ -111,6 +103,23 @@ export default async function SentEmailViewPage({ params }: { params: Promise<{ 
           className="h-[600px] w-full bg-white"
         />
       </section>
+
+      {attachments.length ? (
+        <section aria-label="Attachments" className="mt-5 rounded-lg border border-border bg-surface-raised overflow-hidden">
+          <header className="flex items-center justify-between border-b border-border bg-surface-muted/40 px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <span>Attachments ({attachments.length})</span>
+            <span className="normal-case tracking-normal">{formatBytes(email.attachmentSizeBytes)} in total</span>
+          </header>
+          <ul className="divide-y divide-border">
+            {attachments.map((name, index) => (
+              <li key={`${name}-${index}`} className="flex items-center gap-2 px-4 py-2.5 text-sm text-foreground">
+                <Paperclip className="size-4 shrink-0 text-muted-foreground" />
+                <span className="break-all">{name}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

@@ -31,7 +31,7 @@ test.describe('Evaluation Suite D: Document Lifecycle Transitions', () => {
     await page.waitForTimeout(2000);
     await selectComboboxOption(page, page.getByLabel(/inventory item/i), itemName);
     await page.getByLabel(/quantity change/i).fill('10');
-    await page.getByLabel(/reason/i).selectOption({ label: 'Opening Balance' });
+    await selectComboboxOption(page, page.getByLabel(/reason/i), 'Opening Balance');
     await page.getByLabel(/unit cost/i).fill('50.00');
     await page.getByRole('button', { name: /post adjustment/i }).click();
     await expect(page.getByText('POSTED').first()).toBeVisible({ timeout: 15000 });

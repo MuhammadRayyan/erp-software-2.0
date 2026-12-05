@@ -22,9 +22,13 @@ export interface ComboboxOption {
   badge?: string;
   keywords?: string[];
   disabled?: boolean;
+  /** Consecutive options with the same group render under that heading (non-virtualized lists only). */
+  group?: string;
 }
 
 const VIRTUALIZATION_THRESHOLD = 40;
+/** Select: fixed lists longer than this get a search box. */
+export const COMBOBOX_SEARCH_THRESHOLD = 10;
 const ESTIMATED_OPTION_HEIGHT = 36;
 
 export interface ComboboxCreateAction {
@@ -148,6 +152,16 @@ export function filterComboboxOptions(options: ComboboxOption[], search: string)
   });
 }
 
+function groupConsecutiveOptions(options: ComboboxOption[]) {
+  const runs: { group?: string; options: ComboboxOption[] }[] = [];
+  for (const opt of options) {
+    const last = runs[runs.length - 1];
+    if (last && last.group === opt.group) last.options.push(opt);
+    else runs.push({ group: opt.group, options: [opt] });
+  }
+  return runs;
+}
+
 export function Combobox({
   options,
   value,
@@ -159,7 +173,7 @@ export function Combobox({
   emptyText = "No matching option.",
   clearLabel = "Clear selection",
   allowClear = false,
-  searchable = true,
+  searchable: searchableProp,
   createAction,
   disabled = false,
   size = "default",
@@ -176,6 +190,9 @@ export function Combobox({
   onKeyDown,
 }: ComboboxProps) {
   "use no memo";
+  // Record pickers (customers, items, documents…) always search, so a name or
+  // number can be typed or pasted; Select turns it off for short fixed lists.
+  const searchable = searchableProp ?? true;
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const triggerRef = React.useRef<HTMLButtonElement>(null);
@@ -328,7 +345,23 @@ export function Combobox({
                 setOpen(true);
                 return;
               }
+              // Typing on the closed field starts a search with that letter.
+              if (!disabled && !open && searchable && event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                event.preventDefault();
+                setSearch(event.key);
+                setOpen(true);
+                return;
+              }
               onKeyDown?.(event);
+            }}
+            onPaste={(event) => {
+              // Pasting a number or name on the closed field searches for it.
+              if (disabled || open || !searchable) return;
+              const text = event.clipboardData.getData("text").trim();
+              if (!text) return;
+              event.preventDefault();
+              setSearch(text.split(/\r?\n/)[0].slice(0, 200));
+              setOpen(true);
             }}
             className={cn(
               "flex w-full min-w-0 items-center justify-between gap-1.5 text-left hover:border-primary/50",
@@ -494,7 +527,11 @@ export function Combobox({
               ) : (
                 <>
                   <CommandEmpty>{emptyText}</CommandEmpty>
-                  <CommandGroup>{filteredOptions.map(renderOption)}</CommandGroup>
+                  {groupConsecutiveOptions(filteredOptions).map((run, index) => (
+                    <CommandGroup key={`${run.group ?? ""}-${index}`} heading={run.group}>
+                      {run.options.map(renderOption)}
+                    </CommandGroup>
+                  ))}
                 </>
               )}
             </CommandList>

@@ -6,7 +6,7 @@ import { Coins, LoaderCircle, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 import {
   DialogRoot,
@@ -186,18 +186,16 @@ export function ApplyAdvanceCreditDialog({
 
               <div className="space-y-1.5">
                 <Label htmlFor="advanceCreditSource">{labels.selectLabel}</Label>
-                <SelectNative
+                <Select searchable
                   id="advanceCreditSource"
+                  ariaLabel={labels.selectLabel}
                   value={effectiveSelectedId}
-                  onChange={(e) => handleSelectionChange(e.target.value)}
-                >
-                  {items.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.number} ({formatDate(item.date)}) · Available:{" "}
-                      {formatMoney(item.unallocatedAmountMinor, item.currencyCode, minorUnit)}
-                    </option>
-                  ))}
-                </SelectNative>
+                  onValueChange={handleSelectionChange}
+                  options={items.map((item) => ({
+                    value: item.id,
+                    label: `${item.number} (${formatDate(item.date)}) · Available: ${formatMoney(item.unallocatedAmountMinor, item.currencyCode, minorUnit)}`,
+                  }))}
+                />
               </div>
 
               <div className="rounded-md border border-border bg-surface-muted/50 p-3 text-xs space-y-1.5">

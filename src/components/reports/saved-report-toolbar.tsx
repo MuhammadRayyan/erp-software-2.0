@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select-native";
+import { Select } from "@/components/ui/select";
 import {
   deleteCustomReportViewAction,
   saveCustomReportViewAction,
@@ -113,19 +113,18 @@ export function SavedReportToolbar({
       {savedViews.length > 0 && (
         <div className="flex items-center gap-1.5">
           <BookmarkCheck className="size-4 text-muted-foreground" />
-          <SelectNative
-            aria-label="Load saved report view"
-            value={activeViewId ?? ""}
-            onChange={(e) => loadView(e.target.value)}
-            className="h-9 w-48 text-xs"
-          >
-            <option value="">Saved views ({savedViews.length})</option>
-            {savedViews.map((view) => (
-              <option key={view.id} value={view.id}>
-                {view.name}
-              </option>
-            ))}
-          </SelectNative>
+          <div className="w-48">
+            <Select
+              ariaLabel="Load saved report view"
+              value={activeViewId ?? ""}
+              onValueChange={loadView}
+              options={[
+                { value: "", label: `Saved views (${savedViews.length})` },
+                ...savedViews.map((view) => ({ value: view.id, label: view.name })),
+              ]}
+              className="h-9 text-xs"
+            />
+          </div>
         </div>
       )}
 

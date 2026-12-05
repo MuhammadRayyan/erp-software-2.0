@@ -55,7 +55,7 @@ test.describe('Evaluation Suite A: Inventory Integrity', () => {
     await page.waitForTimeout(2000);
     await selectComboboxOption(page, page.getByLabel(/inventory item/i), itemName);
     await page.getByLabel(/quantity change/i).fill('10');
-    await page.getByLabel(/reason/i).selectOption({ label: 'Stock count correction' }); // Not Opening Balance
+    await selectComboboxOption(page, page.getByLabel(/reason/i), 'Stock count correction'); // Not Opening Balance
     await page.getByRole('button', { name: /post adjustment/i }).click();
 
     // 3. Assert error
