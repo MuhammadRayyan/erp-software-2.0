@@ -496,7 +496,7 @@ export function PurchaseInvoiceForm({
           taxCodes={taxCodes}
           currencyCode={currencyCode}
           minorUnit={minorUnit}
-          creditLabel="Supplier prepayment"
+          creditLabel="Supplier credit"
           baseCurrencyCode={currency}
           baseMinorUnit={baseMinorUnit}
           exchangeRateToBase={exchangeRateToBase}

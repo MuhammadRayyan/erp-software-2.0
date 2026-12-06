@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatMoney } from "@/core/format";
+import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { getPartyCreditOverview } from "@/modules/settlement/party-credit-service";
+import { PartyCreditOverview } from "@/modules/settlement/party-credit-overview";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatCustomFieldValue } from "@/modules/custom-fields/custom-field-display";
 import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
@@ -33,6 +35,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
   const invoices = listInvoicesForCustomer(businessId, user.id, customerId);
   const receipts = listReceiptsForCustomer(businessId, user.id, customerId);
   const summary = getCustomerAccountingSummary(businessId, user.id, customerId);
+  const credit = getPartyCreditOverview(businessId, user.id, "customer", customerId);
   const canViewProjects = access.modules.includes("projects");
   const projects = canViewProjects ? listProjects(businessId, user.id, customerId) : [];
   const currency = access.business.currency;
@@ -50,6 +53,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
       <div className="flex flex-wrap gap-2"><Button press permission={"edit"} asChild variant="secondary"><Link href={`/b/${businessId}/customers/${customerId}/edit`}><Pencil className="size-4" /> Edit</Link></Button><Button asChild variant="secondary"><Link href={`/b/${businessId}/customers/${customerId}/statement`}><ScrollText className="size-4" /> Statement</Link></Button></div>
     </div>
     <section aria-label="Customer accounting summary" className="mb-5 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3"><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Outstanding</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.outstandingMinor, currency)}</p></div><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Total Invoiced</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.totalInvoicedMinor, currency)}</p></div><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Total Received</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.totalReceivedMinor, currency)}</p></div></section>
+    <PartyCreditOverview businessId={businessId} side="customer" baseCurrencyCode={currency} today={getBusinessTodayIso()} totalBaseMinor={credit.totalBaseMinor} sources={credit.sources.map((source) => ({ kind: source.kind, sourceId: source.sourceId, number: source.number, date: source.date, currencyCode: source.currencyCode, minorUnit: source.minorUnit, totalMinor: source.totalMinor, allocatedMinor: source.allocatedMinor, refundedMinor: source.refundedMinor, unallocatedMinor: source.unallocatedMinor, openDocuments: source.openDocuments, bankAccounts: source.bankAccounts }))} />
     <div className="grid gap-5 lg:grid-cols-[0.7fr_1.3fr]">
       <div className="space-y-5">
       <section className="rounded-lg border border-border bg-surface-raised p-5"><h2 className="text-base font-semibold">Contact details</h2><dl className="mt-4 space-y-4"><div><dt className="text-xs text-muted-foreground">Email</dt><dd className="mt-1 flex items-center gap-2"><Mail className="size-4 text-muted-foreground" />{customer.email || "Not provided"}</dd></div><div><dt className="text-xs text-muted-foreground">Phone</dt><dd className="mt-1 flex items-center gap-2"><Phone className="size-4 text-muted-foreground" />{customer.phone || "Not provided"}</dd></div><div><dt className="text-xs text-muted-foreground">Payment Terms</dt><dd className="mt-1 text-sm">{customer.paymentTermsDays ? `${customer.paymentTermsDays} days` : "Immediate / None"}</dd></div><div><dt className="text-xs text-muted-foreground">Credit Limit</dt><dd className="mt-1 text-sm">{customer.creditLimitMinor ? formatMoney(customer.creditLimitMinor, currency) : "No limit"}</dd></div><div><dt className="text-xs text-muted-foreground">{customer.trn ? taxIdLabel(customer.trn) : "TRN"}</dt><dd className="mt-1 text-sm">{customer.trn || "Not provided"}</dd></div><div><dt className="text-xs text-muted-foreground">Address</dt><dd className="mt-1 whitespace-pre-wrap text-sm">{partyAddressLines(customer).join("\n") || "Not provided"}</dd></div><div><dt className="text-xs text-muted-foreground">Delivery Address</dt><dd className="mt-1 whitespace-pre-wrap text-sm">{customer.deliveryAddress || "Same as address"}</dd></div>{customer.electronicAddress && <div><dt className="text-xs text-muted-foreground">TIN No.</dt><dd className="mt-1 tabular">{customer.electronicAddress}</dd></div>}</dl></section>

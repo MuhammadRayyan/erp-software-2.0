@@ -15,10 +15,8 @@ import { DocumentApprovalBanner } from "@/components/approvals/document-approval
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
 import { settlementFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { getSupplierUnallocatedCredit } from "@/modules/supplier-payments/supplier-payment-service";
-import { listPartyNoteCredits } from "@/modules/settlement/party-credit-service";
-import { ApplyNoteCreditBanner } from "@/modules/settlement/apply-note-credit-banner";
-import { ApplyPrepaymentModal } from "@/modules/purchase-invoices/apply-prepayment-modal";
+import { listPartyCredits } from "@/modules/settlement/party-credit-service";
+import { PartyCreditBanner } from "@/modules/settlement/party-credit-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
@@ -51,14 +49,8 @@ export default async function PurchaseInvoiceViewPage({
     invoiceId
   );
 
-  const availablePrepayments = invoice.documentStatus === "posted" && record.balanceMinor > 0
-    ? getSupplierUnallocatedCredit(businessId, user.id, supplier.id).filter(
-        (p) => p.currencyCode === currency && p.unallocatedAmountMinor > 0
-      )
-    : [];
-
-  const availableNoteCredits = invoice.documentStatus === "posted" && record.balanceMinor > 0
-    ? listPartyNoteCredits(businessId, user.id, "supplier", supplier.id).filter((c) => c.currencyCode === currency)
+  const availableCredits = invoice.documentStatus === "posted" && record.balanceMinor > 0
+    ? listPartyCredits(businessId, user.id, "supplier", supplier.id, { applicableToDocumentId: invoiceId }).filter((c) => c.currencyCode === currency)
     : [];
 
   const flowSteps: FlowStep[] = [
@@ -178,6 +170,18 @@ export default async function PurchaseInvoiceViewPage({
         />
       </div>
 
+      {availableCredits.length > 0 && (
+        <PartyCreditBanner
+          businessId={businessId}
+          side="supplier"
+          documentId={invoiceId}
+          documentNumber={invoice.internalNumber}
+          balanceMinor={record.balanceMinor}
+          currencyCode={currency}
+          minorUnit={getCurrencyMinorUnit(currency)}
+          credits={availableCredits.map((c) => ({ kind: c.kind, sourceId: c.sourceId, number: c.number, date: c.date, currencyCode: c.currencyCode, unallocatedMinor: c.unallocatedMinor }))}
+        />
+      )}
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}
@@ -188,29 +192,6 @@ export default async function PurchaseInvoiceViewPage({
         <DocumentFlowStepper steps={flowSteps} />
         <PostingHistory businessId={businessId} journals={record.amendmentJournals} />
 
-      {availableNoteCredits.length > 0 && (
-        <ApplyNoteCreditBanner
-          businessId={businessId}
-          side="supplier"
-          documentId={invoiceId}
-          documentNumber={invoice.internalNumber}
-          balanceMinor={record.balanceMinor}
-          currencyCode={currency}
-          minorUnit={getCurrencyMinorUnit(currency)}
-          credits={availableNoteCredits.map((c) => ({ noteId: c.noteId, number: c.number, date: c.date, currencyCode: c.currencyCode, unallocatedMinor: c.unallocatedMinor }))}
-        />
-      )}
-      {availablePrepayments.length > 0 && (
-        <ApplyPrepaymentModal
-          businessId={businessId}
-          invoiceId={invoiceId}
-          invoiceNumber={invoice.internalNumber}
-          balanceMinor={record.balanceMinor}
-          currencyCode={currency}
-          minorUnit={getCurrencyMinorUnit(currency)}
-          availablePrepayments={availablePrepayments}
-        />
-      )}
 
       {currency !== access.business.currency && (
         <section aria-label="Currency snapshot" className="mb-5 rounded-lg border border-border bg-surface-raised p-4">

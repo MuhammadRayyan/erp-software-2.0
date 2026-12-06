@@ -15,7 +15,7 @@ import { DocumentFlowStepper, type FlowStep } from "@/components/documents/docum
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getNoteCreditPanelData } from "@/modules/settlement/party-credit-service";
-import { NoteCreditPanel } from "@/modules/settlement/note-credit-panel";
+import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
 import { getBusinessTodayIso } from "@/core/format";
 
 export default async function DebitNoteViewPage({
@@ -134,7 +134,7 @@ export default async function DebitNoteViewPage({
       )}
       {creditPanel && (
         <div className="no-print">
-          <NoteCreditPanel businessId={businessId} side="supplier" noteId={note.id} baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
+          <PartyCreditPanel businessId={businessId} side="supplier" baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
         </div>
       )}
 

@@ -22,12 +22,15 @@ export function SupplierPaymentViewActions({
   paymentNumber,
   status,
   journalEntryId,
+  reopensInvoices = [],
 }: {
   businessId: string;
   paymentId: string;
   paymentNumber: string;
   status: "draft" | "pending_approval" | "posted" | "void";
   journalEntryId?: string | null;
+  /** Invoices this payment settles; voiding it opens them again. */
+  reopensInvoices?: string[];
 }) {
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
@@ -113,8 +116,9 @@ export function SupplierPaymentViewActions({
         status === "posted"
           ? {
               label: "Reverse Payment",
-              description:
-                "This posts a full reversing journal and re-opens the supplier invoices settled by this payment.",
+              description: reopensInvoices.length
+                ? `Posts a reversing journal today. These purchase invoices open again: ${reopensInvoices.join(", ")}.`
+                : "Posts a reversing journal today.",
               action: async () => {
                 const res = await voidSupplierPaymentAction(businessId, paymentId);
                 if (res.error) throw new Error(res.error);

@@ -1,7 +1,7 @@
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
-import { formatDate, formatMoney } from "@/core/format";
+import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getSupplierPayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { SupplierPaymentViewActions } from "@/modules/supplier-payments/supplier-payment-view-actions";
@@ -13,6 +13,8 @@ import { DocumentViewLayout } from "@/modules/document-templates/components/docu
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { NoticeToast } from "@/components/notice-toast";
+import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
+import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
 
 export default async function SupplierPaymentViewPage({
   params,
@@ -32,6 +34,7 @@ export default async function SupplierPaymentViewPage({
   const number = String(payment.payment_number);
   const latestApproval = getLatestApprovalForEntity(businessId, user.id, "supplier_payment", paymentId);
   const primaryJournal = record.journals.find((j) => j.source_type === "supplier_payment") ?? record.journals[0];
+  const creditPanel = status === "posted" ? getCreditPanelData(businessId, user.id, "supplier", "payment", paymentId) : null;
 
   const flowSteps: FlowStep[] = [
     ...(record.allocations.length > 0
@@ -109,7 +112,7 @@ export default async function SupplierPaymentViewPage({
             </p>
           )}
         </div>
-        <SupplierPaymentViewActions businessId={businessId} paymentId={paymentId} paymentNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} />
+        <SupplierPaymentViewActions businessId={businessId} paymentId={paymentId} paymentNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.internal_number)} />
       </div>
       {(record.allocations.length > 0 || Boolean(primaryJournal)) && (
         <DocumentFlowStepper steps={flowSteps} className="no-print" />
@@ -123,6 +126,11 @@ export default async function SupplierPaymentViewPage({
         />
       </div>
 
+      {creditPanel && (
+        <div className="no-print">
+          <PartyCreditPanel businessId={businessId} side="supplier" baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
+        </div>
+      )}
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}
@@ -156,13 +164,7 @@ export default async function SupplierPaymentViewPage({
           </div>
         </dl>
 
-        {payment.unallocated_amount_minor > 0 && status === "posted" && (
-          <div className="mt-5 rounded-md border border-success/30 bg-success/10 p-3.5 text-sm text-success">
-            <span className="font-semibold">Vendor Prepayment Credit: </span>
-            {formatMoney(payment.unallocated_amount_minor, String(payment.currency_code))} remains unallocated on this supplier&apos;s account and can be applied toward any future purchase bill.
-          </div>
-        )}
-
+        {!creditPanel && (
         <section className="mt-6">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">Allocations</h2>
@@ -210,10 +212,11 @@ export default async function SupplierPaymentViewPage({
             </div>
           ) : (
             <div className="mt-3 rounded-md border border-dashed border-border bg-surface-muted/30 p-4 text-center text-sm text-muted-foreground">
-              This payment was recorded as an unallocated vendor prepayment deposit. The full amount ({formatMoney(payment.amount_minor, String(payment.currency_code))}) is held on supplier account as available credit.
+              Not allocated to any purchase invoice.
             </div>
           )}
         </section>
+        )}
 
         <section className="mt-6 border-t border-border pt-5">
           <h2 className="text-sm font-semibold">Banking</h2>

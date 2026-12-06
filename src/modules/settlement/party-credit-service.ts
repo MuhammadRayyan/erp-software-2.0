@@ -9,29 +9,133 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { convertToBase, parseCurrencyAmountToMinor, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { getCurrency } from "@/modules/currency/currency";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
+import { assertBankAcceptsCurrency } from "@/modules/banking/bank-currency";
 import { receiptConfig } from "@/modules/receipts/receipt-service";
 import { supplierPaymentConfig } from "@/modules/supplier-payments/supplier-payment-service";
-import { getOpenState, postCreditAllocationFx } from "./settlement-service";
-import { applyNoteCreditInputSchema, partyRefundInputSchema, type ApplyNoteCreditInput, type PartyRefundInput } from "./party-credit-input";
+import { applySettlementCredit, creditAllocationFxLines, getOpenState, postCreditAllocationFx } from "./settlement-service";
+import {
+  applyNoteCreditInputSchema,
+  applyPartyCreditInputSchema,
+  partyRefundInputSchema,
+  type ApplyNoteCreditInput,
+  type ApplyPartyCreditInput,
+  type PartyRefundInput,
+} from "./party-credit-input";
 
 /**
- * Party credit held on credit notes (customers) and debit notes (suppliers).
+ * Party credit: money a customer or supplier has with us that is not yet used.
  *
- * A note first settles its source document; whatever exceeds that document's
- * open balance (e.g. crediting a fully paid invoice) stays on the note as
- * unallocated credit. That credit can be applied to another open document of
- * the same party and currency, or refunded through a bank/cash account.
+ * It sits on its source document and is never stored as a separate balance:
+ *   - a receipt / supplier payment larger than what it settled (an overpayment
+ *     or an advance): credit = amount − allocations − refunds;
+ *   - a credit note / debit note larger than what was still open on its source
+ *     invoice: credit = total − allocations − refunds.
+ * The posting of the source document already moved the whole amount through
+ * Accounts Receivable / Payable, so the party's ledger balance includes it.
+ * Credit can be applied to another open document of the same party and
+ * currency, refunded through a bank/cash account, and an application can be
+ * removed again.
  *
- * Base amounts: the note's `base_total_minor` is what it moved in the AR/AP
- * control account. Allocations record how much of that base they consumed
+ * Base amounts: a source's base value is what it moved in the control account.
+ * Allocations record how much of that base they consumed
  * (`settlement_base_amount`) and how much document carrying value they released
  * (`base_carrying_amount_released`); the difference is realized FX and is
  * booked so the control account keeps tying out to the subledger.
  */
 
-type PartySide = "customer" | "supplier";
+export type PartySide = "customer" | "supplier";
+export type CreditSourceKind = "payment" | "note";
 
-type NoteCreditRow = {
+const sideSql = {
+  customer: {
+    noteTable: "sales_credit_notes",
+    noteNumberColumn: "credit_note_number",
+    noteDateColumn: "date",
+    noteAllocationTable: "sales_credit_note_allocations",
+    noteAllocationColumn: "credit_note_id",
+    noteAllocationBaseExpr: "COALESCE(a.settlement_base_amount, a.base_carrying_amount_released)",
+    noteSourceColumn: "source_invoice_id",
+    noteFxSourceType: "sales_credit_note_allocation",
+    noteEntityType: "sales_credit_note",
+    paymentTable: "receipts",
+    paymentNumberColumn: "receipt_number",
+    paymentAllocationTable: "receipt_allocations",
+    paymentAllocationColumn: "receipt_id",
+    paymentFxSourceType: "receipt_credit_allocation",
+    paymentRemovalSourceType: "receipt_allocation_removal",
+    paymentEntityType: "receipt",
+    partyColumn: "customer_id",
+    allocationDocumentColumn: "sales_invoice_id",
+    refundTable: "customer_refunds" as const,
+    refundNoteColumn: "credit_note_id",
+    refundPaymentColumn: "receipt_id",
+    documentTable: "sales_invoices",
+    documentNumberColumn: "invoice_number",
+    module: "sales" as const,
+  },
+  supplier: {
+    noteTable: "debit_notes",
+    noteNumberColumn: "debit_note_number",
+    noteDateColumn: "debit_note_date",
+    noteAllocationTable: "debit_note_allocations",
+    noteAllocationColumn: "debit_note_id",
+    noteAllocationBaseExpr: "a.settlement_base_amount",
+    noteSourceColumn: "purchase_invoice_id",
+    noteFxSourceType: "debit_note_allocation",
+    noteEntityType: "debit_note",
+    paymentTable: "supplier_payments",
+    paymentNumberColumn: "payment_number",
+    paymentAllocationTable: "supplier_payment_allocations",
+    paymentAllocationColumn: "payment_id",
+    paymentFxSourceType: "supplier_payment_credit_allocation",
+    paymentRemovalSourceType: "supplier_payment_allocation_removal",
+    paymentEntityType: "supplier_payment",
+    partyColumn: "supplier_id",
+    allocationDocumentColumn: "purchase_invoice_id",
+    refundTable: "supplier_refunds" as const,
+    refundNoteColumn: "debit_note_id",
+    refundPaymentColumn: "supplier_payment_id",
+    documentTable: "purchase_invoices",
+    documentNumberColumn: "internal_number",
+    module: "purchases" as const,
+  },
+};
+
+/** SQL names for one source kind on one side. */
+function sourceSql(side: PartySide, kind: CreditSourceKind) {
+  const t = sideSql[side];
+  return kind === "note"
+    ? {
+        table: t.noteTable,
+        numberColumn: t.noteNumberColumn,
+        dateColumn: t.noteDateColumn,
+        totalColumn: "total_minor",
+        baseTotalColumn: "base_total_minor",
+        allocationTable: t.noteAllocationTable,
+        allocationColumn: t.noteAllocationColumn,
+        allocationForeignExpr: "a.amount_minor",
+        allocationBaseExpr: t.noteAllocationBaseExpr,
+        refundColumn: t.refundNoteColumn,
+        fxSourceType: t.noteFxSourceType,
+        entityType: t.noteEntityType,
+      }
+    : {
+        table: t.paymentTable,
+        numberColumn: t.paymentNumberColumn,
+        dateColumn: "date",
+        totalColumn: "amount_minor",
+        baseTotalColumn: "base_amount_minor",
+        allocationTable: t.paymentAllocationTable,
+        allocationColumn: t.paymentAllocationColumn,
+        allocationForeignExpr: "COALESCE(a.foreign_amount_allocated, a.amount_minor)",
+        allocationBaseExpr: "COALESCE(a.settlement_base_amount, a.base_carrying_amount_released, a.amount_minor)",
+        refundColumn: t.refundPaymentColumn,
+        fxSourceType: t.paymentFxSourceType,
+        entityType: t.paymentEntityType,
+      };
+}
+
+type CreditRow = {
   id: string;
   number: string;
   party_id: string;
@@ -46,8 +150,9 @@ type NoteCreditRow = {
   refunded_base_minor: number;
 };
 
-export type NoteCreditState = {
-  noteId: string;
+export type CreditState = {
+  kind: CreditSourceKind;
+  sourceId: string;
   number: string;
   partyId: string;
   date: string;
@@ -61,57 +166,29 @@ export type NoteCreditState = {
   unallocatedBaseMinor: number;
 };
 
-const sideSql = {
-  customer: {
-    noteTable: "sales_credit_notes",
-    numberColumn: "credit_note_number",
-    partyColumn: "customer_id",
-    dateColumn: "date",
-    allocationTable: "sales_credit_note_allocations",
-    allocationNoteColumn: "credit_note_id",
-    allocationDocumentColumn: "sales_invoice_id",
-    allocationBaseExpr: "COALESCE(a.settlement_base_amount, a.base_carrying_amount_released)",
-    refundTable: "customer_refunds",
-    refundNoteColumn: "credit_note_id",
-    documentTable: "sales_invoices",
-    documentNumberColumn: "invoice_number",
-    module: "sales" as const,
-  },
-  supplier: {
-    noteTable: "debit_notes",
-    numberColumn: "debit_note_number",
-    partyColumn: "supplier_id",
-    dateColumn: "debit_note_date",
-    allocationTable: "debit_note_allocations",
-    allocationNoteColumn: "debit_note_id",
-    allocationDocumentColumn: "purchase_invoice_id",
-    allocationBaseExpr: "a.settlement_base_amount",
-    refundTable: "supplier_refunds",
-    refundNoteColumn: "debit_note_id",
-    documentTable: "purchase_invoices",
-    documentNumberColumn: "internal_number",
-    module: "purchases" as const,
-  },
-};
+/** A note's credit state; `noteId` is kept for existing callers. */
+export type NoteCreditState = CreditState & { noteId: string };
 
-function noteCreditRows(sqlite: Database.Database, side: PartySide, where: string, params: unknown[]) {
+function creditRows(sqlite: Database.Database, side: PartySide, kind: CreditSourceKind, where: string, params: unknown[]) {
+  const s = sourceSql(side, kind);
   const t = sideSql[side];
   return sqlite.prepare(`
-    SELECT n.id, n.${t.numberColumn} AS number, n.${t.partyColumn} AS party_id, n.${t.dateColumn} AS date,
-      n.document_status, n.currency_code, n.total_minor, n.base_total_minor,
-      COALESCE((SELECT SUM(a.amount_minor) FROM ${t.allocationTable} a WHERE a.${t.allocationNoteColumn} = n.id), 0) AS allocated_minor,
-      COALESCE((SELECT SUM(${t.allocationBaseExpr}) FROM ${t.allocationTable} a WHERE a.${t.allocationNoteColumn} = n.id), 0) AS allocated_base_minor,
-      COALESCE((SELECT SUM(r.amount_minor) FROM ${t.refundTable} r WHERE r.${t.refundNoteColumn} = n.id AND r.document_status = 'posted'), 0) AS refunded_minor,
-      COALESCE((SELECT SUM(r.released_carrying_amount_minor) FROM ${t.refundTable} r WHERE r.${t.refundNoteColumn} = n.id AND r.document_status = 'posted'), 0) AS refunded_base_minor
-    FROM ${t.noteTable} n
+    SELECT n.id, n.${s.numberColumn} AS number, n.${t.partyColumn} AS party_id, n.${s.dateColumn} AS date,
+      n.document_status, n.currency_code, n.${s.totalColumn} AS total_minor, n.${s.baseTotalColumn} AS base_total_minor,
+      COALESCE((SELECT SUM(${s.allocationForeignExpr}) FROM ${s.allocationTable} a WHERE a.${s.allocationColumn} = n.id), 0) AS allocated_minor,
+      COALESCE((SELECT SUM(${s.allocationBaseExpr}) FROM ${s.allocationTable} a WHERE a.${s.allocationColumn} = n.id), 0) AS allocated_base_minor,
+      COALESCE((SELECT SUM(r.amount_minor) FROM ${t.refundTable} r WHERE r.${s.refundColumn} = n.id AND r.document_status = 'posted'), 0) AS refunded_minor,
+      COALESCE((SELECT SUM(r.released_carrying_amount_minor) FROM ${t.refundTable} r WHERE r.${s.refundColumn} = n.id AND r.document_status = 'posted'), 0) AS refunded_base_minor
+    FROM ${s.table} n
     WHERE ${where}
-    ORDER BY n.${t.dateColumn}, n.created_at
-  `).all(...params) as NoteCreditRow[];
+    ORDER BY n.${s.dateColumn}, n.created_at
+  `).all(...params) as CreditRow[];
 }
 
-function toState(row: NoteCreditRow): NoteCreditState {
+function toState(kind: CreditSourceKind, row: CreditRow): CreditState {
   return {
-    noteId: row.id,
+    kind,
+    sourceId: row.id,
     number: row.number,
     partyId: row.party_id,
     date: row.date,
@@ -126,18 +203,43 @@ function toState(row: NoteCreditRow): NoteCreditState {
   };
 }
 
+export function getCreditState(sqlite: Database.Database, side: PartySide, kind: CreditSourceKind, sourceId: string): CreditState | null {
+  const row = creditRows(sqlite, side, kind, "n.id = ?", [sourceId])[0];
+  return row ? toState(kind, row) : null;
+}
+
 export function getNoteCreditState(sqlite: Database.Database, side: PartySide, noteId: string): NoteCreditState | null {
-  const row = noteCreditRows(sqlite, side, "n.id = ?", [noteId])[0];
-  return row ? toState(row) : null;
+  const state = getCreditState(sqlite, side, "note", noteId);
+  return state ? { ...state, noteId } : null;
+}
+
+/** Posted receipts/payments and notes of a party that still carry unallocated credit, oldest first. */
+export function listPartyCredits(
+  businessId: string,
+  userId: string,
+  side: PartySide,
+  partyId: string,
+  options: { applicableToDocumentId?: string } = {},
+): CreditState[] {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const t = sideSql[side];
+  const where = `n.${t.partyColumn} = ? AND n.document_status = 'posted'`;
+  const documentId = options.applicableToDocumentId;
+  return [
+    ...creditRows(sqlite, side, "payment", where, [partyId]).map((row) => toState("payment", row)),
+    ...creditRows(sqlite, side, "note", where, [partyId]).map((row) => toState("note", row)),
+  ]
+    .filter((state) => state.unallocatedMinor > 0)
+    // A source already allocated to the document cannot take a second allocation on it.
+    .filter((state) => !documentId || !documentsAppliedBy(sqlite, side, state.kind, state.sourceId).has(documentId))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
 }
 
 /** Posted notes of a party that still carry unallocated credit. */
-export function listPartyNoteCredits(businessId: string, userId: string, side: PartySide, partyId: string) {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const t = sideSql[side];
-  return noteCreditRows(sqlite, side, `n.${t.partyColumn} = ? AND n.document_status = 'posted'`, [partyId])
-    .map(toState)
-    .filter((state) => state.unallocatedMinor > 0);
+export function listPartyNoteCredits(businessId: string, userId: string, side: PartySide, partyId: string): NoteCreditState[] {
+  return listPartyCredits(businessId, userId, side, partyId)
+    .filter((state) => state.kind === "note")
+    .map((state) => ({ ...state, noteId: state.sourceId }));
 }
 
 /**
@@ -147,12 +249,18 @@ export function listPartyNoteCredits(businessId: string, userId: string, side: P
 export function noteCreditInUse(sqlite: Database.Database, side: PartySide, noteId: string, sourceDocumentId: string | null) {
   const t = sideSql[side];
   const applied = sqlite.prepare(`
-    SELECT 1 FROM ${t.allocationTable} WHERE ${t.allocationNoteColumn} = ? AND (? IS NULL OR ${t.allocationDocumentColumn} <> ?) LIMIT 1
+    SELECT 1 FROM ${t.noteAllocationTable} WHERE ${t.noteAllocationColumn} = ? AND (? IS NULL OR ${t.allocationDocumentColumn} <> ?) LIMIT 1
   `).get(noteId, sourceDocumentId, sourceDocumentId);
   const refunded = sqlite.prepare(`
     SELECT 1 FROM ${t.refundTable} WHERE ${t.refundNoteColumn} = ? AND document_status = 'posted' LIMIT 1
   `).get(noteId);
   return Boolean(applied || refunded);
+}
+
+/** Posted refunds paid out of (or received against) a receipt / supplier payment. */
+export function paymentHasPostedRefunds(sqlite: Database.Database, side: PartySide, paymentId: string) {
+  const t = sideSql[side];
+  return Boolean(sqlite.prepare(`SELECT 1 FROM ${t.refundTable} WHERE ${t.refundPaymentColumn} = ? AND document_status = 'posted' LIMIT 1`).get(paymentId));
 }
 
 function nextRefundNumber(sqlite: Database.Database, table: "customer_refunds" | "supplier_refunds", prefix: string) {
@@ -190,7 +298,7 @@ function applyNoteCredit(businessId: string, userId: string, side: PartySide, in
   const { sqlite } = getBusinessDb(businessId, userId);
   const config = side === "customer" ? receiptConfig : supplierPaymentConfig;
   const applied = sqlite.transaction(() => {
-    const state = getNoteCreditState(sqlite, side, data.noteId);
+    const state = getCreditState(sqlite, side, "note", data.noteId);
     if (!state || state.documentStatus !== "posted") throw new Error("Only a posted note's credit can be applied.");
     const currency = getCurrency(sqlite, state.currencyCode);
     const amountMinor = parseCurrencyAmountToMinor(data.amount, currency.minor_unit);
@@ -208,8 +316,8 @@ function applyNoteCredit(businessId: string, userId: string, side: PartySide, in
     if (document.currency_code !== state.currencyCode) {
       throw new Error(`Cannot apply ${state.currencyCode} credit to a ${document.currency_code} document.`);
     }
-    if (sqlite.prepare(`SELECT 1 FROM ${t.allocationTable} WHERE ${t.allocationNoteColumn} = ? AND ${t.allocationDocumentColumn} = ?`).get(state.noteId, document.id)) {
-      throw new Error(`${state.number} is already applied to ${document.number}.`);
+    if (sqlite.prepare(`SELECT 1 FROM ${t.noteAllocationTable} WHERE ${t.noteAllocationColumn} = ? AND ${t.allocationDocumentColumn} = ?`).get(state.sourceId, document.id)) {
+      throw new Error(`${state.number} is already applied to ${document.number}. Remove that allocation and apply the full amount.`);
     }
     const open = getOpenState(sqlite, config, document.id);
     if (!open || open.foreign_open_minor <= 0) throw new Error(`${document.number} is already fully settled.`);
@@ -229,14 +337,14 @@ function applyNoteCredit(businessId: string, userId: string, side: PartySide, in
           id, credit_note_id, sales_invoice_id, amount_minor, foreign_amount_allocated,
           base_carrying_amount_released, settlement_base_amount, realized_fx_amount
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(allocationId, state.noteId, document.id, amountMinor, amountMinor, documentCarrying, noteBaseConsumed, realizedFx);
+      `).run(allocationId, state.sourceId, document.id, amountMinor, amountMinor, documentCarrying, noteBaseConsumed, realizedFx);
     } else {
       sqlite.prepare(`
         INSERT INTO debit_note_allocations (
           id, debit_note_id, purchase_invoice_id, amount_minor,
           base_carrying_amount_released, settlement_base_amount, realized_fx_amount
         ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(allocationId, state.noteId, document.id, amountMinor, documentCarrying, noteBaseConsumed, realizedFx);
+      `).run(allocationId, state.sourceId, document.id, amountMinor, documentCarrying, noteBaseConsumed, realizedFx);
     }
     postCreditAllocationFx(sqlite, config, {
       allocationId,
@@ -245,14 +353,14 @@ function applyNoteCredit(businessId: string, userId: string, side: PartySide, in
       documentNumber: document.number,
       date,
       realizedFxMinor: realizedFx,
-    }, side === "customer" ? "sales_credit_note_allocation" : "debit_note_allocation");
+    }, t.noteFxSourceType);
     return { allocationId, noteNumber: state.number, documentNumber: document.number, amountMinor, currencyCode: state.currencyCode, partyId: state.partyId };
   }).immediate();
 
   recordActivity(businessId, {
     userId,
     action: "updated",
-    entityType: side === "customer" ? "sales_credit_note" : "debit_note",
+    entityType: t.noteEntityType,
     entityId: data.noteId,
     entityNumber: applied.noteNumber,
     summary: `Applied ${formatMinor(sqlite, applied.amountMinor, applied.currencyCode)} of ${applied.noteNumber} credit to ${applied.documentNumber}`,
@@ -271,22 +379,55 @@ export function applyDebitNoteToPurchaseInvoice(businessId: string, userId: stri
   return applyNoteCredit(businessId, userId, "supplier", input);
 }
 
+/** Applies credit from any source (receipt/payment or note) to an open document of the same party. */
+export function applyPartyCredit(businessId: string, userId: string, side: PartySide, input: ApplyPartyCreditInput) {
+  const t = sideSql[side];
+  assertMutationPermission(businessId, userId, t.module, "post");
+  const data = applyPartyCreditInputSchema.parse(input);
+  if (data.sourceKind === "note") {
+    return applyNoteCredit(businessId, userId, side, { noteId: data.sourceId, documentId: data.documentId, amount: data.amount });
+  }
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const config = side === "customer" ? receiptConfig : supplierPaymentConfig;
+  const applied = sqlite.transaction(() => {
+    const state = getCreditState(sqlite, side, "payment", data.sourceId);
+    if (!state || state.documentStatus !== "posted") throw new Error("Only a posted payment's credit can be applied.");
+    const document = sqlite.prepare(`SELECT ${t.documentNumberColumn} AS number FROM ${t.documentTable} WHERE id = ?`).get(data.documentId) as { number: string } | undefined;
+    const result = applySettlementCredit(sqlite, config, { paymentId: data.sourceId, documentId: data.documentId, amount: data.amount });
+    return { ...result, number: state.number, documentNumber: document?.number ?? "", currencyCode: state.currencyCode };
+  }).immediate();
+  recordActivity(businessId, {
+    userId,
+    action: "updated",
+    entityType: t.paymentEntityType,
+    entityId: data.sourceId,
+    entityNumber: applied.number,
+    summary: `Applied ${formatMinor(sqlite, applied.allocatedMinor, applied.currencyCode)} of ${applied.number} credit to ${applied.documentNumber}`,
+    details: { documentId: data.documentId, amountMinor: applied.allocatedMinor, currency: applied.currencyCode, allocationId: applied.allocationId },
+  });
+  return applied;
+}
+
 /**
- * Customer refund: pays unallocated credit-note credit back out of the bank.
+ * Customer refund: pays unallocated credit back out of the bank.
  *   Dr Accounts Receivable (credit's carrying value) / Cr Bank (amount at the refund rate)
- * Supplier refund: receives unallocated debit-note credit back into the bank.
+ * Supplier refund: receives unallocated credit back into the bank.
  *   Dr Bank (amount at the refund rate) / Cr Accounts Payable (credit's carrying value)
- * Any difference between the two base amounts is realized FX.
+ * Any difference between the two base amounts is realized FX. The credit comes
+ * from a note or from the unallocated part of a receipt / supplier payment.
  */
 function createRefund(businessId: string, userId: string, side: PartySide, input: PartyRefundInput) {
   const t = sideSql[side];
   assertMutationPermission(businessId, userId, t.module, "post");
   const data = partyRefundInputSchema.parse(input);
+  const kind: CreditSourceKind = data.sourceKind;
+  const sourceId = data.sourceId || data.noteId;
+  const s = sourceSql(side, kind);
   const { sqlite } = getBusinessDb(businessId, userId);
-  const refundTable = side === "customer" ? "customer_refunds" : "supplier_refunds";
+  const refundTable = t.refundTable;
   const refund = sqlite.transaction(() => {
-    const state = getNoteCreditState(sqlite, side, data.noteId);
-    if (!state || state.documentStatus !== "posted") throw new Error("Only a posted note's credit can be refunded.");
+    const state = getCreditState(sqlite, side, kind, sourceId);
+    if (!state || state.documentStatus !== "posted") throw new Error("Only posted credit can be refunded.");
     if (data.date < state.date) throw new Error(`The refund cannot be dated before ${state.number}.`);
     assertDateNotLocked(sqlite, data.date, side === "customer" ? "Customer refund" : "Supplier refund");
     const rate = resolveRateSnapshot(sqlite, {
@@ -304,6 +445,10 @@ function createRefund(businessId: string, userId: string, side: PartySide, input
     }
     const bank = sqlite.prepare("SELECT id FROM accounts WHERE id = ? AND is_active = 1 AND subtype IN ('bank', 'cash')").get(data.bankAccountId);
     if (!bank) throw new Error("Choose an active Bank or Cash account.");
+    // A foreign-currency bank account only moves its own currency; its line then
+    // also carries the amount in that currency.
+    const bankCurrency = assertBankAcceptsCurrency(sqlite, data.bankAccountId, state.currencyCode, "refund");
+    const bankCurrencyAmount = bankCurrency.isBase ? null : (side === "customer" ? -amountMinor : amountMinor);
     const settings = accountingSettings(sqlite);
     const controlAccountId = side === "customer" ? settings.accounts_receivable_account_id : settings.accounts_payable_account_id;
     if (!controlAccountId) throw new Error(`${side === "customer" ? "Accounts Receivable" : "Accounts Payable"} account is not configured.`);
@@ -324,10 +469,10 @@ function createRefund(businessId: string, userId: string, side: PartySide, input
     const lines: JournalLineInput[] = side === "customer"
       ? [
           { accountId: controlAccountId, description: label, debitMinor: carrying, ...party, reference: number },
-          { accountId: data.bankAccountId, description: label, creditMinor: bankBase, reference: number },
+          { accountId: data.bankAccountId, description: label, creditMinor: bankBase, reference: number, currencyAmountMinor: bankCurrencyAmount },
         ]
       : [
-          { accountId: data.bankAccountId, description: label, debitMinor: bankBase, reference: number },
+          { accountId: data.bankAccountId, description: label, debitMinor: bankBase, reference: number, currencyAmountMinor: bankCurrencyAmount },
           { accountId: controlAccountId, description: label, creditMinor: carrying, ...party, reference: number },
         ];
     if (realizedFx > 0) {
@@ -338,13 +483,14 @@ function createRefund(businessId: string, userId: string, side: PartySide, input
 
     sqlite.prepare(`
       INSERT INTO ${refundTable} (
-        id, refund_number, ${t.partyColumn}, ${t.refundNoteColumn}, date, bank_account_id, amount_minor,
+        id, refund_number, ${t.partyColumn}, ${t.refundNoteColumn}, ${t.refundPaymentColumn}, date, bank_account_id, amount_minor,
         currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
         base_amount_minor, released_carrying_amount_minor, realized_fx_amount_minor,
         reference, description, document_status, created_by, created_at, posted_at, voided_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?, NULL)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?, NULL)
     `).run(
-      id, number, state.partyId, state.noteId, data.date, data.bankAccountId, amountMinor,
+      id, number, state.partyId, kind === "note" ? sourceId : null, kind === "payment" ? sourceId : null,
+      data.date, data.bankAccountId, amountMinor,
       rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource,
       bankBase, carrying, realizedFx, data.reference || null, data.description || null, userId, now, now,
     );
@@ -355,17 +501,17 @@ function createRefund(businessId: string, userId: string, side: PartySide, input
       description: label,
       lines,
     });
-    return { id, number, noteNumber: state.number, amountMinor, currencyCode: state.currencyCode, partyId: state.partyId };
+    return { id, number, sourceNumber: state.number, amountMinor, currencyCode: state.currencyCode, partyId: state.partyId };
   }).immediate();
 
   recordActivity(businessId, {
     userId,
     action: "posted",
-    // Logged against the note: refunds are listed (and voided) on its page.
-    entityType: side === "customer" ? "sales_credit_note" : "debit_note",
-    entityId: data.noteId,
-    entityNumber: refund.noteNumber,
-    summary: `${side === "customer" ? "Refunded" : "Received refund of"} ${formatMinor(sqlite, refund.amountMinor, refund.currencyCode)} ${side === "customer" ? "to customer" : "from supplier"} from ${refund.noteNumber} (${refund.number})`,
+    // Logged against the credit's source: refunds are listed (and voided) on its page.
+    entityType: s.entityType,
+    entityId: sourceId,
+    entityNumber: refund.sourceNumber,
+    summary: `${side === "customer" ? "Refunded" : "Received refund of"} ${formatMinor(sqlite, refund.amountMinor, refund.currencyCode)} ${side === "customer" ? "to customer" : "from supplier"} from ${refund.sourceNumber} (${refund.number})`,
     details: { refundId: refund.id, refundNumber: refund.number, partyId: refund.partyId, amountMinor: refund.amountMinor, currency: refund.currencyCode, bankAccountId: data.bankAccountId, date: data.date },
   });
   return { id: refund.id, refundNumber: refund.number };
@@ -385,14 +531,17 @@ function voidRefund(businessId: string, userId: string, side: PartySide, refundI
   const t = sideSql[side];
   assertMutationPermission(businessId, userId, t.module, "delete");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const refundTable = side === "customer" ? "customer_refunds" : "supplier_refunds";
+  const refundTable = t.refundTable;
   const sourceType = side === "customer" ? "customer_refund" : "supplier_refund";
   const refund = sqlite.prepare(`
     SELECT r.id, r.refund_number, r.date, r.document_status, r.amount_minor, r.currency_code,
-      r.${t.refundNoteColumn} AS note_id, n.${t.numberColumn} AS note_number
-    FROM ${refundTable} r INNER JOIN ${t.noteTable} n ON n.id = r.${t.refundNoteColumn}
+      r.${t.refundNoteColumn} AS note_id, r.${t.refundPaymentColumn} AS payment_id,
+      COALESCE(n.${t.noteNumberColumn}, p.${t.paymentNumberColumn}) AS source_number
+    FROM ${refundTable} r
+    LEFT JOIN ${t.noteTable} n ON n.id = r.${t.refundNoteColumn}
+    LEFT JOIN ${t.paymentTable} p ON p.id = r.${t.refundPaymentColumn}
     WHERE r.id = ?
-  `).get(refundId) as { id: string; refund_number: string; date: string; document_status: string; amount_minor: number; currency_code: string; note_id: string; note_number: string } | undefined;
+  `).get(refundId) as { id: string; refund_number: string; date: string; document_status: string; amount_minor: number; currency_code: string; note_id: string | null; payment_id: string | null; source_number: string } | undefined;
   if (!refund) throw new Error("Refund not found.");
   if (refund.document_status !== "posted") throw new Error("Only a posted refund can be voided.");
   const today = getBusinessTodayIso();
@@ -414,13 +563,14 @@ function voidRefund(businessId: string, userId: string, side: PartySide, refundI
     const now = new Date().toISOString();
     sqlite.prepare(`UPDATE ${refundTable} SET document_status = 'void', voided_at = ? WHERE id = ?`).run(now, refundId);
   }).immediate();
+  const fromNote = refund.note_id !== null;
   recordActivity(businessId, {
     userId,
     action: "voided",
-    entityType: side === "customer" ? "sales_credit_note" : "debit_note",
-    entityId: refund.note_id,
-    entityNumber: refund.note_number,
-    summary: `Voided refund ${refund.refund_number} (${formatMinor(sqlite, refund.amount_minor, refund.currency_code)}) on ${refund.note_number}`,
+    entityType: fromNote ? t.noteEntityType : t.paymentEntityType,
+    entityId: (fromNote ? refund.note_id : refund.payment_id)!,
+    entityNumber: refund.source_number,
+    summary: `Voided refund ${refund.refund_number} (${formatMinor(sqlite, refund.amount_minor, refund.currency_code)}) on ${refund.source_number}`,
     details: { refundId, refundNumber: refund.refund_number },
   });
 }
@@ -435,61 +585,195 @@ export function voidSupplierRefund(businessId: string, userId: string, refundId:
   voidRefund(businessId, userId, "supplier", refundId);
 }
 
-export type NoteCreditActivity = {
-  refunds: Array<{ id: string; refundNumber: string; date: string; amountMinor: number; documentStatus: string; reference: string | null; bankAccountName: string }>;
-  applications: Array<{ documentId: string; documentNumber: string; amountMinor: number; isSource: boolean }>;
-};
+/**
+ * Removes one allocation of party credit from a document: the document's open
+ * balance goes back up and the credit returns to its source. Realized FX the
+ * allocation booked is undone on the allocation date: a later application's
+ * own FX journal is reversed; FX booked inside the receipt/payment journal
+ * itself gets a counter-entry that a later void of the payment also reverses.
+ * A note cannot be removed from its own source invoice (edit or void the note).
+ */
+export function removeCreditAllocation(
+  businessId: string,
+  userId: string,
+  side: PartySide,
+  kind: CreditSourceKind,
+  allocationId: string,
+) {
+  const t = sideSql[side];
+  assertMutationPermission(businessId, userId, t.module, "post");
+  const s = sourceSql(side, kind);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const config = side === "customer" ? receiptConfig : supplierPaymentConfig;
+  const removed = sqlite.transaction(() => {
+    const allocation = sqlite.prepare(`
+      SELECT a.id, a.${s.allocationColumn} AS source_id, a.${t.allocationDocumentColumn} AS document_id,
+        ${s.allocationForeignExpr} AS amount_minor, a.base_carrying_amount_released,
+        ${s.allocationBaseExpr} AS settlement_base_amount, COALESCE(a.realized_fx_amount, 0) AS realized_fx_amount,
+        n.${s.numberColumn} AS source_number, n.${s.dateColumn} AS source_date, n.document_status AS source_status,
+        n.currency_code, n.${t.partyColumn} AS party_id,
+        d.${t.documentNumberColumn} AS document_number, d.invoice_date AS document_date
+        ${kind === "note" ? `, n.${t.noteSourceColumn} AS note_source_document_id` : ""}
+      FROM ${s.allocationTable} a
+      INNER JOIN ${s.table} n ON n.id = a.${s.allocationColumn}
+      INNER JOIN ${t.documentTable} d ON d.id = a.${t.allocationDocumentColumn}
+      WHERE a.id = ?
+    `).get(allocationId) as {
+      id: string; source_id: string; document_id: string; amount_minor: number; base_carrying_amount_released: number;
+      settlement_base_amount: number; realized_fx_amount: number; source_number: string; source_date: string;
+      source_status: string; currency_code: string; party_id: string; document_number: string; document_date: string;
+      note_source_document_id?: string | null;
+    } | undefined;
+    if (!allocation) throw new Error("Allocation not found.");
+    if (allocation.source_status !== "posted") throw new Error(`Only allocations of a posted ${kind === "note" ? "note" : "payment"} can be removed.`);
+    if (kind === "note" && allocation.note_source_document_id === allocation.document_id) {
+      throw new Error(`${allocation.source_number} was issued against ${allocation.document_number}. Edit or void the note instead.`);
+    }
+    const allocationDate = [allocation.source_date, allocation.document_date].sort().at(-1)!;
+    assertDateNotLocked(sqlite, allocationDate, "Removing an allocation");
 
-/** Refunds and allocations of one note, for its detail page. */
-export function getNoteCreditActivity(businessId: string, userId: string, side: PartySide, noteId: string): NoteCreditActivity {
+    const removalId = randomUUID();
+    const description = `Remove ${allocation.source_number} from ${allocation.document_number}`;
+    if (allocation.realized_fx_amount !== 0) {
+      const ownFxJournal = sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_type = ? AND source_id = ?").get(s.fxSourceType, allocationId);
+      if (ownFxJournal) {
+        reverseTransaction(sqlite, {
+          originalSourceType: s.fxSourceType,
+          originalSourceId: allocationId,
+          reversalSourceType: `${s.fxSourceType}_void`,
+          reversalSourceId: allocationId,
+          date: allocationDate,
+          description: `Reverse FX: ${description}`,
+        });
+      } else if (kind === "payment") {
+        const lines = creditAllocationFxLines(sqlite, config, {
+          paymentNumber: allocation.source_number,
+          partyId: allocation.party_id,
+          documentNumber: allocation.document_number,
+          realizedFxMinor: allocation.realized_fx_amount,
+          description: `Reverse FX: ${description}`,
+        }).map((line) => ({ ...line, debitMinor: line.creditMinor, creditMinor: line.debitMinor }));
+        postTransaction(sqlite, {
+          sourceType: t.paymentRemovalSourceType,
+          sourceId: removalId,
+          date: allocationDate,
+          description: `Reverse FX: ${description}`,
+          lines,
+        });
+      }
+    }
+
+    sqlite.prepare(`
+      INSERT INTO credit_allocation_removals (
+        id, side, source_kind, source_id, allocation_id, document_id, amount_minor,
+        base_carrying_amount_released, settlement_base_amount, realized_fx_amount,
+        allocation_date, removed_by, removed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      removalId, side, kind, allocation.source_id, allocationId, allocation.document_id, allocation.amount_minor,
+      allocation.base_carrying_amount_released, allocation.settlement_base_amount, allocation.realized_fx_amount,
+      allocationDate, userId, new Date().toISOString(),
+    );
+    sqlite.prepare(`DELETE FROM ${s.allocationTable} WHERE id = ?`).run(allocationId);
+    return allocation;
+  }).immediate();
+
+  recordActivity(businessId, {
+    userId,
+    action: "updated",
+    entityType: s.entityType,
+    entityId: removed.source_id,
+    entityNumber: removed.source_number,
+    summary: `Removed ${formatMinor(sqlite, removed.amount_minor, removed.currency_code)} of ${removed.source_number} from ${removed.document_number}`,
+    details: { allocationId, documentId: removed.document_id, amountMinor: removed.amount_minor, currency: removed.currency_code },
+  });
+  return { sourceId: removed.source_id, documentId: removed.document_id };
+}
+
+export type CreditActivity = {
+  refunds: Array<{ id: string; refundNumber: string; date: string; amountMinor: number; documentStatus: string; reference: string | null; bankAccountName: string }>;
+  applications: Array<{ allocationId: string; documentId: string; documentNumber: string; date: string; amountMinor: number; isSource: boolean }>;
+  removals: Array<{ id: string; documentId: string; documentNumber: string; amountMinor: number; removedAt: string }>;
+};
+export type NoteCreditActivity = CreditActivity;
+
+/** Applications, refunds and removed applications of one credit source, for its page. */
+export function getCreditActivity(businessId: string, userId: string, side: PartySide, kind: CreditSourceKind, sourceId: string): CreditActivity {
   const { sqlite } = getBusinessDb(businessId, userId);
   const t = sideSql[side];
-  const sourceColumn = side === "customer" ? "source_invoice_id" : "purchase_invoice_id";
+  const s = sourceSql(side, kind);
   const refunds = sqlite.prepare(`
     SELECT r.id, r.refund_number, r.date, r.amount_minor, r.document_status, r.reference, a.name AS bank_account_name
     FROM ${t.refundTable} r INNER JOIN accounts a ON a.id = r.bank_account_id
-    WHERE r.${t.refundNoteColumn} = ? ORDER BY r.date, r.created_at
-  `).all(noteId) as { id: string; refund_number: string; date: string; amount_minor: number; document_status: string; reference: string | null; bank_account_name: string }[];
+    WHERE r.${s.refundColumn} = ? ORDER BY r.date, r.created_at
+  `).all(sourceId) as { id: string; refund_number: string; date: string; amount_minor: number; document_status: string; reference: string | null; bank_account_name: string }[];
+  const sourceExpr = kind === "note" ? `CASE WHEN n.${t.noteSourceColumn} = d.id THEN 1 ELSE 0 END` : "0";
   const applications = sqlite.prepare(`
-    SELECT d.id AS document_id, d.${t.documentNumberColumn} AS document_number, a.amount_minor,
-      CASE WHEN n.${sourceColumn} = d.id THEN 1 ELSE 0 END AS is_source
-    FROM ${t.allocationTable} a
+    SELECT a.id AS allocation_id, d.id AS document_id, d.${t.documentNumberColumn} AS document_number,
+      MAX(n.${s.dateColumn}, d.invoice_date) AS date, ${s.allocationForeignExpr} AS amount_minor,
+      ${sourceExpr} AS is_source
+    FROM ${s.allocationTable} a
     INNER JOIN ${t.documentTable} d ON d.id = a.${t.allocationDocumentColumn}
-    INNER JOIN ${t.noteTable} n ON n.id = a.${t.allocationNoteColumn}
-    WHERE a.${t.allocationNoteColumn} = ?
-    ORDER BY is_source DESC, d.${t.documentNumberColumn}
-  `).all(noteId) as { document_id: string; document_number: string; amount_minor: number; is_source: number }[];
+    INNER JOIN ${s.table} n ON n.id = a.${s.allocationColumn}
+    WHERE a.${s.allocationColumn} = ?
+    ORDER BY is_source DESC, date, d.${t.documentNumberColumn}
+  `).all(sourceId) as { allocation_id: string; document_id: string; document_number: string; date: string; amount_minor: number; is_source: number }[];
+  const removals = sqlite.prepare(`
+    SELECT r.id, r.document_id, d.${t.documentNumberColumn} AS document_number, r.amount_minor, r.removed_at
+    FROM credit_allocation_removals r INNER JOIN ${t.documentTable} d ON d.id = r.document_id
+    WHERE r.side = ? AND r.source_kind = ? AND r.source_id = ?
+    ORDER BY r.removed_at
+  `).all(side, kind, sourceId) as { id: string; document_id: string; document_number: string; amount_minor: number; removed_at: string }[];
   return {
     refunds: refunds.map((row) => ({
       id: row.id, refundNumber: row.refund_number, date: row.date, amountMinor: row.amount_minor,
       documentStatus: row.document_status, reference: row.reference, bankAccountName: row.bank_account_name,
     })),
     applications: applications.map((row) => ({
-      documentId: row.document_id, documentNumber: row.document_number, amountMinor: row.amount_minor, isSource: row.is_source === 1,
+      allocationId: row.allocation_id, documentId: row.document_id, documentNumber: row.document_number,
+      date: row.date, amountMinor: row.amount_minor, isSource: row.is_source === 1,
+    })),
+    removals: removals.map((row) => ({
+      id: row.id, documentId: row.document_id, documentNumber: row.document_number, amountMinor: row.amount_minor, removedAt: row.removed_at,
     })),
   };
 }
 
-/** Everything the note detail page needs to show and act on the note's credit. */
-export function getNoteCreditPanelData(businessId: string, userId: string, side: PartySide, noteId: string) {
+export function getNoteCreditActivity(businessId: string, userId: string, side: PartySide, noteId: string): CreditActivity {
+  return getCreditActivity(businessId, userId, side, "note", noteId);
+}
+
+/** Everything a source document's page needs to show and act on its credit. */
+export function getCreditPanelData(businessId: string, userId: string, side: PartySide, kind: CreditSourceKind, sourceId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const state = getNoteCreditState(sqlite, side, noteId);
+  const state = getCreditState(sqlite, side, kind, sourceId);
   if (!state || state.documentStatus !== "posted") return null;
-  const bankAccounts = sqlite.prepare(`
-    SELECT id, name FROM accounts WHERE is_active = 1 AND subtype IN ('bank', 'cash') ORDER BY name
-  `).all() as { id: string; name: string }[];
   return {
-    noteNumber: state.number,
-    noteDate: state.date,
+    kind,
+    sourceId,
+    sourceNumber: state.number,
+    sourceDate: state.date,
     currencyCode: state.currencyCode,
     minorUnit: getCurrency(sqlite, state.currencyCode).minor_unit,
     unallocatedMinor: state.unallocatedMinor,
     openDocuments: state.unallocatedMinor > 0
       ? listOpenDocumentsForCredit(businessId, userId, side, state.partyId, state.currencyCode)
+        .filter((document) => !documentsAppliedBy(sqlite, side, kind, sourceId).has(document.id))
       : [],
-    bankAccounts,
-    ...getNoteCreditActivity(businessId, userId, side, noteId),
+    bankAccounts: refundBankAccounts(sqlite, state.currencyCode),
+    ...getCreditActivity(businessId, userId, side, kind, sourceId),
   };
+}
+
+export function getNoteCreditPanelData(businessId: string, userId: string, side: PartySide, noteId: string) {
+  return getCreditPanelData(businessId, userId, side, "note", noteId);
+}
+
+/** Documents a credit source already has an allocation on (one allocation per pair). */
+function documentsAppliedBy(sqlite: Database.Database, side: PartySide, kind: CreditSourceKind, sourceId: string) {
+  const s = sourceSql(side, kind);
+  return new Set((sqlite.prepare(`SELECT ${sideSql[side].allocationDocumentColumn} AS id FROM ${s.allocationTable} WHERE ${s.allocationColumn} = ?`)
+    .all(sourceId) as { id: string }[]).map((row) => row.id));
 }
 
 /** Open posted documents of a party in one currency, for the apply-credit picker. */
@@ -505,4 +789,108 @@ export function listOpenDocumentsForCredit(businessId: string, userId: string, s
   return rows
     .map((row) => ({ ...row, openMinor: getOpenState(sqlite, config, row.id)?.foreign_open_minor ?? 0 }))
     .filter((row) => row.openMinor > 0);
+}
+
+type OpenDocument = { id: string; number: string; date: string; openMinor: number };
+
+export type PartyCreditOverview = {
+  sources: Array<CreditState & { minorUnit: number; openDocuments: OpenDocument[]; bankAccounts: Array<{ id: string; name: string }> }>;
+  /** Available credit in base currency (carrying value). */
+  totalBaseMinor: number;
+};
+
+/** A party's available credit with its make-up, for the customer/supplier page. */
+export function getPartyCreditOverview(businessId: string, userId: string, side: PartySide, partyId: string): PartyCreditOverview {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const credits = listPartyCredits(businessId, userId, side, partyId);
+  const openByCurrency = new Map<string, OpenDocument[]>();
+  const banksByCurrency = new Map<string, Array<{ id: string; name: string }>>();
+  for (const code of new Set(credits.map((credit) => credit.currencyCode))) {
+    openByCurrency.set(code, listOpenDocumentsForCredit(businessId, userId, side, partyId, code));
+    banksByCurrency.set(code, refundBankAccounts(sqlite, code));
+  }
+  const sources = credits.map((state) => {
+    const applied = documentsAppliedBy(sqlite, side, state.kind, state.sourceId);
+    return {
+      ...state,
+      minorUnit: getCurrency(sqlite, state.currencyCode).minor_unit,
+      openDocuments: (openByCurrency.get(state.currencyCode) ?? []).filter((document) => !applied.has(document.id)),
+      bankAccounts: banksByCurrency.get(state.currencyCode) ?? [],
+    };
+  });
+  return {
+    sources,
+    totalBaseMinor: sources.reduce((sum, source) => sum + source.unallocatedBaseMinor, 0),
+  };
+}
+
+/**
+ * Bank and cash accounts a refund in this currency can go through: base
+ * currency accounts and foreign accounts held in the same currency.
+ */
+function refundBankAccounts(sqlite: Database.Database, currencyCode: string) {
+  return sqlite.prepare(`
+    SELECT a.id, a.name FROM accounts a
+    LEFT JOIN bank_accounts ba ON ba.ledger_account_id = a.id
+    WHERE a.is_active = 1 AND a.subtype IN ('bank', 'cash')
+      AND (ba.currency_code IS NULL OR ba.currency_code = ? OR ba.currency_code = (SELECT base_currency_code FROM business_currency_settings WHERE id = 'default'))
+    ORDER BY a.name
+  `).all(currencyCode) as { id: string; name: string }[];
+}
+
+/** Journal source types written by party credit, other than the source documents' own. */
+export const CREDIT_JOURNAL_SOURCE_TYPES = [
+  "customer_refund", "customer_refund_void", "supplier_refund", "supplier_refund_void",
+  "receipt_credit_allocation", "receipt_credit_allocation_void",
+  "supplier_payment_credit_allocation", "supplier_payment_credit_allocation_void",
+  "sales_credit_note_allocation", "sales_credit_note_allocation_void",
+  "debit_note_allocation", "debit_note_allocation_void",
+  "receipt_allocation_removal", "receipt_allocation_removal_void",
+  "supplier_payment_allocation_removal", "supplier_payment_allocation_removal_void",
+] as const;
+
+const sourcePaths = {
+  customer: { payment: "sales/receipts", note: "sales/credit-notes" },
+  supplier: { payment: "purchases/payments", note: "purchases/debit-notes" },
+};
+
+/**
+ * The document behind a refund, credit-application or allocation-removal
+ * journal (a receipt, payment, credit note or debit note), as a path under the
+ * business; null when it cannot be found. Allocations may have been removed
+ * since, so the removal log is searched too.
+ */
+export function resolveCreditJournalSource(businessId: string, userId: string, sourceType: string, sourceId: string) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const type = sourceType.replace(/_void$/, "");
+  const path = (side: PartySide, kind: CreditSourceKind, id: string | null | undefined) =>
+    id ? { side, path: `${sourcePaths[side][kind]}/${id}` } : null;
+  const one = <T,>(query: string, ...params: unknown[]) => sqlite.prepare(query).get(...params) as T | undefined;
+
+  if (type === "customer_refund" || type === "supplier_refund") {
+    const side: PartySide = type === "customer_refund" ? "customer" : "supplier";
+    const t = sideSql[side];
+    const row = one<{ note_id: string | null; payment_id: string | null }>(
+      `SELECT ${t.refundNoteColumn} AS note_id, ${t.refundPaymentColumn} AS payment_id FROM ${t.refundTable} WHERE id = ?`, sourceId);
+    if (!row) return null;
+    return row.note_id ? path(side, "note", row.note_id) : path(side, "payment", row.payment_id);
+  }
+  if (type === "receipt_allocation_removal" || type === "supplier_payment_allocation_removal") {
+    const row = one<{ side: PartySide; source_kind: CreditSourceKind; source_id: string }>(
+      "SELECT side, source_kind, source_id FROM credit_allocation_removals WHERE id = ?", sourceId);
+    return row ? path(row.side, row.source_kind, row.source_id) : null;
+  }
+  const allocations: Record<string, { side: PartySide; kind: CreditSourceKind }> = {
+    receipt_credit_allocation: { side: "customer", kind: "payment" },
+    supplier_payment_credit_allocation: { side: "supplier", kind: "payment" },
+    sales_credit_note_allocation: { side: "customer", kind: "note" },
+    debit_note_allocation: { side: "supplier", kind: "note" },
+  };
+  const target = allocations[type];
+  if (!target) return null;
+  const s = sourceSql(target.side, target.kind);
+  const live = one<{ source_id: string }>(`SELECT ${s.allocationColumn} AS source_id FROM ${s.allocationTable} WHERE id = ?`, sourceId);
+  const removed = live ? undefined : one<{ source_id: string }>(
+    "SELECT source_id FROM credit_allocation_removals WHERE allocation_id = ? AND side = ? AND source_kind = ?", sourceId, target.side, target.kind);
+  return path(target.side, target.kind, live?.source_id ?? removed?.source_id);
 }

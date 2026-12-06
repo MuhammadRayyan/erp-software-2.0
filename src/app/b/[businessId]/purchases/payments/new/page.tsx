@@ -54,7 +54,7 @@ export default async function NewSupplierPaymentPage({
         <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
         <h1 className="page-title">Record Supplier Payment</h1>
         <p className="page-description">
-          Pay one or more supplier bills, or record an advance payment.
+          Pay one or more supplier bills; anything left stays as supplier credit.
         </p>
       </div>
       <SupplierPaymentForm
