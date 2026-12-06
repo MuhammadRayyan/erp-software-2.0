@@ -11,7 +11,8 @@ import { getBusinessTodayIso } from "@/core/format";
  * document before that). An allocation reduces a document once both sides
  * exist, i.e. on the later of the two document dates — the same date
  * settlement uses for any realized FX it books on a later credit application.
- * Unapplied receipts / payments / debit notes are listed as credit rows so the
+ * Unapplied receipts / payments / credit and debit notes (less what was
+ * refunded from them) are listed as credit rows so the
  * report total is the subledger balance that should equal the control account.
  */
 
@@ -155,8 +156,14 @@ export function getReceivablesAging(
   const liveInvoice = liveAtSql("i", "sales_invoice_void");
   const liveReceipt = liveAtSql("r", "receipt_void");
   const liveCredit = liveAtSql("cn", "sales_credit_note_void");
+  const liveRefund = liveAtSql("cr", "customer_refund_void");
   const rows = sqlite.prepare(`
-    WITH receipt_alloc AS (
+    WITH refund_use AS (
+      SELECT cr.credit_note_id, cr.receipt_id, cr.amount_minor AS foreign_minor, cr.released_carrying_amount_minor AS base_minor
+      FROM customer_refunds cr
+      WHERE cr.date <= @asOf AND ${liveRefund}
+    ),
+    receipt_alloc AS (
       SELECT ra.receipt_id, ra.sales_invoice_id,
         COALESCE(ra.foreign_amount_allocated, ra.amount_minor) AS foreign_minor,
         COALESCE(ra.base_carrying_amount_released, ra.amount_minor) AS released_minor,
@@ -170,7 +177,8 @@ export function getReceivablesAging(
     credit_alloc AS (
       SELECT scna.credit_note_id, scna.sales_invoice_id,
         COALESCE(scna.foreign_amount_allocated, scna.amount_minor) AS foreign_minor,
-        COALESCE(scna.base_carrying_amount_released, scna.amount_minor) AS released_minor
+        COALESCE(scna.base_carrying_amount_released, scna.amount_minor) AS released_minor,
+        COALESCE(scna.settlement_base_amount, scna.base_carrying_amount_released, scna.amount_minor) AS settlement_minor
       FROM sales_credit_note_allocations scna
       INNER JOIN sales_credit_notes cn ON cn.id = scna.credit_note_id
       INNER JOIN sales_invoices i ON i.id = scna.sales_invoice_id
@@ -190,14 +198,18 @@ export function getReceivablesAging(
     WHERE i.invoice_date <= @asOf AND ${liveInvoice}
     UNION ALL
     SELECT 'receipt', c.id, c.name, r.id, r.receipt_number, r.date, r.date, r.currency_code,
-      -(r.amount_minor - COALESCE((SELECT SUM(foreign_minor) FROM receipt_alloc WHERE receipt_id = r.id), 0)),
-      -(r.base_amount_minor - COALESCE((SELECT SUM(settlement_minor) FROM receipt_alloc WHERE receipt_id = r.id), 0))
+      -(r.amount_minor - COALESCE((SELECT SUM(foreign_minor) FROM receipt_alloc WHERE receipt_id = r.id), 0)
+        - COALESCE((SELECT SUM(foreign_minor) FROM refund_use WHERE receipt_id = r.id), 0)),
+      -(r.base_amount_minor - COALESCE((SELECT SUM(settlement_minor) FROM receipt_alloc WHERE receipt_id = r.id), 0)
+        - COALESCE((SELECT SUM(base_minor) FROM refund_use WHERE receipt_id = r.id), 0))
     FROM receipts r INNER JOIN customers c ON c.id = r.customer_id
     WHERE r.date <= @asOf AND ${liveReceipt}
     UNION ALL
     SELECT 'credit_note', c.id, c.name, cn.id, cn.credit_note_number, cn.date, cn.date, cn.currency_code,
-      -(cn.total_minor - COALESCE((SELECT SUM(foreign_minor) FROM credit_alloc WHERE credit_note_id = cn.id), 0)),
-      -(cn.base_total_minor - COALESCE((SELECT SUM(released_minor) FROM credit_alloc WHERE credit_note_id = cn.id), 0))
+      -(cn.total_minor - COALESCE((SELECT SUM(foreign_minor) FROM credit_alloc WHERE credit_note_id = cn.id), 0)
+        - COALESCE((SELECT SUM(foreign_minor) FROM refund_use WHERE credit_note_id = cn.id), 0)),
+      -(cn.base_total_minor - COALESCE((SELECT SUM(settlement_minor) FROM credit_alloc WHERE credit_note_id = cn.id), 0)
+        - COALESCE((SELECT SUM(base_minor) FROM refund_use WHERE credit_note_id = cn.id), 0))
     FROM sales_credit_notes cn INNER JOIN customers c ON c.id = cn.customer_id
     WHERE cn.date <= @asOf AND ${liveCredit}
   `).all({ asOf: cutoff }) as RawRow[];
@@ -222,8 +234,14 @@ export function getPayablesAging(
   const liveInvoice = liveAtSql("pi", "purchase_invoice_void");
   const livePayment = liveAtSql("sp", "supplier_payment_void");
   const liveDebit = liveAtSql("dn", "debit_note_void");
+  const liveRefund = liveAtSql("sr", "supplier_refund_void");
   const rows = sqlite.prepare(`
-    WITH payment_alloc AS (
+    WITH refund_use AS (
+      SELECT sr.debit_note_id, sr.supplier_payment_id, sr.amount_minor AS foreign_minor, sr.released_carrying_amount_minor AS base_minor
+      FROM supplier_refunds sr
+      WHERE sr.date <= @asOf AND ${liveRefund}
+    ),
+    payment_alloc AS (
       SELECT spa.payment_id, spa.purchase_invoice_id,
         COALESCE(spa.foreign_amount_allocated, spa.amount_minor) AS foreign_minor,
         COALESCE(spa.base_carrying_amount_released, spa.amount_minor) AS released_minor,
@@ -235,9 +253,12 @@ export function getPayablesAging(
         AND ${laterDateSql("pi.invoice_date", "sp.date")} <= @asOf
     ),
     debit_alloc AS (
-      SELECT dn.id AS debit_note_id, dn.purchase_invoice_id, dn.total_minor AS foreign_minor, dn.base_total_minor AS released_minor
-      FROM debit_notes dn
-      INNER JOIN purchase_invoices pi ON pi.id = dn.purchase_invoice_id
+      SELECT dna.debit_note_id, dna.purchase_invoice_id, dna.amount_minor AS foreign_minor,
+        dna.base_carrying_amount_released AS released_minor,
+        COALESCE(dna.settlement_base_amount, dna.base_carrying_amount_released) AS settlement_minor
+      FROM debit_note_allocations dna
+      INNER JOIN debit_notes dn ON dn.id = dna.debit_note_id
+      INNER JOIN purchase_invoices pi ON pi.id = dna.purchase_invoice_id
       WHERE dn.debit_note_date <= @asOf AND ${liveDebit}
         AND ${laterDateSql("pi.invoice_date", "dn.debit_note_date")} <= @asOf
     )
@@ -254,16 +275,20 @@ export function getPayablesAging(
     WHERE pi.invoice_date <= @asOf AND ${liveInvoice}
     UNION ALL
     SELECT 'payment', s.id, s.name, sp.id, sp.payment_number, sp.date, sp.date, sp.currency_code,
-      -(sp.amount_minor - COALESCE((SELECT SUM(foreign_minor) FROM payment_alloc WHERE payment_id = sp.id), 0)),
-      -(sp.base_amount_minor - COALESCE((SELECT SUM(settlement_minor) FROM payment_alloc WHERE payment_id = sp.id), 0))
+      -(sp.amount_minor - COALESCE((SELECT SUM(foreign_minor) FROM payment_alloc WHERE payment_id = sp.id), 0)
+        - COALESCE((SELECT SUM(foreign_minor) FROM refund_use WHERE supplier_payment_id = sp.id), 0)),
+      -(sp.base_amount_minor - COALESCE((SELECT SUM(settlement_minor) FROM payment_alloc WHERE payment_id = sp.id), 0)
+        - COALESCE((SELECT SUM(base_minor) FROM refund_use WHERE supplier_payment_id = sp.id), 0))
     FROM supplier_payments sp INNER JOIN suppliers s ON s.id = sp.supplier_id
     WHERE sp.date <= @asOf AND ${livePayment}
     UNION ALL
     SELECT 'debit_note', s.id, s.name, dn.id, dn.debit_note_number, dn.debit_note_date, dn.debit_note_date, dn.currency_code,
-      -dn.total_minor, -dn.base_total_minor
+      -(dn.total_minor - COALESCE((SELECT SUM(foreign_minor) FROM debit_alloc WHERE debit_note_id = dn.id), 0)
+        - COALESCE((SELECT SUM(foreign_minor) FROM refund_use WHERE debit_note_id = dn.id), 0)),
+      -(dn.base_total_minor - COALESCE((SELECT SUM(settlement_minor) FROM debit_alloc WHERE debit_note_id = dn.id), 0)
+        - COALESCE((SELECT SUM(base_minor) FROM refund_use WHERE debit_note_id = dn.id), 0))
     FROM debit_notes dn INNER JOIN suppliers s ON s.id = dn.supplier_id
     WHERE dn.debit_note_date <= @asOf AND ${liveDebit}
-      AND NOT EXISTS (SELECT 1 FROM debit_alloc da WHERE da.debit_note_id = dn.id)
   `).all({ asOf: cutoff }) as RawRow[];
 
   const open = rows

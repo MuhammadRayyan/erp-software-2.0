@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
-import { parseCurrencyAmountToMinor, convertToBase } from "@/modules/currency/conversion";
+import { parseCurrencyAmountToMinor, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { calculateSettlementAllocation } from "@/modules/currency/settlement";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { getBaseCurrency } from "@/modules/currency/currency";
@@ -109,6 +109,10 @@ export function createSettlement(
     let sumRealizedFx = 0;
 
     const allocationsToInsert: Array<{
+      id: string;
+      /** The document's date when it is later than the payment's (see `deferred`). */
+      deferredTo: string | null;
+      documentNumber: string;
       documentId: string;
       amountMinor: number;
       foreignAmountAllocated: number;
@@ -120,7 +124,7 @@ export function createSettlement(
     for (const alloc of rawAllocations) {
       const docId = alloc.invoiceId;
       const invoice = sqlite.prepare(`
-        SELECT id, currency_code, ${config.documentNumberColumn} AS doc_number
+        SELECT id, currency_code, invoice_date, ${config.documentNumberColumn} AS doc_number
         FROM ${config.documentTable}
         WHERE id = ? AND ${config.partyIdColumn} = ? AND document_status = 'posted'
       `).get(docId, partyId) as any;
@@ -160,12 +164,19 @@ export function createSettlement(
         rate,
       });
 
+      // Paid before the invoice's date: until then the money is credit, so the
+      // payment journal books it at its own rate and the settlement (with its
+      // realized FX) happens on the invoice date, as a later application does.
+      const deferred = String(invoice.invoice_date) > String(data.date);
       sumAllocatedForeign += allocAmountMinor;
-      sumBaseCarryingReleased += allocationCalc.baseCarryingAmountReleased;
+      sumBaseCarryingReleased += deferred ? allocationCalc.settlementBaseAmount : allocationCalc.baseCarryingAmountReleased;
       sumSettlementBase += allocationCalc.settlementBaseAmount;
-      sumRealizedFx += allocationCalc.realizedFxAmount;
+      sumRealizedFx += deferred ? 0 : allocationCalc.realizedFxAmount;
 
       allocationsToInsert.push({
+        id: randomUUID(),
+        deferredTo: deferred ? String(invoice.invoice_date) : null,
+        documentNumber: String(invoice.doc_number),
         documentId: invoice.id,
         amountMinor: allocAmountMinor,
         foreignAmountAllocated: allocationCalc.foreignAmountAllocated,
@@ -229,7 +240,7 @@ export function createSettlement(
           base_carrying_amount_released, settlement_base_amount, realized_fx_amount
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
-        randomUUID(), id, item.documentId, item.amountMinor, item.foreignAmountAllocated,
+        item.id, id, item.documentId, item.amountMinor, item.foreignAmountAllocated,
         item.baseCarryingAmountReleased, item.settlementBaseAmount, item.realizedFxAmount
       );
     }
@@ -245,6 +256,7 @@ export function createSettlement(
         releasedCarryingAmountMinor: sumBaseCarryingReleased,
         realizedFxAmountMinor: sumRealizedFx,
       });
+      postDeferredAllocationFx(sqlite, config, { paymentNumber, partyId }, allocationsToInsert);
     }
 
     const firstInvoiceId = allocationsToInsert[0]?.documentId || data.invoiceId || data.purchaseInvoiceId;
@@ -265,6 +277,30 @@ export function createSettlement(
     return execute();
   }
   return sqlite.transaction(execute)();
+}
+
+/**
+ * Realized FX of allocations to documents dated after their payment, booked on
+ * the document's date under the allocation (like a later credit application),
+ * so removing the allocation or voiding the payment reverses it the same way.
+ */
+function postDeferredAllocationFx(
+  sqlite: any,
+  config: SettlementConfig,
+  payment: { paymentNumber: string; partyId: string },
+  allocations: Array<{ id: string; deferredTo: string | null; documentNumber: string; realizedFxAmount: number }>,
+) {
+  for (const allocation of allocations) {
+    if (!allocation.deferredTo || allocation.realizedFxAmount === 0) continue;
+    postCreditAllocationFx(sqlite, config, {
+      allocationId: allocation.id,
+      paymentNumber: payment.paymentNumber,
+      partyId: payment.partyId,
+      documentNumber: allocation.documentNumber,
+      date: allocation.deferredTo,
+      realizedFxMinor: allocation.realizedFxAmount,
+    });
+  }
 }
 
 export function postPendingSettlement(
@@ -294,16 +330,20 @@ export function postPendingSettlement(
     // recompute the carrying release: other settlements may have posted since
     // this one was created, which changes each document's carrying amount.
     const plannedAllocations = sqlite.prepare(`
-      SELECT id, ${config.documentIdColumn} AS document_id, foreign_amount_allocated,
-        base_carrying_amount_released, settlement_base_amount
-      FROM ${config.allocationTable}
-      WHERE ${config.allocationPaymentIdColumn} = ?
+      SELECT a.id, a.${config.documentIdColumn} AS document_id, a.foreign_amount_allocated,
+        a.base_carrying_amount_released, a.settlement_base_amount,
+        d.invoice_date AS document_date, d.${config.documentNumberColumn} AS document_number
+      FROM ${config.allocationTable} a
+      INNER JOIN ${config.documentTable} d ON d.id = a.${config.documentIdColumn}
+      WHERE a.${config.allocationPaymentIdColumn} = ?
     `).all(paymentId) as {
       id: string;
       document_id: string;
       foreign_amount_allocated: number;
       base_carrying_amount_released: number;
       settlement_base_amount: number;
+      document_date: string;
+      document_number: string;
     }[];
 
     const rate = resolveRateSnapshot(sqlite, {
@@ -314,13 +354,18 @@ export function postPendingSettlement(
       relevantDate: payment.date,
       enforceVatPolicy: false,
     });
-    let releasedDelta = 0;
-    let fxDelta = 0;
     const updateAllocation = sqlite.prepare(`
       UPDATE ${config.allocationTable}
       SET base_carrying_amount_released = ?, settlement_base_amount = ?, realized_fx_amount = ?
       WHERE id = ?
     `);
+    // The payment journal credits the control account with the carrying it
+    // releases now, plus the rest at the payment's own base (unallocated money
+    // and allocations to documents dated later, whose FX is booked on their date).
+    let settlementTotal = 0;
+    let releasedNow = 0;
+    let fxNow = 0;
+    const deferredAllocations: Array<{ id: string; deferredTo: string | null; documentNumber: string; realizedFxAmount: number }> = [];
     for (const alloc of plannedAllocations) {
       const open = getOpenState(sqlite, config, alloc.document_id);
       if (!open || alloc.foreign_amount_allocated > open.foreign_open_minor) {
@@ -332,8 +377,13 @@ export function postPendingSettlement(
         baseCarryingBefore: open.base_carrying_minor,
         rate,
       });
-      releasedDelta += recalculated.baseCarryingAmountReleased - alloc.base_carrying_amount_released;
-      fxDelta += recalculated.realizedFxAmount - (alloc.settlement_base_amount - alloc.base_carrying_amount_released);
+      const deferred = String(alloc.document_date) > String(payment.date);
+      settlementTotal += recalculated.settlementBaseAmount;
+      releasedNow += deferred ? recalculated.settlementBaseAmount : recalculated.baseCarryingAmountReleased;
+      fxNow += deferred ? 0 : recalculated.realizedFxAmount;
+      if (deferred) {
+        deferredAllocations.push({ id: alloc.id, deferredTo: String(alloc.document_date), documentNumber: alloc.document_number, realizedFxAmount: recalculated.realizedFxAmount });
+      }
       updateAllocation.run(
         recalculated.baseCarryingAmountReleased,
         recalculated.settlementBaseAmount,
@@ -341,15 +391,14 @@ export function postPendingSettlement(
         alloc.id,
       );
     }
-    if (releasedDelta !== 0 || fxDelta !== 0) {
-      payment.released_carrying_amount_minor += releasedDelta;
-      payment.realized_fx_amount_minor += fxDelta;
-      sqlite.prepare(`
-        UPDATE ${config.paymentTable}
-        SET released_carrying_amount_minor = ?, realized_fx_amount_minor = ?
-        WHERE id = ?
-      `).run(payment.released_carrying_amount_minor, payment.realized_fx_amount_minor, paymentId);
-    }
+    const unallocatedBase = Number(payment.base_amount_minor) - settlementTotal;
+    payment.released_carrying_amount_minor = releasedNow + unallocatedBase;
+    payment.realized_fx_amount_minor = fxNow;
+    sqlite.prepare(`
+      UPDATE ${config.paymentTable}
+      SET released_carrying_amount_minor = ?, realized_fx_amount_minor = ?
+      WHERE id = ?
+    `).run(payment.released_carrying_amount_minor, payment.realized_fx_amount_minor, paymentId);
 
     const now = new Date().toISOString();
     payment.payment_number = assignFiscalNumberAtPosting(sqlite, config.partyType === "customer" ? "receipt" : "supplierPayment", paymentId);
@@ -369,6 +418,7 @@ export function postPendingSettlement(
       releasedCarryingAmountMinor: payment.released_carrying_amount_minor,
       realizedFxAmountMinor: payment.realized_fx_amount_minor,
     });
+    postDeferredAllocationFx(sqlite, config, { paymentNumber: payment.payment_number, partyId: payment.party_id }, deferredAllocations);
   };
 
   if (sqlite.inTransaction) {
@@ -513,13 +563,25 @@ function creditAllocationSourceType(config: Pick<SettlementConfig, "partyType">)
  * subledger. Customer: positive = gain (Dr AR / Cr gain). Supplier: positive =
  * loss (Dr loss / Cr AP).
  */
-export function postCreditAllocationFx(
+/** Where a party's refunds of payment credit are kept. */
+function refundSql(config: Pick<SettlementConfig, "partyType">) {
+  return config.partyType === "customer"
+    ? { table: "customer_refunds", paymentColumn: "receipt_id", removalSourceType: "receipt_allocation_removal" }
+    : { table: "supplier_refunds", paymentColumn: "supplier_payment_id", removalSourceType: "supplier_payment_allocation_removal" };
+}
+
+/**
+ * Journal lines for the realized FX of applying credit to a document.
+ * Customer: positive = gain (Dr AR / Cr gain). Supplier: positive = loss
+ * (Dr loss / Cr AP). In both cases the control account moves by the
+ * subledger change (credit consumed at its base less the carrying released),
+ * so a gain debits the control account. Swap debit and credit to undo them.
+ */
+export function creditAllocationFxLines(
   sqlite: any,
   config: Pick<SettlementConfig, "partyType">,
-  input: { allocationId: string; paymentNumber: string; partyId: string; documentNumber: string; date: string; realizedFxMinor: number },
-  sourceType?: string,
+  input: { paymentNumber: string; partyId: string; documentNumber: string; realizedFxMinor: number; description?: string },
 ) {
-  if (input.realizedFxMinor === 0) return;
   const settings = sqlite.prepare(`
     SELECT accounts_receivable_account_id, accounts_payable_account_id,
       realized_fx_gain_account_id, realized_fx_loss_account_id
@@ -541,29 +603,49 @@ export function postCreditAllocationFx(
   }
   const amount = Math.abs(input.realizedFxMinor);
   const isGain = config.partyType === "customer" ? input.realizedFxMinor > 0 : input.realizedFxMinor < 0;
-  const description = `Realized FX on applying ${input.paymentNumber} to ${input.documentNumber}`;
+  const description = input.description ?? `Realized FX on applying ${input.paymentNumber} to ${input.documentNumber}`;
   const party = config.partyType === "customer" ? { customerId: input.partyId } : { supplierId: input.partyId };
-  const controlIsDebit = config.partyType === "customer" ? isGain : !isGain;
+  const controlIsDebit = isGain;
+  return [
+    {
+      accountId: controlAccountId,
+      description,
+      debitMinor: controlIsDebit ? amount : 0,
+      creditMinor: controlIsDebit ? 0 : amount,
+      ...party,
+      reference: input.paymentNumber,
+    },
+    {
+      accountId: isGain ? settings.realized_fx_gain_account_id : settings.realized_fx_loss_account_id,
+      description,
+      debitMinor: controlIsDebit ? 0 : amount,
+      creditMinor: controlIsDebit ? amount : 0,
+      reference: input.paymentNumber,
+    },
+  ];
+}
+
+/**
+ * Applying an unallocated receipt/payment to a foreign-currency document later
+ * releases the document's carrying amount while the credit was booked at the
+ * payment's rate. The base difference is realized FX and must move between the
+ * AR/AP control account and FX gain/loss, or the ledger drifts from the
+ * subledger.
+ */
+export function postCreditAllocationFx(
+  sqlite: any,
+  config: Pick<SettlementConfig, "partyType">,
+  input: { allocationId: string; paymentNumber: string; partyId: string; documentNumber: string; date: string; realizedFxMinor: number },
+  sourceType?: string,
+) {
+  if (input.realizedFxMinor === 0) return;
+  const lines = creditAllocationFxLines(sqlite, config, input);
   postTransaction(sqlite, {
     sourceType: sourceType ?? creditAllocationSourceType(config),
     sourceId: input.allocationId,
     date: input.date,
-    description,
-    lines: [
-      {
-        accountId: controlAccountId,
-        description,
-        ...(controlIsDebit ? { debitMinor: amount } : { creditMinor: amount }),
-        ...party,
-        reference: input.paymentNumber,
-      },
-      {
-        accountId: isGain ? settings.realized_fx_gain_account_id : settings.realized_fx_loss_account_id,
-        description,
-        ...(controlIsDebit ? { creditMinor: amount } : { debitMinor: amount }),
-        reference: input.paymentNumber,
-      },
-    ],
+    description: lines[0].description,
+    lines,
   });
 }
 
@@ -579,23 +661,26 @@ export function applySettlementCredit(
   const execute = () => {
     const payment = sqlite.prepare(`
       SELECT id, ${config.paymentNumberColumn} AS payment_number, ${config.partyIdColumn} AS party_id,
-        amount_minor, currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
+        amount_minor, base_amount_minor, currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
         document_status, date
       FROM ${config.paymentTable}
       WHERE id = ?
     `).get(data.paymentId) as any;
     if (!payment) throw new Error("Payment record not found.");
     if (payment.document_status !== "posted") throw new Error("Only posted payments can be allocated.");
-    assertDateNotLocked(sqlite, payment.date, "Credit allocation");
 
-    // Calculate current allocated total for this payment
+    // Credit still on this payment: amount less allocations and posted refunds.
+    const refunds = refundSql(config);
     const currentAllocated = sqlite.prepare(`
-      SELECT COALESCE(SUM(foreign_amount_allocated), 0) AS total_allocated
+      SELECT COALESCE(SUM(foreign_amount_allocated), 0) AS total_allocated,
+        COALESCE(SUM(COALESCE(settlement_base_amount, base_carrying_amount_released, amount_minor)), 0) AS base_allocated,
+        COALESCE((SELECT SUM(amount_minor) FROM ${refunds.table} WHERE ${refunds.paymentColumn} = ? AND document_status = 'posted'), 0) AS total_refunded,
+        COALESCE((SELECT SUM(released_carrying_amount_minor) FROM ${refunds.table} WHERE ${refunds.paymentColumn} = ? AND document_status = 'posted'), 0) AS base_refunded
       FROM ${config.allocationTable}
       WHERE ${config.allocationPaymentIdColumn} = ?
-    `).get(data.paymentId) as { total_allocated: number };
+    `).get(data.paymentId, data.paymentId, data.paymentId) as { total_allocated: number; base_allocated: number; total_refunded: number; base_refunded: number };
 
-    const availableCredit = payment.amount_minor - currentAllocated.total_allocated;
+    const availableCredit = payment.amount_minor - currentAllocated.total_allocated - currentAllocated.total_refunded;
     if (availableCredit <= 0) throw new Error("No unallocated credit available on this payment.");
 
     const rate = resolveRateSnapshot(sqlite, {
@@ -627,6 +712,15 @@ export function applySettlementCredit(
       throw new Error(`Cannot allocate ${payment.currency_code} credit to a ${invoice.currency_code} invoice.`);
     }
 
+    // The application happens when both documents exist: date it on the later
+    // one, and that date (not the payment's) must be open.
+    const allocationDate = String(invoice.invoice_date) > String(payment.date) ? String(invoice.invoice_date) : String(payment.date);
+    assertDateNotLocked(sqlite, allocationDate, "Credit allocation");
+
+    if (sqlite.prepare(`SELECT 1 FROM ${config.allocationTable} WHERE ${config.allocationPaymentIdColumn} = ? AND ${config.documentIdColumn} = ?`).get(payment.id, invoice.id)) {
+      throw new Error(`${payment.payment_number} is already applied to ${invoice.doc_number}. Remove that allocation and apply the full amount.`);
+    }
+
     const open = getOpenState(sqlite, config, invoice.id);
     if (!open || open.foreign_open_minor <= 0) {
       throw new Error(`Invoice ${invoice.doc_number} is already fully settled.`);
@@ -635,12 +729,24 @@ export function applySettlementCredit(
       throw new Error(`Allocation amount exceeds invoice ${invoice.doc_number} balance.`);
     }
 
-    const allocationCalc = calculateSettlementAllocation({
+    const documentSide = calculateSettlementAllocation({
       foreignAmountAllocated: allocAmountMinor,
       foreignOpenBefore: open.foreign_open_minor,
       baseCarryingBefore: open.base_carrying_minor,
       rate,
     });
+    // The credit is consumed in proportion to what is left of it (in base), not
+    // re-converted at the payment rate: after refunds or removed allocations the
+    // re-converted pieces would no longer add up to the credit's base value.
+    const availableBase = Number(payment.base_amount_minor) - currentAllocated.base_allocated - currentAllocated.base_refunded;
+    const settlementBaseAmount = availableBase > 0
+      ? proportionalCarryingRelease(allocAmountMinor, availableCredit, availableBase)
+      : documentSide.settlementBaseAmount;
+    const allocationCalc = {
+      ...documentSide,
+      settlementBaseAmount,
+      realizedFxAmount: settlementBaseAmount - documentSide.baseCarryingAmountReleased,
+    };
 
     const allocId = randomUUID();
     sqlite.prepare(`
@@ -653,8 +759,6 @@ export function applySettlementCredit(
       allocationCalc.baseCarryingAmountReleased, allocationCalc.settlementBaseAmount, allocationCalc.realizedFxAmount
     );
 
-    // The application happens when both documents exist: date it on the later one.
-    const allocationDate = String(invoice.invoice_date) > String(payment.date) ? String(invoice.invoice_date) : String(payment.date);
     postCreditAllocationFx(sqlite, config, {
       allocationId: allocId,
       paymentNumber: payment.payment_number,
@@ -693,6 +797,11 @@ export function voidSettlement(
     assertDateNotLocked(sqlite, payment.date, config.partyType === "customer" ? "Receipt void" : "Payment void");
     assertDateNotLocked(sqlite, getBusinessTodayIso(), config.partyType === "customer" ? "Receipt void" : "Payment void");
 
+    const refunds = refundSql(config);
+    if (sqlite.prepare(`SELECT 1 FROM ${refunds.table} WHERE ${refunds.paymentColumn} = ? AND document_status = 'posted' LIMIT 1`).get(paymentId)) {
+      throw new Error(`Part of this ${config.partyType === "customer" ? "receipt" : "payment"} was refunded. Void the refund first.`);
+    }
+
     releaseStatementMatchesForSource(sqlite, config.partyType === "customer" ? "receipt" : "supplier_payment", paymentId,
       "Cannot reverse a payment included in a completed bank reconciliation.");
 
@@ -719,6 +828,23 @@ export function voidSettlement(
         reversalSourceId: entry.source_id,
         date: getBusinessTodayIso(),
         description: `Reverse FX on credit applied from ${payment.payment_number}`,
+      });
+    }
+
+    // Undo the FX counter-entries posted when allocations were removed from it.
+    const removalEntries = sqlite.prepare(`
+      SELECT r.id FROM credit_allocation_removals r
+      INNER JOIN journal_entries je ON je.source_type = ? AND je.source_id = r.id
+      WHERE r.side = ? AND r.source_kind = 'payment' AND r.source_id = ?
+    `).all(refunds.removalSourceType, config.partyType, paymentId) as { id: string }[];
+    for (const entry of removalEntries) {
+      reverseTransaction(sqlite, {
+        originalSourceType: refunds.removalSourceType,
+        originalSourceId: entry.id,
+        reversalSourceType: `${refunds.removalSourceType}_void`,
+        reversalSourceId: entry.id,
+        date: getBusinessTodayIso(),
+        description: `Reverse FX on allocation removed from ${payment.payment_number}`,
       });
     }
 

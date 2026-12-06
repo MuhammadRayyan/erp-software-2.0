@@ -176,29 +176,29 @@ export function SettlementAllocationForm({
             counterpartyEmpty: "No customers found.",
             sectionTitle: "Receipt Details",
             sectionDescription:
-              "Posting debits the selected Bank/Cash account and credits Accounts Receivable. Allocate across one or more open invoices, or record as an unallocated advance credit retainer.",
+              "Debits the Bank/Cash account and credits Accounts Receivable. Anything not allocated stays on the receipt as customer credit.",
             bankLabel: "Deposit To (Bank / Cash Account)",
             dateLabel: "Receipt Date",
             amountLabel: "Amount Received",
             referencePlaceholder: "e.g. WIRE-98471",
-            descriptionPlaceholder: "e.g. Q3 Retainer and invoice settlement",
+            descriptionPlaceholder: "",
             allocSectionTitle: "Invoice Allocations",
             allocSectionDescription:
-              "Allocate payment across open invoices, or leave unallocated as an advance retainer credit.",
+              "",
             chooseCounterpartyHint:
               "Please choose a customer above to view their outstanding invoices and allocate funds.",
-            advanceTitle: "Pure Advance Retainer Deposit",
+            advanceTitle: "No open invoices",
             advanceHint:
-              "This customer has no open invoices in {currencyCode}. The full receipt amount will be credited to Accounts Receivable and held as an unallocated advance credit pool for future invoices.",
+              "This customer has no open {currencyCode} invoices. The whole amount stays on the receipt as customer credit.",
             docNumberHeader: "Invoice #",
             docTotalHeader: "Invoice Total",
             entityNoun: "invoices",
-            surplusNotice: "advance deposit (credited to customer credit pool).",
+            surplusNotice: "as customer credit.",
             totalLabel: "Total Received",
             allocatedLabel: "Allocated to Invoices",
-            surplusTitle: "Advance Deposit Surplus",
-            surplusBadge: "Customer Credit Pool",
-            capLabel: "Cap to balance & keep excess as Advance",
+            surplusTitle: "Customer credit",
+            surplusBadge: "Unallocated",
+            capLabel: "Cap to balance & keep the excess as credit",
             exceedsLinePrefix: "Exceeds balance by",
             exceedsHeaderNotice: "received payment amount",
             submitLabel: "Post Receipt",
@@ -214,29 +214,29 @@ export function SettlementAllocationForm({
             counterpartyEmpty: "No suppliers found.",
             sectionTitle: "Payment Details",
             sectionDescription:
-              "Posting debits Accounts Payable and credits the selected Bank or Cash account. Allocate across one or more open bills, or record as an unallocated vendor prepayment deposit.",
+              "Debits Accounts Payable and credits the Bank/Cash account. Anything not allocated stays on the payment as supplier credit.",
             bankLabel: "Pay From (Bank / Cash Account)",
             dateLabel: "Payment Date",
             amountLabel: "Amount Paid",
             referencePlaceholder: "e.g. WIRE-OUT-77123",
-            descriptionPlaceholder: "e.g. Monthly supplier bill settlement",
+            descriptionPlaceholder: "",
             allocSectionTitle: "Purchase Bill Allocations",
             allocSectionDescription:
-              "Allocate payment across open bills, or leave unallocated as a vendor prepayment credit.",
+              "",
             chooseCounterpartyHint:
               "Please choose a supplier above to view their outstanding bills and allocate funds.",
-            advanceTitle: "Pure Vendor Prepayment Deposit",
+            advanceTitle: "No open bills",
             advanceHint:
-              "This supplier has no open bills in {currencyCode}. The full payment amount will be debited to Accounts Payable and held as an unallocated prepayment credit pool for future purchase invoices.",
+              "This supplier has no open {currencyCode} bills. The whole amount stays on the payment as supplier credit.",
             docNumberHeader: "Bill #",
             docTotalHeader: "Bill Total",
             entityNoun: "bills",
-            surplusNotice: "advance prepayment (credited to supplier prepayment pool).",
+            surplusNotice: "as supplier credit.",
             totalLabel: "Total Paid from Bank",
             allocatedLabel: "Allocated to Bills",
-            surplusTitle: "Vendor Prepayment Surplus",
-            surplusBadge: "Vendor Prepayment Pool",
-            capLabel: "Cap to balance & keep excess as Prepayment",
+            surplusTitle: "Supplier credit",
+            surplusBadge: "Unallocated",
+            capLabel: "Cap to balance & keep the excess as credit",
             exceedsLinePrefix: "Exceeds payable balance by",
             exceedsHeaderNotice: "payment amount",
             submitLabel: "Post Payment",
@@ -549,7 +549,7 @@ export function SettlementAllocationForm({
             <h2 className="text-base font-semibold flex items-center gap-2">
               <FileText className="size-4 text-primary" /> {copy.allocSectionTitle}
             </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">{copy.allocSectionDescription}</p>
+            {copy.allocSectionDescription && <p className="mt-0.5 text-xs text-muted-foreground">{copy.allocSectionDescription}</p>}
           </div>
 
           {counterpartyId && filteredDocuments.length > 0 && (

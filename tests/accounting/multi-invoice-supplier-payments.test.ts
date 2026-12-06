@@ -226,7 +226,7 @@ test("Multi-Invoice Supplier Payments, Lump-Sum Settlements & Vendor Prepayment 
     // Supplier payments list includes the advance deposit
     const suppPayments = listSupplierPayments(businessId, userId, supplierBId);
     assert.equal(suppPayments.length, 1);
-    assert.equal(suppPayments[0]?.internal_number, "Unallocated Prepayment");
+    assert.equal(suppPayments[0]?.internal_number, "Unallocated");
 
     const unallocatedB = getSupplierUnallocatedCredit(businessId, userId, supplierBId);
     assert.equal(unallocatedB.length, 1);

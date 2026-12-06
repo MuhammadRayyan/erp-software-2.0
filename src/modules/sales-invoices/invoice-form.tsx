@@ -525,7 +525,7 @@ export function InvoiceForm({
           taxCodes={taxCodes}
           currencyCode={currencyCode}
           minorUnit={minorUnit}
-          creditLabel="Advance credit"
+          creditLabel="Customer credit"
           baseCurrencyCode={currency}
           baseMinorUnit={baseMinorUnit}
           exchangeRateToBase={exchangeRateToBase}

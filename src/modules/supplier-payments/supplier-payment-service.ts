@@ -405,7 +405,10 @@ export function getSupplierPayment(
   }[];
 
   const totalAllocatedMinor = allocations.reduce((sum, a) => sum + a.amount_minor, 0);
-  const unallocatedAmountMinor = Math.max(0, Number(payment.amount_minor) - totalAllocatedMinor);
+  const refunded = sqlite.prepare(`
+    SELECT COALESCE(SUM(amount_minor), 0) AS total FROM supplier_refunds WHERE supplier_payment_id = ? AND document_status = 'posted'
+  `).get(paymentId) as { total: number };
+  const unallocatedAmountMinor = Math.max(0, Number(payment.amount_minor) - totalAllocatedMinor - refunded.total);
 
   const detailRecord: SupplierPaymentDetailRecord = {
     ...payment,
@@ -463,6 +466,10 @@ export function getSupplierUnallocatedCredit(
         SELECT SUM(spa.foreign_amount_allocated)
         FROM supplier_payment_allocations spa
         WHERE spa.payment_id = sp.id
+      ), 0) + COALESCE((
+        SELECT SUM(sr.amount_minor)
+        FROM supplier_refunds sr
+        WHERE sr.supplier_payment_id = sp.id AND sr.document_status = 'posted'
       ), 0) AS total_allocated_minor
     FROM supplier_payments sp
     WHERE sp.supplier_id = ? AND sp.document_status = 'posted'
@@ -488,56 +495,6 @@ export function getSupplierUnallocatedCredit(
 }
 
 export const getSupplierUnallocatedPrepayments = getSupplierUnallocatedCredit;
-
-export function getAllSuppliersUnallocatedPrepayments(
-  businessId: string,
-  userId: string,
-): Record<string, SupplierUnallocatedPrepayment[]> {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const rows = sqlite.prepare(`
-    SELECT
-      sp.id AS payment_id,
-      sp.supplier_id,
-      sp.payment_number,
-      sp.date,
-      sp.currency_code,
-      sp.amount_minor,
-      COALESCE((
-        SELECT SUM(spa.foreign_amount_allocated)
-        FROM supplier_payment_allocations spa
-        WHERE spa.payment_id = sp.id
-      ), 0) AS total_allocated_minor
-    FROM supplier_payments sp
-    WHERE sp.document_status = 'posted'
-    ORDER BY sp.date ASC, sp.created_at ASC
-  `).all() as Array<{
-    payment_id: string;
-    supplier_id: string;
-    payment_number: string;
-    date: string;
-    currency_code: string;
-    amount_minor: number;
-    total_allocated_minor: number;
-  }>;
-
-  const result: Record<string, SupplierUnallocatedPrepayment[]> = {};
-  for (const r of rows) {
-    const unallocated = Math.max(0, r.amount_minor - r.total_allocated_minor);
-    if (unallocated > 0) {
-      if (!result[r.supplier_id]) {
-        result[r.supplier_id] = [];
-      }
-      result[r.supplier_id].push({
-        paymentId: r.payment_id,
-        paymentNumber: r.payment_number,
-        date: r.date,
-        currencyCode: r.currency_code,
-        unallocatedAmountMinor: unallocated,
-      });
-    }
-  }
-  return result;
-}
 
 export function applySupplierPaymentCredit(
   businessId: string,
@@ -574,7 +531,7 @@ export function listSupplierPayments(
         FROM supplier_payment_allocations spa
         INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
         WHERE spa.payment_id = sp.id
-      ), 'Unallocated Prepayment') AS internal_number,
+      ), 'Unallocated') AS internal_number,
       (
         SELECT spa.purchase_invoice_id
         FROM supplier_payment_allocations spa

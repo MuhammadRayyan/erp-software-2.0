@@ -2357,33 +2357,74 @@ function refundColumns() {
   };
 }
 
-/** Customer credit (from a credit note) paid back out of a bank account. */
+/**
+ * Customer credit paid back out of a bank account. The credit comes from a
+ * credit note or from the unallocated part of a receipt (exactly one is set).
+ */
 export const customerRefunds = sqliteTable(
   "customer_refunds",
   {
     ...refundColumns(),
     customerId: text("customer_id").notNull().references(() => customers.id),
-    creditNoteId: text("credit_note_id").notNull().references(() => salesCreditNotes.id),
+    creditNoteId: text("credit_note_id").references(() => salesCreditNotes.id),
+    receiptId: text("receipt_id").references(() => receipts.id),
   },
   (table) => [
     uniqueIndex("customer_refund_number_idx").on(table.refundNumber),
     index("customer_refund_customer_idx").on(table.customerId),
     index("customer_refund_credit_note_idx").on(table.creditNoteId),
+    index("customer_refund_receipt_idx").on(table.receiptId),
+    check("customer_refund_one_source", sql`(${table.creditNoteId} IS NULL) <> (${table.receiptId} IS NULL)`),
   ],
 );
 
-/** Supplier credit (from a debit note) received back into a bank account. */
+/**
+ * Supplier credit received back into a bank account. The credit comes from a
+ * debit note or from the unallocated part of a supplier payment.
+ */
 export const supplierRefunds = sqliteTable(
   "supplier_refunds",
   {
     ...refundColumns(),
     supplierId: text("supplier_id").notNull().references(() => suppliers.id),
-    debitNoteId: text("debit_note_id").notNull().references(() => debitNotes.id),
+    debitNoteId: text("debit_note_id").references(() => debitNotes.id),
+    supplierPaymentId: text("supplier_payment_id").references(() => supplierPayments.id),
   },
   (table) => [
     uniqueIndex("supplier_refund_number_idx").on(table.refundNumber),
     index("supplier_refund_supplier_idx").on(table.supplierId),
     index("supplier_refund_debit_note_idx").on(table.debitNoteId),
+    index("supplier_refund_supplier_payment_idx").on(table.supplierPaymentId),
+    check("supplier_refund_one_source", sql`(${table.debitNoteId} IS NULL) <> (${table.supplierPaymentId} IS NULL)`),
+  ],
+);
+
+/**
+ * An allocation of party credit (a receipt, supplier payment, credit note or
+ * debit note) that was removed from a document. The allocation row is deleted;
+ * this keeps what it was. Any realized FX it had is undone by a journal dated
+ * on the allocation date (source type `<kind>_allocation_removal`, this id).
+ */
+export const creditAllocationRemovals = sqliteTable(
+  "credit_allocation_removals",
+  {
+    id: text("id").primaryKey(),
+    side: text("side", { enum: ["customer", "supplier"] }).notNull(),
+    sourceKind: text("source_kind", { enum: ["payment", "note"] }).notNull(),
+    sourceId: text("source_id").notNull(),
+    allocationId: text("allocation_id").notNull(),
+    documentId: text("document_id").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    baseCarryingAmountReleased: integer("base_carrying_amount_released").notNull(),
+    settlementBaseAmount: integer("settlement_base_amount").notNull(),
+    realizedFxAmount: integer("realized_fx_amount").notNull().default(0),
+    allocationDate: text("allocation_date").notNull(),
+    removedBy: text("removed_by").notNull(),
+    removedAt: text("removed_at").notNull(),
+  },
+  (table) => [
+    index("credit_allocation_removal_source_idx").on(table.sourceKind, table.sourceId),
+    index("credit_allocation_removal_document_idx").on(table.documentId),
   ],
 );
 

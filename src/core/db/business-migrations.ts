@@ -3632,7 +3632,96 @@ export const businessMigrations = [
       // terms column keeps the sections as plain text (e-invoices, emails).
       up: (sqlite) => migrateDocumentSectionsEverywhere(sqlite),
     },
+    {
+      version: 61,
+      name: "refunds_from_payments_and_allocation_removals",
+      // Money a customer overpaid (left unallocated on a receipt) can be
+      // refunded, like credit-note credit; a supplier refund can likewise come
+      // from an unallocated supplier payment. A refund now points at either a
+      // note or a payment. Removing an allocation (un-applying credit) keeps a
+      // record of what was removed and of the FX journal that undid it.
+      foreignKeys: "off",
+      up: (sqlite) => migrateRefundsFromPaymentsAndAllocationRemovals(sqlite),
+    },
   ] satisfies readonly SqliteMigration[];
+
+// ---------------------------------------------------------------------------
+// v61: refunds sourced from receipts/supplier payments; allocation removals.
+const REFUND_TABLE_REBUILDS = [
+  { table: "customer_refunds", party: "customer_id", partyTable: "customers", note: "credit_note_id", noteTable: "sales_credit_notes", payment: "receipt_id", paymentTable: "receipts", prefix: "customer_refund" },
+  { table: "supplier_refunds", party: "supplier_id", partyTable: "suppliers", note: "debit_note_id", noteTable: "debit_notes", payment: "supplier_payment_id", paymentTable: "supplier_payments", prefix: "supplier_refund" },
+] as const;
+
+export function migrateRefundsFromPaymentsAndAllocationRemovals(sqlite: Database.Database) {
+  for (const t of REFUND_TABLE_REBUILDS) {
+    const columns = (sqlite.prepare(`PRAGMA table_info(${t.table})`).all() as { name: string }[]).map((c) => c.name);
+    if (columns.includes(t.payment)) continue;
+    sqlite.exec(`
+      CREATE TABLE ${t.table}__v61 (
+        id TEXT PRIMARY KEY NOT NULL,
+        refund_number TEXT NOT NULL,
+        ${t.party} TEXT NOT NULL REFERENCES ${t.partyTable}(id),
+        ${t.note} TEXT REFERENCES ${t.noteTable}(id),
+        ${t.payment} TEXT REFERENCES ${t.paymentTable}(id),
+        date TEXT NOT NULL,
+        bank_account_id TEXT NOT NULL REFERENCES accounts(id),
+        amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+        currency_code TEXT NOT NULL REFERENCES currencies(code),
+        exchange_rate_to_base TEXT NOT NULL DEFAULT '1',
+        exchange_rate_date TEXT NOT NULL,
+        exchange_rate_source TEXT NOT NULL DEFAULT 'Base',
+        base_amount_minor INTEGER NOT NULL,
+        released_carrying_amount_minor INTEGER NOT NULL,
+        realized_fx_amount_minor INTEGER NOT NULL DEFAULT 0,
+        reference TEXT,
+        description TEXT,
+        document_status TEXT NOT NULL DEFAULT 'posted' CHECK (document_status IN ('posted', 'void')),
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        posted_at TEXT,
+        voided_at TEXT,
+        CHECK ((${t.note} IS NULL) <> (${t.payment} IS NULL))
+      );
+      INSERT INTO ${t.table}__v61 (
+        id, refund_number, ${t.party}, ${t.note}, ${t.payment}, date, bank_account_id, amount_minor,
+        currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
+        base_amount_minor, released_carrying_amount_minor, realized_fx_amount_minor,
+        reference, description, document_status, created_by, created_at, posted_at, voided_at
+      )
+      SELECT id, refund_number, ${t.party}, ${t.note}, NULL, date, bank_account_id, amount_minor,
+        currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
+        base_amount_minor, released_carrying_amount_minor, realized_fx_amount_minor,
+        reference, description, document_status, created_by, created_at, posted_at, voided_at
+      FROM ${t.table};
+      DROP TABLE ${t.table};
+      ALTER TABLE ${t.table}__v61 RENAME TO ${t.table};
+      CREATE UNIQUE INDEX IF NOT EXISTS ${t.prefix}_number_idx ON ${t.table}(refund_number);
+      CREATE INDEX IF NOT EXISTS ${t.prefix}_${t.party.replace("_id", "")}_idx ON ${t.table}(${t.party});
+      CREATE INDEX IF NOT EXISTS ${t.prefix}_${t.note.replace("_id", "")}_idx ON ${t.table}(${t.note});
+      CREATE INDEX IF NOT EXISTS ${t.prefix}_${t.payment.replace("_id", "")}_idx ON ${t.table}(${t.payment});
+    `);
+  }
+
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS credit_allocation_removals (
+      id TEXT PRIMARY KEY NOT NULL,
+      side TEXT NOT NULL CHECK (side IN ('customer', 'supplier')),
+      source_kind TEXT NOT NULL CHECK (source_kind IN ('payment', 'note')),
+      source_id TEXT NOT NULL,
+      allocation_id TEXT NOT NULL,
+      document_id TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL,
+      base_carrying_amount_released INTEGER NOT NULL,
+      settlement_base_amount INTEGER NOT NULL,
+      realized_fx_amount INTEGER NOT NULL DEFAULT 0,
+      allocation_date TEXT NOT NULL,
+      removed_by TEXT NOT NULL,
+      removed_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS credit_allocation_removal_source_idx ON credit_allocation_removals(source_kind, source_id);
+    CREATE INDEX IF NOT EXISTS credit_allocation_removal_document_idx ON credit_allocation_removals(document_id);
+  `);
+}
 
 // ---------------------------------------------------------------------------
 // v60: custom sections and terms sections on every commercial document.

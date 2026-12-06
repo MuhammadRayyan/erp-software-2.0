@@ -22,12 +22,15 @@ export function ReceiptViewActions({
   receiptNumber,
   status,
   journalEntryId,
+  reopensInvoices = [],
 }: {
   businessId: string;
   receiptId: string;
   receiptNumber: string;
   status: "draft" | "pending_approval" | "posted" | "void";
   journalEntryId?: string | null;
+  /** Invoices this payment settles; voiding it opens them again. */
+  reopensInvoices?: string[];
 }) {
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
@@ -113,8 +116,9 @@ export function ReceiptViewActions({
         status === "posted"
           ? {
               label: "Reverse Receipt",
-              description:
-                "This posts a full reversing journal and re-opens the customer invoices settled by this receipt.",
+              description: reopensInvoices.length
+                ? `Posts a reversing journal today. These invoices open again: ${reopensInvoices.join(", ")}.`
+                : "Posts a reversing journal today.",
               action: async () => {
                 const res = await voidReceiptAction(businessId, receiptId);
                 if (res.error) throw new Error(res.error);

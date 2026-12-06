@@ -591,6 +591,12 @@ export type ComparativeBalanceSheetRow = {
   amountsMinor: number[];
   varianceMinor: number | null;
   variancePercent: number | null;
+  /**
+   * Set on a presentation line that is not a ledger account: credit balances
+   * of customers moved out of Accounts Receivable ("customer"), or debit
+   * balances of suppliers moved out of Accounts Payable ("supplier").
+   */
+  reclassifiedFrom?: "customer" | "supplier";
 };
 
 function shiftIsoDate(dateStr: string, deltaDays: number, deltaYears = 0, deltaMonths = 0): string {
@@ -773,6 +779,31 @@ export function resolveComparativeBalanceDates(params: {
   return dates;
 }
 
+/**
+ * Sum of the balances that sit on the wrong side of a control account for
+ * their party, as a positive amount: customers with a net credit in Accounts
+ * Receivable, or suppliers with a net debit in Accounts Payable.
+ */
+function partyBalancesAgainstControl(
+  sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
+  controlAccountId: string,
+  party: "customer" | "supplier",
+  throughDate?: string,
+) {
+  const column = party === "customer" ? "customer_id" : "supplier_id";
+  const sign = party === "customer" ? -1 : 1;
+  const row = sqlite.prepare(`
+    SELECT COALESCE(SUM(balance), 0) AS total FROM (
+      SELECT ${sign} * SUM(jl.debit_minor - jl.credit_minor) AS balance
+      FROM journal_lines jl
+      INNER JOIN journal_entries je ON je.id = jl.journal_entry_id AND je.status = 'posted' AND je.date <= ?
+      WHERE jl.account_id = ? AND jl.${column} IS NOT NULL
+      GROUP BY jl.${column}
+    ) WHERE balance > 0
+  `).get(validDate(throughDate) ?? "9999-12-31", controlAccountId) as { total: number };
+  return row.total;
+}
+
 export function getComparativeBalanceSheet(
   businessId: string,
   userId: string,
@@ -816,7 +847,37 @@ export function getComparativeBalanceSheet(
     retainedEarningsMinor[idx] = incomeNet - expenseNet;
   });
 
-  const accounts = Array.from(accountMap.values())
+  // Customers who paid more than they owe are owed money (a liability), and
+  // suppliers paid in advance owe us (an asset): show them gross instead of
+  // netting them inside Accounts Receivable / Payable (IAS 1.32).
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const control = sqlite.prepare(`
+    SELECT accounts_receivable_account_id AS ar, accounts_payable_account_id AS ap
+    FROM business_accounting_settings WHERE id = 'default'
+  `).get() as { ar: string | null; ap: string | null } | undefined;
+  const reclassLines: ComparativeBalanceSheetRow[] = [];
+  const addReclass = (
+    controlAccountId: string | null | undefined,
+    party: "customer" | "supplier",
+    line: { id: string; name: string; type: "asset" | "liability"; subtype: string },
+  ) => {
+    if (!controlAccountId) return;
+    const amounts = dates.map((d) => partyBalancesAgainstControl(sqlite, controlAccountId, party, d.throughDate));
+    if (amounts.every((amount) => amount === 0)) return;
+    let controlEntry = accountMap.get(controlAccountId);
+    if (!controlEntry) {
+      const account = sqlite.prepare("SELECT id, name, type, subtype FROM accounts WHERE id = ?").get(controlAccountId) as { id: string; name: string; type: string; subtype: string } | undefined;
+      if (!account) return;
+      controlEntry = { ...account, amountsMinor: new Array(dates.length).fill(0) };
+      accountMap.set(controlAccountId, controlEntry);
+    }
+    amounts.forEach((amount, idx) => { controlEntry!.amountsMinor[idx] += amount; });
+    reclassLines.push({ ...line, amountsMinor: amounts, varianceMinor: null, variancePercent: null, reclassifiedFrom: party });
+  };
+  addReclass(control?.ar, "customer", { id: "reclass:customer-credits", name: "Customer credits", type: "liability", subtype: "current_liability" });
+  addReclass(control?.ap, "supplier", { id: "reclass:supplier-advances", name: "Supplier advances", type: "asset", subtype: "current_asset" });
+
+  const accounts = [...Array.from(accountMap.values()), ...reclassLines]
     .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name))
     .map((entry) => {
       const hasComparison = dates.length === 2;

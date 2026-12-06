@@ -5,12 +5,16 @@ import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import type { RateSnapshot } from "@/modules/currency/validation";
 import { postTransaction, type JournalLineInput } from "./posting-service";
 
-type PostedDebitNote = { id: string; debitNoteNumber: string; supplierId: string; date: string; totalMinor: number; rate: RateSnapshot };
+type PostedDebitNote = {
+  id: string; debitNoteNumber: string; supplierId: string; date: string; totalMinor: number; rate: RateSnapshot;
+  /** What AP releases (the bill's remaining carrying for the settled part, plus any excess); defaults to the note's base total. */
+  baseCarryingAmountReleased?: number;
+};
 type PostedDebitNoteLine = { expenseAccountId: string; taxCodeId: string; projectId?: string | null; itemId?: string | null; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number };
 
 export function buildJournalForDebitNote(sqlite: Database.Database, note: PostedDebitNote, noteLines: PostedDebitNoteLine[]) {
   const convertedLines = convertDocumentLinesToBase(noteLines, note.rate).lines;
-  const settings = sqlite.prepare(`SELECT accounts_payable_account_id, input_vat_account_id, vat_output_account_id FROM business_accounting_settings WHERE id = 'default'`).get() as { accounts_payable_account_id: string; input_vat_account_id: string; vat_output_account_id: string | null } | undefined;
+  const settings = sqlite.prepare(`SELECT accounts_payable_account_id, input_vat_account_id, vat_output_account_id, realized_fx_gain_account_id, realized_fx_loss_account_id FROM business_accounting_settings WHERE id = 'default'`).get() as { accounts_payable_account_id: string; input_vat_account_id: string; vat_output_account_id: string | null; realized_fx_gain_account_id: string | null; realized_fx_loss_account_id: string | null } | undefined;
   if (!settings?.accounts_payable_account_id) throw new Error("Accounts Payable account is not configured.");
   if (!settings.input_vat_account_id) throw new Error("Input VAT account is not configured.");
   const taxRows = sqlite.prepare("SELECT id, vat_category, is_recoverable, sales_tax_account_id, purchase_tax_account_id FROM tax_codes").all() as { id: string; vat_category: string | null; is_recoverable: number; sales_tax_account_id: string | null; purchase_tax_account_id: string | null }[];
@@ -42,14 +46,27 @@ export function buildJournalForDebitNote(sqlite: Database.Database, note: Posted
     }
   }
   const lines: JournalLineInput[] = [];
-  
-  lines.push({ accountId: settings.accounts_payable_account_id, description: `Debit Note ${note.debitNoteNumber}`, debitMinor: convertedLines.reduce((sum, line) => sum + line.baseGrossAmountMinor, 0), supplierId: note.supplierId, reference: note.debitNoteNumber });
+  const apDebit = note.baseCarryingAmountReleased ?? convertedLines.reduce((sum, line) => sum + line.baseGrossAmountMinor, 0);
+  lines.push({ accountId: settings.accounts_payable_account_id, description: `Debit Note ${note.debitNoteNumber}`, debitMinor: apDebit, supplierId: note.supplierId, reference: note.debitNoteNumber });
   
   for (const { accountId, projectId, amountMinor: creditMinor } of expenseCredits.values()) if (creditMinor > 0) lines.push({ accountId, description: `Refund/Return for ${note.debitNoteNumber}`, creditMinor, supplierId: note.supplierId, projectId, reference: note.debitNoteNumber });
   for (const [accountId, creditMinor] of taxCredits) if (creditMinor > 0) lines.push({ accountId, description: `Input VAT Reversed for ${note.debitNoteNumber}`, creditMinor, supplierId: note.supplierId, reference: note.debitNoteNumber });
   for (const [accountId, debitMinor] of taxDebits) if (debitMinor > 0) lines.push({ accountId, description: `Reverse-Charge Output VAT Reversed for ${note.debitNoteNumber}`, debitMinor, supplierId: note.supplierId, reference: note.debitNoteNumber });
   for (const [accountId, debitMinor] of importDebits) if (debitMinor > 0) lines.push({ accountId, description: `Import VAT Reversed for ${note.debitNoteNumber}`, debitMinor, supplierId: note.supplierId, reference: note.debitNoteNumber });
-  
+
+  // Cost and VAT reverse at the bill's rate while AP releases what the bill still
+  // carries; any difference is foreign exchange, not cost: book it to realized FX.
+  const debits = lines.reduce((sum, line) => sum + (line.debitMinor ?? 0), 0);
+  const credits = lines.reduce((sum, line) => sum + (line.creditMinor ?? 0), 0);
+  const adjustment = credits - debits;
+  if (adjustment !== 0) {
+    if (!settings.realized_fx_gain_account_id || !settings.realized_fx_loss_account_id) {
+      throw new Error("Realized FX Gain/Loss accounts are not configured.");
+    }
+    lines.push(adjustment > 0
+      ? { accountId: settings.realized_fx_loss_account_id, description: `FX difference on ${note.debitNoteNumber}`, debitMinor: adjustment, supplierId: note.supplierId, reference: note.debitNoteNumber }
+      : { accountId: settings.realized_fx_gain_account_id, description: `FX difference on ${note.debitNoteNumber}`, creditMinor: -adjustment, supplierId: note.supplierId, reference: note.debitNoteNumber });
+  }
   return lines;
 }
 
