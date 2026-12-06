@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "@/components/ui/link";
+import { TabNav } from "@/components/ui/tab-indicator";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Activity, Building2, Shield, UserCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -60,39 +60,26 @@ export function AdminNavTabs({ currentTab, counts }: AdminNavTabsProps) {
   ];
 
   return (
-    <nav className="border-b border-border bg-surface/50" aria-label="Admin Navigation Tabs">
-      <div className="mx-auto flex w-full max-w-7xl gap-6 overflow-x-auto px-4 text-sm font-medium no-scrollbar sm:px-6">
-        {tabs.map((tab) => {
-          const isActive = resolvedTab === tab.id;
-          const Icon = tab.icon;
-          return (
-            <Link
-              key={tab.id}
-              href={tab.href}
-              aria-current={isActive ? "page" : undefined}
-              className={cn(
-                "-mb-px flex items-center gap-1.5 border-b-2 py-2.5 whitespace-nowrap transition-colors",
-                isActive
-                  ? "border-primary font-semibold text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <Icon
-                className={cn(
-                  "size-4",
-                  tab.iconColor ?? (isActive ? "text-primary" : "text-muted-foreground"),
-                )}
-              />
+    <TabNav
+      ariaLabel="Admin Navigation Tabs"
+      active={resolvedTab}
+      className="bg-surface/50"
+      innerClassName="mx-auto w-full max-w-7xl px-4 sm:px-6"
+      itemClassName="text-sm"
+      items={tabs.map((tab) => {
+        const Icon = tab.icon;
+        return {
+          key: tab.id,
+          href: tab.href,
+          label: (
+            <>
+              <Icon className={cn("size-4", tab.iconColor ?? (resolvedTab === tab.id ? "text-primary" : "text-muted-foreground"))} />
               <span>{tab.label}</span>
-              {typeof tab.count === "number" && (
-                <span className="text-xs font-normal text-muted-foreground">
-                  ({tab.count})
-                </span>
-              )}
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
+              {typeof tab.count === "number" && <span className="text-xs font-normal text-muted-foreground">({tab.count})</span>}
+            </>
+          ),
+        };
+      })}
+    />
   );
 }

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 
 export const pdcDirections = ["receivable", "payable"] as const;
 export type PdcDirection = (typeof pdcDirections)[number];
@@ -7,7 +6,20 @@ export type PdcDirection = (typeof pdcDirections)[number];
 export const pdcStatuses = ["held", "deposited", "cleared", "bounced", "cancelled"] as const;
 export type PdcStatus = (typeof pdcStatuses)[number];
 
+/**
+ * post_dated: dated in the future, banked on/after its date.
+ * current: dated today or earlier, banked straight away.
+ */
+export const chequeTypes = ["post_dated", "current"] as const;
+export type ChequeType = (typeof chequeTypes)[number];
+
+export const CHEQUE_TYPE_LABELS: Record<ChequeType, string> = {
+  post_dated: "Post-dated",
+  current: "Current",
+};
+
 export const pdcInputSchema = z.object({
+  chequeType: z.enum(chequeTypes).optional().default("post_dated"),
   direction: z.enum(pdcDirections),
   chequeNumber: z.string().trim().min(1, "Enter the cheque number").max(60),
   chequeBankName: z.string().trim().max(120).optional().default(""),
@@ -22,42 +34,35 @@ export const pdcInputSchema = z.object({
   reference: z.string().trim().max(100).optional().default(""),
   notes: z.string().trim().max(500).optional().default(""),
 }).superRefine((data, ctx) => {
-  if (data.maturityDate < data.issueDate) {
+  // A current cheque may carry a date a little before the day it was handed over.
+  if (data.chequeType !== "current" && data.maturityDate < data.issueDate) {
     ctx.addIssue({
       code: "custom",
       path: ["maturityDate"],
-      message: "Maturity date cannot precede issue date.",
+      message: "Cheque date cannot be before the date received.",
     });
   }
   if (data.direction === "receivable" && !data.customerId) {
     ctx.addIssue({
       code: "custom",
       path: ["customerId"],
-      message: "Select the customer for a receivable post-dated cheque.",
+      message: "Select the customer.",
     });
   }
   if (data.direction === "payable" && !data.supplierId) {
     ctx.addIssue({
       code: "custom",
       path: ["supplierId"],
-      message: "Select the supplier for a payable post-dated cheque.",
+      message: "Select the supplier.",
     });
   }
-  try {
-    const minor = parseCurrencyAmountToMinor(data.amount, 2);
-    if (minor <= 0) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["amount"],
-        message: "Cheque amount must be greater than zero.",
-      });
-    }
-  } catch {
-    ctx.addIssue({
-      code: "custom",
-      path: ["amount"],
-      message: "Enter a valid positive cheque amount.",
-    });
+  // A current cheque is dated on or before the day it is handed over.
+  if (data.chequeType === "current" && data.maturityDate > data.issueDate) {
+    ctx.addIssue({ code: "custom", path: ["maturityDate"], message: "A current cheque cannot be dated after the day it was received." });
+  }
+  // Precision depends on the bank account's currency; the service checks it.
+  if (data.amount && (!/^\d+(\.\d+)?$/.test(data.amount.replace(/,/g, "")) || Number(data.amount.replace(/,/g, "")) <= 0)) {
+    ctx.addIssue({ code: "custom", path: ["amount"], message: "Enter a valid positive cheque amount." });
   }
 });
 

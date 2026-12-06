@@ -202,6 +202,12 @@ export function DocumentPaperSheet({
           </div>
         </div>
 
+        {data.subject && (
+          <p className="pb-4 text-sm text-slate-800">
+            <span className="font-semibold">Subject:</span> {data.subject}
+          </p>
+        )}
+
         <PaperContentSections sections={data.contentSections} placement="above" color={primaryColor} />
 
         {/* Line Items Table */}
@@ -249,6 +255,7 @@ export function DocumentPaperSheet({
                 <tr key={idx} className="hover:bg-slate-50/50">
                   <td className="py-3 px-3 align-top font-medium text-slate-900 leading-snug">
                     <div>{line.description}</div>
+                    {line.note && <div className="mt-0.5 text-[11px] font-normal text-slate-500">{line.note}</div>}
                     {settings.showCustomFields !== false && line.customFields && line.customFields.length > 0 && (
                       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-normal text-slate-500">
                         {line.customFields.map((cf, cIdx) => (

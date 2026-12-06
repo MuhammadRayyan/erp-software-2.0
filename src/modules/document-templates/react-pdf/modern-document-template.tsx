@@ -134,6 +134,13 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
         </View>
 
         {/* Quote sections placed above the line items */}
+        {data.subject && (
+          <Text style={{ fontSize: fontScale.table + 0.5, marginBottom: fontScale.gap * 0.6 }}>
+            <Text style={{ fontWeight: "heavy" }}>Subject: </Text>
+            {data.subject}
+          </Text>
+        )}
+
         <PdfContentSections sections={data.contentSections} placement="above" theme={sectionTheme} />
 
         {/* Line Items Table */}
@@ -152,6 +159,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
             <View key={i} style={styles.tableRow} wrap={false}>
               <View style={[styles.tableCell, { flex: 4 }]}>
                 <Text style={{ fontSize: fontScale.table }}>{line.description}</Text>
+                  {line.note && <Text style={{ fontSize: Math.max(6.5, fontScale.table - 1), color: colors.muted, marginTop: 1.5 }}>{line.note}</Text>}
                 {settings.showCustomFields !== false && line.customFields && line.customFields.length > 0 && (
                   <Text style={{ fontSize: Math.max(6.5, fontScale.table - 1.5), color: colors.muted, marginTop: 1.5 }}>
                     {line.customFields.map((cf) => `${cf.name}: ${cf.value}`).join("  •  ")}

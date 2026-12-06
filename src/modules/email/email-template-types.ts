@@ -56,7 +56,7 @@ export const SUPPORTED_TEMPLATE_TYPES: { type: string; name: string; description
   },
   {
     type: "receipt",
-    name: "Payment Receipt",
+    name: "Receipt",
     description: "Confirmation of received payment sent to customers.",
   },
 ];
@@ -148,7 +148,7 @@ Current outstanding balance: {{balance_due}}
 Thank you for your continued partnership.`,
   },
   receipt: {
-    subject: "Payment Receipt {{document_number}} from {{business_name}}",
+    subject: "Receipt {{document_number}} from {{business_name}}",
     body: `Hello {{customer_name}},
 
 We have successfully received your payment of {{total_amount}} referenced under receipt {{document_number}}.

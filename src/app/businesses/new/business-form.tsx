@@ -68,7 +68,7 @@ export function BusinessForm() {
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Business details</h2><p className="mt-1 text-sm text-muted-foreground">Only the name is needed now. Everything can be changed later in Settings.</p>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="name">Business name</Label><Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
+          <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="name" required>Business name</Label><Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
           <div className="space-y-1.5"><Label htmlFor="country">Country</Label><FormSelect searchable control={control} name="country" id="country" ariaLabel="Country" options={COUNTRY_OPTIONS} /></div>
           <div className="space-y-1.5"><Label htmlFor="currency">Currency</Label><FormSelect searchable control={control} name="currency" id="currency" ariaLabel="Currency" options={CURRENCY_OPTIONS} ariaDescribedBy={errors.currency ? fieldErrorId("currency") : undefined} /><FieldError name="currency" message={errors.currency?.message} /></div>
           <div className="space-y-1.5"><Label htmlFor="financialYearStartMonth">Financial year starts</Label><Controller control={control} name="financialYearStartMonth" render={({ field }) => <Select ref={field.ref} id="financialYearStartMonth" ariaLabel="Financial year starts" value={String(field.value)} onValueChange={(value) => field.onChange(Number(value))} options={MONTH_OPTIONS} />} /></div>
@@ -95,7 +95,7 @@ export function BusinessForm() {
           <div className="mt-5 grid gap-5 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="addressLine1">Address</Label><Input id="addressLine1" placeholder="Building, street" {...register("addressLine1")} /></div>
             <div className="space-y-1.5"><Label htmlFor="city">City</Label><Input id="city" {...register("city")} /></div>
-            <div className="space-y-1.5"><Label htmlFor="emirate">Emirate</Label><FormSelect control={control} name="emirate" id="emirate" ariaLabel="Emirate" options={EMIRATE_OPTIONS} ariaDescribedBy={errors.emirate ? fieldErrorId("emirate") : undefined} /><FieldError name="emirate" message={errors.emirate?.message} /></div>
+            <div className="space-y-1.5"><Label htmlFor="emirate" required={vatStatus === "yes"}>Emirate</Label><FormSelect control={control} name="emirate" id="emirate" ariaLabel="Emirate" options={EMIRATE_OPTIONS} ariaDescribedBy={errors.emirate ? fieldErrorId("emirate") : undefined} /><FieldError name="emirate" message={errors.emirate?.message} /></div>
             <fieldset className="space-y-2 sm:col-span-2">
               <legend className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
                 Is the business VAT registered?
@@ -112,8 +112,8 @@ export function BusinessForm() {
             </fieldset>
             {vatStatus === "yes" ? (
               <>
-                <div className="space-y-1.5"><Label htmlFor="trn">TRN (15 digits)</Label><Input id="trn" inputMode="numeric" {...register("trn")} {...fieldErrorProps("trn", errors.trn)} /><FieldError name="trn" message={errors.trn?.message} /></div>
-                <div className="space-y-1.5"><Label htmlFor="vatEffectiveDate">Registered since</Label><Input id="vatEffectiveDate" type="date" {...register("vatEffectiveDate")} {...fieldErrorProps("vatEffectiveDate", errors.vatEffectiveDate)} /><FieldError name="vatEffectiveDate" message={errors.vatEffectiveDate?.message} /></div>
+                <div className="space-y-1.5"><Label htmlFor="trn" required>TRN (15 digits)</Label><Input id="trn" inputMode="numeric" {...register("trn")} {...fieldErrorProps("trn", errors.trn)} /><FieldError name="trn" message={errors.trn?.message} /></div>
+                <div className="space-y-1.5"><Label htmlFor="vatEffectiveDate" required>Registered since</Label><Input id="vatEffectiveDate" type="date" {...register("vatEffectiveDate")} {...fieldErrorProps("vatEffectiveDate", errors.vatEffectiveDate)} /><FieldError name="vatEffectiveDate" message={errors.vatEffectiveDate?.message} /></div>
               </>
             ) : null}
           </div>

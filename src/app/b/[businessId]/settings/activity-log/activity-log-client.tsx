@@ -69,7 +69,7 @@ const ENTITY_TYPE_OPTIONS = [
   { value: "sales_quote", label: "Sales Quotes", description: "Sales" },
   { value: "sales_order", label: "Sales Orders", description: "Sales" },
   { value: "sales_credit_note", label: "Credit Notes", description: "Sales" },
-  { value: "receipt", label: "Payment Receipts", description: "Sales" },
+  { value: "receipt", label: "Receipts", description: "Sales" },
   { value: "customer", label: "Customers", description: "Sales" },
   { value: "purchase_invoice", label: "Purchase Invoices", description: "Purchases" },
   { value: "purchase_quote", label: "Purchase Quotes", description: "Purchases" },
@@ -217,7 +217,7 @@ function getEntityDisplayName(entityType: string) {
     case "sales_invoice":
       return "Sales Invoice";
     case "receipt":
-      return "Payment Receipt";
+      return "Receipt";
     case "sales_quote":
       return "Sales Quote";
     case "sales_order":

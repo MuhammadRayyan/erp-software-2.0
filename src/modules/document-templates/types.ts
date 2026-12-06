@@ -2,6 +2,8 @@ import type { ContentSection, DocumentTermsSection } from "@/modules/document-se
 
 export interface DocumentTemplateLine {
   description: string;
+  /** A second, smaller line under the description (e.g. the invoice's subject on a receipt). */
+  note?: string;
   quantity: string;
   /** Unit of measure code (e.g. pcs, hrs), shown after the quantity. */
   unit?: string;
@@ -34,6 +36,8 @@ export interface DocumentTemplateData {
   customerTrn?: string;
   customerEmail?: string;
   customerPhone?: string;
+  /** One-line subject printed under the party details, above the sections and lines. */
+  subject?: string;
   lines: DocumentTemplateLine[];
   /** Before the discount on the total when there is one. */
   subtotal: string;

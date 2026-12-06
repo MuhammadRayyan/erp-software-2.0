@@ -37,22 +37,22 @@ export function BankTransferForm({ businessId, accounts, initial }: { businessId
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
     {serverError && <FormError message={serverError} />}
     <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Transfer details</h2><p className="mt-1 text-sm text-muted-foreground">One source document posts a debit to the destination and a credit to the source.</p><div className="mt-5 grid items-end gap-4 md:grid-cols-[1fr_auto_1fr]">
-      <div className="space-y-1.5"><Label htmlFor="fromBankAccountId">From Account</Label><Controller control={control} name="fromBankAccountId" render={({ field }) => <Combobox ref={field.ref} id="fromBankAccountId" options={accountOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose source…" searchPlaceholder="Search accounts…" emptyText="No accounts found." ariaInvalid={!!errors.fromBankAccountId} ariaDescribedBy={errors.fromBankAccountId ? fieldErrorId("fromBankAccountId") : undefined} />} /><FieldError name="fromBankAccountId" message={errors.fromBankAccountId?.message} /></div><ArrowRight className="mb-2 hidden size-5 text-muted-foreground md:block" /><div className="space-y-1.5"><Label htmlFor="toBankAccountId">To Account</Label><Controller control={control} name="toBankAccountId" render={({ field }) => <Combobox ref={field.ref} id="toBankAccountId" options={accountOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose destination…" searchPlaceholder="Search accounts…" emptyText="No accounts found." ariaInvalid={!!errors.toBankAccountId} ariaDescribedBy={errors.toBankAccountId ? fieldErrorId("toBankAccountId") : undefined} />} /><FieldError name="toBankAccountId" message={errors.toBankAccountId?.message} /></div>
+      <div className="space-y-1.5"><Label htmlFor="fromBankAccountId" required>From Account</Label><Controller control={control} name="fromBankAccountId" render={({ field }) => <Combobox ref={field.ref} id="fromBankAccountId" options={accountOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose source…" searchPlaceholder="Search accounts…" emptyText="No accounts found." ariaInvalid={!!errors.fromBankAccountId} ariaDescribedBy={errors.fromBankAccountId ? fieldErrorId("fromBankAccountId") : undefined} />} /><FieldError name="fromBankAccountId" message={errors.fromBankAccountId?.message} /></div><ArrowRight className="mb-2 hidden size-5 text-muted-foreground md:block" /><div className="space-y-1.5"><Label htmlFor="toBankAccountId" required>To Account</Label><Controller control={control} name="toBankAccountId" render={({ field }) => <Combobox ref={field.ref} id="toBankAccountId" options={accountOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose destination…" searchPlaceholder="Search accounts…" emptyText="No accounts found." ariaInvalid={!!errors.toBankAccountId} ariaDescribedBy={errors.toBankAccountId ? fieldErrorId("toBankAccountId") : undefined} />} /><FieldError name="toBankAccountId" message={errors.toBankAccountId?.message} /></div>
     </div><div className="mt-5 grid gap-5 sm:grid-cols-3">
       <div className="space-y-1.5">
-        <Label htmlFor="date">Date</Label>
+        <Label htmlFor="date" required>Date</Label>
         <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} />
         <FieldError name="date" message={errors.date?.message} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="amount">{crossCurrency ? `Amount sent (${fromCurrency})` : `Amount${fromCurrency ? ` (${fromCurrency})` : ""}`}</Label>
+        <Label htmlFor="amount" required>{crossCurrency ? `Amount sent (${fromCurrency})` : `Amount${fromCurrency ? ` (${fromCurrency})` : ""}`}</Label>
         <Input id="amount" inputMode="decimal" {...register("amount")} {...fieldErrorProps("amount", errors.amount)} />
         <FieldError name="amount" message={errors.amount?.message} />
       </div>
       {crossCurrency && (
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5">
-            <Label htmlFor="toAmount">Amount received ({toCurrency})</Label>
+            <Label htmlFor="toAmount" required>Amount received ({toCurrency})</Label>
             <InfoTip label="About amount received">The amount sent and the amount received set the exchange rate for this transfer. Any difference from your saved rates is booked as a currency gain or loss.</InfoTip>
           </div>
           <Input id="toAmount" inputMode="decimal" {...register("toAmount")} {...fieldErrorProps("toAmount", errors.toAmount)} />

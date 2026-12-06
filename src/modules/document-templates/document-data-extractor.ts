@@ -134,8 +134,10 @@ export function buildDocumentTemplateData(
     const unitId = record.unitId ?? record.unit_id;
     return unitId ? unitCodes.get(unitId) : undefined;
   };
+  let docSubject: string | undefined = undefined;
   let rows: Array<{
     description: string;
+    note?: string;
     quantity: string;
     unit?: string;
     unitPrice: string;
@@ -171,6 +173,7 @@ export function buildDocumentTemplateData(
     partyPhone = record.customer.phone || undefined;
     docNotes = record.invoice.notes || undefined;
     docTerms = record.invoice.terms || undefined;
+    docSubject = record.invoice.subject || undefined;
     dateLabel = formatDate(record.invoice.invoiceDate);
     dueLabel = `Due: ${formatDate(record.invoice.dueDate)}`;
     if (currency !== baseCurrency) {
@@ -389,6 +392,7 @@ export function buildDocumentTemplateData(
     partyPhone = record.customer.phone || undefined;
     docNotes = record.quote.notes || undefined;
     docTerms = record.quote.terms || undefined;
+    docSubject = record.quote.subject || undefined;
     dateLabel = formatDate(record.quote.quoteDate);
     dueLabel = record.quote.expiryDate ? `Valid Until: ${formatDate(record.quote.expiryDate)}` : undefined;
     if (currency !== baseCurrency) {
@@ -433,6 +437,7 @@ export function buildDocumentTemplateData(
     partyPhone = record.customer.phone || undefined;
     docNotes = (record.order as any).notes || undefined;
     docTerms = (record.order as any).terms || undefined;
+    docSubject = record.order.subject || undefined;
     dateLabel = formatDate(record.order.orderDate);
     dueLabel = record.order.deliveryDate ? `Delivery Date: ${formatDate(record.order.deliveryDate)}` : undefined;
     if (currency !== baseCurrency) {
@@ -551,7 +556,7 @@ export function buildDocumentTemplateData(
     const record = getReceipt(businessId, userId, documentId);
     if (!record) throw new Error("Receipt not found");
     currency = String(record.receipt.currency_code);
-    title = "PAYMENT RECEIPT";
+    title = "RECEIPT";
     number = String(record.receipt.receipt_number);
     status = String(record.receipt.document_status);
     partyLabel = "RECEIVED FROM";
@@ -573,6 +578,7 @@ export function buildDocumentTemplateData(
     if (record.allocations.length > 0) {
       rows = record.allocations.map((alloc) => ({
         description: `Settlement toward Invoice ${alloc.invoice_number}`,
+        note: alloc.invoice_subject || undefined,
         quantity: "1",
         unitPrice: formatMoney(Number(alloc.amount_minor), currency),
         amount: formatMoney(Number(alloc.amount_minor), currency),
@@ -605,7 +611,7 @@ export function buildDocumentTemplateData(
     const record = getSupplierPayment(businessId, userId, documentId);
     if (!record) throw new Error("Supplier payment not found");
     currency = String(record.payment.currency_code);
-    title = "PAYMENT VOUCHER";
+    title = "PAYMENT";
     number = String(record.payment.payment_number);
     status = String(record.payment.document_status);
     partyLabel = "PAID TO";
@@ -751,6 +757,7 @@ export function buildDocumentTemplateData(
     customerTrn: partyTrn,
     customerEmail: partyEmail,
     customerPhone: partyPhone,
+    subject: docSubject,
     invoiceDate: dateLabel,
     dueDate: dueLabel,
     revisedDate: revisionDates ? formatDate(revisionDates.revisedDate) : undefined,

@@ -115,6 +115,8 @@
   color-scheme: dark;
 }
 
+/* One neutral border colour everywhere (deliberately outside @layer, so it also
+   overrides tinted border utilities). Use a shadow for a coloured indicator. */
 * { border-color: var(--border); }
 
 html {
@@ -454,7 +456,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   padding: 16px 20px;
 }
 
-input[aria-invalid="true"], select[aria-invalid="true"], button[role="combobox"][aria-invalid="true"] {
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"], button[role="combobox"][aria-invalid="true"] {
   border-color: var(--danger) !important;
 }
 input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus, button[role="combobox"][aria-invalid="true"]:focus-visible {

@@ -107,7 +107,7 @@ export function DeliveryNoteForm({
         </p>
         <div className="mt-5 grid gap-5 md:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor="customerId">Customer</Label>
+            <Label htmlFor="customerId" required>Customer</Label>
             <Controller
               control={control}
               name="customerId"
@@ -127,11 +127,11 @@ export function DeliveryNoteForm({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="date">Delivery date</Label>
+            <Label htmlFor="date" required>Delivery date</Label>
             <Input id="date" type="date" {...register("date")} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="locationId">Location</Label>
+            <Label htmlFor="locationId" required>Location</Label>
             <Controller
               control={control}
               name="locationId"

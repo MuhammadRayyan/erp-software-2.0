@@ -372,7 +372,7 @@ export function PayslipForm({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="employeeId">Employee *</Label>
+            <Label htmlFor="employeeId" required>Employee</Label>
             <Select searchable
               id="employeeId"
               ariaLabel="Employee"
@@ -387,7 +387,7 @@ export function PayslipForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="date">Payslip Date *</Label>
+            <Label htmlFor="date" required>Payslip Date</Label>
             <Input
               id="date"
               type="date"

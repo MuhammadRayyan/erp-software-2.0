@@ -76,6 +76,7 @@ export async function voidSupplierPaymentAction(businessId: string, paymentId: s
     voidSupplierPayment(businessId, user.id, paymentId);
     revalidatePath(`/b/${businessId}/purchases/payments`);
     revalidatePath(`/b/${businessId}/purchases/payments/${paymentId}`);
+    revalidatePath(`/b/${businessId}/banking/pdcs`, "layout"); // a cheque cleared into it reopens
     return {};
   } catch (error) {
     return {

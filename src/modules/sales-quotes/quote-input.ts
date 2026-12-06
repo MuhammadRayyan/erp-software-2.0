@@ -30,6 +30,7 @@ export const salesQuoteInputSchema = z.object({
   date: z.iso.date("Enter a valid quote date"),
   expectedDate: z.union([z.literal(""), z.iso.date("Enter a valid date")]).optional().default(""),
   reference: z.string().trim().max(100).optional().default(""),
+  subject: z.string().trim().max(200, "Keep the subject under 200 characters").optional().default(""),
   notes: z.string().trim().max(1_000).optional().default(""),
   terms: z.string().trim().max(10_000).optional().default(""),
   lines: z.array(salesQuoteLineSchema).min(1, "Add at least one line").max(100),

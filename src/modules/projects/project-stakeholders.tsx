@@ -2,11 +2,11 @@
 
 import Link from "@/components/ui/link";
 import { useState } from "react";
-import { Building2, FilePlus2, MoreHorizontal, Trash2, UserPlus, Users } from "lucide-react";
+import { MoreHorizontal, Trash2, UserPlus } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -44,7 +44,6 @@ export function ProjectStakeholders({
   const [openAdd, setOpenAdd] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const canCreateSales = useActionPermission("create", "sales");
   const canDeleteProject = useActionPermission("delete", "projects");
 
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
@@ -104,18 +103,7 @@ export function ProjectStakeholders({
   return (
     <div className="data-panel">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Users className="size-4 text-primary" />
-            <h2 className="text-sm font-semibold">Clients & Stakeholders</h2>
-            <span className="rounded-full bg-surface-raised px-2 py-0.5 text-xs font-medium text-muted-foreground border border-border">
-              {customers.length} {customers.length === 1 ? "Client" : "Clients"}
-            </span>
-          </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Projects can have multiple clients, joint-venture partners, or tenants billed under the same project umbrella.
-          </p>
-        </div>
+        <h2 className="text-sm font-semibold">Clients & Stakeholders</h2>
         <Button permission="edit" size="sm" variant="secondary" onClick={() => { setError(""); setOpenAdd(true); }}>
           <UserPlus className="size-4" /> Add Client / Stakeholder
         </Button>
@@ -128,22 +116,19 @@ export function ProjectStakeholders({
               <tr>
                 <th>Client / Stakeholder</th>
                 <th>Project Role</th>
-                <th>Contact</th>
                 <th className="text-right!">Share %</th>
                 <th className="text-right!">Invoiced (Net)</th>
                 <th className="text-right!">Collected</th>
                 <th className="text-right!">Outstanding</th>
-                <th className="text-right!">Actions</th>
+                <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {customers.map((c) => {
-                const invoiceHref = `/b/${businessId}/sales/invoices/new?projectId=${projectId}&customerId=${c.customerId}`;
                 return (
                   <tr key={c.id}>
                     <td>
                       <div className="flex items-center gap-2">
-                        <Building2 className="size-4 text-muted-foreground shrink-0" />
                         <div>
                           <Link
                             href={`/b/${businessId}/customers/${c.customerId}`}
@@ -151,11 +136,6 @@ export function ProjectStakeholders({
                           >
                             {c.customerName}
                           </Link>
-                          {c.isPrimary && (
-                            <span className="ml-2 inline-flex items-center rounded bg-primary/10 px-1.5 py-0.2 text-[10px] font-semibold text-primary">
-                              Primary
-                            </span>
-                          )}
                           {c.notes && (
                             <p className="text-xs text-muted-foreground line-clamp-1">{c.notes}</p>
                           )}
@@ -164,11 +144,6 @@ export function ProjectStakeholders({
                     </td>
                     <td>
                       <ProjectCustomerRoleBadge role={c.role} />
-                    </td>
-                    <td className="text-xs text-muted-foreground">
-                      {c.customerEmail ? <div>{c.customerEmail}</div> : null}
-                      {c.customerPhone ? <div>{c.customerPhone}</div> : null}
-                      {!c.customerEmail && !c.customerPhone && "—"}
                     </td>
                     <td className="money text-right">
                       {c.billingPercentage !== null ? `${c.billingPercentage}%` : "—"}
@@ -180,12 +155,7 @@ export function ProjectStakeholders({
                     </td>
                     <td className="text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <Button permission="create" permissionModule="sales" asChild size="sm" variant="ghost" className="h-8 px-2 text-xs">
-                          <Link href={invoiceHref}>
-                            <FilePlus2 className="size-3.5 mr-1" /> Invoice
-                          </Link>
-                        </Button>
-                        {(canCreateSales || (!c.isPrimary && canDeleteProject)) && (
+                        {!c.isPrimary && canDeleteProject && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${c.customerName}`}>
@@ -193,33 +163,16 @@ export function ProjectStakeholders({
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              {canCreateSales && (
-                                <>
-                                  <DropdownMenuItem permission="create" permissionModule="sales" asChild>
-                                    <Link href={`/b/${businessId}/sales/quotes/new?projectId=${projectId}&customerId=${c.customerId}`}>
-                                      New Sales Quote
-                                    </Link>
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem permission="create" permissionModule="sales" asChild>
-                                    <Link href={`/b/${businessId}/sales/orders/new?projectId=${projectId}&customerId=${c.customerId}`}>
-                                      New Sales Order
-                                    </Link>
-                                  </DropdownMenuItem>
-                                </>
-                              )}
-                              {canCreateSales && !c.isPrimary && canDeleteProject && <DropdownMenuSeparator />}
-                              {!c.isPrimary && canDeleteProject && (
-                                <DropdownMenuItem
-                                  permission="delete"
-                                  className="text-danger"
-                                  onSelect={() => {
-                                    setError("");
-                                    setRemovingCustomer(c);
-                                  }}
-                                >
-                                  <Trash2 className="size-4 mr-2" /> Remove from Project
-                                </DropdownMenuItem>
-                              )}
+                              <DropdownMenuItem
+                                permission="delete"
+                                className="text-danger"
+                                onSelect={() => {
+                                  setError("");
+                                  setRemovingCustomer(c);
+                                }}
+                              >
+                                <Trash2 className="size-4 mr-2" /> Remove from Project
+                              </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
                         )}
@@ -241,13 +194,10 @@ export function ProjectStakeholders({
       <DialogRoot open={openAdd} onOpenChange={setOpenAdd}>
         <DialogContent className="max-w-md">
           <DialogTitle>Add Client / Stakeholder</DialogTitle>
-          <DialogDescription>
-            Associate a customer with this project to enable multi-client billing, joint-venture split tracking, or tenant fit-out contracts.
-          </DialogDescription>
           {error && <FormError message={error} />}
           <form onSubmit={handleAdd} className="mt-4 space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="customerSelect">Customer</Label>
+              <Label htmlFor="customerSelect" required>Customer</Label>
               <Select searchable
                 id="customerSelect"
                 ariaLabel="Customer"
@@ -273,10 +223,9 @@ export function ProjectStakeholders({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="splitPercent">Share / Split % <span className="font-normal text-muted-foreground">(opt)</span></Label>
+                <Label htmlFor="splitPercent">Share % <span className="font-normal text-muted-foreground">(optional)</span></Label>
                 <Input
                   id="splitPercent"
-                  placeholder="e.g. 50"
                   type="number"
                   step="0.01"
                   min="0"
@@ -288,10 +237,9 @@ export function ProjectStakeholders({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="stakeholderNotes">Notes / Scope</Label>
+              <Label htmlFor="stakeholderNotes">Notes <span className="font-normal text-muted-foreground">(optional)</span></Label>
               <Input
                 id="stakeholderNotes"
-                placeholder="e.g. Fit-out for Floor 4, or 50% MEP Consortium Partner"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />

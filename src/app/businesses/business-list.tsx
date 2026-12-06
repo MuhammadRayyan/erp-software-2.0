@@ -146,7 +146,7 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
           </DialogDescription>
           <form onSubmit={rename}>
             <div className="mt-5 space-y-1.5">
-              <Label htmlFor={`rename-${business.id}`}>Business name</Label>
+              <Label htmlFor={`rename-${business.id}`} required>Business name</Label>
               <Input
                 id={`rename-${business.id}`}
                 value={name}

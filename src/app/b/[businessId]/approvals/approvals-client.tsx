@@ -440,7 +440,7 @@ export function ApprovalsClient({
           </DialogDescription>
           <form onSubmit={handleRejectSubmit} className="mt-4 space-y-4" noValidate>
             <div className="space-y-1.5">
-              <Label htmlFor="reject-reason">Rejection Reason / Feedback</Label>
+              <Label htmlFor="reject-reason" required>Rejection Reason / Feedback</Label>
               <Input
                 id="reject-reason"
                 placeholder="e.g. Attach supplier quote or verify cost center"

@@ -320,7 +320,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
           {/* Max Businesses */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <Label htmlFor="quota-businesses">Max Business Workspaces</Label>
+              <Label htmlFor="quota-businesses" required>Max Business Workspaces</Label>
               <span className="text-xs text-muted-foreground">
                 Currently: <strong>{details.businesses.length}</strong> created
               </span>
@@ -339,7 +339,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
           {/* Max Sub-Users */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <Label htmlFor="quota-users">Max Sub-Users Across Businesses</Label>
+              <Label htmlFor="quota-users" required>Max Sub-Users Across Businesses</Label>
               <span className="text-xs text-muted-foreground">
                 Currently: <strong>{distinctSubUsersCount}</strong> assigned (limit: {details.user.maxUsers})
               </span>
@@ -608,7 +608,7 @@ export function TenantDetailView({ initialDetails }: { initialDetails: TenantDet
             {resetError && <FormError message={resetError} />}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <Label htmlFor="reset-new-password">New Temporary Password</Label>
+                <Label htmlFor="reset-new-password" required>New Temporary Password</Label>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"

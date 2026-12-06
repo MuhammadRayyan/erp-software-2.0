@@ -82,7 +82,7 @@ export function WpsExportDialog({
         <div className="mt-4 space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="wps-month">Salary Month</Label>
+              <Label htmlFor="wps-month" required>Salary Month</Label>
               <Input
                 id="wps-month"
                 type="month"

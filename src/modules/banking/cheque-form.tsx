@@ -1,0 +1,242 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { LoaderCircle } from "lucide-react";
+import { toast } from "@/lib/toast";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { FormError } from "@/components/form-error";
+import { FieldError } from "@/components/ui/field-error";
+import { DocumentFormFooter } from "@/components/document-form-footer";
+import { formatMoney, getBusinessTodayIso } from "@/core/format";
+import { createPdcAction, updatePdcAction } from "./pdc-actions";
+import { CHEQUE_TYPE_LABELS, type ChequeType, type PdcDirection } from "./pdc-input";
+
+export interface ChequeFormInvoice {
+  id: string;
+  number: string;
+  direction: PdcDirection;
+  partyId: string;
+  currencyCode: string;
+  balanceMinor: number;
+}
+
+export interface ChequeFormValues {
+  chequeType: ChequeType;
+  direction: PdcDirection;
+  partyId: string;
+  bankAccountId?: string;
+  invoiceId?: string;
+  amount?: string;
+  chequeNumber?: string;
+  chequeBankName?: string;
+  issueDate?: string;
+  maturityDate?: string;
+  notes?: string;
+}
+
+export function ChequeForm({
+  businessId,
+  bankAccounts,
+  customers,
+  suppliers,
+  invoices,
+  initial,
+  pdcId,
+}: {
+  businessId: string;
+  bankAccounts: { id: string; name: string; currencyCode: string }[];
+  customers: { id: string; name: string }[];
+  suppliers: { id: string; name: string }[];
+  invoices: ChequeFormInvoice[];
+  initial: ChequeFormValues;
+  /** Set when editing an existing held cheque. */
+  pdcId?: string;
+}) {
+  const router = useRouter();
+  const today = getBusinessTodayIso();
+  const [chequeType, setChequeType] = useState<ChequeType>(initial.chequeType);
+  const [direction, setDirection] = useState<PdcDirection>(initial.direction);
+  const [partyId, setPartyId] = useState(initial.partyId);
+  const [bankAccountId, setBankAccountId] = useState(initial.bankAccountId ?? bankAccounts[0]?.id ?? "");
+  const [invoiceId, setInvoiceId] = useState(initial.invoiceId ?? "");
+  const [amount, setAmount] = useState(initial.amount ?? "");
+  const [chequeNumber, setChequeNumber] = useState(initial.chequeNumber ?? "");
+  const [chequeBankName, setChequeBankName] = useState(initial.chequeBankName ?? "");
+  const [issueDate, setIssueDate] = useState(initial.issueDate ?? today);
+  const [maturityDate, setMaturityDate] = useState(initial.maturityDate ?? today);
+  const [notes, setNotes] = useState(initial.notes ?? "");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
+  const fieldError = (name: string) => <FieldError name={name} message={fieldErrors[name]?.[0]} />;
+
+  const bankCurrency = bankAccounts.find((a) => a.id === bankAccountId)?.currencyCode ?? "";
+  const isReceivable = direction === "receivable";
+  const parties = isReceivable ? customers : suppliers;
+  const partyInvoices = useMemo(
+    () => invoices.filter((i) => i.direction === direction && i.partyId === partyId && i.currencyCode === bankCurrency),
+    [invoices, direction, partyId, bankCurrency],
+  );
+
+  function changeDirection(next: PdcDirection) {
+    setDirection(next);
+    setPartyId("");
+    setInvoiceId("");
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError("");
+    setFieldErrors({});
+    const values = {
+      chequeType,
+      direction,
+      chequeNumber,
+      chequeBankName,
+      issueDate,
+      maturityDate: chequeType === "current" ? issueDate : maturityDate,
+      customerId: isReceivable ? partyId : "",
+      supplierId: isReceivable ? "" : partyId,
+      salesInvoiceId: isReceivable ? invoiceId : "",
+      purchaseInvoiceId: isReceivable ? "" : invoiceId,
+      bankAccountId,
+      amount,
+      notes,
+    };
+    const result = pdcId ? await updatePdcAction(businessId, pdcId, values) : await createPdcAction(businessId, values);
+    if (result.fieldErrors || result.error || !result.id) {
+      setSubmitting(false);
+      setFieldErrors(result.fieldErrors ?? {});
+      setError(result.error ?? "");
+      return;
+    }
+    toast.success(pdcId ? "Cheque saved." : "Cheque registered.");
+    router.push(`/b/${businessId}/banking/pdcs/${result.id}`);
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-7" noValidate>
+      {error && <FormError message={error} />}
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="cheque-type" required>Cheque type</Label>
+          <Select
+            id="cheque-type"
+            ariaLabel="Cheque type"
+            value={chequeType}
+            onValueChange={(v) => {
+              setChequeType(v as ChequeType);
+            }}
+            options={(Object.keys(CHEQUE_TYPE_LABELS) as ChequeType[]).map((value) => ({ value, label: CHEQUE_TYPE_LABELS[value] }))}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pdc-direction" required>Direction</Label>
+          <Select
+            id="pdc-direction"
+            ariaLabel="Direction"
+            value={direction}
+            onValueChange={(v) => changeDirection(v as PdcDirection)}
+            options={[
+              { value: "receivable", label: "Received from customer" },
+              { value: "payable", label: "Issued to supplier" },
+            ]}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pdc-party" required>{isReceivable ? "Customer" : "Supplier"}</Label>
+          <Select
+            searchable
+            key={direction}
+            id="pdc-party"
+            ariaLabel={isReceivable ? "Customer" : "Supplier"}
+            value={partyId}
+            onValueChange={(v) => {
+              setPartyId(v);
+              setInvoiceId("");
+            }}
+            options={[{ value: "", label: isReceivable ? "Select customer…" : "Select supplier…" }, ...parties.map((p) => ({ value: p.id, label: p.name }))]}
+          />
+          {fieldError(isReceivable ? "customerId" : "supplierId")}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pdc-bank-account" required>Bank account</Label>
+          <Select
+            searchable
+            id="pdc-bank-account"
+            ariaLabel="Bank account"
+            value={bankAccountId}
+            onValueChange={(v) => {
+              setBankAccountId(v);
+              setInvoiceId("");
+            }}
+            options={bankAccounts.map((a) => ({ value: a.id, label: `${a.name} (${a.currencyCode})` }))}
+          />
+          {fieldError("bankAccountId")}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pdc-amount" required>Amount{bankCurrency ? ` (${bankCurrency})` : ""}</Label>
+          <Input id="pdc-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={Boolean(fieldErrors.amount)} required />
+          {fieldError("amount")}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pdc-invoice">
+            Invoice <span className="font-normal text-muted-foreground">(optional)</span>
+          </Label>
+          <Select
+            id="pdc-invoice"
+            ariaLabel="Invoice"
+            value={invoiceId}
+            onValueChange={setInvoiceId}
+            disabled={!partyId}
+            options={[
+              { value: "", label: "No invoice" },
+              ...partyInvoices.map((i) => ({ value: i.id, label: `${i.number} · ${formatMoney(i.balanceMinor, i.currencyCode)} open` })),
+            ]}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pdc-cheque-no" required>Cheque number</Label>
+          <Input id="pdc-cheque-no" value={chequeNumber} onChange={(e) => setChequeNumber(e.target.value)} aria-invalid={Boolean(fieldErrors.chequeNumber)} required />
+          {fieldError("chequeNumber")}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pdc-issuing-bank">
+            Drawn on bank <span className="font-normal text-muted-foreground">(optional)</span>
+          </Label>
+          <Input id="pdc-issuing-bank" value={chequeBankName} onChange={(e) => setChequeBankName(e.target.value)} />
+          {fieldError("chequeBankName")}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pdc-issue-date" required>{isReceivable ? "Received on" : "Issued on"}</Label>
+          <Input id="pdc-issue-date" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} required />
+          {fieldError("issueDate")}
+        </div>
+        {chequeType !== "current" && (
+          <div className="space-y-1.5">
+            <Label htmlFor="pdc-maturity-date" required>Cheque date</Label>
+            <Input id="pdc-maturity-date" type="date" value={maturityDate} onChange={(e) => setMaturityDate(e.target.value)} aria-invalid={Boolean(fieldErrors.maturityDate)} required />
+            {fieldError("maturityDate")}
+          </div>
+        )}
+        <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
+          <Label htmlFor="pdc-notes">
+            Notes <span className="font-normal text-muted-foreground">(optional)</span>
+          </Label>
+          <Input id="pdc-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          {fieldError("notes")}
+        </div>
+      </section>
+      <DocumentFormFooter cancelHref={pdcId ? `/b/${businessId}/banking/pdcs/${pdcId}` : `/b/${businessId}/banking/pdcs`}>
+        <Button permission={pdcId ? "edit" : "create"} type="submit" disabled={submitting}>
+          {submitting && <LoaderCircle className="size-4 animate-spin" />} {pdcId ? "Save Cheque" : "Register Cheque"}
+        </Button>
+      </DocumentFormFooter>
+    </form>
+  );
+}

@@ -124,7 +124,7 @@ export function journalSourceHref(businessId: string, sourceType: string, source
     return `/b/${businessId}/sources/${sourceType}/${encodeURIComponent(sourceId)}`;
   }
   if (sourceType.startsWith("pdc_")) {
-    return `/b/${businessId}/banking/pdcs`;
+    return `/b/${businessId}/banking/pdcs/${encodeURIComponent(sourceId)}`;
   }
   return null;
 }

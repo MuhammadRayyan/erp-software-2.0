@@ -1,35 +1,17 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import {
-  AlertTriangle,
-  ArrowDownLeft,
-  ArrowUpRight,
-  Ban,
-  CheckCircle2,
-  Landmark,
-  MoreHorizontal,
-  Plus,
-  Send,
-} from "lucide-react";
+import { useMemo } from "react";
+import { ArrowDownLeft, ArrowUpRight, Plus } from "lucide-react";
 import {
   useLegacyTable as useTable,
   getCoreRowModel as createCoreRowModel,
   getPaginationRowModel as createPaginationRowModel,
   getSortedRowModel as createSortedRowModel,
 } from "@tanstack/react-table/legacy";
-import { toast } from "@/lib/toast";
+import Link from "@/components/ui/link";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { useActionPermission } from "@/components/permissions-provider";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useColumns } from "@/components/columns-dropdown";
 import { DensityToggle } from "@/components/density-toggle";
@@ -37,68 +19,42 @@ import { ExportCsvButton } from "@/components/export-csv-button";
 import { useTableDensity } from "@/components/use-table-density";
 import { ClientListPagination } from "@/components/list-pagination";
 import { TableTotalsBar } from "@/components/table-totals-bar";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
-import {
-  DialogRoot,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { FormError } from "@/components/form-error";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import type { PdcMaturitySummary, PdcRecord } from "@/modules/banking/pdc-service";
-import {
-  bouncePdcAction,
-  cancelPdcAction,
-  clearPdcAction,
-  createPdcAction,
-  depositPdcAction,
-} from "@/modules/banking/pdc-actions";
+import { CHEQUE_TYPE_LABELS, type ChequeType } from "@/modules/banking/pdc-input";
+import { ChequeActions } from "@/modules/banking/cheque-actions";
 
 interface PdcsClientProps {
   businessId: string;
   currency: string;
   initialPdcs: PdcRecord[];
   summary: PdcMaturitySummary;
-  bankAccounts: { id: string; name: string; currencyCode: string }[];
-  customers: { id: string; name: string }[];
-  suppliers: { id: string; name: string }[];
 }
 
 const PDC_COLUMN_LABELS: Record<string, string> = {
-  direction: "Type",
+  chequeType: "Cheque Type",
+  direction: "Direction",
   chequeNumber: "Cheque #",
   party: "Party",
-  bankAccountName: "Clearing Account",
-  maturityDate: "Maturity",
+  bankAccountName: "Bank Account",
+  maturityDate: "Cheque Date",
   amountMinor: "Amount",
   status: "Status",
 };
-
-const PDC_DIRECTION_OPTIONS = [
-  { value: "receivable", label: "Receivable (From Customer)" },
-  { value: "payable", label: "Payable (To Supplier)" },
-];
 
 export function PdcsClient({
   businessId,
   currency,
   initialPdcs,
   summary,
-  bankAccounts,
-  customers,
-  suppliers,
 }: PdcsClientProps) {
-  const router = useRouter();
   const { density } = useTableDensity(businessId);
   const {
     query,
     direction: directionFilter,
+    type: typeFilter,
     status: statusFilter,
     fromDate,
     toDate,
@@ -111,33 +67,11 @@ export function PdcsClient({
     buildPagination,
   } = useUrlListState();
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState("");
-
   const today = getBusinessTodayIso();
-  const [direction, setDirection] = useState<"receivable" | "payable">("receivable");
-  const [chequeNumber, setChequeNumber] = useState("");
-  const [chequeBankName, setChequeBankName] = useState("");
-  const [issueDate, setIssueDate] = useState(today);
-  const [maturityDate, setMaturityDate] = useState(today);
-  const [customerId, setCustomerId] = useState("");
-  const [supplierId, setSupplierId] = useState("");
-  const [bankAccountId, setBankAccountId] = useState(bankAccounts[0]?.id ?? "");
-  const [amount, setAmount] = useState("");
-  const [reference, setReference] = useState("");
-  const [notes, setNotes] = useState("");
-
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<PdcRecord | null>(null);
-  const [bounceTarget, setBounceTarget] = useState<PdcRecord | null>(null);
-  const [bounceReason, setBounceReason] = useState("");
-  const [bounceError, setBounceError] = useState("");
-  const canEdit = useActionPermission("edit");
-  const canApprove = useActionPermission("approve");
 
   const initialColumns = useMemo(
     () => ({
+      chequeType: true,
       direction: true,
       chequeNumber: true,
       party: true,
@@ -160,6 +94,7 @@ export function PdcsClient({
     const q = query.trim().toLowerCase();
     return initialPdcs.filter((pdc) => {
       if (directionFilter && pdc.direction !== directionFilter) return false;
+      if (typeFilter && pdc.chequeType !== typeFilter) return false;
       if (statusFilter && pdc.status !== statusFilter) return false;
       if (fromDate && pdc.maturityDate < fromDate) return false;
       if (toDate && pdc.maturityDate > toDate) return false;
@@ -172,106 +107,28 @@ export function PdcsClient({
         (pdc.chequeBankName?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [initialPdcs, query, directionFilter, statusFilter, fromDate, toDate]);
-
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    setSubmitting(true);
-    setFormError("");
-    const result = await createPdcAction(businessId, {
-      direction,
-      chequeNumber,
-      chequeBankName,
-      issueDate,
-      maturityDate,
-      customerId,
-      supplierId,
-      bankAccountId,
-      amount,
-      reference,
-      notes,
-    });
-    setSubmitting(false);
-    if (result.error) {
-      setFormError(result.error);
-      return;
-    }
-    toast.success("Post-dated cheque registered.");
-    setCreateOpen(false);
-    setChequeNumber("");
-    setAmount("");
-    setReference("");
-    setNotes("");
-    router.refresh();
-  }
-
-  const handleDeposit = useCallback(async (pdc: PdcRecord) => {
-    if (pendingId) return;
-    setPendingId(pdc.id);
-    try {
-      const res = await depositPdcAction(businessId, pdc.id);
-      if (res.error) return toast.error(res.error);
-      toast.success(`${pdc.pdcNumber} marked as deposited at bank.`);
-      router.refresh();
-    } finally {
-      setPendingId(null);
-    }
-  }, [businessId, pendingId, router]);
-
-  const handleClear = useCallback(async (pdc: PdcRecord) => {
-    if (pendingId) return;
-    setPendingId(pdc.id);
-    try {
-      const res = await clearPdcAction(businessId, pdc.id);
-      if (res.error) return toast.error(res.error);
-      toast.success(`${pdc.pdcNumber} cleared and posted to bank GL.`);
-      router.refresh();
-    } finally {
-      setPendingId(null);
-    }
-  }, [businessId, pendingId, router]);
-
-  const handleCancel = useCallback(async (pdc: PdcRecord) => {
-    if (pendingId) return;
-    setPendingId(pdc.id);
-    try {
-      const res = await cancelPdcAction(businessId, pdc.id);
-      if (res.error) return toast.error(res.error);
-      toast.success(`${pdc.pdcNumber} cancelled and reversed.`);
-      setCancelTarget(null);
-      router.refresh();
-    } finally {
-      setPendingId(null);
-    }
-  }, [businessId, pendingId, router]);
-
-  async function handleConfirmBounce(e: React.FormEvent) {
-    e.preventDefault();
-    if (!bounceTarget) return;
-    setBounceError("");
-    setSubmitting(true);
-    const res = await bouncePdcAction(businessId, bounceTarget.id, bounceReason);
-    setSubmitting(false);
-    if (res.error) {
-      setBounceError(res.error);
-      return;
-    }
-    toast.success(`${bounceTarget.pdcNumber} recorded as bounced.`);
-    setBounceTarget(null);
-    setBounceReason("");
-    router.refresh();
-  }
+  }, [initialPdcs, query, directionFilter, typeFilter, statusFilter, fromDate, toDate]);
 
   const columns: any[] = useMemo(
     () => [
       {
         accessorKey: "pdcNumber",
-        header: "PDC #",
+        header: "Number",
         meta: { className: "font-mono text-xs font-semibold" },
+        cell: ({ row }: { row: { original: PdcRecord } }) => (
+          <Link href={`/b/${businessId}/banking/pdcs/${row.original.id}`} className="text-primary hover:underline">
+            {row.original.pdcNumber}
+          </Link>
+        ),
+      },
+      {
+        accessorKey: "chequeType",
+        header: "Cheque Type",
+        cell: ({ row }: { row: { original: PdcRecord } }) => CHEQUE_TYPE_LABELS[row.original.chequeType],
       },
       {
         accessorKey: "direction",
-        header: "Type",
+        header: "Direction",
         cell: ({ row }: { row: { original: PdcRecord } }) => (
           <span className="inline-flex items-center gap-1 text-xs font-medium">
             {row.original.direction === "receivable" ? (
@@ -288,7 +145,7 @@ export function PdcsClient({
       },
       {
         accessorKey: "chequeNumber",
-        header: "Cheque # / Issuing Bank",
+        header: "Cheque # / Bank",
         cell: ({ row }: { row: { original: PdcRecord } }) => (
           <div>
             <div className="font-medium">{row.original.chequeNumber}</div>
@@ -305,19 +162,20 @@ export function PdcsClient({
       },
       {
         accessorKey: "bankAccountName",
-        header: "Clearing Account",
+        header: "Bank Account",
         meta: { className: "text-xs text-muted-foreground" },
       },
       {
         accessorKey: "maturityDate",
-        header: "Maturity",
+        header: "Cheque Date",
         cell: ({ row }: { row: { original: PdcRecord } }) => {
           const pdc = row.original;
+          // Same rule as the summary cards: past its date and not yet cleared.
           const isOverdue = (pdc.status === "held" || pdc.status === "deposited") && pdc.maturityDate < today;
           return (
             <div>
               <div className={isOverdue ? "font-medium text-danger" : ""}>{formatDate(pdc.maturityDate)}</div>
-              {isOverdue && <span className="text-[11px] text-danger">Matured / Overdue</span>}
+              {isOverdue && <span className="text-[11px] text-danger">Overdue</span>}
             </div>
           );
         },
@@ -349,65 +207,16 @@ export function PdcsClient({
       },
       {
         id: "actions",
-        header: () => <span className="block text-right">Actions</span>,
+        header: () => <span className="sr-only">Actions</span>,
         enableSorting: false,
         enableHiding: false,
         meta: { className: "text-right" },
-        cell: ({ row }: { row: { original: PdcRecord } }) => {
-          const pdc = row.original;
-          const isOpen = pdc.status === "held" || pdc.status === "deposited";
-          if (!isOpen) return null;
-          const hasMore = canApprove || (pdc.status === "held" && canEdit);
-          const isRowPending = pendingId === pdc.id;
-          return (
-            <div className="inline-flex items-center gap-1.5">
-              {pdc.status === "held" && (
-                <Button press permission="edit" size="sm" variant="secondary" disabled={Boolean(pendingId)} onClick={() => handleDeposit(pdc)} title="Mark cheque deposited at bank">
-                  <Send className="size-3.5" /> Deposit
-                </Button>
-              )}
-              <Button permission="approve" size="sm" disabled={Boolean(pendingId)} onClick={() => handleClear(pdc)} title="Clear cheque to bank ledger">
-                <CheckCircle2 className="size-3.5" /> Clear
-              </Button>
-              {hasMore && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" disabled={isRowPending} className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${pdc.pdcNumber}`}>
-                      <MoreHorizontal className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-44">
-                    <DropdownMenuItem
-                      permission="approve"
-                      disabled={Boolean(pendingId)}
-                      className="text-danger focus:text-danger"
-                      onSelect={() => {
-                        setBounceError("");
-                        setBounceTarget(pdc);
-                        setBounceReason("");
-                      }}
-                    >
-                      <AlertTriangle className="size-4 text-danger" /> Bounce Cheque
-                    </DropdownMenuItem>
-                    {pdc.status === "held" && (
-                      <DropdownMenuItem
-                        permission="edit"
-                        disabled={Boolean(pendingId)}
-                        className="text-danger focus:text-danger"
-                        onSelect={() => setCancelTarget(pdc)}
-                      >
-                        <Ban className="size-4 text-danger" /> Cancel Cheque
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </div>
-          );
-        },
+        cell: ({ row }: { row: { original: PdcRecord } }) => (
+          <ChequeActions businessId={businessId} pdc={row.original} variant="menu" />
+        ),
       },
     ],
-    [canApprove, canEdit, handleClear, handleDeposit, pendingId, today],
+    [businessId, today],
   );
 
   const { pagination, paginationInfo } = buildPagination(filtered.length);
@@ -423,7 +232,7 @@ export function PdcsClient({
   });
 
   const clearFilters = resetFilters;
-  const hasActiveFilter = Boolean(query || directionFilter || statusFilter || fromDate || toDate);
+  const hasActiveFilter = Boolean(query || directionFilter || typeFilter || statusFilter || fromDate || toDate);
 
   const totalPdcMinor = useMemo(
     () => filtered.filter((p) => p.status === "held" || p.status === "deposited").reduce((sum, p) => sum + p.amountMinor, 0),
@@ -432,29 +241,26 @@ export function PdcsClient({
 
   return (
     <div className="page-container space-y-6">
-      <PageHeader
-        title="Post-Dated Cheques"
-        description="Track customer and supplier post-dated cheques (PDCs) from received to cleared or bounced."
-      >
-        <Button permission="create" onClick={() => setCreateOpen(true)}>
-          <Plus className="size-4" /> Register PDC
+      <PageHeader title="Cheques">
+        <Button permission="create" asChild>
+          <Link href={`/b/${businessId}/banking/pdcs/new`}>
+            <Plus className="size-4" /> Register Cheque
+          </Link>
         </Button>
       </PageHeader>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-lg border border-border bg-surface-raised p-4">
-          <p className="text-xs text-muted-foreground">Held Receivable PDCs</p>
+          <p className="text-xs text-muted-foreground">To Receive</p>
           <p className="money mt-1 text-lg font-semibold text-foreground">
             {formatMoney(summary.heldReceivableMinor, currency)}
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">Asset clearing (1120)</p>
         </div>
         <div className="rounded-lg border border-border bg-surface-raised p-4">
-          <p className="text-xs text-muted-foreground">Held Payable PDCs</p>
+          <p className="text-xs text-muted-foreground">To Pay</p>
           <p className="money mt-1 text-lg font-semibold text-foreground">
             {formatMoney(summary.heldPayableMinor, currency)}
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">Liability clearing (2020)</p>
         </div>
         <div className="rounded-lg border border-border bg-surface-raised p-4">
           <p className="text-xs text-muted-foreground">Maturing Within 30 Days</p>
@@ -465,12 +271,9 @@ export function PdcsClient({
           </p>
         </div>
         <div className="rounded-lg border border-border bg-surface-raised p-4">
-          <p className="text-xs text-muted-foreground">Overdue / Bounced Attention</p>
+          <p className="text-xs text-muted-foreground">Overdue / Bounced</p>
           <p className="mt-1 text-lg font-semibold tabular-nums text-danger">
             {summary.overdueCount} overdue · {summary.bouncedCount} bounced
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Overdue Rec: {formatMoney(summary.overdueReceivableMinor, currency)}
           </p>
         </div>
       </div>
@@ -479,8 +282,17 @@ export function PdcsClient({
         <SearchInput
           value={query}
           onChange={(v) => setFilter("q", v)}
-          placeholder="Search PDC #, cheque #, party, bank..."
-          ariaLabel="Search PDCs"
+          ariaLabel="Search cheques"
+        />
+        <ToolbarSelect
+          value={typeFilter}
+          onChange={(v) => setFilter("type", v)}
+          ariaLabel="Filter by cheque type"
+          options={[
+            { value: "", label: "All types" },
+            { value: "post_dated", label: "Post-dated" },
+            { value: "current", label: "Current" },
+          ]}
         />
         <ToolbarSelect
           value={directionFilter}
@@ -519,12 +331,13 @@ export function PdcsClient({
             filename="post-dated-cheques"
             data={filtered}
             columns={[
-              { header: "PDC #", accessorKey: "pdcNumber" },
+              { header: "Number", accessorKey: "pdcNumber" },
+              { header: "Cheque Type", accessorFn: (r) => CHEQUE_TYPE_LABELS[r.chequeType] },
               { header: "Direction", accessorKey: "direction" },
               { header: "Cheque #", accessorKey: "chequeNumber" },
               { header: "Party", accessorFn: (r) => r.customerName ?? r.supplierName ?? "" },
-              { header: "Clearing Account", accessorKey: "bankAccountName" },
-              { header: "Maturity Date", accessorKey: "maturityDate" },
+              { header: "Bank Account", accessorKey: "bankAccountName" },
+              { header: "Cheque Date", accessorKey: "maturityDate" },
               { header: "Amount", accessorFn: (r) => minorToDecimalString(r.amountMinor, r.currencyCode) },
               { header: "Currency", accessorFn: (r) => r.currencyCode },
               { header: "Status", accessorKey: "status" },
@@ -538,6 +351,11 @@ export function PdcsClient({
       {hasActiveFilter && (
         <ActiveFiltersRow onClearAll={clearFilters}>
           {query && <FilterChip onRemove={() => setFilter("q", "")}>Search: {query}</FilterChip>}
+          {typeFilter && (
+            <FilterChip onRemove={() => setFilter("type", "")}>
+              Type: {CHEQUE_TYPE_LABELS[typeFilter as ChequeType] ?? typeFilter}
+            </FilterChip>
+          )}
           {directionFilter && (
             <FilterChip onRemove={() => setFilter("direction", "")}>
               Direction: {directionFilter === "receivable" ? "Receivable" : "Payable"}
@@ -559,8 +377,7 @@ export function PdcsClient({
           density={density}
           framed={false}
           minWidth="min-w-table-2xl"
-          noResultsMessage={initialPdcs.length === 0 ? "No post-dated cheques recorded yet." : "No post-dated cheques match"}
-          noResultsSubtext={initialPdcs.length === 0 ? "Register a cheque to start tracking maturity and clearing." : "Try adjusting your search or filter criteria."}
+          noResultsMessage={initialPdcs.length === 0 ? "No cheques yet." : "No cheques match"}
           onClearFilters={hasActiveFilter ? clearFilters : undefined}
         />
         {filtered.length > 0 && (
@@ -570,7 +387,7 @@ export function PdcsClient({
             itemLabel="cheques"
             metrics={[
               {
-                label: "Total Active Face Value",
+                label: "Open",
                 value: formatMoney(totalPdcMinor, currency),
                 tone: "primary",
               },
@@ -584,196 +401,6 @@ export function PdcsClient({
         />
       </ListTableCard>
 
-      <DialogRoot open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
-          <DialogTitle className="flex items-center gap-2">
-            <Landmark className="size-4 text-primary" /> Register Post-Dated Cheque
-          </DialogTitle>
-          <DialogDescription>
-            Creates a PDC entry in Held status and posts to the PDC Receivable (1120) or PDC Payable (2020) clearing account.
-          </DialogDescription>
-          <form onSubmit={handleCreate} className="mt-4 space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="pdc-direction">Direction</Label>
-                <Select
-                  id="pdc-direction"
-                  ariaLabel="Direction"
-                  value={direction}
-                  onValueChange={(value) => setDirection(value as "receivable" | "payable")}
-                  options={PDC_DIRECTION_OPTIONS}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pdc-bank-account">Designated Clearing Bank</Label>
-                <Select searchable
-                  id="pdc-bank-account"
-                  ariaLabel="Designated Clearing Bank"
-                  value={bankAccountId}
-                  onValueChange={setBankAccountId}
-                  options={bankAccounts.map((a) => ({ value: a.id, label: `${a.name} (${a.currencyCode})` }))}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pdc-party">
-                  {direction === "receivable" ? "Customer" : "Supplier"}
-                </Label>
-                {direction === "receivable" ? (
-                  <Select searchable
-                    key="customer"
-                    id="pdc-party"
-                    ariaLabel="Customer"
-                    value={customerId}
-                    onValueChange={setCustomerId}
-                    options={[{ value: "", label: "Select customer…" }, ...customers.map((c) => ({ value: c.id, label: c.name }))]}
-                  />
-                ) : (
-                  <Select searchable
-                    key="supplier"
-                    id="pdc-party"
-                    ariaLabel="Supplier"
-                    value={supplierId}
-                    onValueChange={setSupplierId}
-                    options={[{ value: "", label: "Select supplier…" }, ...suppliers.map((s) => ({ value: s.id, label: s.name }))]}
-                  />
-                )}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pdc-amount">Amount</Label>
-                <Input
-                  id="pdc-amount"
-                  placeholder="0.00"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pdc-cheque-no">Cheque Number</Label>
-                <Input
-                  id="pdc-cheque-no"
-                  placeholder="e.g. CHQ-009481"
-                  value={chequeNumber}
-                  onChange={(e) => setChequeNumber(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pdc-issuing-bank">Issuing Bank Name</Label>
-                <Input
-                  id="pdc-issuing-bank"
-                  placeholder="e.g. Emirates NBD"
-                  value={chequeBankName}
-                  onChange={(e) => setChequeBankName(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pdc-issue-date">Issue Date</Label>
-                <Input
-                  id="pdc-issue-date"
-                  type="date"
-                  value={issueDate}
-                  onChange={(e) => setIssueDate(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pdc-maturity-date">Maturity Date</Label>
-                <Input
-                  id="pdc-maturity-date"
-                  type="date"
-                  value={maturityDate}
-                  onChange={(e) => setMaturityDate(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="pdc-notes">Notes / Memo</Label>
-              <Input
-                id="pdc-notes"
-                placeholder="Optional memo or contract reference"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
-            </div>
-            {formError && <FormError message={formError} />}
-            <div className="flex justify-end gap-2 pt-3 border-t border-border">
-              <Button press type="button" variant="secondary" onClick={() => setCreateOpen(false)}>
-                Cancel
-              </Button>
-              <Button permission="create" type="submit" disabled={submitting}>
-                {submitting ? "Registering…" : "Register PDC"}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </DialogRoot>
-
-      <DialogRoot
-        open={Boolean(bounceTarget)}
-        onOpenChange={(o) => {
-          if (!o) {
-            setBounceTarget(null);
-            setBounceError("");
-          }
-        }}
-      >
-        <DialogContent className="max-w-md">
-          <DialogTitle>Record Bounced Cheque</DialogTitle>
-          <DialogDescription>
-            Reverses the PDC clearing entry for {bounceTarget?.pdcNumber} ({bounceTarget?.chequeNumber}) back to the party&apos;s balance.
-          </DialogDescription>
-          <form onSubmit={handleConfirmBounce} className="mt-4 space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="bounce-reason">Bank Return / Bounce Reason</Label>
-              <Input
-                id="bounce-reason"
-                placeholder="e.g. Insufficient funds / Signature mismatch"
-                value={bounceReason}
-                onChange={(e) => setBounceReason(e.target.value)}
-                required
-              />
-            </div>
-            {bounceError && <FormError message={bounceError} />}
-            <div className="flex justify-end gap-2 pt-3 border-t border-border">
-              <Button press
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  setBounceTarget(null);
-                  setBounceError("");
-                }}
-              >
-                Cancel
-              </Button>
-              <Button permission="approve" type="submit" variant="danger" loading={submitting}>
-                Confirm Bounce
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </DialogRoot>
-
-      <ConfirmDialog
-        open={Boolean(cancelTarget)}
-        onOpenChange={(open) => {
-          if (!open) setCancelTarget(null);
-        }}
-        title={cancelTarget ? `Cancel ${cancelTarget.pdcNumber}?` : "Cancel cheque?"}
-        description={
-          cancelTarget
-            ? `This will cancel held cheque ${cancelTarget.chequeNumber} (${formatMoney(cancelTarget.amountMinor, cancelTarget.currencyCode)}) and reverse its clearing entry.`
-            : undefined
-        }
-        confirmLabel="Cancel Cheque"
-        cancelLabel="Keep Cheque"
-        tone="danger"
-        pending={Boolean(cancelTarget && pendingId === cancelTarget.id)}
-        onConfirm={async () => {
-          if (cancelTarget) await handleCancel(cancelTarget);
-        }}
-      />
     </div>
   );
 }
