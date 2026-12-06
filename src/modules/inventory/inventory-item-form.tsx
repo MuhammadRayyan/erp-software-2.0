@@ -53,8 +53,8 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
     {serverError && <FormError message={serverError} />}
     <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Item details</h2><div className="mt-5 grid gap-5 md:grid-cols-3">
       <div className="space-y-1.5"><Label htmlFor="sku">SKU <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="sku" {...register("sku")} {...fieldErrorProps("sku", errors.sku)} /><FieldError name="sku" message={errors.sku?.message} /></div>
-      <div className="space-y-1.5 md:col-span-2"><Label htmlFor="name">Item name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
-      <div className="space-y-1.5"><Label htmlFor="unitId">Unit</Label><FormSelect searchable control={control} name="unitId" id="unitId" ariaLabel="Unit" ariaDescribedBy={errors.unitId ? fieldErrorId("unitId") : undefined} options={[{ value: "", label: "Choose unit" }, ...units.map((unit) => ({ value: unit.id, label: `${unit.code} — ${unit.name}` }))]} /><FieldError name="unitId" message={errors.unitId?.message} /></div>
+      <div className="space-y-1.5 md:col-span-2"><Label htmlFor="name" required>Item name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
+      <div className="space-y-1.5"><Label htmlFor="unitId" required>Unit</Label><FormSelect searchable control={control} name="unitId" id="unitId" ariaLabel="Unit" ariaDescribedBy={errors.unitId ? fieldErrorId("unitId") : undefined} options={[{ value: "", label: "Choose unit" }, ...units.map((unit) => ({ value: unit.id, label: `${unit.code} — ${unit.name}` }))]} /><FieldError name="unitId" message={errors.unitId?.message} /></div>
       <div className="space-y-1.5"><Label htmlFor="salesPrice">Sales price <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="salesPrice" inputMode="decimal" {...register("salesPrice")} {...fieldErrorProps("salesPrice", errors.salesPrice)} /><FieldError name="salesPrice" message={errors.salesPrice?.message} /></div>
       <div className="space-y-1.5"><Label htmlFor="purchasePrice">Purchase price <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="purchasePrice" inputMode="decimal" {...register("purchasePrice")} {...fieldErrorProps("purchasePrice", errors.purchasePrice)} /><FieldError name="purchasePrice" message={errors.purchasePrice?.message} /></div>
       <div className="space-y-1.5 md:col-span-3"><Label htmlFor="description">Description <span className="font-normal text-muted-foreground">(optional)</span></Label><Textarea id="description" rows={3} {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} /></div>
@@ -67,7 +67,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
     </div></section>
     <section className="form-section"><h2 className="text-base font-semibold">Accounting</h2><div className="mt-4 grid gap-4 md:grid-cols-3">
       <div className="space-y-1.5">
-        <Label htmlFor="salesAccountId">Sales account</Label>
+        <Label htmlFor="salesAccountId" required>Sales account</Label>
         <Controller
           control={control}
           name="salesAccountId"
@@ -86,7 +86,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
         <FieldError name="salesAccountId" message={errors.salesAccountId?.message} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="inventoryAssetAccountId">Inventory Asset</Label>
+        <Label htmlFor="inventoryAssetAccountId" required>Inventory Asset</Label>
         <Controller
           control={control}
           name="inventoryAssetAccountId"
@@ -105,7 +105,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
         <FieldError name="inventoryAssetAccountId" message={errors.inventoryAssetAccountId?.message} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="costOfSalesAccountId">Cost of Sales</Label>
+        <Label htmlFor="costOfSalesAccountId" required>Cost of Sales</Label>
         <Controller
           control={control}
           name="costOfSalesAccountId"

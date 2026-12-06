@@ -16,7 +16,11 @@ const { reconcileBusinessDatabase } = await import("../../src/core/db/reconcilia
 const { updateBusinessProfile } = await import("../../src/modules/business-profile/business-profile-service");
 const { saveEmployee, savePayslip, postPayslipToLedger } = await import("../../src/modules/payroll/services/payroll-service");
 const { generateWpsSifFile } = await import("../../src/modules/payroll/services/wps-service");
-const { createPdc, depositPdc, clearPdc, bouncePdc, cancelPdc, getPdc, getPdcMaturitySummary } = await import("../../src/modules/banking/pdc-service");
+const { createPdc, depositPdc, clearPdc, bouncePdc, cancelPdc, getPdc, getPdcMaturitySummary, updatePdc, deletePdc } = await import("../../src/modules/banking/pdc-service");
+const { getBusinessTodayIso } = await import("../../src/core/format");
+const { addDaysIso } = await import("../../src/modules/tax/uae-vat-config");
+const { voidReceipt } = await import("../../src/modules/receipts/receipt-service");
+const { pdcInputSchema } = await import("../../src/modules/banking/pdc-input");
 const { validateUaeTrn, generateUaeTrnWithChecksum, passesUaeTrnLuhn } = await import("../../src/modules/tax/trn-validation");
 const { taxSettingsInputSchema } = await import("../../src/modules/tax/tax-settings-input");
 const { generateFtaAuditFile } = await import("../../src/modules/tax/faf-service");
@@ -125,61 +129,110 @@ test("UAE WPS (.SIF) generator validates MOHRE/IBAN fields and produces accurate
   assert.ok(lines[1].includes(",112026,1,11500.00,AED,NOV2026"));
 });
 
-test("PDC lifecycle transitions (held -> deposited -> cleared | bounced | cancelled) post balanced GL entries", () => {
-  const bankAccount = sqlite.prepare("SELECT id, ledger_account_id FROM bank_accounts WHERE is_active = 1 LIMIT 1").get() as { id: string; ledger_account_id: string };
+test("Cheque lifecycle: deposit before clear/bounce, clearing date rules, receipt link, edit and delete", () => {
+  const bankAccount = sqlite.prepare("SELECT id, ledger_account_id, currency_code FROM bank_accounts WHERE is_active = 1 AND currency_code = 'AED' LIMIT 1").get() as { id: string; ledger_account_id: string; currency_code: string };
   const customer = sqlite.prepare("SELECT id FROM customers WHERE is_active = 1 LIMIT 1").get() as { id: string };
   const supplier = sqlite.prepare("SELECT id FROM suppliers WHERE is_active = 1 LIMIT 1").get() as { id: string };
-  const today = new Date().toISOString().slice(0, 10);
-  const future = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+  const today = getBusinessTodayIso();
+  const past = addDaysIso(today, -10);
+  const future = addDaysIso(today, 10);
+  const bankBalance = () => (sqlite.prepare(`
+    SELECT COALESCE(SUM(jl.debit_minor - jl.credit_minor), 0) AS n FROM journal_lines jl
+    INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+    WHERE jl.account_id = ? AND je.status = 'posted'
+  `).get(bankAccount.ledger_account_id) as { n: number }).n;
 
-  // 1. Receivable PDC -> held -> deposited -> cleared
+  // 1. Post-dated receivable: nothing posts until it clears; clear needs a deposit first.
   const recId = createPdc(businessId, adminId, {
-    direction: "receivable",
-    chequeNumber: "CHQ-REC-101",
-    chequeBankName: "Emirates NBD",
-    issueDate: today,
-    maturityDate: future,
-    customerId: customer.id,
-    bankAccountId: bankAccount.id,
-    amount: "2500.00",
+    direction: "receivable", chequeNumber: "CHQ-REC-101", chequeBankName: "Emirates NBD",
+    issueDate: past, maturityDate: addDaysIso(today, -3), customerId: customer.id, bankAccountId: bankAccount.id, amount: "2500.00",
   });
-  assert.equal(getPdc(businessId, adminId, recId)?.status, "held");
-  depositPdc(businessId, adminId, recId, today);
-  assert.equal(getPdc(businessId, adminId, recId)?.status, "deposited");
-  clearPdc(businessId, adminId, recId, future);
-  assert.equal(getPdc(businessId, adminId, recId)?.status, "cleared");
+  assert.equal(getPdc(businessId, adminId, recId)?.chequeType, "post_dated");
+  const before = bankBalance();
+  assert.throws(() => clearPdc(businessId, adminId, recId), /Deposit the cheque before clearing/);
+  assert.throws(() => bouncePdc(businessId, adminId, recId, "No funds"), /Only a deposited cheque can bounce/);
+  assert.throws(() => depositPdc(businessId, adminId, recId, future), /cannot be in the future/);
+  depositPdc(businessId, adminId, recId, addDaysIso(today, -2));
+  assert.equal(bankBalance(), before, "depositing does not touch the ledger");
+  assert.throws(() => clearPdc(businessId, adminId, recId, addDaysIso(today, -4)), /before its cheque date/);
+  assert.throws(() => clearPdc(businessId, adminId, recId, addDaysIso(today, -3)), /before the deposit date/);
+  assert.throws(() => clearPdc(businessId, adminId, recId, future), /cannot be in the future/);
+  clearPdc(businessId, adminId, recId, addDaysIso(today, -1));
+  const cleared = getPdc(businessId, adminId, recId)!;
+  assert.equal(cleared.status, "cleared");
+  assert.equal(cleared.clearedAt, addDaysIso(today, -1));
+  assert.ok(cleared.settlementId, "the cheque links to its receipt");
+  const receipt = sqlite.prepare("SELECT date, amount_minor, customer_id FROM receipts WHERE id = ?").get(cleared.settlementId) as { date: string; amount_minor: number; customer_id: string };
+  assert.deepEqual(receipt, { date: addDaysIso(today, -1), amount_minor: 250000, customer_id: customer.id }, "receipt is dated on the actual clearing date");
+  assert.equal(cleared.settlementNumber, (sqlite.prepare("SELECT receipt_number FROM receipts WHERE id = ?").get(cleared.settlementId) as { receipt_number: string }).receipt_number);
+  assert.equal(bankBalance() - before, 250000);
 
-  // 2. Receivable PDC -> held -> bounced
+  // Voiding the receipt undoes the clearing: the cheque is deposited again and can be re-cleared.
+  voidReceipt(businessId, adminId, cleared.settlementId!);
+  const reopened = getPdc(businessId, adminId, recId)!;
+  assert.equal(reopened.status, "deposited");
+  assert.equal(reopened.settlementId, null);
+  assert.equal(bankBalance(), before);
+  clearPdc(businessId, adminId, recId, addDaysIso(today, -1));
+  assert.equal(getPdc(businessId, adminId, recId)?.status, "cleared");
+  assert.equal(bankBalance() - before, 250000);
+  assert.throws(() => clearPdc(businessId, adminId, recId), /Cannot clear a cheque in "cleared" status/);
+
+  // 2. Deposited -> bounced: no ledger effect.
   const bounceId = createPdc(businessId, adminId, {
-    direction: "receivable",
-    chequeNumber: "CHQ-REC-102",
-    issueDate: today,
-    maturityDate: future,
-    customerId: customer.id,
-    bankAccountId: bankAccount.id,
-    amount: "1200.00",
+    direction: "receivable", chequeNumber: "CHQ-REC-102", issueDate: today, maturityDate: today,
+    customerId: customer.id, bankAccountId: bankAccount.id, amount: "1200.00",
   });
+  depositPdc(businessId, adminId, bounceId, today);
+  const beforeBounce = bankBalance();
   bouncePdc(businessId, adminId, bounceId, "Insufficient funds", today);
   assert.equal(getPdc(businessId, adminId, bounceId)?.status, "bounced");
+  assert.equal(bankBalance(), beforeBounce);
 
-  // 3. Payable PDC -> held -> maturity summary & cancel
-  const payId = createPdc(businessId, adminId, {
-    direction: "payable",
-    chequeNumber: "CHQ-PAY-201",
-    issueDate: today,
-    maturityDate: future,
-    supplierId: supplier.id,
-    bankAccountId: bankAccount.id,
-    amount: "800.00",
+  // 3. Current cheque: dated before it was handed over is fine.
+  const currentId = createPdc(businessId, adminId, {
+    chequeType: "current", direction: "receivable", chequeNumber: "CHQ-CUR-1", issueDate: today, maturityDate: addDaysIso(today, -1),
+    customerId: customer.id, bankAccountId: bankAccount.id, amount: "300.00",
   });
-  const summary = getPdcMaturitySummary(businessId, adminId, 30);
-  assert.equal(summary.heldPayableMinor, 80000);
-  assert.ok(summary.bouncedCount >= 1);
+  depositPdc(businessId, adminId, currentId, today);
+  clearPdc(businessId, adminId, currentId, today);
+  assert.equal(getPdc(businessId, adminId, currentId)?.status, "cleared");
 
+  // 5. Held cheques can be edited or deleted; deposited ones cannot.
+  const editId = createPdc(businessId, adminId, {
+    direction: "receivable", chequeNumber: "CHQ-EDIT-1", issueDate: today, maturityDate: future,
+    customerId: customer.id, bankAccountId: bankAccount.id, amount: "100.00",
+  });
+  updatePdc(businessId, adminId, editId, {
+    direction: "receivable", chequeNumber: "CHQ-EDIT-2", issueDate: today, maturityDate: future,
+    customerId: customer.id, bankAccountId: bankAccount.id, amount: "150.00",
+  });
+  assert.equal(getPdc(businessId, adminId, editId)?.chequeNumber, "CHQ-EDIT-2");
+  assert.equal(getPdc(businessId, adminId, editId)?.amountMinor, 15000);
+  deletePdc(businessId, adminId, editId);
+  assert.equal(getPdc(businessId, adminId, editId), null);
+  assert.throws(() => deletePdc(businessId, adminId, bounceId), /Only held cheques/);
+  assert.throws(() => updatePdc(businessId, adminId, recId, {
+    direction: "receivable", chequeNumber: "X", issueDate: today, maturityDate: today,
+    customerId: customer.id, bankAccountId: bankAccount.id, amount: "1.00",
+  }), /Only held cheques/);
+
+  // Amount precision is left to the bank account's currency (e.g. KWD 3 decimals).
+  const base = { direction: "receivable" as const, chequeNumber: "X", issueDate: today, maturityDate: today, customerId: customer.id, bankAccountId: bankAccount.id };
+  assert.equal(pdcInputSchema.safeParse({ ...base, amount: "1.250" }).success, true);
+  assert.equal(pdcInputSchema.safeParse({ ...base, amount: "0" }).success, false);
+  assert.equal(pdcInputSchema.safeParse({ ...base, amount: "abc" }).success, false);
+  assert.equal(pdcInputSchema.safeParse({ ...base, chequeType: "current", maturityDate: future, amount: "1" }).success, false);
+
+  // 6. Payable PDC -> held -> cancel.
+  const payId = createPdc(businessId, adminId, {
+    direction: "payable", chequeNumber: "CHQ-PAY-201", issueDate: today, maturityDate: future,
+    supplierId: supplier.id, bankAccountId: bankAccount.id, amount: "800.00",
+  });
+  assert.equal(getPdcMaturitySummary(businessId, adminId, 30).heldPayableMinor, 80000);
   cancelPdc(businessId, adminId, payId);
   assert.equal(getPdc(businessId, adminId, payId)?.status, "cancelled");
 
-  // Reconcile GL integrity
   const recCheck = reconcileBusinessDatabase(sqlite);
   assert.deepEqual(recCheck, {
     unbalancedJournals: 0,

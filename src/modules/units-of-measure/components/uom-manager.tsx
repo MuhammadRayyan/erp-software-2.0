@@ -102,7 +102,7 @@ export function UomManager({
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div className="w-32 space-y-1.5">
-            <Label htmlFor="uom-code">Code</Label>
+            <Label htmlFor="uom-code" required>Code</Label>
             <Input
               id="uom-code"
               placeholder="e.g. box"
@@ -113,7 +113,7 @@ export function UomManager({
             />
           </div>
           <div className="w-56 space-y-1.5">
-            <Label htmlFor="uom-name">Full Name</Label>
+            <Label htmlFor="uom-name" required>Full Name</Label>
             <Input
               id="uom-name"
               placeholder="e.g. Boxes"
@@ -124,7 +124,7 @@ export function UomManager({
             />
           </div>
           <div className="w-72 space-y-1.5">
-            <Label htmlFor="uom-unece">E-invoice code (UN/ECE)</Label>
+            <Label htmlFor="uom-unece" required>E-invoice code (UN/ECE)</Label>
             <Combobox
               id="uom-unece"
               value={uneceCode}

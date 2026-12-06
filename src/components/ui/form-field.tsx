@@ -46,13 +46,8 @@ export function FormField({
   return (
     <div className={cn("space-y-1.5", className)}>
       <div className="flex items-center gap-1.5">
-        <Label htmlFor={htmlFor}>
+        <Label htmlFor={htmlFor} required={required}>
           {label}
-          {required ? (
-            <span className="ml-0.5 text-danger" aria-hidden="true">
-              *
-            </span>
-          ) : null}
           {!required && optional ? <span className="ml-1 font-normal text-muted-foreground">(optional)</span> : null}
         </Label>
         {info ? (

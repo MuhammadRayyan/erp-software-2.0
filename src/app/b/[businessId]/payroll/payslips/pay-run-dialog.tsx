@@ -139,7 +139,7 @@ export function PayRunDialog({
         <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="periodDate">Pay Date *</Label>
+              <Label htmlFor="periodDate" required>Pay Date</Label>
               <Input
                 id="periodDate"
                 name="periodDate"
@@ -153,7 +153,7 @@ export function PayRunDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="periodDescription">Period Description *</Label>
+              <Label htmlFor="periodDescription" required>Period Description</Label>
               <Input
                 id="periodDescription"
                 name="periodDescription"

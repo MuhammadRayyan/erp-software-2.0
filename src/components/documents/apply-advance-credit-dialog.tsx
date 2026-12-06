@@ -185,7 +185,7 @@ export function ApplyAdvanceCreditDialog({
               {error && <FormError message={error} />}
 
               <div className="space-y-1.5">
-                <Label htmlFor="advanceCreditSource">{labels.selectLabel}</Label>
+                <Label htmlFor="advanceCreditSource" required>{labels.selectLabel}</Label>
                 <Select searchable
                   id="advanceCreditSource"
                   ariaLabel={labels.selectLabel}
@@ -223,7 +223,7 @@ export function ApplyAdvanceCreditDialog({
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <Label htmlFor="applyAmount">Amount to Apply ({currencyCode})</Label>
+                  <Label htmlFor="applyAmount" required>Amount to Apply ({currencyCode})</Label>
                   <button
                     type="button"
                     onClick={handleSetMax}

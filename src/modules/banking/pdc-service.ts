@@ -5,8 +5,8 @@ import { allocateNumber } from "@/modules/accounting/services/numbering-service"
 import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { pdcInputSchema, type PdcDirection, type PdcInput, type PdcStatus } from "./pdc-input";
-import { getBusinessTodayIso } from "@/core/format";
+import { pdcInputSchema, type ChequeType, type PdcDirection, type PdcInput, type PdcStatus } from "./pdc-input";
+import { formatDate as formatIsoDate, getBusinessTodayIso } from "@/core/format";
 import { addDaysIso } from "@/modules/tax/uae-vat-config";
 import { createSettlement, getOpenState } from "@/modules/settlement/settlement-service";
 import { receiptConfig } from "@/modules/receipts/receipt-service";
@@ -33,6 +33,7 @@ function formatMinorAsDecimal(amountMinor: number, minorUnit: number) {
 export interface PdcRecord {
   id: string;
   pdcNumber: string;
+  chequeType: ChequeType;
   direction: PdcDirection;
   chequeNumber: string;
   chequeBankName: string | null;
@@ -44,6 +45,8 @@ export interface PdcRecord {
   supplierName: string | null;
   salesInvoiceId: string | null;
   purchaseInvoiceId: string | null;
+  /** Number of the linked sales or purchase invoice. */
+  invoiceNumber: string | null;
   bankAccountId: string;
   bankAccountName: string;
   currencyCode: string;
@@ -56,6 +59,11 @@ export interface PdcRecord {
   bouncedAt: string | null;
   bounceReason: string | null;
   cancelledAt: string | null;
+  /** Receipt (receivable) or supplier payment (payable) created on clearing. */
+  settlementId: string | null;
+  settlementNumber: string | null;
+  /** Booked to the ledger when received (before Nov 2026): can't be edited or deleted. */
+  isLegacy: boolean;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -120,10 +128,28 @@ function resolvePdcAccounts(sqlite: ReturnType<typeof getBusinessDb>["sqlite"]) 
   };
 }
 
+const PDC_SELECT = `
+        p.*,
+        c.name AS customer_name,
+        s.name AS supplier_name,
+        ba.name AS bank_account_name,
+        COALESCE(si.invoice_number, pi.internal_number) AS invoice_number,
+        COALESCE(r.receipt_number, sp.payment_number) AS settlement_number,
+        EXISTS (SELECT 1 FROM journal_entries je WHERE je.source_type = 'pdc_receive' AND je.source_id = p.id) AS is_legacy
+      FROM post_dated_cheques p
+      LEFT JOIN customers c ON c.id = p.customer_id
+      LEFT JOIN suppliers s ON s.id = p.supplier_id
+      LEFT JOIN sales_invoices si ON si.id = p.sales_invoice_id
+      LEFT JOIN purchase_invoices pi ON pi.id = p.purchase_invoice_id
+      LEFT JOIN receipts r ON r.id = p.receipt_id
+      LEFT JOIN supplier_payments sp ON sp.id = p.supplier_payment_id
+      INNER JOIN bank_accounts ba ON ba.id = p.bank_account_id`;
+
 function mapPdcRow(row: Record<string, unknown>): PdcRecord {
   return {
     id: String(row.id),
     pdcNumber: String(row.pdc_number),
+    chequeType: (row.cheque_type ? String(row.cheque_type) : "post_dated") as ChequeType,
     direction: String(row.direction) as PdcDirection,
     chequeNumber: String(row.cheque_number),
     chequeBankName: row.cheque_bank_name ? String(row.cheque_bank_name) : null,
@@ -135,6 +161,7 @@ function mapPdcRow(row: Record<string, unknown>): PdcRecord {
     supplierName: row.supplier_name ? String(row.supplier_name) : null,
     salesInvoiceId: row.sales_invoice_id ? String(row.sales_invoice_id) : null,
     purchaseInvoiceId: row.purchase_invoice_id ? String(row.purchase_invoice_id) : null,
+    invoiceNumber: row.invoice_number ? String(row.invoice_number) : null,
     bankAccountId: String(row.bank_account_id),
     bankAccountName: String(row.bank_account_name),
     currencyCode: String(row.currency_code),
@@ -147,6 +174,9 @@ function mapPdcRow(row: Record<string, unknown>): PdcRecord {
     bouncedAt: row.bounced_at ? String(row.bounced_at) : null,
     bounceReason: row.bounce_reason ? String(row.bounce_reason) : null,
     cancelledAt: row.cancelled_at ? String(row.cancelled_at) : null,
+    settlementId: row.receipt_id ? String(row.receipt_id) : row.supplier_payment_id ? String(row.supplier_payment_id) : null,
+    settlementNumber: row.settlement_number ? String(row.settlement_number) : null,
+    isLegacy: Number(row.is_legacy ?? 0) === 1,
     createdBy: String(row.created_by),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -176,15 +206,7 @@ export function listPdcs(
   const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
   const rows = sqlite
     .prepare(`
-      SELECT
-        p.*,
-        c.name AS customer_name,
-        s.name AS supplier_name,
-        ba.name AS bank_account_name
-      FROM post_dated_cheques p
-      LEFT JOIN customers c ON c.id = p.customer_id
-      LEFT JOIN suppliers s ON s.id = p.supplier_id
-      INNER JOIN bank_accounts ba ON ba.id = p.bank_account_id
+      SELECT ${PDC_SELECT}
       ${where}
       ORDER BY
         CASE WHEN p.status IN ('held', 'deposited') THEN 0 ELSE 1 END ASC,
@@ -201,15 +223,7 @@ export function getPdc(businessId: string, userId: string, pdcId: string): PdcRe
   const { sqlite } = getBusinessDb(businessId, userId);
   const row = sqlite
     .prepare(`
-      SELECT
-        p.*,
-        c.name AS customer_name,
-        s.name AS supplier_name,
-        ba.name AS bank_account_name
-      FROM post_dated_cheques p
-      LEFT JOIN customers c ON c.id = p.customer_id
-      LEFT JOIN suppliers s ON s.id = p.supplier_id
-      INNER JOIN bank_accounts ba ON ba.id = p.bank_account_id
+      SELECT ${PDC_SELECT}
       WHERE p.id = ?
     `)
     .get(pdcId) as Record<string, unknown> | undefined;
@@ -224,6 +238,9 @@ export function getPdcMaturitySummary(
 ): PdcMaturitySummary {
   assertMutationPermission(businessId, userId, "banking", "view");
   const all = listPdcs(businessId, userId);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  // Money totals are in the base currency; cheques in other currencies are counted, not summed.
+  const baseCurrency = (sqlite.prepare("SELECT base_currency_code AS code FROM business_currency_settings WHERE id = 'default'").get() as { code: string } | undefined)?.code ?? "AED";
   const today = getBusinessTodayIso();
   const horizonDate = addDaysIso(getBusinessTodayIso(), horizonDays);
 
@@ -244,24 +261,25 @@ export function getPdcMaturitySummary(
       continue;
     }
     if (pdc.status !== "held" && pdc.status !== "deposited") continue;
+    const amount = pdc.currencyCode === baseCurrency ? pdc.amountMinor : 0;
 
     if (pdc.direction === "receivable") {
-      heldReceivableMinor += pdc.amountMinor;
+      heldReceivableMinor += amount;
     } else {
-      heldPayableMinor += pdc.amountMinor;
+      heldPayableMinor += amount;
     }
 
     if (pdc.maturityDate < today) {
       overdueCount += 1;
-      if (pdc.direction === "receivable") overdueReceivableMinor += pdc.amountMinor;
-      else overduePayableMinor += pdc.amountMinor;
+      if (pdc.direction === "receivable") overdueReceivableMinor += amount;
+      else overduePayableMinor += amount;
     } else if (pdc.maturityDate <= horizonDate) {
       dueSoonCount += 1;
-      if (pdc.direction === "receivable") dueSoonReceivableMinor += pdc.amountMinor;
-      else dueSoonPayableMinor += pdc.amountMinor;
+      if (pdc.direction === "receivable") dueSoonReceivableMinor += amount;
+      else dueSoonPayableMinor += amount;
     }
 
-    if (upcomingCheques.length < 6) {
+    if (pdc.maturityDate <= horizonDate && upcomingCheques.length < 6) {
       upcomingCheques.push(pdc);
     }
   }
@@ -282,11 +300,8 @@ export function getPdcMaturitySummary(
   };
 }
 
-export function createPdc(businessId: string, userId: string, rawInput: PdcInput): string {
-  assertMutationPermission(businessId, userId, "banking", "create");
-  const input = pdcInputSchema.parse(rawInput);
-  const { sqlite } = getBusinessDb(businessId, userId);
-
+/** Checks a cheque's input against the books: bank account, party and linked invoice. */
+function resolveChequeInput(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], input: ReturnType<typeof pdcInputSchema.parse>) {
   const bankAccount = sqlite
     .prepare("SELECT id, name, ledger_account_id, currency_code, is_active FROM bank_accounts WHERE id = ?")
     .get(input.bankAccountId) as
@@ -303,34 +318,56 @@ export function createPdc(businessId: string, userId: string, rawInput: PdcInput
   const amountMinor = parseCurrencyAmountToMinor(input.amount, minorUnit);
   if (amountMinor <= 0) throw new Error("Cheque amount must be greater than zero.");
 
+  if (input.direction === "receivable" && input.customerId) {
+    const cust = sqlite.prepare("SELECT id FROM customers WHERE id = ?").get(input.customerId);
+    if (!cust) throw new Error("Selected customer does not exist.");
+  }
+  if (input.direction === "payable" && input.supplierId) {
+    const sup = sqlite.prepare("SELECT id FROM suppliers WHERE id = ?").get(input.supplierId);
+    if (!sup) throw new Error("Selected supplier does not exist.");
+  }
+  const linkedInvoiceId = input.direction === "receivable" ? input.salesInvoiceId : input.purchaseInvoiceId;
+  if (linkedInvoiceId) {
+    const table = input.direction === "receivable" ? "sales_invoices" : "purchase_invoices";
+    const partyColumn = input.direction === "receivable" ? "customer_id" : "supplier_id";
+    const doc = sqlite
+      .prepare(`SELECT document_status, currency_code FROM ${table} WHERE id = ? AND ${partyColumn} = ?`)
+      .get(linkedInvoiceId, input.direction === "receivable" ? input.customerId : input.supplierId) as
+      | { document_status: string; currency_code: string }
+      | undefined;
+    if (!doc || doc.document_status !== "posted") throw new Error("The selected invoice is not a posted invoice of this party.");
+    if (doc.currency_code !== bankAccount.currency_code) {
+      throw new Error(`The invoice is in ${doc.currency_code} but the bank account is in ${bankAccount.currency_code}.`);
+    }
+  }
+  return { bankAccount, amountMinor, linkedInvoiceId };
+}
+
+export function createPdc(businessId: string, userId: string, rawInput: PdcInput): string {
+  assertMutationPermission(businessId, userId, "banking", "create");
+  const input = pdcInputSchema.parse(rawInput);
+  const { sqlite } = getBusinessDb(businessId, userId);
   const pdcId = randomUUID();
   const now = new Date().toISOString();
 
   sqlite.transaction(() => {
+    const { bankAccount, amountMinor, linkedInvoiceId } = resolveChequeInput(sqlite, input);
     const pdcNumber = allocateNumber(sqlite, "pdc");
-
-    if (input.direction === "receivable" && input.customerId) {
-      const cust = sqlite.prepare("SELECT id FROM customers WHERE id = ?").get(input.customerId);
-      if (!cust) throw new Error("Selected customer does not exist.");
-    }
-    if (input.direction === "payable" && input.supplierId) {
-      const sup = sqlite.prepare("SELECT id FROM suppliers WHERE id = ?").get(input.supplierId);
-      if (!sup) throw new Error("Selected supplier does not exist.");
-    }
 
     sqlite
       .prepare(`
         INSERT INTO post_dated_cheques (
-          id, pdc_number, direction, cheque_number, cheque_bank_name,
+          id, pdc_number, cheque_type, direction, cheque_number, cheque_bank_name,
           issue_date, maturity_date, customer_id, supplier_id,
           sales_invoice_id, purchase_invoice_id, bank_account_id,
           currency_code, amount_minor, status, reference, notes,
           created_by, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', ?, ?, ?, ?, ?)
       `)
       .run(
         pdcId,
         pdcNumber,
+        input.chequeType,
         input.direction,
         input.chequeNumber,
         input.chequeBankName || null,
@@ -338,8 +375,8 @@ export function createPdc(businessId: string, userId: string, rawInput: PdcInput
         input.maturityDate,
         input.direction === "receivable" ? input.customerId || null : null,
         input.direction === "payable" ? input.supplierId || null : null,
-        input.salesInvoiceId || null,
-        input.purchaseInvoiceId || null,
+        input.direction === "receivable" && linkedInvoiceId ? linkedInvoiceId : null,
+        input.direction === "payable" && linkedInvoiceId ? linkedInvoiceId : null,
         bankAccount.id,
         bankAccount.currency_code,
         amountMinor,
@@ -359,7 +396,7 @@ export function createPdc(businessId: string, userId: string, rawInput: PdcInput
       entityId: pdcId,
       entityNumber: pdcNumber,
       action: "created",
-      summary: `Registered ${input.direction} PDC ${pdcNumber} (Cheque #${input.chequeNumber}) maturing ${input.maturityDate}`,
+      summary: `Registered ${input.chequeType === "current" ? "current" : "post-dated"} ${input.direction} cheque ${pdcNumber} (Cheque #${input.chequeNumber}) dated ${input.maturityDate}`,
       userId,
       sqlite,
     });
@@ -378,23 +415,27 @@ export function depositPdc(
   const { sqlite } = getBusinessDb(businessId, userId);
 
   const pdc = sqlite
-    .prepare("SELECT id, pdc_number, status FROM post_dated_cheques WHERE id = ?")
-    .get(pdcId) as { id: string; pdc_number: string; status: PdcStatus } | undefined;
-  if (!pdc) throw new Error("Post-dated cheque not found.");
+    .prepare("SELECT id, pdc_number, status, issue_date FROM post_dated_cheques WHERE id = ?")
+    .get(pdcId) as { id: string; pdc_number: string; status: PdcStatus; issue_date: string } | undefined;
+  if (!pdc) throw new Error("Cheque not found.");
   if (pdc.status !== "held") {
-    throw new Error(`Only held cheques can be marked as deposited (current status: ${pdc.status}).`);
+    throw new Error(`Only held cheques can be deposited (current status: ${pdc.status}).`);
   }
 
   const now = new Date().toISOString();
   const effectiveDepositDate = depositDate || getBusinessTodayIso();
+  assertIsoDate(effectiveDepositDate, "deposit date");
+  if (effectiveDepositDate > getBusinessTodayIso()) throw new Error("The deposit date cannot be in the future.");
+  if (effectiveDepositDate < pdc.issue_date) throw new Error(`The deposit date cannot be before the cheque was received (${formatIsoDate(pdc.issue_date)}).`);
 
   sqlite
     .prepare(`
       UPDATE post_dated_cheques
       SET status = 'deposited', deposited_at = ?, updated_at = ?
-      WHERE id = ?
+      WHERE id = ? AND status = 'held'
     `)
     .run(effectiveDepositDate, now, pdcId);
+  if (Number((sqlite.prepare("SELECT changes() AS n").get() as { n: number }).n) !== 1) throw new Error("This cheque was changed meanwhile. Reload and try again.");
 
   recordActivity(businessId, {
     entityType: "post_dated_cheque",
@@ -438,20 +479,29 @@ export function clearPdc(
         currency_code: string;
         sales_invoice_id: string | null;
         purchase_invoice_id: string | null;
+        deposited_at: string | null;
       }
     | undefined;
 
-  if (!pdc) throw new Error("Post-dated cheque not found.");
-  if (pdc.status !== "held" && pdc.status !== "deposited") {
-    throw new Error(`Cannot clear a cheque in "${pdc.status}" status.`);
+  if (!pdc) throw new Error("Cheque not found.");
+  if (pdc.status !== "deposited") {
+    throw new Error(pdc.status === "held" ? "Deposit the cheque before clearing it." : `Cannot clear a cheque in "${pdc.status}" status.`);
   }
 
   const now = new Date().toISOString();
-  const clearDate = clearingDate || pdc.maturity_date || getBusinessTodayIso();
+  const clearDate = clearingDate || pdc.maturity_date;
+  assertIsoDate(clearDate, "clearing date");
+  // UAE: a cheque is not payable before the date written on it.
+  if (clearDate < pdc.maturity_date) throw new Error(`A cheque cannot clear before its cheque date (${formatIsoDate(pdc.maturity_date)}).`);
+  if (pdc.deposited_at && clearDate < pdc.deposited_at) throw new Error(`The clearing date cannot be before the deposit date (${formatIsoDate(pdc.deposited_at)}).`);
+  if (clearDate > getBusinessTodayIso()) throw new Error("The clearing date cannot be in the future.");
 
   sqlite.transaction(() => {
     if (!hasLegacyPdcJournal(sqlite, pdcId)) {
-      settleClearedPdc(sqlite, userId, pdc, clearDate);
+      const settlement = settleClearedPdc(sqlite, userId, pdc, clearDate);
+      sqlite
+        .prepare(`UPDATE post_dated_cheques SET ${pdc.direction === "receivable" ? "receipt_id" : "supplier_payment_id"} = ? WHERE id = ?`)
+        .run(settlement.id, pdcId);
     } else {
     const accounts = resolvePdcAccounts(sqlite);
 
@@ -511,16 +561,18 @@ export function clearPdc(
             deposited_at = COALESCE(deposited_at, ?),
             cleared_at = ?,
             updated_at = ?
-        WHERE id = ?
+        WHERE id = ? AND status = 'deposited'
       `)
       .run(clearDate, clearDate, now, pdcId);
+    // Someone else cleared or bounced it meanwhile: undo the receipt just made.
+    if (Number((sqlite.prepare("SELECT changes() AS n").get() as { n: number }).n) !== 1) throw new Error("This cheque was changed meanwhile. Reload and try again.");
 
     recordActivity(businessId, {
       entityType: "post_dated_cheque",
       entityId: pdcId,
       entityNumber: pdc.pdc_number,
       action: "posted",
-      summary: `Cleared PDC ${pdc.pdc_number} on ${clearDate}`,
+      summary: `Cleared cheque ${pdc.pdc_number} on ${clearDate}`,
       userId,
       sqlite,
     });
@@ -540,18 +592,21 @@ export function bouncePdc(
 
   const { sqlite } = getBusinessDb(businessId, userId);
   const pdc = sqlite
-    .prepare("SELECT id, pdc_number, cheque_number, status FROM post_dated_cheques WHERE id = ?")
+    .prepare("SELECT id, pdc_number, cheque_number, status, deposited_at FROM post_dated_cheques WHERE id = ?")
     .get(pdcId) as
-    | { id: string; pdc_number: string; cheque_number: string; status: PdcStatus }
+    | { id: string; pdc_number: string; cheque_number: string; status: PdcStatus; deposited_at: string | null }
     | undefined;
 
-  if (!pdc) throw new Error("Post-dated cheque not found.");
-  if (pdc.status !== "held" && pdc.status !== "deposited") {
-    throw new Error(`Cannot mark a "${pdc.status}" cheque as bounced.`);
+  if (!pdc) throw new Error("Cheque not found.");
+  if (pdc.status !== "deposited") {
+    throw new Error(pdc.status === "held" ? "Only a deposited cheque can bounce." : `Cannot mark a "${pdc.status}" cheque as bounced.`);
   }
 
   const now = new Date().toISOString();
   const effectiveDate = bounceDate || getBusinessTodayIso();
+  assertIsoDate(effectiveDate, "bounce date");
+  if (effectiveDate > getBusinessTodayIso()) throw new Error("The bounce date cannot be in the future.");
+  if (pdc.deposited_at && effectiveDate < pdc.deposited_at) throw new Error(`The bounce date cannot be before the deposit date (${formatIsoDate(pdc.deposited_at)}).`);
 
   sqlite.transaction(() => {
     if (hasLegacyPdcJournal(sqlite, pdcId)) {
@@ -569,16 +624,17 @@ export function bouncePdc(
       .prepare(`
         UPDATE post_dated_cheques
         SET status = 'bounced', bounced_at = ?, bounce_reason = ?, updated_at = ?
-        WHERE id = ?
+        WHERE id = ? AND status = 'deposited'
       `)
       .run(effectiveDate, cleanReason, now, pdcId);
+    if (Number((sqlite.prepare("SELECT changes() AS n").get() as { n: number }).n) !== 1) throw new Error("This cheque was changed meanwhile. Reload and try again.");
 
     recordActivity(businessId, {
       entityType: "post_dated_cheque",
       entityId: pdcId,
       entityNumber: pdc.pdc_number,
       action: "voided",
-      summary: `Marked PDC ${pdc.pdc_number} as bounced: ${cleanReason}`,
+      summary: `Cheque ${pdc.pdc_number} bounced on ${effectiveDate}: ${cleanReason}`,
       userId,
       sqlite,
     });
@@ -593,7 +649,7 @@ export function cancelPdc(businessId: string, userId: string, pdcId: string): vo
     .prepare("SELECT id, pdc_number, status, issue_date FROM post_dated_cheques WHERE id = ?")
     .get(pdcId) as { id: string; pdc_number: string; status: PdcStatus; issue_date: string } | undefined;
 
-  if (!pdc) throw new Error("Post-dated cheque not found.");
+  if (!pdc) throw new Error("Cheque not found.");
   if (pdc.status !== "held") {
     throw new Error(`Only held cheques can be cancelled (current status: ${pdc.status}).`);
   }
@@ -617,9 +673,10 @@ export function cancelPdc(businessId: string, userId: string, pdcId: string): vo
       .prepare(`
         UPDATE post_dated_cheques
         SET status = 'cancelled', cancelled_at = ?, updated_at = ?
-        WHERE id = ?
+        WHERE id = ? AND status = 'held'
       `)
-      .run(now, now, pdcId);
+      .run(cancelDate, now, pdcId);
+    if (Number((sqlite.prepare("SELECT changes() AS n").get() as { n: number }).n) !== 1) throw new Error("This cheque was changed meanwhile. Reload and try again.");
 
     recordActivity(businessId, {
       entityType: "post_dated_cheque",
@@ -633,6 +690,88 @@ export function cancelPdc(businessId: string, userId: string, pdcId: string): vo
   })();
 }
 
+/**
+ * A held cheque can be corrected or removed while nothing has happened to it.
+ * Cheques booked the old way (a journal at receipt) are cancelled instead.
+ */
+function loadEditableCheque(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], pdcId: string) {
+  const pdc = sqlite
+    .prepare("SELECT id, pdc_number, status FROM post_dated_cheques WHERE id = ?")
+    .get(pdcId) as { id: string; pdc_number: string; status: PdcStatus } | undefined;
+  if (!pdc) throw new Error("Cheque not found.");
+  if (pdc.status !== "held") throw new Error(`Only held cheques can be changed (current status: ${pdc.status}).`);
+  if (hasLegacyPdcJournal(sqlite, pdcId)) throw new Error("This cheque was posted to the ledger when received; cancel it instead.");
+  return pdc;
+}
+
+export function updatePdc(businessId: string, userId: string, pdcId: string, rawInput: PdcInput): void {
+  assertMutationPermission(businessId, userId, "banking", "edit");
+  const input = pdcInputSchema.parse(rawInput);
+  const { sqlite } = getBusinessDb(businessId, userId);
+
+  sqlite.transaction(() => {
+    const pdc = loadEditableCheque(sqlite, pdcId);
+    const { bankAccount, amountMinor, linkedInvoiceId } = resolveChequeInput(sqlite, input);
+    sqlite
+      .prepare(`
+        UPDATE post_dated_cheques SET
+          cheque_type = ?, direction = ?, cheque_number = ?, cheque_bank_name = ?,
+          issue_date = ?, maturity_date = ?, customer_id = ?, supplier_id = ?,
+          sales_invoice_id = ?, purchase_invoice_id = ?, bank_account_id = ?,
+          currency_code = ?, amount_minor = ?, notes = ?, updated_at = ?
+        WHERE id = ?
+      `)
+      .run(
+        input.chequeType,
+        input.direction,
+        input.chequeNumber,
+        input.chequeBankName || null,
+        input.issueDate,
+        input.maturityDate,
+        input.direction === "receivable" ? input.customerId || null : null,
+        input.direction === "payable" ? input.supplierId || null : null,
+        input.direction === "receivable" && linkedInvoiceId ? linkedInvoiceId : null,
+        input.direction === "payable" && linkedInvoiceId ? linkedInvoiceId : null,
+        bankAccount.id,
+        bankAccount.currency_code,
+        amountMinor,
+        input.notes || null,
+        new Date().toISOString(),
+        pdcId,
+      );
+    recordActivity(businessId, {
+      entityType: "post_dated_cheque",
+      entityId: pdcId,
+      entityNumber: pdc.pdc_number,
+      action: "updated",
+      summary: `Edited cheque ${pdc.pdc_number}`,
+      userId,
+      sqlite,
+    });
+  })();
+}
+
+export function deletePdc(businessId: string, userId: string, pdcId: string): void {
+  assertMutationPermission(businessId, userId, "banking", "delete");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  sqlite.transaction(() => {
+    const pdc = loadEditableCheque(sqlite, pdcId);
+    sqlite.prepare("DELETE FROM post_dated_cheques WHERE id = ?").run(pdcId);
+    recordActivity(businessId, {
+      entityType: "post_dated_cheque",
+      entityId: pdcId,
+      entityNumber: pdc.pdc_number,
+      action: "deleted",
+      summary: `Deleted cheque ${pdc.pdc_number}`,
+      userId,
+      sqlite,
+    });
+  })();
+}
+
+function assertIsoDate(value: string, label: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error(`Enter a valid ${label}.`);
+}
 
 function settleClearedPdc(
   sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
@@ -671,7 +810,7 @@ function settleClearedPdc(
     }
   }
 
-  createSettlement(sqlite, config, {
+  return createSettlement(sqlite, config, {
     ...(isReceivable ? { customerId: partyId } : { supplierId: partyId }),
     date: clearDate,
     bankAccountId: pdc.ledger_account_id,
@@ -679,6 +818,6 @@ function settleClearedPdc(
     currencyCode: pdc.currency_code,
     allocations,
     reference: `${pdc.pdc_number} / Cheque ${pdc.cheque_number}`,
-    description: `Cleared post-dated cheque ${pdc.pdc_number}`,
-  }, userId);
+    description: `Cleared cheque ${pdc.pdc_number}`,
+  }, userId) as { id: string; paymentNumber: string };
 }

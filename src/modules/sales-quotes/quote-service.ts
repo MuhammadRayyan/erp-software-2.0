@@ -22,6 +22,7 @@ export type SalesQuoteIntent = "draft" | "issue";
 
 export const salesQuoteDocument: TradeDocumentConfig = {
   entityType: "sales_quote",
+  extraHeader: (data) => ({ subject: typeof data.subject === "string" && data.subject ? data.subject : null }),
   label: "sales quote",
   module: "sales",
   numbering: "salesQuote",

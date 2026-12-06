@@ -218,7 +218,7 @@ export function PurchaseQuoteForm({
       header={
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor="supplierId">Supplier</Label>
+            <Label htmlFor="supplierId" required>Supplier</Label>
             <Controller
               control={control}
               name="supplierId"
@@ -248,7 +248,7 @@ export function PurchaseQuoteForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="date">Quote date</Label>
+            <Label htmlFor="date" required>Quote date</Label>
             <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} />
             <FieldError name="date" message={errors.date?.message} />
           </div>

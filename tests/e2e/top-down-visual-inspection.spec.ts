@@ -231,7 +231,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
       await receiptLink.click();
       const receiptPaper = page.locator('#printable-document-sheet');
       await expect(receiptPaper).toBeVisible();
-      await expect(receiptPaper.getByRole('heading', { name: 'PAYMENT RECEIPT' })).toBeVisible();
+      await expect(receiptPaper.getByRole('heading', { name: 'RECEIPT', exact: true })).toBeVisible();
       await page.screenshot({ path: 'test-results/visual/08-customer-receipt-paper.png', fullPage: true });
     }
 
@@ -293,7 +293,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
       await payLink.click();
       const payPaper = page.locator('#printable-document-sheet');
       await expect(payPaper).toBeVisible();
-      await expect(payPaper.getByRole('heading', { name: 'PAYMENT VOUCHER' })).toBeVisible();
+      await expect(payPaper.getByRole('heading', { name: 'PAYMENT', exact: true })).toBeVisible();
       await page.screenshot({ path: 'test-results/visual/12-supplier-payment-paper.png', fullPage: true });
     }
   });

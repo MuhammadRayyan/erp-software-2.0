@@ -259,7 +259,7 @@ export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumb
         >
           {error && <FormError message={error} />}
           <div className="space-y-1.5">
-            <Label htmlFor={`creditDocument-${sourceId}`}>Open {text.documentLabel}</Label>
+            <Label htmlFor={`creditDocument-${sourceId}`} required>Open {text.documentLabel}</Label>
             <Select searchable
               id={`creditDocument-${sourceId}`}
               ariaLabel={`Open ${text.documentLabel}`}
@@ -269,7 +269,7 @@ export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumb
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor={`creditAmount-${sourceId}`}>Amount ({currencyCode}) · max {formatMoney(maxMinor, currencyCode, minorUnit)}</Label>
+            <Label htmlFor={`creditAmount-${sourceId}`} required>Amount ({currencyCode}) · max {formatMoney(maxMinor, currencyCode, minorUnit)}</Label>
             <Input id={`creditAmount-${sourceId}`} type="number" step={minorUnit > 0 ? (10 ** -minorUnit).toFixed(minorUnit) : "1"} className="money text-right" value={amount} onChange={(event) => setAmount(event.target.value)} required />
           </div>
           <div className="flex justify-end gap-2">
@@ -340,11 +340,11 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
           {error && <FormError message={error} />}
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor={id("refundDate")}>Date</Label>
+              <Label htmlFor={id("refundDate")} required>Date</Label>
               <Input id={id("refundDate")} type="date" value={form.date} min={sourceDate} onChange={update("date")} required />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor={id("refundBank")}>Bank or cash account</Label>
+              <Label htmlFor={id("refundBank")} required>Bank or cash account</Label>
               <Select searchable
                 id={id("refundBank")}
                 ariaLabel="Bank or cash account"
@@ -354,7 +354,7 @@ export function RefundDialog({ businessId, side, kind, sourceId, sourceNumber, s
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor={id("refundAmount")}>Amount ({currencyCode}) · max {formatMoney(unallocatedMinor, currencyCode, minorUnit)}</Label>
+              <Label htmlFor={id("refundAmount")} required>Amount ({currencyCode}) · max {formatMoney(unallocatedMinor, currencyCode, minorUnit)}</Label>
               <Input id={id("refundAmount")} type="number" step={minorUnit > 0 ? (10 ** -minorUnit).toFixed(minorUnit) : "1"} className="money text-right" value={form.amount} onChange={update("amount")} required />
             </div>
             {foreign && (

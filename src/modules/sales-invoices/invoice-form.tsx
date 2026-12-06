@@ -301,7 +301,7 @@ export function InvoiceForm({
       header={
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor="customerId">Customer</Label>
+            <Label htmlFor="customerId" required>Customer</Label>
             <Controller
               control={control}
               name="customerId"
@@ -382,7 +382,7 @@ export function InvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="invoiceDate">Invoice date</Label>
+            <Label htmlFor="invoiceDate" required>Invoice date</Label>
             <Input
               id="invoiceDate"
               type="date"
@@ -406,7 +406,7 @@ export function InvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="dueDate">Due date</Label>
+            <Label htmlFor="dueDate" required>Due date</Label>
             <Input id="dueDate" type="date" {...register("dueDate")} {...fieldErrorProps("dueDate", errors.dueDate)} />
             <FieldError name="dueDate" message={errors.dueDate?.message} />
           </div>
@@ -437,6 +437,12 @@ export function InvoiceForm({
           <div className="space-y-1.5">
             <Label htmlFor="reference">Reference <span className="font-normal text-muted-foreground">(optional)</span></Label>
             <Input id="reference" {...register("reference")} />
+          </div>
+
+          <div className="space-y-1.5 md:col-span-2">
+            <Label htmlFor="subject">Subject <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Input id="subject" {...register("subject")} {...fieldErrorProps("subject", errors.subject)} />
+            <FieldError name="subject" message={errors.subject?.message} />
           </div>
         </div>
       }

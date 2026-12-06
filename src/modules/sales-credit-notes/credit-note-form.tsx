@@ -225,7 +225,7 @@ export function CreditNoteForm({
       header={
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor="customerId">Customer</Label>
+            <Label htmlFor="customerId" required>Customer</Label>
             <Controller
               control={control}
               name="customerId"
@@ -256,7 +256,7 @@ export function CreditNoteForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="sourceInvoiceId">Apply to invoice</Label>
+            <Label htmlFor="sourceInvoiceId" required>Apply to invoice</Label>
             <Controller
               control={control}
               name="sourceInvoiceId"
@@ -303,7 +303,7 @@ export function CreditNoteForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="date">Credit note date</Label>
+            <Label htmlFor="date" required>Credit note date</Label>
             <Input
               id="date"
               type="date"

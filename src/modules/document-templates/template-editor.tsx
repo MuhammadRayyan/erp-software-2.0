@@ -98,8 +98,10 @@ const HTML_VARIABLES = [
   "{{customerTrn}}",
   "{{customerEmail}}",
   "{{customerPhone}}",
+  "{{subject}}",
   "{{#each lines}}",
   "{{this.description}}",
+  "{{this.note}}",
   "{{this.quantity}}",
   "{{this.unit}}",
   "{{this.unitPrice}}",
@@ -140,11 +142,12 @@ const STARTER_HTML = `<!DOCTYPE html>
   <p>{{companyName}}<br />{{companyAddress}}<br />TRN: {{sellerTrn}}</p>
   <p><strong>{{customerLabel}}</strong><br />{{customerName}}<br />{{customerAddress}}</p>
   <p>Date: {{invoiceDate}} &middot; Due: {{dueDate}}</p>
+  {{#if subject}}<p><strong>Subject:</strong> {{subject}}</p>{{/if}}
   <table>
     <thead><tr><th>Description</th><th class="right">Qty</th><th class="right">Price</th><th class="right">Amount</th></tr></thead>
     <tbody>
       {{#each lines}}
-      <tr><td>{{this.description}}</td><td class="right">{{this.quantity}} {{this.unit}}</td><td class="right">{{this.unitPrice}}</td><td class="right">{{this.amount}}</td></tr>
+      <tr><td>{{this.description}}{{#if this.note}}<br /><small>{{this.note}}</small>{{/if}}</td><td class="right">{{this.quantity}} {{this.unit}}</td><td class="right">{{this.unitPrice}}</td><td class="right">{{this.amount}}</td></tr>
       {{/each}}
     </tbody>
   </table>

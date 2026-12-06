@@ -145,7 +145,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
       <div className="mt-5 grid gap-6 lg:grid-cols-[14rem_1fr]">
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5">
-            <Label htmlFor="fx-revaluation-date">Revaluation date</Label>
+            <Label htmlFor="fx-revaluation-date" required>Revaluation date</Label>
             <InfoTip label="About the revaluation date">Usually the last day of a period. The entry is reversed automatically the next day.</InfoTip>
           </div>
           <Input id="fx-revaluation-date" type="date" value={revaluationDate} onChange={(event) => changeDate(event.target.value)} />

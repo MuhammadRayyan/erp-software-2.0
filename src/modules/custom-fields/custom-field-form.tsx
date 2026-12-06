@@ -298,23 +298,23 @@ export function CustomFieldsManager({
           <div className="mt-5 space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="custom-field-entity">Applies to</Label>
+                <Label htmlFor="custom-field-entity" required>Applies to</Label>
                 <Select id="custom-field-entity" ariaLabel="Applies to" value={values.entityType} onValueChange={(value) => setValues((current) => ({ ...current, entityType: value as CustomFieldEntityType }))} options={ENTITY_TYPE_OPTIONS} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="custom-field-type">Field type</Label>
+                <Label htmlFor="custom-field-type" required>Field type</Label>
                 <Select id="custom-field-type" ariaLabel="Field type" value={values.fieldType} onValueChange={(value) => setValues((current) => ({ ...current, fieldType: value as CustomFieldFieldType, selectOptions: value === "select" ? current.selectOptions : [] }))} options={FIELD_TYPE_OPTIONS} />
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="custom-field-name">Name</Label>
+              <Label htmlFor="custom-field-name" required>Name</Label>
               <Input id="custom-field-name" value={values.name} onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))} {...fieldErrorProps("name", errors.name)} placeholder="e.g. Serial Number / Batch / Delivery Ref" />
               {errors.name && <p className="field-error">{errors.name[0]}</p>}
             </div>
             {values.fieldType === "select" && (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
-                  <Label>Options</Label>
+                  <Label required>Options</Label>
                   <InfoTip label="About options">People choose one of these values. Empty rows are removed when you save.</InfoTip>
                 </div>
                 <div className="space-y-2">

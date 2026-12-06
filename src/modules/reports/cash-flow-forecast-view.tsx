@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { TabNav } from "@/components/ui/tab-indicator";
 import Link from "@/components/ui/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -324,67 +325,18 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
       </div>
 
       {/* Tabs Navigation */}
-      <div className="flex border-b border-border">
-        <button
-          onClick={() => setActiveTab("timeline")}
-          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-            activeTab === "timeline"
-              ? "border-primary text-foreground font-semibold"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Calendar className="size-4" />
-          <span>Daily Forecast Ledger</span>
-          <span className="ml-1 rounded-full bg-surface-raised px-2 py-0.5 text-xs font-normal">
-            {dailyLedger.length} days
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("inflows")}
-          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-            activeTab === "inflows"
-              ? "border-primary text-foreground font-semibold"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <ArrowDownRight className="size-4 text-success" />
-          <span>Expected Inflows</span>
-          <span className="ml-1 rounded-full bg-success/10 px-2 py-0.5 text-xs text-success font-medium">
-            {inflows.length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("outflows")}
-          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-            activeTab === "outflows"
-              ? "border-primary text-foreground font-semibold"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <ArrowUpRight className="size-4 text-danger" />
-          <span>Expected Outflows</span>
-          <span className="ml-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs text-danger font-medium">
-            {outflows.length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("accounts")}
-          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-            activeTab === "accounts"
-              ? "border-primary text-foreground font-semibold"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Landmark className="size-4 text-primary" />
-          <span>Liquid Accounts</span>
-          <span className="ml-1 rounded-full bg-surface-raised px-2 py-0.5 text-xs font-normal">
-            {accounts.length}
-          </span>
-        </button>
-      </div>
+      <TabNav
+        ariaLabel="Forecast views"
+        active={activeTab}
+        onSelect={(key) => setActiveTab(key as typeof activeTab)}
+        itemClassName="text-sm"
+        items={[
+          { key: "timeline", label: <><Calendar className="size-4" /><span>Daily Forecast Ledger</span><span className="ml-1 rounded-full bg-surface-raised px-2 py-0.5 text-xs font-normal">{dailyLedger.length} days</span></> },
+          { key: "inflows", label: <><ArrowDownRight className="size-4 text-success" /><span>Expected Inflows</span><span className="ml-1 rounded-full bg-success/10 px-2 py-0.5 text-xs text-success font-medium">{inflows.length}</span></> },
+          { key: "outflows", label: <><ArrowUpRight className="size-4 text-danger" /><span>Expected Outflows</span><span className="ml-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs text-danger font-medium">{outflows.length}</span></> },
+          { key: "accounts", label: <><Landmark className="size-4 text-primary" /><span>Liquid Accounts</span><span className="ml-1 rounded-full bg-surface-raised px-2 py-0.5 text-xs font-normal">{accounts.length}</span></> },
+        ]}
+      />
 
       {/* Tab 1: Daily Forecast Ledger */}
       {activeTab === "timeline" && (

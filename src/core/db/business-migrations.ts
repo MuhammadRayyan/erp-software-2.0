@@ -2528,8 +2528,8 @@ export const businessMigrations = [
           {
             id: "et_payment_receipt",
             document_type: "payment_receipt",
-            name: "Payment Receipt",
-            subject: "Payment Receipt {{document_number}} - Thank You",
+            name: "Receipt",
+            subject: "Receipt {{document_number}} - Thank You",
             body: "Dear {{customer_name}},\n\nThank you for your payment of {{total_amount}} {{currency}} received on {{document_date}} (Ref: {{document_number}}).\n\nBest regards,\n{{business_name}}",
           },
         ];
@@ -3643,7 +3643,113 @@ export const businessMigrations = [
       foreignKeys: "off",
       up: (sqlite) => migrateRefundsFromPaymentsAndAllocationRemovals(sqlite),
     },
+    {
+      version: 62,
+      name: "cheque_types_and_settlement_link",
+      // The cheque register holds post-dated and current cheques. A cleared
+      // cheque points at the receipt or supplier payment it created. Adding the
+      // type check rebuilds the table.
+      foreignKeys: "off",
+      up: (sqlite) => migrateChequeTypesAndSettlementLink(sqlite),
+    },
+    {
+      version: 63,
+      name: "sales_document_subject",
+      // Quotes, orders and invoices get a one-line subject, printed under the
+      // customer details and carried from quote to order to invoice.
+      up: (sqlite) => {
+        // Receipt emails are titled "Receipt", like the receipt PDF.
+        sqlite.exec(`
+          UPDATE email_templates
+          SET subject = 'Receipt' || substr(subject, length('Payment Receipt') + 1)
+          WHERE document_type IN ('receipt', 'payment_receipt')
+            AND subject IN ('Payment Receipt {{document_number}} from {{business_name}}', 'Payment Receipt {{document_number}} - Thank You')
+        `);
+        sqlite.exec("UPDATE email_templates SET name = 'Receipt' WHERE document_type IN ('receipt', 'payment_receipt') AND name = 'Payment Receipt'");
+        for (const table of ["sales_quotes", "sales_orders", "sales_invoices"]) {
+          const columns = (sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+          if (columns.length > 0 && !columns.includes("subject")) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN subject TEXT`);
+        }
+      },
+    },
   ] satisfies readonly SqliteMigration[];
+
+// ---------------------------------------------------------------------------
+// v62: cheque types (post-dated / current) and settlement link.
+export function migrateChequeTypesAndSettlementLink(sqlite: Database.Database) {
+  const columns = (sqlite.prepare("PRAGMA table_info(post_dated_cheques)").all() as { name: string }[]).map((c) => c.name);
+  if (columns.length === 0 || columns.includes("cheque_type")) return;
+  sqlite.exec(`
+    CREATE TABLE post_dated_cheques__v62 (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "pdc_number" TEXT NOT NULL UNIQUE,
+      "cheque_type" TEXT NOT NULL DEFAULT 'post_dated' CHECK ("cheque_type" IN ('post_dated', 'current')),
+      "direction" TEXT NOT NULL CHECK ("direction" IN ('receivable', 'payable')),
+      "cheque_number" TEXT NOT NULL,
+      "cheque_bank_name" TEXT,
+      "issue_date" TEXT NOT NULL,
+      "maturity_date" TEXT NOT NULL,
+      "customer_id" TEXT REFERENCES "customers"("id"),
+      "supplier_id" TEXT REFERENCES "suppliers"("id"),
+      "sales_invoice_id" TEXT REFERENCES "sales_invoices"("id"),
+      "purchase_invoice_id" TEXT REFERENCES "purchase_invoices"("id"),
+      "bank_account_id" TEXT NOT NULL REFERENCES "bank_accounts"("id"),
+      "currency_code" TEXT NOT NULL DEFAULT 'AED' REFERENCES "currencies"("code"),
+      "amount_minor" INTEGER NOT NULL CHECK ("amount_minor" > 0),
+      "status" TEXT NOT NULL DEFAULT 'held' CHECK ("status" IN ('held', 'deposited', 'cleared', 'bounced', 'cancelled')),
+      "reference" TEXT,
+      "notes" TEXT,
+      "deposited_at" TEXT,
+      "cleared_at" TEXT,
+      "bounced_at" TEXT,
+      "bounce_reason" TEXT,
+      "cancelled_at" TEXT,
+      "receipt_id" TEXT REFERENCES "receipts"("id"),
+      "supplier_payment_id" TEXT REFERENCES "supplier_payments"("id"),
+      "created_by" TEXT NOT NULL,
+      "created_at" TEXT NOT NULL,
+      "updated_at" TEXT NOT NULL
+    );
+    INSERT INTO post_dated_cheques__v62 (
+      id, pdc_number, cheque_type, direction, cheque_number, cheque_bank_name, issue_date, maturity_date,
+      customer_id, supplier_id, sales_invoice_id, purchase_invoice_id, bank_account_id, currency_code,
+      amount_minor, status, reference, notes, deposited_at, cleared_at, bounced_at, bounce_reason,
+      cancelled_at, created_by, created_at, updated_at
+    )
+    SELECT id, pdc_number, 'post_dated', direction, cheque_number, cheque_bank_name, issue_date, maturity_date,
+      customer_id, supplier_id, sales_invoice_id, purchase_invoice_id, bank_account_id, currency_code,
+      amount_minor, status, reference, notes, deposited_at, cleared_at, bounced_at, bounce_reason,
+      cancelled_at, created_by, created_at, updated_at
+    FROM post_dated_cheques;
+    DROP TABLE post_dated_cheques;
+    ALTER TABLE post_dated_cheques__v62 RENAME TO post_dated_cheques;
+    CREATE UNIQUE INDEX IF NOT EXISTS "pdc_number_idx" ON "post_dated_cheques" ("pdc_number");
+    CREATE INDEX IF NOT EXISTS "pdc_status_maturity_idx" ON "post_dated_cheques" ("status", "maturity_date");
+    CREATE INDEX IF NOT EXISTS "pdc_direction_idx" ON "post_dated_cheques" ("direction", "status");
+    CREATE INDEX IF NOT EXISTS "pdc_customer_idx" ON "post_dated_cheques" ("customer_id");
+    CREATE INDEX IF NOT EXISTS "pdc_supplier_idx" ON "post_dated_cheques" ("supplier_id");
+    CREATE INDEX IF NOT EXISTS "pdc_receipt_idx" ON "post_dated_cheques" ("receipt_id");
+    CREATE INDEX IF NOT EXISTS "pdc_supplier_payment_idx" ON "post_dated_cheques" ("supplier_payment_id");
+  `);
+  // Cheques cleared before v62 created their receipt/payment with the
+  // reference "<PDC number> / Cheque <cheque number>"; link them back.
+  sqlite.exec(`
+    UPDATE post_dated_cheques SET receipt_id = (
+      SELECT r.id FROM receipts r
+      WHERE r.customer_id = post_dated_cheques.customer_id
+        AND r.reference = post_dated_cheques.pdc_number || ' / Cheque ' || post_dated_cheques.cheque_number
+        AND r.document_status = 'posted'
+      ORDER BY r.created_at DESC LIMIT 1
+    ) WHERE status = 'cleared' AND direction = 'receivable';
+    UPDATE post_dated_cheques SET supplier_payment_id = (
+      SELECT sp.id FROM supplier_payments sp
+      WHERE sp.supplier_id = post_dated_cheques.supplier_id
+        AND sp.reference = post_dated_cheques.pdc_number || ' / Cheque ' || post_dated_cheques.cheque_number
+        AND sp.document_status = 'posted'
+      ORDER BY sp.created_at DESC LIMIT 1
+    ) WHERE status = 'cleared' AND direction = 'payable';
+  `);
+}
 
 // ---------------------------------------------------------------------------
 // v61: refunds sourced from receipts/supplier payments; allocation removals.

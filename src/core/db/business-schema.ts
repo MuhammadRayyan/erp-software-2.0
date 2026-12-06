@@ -537,6 +537,8 @@ export const salesInvoices = sqliteTable(
     }),
     dueDate: text("due_date").notNull(),
     reference: text("reference"),
+    /** One-line subject printed under the customer details. */
+    subject: text("subject"),
     /** Draft reference the invoice carried before posting (D1); null for invoices posted directly. */
     draftNumber: text("draft_number"),
     /** Payment means code (IBT-081, UNCL4461), e.g. 30 credit transfer. */
@@ -2109,6 +2111,8 @@ export const salesQuotes = sqliteTable(
     quoteDate: text("quote_date").notNull(),
     expiryDate: text("expiry_date").notNull(),
     reference: text("reference"),
+    /** One-line subject printed under the customer details. */
+    subject: text("subject"),
     documentStatus: text("document_status", { enum: ["draft", "pending_approval", "sent", "accepted", "rejected", "superseded", "cancelled"] })
       .notNull()
       .default("draft"),
@@ -2196,6 +2200,8 @@ export const salesOrders = sqliteTable(
     orderDate: text("order_date").notNull(),
     deliveryDate: text("delivery_date").notNull(),
     reference: text("reference"),
+    /** One-line subject printed under the customer details. */
+    subject: text("subject"),
     documentStatus: text("document_status", { enum: ["draft", "active", "completed", "cancelled", "superseded"] })
       .notNull()
       .default("draft"),
@@ -2786,6 +2792,7 @@ export const postDatedCheques = sqliteTable(
   {
     id: text("id").primaryKey(),
     pdcNumber: text("pdc_number").notNull(),
+    chequeType: text("cheque_type", { enum: ["post_dated", "current"] }).notNull().default("post_dated"),
     direction: text("direction", { enum: ["receivable", "payable"] }).notNull(),
     chequeNumber: text("cheque_number").notNull(),
     chequeBankName: text("cheque_bank_name"),
@@ -2808,6 +2815,9 @@ export const postDatedCheques = sqliteTable(
     bouncedAt: text("bounced_at"),
     bounceReason: text("bounce_reason"),
     cancelledAt: text("cancelled_at"),
+    /** The receipt (receivable) or supplier payment (payable) created when the cheque cleared. */
+    receiptId: text("receipt_id").references(() => receipts.id),
+    supplierPaymentId: text("supplier_payment_id").references(() => supplierPayments.id),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
@@ -2819,6 +2829,8 @@ export const postDatedCheques = sqliteTable(
     index("pdc_direction_idx").on(table.direction, table.status),
     index("pdc_customer_idx").on(table.customerId),
     index("pdc_supplier_idx").on(table.supplierId),
+    index("pdc_receipt_idx").on(table.receiptId),
+    index("pdc_supplier_payment_idx").on(table.supplierPaymentId),
   ],
 );
 

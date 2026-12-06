@@ -117,7 +117,7 @@ export function ItemDialog({
 
         <form key={`${item?.id ?? "new"}-${open}`} onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
           <div className="space-y-1.5">
-            <Label htmlFor="name">Item Name *</Label>
+            <Label htmlFor="name" required>Item Name</Label>
             <Input
               id="name"
               name="name"
@@ -132,7 +132,7 @@ export function ItemDialog({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="type">Item Type *</Label>
+              <Label htmlFor="type" required>Item Type</Label>
               <Select
                 id="type"
                 name="type"
@@ -143,7 +143,7 @@ export function ItemDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="accountId">GL Account *</Label>
+              <Label htmlFor="accountId" required>GL Account</Label>
               <Select searchable
                 id="accountId"
                 name="accountId"

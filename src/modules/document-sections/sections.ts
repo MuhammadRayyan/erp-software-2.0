@@ -173,8 +173,10 @@ export function documentSectionColumns(data: { contentSections?: unknown; termsS
 }
 
 /** Form values for a stored document's sections (edit, duplicate, convert). */
-export function documentSectionsInputOf(header?: { contentSections?: unknown; termsSections?: unknown } | null) {
+export function documentSectionsInputOf(header?: { contentSections?: unknown; termsSections?: unknown; subject?: string | null } | null) {
   return {
+    // Sales quotes, orders and invoices carry a subject along with their sections.
+    subject: header?.subject ?? "",
     contentSections: parseContentSections(header?.contentSections ?? null),
     termsSections: parseDocumentTermsSections(header?.termsSections ?? null),
   };

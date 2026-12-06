@@ -17,7 +17,7 @@ const { createInvoice, updateInvoice } = await import("../../src/modules/sales-i
 const { createReceipt, applyReceiptCredit } = await import("../../src/modules/receipts/receipt-service");
 const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const { saveGoodsReceipt } = await import("../../src/modules/inventory/goods-receipt-service");
-const { createPdc, clearPdc } = await import("../../src/modules/banking/pdc-service");
+const { createPdc, depositPdc, clearPdc } = await import("../../src/modules/banking/pdc-service");
 const { saveOpeningBalances, OPENING_BALANCE_EQUITY_ACCOUNT_ID } = await import("../../src/modules/accounting/services/opening-balances-service");
 const { getBusinessDateIso, getBusinessTodayIso } = await import("../../src/core/format");
 const { setFinancialLockDate } = await import("../../src/modules/accounting/services/financial-lock-service");
@@ -119,7 +119,11 @@ test("a cleared post-dated cheque settles its invoice once, with no double credi
     customerId: aedCustomer.id, salesInvoiceId: invoiceId, bankAccountId: bankAccount.id, amount: "1000.00",
   });
   assert.equal(arGap(), gapBefore, "a held cheque does not touch the ledger");
+  depositPdc(businessId, adminId, pdcId, today);
   clearPdc(businessId, adminId, pdcId, today);
+  const linked = sqlite.prepare("SELECT receipt_id FROM post_dated_cheques WHERE id = ?").get(pdcId) as { receipt_id: string | null };
+  const allocation = sqlite.prepare("SELECT sales_invoice_id FROM receipt_allocations WHERE receipt_id = ?").get(linked.receipt_id) as { sales_invoice_id: string } | undefined;
+  assert.equal(allocation?.sales_invoice_id, invoiceId, "the cheque's receipt settles the linked invoice");
 
   assert.equal(arGap(), gapBefore);
   assert.throws(

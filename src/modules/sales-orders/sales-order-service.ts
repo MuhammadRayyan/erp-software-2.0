@@ -21,6 +21,7 @@ export type SalesOrderIntent = "draft" | "issue";
 
 export const salesOrderDocument: TradeDocumentConfig = {
   entityType: "sales_order",
+  extraHeader: (data) => ({ subject: typeof data.subject === "string" && data.subject ? data.subject : null }),
   label: "sales order",
   module: "sales",
   numbering: "salesOrder",

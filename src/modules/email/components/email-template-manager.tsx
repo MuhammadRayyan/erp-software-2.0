@@ -219,7 +219,7 @@ export function EmailTemplateManager({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="subject">Email Subject</Label>
+              <Label htmlFor="subject" required>Email Subject</Label>
               <Input
                 id="subject"
                 value={currentTemplate.subject}

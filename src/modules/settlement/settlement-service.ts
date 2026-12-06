@@ -853,6 +853,15 @@ export function voidSettlement(
       SET document_status = 'void', voided_at = ?
       WHERE id = ?
     `).run(now, paymentId);
+
+    // A cheque cleared into this payment is no longer cleared: it goes back to
+    // deposited (to be cleared again or recorded as bounced).
+    const chequeColumn = config.partyType === "customer" ? "receipt_id" : "supplier_payment_id";
+    sqlite.prepare(`
+      UPDATE post_dated_cheques
+      SET status = 'deposited', cleared_at = NULL, ${chequeColumn} = NULL, updated_at = ?
+      WHERE ${chequeColumn} = ? AND status = 'cleared'
+    `).run(now, paymentId);
   };
 
   if (sqlite.inTransaction) {

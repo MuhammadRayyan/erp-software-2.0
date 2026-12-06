@@ -124,7 +124,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     }
 
     await page.goto(`/b/${f.businessId}/sales/receipts/new`);
-    await selectComboboxByIndex(page, page.getByLabel("Customer", { exact: true }), 1);
+    await selectComboboxByIndex(page, page.getByLabel(/^Customer\*?$/), 1);
     await expect(page.getByRole("button", { name: /Auto-Allocate FIFO/i })).toBeVisible();
     await page.getByLabel(/^Amount Received/).fill("140.00");
     await page.getByRole("button", { name: /Auto-Allocate FIFO/i }).click();
@@ -135,7 +135,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     // Verify purchase payment route uses unified Supplier settlement view cleanly
     await page.goto(`/b/${f.businessId}/purchases/payments/new`);
     await expect(page.getByRole("heading", { name: "Record Supplier Payment" })).toBeVisible();
-    await expect(page.getByLabel("Supplier", { exact: true })).toHaveAttribute("role", "combobox");
+    await expect(page.getByLabel(/^Supplier\*?$/)).toHaveAttribute("role", "combobox");
 
     expect(errors).toEqual([]);
   });

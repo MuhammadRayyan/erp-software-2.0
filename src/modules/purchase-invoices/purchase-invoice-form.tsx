@@ -260,7 +260,7 @@ export function PurchaseInvoiceForm({
       header={
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor="supplierId">Supplier</Label>
+            <Label htmlFor="supplierId" required>Supplier</Label>
             <Controller
               control={control}
               name="supplierId"
@@ -304,7 +304,7 @@ export function PurchaseInvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="supplierInvoiceNumber">Supplier invoice #</Label>
+            <Label htmlFor="supplierInvoiceNumber" required>Supplier invoice #</Label>
             <Input
               id="supplierInvoiceNumber"
               {...register("supplierInvoiceNumber")}
@@ -346,7 +346,7 @@ export function PurchaseInvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="invoiceDate">Invoice date</Label>
+            <Label htmlFor="invoiceDate" required>Invoice date</Label>
             <Input
               id="invoiceDate"
               type="date"
@@ -381,7 +381,7 @@ export function PurchaseInvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="dueDate">Due date</Label>
+            <Label htmlFor="dueDate" required>Due date</Label>
             <Input
               id="dueDate"
               type="date"

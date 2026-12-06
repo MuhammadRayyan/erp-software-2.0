@@ -140,9 +140,7 @@ export function CustomerForm({
         <h2 className="text-base font-semibold">Primary details</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="name">
-              Customer name <span className="text-destructive">*</span>
-            </Label>
+            <Label htmlFor="name" required>Customer name</Label>
             <Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} />
             <FieldError name="name" message={errors.name?.message} />
           </div>

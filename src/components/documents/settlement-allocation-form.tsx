@@ -439,7 +439,7 @@ export function SettlementAllocationForm({
 
         <div className="mt-5 grid gap-5 md:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor={copy.counterpartyFieldId}>{copy.counterpartyLabel}</Label>
+            <Label htmlFor={copy.counterpartyFieldId} required>{copy.counterpartyLabel}</Label>
             <Controller
               control={control}
               name="counterpartyId"
@@ -461,7 +461,7 @@ export function SettlementAllocationForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="bankAccountId">{copy.bankLabel}</Label>
+            <Label htmlFor="bankAccountId" required>{copy.bankLabel}</Label>
             <Controller
               control={control}
               name="bankAccountId"
@@ -500,13 +500,13 @@ export function SettlementAllocationForm({
           />
 
           <div className="space-y-1.5">
-            <Label htmlFor="date">{copy.dateLabel}</Label>
+            <Label htmlFor="date" required>{copy.dateLabel}</Label>
             <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} />
             <FieldError name="date" message={errors.date?.message} />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="amount">
+            <Label htmlFor="amount" required>
               {copy.amountLabel} ({currencyCode})
             </Label>
             <Input

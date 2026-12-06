@@ -154,7 +154,7 @@ export function SavedReportToolbar({
           </DialogDescription>
           <div className="mt-4 space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="saved-report-name">View Name *</Label>
+              <Label htmlFor="saved-report-name" required>View Name</Label>
               <Input
                 id="saved-report-name"
                 value={name}

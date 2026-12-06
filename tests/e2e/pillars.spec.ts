@@ -89,7 +89,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
 
   // 2. Save custom report view & reopen it from clean P&L URL
   await page.getByRole("button", { name: "Save View", exact: true }).click();
-  await page.getByLabel("View Name *").fill("E2E Comparative View");
+  await page.getByLabel(/^View Name/).fill("E2E Comparative View");
   await page.getByLabel(/Description/i).fill("Automated E2E verification view");
   await page.getByRole("dialog").getByRole("button", { name: "Save View", exact: true }).click();
   await expect(page).toHaveURL(/viewId=/);
@@ -104,7 +104,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   // 3. Create an unpaid Purchase Invoice so both AR & AP reports have live rows, then verify drill-down links
   await page.goto(`/b/${f.businessId}/purchases/invoices/new`);
   await page.waitForLoadState("networkidle");
-  await page.getByLabel("Supplier invoice #", { exact: true }).fill(`SUP-E2E-${Date.now()}`);
+  await page.getByLabel(/^Supplier invoice #/).fill(`SUP-E2E-${Date.now()}`);
   await page.getByLabel("Line 1 description", { exact: true }).fill("AP Drilldown Expense");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("200.00");
@@ -134,14 +134,14 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   // Create showOnPdf = true line custom field on sales_invoice_line
   await page.getByRole("button", { name: "New Custom Field", exact: true }).first().click();
   await selectComboboxOption(page, page.getByLabel("Applies to"), "sales_invoice_line");
-  await page.getByLabel("Name", { exact: true }).fill("Serial E2E");
+  await page.getByLabel(/^Name\*?$/).fill("Serial E2E");
   await page.getByRole("button", { name: "Create field", exact: true }).click();
   await expect(page.getByText("Serial E2E", { exact: true })).toBeVisible();
 
   // Create showOnPdf = false (internal only) line custom field on sales_invoice_line
   await page.getByRole("button", { name: "New Custom Field", exact: true }).first().click();
   await selectComboboxOption(page, page.getByLabel("Applies to"), "sales_invoice_line");
-  await page.getByLabel("Name", { exact: true }).fill("Internal Cost E2E");
+  await page.getByLabel(/^Name\*?$/).fill("Internal Cost E2E");
   await page.getByLabel(/Show on printed PDFs/i).uncheck();
   await page.getByRole("button", { name: "Create field", exact: true }).click();
   await expect(page.getByText("Internal Cost E2E", { exact: true })).toBeVisible();
@@ -156,7 +156,7 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
   await page.getByLabel("Line 1 Serial E2E", { exact: true }).fill("SN-E2E-777");
   await page.getByLabel("Line 1 Internal Cost E2E", { exact: true }).fill("SECRET-MARGIN-99");
-  await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
+  await selectComboboxOption(page, page.getByLabel(/^Customer/), f.customerId);
   await expect(page.getByLabel("Customer", { exact: true })).toHaveAttribute("data-value", f.customerId);
   await saveDraftThen(page, "Post Invoice");
 
@@ -190,60 +190,71 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   const f = fixture();
   await login(page, "admin");
 
-  // 1. PDC create -> overview tracker -> deposit -> clear
-  await page.goto(`/b/${f.businessId}/banking/pdcs`);
-  await expect(page.getByRole("heading", { name: /Post-Dated Cheques/i })).toBeVisible();
-  await page.getByRole("button", { name: "Register PDC", exact: true }).click();
-  const pdcDialog = page.getByRole("dialog");
-  await selectComboboxOption(page, pdcDialog.getByLabel("Direction", { exact: true }), "receivable");
-  await selectComboboxByIndex(page, pdcDialog.getByLabel("Designated Clearing Bank", { exact: true }), 1);
-  await selectComboboxOption(page, pdcDialog.getByLabel("Customer", { exact: true }), f.customerId);
-  await pdcDialog.getByLabel("Amount", { exact: true }).fill("1500.00");
-  await pdcDialog.getByLabel("Cheque Number", { exact: true }).fill("CHQ-E2E-101");
-  await pdcDialog.getByLabel("Issuing Bank Name", { exact: true }).fill("Emirates NBD");
-  await pdcDialog.getByRole("button", { name: "Register PDC", exact: true }).click();
+  // 1. Cheque register page -> overview tracker -> deposit -> clear (with date prompt)
+  async function registerCheque(chequeNumber: string, amount: string) {
+    await page.goto(`/b/${f.businessId}/banking/pdcs`);
+    await expect(page.getByRole("heading", { name: "Cheques", exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Register Cheque", exact: true }).click();
+    await expect(page).toHaveURL(/\/banking\/pdcs\/new/);
+    await selectComboboxByIndex(page, page.getByLabel(/^Bank account/), 1);
+    await selectComboboxOption(page, page.getByLabel(/^Customer/), f.customerId);
+    await page.getByLabel(/^Amount/).fill(amount);
+    await page.getByLabel(/^Cheque number/).fill(chequeNumber);
+    await page.getByLabel(/^Drawn on bank/).fill("Emirates NBD");
+    await page.getByRole("button", { name: "Register Cheque", exact: true }).click();
+    await expect(page).toHaveURL(/\/banking\/pdcs\/[0-9a-f-]{36}$/);
+    await expect(page.getByText(chequeNumber, { exact: true })).toBeVisible();
+  }
 
-  const pdcRow = page.locator("table.data-table tbody tr", { hasText: "CHQ-E2E-101" });
-  await expect(pdcRow).toBeVisible();
-  await expect(pdcRow).toContainText("Held");
+  await registerCheque("CHQ-E2E-101", "1500.00");
+  await expect(page.getByText("Held", { exact: true }).first()).toBeVisible();
+  // Clear and Bounce only appear once the cheque is deposited.
+  await expect(page.getByRole("button", { name: "Clear", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Bounce", exact: true })).toHaveCount(0);
+  // A held cheque can be edited.
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page).toHaveURL(/\/edit$/);
+  await page.getByLabel(/^Cheque number/).fill("CHQ-E2E-101");
+  await page.getByRole("button", { name: "Save Cheque", exact: true }).click();
+  await expect(page).toHaveURL(/\/banking\/pdcs\/[0-9a-f-]{36}$/);
 
-  // Overview widget reflects the maturing PDC
+  // Overview widget reflects the maturing cheque
+  const chequeUrl = page.url();
   await page.goto(`/b/${f.businessId}/overview`);
   await expect(page.getByRole("heading", { name: /PDC Maturity Tracker/i })).toBeVisible();
   await expect(page.getByText(/1,500\.00/).first()).toBeVisible();
 
-  // Deposit -> Clear
+  // Deposit -> Clear from the list's row menu
   await page.goto(`/b/${f.businessId}/banking/pdcs`);
-  await pdcRow.getByRole("button", { name: "Deposit", exact: true }).click();
+  const pdcRow = page.locator("table.data-table tbody tr", { hasText: "CHQ-E2E-101" });
+  await pdcRow.getByRole("button", { name: /Actions for/i }).click();
+  await expect(page.getByRole("menuitem", { name: "Clear", exact: true })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Deposit", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Deposit", exact: true }).click();
   await expect(pdcRow).toContainText("Deposited");
-  await pdcRow.getByRole("button", { name: "Clear", exact: true }).click();
+  await pdcRow.getByRole("button", { name: /Actions for/i }).click();
+  await page.getByRole("menuitem", { name: "Clear", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirm Clearing", exact: true }).click();
   await expect(pdcRow).toContainText("Cleared");
 
-  // A held cheque is off-ledger; clearing it records a real customer receipt.
+  // A held cheque is off-ledger; clearing it records a real customer receipt, linked from the cheque.
   const pdcJournals = query<{ n: number }>(
-    "SELECT COUNT(*) n FROM journal_entries je INNER JOIN receipts r ON r.id = je.source_id WHERE je.source_type = 'receipt' AND je.status = 'posted' AND r.description LIKE 'Cleared post-dated cheque%'",
+    "SELECT COUNT(*) n FROM journal_entries je INNER JOIN post_dated_cheques p ON p.receipt_id = je.source_id WHERE je.source_type = 'receipt' AND je.status = 'posted' AND p.cheque_number = 'CHQ-E2E-101'",
   );
-  expect(pdcJournals.n).toBeGreaterThanOrEqual(1);
+  expect(pdcJournals.n).toBe(1);
+  await page.goto(chequeUrl);
+  await expect(page.locator('main a[href*="/sales/receipts/"]')).toHaveCount(1);
 
-  // Register a second PDC and exercise the Bounce flow in Chromium
-  await page.getByRole("button", { name: "Register PDC", exact: true }).click();
-  const bouncePdcDialog = page.getByRole("dialog");
-  await selectComboboxOption(page, bouncePdcDialog.getByLabel("Direction", { exact: true }), "receivable");
-  await selectComboboxByIndex(page, bouncePdcDialog.getByLabel("Designated Clearing Bank", { exact: true }), 1);
-  await selectComboboxOption(page, bouncePdcDialog.getByLabel("Customer", { exact: true }), f.customerId);
-  await bouncePdcDialog.getByLabel("Amount", { exact: true }).fill("500.00");
-  await bouncePdcDialog.getByLabel("Cheque Number", { exact: true }).fill("CHQ-BOUNCE-202");
-  await bouncePdcDialog.getByRole("button", { name: "Register PDC", exact: true }).click();
-
-  const bounceRow = page.locator("table.data-table tbody tr", { hasText: "CHQ-BOUNCE-202" });
-  await expect(bounceRow).toBeVisible();
-  await bounceRow.getByRole("button", { name: /Actions for/i }).click();
-  await page.getByRole("menuitem", { name: "Bounce Cheque", exact: true }).click();
+  // Second cheque: deposit then bounce from the detail page
+  await registerCheque("CHQ-BOUNCE-202", "500.00");
+  await page.getByRole("button", { name: "Deposit", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Deposit", exact: true }).click();
+  await page.getByRole("button", { name: "Bounce", exact: true }).click();
   const bounceModal = page.getByRole("dialog");
-  await bounceModal.getByLabel("Bank Return / Bounce Reason").fill("Insufficient funds E2E");
+  await bounceModal.getByLabel(/^Reason\*?$/).fill("Insufficient funds E2E");
   await bounceModal.getByRole("button", { name: "Confirm Bounce", exact: true }).click();
-  await expect(bounceRow).toContainText("Bounced");
-  await expect(bounceRow).toContainText("Insufficient funds E2E");
+  await expect(page.getByText("Insufficient funds E2E")).toBeVisible();
+  await expect(page.getByText("Bounced", { exact: true }).first()).toBeVisible();
 
   // 2. Tax TRN checksum verification badge & FAF export endpoint
   const verifiedTrn = generateUaeTrnWithChecksum("10023456789012");
@@ -277,7 +288,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
 
   await page.goto(`/b/${f.businessId}/payroll/employees`);
   await page.getByRole("button", { name: "New Employee", exact: true }).click();
-  await page.getByLabel("Full Name *").fill("Tariq WPS E2E");
+  await page.getByLabel(/^Full Name/).fill("Tariq WPS E2E");
   await page.getByLabel("Basic Salary (AED)").fill("5000");
   await page.getByLabel(/MOL \/ Labour Card ID/i).fill("12345678901234");
   await page.getByLabel(/Bank Routing Code/i).fill("303100001");
@@ -349,7 +360,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("750.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
   await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
-  await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
+  await selectComboboxOption(page, page.getByLabel(/^Customer/), f.customerId);
   await expect(page.getByLabel("Customer", { exact: true })).toHaveAttribute("data-value", f.customerId);
   await saveDraftThen(page, "Submit for Approval");
 
@@ -415,7 +426,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("250.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
   await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
-  await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
+  await selectComboboxOption(page, page.getByLabel(/^Customer/), f.customerId);
   await expect(page.getByLabel("Customer", { exact: true })).toHaveAttribute("data-value", f.customerId);
   await saveDraftThen(page, "Submit for Approval");
   await expect(page).toHaveURL(/\/sales\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
@@ -454,7 +465,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("150.00");
   await selectComboboxOption(page, page.getByLabel("Line 1 sales account", { exact: true }), f.incomeAccountId);
   await selectComboboxOption(page, page.getByLabel("Default tax", { exact: true }), f.taxCodeId);
-  await selectComboboxOption(page, page.getByLabel("Customer", { exact: true }), f.customerId);
+  await selectComboboxOption(page, page.getByLabel(/^Customer/), f.customerId);
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page).toHaveURL(/\/sales\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
   const batchDraftId = new URL(page.url()).pathname.split("/").pop()!;
@@ -475,7 +486,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   // 8. Purchase invoice batch submit from list table when Maker requiresApproval=true shows "Submitted 1 draft bill for approval."
   await page.goto(`/b/${f.businessId}/purchases/invoices/new`);
   await page.waitForLoadState("networkidle");
-  await page.getByLabel("Supplier invoice #", { exact: true }).fill(`SUP-BATCH-${Date.now()}`);
+  await page.getByLabel(/^Supplier invoice #/).fill(`SUP-BATCH-${Date.now()}`);
   await page.getByLabel("Line 1 description", { exact: true }).fill("Batch Approval Bill Line");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("180.00");
