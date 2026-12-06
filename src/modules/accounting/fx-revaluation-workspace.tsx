@@ -34,9 +34,9 @@ export type FxRunLine = {
 
 const KIND_LABELS: Record<FxRevaluationKind, string> = {
   receivable: "Receivable",
-  customer_credit: "Customer advance",
+  customer_credit: "Customer credit",
   payable: "Payable",
-  supplier_credit: "Supplier advance",
+  supplier_credit: "Supplier credit",
   bank: "Bank balance",
 };
 

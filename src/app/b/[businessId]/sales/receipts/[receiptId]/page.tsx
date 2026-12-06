@@ -1,7 +1,7 @@
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
-import { formatDate, formatMoney } from "@/core/format";
+import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getReceipt } from "@/modules/receipts/receipt-service";
 import { ReceiptViewActions } from "@/modules/receipts/receipt-view-actions";
@@ -13,6 +13,8 @@ import { DocumentViewLayout } from "@/modules/document-templates/components/docu
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
 import { NoticeToast } from "@/components/notice-toast";
+import { getCreditPanelData } from "@/modules/settlement/party-credit-service";
+import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
 
 export default async function ReceiptViewPage({
   params,
@@ -32,6 +34,7 @@ export default async function ReceiptViewPage({
   const number = String(receipt.receipt_number);
   const latestApproval = getLatestApprovalForEntity(businessId, user.id, "receipt", receiptId);
   const primaryJournal = record.journals.find((j) => j.source_type === "receipt") ?? record.journals[0];
+  const creditPanel = status === "posted" ? getCreditPanelData(businessId, user.id, "customer", "payment", receiptId) : null;
 
   const flowSteps: FlowStep[] = [
     ...(record.allocations.length > 0
@@ -109,7 +112,7 @@ export default async function ReceiptViewPage({
             </p>
           )}
         </div>
-        <ReceiptViewActions businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} />
+        <ReceiptViewActions businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.invoice_number)} />
       </div>
       {(record.allocations.length > 0 || Boolean(primaryJournal)) && (
         <DocumentFlowStepper steps={flowSteps} className="no-print" />
@@ -123,6 +126,11 @@ export default async function ReceiptViewPage({
         />
       </div>
 
+      {creditPanel && (
+        <div className="no-print">
+          <PartyCreditPanel businessId={businessId} side="customer" baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
+        </div>
+      )}
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}
@@ -137,12 +145,7 @@ export default async function ReceiptViewPage({
             <div><dt className="text-xs text-muted-foreground">Reference</dt><dd className="mt-1">{String(receipt.reference ?? "—")}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Description</dt><dd className="mt-1">{String(receipt.description ?? "—")}</dd></div>
           </dl>
-          {receipt.unallocated_amount_minor > 0 && status === "posted" && (
-            <div className="mt-5 rounded-md border border-success/30 bg-success/10 p-3.5 text-sm text-success">
-              <span className="font-semibold">Advance Retainer Credit: </span>
-              {formatMoney(receipt.unallocated_amount_minor, String(receipt.currency_code))} remains unallocated on this customer&apos;s account and can be applied toward any future invoice.
-            </div>
-          )}
+          {!creditPanel && (
           <section className="mt-6">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">Allocations</h2>
@@ -189,10 +192,11 @@ export default async function ReceiptViewPage({
               </div>
             ) : (
               <div className="mt-3 rounded-md border border-dashed border-border bg-surface-muted/30 p-4 text-center text-sm text-muted-foreground">
-                This receipt was recorded as an unallocated advance deposit. The full amount ({formatMoney(receipt.amount_minor, String(receipt.currency_code))}) is held on customer account as available credit.
+                Not allocated to any invoice.
               </div>
             )}
           </section>
+          )}
           <section className="mt-6 border-t border-border pt-5"><h2 className="text-sm font-semibold">Banking</h2><dl className="mt-3 grid gap-4 text-sm sm:grid-cols-3"><div><dt className="text-xs text-muted-foreground">Bank Account</dt><dd className="mt-1">{banking?.bank_account_id && access.modules.includes("banking") ? <Link href={`/b/${businessId}/banking/accounts/${banking.bank_account_id}`} className="font-medium text-primary hover:underline">{banking.bank_account_name}</Link> : banking?.bank_account_name || "GL account not mapped"}</dd></div><div><dt className="text-xs text-muted-foreground">Statement match</dt><dd className="mt-1">{banking?.statement_line_id ? `Matched ${banking.statement_date ? formatDate(banking.statement_date) : ""}` : "Not matched"}</dd></div><div><dt className="text-xs text-muted-foreground">Reconciliation</dt><dd className="mt-1">{banking?.reconciled ? "Reconciled" : "Outstanding"}</dd></div></dl></section>
           <section className="mt-6 border-t border-border pt-5"><h2 className="text-sm font-semibold">Generated journal</h2><div className="mt-3 flex flex-wrap gap-3">{record.journals.map((journal) => <Link key={journal.id} href={`/b/${businessId}/accounting/journal/${journal.id}`} className="rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-primary hover:underline">{journal.source_type === "receipt" ? "Original" : "Reversal"}: {journal.entry_number}</Link>)}</div></section>
         </article>

@@ -16,7 +16,7 @@ import { DocumentFlowStepper, type FlowStep } from "@/components/documents/docum
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { getNoteCreditPanelData } from "@/modules/settlement/party-credit-service";
-import { NoteCreditPanel } from "@/modules/settlement/note-credit-panel";
+import { PartyCreditPanel } from "@/modules/settlement/party-credit-panel";
 import { getBusinessTodayIso } from "@/core/format";
 import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
 import { eInvoiceSourceLock, getEInvoicePanel } from "@/modules/einvoicing/einvoice-service";
@@ -114,7 +114,7 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
       <EInvoiceAttentionNotice panel={eInvoice} />
       {creditPanel && (
         <div className="no-print">
-          <NoteCreditPanel businessId={businessId} side="customer" noteId={note.id} baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
+          <PartyCreditPanel businessId={businessId} side="customer" baseCurrencyCode={access.business.currency} today={getBusinessTodayIso()} {...creditPanel} />
         </div>
       )}
 

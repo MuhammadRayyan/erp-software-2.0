@@ -3,108 +3,100 @@
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/core/permissions/require-module";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
-import { applyNoteCreditInputSchema, partyRefundInputSchema } from "./party-credit-input";
+import { applyPartyCreditInputSchema, creditSourceKindSchema, partyRefundInputSchema } from "./party-credit-input";
 import {
-  applyCreditNoteToInvoice,
-  applyDebitNoteToPurchaseInvoice,
+  applyPartyCredit,
   createCustomerRefund,
   createSupplierRefund,
+  removeCreditAllocation,
   voidCustomerRefund,
   voidSupplierRefund,
+  type PartySide,
 } from "./party-credit-service";
 
 export type PartyCreditActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
 
-function revalidateCustomerCredit(businessId: string, noteId?: string) {
-  revalidatePath(`/b/${businessId}/sales/credit-notes`);
-  if (noteId) revalidatePath(`/b/${businessId}/sales/credit-notes/${noteId}`);
-  revalidatePath(`/b/${businessId}/sales/invoices`, "layout");
-  revalidatePath(`/b/${businessId}/customers`, "layout");
-}
+const moduleOf = (side: PartySide) => (side === "customer" ? "sales" : "purchases");
 
-function revalidateSupplierCredit(businessId: string, noteId?: string) {
-  revalidatePath(`/b/${businessId}/purchases/debit-notes`);
-  if (noteId) revalidatePath(`/b/${businessId}/purchases/debit-notes/${noteId}`);
-  revalidatePath(`/b/${businessId}/purchases/invoices`, "layout");
-  revalidatePath(`/b/${businessId}/suppliers`, "layout");
+/** Credit touches the party, its documents and their payments: refresh all of them. */
+function revalidateCredit(businessId: string, side: PartySide) {
+  if (side === "customer") {
+    revalidatePath(`/b/${businessId}/sales`, "layout");
+    revalidatePath(`/b/${businessId}/customers`, "layout");
+  } else {
+    revalidatePath(`/b/${businessId}/purchases`, "layout");
+    revalidatePath(`/b/${businessId}/suppliers`, "layout");
+  }
 }
 
 function failure(error: unknown, fallback: string): PartyCreditActionResult {
   return { error: error instanceof Error ? error.message : fallback };
 }
 
-export async function applyCreditNoteCreditAction(businessId: string, input: unknown): Promise<PartyCreditActionResult> {
-  const { user } = await requirePermission(businessId, "sales", "post");
-  const parsed = applyNoteCreditInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the amount and invoice.", fieldErrors: formatZodFieldErrors(parsed.error) };
+function sideOf(value: unknown): PartySide {
+  if (value !== "customer" && value !== "supplier") throw new Error("Unknown party side.");
+  return value;
+}
+
+export async function applyPartyCreditAction(businessId: string, sideInput: PartySide, input: unknown): Promise<PartyCreditActionResult> {
+  const side = sideOf(sideInput);
+  const { user } = await requirePermission(businessId, moduleOf(side), "post");
+  const parsed = applyPartyCreditInputSchema.safeParse(input);
+  if (!parsed.success) return { error: "Check the amount and document.", fieldErrors: formatZodFieldErrors(parsed.error) };
   try {
-    applyCreditNoteToInvoice(businessId, user.id, parsed.data);
+    applyPartyCredit(businessId, user.id, side, parsed.data);
   } catch (error) {
     return failure(error, "The credit could not be applied.");
   }
-  revalidateCustomerCredit(businessId, parsed.data.noteId);
+  revalidateCredit(businessId, side);
   return {};
 }
 
-export async function applyDebitNoteCreditAction(businessId: string, input: unknown): Promise<PartyCreditActionResult> {
-  const { user } = await requirePermission(businessId, "purchases", "post");
-  const parsed = applyNoteCreditInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the amount and purchase invoice.", fieldErrors: formatZodFieldErrors(parsed.error) };
-  try {
-    applyDebitNoteToPurchaseInvoice(businessId, user.id, parsed.data);
-  } catch (error) {
-    return failure(error, "The credit could not be applied.");
-  }
-  revalidateSupplierCredit(businessId, parsed.data.noteId);
-  return {};
-}
-
-export async function createCustomerRefundAction(businessId: string, input: unknown): Promise<PartyCreditActionResult> {
-  const { user } = await requirePermission(businessId, "sales", "post");
+export async function createPartyRefundAction(businessId: string, sideInput: PartySide, input: unknown): Promise<PartyCreditActionResult> {
+  const side = sideOf(sideInput);
+  const { user } = await requirePermission(businessId, moduleOf(side), "post");
   const parsed = partyRefundInputSchema.safeParse(input);
   if (!parsed.success) return { error: "Check the refund fields.", fieldErrors: formatZodFieldErrors(parsed.error) };
   try {
-    createCustomerRefund(businessId, user.id, parsed.data);
+    if (side === "customer") createCustomerRefund(businessId, user.id, parsed.data);
+    else createSupplierRefund(businessId, user.id, parsed.data);
   } catch (error) {
     return failure(error, "The refund could not be posted.");
   }
-  revalidateCustomerCredit(businessId, parsed.data.noteId);
+  revalidateCredit(businessId, side);
   revalidatePath(`/b/${businessId}/banking`, "layout");
   return {};
 }
 
-export async function createSupplierRefundAction(businessId: string, input: unknown): Promise<PartyCreditActionResult> {
-  const { user } = await requirePermission(businessId, "purchases", "post");
-  const parsed = partyRefundInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the refund fields.", fieldErrors: formatZodFieldErrors(parsed.error) };
+export async function voidPartyRefundAction(businessId: string, sideInput: PartySide, refundId: string): Promise<PartyCreditActionResult> {
+  const side = sideOf(sideInput);
+  const { user } = await requirePermission(businessId, moduleOf(side), "delete");
   try {
-    createSupplierRefund(businessId, user.id, parsed.data);
+    if (side === "customer") voidCustomerRefund(businessId, user.id, refundId);
+    else voidSupplierRefund(businessId, user.id, refundId);
   } catch (error) {
-    return failure(error, "The refund could not be posted.");
+    return failure(error, "The refund could not be voided.");
   }
-  revalidateSupplierCredit(businessId, parsed.data.noteId);
+  revalidateCredit(businessId, side);
   revalidatePath(`/b/${businessId}/banking`, "layout");
   return {};
 }
 
-export async function voidCustomerRefundAction(businessId: string, refundId: string, noteId: string): Promise<PartyCreditActionResult> {
-  const { user } = await requirePermission(businessId, "sales", "delete");
+export async function removeCreditAllocationAction(
+  businessId: string,
+  sideInput: PartySide,
+  kindInput: unknown,
+  allocationId: string,
+): Promise<PartyCreditActionResult> {
+  const side = sideOf(sideInput);
+  const kind = creditSourceKindSchema.safeParse(kindInput);
+  if (!kind.success) return { error: "Unknown credit source." };
+  const { user } = await requirePermission(businessId, moduleOf(side), "post");
   try {
-    voidCustomerRefund(businessId, user.id, refundId);
+    removeCreditAllocation(businessId, user.id, side, kind.data, allocationId);
   } catch (error) {
-    return failure(error, "The refund could not be voided.");
+    return failure(error, "The allocation could not be removed.");
   }
-  revalidateCustomerCredit(businessId, noteId);
-  return {};
-}
-
-export async function voidSupplierRefundAction(businessId: string, refundId: string, noteId: string): Promise<PartyCreditActionResult> {
-  const { user } = await requirePermission(businessId, "purchases", "delete");
-  try {
-    voidSupplierRefund(businessId, user.id, refundId);
-  } catch (error) {
-    return failure(error, "The refund could not be voided.");
-  }
-  revalidateSupplierCredit(businessId, noteId);
+  revalidateCredit(businessId, side);
   return {};
 }

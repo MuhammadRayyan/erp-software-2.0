@@ -577,12 +577,14 @@ export function buildDocumentTemplateData(
         unitPrice: formatMoney(Number(alloc.amount_minor), currency),
         amount: formatMoney(Number(alloc.amount_minor), currency),
       }));
-      if (Number(record.receipt.unallocated_amount_minor) > 0) {
+      // What was received beyond the invoices (later refunds do not change the receipt).
+      const excessMinor = Number(record.receipt.amount_minor) - Number(record.receipt.total_allocated_minor);
+      if (excessMinor > 0) {
         rows.push({
-          description: "Advance Retainer / Unallocated Credit Balance",
+          description: "Customer credit",
           quantity: "1",
-          unitPrice: formatMoney(Number(record.receipt.unallocated_amount_minor), currency),
-          amount: formatMoney(Number(record.receipt.unallocated_amount_minor), currency),
+          unitPrice: formatMoney(excessMinor, currency),
+          amount: formatMoney(excessMinor, currency),
         });
       }
     } else {
@@ -629,12 +631,14 @@ export function buildDocumentTemplateData(
         unitPrice: formatMoney(Number(alloc.amount_minor), currency),
         amount: formatMoney(Number(alloc.amount_minor), currency),
       }));
-      if (Number(record.payment.unallocated_amount_minor) > 0) {
+      // What was paid beyond the bills (later refunds do not change the payment).
+      const excessMinor = Number(record.payment.amount_minor) - Number(record.payment.total_allocated_minor);
+      if (excessMinor > 0) {
         rows.push({
-          description: "Unallocated Supplier Advance Deposit",
+          description: "Supplier credit",
           quantity: "1",
-          unitPrice: formatMoney(Number(record.payment.unallocated_amount_minor), currency),
-          amount: formatMoney(Number(record.payment.unallocated_amount_minor), currency),
+          unitPrice: formatMoney(excessMinor, currency),
+          amount: formatMoney(excessMinor, currency),
         });
       }
     } else {

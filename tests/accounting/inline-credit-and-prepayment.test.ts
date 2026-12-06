@@ -23,8 +23,8 @@ test("Inline Customer Credit & Supplier Prepayment Drawdown on Document Creation
   const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
   const { createInvoice, getInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
   const { savePurchaseInvoice, getPurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
-  const { createReceipt, getCustomerUnallocatedCredit, getAllCustomersUnallocatedCredit } = await import("../../src/modules/receipts/receipt-service");
-  const { createSupplierPayment, getSupplierUnallocatedCredit, getAllSuppliersUnallocatedPrepayments } = await import("../../src/modules/supplier-payments/supplier-payment-service");
+  const { createReceipt, getCustomerUnallocatedCredit } = await import("../../src/modules/receipts/receipt-service");
+  const { createSupplierPayment, getSupplierUnallocatedCredit } = await import("../../src/modules/supplier-payments/supplier-payment-service");
   const { getTrialBalance } = await import("../../src/modules/reports/report-service");
 
   const incomeAccount = sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' LIMIT 1").get() as { id: string };
@@ -68,10 +68,6 @@ test("Inline Customer Credit & Supplier Prepayment Drawdown on Document Creation
     const customerCredits = getCustomerUnallocatedCredit(businessId, userId, customerId);
     assert.equal(customerCredits.length, 1);
     assert.equal(customerCredits[0].unallocatedAmountMinor, 100000);
-
-    const allCredits = getAllCustomersUnallocatedCredit(businessId, userId);
-    assert.ok(allCredits[customerId]);
-    assert.equal(allCredits[customerId][0].unallocatedAmountMinor, 100000);
 
     // 2. Create and post a new Sales Invoice for 600.00 AED with applyAvailableCredit = true
     const inv1Id = createInvoice(
@@ -168,10 +164,6 @@ test("Inline Customer Credit & Supplier Prepayment Drawdown on Document Creation
     const supplierPrepayments = getSupplierUnallocatedCredit(businessId, userId, supplierId);
     assert.equal(supplierPrepayments.length, 1);
     assert.equal(supplierPrepayments[0].unallocatedAmountMinor, 150000);
-
-    const allPrepayments = getAllSuppliersUnallocatedPrepayments(businessId, userId);
-    assert.ok(allPrepayments[supplierId]);
-    assert.equal(allPrepayments[supplierId][0].unallocatedAmountMinor, 150000);
 
     // 2. Post a new Purchase Invoice for 850.00 AED with applyAvailablePrepayment = true
     const bill1Id = savePurchaseInvoice(

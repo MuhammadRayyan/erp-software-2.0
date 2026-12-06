@@ -15,7 +15,17 @@ export function journalSourceLabel(sourceType: string) {
     purchase_invoice_superseded: "Purchase Invoice (superseded version)",
     purchase_invoice_amendment: "Purchase Invoice Amendment Reversal",
     sales_credit_note_allocation: "Credit Note Applied",
+    sales_credit_note_allocation_void: "Credit Note Application Removed",
     debit_note_allocation: "Debit Note Applied",
+    debit_note_allocation_void: "Debit Note Application Removed",
+    receipt_credit_allocation: "Receipt Credit Applied",
+    receipt_credit_allocation_void: "Receipt Credit Application Removed",
+    supplier_payment_credit_allocation: "Payment Credit Applied",
+    supplier_payment_credit_allocation_void: "Payment Credit Application Removed",
+    receipt_allocation_removal: "Receipt Allocation Removed",
+    receipt_allocation_removal_void: "Receipt Allocation Removal Reversal",
+    supplier_payment_allocation_removal: "Payment Allocation Removed",
+    supplier_payment_allocation_removal_void: "Payment Allocation Removal Reversal",
     customer_refund: "Customer Refund",
     customer_refund_void: "Customer Refund Void",
     supplier_refund: "Supplier Refund",
@@ -109,11 +119,9 @@ export function journalSourceHref(businessId: string, sourceType: string, source
   if (sourceType === "gratuity_accrual" || sourceType === "gratuity_accrual_reversal") {
     return `/b/${businessId}/payroll/gratuity`;
   }
-  if (sourceType === "customer_refund" || sourceType === "customer_refund_void") {
-    return `/b/${businessId}/sales/credit-notes`;
-  }
-  if (sourceType === "supplier_refund" || sourceType === "supplier_refund_void") {
-    return `/b/${businessId}/purchases/debit-notes`;
+  // Refunds and credit applications have no page; this route opens their source document.
+  if (/^(customer_refund|supplier_refund|receipt_credit_allocation|supplier_payment_credit_allocation|sales_credit_note_allocation|debit_note_allocation|receipt_allocation_removal|supplier_payment_allocation_removal)(_void)?$/.test(sourceType)) {
+    return `/b/${businessId}/sources/${sourceType}/${encodeURIComponent(sourceId)}`;
   }
   if (sourceType.startsWith("pdc_")) {
     return `/b/${businessId}/banking/pdcs`;

@@ -4,6 +4,26 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-05 (Customer and supplier credit: refunds, un-apply, balance sheet — schema v61)
+
+- **Overpayments stay as credit on the receipt**: money received beyond the invoices it settles is customer credit, held on that receipt (no credit note: the sale and its VAT are unchanged). Supplier payments work the same way.
+- **Refund from a receipt or payment (v61)**: unallocated receipt credit can be paid back (Dr Accounts Receivable / Cr Bank), and supplier payment credit received back, like credit-note credit. A receipt or payment with a posted refund cannot be reversed until the refund is voided.
+- **Remove an allocation**: on a receipt, supplier payment, credit note or debit note, *Remove* takes it off an invoice: the invoice opens again and the amount returns to the credit. Any realized FX the allocation booked is undone on the allocation date, and removals are listed on the source document. This is how to void one invoice that a multi-invoice receipt paid. A note cannot be removed from its own invoice.
+- **Credit from a locked period** can be applied to an invoice in an open period (the lock is checked on the date the credit is applied, not the receipt's date).
+- **Reversing a receipt or payment** lists the invoices that open again.
+- **Customer and supplier pages** show *Customer credit* / *Supplier credit*: one row per receipt, payment or note with credit left (amount, used, refunded, available) with *Apply* and *Refund*; the rows add up to the total.
+- **One credit banner on invoices and bills** offers receipt/payment credit and note credit together.
+- **Balance sheet**: customers with a credit balance show as *Customer credits* under liabilities and suppliers with a debit balance as *Supplier advances* under assets; Accounts Receivable / Payable are shown gross.
+- **Aging and FX revaluation** subtract refunds from receipt, payment and note credit; payables aging uses debit-note allocations, and note credit applied at a different rate is counted at its own rate.
+- **Wording**: "advance retainer", "credit pool" and "vendor prepayment deposit" are now "customer credit" / "supplier credit".
+- **Supplier realized FX fixed**: applying supplier payment or debit-note credit to a bill at a different rate booked the FX gain/loss the wrong way round (AP drifted from the supplier ledger by twice the difference). It now ties out.
+- **Foreign credit is used up exactly**: credit from a receipt/payment is consumed in proportion to its remaining base value, so a fully used foreign credit no longer leaves a fils behind after a refund or a removed allocation.
+- **Refunds through foreign-currency bank accounts**: credit can be refunded from a bank account held in its own currency (the refund dialog only offers base-currency accounts and accounts in the credit's currency).
+- **Applying a receipt again to an invoice it already pays** is no longer offered and explains what to do (remove the allocation and apply the full amount) instead of a database error.
+- **Journal links**: refund, credit-application and allocation-removal journals have names and open their receipt, payment or note.
+- **Foreign-currency debit notes**: a debit note against a bill now reverses its cost and VAT at the bill's exchange rate (as credit notes already do against their invoice) and releases exactly what the bill still carries in AP; any difference goes to realized FX gain/loss. Before, a note at a different rate left AP out of line with the bills by the full exchange difference, and several small notes could leave a fils on a settled bill. Re-saving a posted note reposts it when what it settles has changed.
+- **Receipts and payments dated before their invoice**: when a receipt (or supplier payment) is allocated to an invoice dated after it, the money is customer credit until the invoice date and the allocation's realized FX is booked on the invoice date (like applying credit later). Before, the FX was booked on the receipt date, so the aging report and the ledger disagreed for the days in between. Applies to receipts posted after approval too.
+
 ## 2026-12-05 (Bullet styles, total in words, email attachments, leaner invoice forms)
 
 - **Bullet styles**: formatted text in custom sections and terms & conditions (on every document and in Settings) can use round, arrow (➢), square (▪) or dash (–) bullets, from the arrow next to the bullet button. They print on all PDF designs (the arrow and square are drawn, so they don't depend on the font) and the on-screen document. Pasting from Word keeps arrow and square bullets.

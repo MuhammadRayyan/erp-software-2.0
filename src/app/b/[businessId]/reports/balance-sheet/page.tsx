@@ -121,7 +121,9 @@ export default async function BalanceSheetReportPage({
           <tr key={row.id} className="hover:bg-surface-muted/40">
             <td className="pl-6 py-2">
               <Link
-                href={`/b/${businessId}/reports/general-ledger?accountId=${encodeURIComponent(row.id)}${dates[0]?.throughDate ? `&dateTo=${encodeURIComponent(dates[0].throughDate)}` : ""}`}
+                href={row.reclassifiedFrom
+                  ? `/b/${businessId}/reports/${row.reclassifiedFrom === "customer" ? "accounts-receivable" : "accounts-payable"}${dates[0]?.throughDate ? `?asOf=${encodeURIComponent(dates[0].throughDate)}` : ""}`
+                  : `/b/${businessId}/reports/general-ledger?accountId=${encodeURIComponent(row.id)}${dates[0]?.throughDate ? `&dateTo=${encodeURIComponent(dates[0].throughDate)}` : ""}`}
                 className="hover:underline"
               >
                 {row.name}
@@ -129,7 +131,9 @@ export default async function BalanceSheetReportPage({
             </td>
             {dates.map((d, idx) => (
               <td key={`${row.id}-${idx}`} className="money py-2 text-right">
-                {row.amountsMinor[idx] !== 0 ? (
+                {row.amountsMinor[idx] !== 0 && row.reclassifiedFrom ? (
+                  formatMoney(row.amountsMinor[idx], access.business.currency)
+                ) : row.amountsMinor[idx] !== 0 ? (
                   <ReportDrilldownButton
                     businessId={businessId}
                     currency={access.business.currency}

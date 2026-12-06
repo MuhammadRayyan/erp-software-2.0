@@ -21,10 +21,8 @@ import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
 import { settlementFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { getCustomerUnallocatedCredit } from "@/modules/receipts/receipt-service";
-import { listPartyNoteCredits } from "@/modules/settlement/party-credit-service";
-import { ApplyNoteCreditBanner } from "@/modules/settlement/apply-note-credit-banner";
-import { ApplyCreditModal } from "@/modules/sales-invoices/apply-credit-modal";
+import { listPartyCredits } from "@/modules/settlement/party-credit-service";
+import { PartyCreditBanner } from "@/modules/settlement/party-credit-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
@@ -56,13 +54,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
   );
 
   const availableCredits = invoice.documentStatus === "posted" && record.balanceMinor > 0
-    ? getCustomerUnallocatedCredit(businessId, user.id, customer.id).filter(
-        (c) => c.currencyCode === currency && c.unallocatedAmountMinor > 0
-      )
-    : [];
-
-  const availableNoteCredits = invoice.documentStatus === "posted" && record.balanceMinor > 0
-    ? listPartyNoteCredits(businessId, user.id, "customer", customer.id).filter((c) => c.currencyCode === currency)
+    ? listPartyCredits(businessId, user.id, "customer", customer.id, { applicableToDocumentId: invoiceId }).filter((c) => c.currencyCode === currency)
     : [];
 
   const flowSteps: FlowStep[] = [
@@ -187,6 +179,18 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
         />
       </div>
       <EInvoiceAttentionNotice panel={eInvoice} />
+      {availableCredits.length > 0 && (
+        <PartyCreditBanner
+          businessId={businessId}
+          side="customer"
+          documentId={invoiceId}
+          documentNumber={invoice.invoiceNumber}
+          balanceMinor={record.balanceMinor}
+          currencyCode={currency}
+          minorUnit={getCurrencyMinorUnit(currency)}
+          credits={availableCredits.map((c) => ({ kind: c.kind, sourceId: c.sourceId, number: c.number, date: c.date, currencyCode: c.currencyCode, unallocatedMinor: c.unallocatedMinor }))}
+        />
+      )}
       <DocumentViewLayout
         data={viewBundle.data}
         settings={viewBundle.settings}
@@ -197,29 +201,6 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
       >
         <DocumentFlowStepper steps={flowSteps} />
         <PostingHistory businessId={businessId} journals={record.amendmentJournals} />
-      {availableNoteCredits.length > 0 && (
-        <ApplyNoteCreditBanner
-          businessId={businessId}
-          side="customer"
-          documentId={invoiceId}
-          documentNumber={invoice.invoiceNumber}
-          balanceMinor={record.balanceMinor}
-          currencyCode={currency}
-          minorUnit={getCurrencyMinorUnit(currency)}
-          credits={availableNoteCredits.map((c) => ({ noteId: c.noteId, number: c.number, date: c.date, currencyCode: c.currencyCode, unallocatedMinor: c.unallocatedMinor }))}
-        />
-      )}
-      {availableCredits.length > 0 && (
-        <ApplyCreditModal
-          businessId={businessId}
-          invoiceId={invoiceId}
-          invoiceNumber={invoice.invoiceNumber}
-          balanceMinor={record.balanceMinor}
-          currencyCode={currency}
-          minorUnit={getCurrencyMinorUnit(currency)}
-          availableCredits={availableCredits}
-        />
-      )}
       {currency !== access.business.currency && <section aria-label="Currency snapshot" className="mb-5 rounded-lg border border-border bg-surface-raised p-4"><dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4"><div><dt className="text-xs text-muted-foreground">Stored rate</dt><dd className="money mt-1">1 {currency} = {invoice.exchangeRateToBase} {access.business.currency}</dd></div><div><dt className="text-xs text-muted-foreground">Rate date</dt><dd className="mt-1">{formatDate(invoice.exchangeRateDate)}</dd></div><div><dt className="text-xs text-muted-foreground">Rate source</dt><dd className="mt-1">{invoice.exchangeRateSource}</dd></div><div><dt className="text-xs text-muted-foreground">Base equivalent</dt><dd className="money mt-1 font-semibold">{formatMoney(invoice.baseTotalMinor, access.business.currency)}</dd></div></dl><p className="mt-3 text-xs text-muted-foreground">Base VAT {formatMoney(invoice.baseTaxMinor, access.business.currency)} · Posted snapshots never follow later rate-table changes.</p></section>}
       <article className="rounded-xl border border-border bg-surface-raised shadow-sm p-5 sm:p-7 dark:shadow-none">
         <div className="grid gap-6 border-b border-border pb-6 sm:grid-cols-2 -mx-5 -mt-5 bg-surface-muted/30 p-5 sm:-mx-7 sm:-mt-7 sm:p-7 rounded-t-xl"><div><p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">Bill to</p><p className="mt-2 font-semibold"><Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</Link></p>{customer.email && <p className="mt-1 text-sm text-muted-foreground">{customer.email}</p>}{customer.phone && <p className="text-sm text-muted-foreground">{customer.phone}</p>}</div><dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm sm:justify-self-end"><dt className="text-muted-foreground">Invoice date</dt><dd className="text-right">{formatDate(invoice.invoiceDate)}</dd><dt className="text-muted-foreground">VAT tax date</dt><dd className="text-right">{formatDate(invoice.taxDate)}</dd><dt className="text-muted-foreground">Supply Emirate</dt><dd className="text-right">{invoice.supplyEmirate ? emirateLabels[invoice.supplyEmirate as Emirate] : "Business default"}</dd>{invoice.dueDate && <><dt className="text-muted-foreground">Due date</dt><dd className="text-right">{formatDate(invoice.dueDate)}</dd></>}{record.linkedOrder && <><dt className="text-muted-foreground">Sales order</dt><dd className="text-right"><Link href={`/b/${businessId}/sales/orders/${record.linkedOrder.id}`} className="font-medium text-primary hover:underline">{record.linkedOrder.order_number}</Link></dd></>}{record.linkedQuote && <><dt className="text-muted-foreground">Sales quote</dt><dd className="text-right"><Link href={`/b/${businessId}/sales/quotes/${record.linkedQuote.id}`} className="font-medium text-primary hover:underline">{record.linkedQuote.quote_number}</Link></dd></>}<dt className="text-muted-foreground">Reference</dt><dd className="text-right">{invoice.reference || "—"}</dd><dt className="text-muted-foreground">Project</dt><dd className="text-right"><ProjectLinks businessId={businessId} projects={linkedProjects} /></dd></dl></div>

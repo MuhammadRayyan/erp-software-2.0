@@ -11,7 +11,7 @@ import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/a
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { calculateLines, calculationVersionFor, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
-import { convertDocumentLinesToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
+import { convertDocumentLinesToBase, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import {
   replaceTaxEntries,
@@ -61,6 +61,28 @@ function billOpenExcludingNote(sqlite: ReturnType<typeof getBusinessDb>["sqlite"
     FROM purchase_invoices pi WHERE pi.id = ?
   `).get(excludeNoteId ?? null, excludeNoteId ?? null, purchaseInvoiceId) as { open_minor: number } | undefined;
   return Math.max(0, row?.open_minor ?? 0);
+}
+
+/** A bill's open amount and remaining base carrying, ignoring one debit note's own allocation. */
+function billOpenStateExcludingNote(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], purchaseInvoiceId: string, excludeNoteId?: string) {
+  const row = sqlite.prepare(`
+    SELECT pi.total_minor
+      - COALESCE((SELECT SUM(spa.foreign_amount_allocated) FROM supplier_payment_allocations spa
+          INNER JOIN supplier_payments sp ON sp.id = spa.payment_id AND sp.document_status = 'posted'
+          WHERE spa.purchase_invoice_id = pi.id), 0)
+      - COALESCE((SELECT SUM(dna.amount_minor) FROM debit_note_allocations dna
+          INNER JOIN debit_notes dn ON dn.id = dna.debit_note_id AND dn.document_status = 'posted'
+          WHERE dna.purchase_invoice_id = pi.id AND (? IS NULL OR dn.id <> ?)), 0) AS open_minor,
+      pi.base_total_minor
+      - COALESCE((SELECT SUM(spa.base_carrying_amount_released) FROM supplier_payment_allocations spa
+          INNER JOIN supplier_payments sp ON sp.id = spa.payment_id AND sp.document_status = 'posted'
+          WHERE spa.purchase_invoice_id = pi.id), 0)
+      - COALESCE((SELECT SUM(dna.base_carrying_amount_released) FROM debit_note_allocations dna
+          INNER JOIN debit_notes dn ON dn.id = dna.debit_note_id AND dn.document_status = 'posted'
+          WHERE dna.purchase_invoice_id = pi.id AND (? IS NULL OR dn.id <> ?)), 0) AS carrying_minor
+    FROM purchase_invoices pi WHERE pi.id = ?
+  `).get(excludeNoteId ?? null, excludeNoteId ?? null, excludeNoteId ?? null, excludeNoteId ?? null, purchaseInvoiceId) as { open_minor: number; carrying_minor: number } | undefined;
+  return { foreignOpenMinor: Math.max(0, row?.open_minor ?? 0), baseCarryingMinor: row?.carrying_minor ?? 0 };
 }
 
 export function getDebitableBillAmount(businessId: string, userId: string, purchaseInvoiceId: string, excludeNoteId?: string) {
@@ -138,14 +160,28 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   const status = intent === "post" ? "posted" : "draft";
 
   const taxDate = data.taxDate || data.date;
-  const rate = resolveRateSnapshot(context.sqlite, {
-    currencyCode: data.currencyCode ?? "AED",
-    exchangeRateToBase: data.exchangeRateToBase,
-    exchangeRateDate: data.exchangeRateDate,
-    exchangeRateSource: data.exchangeRateSource,
-    relevantDate: taxDate,
-    taxCodeIds: data.lines.map((l) => l.taxCodeId)
-  });
+  // A debit note against a bill reverses its cost and VAT at the bill's rate (as
+  // a credit note does against its invoice); only a standalone note takes its own.
+  const linkedBill = data.purchaseInvoiceId
+    ? context.sqlite.prepare(`
+        SELECT currency_code AS currencyCode, exchange_rate_to_base AS exchangeRateToBase,
+          exchange_rate_date AS exchangeRateDate, exchange_rate_source AS exchangeRateSource
+        FROM purchase_invoices WHERE id = ?
+      `).get(data.purchaseInvoiceId) as { currencyCode: string; exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: string } | undefined
+    : undefined;
+  if (linkedBill && data.currencyCode && data.currencyCode.toUpperCase() !== linkedBill.currencyCode) {
+    throw new Error(`This Debit Note must use the linked ${linkedBill.currencyCode} purchase invoice currency.`);
+  }
+  const rate = linkedBill
+    ? storedRateSnapshot(context.sqlite, linkedBill)
+    : resolveRateSnapshot(context.sqlite, {
+        currencyCode: data.currencyCode ?? "AED",
+        exchangeRateToBase: data.exchangeRateToBase,
+        exchangeRateDate: data.exchangeRateDate,
+        exchangeRateSource: data.exchangeRateSource,
+        relevantDate: taxDate,
+        taxCodeIds: data.lines.map((l) => l.taxCodeId)
+      });
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, {
     accountTypeFilter: "expense",
     taxDirection: "purchases",
@@ -217,9 +253,19 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     }
     appliedMinor = Math.min(amounts.totalMinor, billOpenExcludingNote(context.sqlite, data.purchaseInvoiceId, noteId));
   }
-  const appliedBaseMinor = appliedMinor > 0
-    ? proportionalCarryingRelease(appliedMinor, amounts.totalMinor, base.baseTotalMinor)
+  // AP releases what the bill still carries for the part the note settles (its
+  // remaining base, so payments at other rates and earlier notes add up exactly);
+  // any excess stays as supplier credit at the note's rate. The difference from
+  // the cost and VAT reversed is realized FX (see postDebitNote).
+  const open = appliedMinor > 0 ? billOpenStateExcludingNote(context.sqlite, data.purchaseInvoiceId!, noteId) : null;
+  const appliedBaseMinor = open && open.foreignOpenMinor > 0
+    ? proportionalCarryingRelease(appliedMinor, open.foreignOpenMinor, Math.max(0, open.baseCarryingMinor))
     : 0;
+  const excessMinor = amounts.totalMinor - appliedMinor;
+  const excessBaseMinor = excessMinor > 0
+    ? convertToBase(excessMinor, rate.currencyMinorUnit, rate.baseMinorUnit, rate.exchangeRateToBase)
+    : 0;
+  const baseReleasedMinor = appliedBaseMinor + excessBaseMinor;
 
   context.sqlite.transaction(() => {
     let number: string;
@@ -257,11 +303,13 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
           partyId: data.supplierId, date: data.date, taxDate,
           lines: lines.map((line: any) => ({ accountId: line.expenseAccountId, taxCodeId: line.taxCodeId, projectId: effectiveProjectId(line.projectId || null, data.projectId || null), netAmountMinor: line.netAmountMinor, taxAmountMinor: line.taxAmountMinor })),
         });
+        // What AP releases depends on the bill's state too (e.g. it was paid since).
+        if (!postingChanged && current.baseTotalMinor !== baseReleasedMinor) postingChanged = true;
       }
       
       context.sqlite.prepare(`UPDATE debit_notes SET supplier_id = ?, project_id = ?, purchase_invoice_id = ?, amounts_include_tax = ?, debit_note_date = ?, tax_date = ?, reference = ?, document_status = ?, subtotal_minor = ?, tax_minor = ?, total_minor = ?, currency_code = ?, exchange_rate_to_base = ?, exchange_rate_date = ?, exchange_rate_source = ?, base_subtotal_minor = ?, base_tax_minor = ?, base_total_minor = ?, updated_at = ? WHERE id = ?`).run(data.supplierId, data.projectId || null, // fix string | undefined
  (data.purchaseInvoiceId || null) as string | null, data.amountsIncludeTax ? 1 : 0, data.date, taxDate, (data.reference ?? null) as string | null, // fix ref
- status, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, base.baseTotalMinor, now, noteId);
+ status, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, baseReleasedMinor, now, noteId);
       context.sqlite.prepare("DELETE FROM debit_note_lines WHERE debit_note_id = ?").run(noteId);
       context.sqlite.prepare("UPDATE debit_notes SET calculation_version = ? WHERE id = ?").run(calculationVersion, noteId);
     } else {
@@ -279,7 +327,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
         )
       `).run(id, number, data.supplierId, data.projectId || null, // fix string | undefined
  (data.purchaseInvoiceId || null) as string | null, data.amountsIncludeTax ? 1 : 0, data.date, taxDate, (data.reference ?? null) as string | null, // fix ref
- status, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, base.baseTotalMinor, userId, now, now);
+ status, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, baseReleasedMinor, userId, now, now);
       if (!shouldPost) context.sqlite.prepare("UPDATE debit_notes SET draft_number = ? WHERE id = ?").run(number, id);
     }
     
@@ -301,7 +349,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
         supersedePosting(context.sqlite, { sourceType: "debit_note", documentId: id, documentLabel: "Debit Note", documentNumber: number, taxDate: previousTaxDate ?? taxDate });
       }
       if (!replace || postingChanged) {
-        postDebitNote(context.sqlite, { id, debitNoteNumber: number, supplierId: data.supplierId, date: data.date, totalMinor: amounts.totalMinor, rate }, postingLines, false);
+        postDebitNote(context.sqlite, { id, debitNoteNumber: number, supplierId: data.supplierId, date: data.date, totalMinor: amounts.totalMinor, rate, baseCarryingAmountReleased: baseReleasedMinor }, postingLines, false);
       }
       replaceTaxEntries(context.sqlite, {
         sourceType: "debit_note", sourceId: id, sourceNumber: number,

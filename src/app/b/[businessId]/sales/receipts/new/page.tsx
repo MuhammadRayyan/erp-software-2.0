@@ -50,7 +50,7 @@ export default async function NewReceiptPage({
       <div className="mb-7">
         <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
         <h1 className="page-title">Record Receipt</h1>
-        <p className="page-description">Allocate customer payments across multiple open invoices, or record an unallocated advance retainer deposit.</p>
+        <p className="page-description">Allocate a payment to open invoices; anything left stays as customer credit.</p>
       </div>
       <ReceiptForm
         key={query.fresh ?? "new"}

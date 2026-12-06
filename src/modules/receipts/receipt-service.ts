@@ -395,7 +395,10 @@ export function getReceipt(businessId: string, userId: string, receiptId: string
   }[];
 
   const totalAllocatedMinor = allocations.reduce((sum, a) => sum + a.amount_minor, 0);
-  const unallocatedAmountMinor = Math.max(0, Number(rawReceipt.amount_minor) - totalAllocatedMinor);
+  const refunded = sqlite.prepare(`
+    SELECT COALESCE(SUM(amount_minor), 0) AS total FROM customer_refunds WHERE receipt_id = ? AND document_status = 'posted'
+  `).get(receiptId) as { total: number };
+  const unallocatedAmountMinor = Math.max(0, Number(rawReceipt.amount_minor) - totalAllocatedMinor - refunded.total);
 
   const receipt: ReceiptDetailRecord = {
     ...rawReceipt,
@@ -436,6 +439,7 @@ export type CustomerUnallocatedCredit = {
   currencyCode: string;
   currencyMinorUnit: number;
   totalAmountMinor: number;
+  /** Allocated to invoices plus refunded. */
   allocatedAmountMinor: number;
   unallocatedAmountMinor: number;
   reference: string | null;
@@ -455,6 +459,10 @@ export function getCustomerUnallocatedCredit(
         SELECT SUM(ra.foreign_amount_allocated)
         FROM receipt_allocations ra
         WHERE ra.receipt_id = r.id
+      ), 0) + COALESCE((
+        SELECT SUM(cr.amount_minor)
+        FROM customer_refunds cr
+        WHERE cr.receipt_id = r.id AND cr.document_status = 'posted'
       ), 0) AS allocated_minor
     FROM receipts r
     INNER JOIN currencies c ON c.code = r.currency_code
@@ -486,59 +494,6 @@ export function getCustomerUnallocatedCredit(
       reference: r.reference,
       description: r.description,
     }));
-}
-
-export function getAllCustomersUnallocatedCredit(
-  businessId: string,
-  userId: string,
-): Record<string, CustomerUnallocatedCredit[]> {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const rows = sqlite.prepare(`
-    SELECT r.id, r.customer_id, r.receipt_number, r.date, r.amount_minor, r.currency_code,
-      c.minor_unit AS currency_minor_unit, r.reference, r.description,
-      COALESCE((
-        SELECT SUM(ra.foreign_amount_allocated)
-        FROM receipt_allocations ra
-        WHERE ra.receipt_id = r.id
-      ), 0) AS allocated_minor
-    FROM receipts r
-    INNER JOIN currencies c ON c.code = r.currency_code
-    WHERE r.document_status = 'posted'
-    ORDER BY r.date ASC, r.created_at ASC
-  `).all() as Array<{
-    id: string;
-    customer_id: string;
-    receipt_number: string;
-    date: string;
-    amount_minor: number;
-    currency_code: string;
-    currency_minor_unit: number;
-    reference: string | null;
-    description: string | null;
-    allocated_minor: number;
-  }>;
-
-  const result: Record<string, CustomerUnallocatedCredit[]> = {};
-  for (const r of rows) {
-    if (r.amount_minor > r.allocated_minor) {
-      if (!result[r.customer_id]) {
-        result[r.customer_id] = [];
-      }
-      result[r.customer_id].push({
-        receiptId: r.id,
-        receiptNumber: r.receipt_number,
-        date: r.date,
-        currencyCode: r.currency_code,
-        currencyMinorUnit: r.currency_minor_unit,
-        totalAmountMinor: r.amount_minor,
-        allocatedAmountMinor: r.allocated_minor,
-        unallocatedAmountMinor: r.amount_minor - r.allocated_minor,
-        reference: r.reference,
-        description: r.description,
-      });
-    }
-  }
-  return result;
 }
 
 export function applyReceiptCredit(
@@ -578,7 +533,7 @@ export function listReceiptsForCustomer(
         FROM receipt_allocations ra
         INNER JOIN sales_invoices i ON i.id = ra.sales_invoice_id
         WHERE ra.receipt_id = r.id
-      ), 'Unallocated Advance') AS invoice_number,
+      ), 'Unallocated') AS invoice_number,
       (
         SELECT ra.sales_invoice_id
         FROM receipt_allocations ra
