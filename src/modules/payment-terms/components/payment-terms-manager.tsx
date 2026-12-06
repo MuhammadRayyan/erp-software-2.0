@@ -149,7 +149,7 @@ export function PaymentTermsManager({
 
         <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-4 items-end">
           <div className="space-y-1.5 md:col-span-1">
-            <Label htmlFor="termName">Term Name</Label>
+            <Label htmlFor="termName" required>Term Name</Label>
             <Input
               id="termName"
               placeholder="e.g. Net 30, Due on Receipt"

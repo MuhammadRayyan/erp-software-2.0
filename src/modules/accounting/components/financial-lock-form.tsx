@@ -63,7 +63,7 @@ export function FinancialLockForm({
         <div className="mt-6 border-t border-border pt-6">
           <div className="max-w-md space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="lock-date">Financial Lock Date</Label>
+              <Label htmlFor="lock-date" required>Financial Lock Date</Label>
               <Input
                 id="lock-date"
                 type="date"

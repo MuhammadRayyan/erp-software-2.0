@@ -172,7 +172,7 @@ export function CreateTenantDialog({
           {formError && <FormError message={formError} />}
           {/* Full Name */}
           <div className="space-y-1.5">
-            <Label htmlFor="tenant-name">Full Name</Label>
+            <Label htmlFor="tenant-name" required>Full Name</Label>
             <Input
               id="tenant-name"
               placeholder="e.g. John Doe / Acme Corp Lead"
@@ -190,7 +190,7 @@ export function CreateTenantDialog({
 
           {/* Email */}
           <div className="space-y-1.5">
-            <Label htmlFor="tenant-email">Email Address</Label>
+            <Label htmlFor="tenant-email" required>Email Address</Label>
             <Input
               id="tenant-email"
               type="email"
@@ -210,7 +210,7 @@ export function CreateTenantDialog({
           {/* Password with generator & copy */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <Label htmlFor="tenant-password">Temporary Password</Label>
+              <Label htmlFor="tenant-password" required>Temporary Password</Label>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -253,7 +253,7 @@ export function CreateTenantDialog({
           {/* Quotas */}
           <div className="grid grid-cols-2 gap-3 pt-1">
             <div className="space-y-1.5">
-              <Label htmlFor="max-businesses">Max Businesses Quota</Label>
+              <Label htmlFor="max-businesses" required>Max Businesses Quota</Label>
               <Input
                 id="max-businesses"
                 type="number"
@@ -276,7 +276,7 @@ export function CreateTenantDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="max-users">Max Sub-Users Quota</Label>
+              <Label htmlFor="max-users" required>Max Sub-Users Quota</Label>
               <Input
                 id="max-users"
                 type="number"

@@ -370,9 +370,13 @@ export function getReceipt(businessId: string, userId: string, receiptId: string
   if (!rawReceipt) return null;
   const allocations = sqlite.prepare(`
     SELECT ra.id, ra.amount_minor, ra.base_carrying_amount_released,
-      i.id AS invoice_id, i.invoice_number
+      i.id AS invoice_id, i.invoice_number,
+      -- The invoice's subject, else the one on the order or quote it came from.
+      COALESCE(NULLIF(i.subject, ''), NULLIF(so.subject, ''), NULLIF(sq.subject, '')) AS invoice_subject
     FROM receipt_allocations ra
     INNER JOIN sales_invoices i ON i.id = ra.sales_invoice_id
+    LEFT JOIN sales_orders so ON so.id = i.sales_order_id
+    LEFT JOIN sales_quotes sq ON sq.id = COALESCE(i.quote_id, so.sales_quote_id)
     WHERE ra.receipt_id = ?
     ORDER BY i.invoice_number
   `).all(receiptId) as {
@@ -381,6 +385,7 @@ export function getReceipt(businessId: string, userId: string, receiptId: string
     base_carrying_amount_released: number;
     invoice_id: string;
     invoice_number: string;
+    invoice_subject: string | null;
   }[];
   const journals = sqlite.prepare(`
     SELECT id, entry_number, source_type, date

@@ -51,7 +51,7 @@ export function CustomFieldInputs({
         }
         return (
           <div className="space-y-1.5" key={definition.id}>
-            <Label htmlFor={`custom-field-${definition.id}`}>
+            <Label htmlFor={`custom-field-${definition.id}`} required={definition.isRequired}>
               {definition.name}
               {!definition.isRequired && (
                 <span className="font-normal text-muted-foreground"> (optional)</span>

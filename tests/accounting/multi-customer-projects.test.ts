@@ -312,4 +312,23 @@ test("Multi-Customer Projects: Architecture, Joint Ventures, Tenant Billing & Le
     const tb = getTrialBalance(businessId, userId, "2026-12-31");
     assert.equal(tb.debitMinor, tb.creditMinor, "General Ledger must balance perfectly DR == CR");
   });
+
+  await t.test("9. Project view lists sales/purchase quotes and sales orders (current revision only) and sums Quoted", async () => {
+    const quotes = await import("../../src/modules/sales-quotes/quote-service");
+    const orders = await import("../../src/modules/sales-orders/sales-order-service");
+    const { savePurchaseQuote } = await import("../../src/modules/purchase-quotes/purchase-quote-service");
+    const supplierId = (sqlite.prepare("SELECT id FROM suppliers WHERE is_active = 1 LIMIT 1").get() as { id: string }).id;
+    const quoteLine = { description: "Fit-out", quantity: "1", unitPrice: "1000.00", discountType: "none" as const, discountValue: "0", taxCodeId: standardVat.id };
+    const quoteId = quotes.saveSalesQuote(businessId, userId, { customerId: customerAId, projectId, date: "2026-12-01", lines: [quoteLine] } as never, "issue");
+    const revisionId = quotes.createSalesQuoteRevision(businessId, userId, quoteId);
+    quotes.issueSalesQuote(businessId, userId, revisionId);
+    orders.saveSalesOrder(businessId, userId, { customerId: customerAId, projectId, date: "2026-12-02", lines: [quoteLine] } as never, "issue");
+    savePurchaseQuote(businessId, userId, { supplierId, projectId, date: "2026-12-01", lines: [{ ...quoteLine, itemId: "", projectId: "" }] } as never, "issue");
+
+    const operational = getProjectOperationalView(businessId, userId, projectId);
+    assert.deepEqual(operational.salesQuotes.map((q) => q.id), [revisionId], "the superseded revision is not listed");
+    assert.equal(operational.salesOrders.length, 1);
+    assert.equal(operational.purchaseQuotes.length, 1);
+    assert.equal(operational.metrics.quotedMinor, 100000);
+  });
 });

@@ -79,6 +79,7 @@ export async function voidReceiptAction(businessId: string, receiptId: string) {
     voidReceipt(businessId, user.id, receiptId);
     revalidatePath(`/b/${businessId}/sales/receipts`);
     revalidatePath(`/b/${businessId}/sales/receipts/${receiptId}`);
+    revalidatePath(`/b/${businessId}/banking/pdcs`, "layout"); // a cheque cleared into it reopens
     return {};
   } catch (error) {
     return { error: error instanceof Error ? error.message : "The Receipt could not be reversed." };

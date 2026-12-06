@@ -52,7 +52,7 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
     <div className="grid gap-5 md:grid-cols-2">
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <Label htmlFor="trn">TRN (15 digits)</Label>
+          <Label htmlFor="trn" required={values.vatRegistered}>TRN (15 digits)</Label>
           {!trnCheck.isEmpty && (
             <Badge tone={trnCheck.status === "verified" ? "success" : trnCheck.status === "format_only" ? "warning" : "danger"}>
               {trnCheck.status === "verified"
@@ -73,8 +73,8 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
         />
         <p className="text-xs text-muted-foreground">{trnCheck.message}</p>
       </div>
-      <div className="space-y-1.5"><Label htmlFor="default-emirate">Default supply Emirate</Label><Select id="default-emirate" ariaLabel="Default supply Emirate" disabled={!isAdmin} value={values.defaultSupplyEmirate ?? ""} onValueChange={(value) => setValues((current) => ({ ...current, defaultSupplyEmirate: value as Emirate }))} options={EMIRATE_SELECT_OPTIONS} /></div>
-      <div className="space-y-1.5"><Label htmlFor="effective-date">Registration effective date</Label><Input id="effective-date" type="date" disabled={!isAdmin} value={values.vatRegistrationEffectiveDate ?? ""} onChange={(event) => setValues((current) => ({ ...current, vatRegistrationEffectiveDate: event.target.value }))} /></div>
+      <div className="space-y-1.5"><Label htmlFor="default-emirate" required={values.vatRegistered}>Default supply Emirate</Label><Select id="default-emirate" ariaLabel="Default supply Emirate" disabled={!isAdmin} value={values.defaultSupplyEmirate ?? ""} onValueChange={(value) => setValues((current) => ({ ...current, defaultSupplyEmirate: value as Emirate }))} options={EMIRATE_SELECT_OPTIONS} /></div>
+      <div className="space-y-1.5"><Label htmlFor="effective-date" required={values.vatRegistered}>Registration effective date</Label><Input id="effective-date" type="date" disabled={!isAdmin} value={values.vatRegistrationEffectiveDate ?? ""} onChange={(event) => setValues((current) => ({ ...current, vatRegistrationEffectiveDate: event.target.value }))} /></div>
       <div className="space-y-1.5"><Label htmlFor="deregistration-date">Deregistration date <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="deregistration-date" type="date" disabled={!isAdmin} value={values.vatDeregistrationDate ?? ""} onChange={(event) => setValues((current) => ({ ...current, vatDeregistrationDate: event.target.value }))} /></div>
     </div>
     {error && <FormError message={error} />}

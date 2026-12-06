@@ -116,7 +116,7 @@ export function GoodsReceiptForm({
         </p>
         <div className="mt-5 grid gap-5 md:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor="supplierId">Supplier</Label>
+            <Label htmlFor="supplierId" required>Supplier</Label>
             <Controller
               control={control}
               name="supplierId"
@@ -138,11 +138,11 @@ export function GoodsReceiptForm({
             <FieldError name="supplierId" message={errors.supplierId?.message} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="date">Receipt date</Label>
+            <Label htmlFor="date" required>Receipt date</Label>
             <Input id="date" type="date" {...register("date")} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="locationId">Location</Label>
+            <Label htmlFor="locationId" required>Location</Label>
             <Controller
               control={control}
               name="locationId"

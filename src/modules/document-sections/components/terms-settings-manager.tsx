@@ -146,7 +146,7 @@ export function TermsSettingsManager({ businessId, sections }: { businessId: str
           {editing ? (
             <div className="mt-5 space-y-4">
               <div className="space-y-1.5">
-                <Label htmlFor="terms-setting-name">Name</Label>
+                <Label htmlFor="terms-setting-name" required>Name</Label>
                 <Input id="terms-setting-name" value={editing.name} maxLength={200} onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
               </div>
               <div className="space-y-1.5">

@@ -68,10 +68,10 @@ export function CurrencySettingsForm({
       </div>
       {baseLocked && <p className="text-xs text-muted-foreground">Base-currency changes are locked because accounting activity exists.</p>}
       {isAdmin && <div className="grid gap-3 rounded-lg border border-border bg-surface-raised p-4 sm:grid-cols-2 lg:grid-cols-[90px_1fr_90px_100px_auto]">
-        <div><Label htmlFor="currency-code">Code</Label><Input id="currency-code" maxLength={3} value={newCurrency.code} onChange={(event) => setNewCurrency((current) => ({ ...current, code: event.target.value.toUpperCase() }))} /></div>
-        <div><Label htmlFor="currency-name">Name</Label><Input id="currency-name" value={newCurrency.name} onChange={(event) => setNewCurrency((current) => ({ ...current, name: event.target.value }))} /></div>
+        <div><Label htmlFor="currency-code" required>Code</Label><Input id="currency-code" maxLength={3} value={newCurrency.code} onChange={(event) => setNewCurrency((current) => ({ ...current, code: event.target.value.toUpperCase() }))} /></div>
+        <div><Label htmlFor="currency-name" required>Name</Label><Input id="currency-name" value={newCurrency.name} onChange={(event) => setNewCurrency((current) => ({ ...current, name: event.target.value }))} /></div>
         <div><Label htmlFor="currency-symbol">Symbol</Label><Input id="currency-symbol" value={newCurrency.symbol} onChange={(event) => setNewCurrency((current) => ({ ...current, symbol: event.target.value }))} /></div>
-        <div><Label htmlFor="minor-unit">Minor unit</Label><Input id="minor-unit" type="number" min={0} max={6} value={newCurrency.minorUnit} onChange={(event) => setNewCurrency((current) => ({ ...current, minorUnit: Number(event.target.value) }))} /></div>
+        <div><Label htmlFor="minor-unit" required>Minor unit</Label><Input id="minor-unit" type="number" min={0} max={6} value={newCurrency.minorUnit} onChange={(event) => setNewCurrency((current) => ({ ...current, minorUnit: Number(event.target.value) }))} /></div>
         <Button permission={"save"} className="self-end" disabled={Boolean(pending)} onClick={() => run("currency", () => saveCurrencyAction(businessId, newCurrency), "Currency saved.")}><Plus className="size-4" /> {currencies.some((currency) => currency.code === newCurrency.code) ? "Save currency" : "Add currency"}</Button>
       </div>}
       </div> },
@@ -79,10 +79,10 @@ export function CurrencySettingsForm({
 
       <p className="text-sm text-muted-foreground">Convention: {baseCode} units per 1 foreign unit. CBUAE is a manual label in this phase; no rates are downloaded.</p>
       {isAdmin && <div className="grid gap-3 rounded-lg border border-border bg-surface-raised p-4 sm:grid-cols-2 lg:grid-cols-[100px_140px_1fr_120px_1fr_auto]">
-        <div><Label htmlFor="rate-currency">Currency</Label><Select searchable id="rate-currency" ariaLabel="Currency" value={rate.currencyCode} onValueChange={(value) => setRate((current) => ({ ...current, currencyCode: value }))} options={foreign.map((currency) => ({ value: currency.code, label: currency.code }))} /></div>
-        <div><Label htmlFor="rate-date">Date</Label><Input id="rate-date" type="date" value={rate.rateDate} onChange={(event) => setRate((current) => ({ ...current, rateDate: event.target.value }))} /></div>
-        <div><Label htmlFor="rate-value">Rate to {baseCode}</Label><Input id="rate-value" inputMode="decimal" placeholder="3.672500" value={rate.rateToBase} onChange={(event) => setRate((current) => ({ ...current, rateToBase: event.target.value }))} /></div>
-        <div><Label htmlFor="rate-source">Source</Label><Select id="rate-source" ariaLabel="Source" value={rate.source} onValueChange={(value) => setRate((current) => ({ ...current, source: value as "Manual" | "CBUAE" }))} options={RATE_SOURCE_OPTIONS} /></div>
+        <div><Label htmlFor="rate-currency" required>Currency</Label><Select searchable id="rate-currency" ariaLabel="Currency" value={rate.currencyCode} onValueChange={(value) => setRate((current) => ({ ...current, currencyCode: value }))} options={foreign.map((currency) => ({ value: currency.code, label: currency.code }))} /></div>
+        <div><Label htmlFor="rate-date" required>Date</Label><Input id="rate-date" type="date" value={rate.rateDate} onChange={(event) => setRate((current) => ({ ...current, rateDate: event.target.value }))} /></div>
+        <div><Label htmlFor="rate-value" required>Rate to {baseCode}</Label><Input id="rate-value" inputMode="decimal" placeholder="3.672500" value={rate.rateToBase} onChange={(event) => setRate((current) => ({ ...current, rateToBase: event.target.value }))} /></div>
+        <div><Label htmlFor="rate-source" required>Source</Label><Select id="rate-source" ariaLabel="Source" value={rate.source} onValueChange={(value) => setRate((current) => ({ ...current, source: value as "Manual" | "CBUAE" }))} options={RATE_SOURCE_OPTIONS} /></div>
         <div><Label htmlFor="rate-reference">Reference</Label><Input id="rate-reference" placeholder="Demo / bulletin reference" value={rate.sourceReference} onChange={(event) => setRate((current) => ({ ...current, sourceReference: event.target.value }))} /></div>
         <Button permission={"save"} className="self-end" disabled={Boolean(pending) || foreign.length === 0} onClick={() => run("rate", () => saveExchangeRateAction(businessId, rate), "Exchange rate saved.")}>{pending === "rate" && <LoaderCircle className="size-4 animate-spin" />} Save rate</Button>
       </div>}

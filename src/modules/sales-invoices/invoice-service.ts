@@ -791,7 +791,7 @@ export function createInvoice(
     context.sqlite
       .prepare(`
         INSERT INTO sales_invoices (
-          id, invoice_number, customer_id, invoice_date, tax_date, supply_emirate, due_date, reference,
+          id, invoice_number, customer_id, invoice_date, tax_date, supply_emirate, due_date, reference, subject,
           project_id, document_status, subtotal_minor, tax_minor, total_minor,
           currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source,
           base_subtotal_minor, base_tax_minor, base_total_minor, notes, terms,
@@ -799,7 +799,7 @@ export function createInvoice(
           seller_legal_name, seller_trn, seller_address,
           customer_legal_name, customer_trn, customer_address,
           created_by, created_at, updated_at, posted_at, voided_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
       `)
       .run(
         id,
@@ -810,6 +810,7 @@ export function createInvoice(
         data.supplyEmirate || null,
         data.dueDate,
         data.reference || null,
+        data.subject || null,
         data.projectId || null,
         totals.subtotalMinor,
         totals.taxMinor,
@@ -1137,7 +1138,7 @@ export function updateInvoice(
     context.sqlite
       .prepare(`
         UPDATE sales_invoices
-        SET customer_id = ?, project_id = ?, invoice_date = ?, tax_date = ?, supply_emirate = ?, due_date = ?, reference = ?,
+        SET customer_id = ?, project_id = ?, invoice_date = ?, tax_date = ?, supply_emirate = ?, due_date = ?, reference = ?, subject = ?,
             subtotal_minor = ?, tax_minor = ?, total_minor = ?,
             currency_code = ?, exchange_rate_to_base = ?, exchange_rate_date = ?, exchange_rate_source = ?,
             base_subtotal_minor = ?, base_tax_minor = ?, base_total_minor = ?,
@@ -1161,6 +1162,7 @@ export function updateInvoice(
         data.supplyEmirate || null,
         data.dueDate,
         data.reference || null,
+        data.subject || null,
         totals.subtotalMinor,
         totals.taxMinor,
         totals.totalMinor,

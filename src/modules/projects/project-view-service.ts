@@ -57,6 +57,7 @@ function purchaseOrders(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], proj
     INNER JOIN suppliers s ON s.id = o.supplier_id
     INNER JOIN currencies ccy ON ccy.code = o.currency_code
     INNER JOIN purchase_order_lines l ON l.purchase_order_id = o.id
+    WHERE o.is_latest_revision = 1 AND o.status <> 'superseded'
     GROUP BY o.id
     HAVING net_minor <> 0 OR o.project_id = ?
     ORDER BY o.date DESC, o.created_at DESC
@@ -76,6 +77,31 @@ function purchaseInvoices(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], pr
     GROUP BY i.id
     HAVING net_minor <> 0 OR i.project_id = ?
     ORDER BY i.invoice_date DESC, i.created_at DESC
+  `).all(projectId, projectId) as Record<string, string | number>[];
+}
+
+/**
+ * Quotes and orders that carry this project on the header or a line. Only the
+ * current revision of each counts (superseded revisions are history).
+ */
+function revisedDocuments(
+  sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
+  projectId: string,
+  spec: { table: string; lineTable: string; lineParent: string; number: string; date: string; partyTable: string; partyColumn: string },
+) {
+  return sqlite.prepare(`
+    SELECT d.id, d.${spec.number} AS number, d.${spec.date} AS date, p.name AS party,
+      d.document_status AS status, d.total_minor, d.base_total_minor, d.currency_code,
+      d.exchange_rate_to_base, ccy.minor_unit,
+      SUM(CASE WHEN COALESCE(l.project_id, d.project_id) = ? THEN l.net_amount_minor ELSE 0 END) AS net_minor
+    FROM ${spec.table} d
+    INNER JOIN ${spec.partyTable} p ON p.id = d.${spec.partyColumn}
+    INNER JOIN currencies ccy ON ccy.code = d.currency_code
+    INNER JOIN ${spec.lineTable} l ON l.${spec.lineParent} = d.id
+    WHERE d.is_latest_revision = 1 AND d.document_status <> 'superseded'
+    GROUP BY d.id
+    HAVING net_minor <> 0 OR d.project_id = ?
+    ORDER BY d.${spec.date} DESC, d.created_at DESC
   `).all(projectId, projectId) as Record<string, string | number>[];
 }
 
@@ -141,6 +167,9 @@ function attributablePayments(sqlite: ReturnType<typeof getBusinessDb>["sqlite"]
 export function getProjectOperationalView(businessId: string, userId: string, projectId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const baseMinorUnit = (sqlite.prepare(`SELECT c.minor_unit FROM currencies c INNER JOIN business_currency_settings bcs ON bcs.base_currency_code = c.code WHERE bcs.id = 'default'`).get() as { minor_unit: number }).minor_unit;
+  const salesQuotes = normalizeDocuments(revisedDocuments(sqlite, projectId, { table: "sales_quotes", lineTable: "sales_quote_lines", lineParent: "quote_id", number: "quote_number", date: "quote_date", partyTable: "customers", partyColumn: "customer_id" }), baseMinorUnit);
+  const salesOrders = normalizeDocuments(revisedDocuments(sqlite, projectId, { table: "sales_orders", lineTable: "sales_order_lines", lineParent: "order_id", number: "order_number", date: "order_date", partyTable: "customers", partyColumn: "customer_id" }), baseMinorUnit);
+  const purchaseQuotes = normalizeDocuments(revisedDocuments(sqlite, projectId, { table: "purchase_quotes", lineTable: "purchase_quote_lines", lineParent: "quote_id", number: "quote_number", date: "quote_date", partyTable: "suppliers", partyColumn: "supplier_id" }), baseMinorUnit);
   const invoices = normalizeDocuments(salesInvoices(sqlite, projectId), baseMinorUnit);
   const notes = normalizeDocuments(creditNotes(sqlite, projectId), baseMinorUnit);
   const orders = normalizeDocuments(purchaseOrders(sqlite, projectId), baseMinorUnit);
@@ -149,7 +178,8 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
   const payments = attributablePayments(sqlite, projectId);
   const postedInvoices = invoices.filter((row) => row.status === "posted");
   const postedBills = bills.filter((row) => row.status === "posted");
-  const nonCancelledOrders = orders.filter((row) => row.status !== "cancelled");
+  // Committed = issued purchase orders (drafts and cancelled ones commit nothing).
+  const nonCancelledOrders = orders.filter((row) => row.status !== "cancelled" && row.status !== "draft");
 
   const outstanding = sqlite.prepare(`
     WITH invoice_projects AS (
@@ -178,6 +208,9 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
   }[];
 
   const activity = [
+    ...salesQuotes.map((row) => ({ id: `squote-${row.id}`, at: row.date, label: `Sales Quote ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/sales/quotes/${row.id}` })),
+    ...salesOrders.map((row) => ({ id: `sorder-${row.id}`, at: row.date, label: `Sales Order ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/sales/orders/${row.id}` })),
+    ...purchaseQuotes.map((row) => ({ id: `pquote-${row.id}`, at: row.date, label: `Purchase Quote ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/purchases/quotes/${row.id}` })),
     ...invoices.map((row) => ({ id: `invoice-${row.id}`, at: row.date, label: `Sales Invoice ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/sales/invoices/${row.id}` })),
     ...notes.map((row) => ({ id: `credit-${row.id}`, at: row.date, label: `Sales Credit Note ${row.number} ${row.status}`, amountMinor: -row.totalMinor, href: `/sales/credit-notes/${row.id}` })),
     ...orders.map((row) => ({ id: `order-${row.id}`, at: row.date, label: `Purchase Order ${row.number} ${row.status}`, amountMinor: row.totalMinor, href: `/purchases/orders/${row.id}` })),
@@ -189,6 +222,9 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
 
   return {
     projectCustomers,
+    salesQuotes,
+    salesOrders,
+    purchaseQuotes,
     salesInvoices: invoices,
     creditNotes: notes,
     purchaseOrders: orders,
@@ -199,7 +235,10 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
     attachments,
     activity,
     metrics: {
-      quotedMinor: null,
+      // Quotes sent or accepted (drafts, declined and cancelled ones are not an offer).
+      // A quote being revised counts again once its new revision is sent.
+      quotedMinor: salesQuotes.filter((row) => row.status === "sent" || row.status === "accepted").reduce((sum, row) => sum + row.netMinor, 0),
+      orderedMinor: salesOrders.filter((row) => row.status === "active" || row.status === "completed").reduce((sum, row) => sum + row.netMinor, 0),
       invoicedMinor: postedInvoices.reduce((sum, row) => sum + row.netMinor, 0),
       collectedMinor: receipts.reduce((sum, row) => sum + row.allocated_minor, 0),
       outstandingMinor: outstanding.amount_minor,

@@ -216,7 +216,7 @@ export function SalesOrderForm({
       header={
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor="customerId">Customer</Label>
+            <Label htmlFor="customerId" required>Customer</Label>
             <Controller
               control={control}
               name="customerId"
@@ -274,7 +274,7 @@ export function SalesOrderForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="date">Order date</Label>
+            <Label htmlFor="date" required>Order date</Label>
             <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} />
             <FieldError name="date" message={errors.date?.message} />
           </div>
@@ -308,6 +308,12 @@ export function SalesOrderForm({
           <div className="space-y-1.5">
             <Label htmlFor="reference">Reference <span className="font-normal text-muted-foreground">(optional)</span></Label>
             <Input id="reference" {...register("reference")} />
+          </div>
+
+          <div className="space-y-1.5 md:col-span-3">
+            <Label htmlFor="subject">Subject <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Input id="subject" {...register("subject")} {...fieldErrorProps("subject", errors.subject)} />
+            <FieldError name="subject" message={errors.subject?.message} />
           </div>
 
         </div>

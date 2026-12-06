@@ -913,7 +913,7 @@ export function UserAccessList({ businessId, users }: { businessId: string; user
               <>
                 <div className="mt-4 space-y-4 text-xs">
                   <div className="space-y-1.5">
-                    <Label htmlFor="user-email">Email Address</Label>
+                    <Label htmlFor="user-email" required>Email Address</Label>
                     <Input
                       id="user-email"
                       type="email"
@@ -925,7 +925,7 @@ export function UserAccessList({ businessId, users }: { businessId: string; user
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="new-user-role">Role</Label>
+                    <Label htmlFor="new-user-role" required>Role</Label>
                     <Select
                       id="new-user-role"
                       ariaLabel="Role"

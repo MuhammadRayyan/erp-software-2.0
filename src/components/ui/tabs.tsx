@@ -3,24 +3,34 @@
 import * as React from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { cn } from "@/lib/cn";
+import { TabIndicator } from "./tab-indicator";
 
 export const Tabs = TabsPrimitive.Root;
 
 export const TabsList = React.forwardRef<
   React.ComponentRef<typeof TabsPrimitive.List>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
->(({ className, ...props }, ref) => (
+>(({ className, children, ...props }, ref) => (
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      "inline-flex items-center gap-1 rounded-[8px] border border-border bg-surface-muted p-1 text-muted-foreground",
+      "group/tabs relative inline-flex items-center gap-1 rounded-[8px] border border-border bg-surface-muted p-1 text-muted-foreground",
       className,
     )}
     {...props}
-  />
+  >
+    {children}
+    {/* The active tab's background slides between tabs (see TabIndicator). */}
+    <TabIndicator variant="pill" />
+  </TabsPrimitive.List>
 ));
 TabsList.displayName = TabsPrimitive.List.displayName;
 
+/**
+ * No focus ring: Radix moves focus to the clicked tab programmatically, which
+ * browsers may paint as keyboard focus. Arrow keys activate the tab they move
+ * to, so the focused tab is always the active one and the sliding pill marks it.
+ */
 export const TabsTrigger = React.forwardRef<
   React.ComponentRef<typeof TabsPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>
@@ -28,7 +38,7 @@ export const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-[6px] px-3 py-1.5 text-xs font-medium whitespace-nowrap text-muted-foreground transition-all outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-surface-raised data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-xs disabled:pointer-events-none disabled:opacity-50",
+      "relative z-10 inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-[6px] px-3 py-1.5 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground data-[state=active]:bg-surface-raised data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-xs group-data-[indicator=ready]/tabs:data-[state=active]:bg-transparent group-data-[indicator=ready]/tabs:data-[state=active]:shadow-none disabled:pointer-events-none disabled:opacity-50",
       className,
     )}
     {...props}

@@ -55,15 +55,15 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7 max-w-4xl" noValidate>
     {serverError && <FormError message={serverError} />}
     <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Account details</h2><div className="mt-5 grid gap-5 sm:grid-cols-2">
-      <div className="space-y-1.5"><Label htmlFor="name">Account name</Label><Input id="name" autoFocus={!accountId} {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
+      <div className="space-y-1.5"><Label htmlFor="name" required>Account name</Label><Input id="name" autoFocus={!accountId} {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
       {!isCash && (
         <>
           <div className="space-y-1.5"><Label htmlFor="bankName">Bank name {optional}</Label><Input id="bankName" {...register("bankName")} /></div>
           <div className="space-y-1.5"><Label htmlFor="accountNumberMasked">Account number {optional}</Label><Input id="accountNumberMasked" {...register("accountNumberMasked")} /></div>
-          <div className="space-y-1.5"><Label htmlFor="iban">IBAN</Label><Input id="iban" {...register("iban")} {...fieldErrorProps("iban", errors.iban)} /><FieldError name="iban" message={errors.iban?.message} /></div>
+          <div className="space-y-1.5"><Label htmlFor="iban" required>IBAN</Label><Input id="iban" {...register("iban")} {...fieldErrorProps("iban", errors.iban)} /><FieldError name="iban" message={errors.iban?.message} /></div>
         </>
       )}
-      <div className="space-y-1.5"><Label htmlFor="currencyCode">Currency</Label>{currencyLocked
+      <div className="space-y-1.5"><Label htmlFor="currencyCode" required={!currencyLocked}>Currency</Label>{currencyLocked
         ? <Input id="currencyCode" readOnly className="bg-surface-muted" {...register("currencyCode")} />
         : <Controller control={control} name="currencyCode" render={({ field }) => <Combobox ref={field.ref} id="currencyCode" ariaLabel="Currency" options={currencyOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose currency" searchPlaceholder="Search currency..." />} />}
         <p className="text-xs text-muted-foreground">{currencyLocked

@@ -395,10 +395,10 @@ export default async function OverviewPage({
                 <OverviewSection id="pdc-tracker"><section className="data-panel">
                   <div className="flex h-12 items-center justify-between border-b border-border px-4">
                     <h2 className="flex items-center gap-2 font-semibold">
-                      <Landmark className="size-4 text-primary" /> PDC Maturity Tracker (Next 30 Days)
+                      <Landmark className="size-4 text-primary" /> PDC Maturity Tracker
                     </h2>
                     <Link href={`/b/${businessId}/banking/pdcs`} className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
-                      Manage PDCs <ArrowRight className="size-3.5" />
+                      All cheques <ArrowRight className="size-3.5" />
                     </Link>
                   </div>
                   <div className="grid gap-4 p-4 sm:grid-cols-3 border-b border-border">
@@ -422,10 +422,10 @@ export default async function OverviewPage({
                       <table className="data-table min-w-table-md">
                         <thead>
                           <tr>
-                            <th>PDC #</th>
+                            <th>Number</th>
                             <th>Direction</th>
                             <th>Party</th>
-                            <th>Maturity</th>
+                            <th>Cheque Date</th>
                             <th className="text-right!">Amount</th>
                             <th>Status</th>
                           </tr>
@@ -433,7 +433,7 @@ export default async function OverviewPage({
                         <tbody>
                           {pdcSummary.upcomingCheques.map((pdc) => (
                             <tr key={pdc.id}>
-                              <td className="font-mono text-xs">{pdc.pdcNumber}</td>
+                              <td className="font-mono text-xs"><Link href={`/b/${businessId}/banking/pdcs/${pdc.id}`} className="text-primary hover:underline">{pdc.pdcNumber}</Link></td>
                               <td className="capitalize text-xs">{pdc.direction}</td>
                               <td>{pdc.customerName || pdc.supplierName || "—"}</td>
                               <td className={pdc.maturityDate < pdcSummary.today ? "text-danger font-medium" : ""}>{formatDate(pdc.maturityDate)}</td>
@@ -446,7 +446,7 @@ export default async function OverviewPage({
                     </div>
                   ) : (
                     <div className="px-4 py-5 text-sm text-muted-foreground">
-                      No open post-dated cheques maturing soon.
+                      No cheques due in the next 30 days.
                     </div>
                   )}
                 </section></OverviewSection>

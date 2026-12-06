@@ -166,7 +166,7 @@ export function EmployeeDialog({
         <form key={`${employee?.id ?? "new"}-${open}`} onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="name">Full Name *</Label>
+              <Label htmlFor="name" required>Full Name</Label>
               <Input
                 id="name"
                 name="name"

@@ -149,7 +149,7 @@ export function OpeningBalancesForm({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-md space-y-1">
             <div className="flex items-center gap-1.5">
-              <Label htmlFor="opening-date">Opening Balances Date</Label>
+              <Label htmlFor="opening-date" required>Opening Balances Date</Label>
               <InfoTip label="About the opening date">All the balances below are recorded in your books on this date, usually the day before you start using this app.</InfoTip>
             </div>
             <Input

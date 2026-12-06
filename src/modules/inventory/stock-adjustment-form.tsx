@@ -101,12 +101,12 @@ export function StockAdjustmentForm({
         </p>
         <div className="mt-5 grid gap-5 md:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor="date">Date</Label>
+            <Label htmlFor="date" required>Date</Label>
             <Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} />
             <FieldError name="date" message={errors.date?.message} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="locationId">Location</Label>
+            <Label htmlFor="locationId" required>Location</Label>
             <Controller
               control={control}
               name="locationId"
@@ -129,7 +129,7 @@ export function StockAdjustmentForm({
             <FieldError name="locationId" message={errors.locationId?.message} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="itemId">Inventory Item</Label>
+            <Label htmlFor="itemId" required>Inventory Item</Label>
             <Controller
               control={control}
               name="itemId"
@@ -152,7 +152,7 @@ export function StockAdjustmentForm({
             <FieldError name="itemId" message={errors.itemId?.message} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="quantityChange">Quantity change</Label>
+            <Label htmlFor="quantityChange" required>Quantity change</Label>
             <Input
               id="quantityChange"
               inputMode="decimal"
@@ -165,7 +165,7 @@ export function StockAdjustmentForm({
             )}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="reason">Reason</Label>
+            <Label htmlFor="reason" required>Reason</Label>
             <FormSelect
               control={control}
               name="reason"
@@ -183,7 +183,7 @@ export function StockAdjustmentForm({
           </div>
           {reason === "Opening Balance" && (
             <div className="space-y-1.5">
-              <Label htmlFor="unitCost">Unit cost</Label>
+              <Label htmlFor="unitCost" required>Unit cost</Label>
               <Input id="unitCost" inputMode="decimal" {...register("unitCost")} {...fieldErrorProps("unitCost", errors.unitCost)} />
               <FieldError name="unitCost" message={errors.unitCost?.message} />
               <p className="text-xs text-muted-foreground">

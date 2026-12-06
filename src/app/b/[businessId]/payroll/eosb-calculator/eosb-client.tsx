@@ -139,7 +139,7 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="joiningDate" className="text-xs">Joining Date *</Label>
+              <Label htmlFor="joiningDate" className="text-xs" required>Joining Date</Label>
               <Input
                 id="joiningDate"
                 type="date"
@@ -151,7 +151,7 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="terminationDate" className="text-xs">Last Working Day *</Label>
+              <Label htmlFor="terminationDate" className="text-xs" required>Last Working Day</Label>
               <Input
                 id="terminationDate"
                 type="date"
@@ -165,7 +165,7 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
 
           <div className="space-y-1.5">
             <div className="flex items-center gap-1.5">
-              <Label htmlFor="basicSalary" className="text-xs">Last Monthly Basic Salary ({currency}) *</Label>
+              <Label htmlFor="basicSalary" className="text-xs" required>Last Monthly Basic Salary ({currency})</Label>
               <InfoTip label="About basic salary">Gratuity (UAE Labour Law, Article 51) is calculated on the basic salary only, without allowances.</InfoTip>
             </div>
             <Input

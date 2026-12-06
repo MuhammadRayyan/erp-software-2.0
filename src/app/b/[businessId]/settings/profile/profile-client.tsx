@@ -155,7 +155,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
 
         <form onSubmit={handleUpdateName} className="space-y-4 max-w-lg">
           <div className="space-y-1.5">
-            <Label htmlFor="displayName">Full Name</Label>
+            <Label htmlFor="displayName" required>Full Name</Label>
             <Input
               id="displayName"
               value={displayName}
@@ -211,7 +211,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
 
         <form onSubmit={handleChangePassword} className="space-y-4 max-w-lg">
           <div className="space-y-1.5">
-            <Label htmlFor="currentPassword">Current Password</Label>
+            <Label htmlFor="currentPassword" required>Current Password</Label>
             <div className="relative">
               <Input
                 id="currentPassword"
@@ -238,7 +238,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="newPassword">New Password</Label>
+            <Label htmlFor="newPassword" required>New Password</Label>
             <div className="relative">
               <Input
                 id="newPassword"
@@ -281,7 +281,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="confirmPassword">Confirm New Password</Label>
+            <Label htmlFor="confirmPassword" required>Confirm New Password</Label>
             <div className="relative">
               <Input
                 id="confirmPassword"

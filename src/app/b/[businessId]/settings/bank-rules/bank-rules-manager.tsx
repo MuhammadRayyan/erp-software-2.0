@@ -412,8 +412,8 @@ export function BankRulesManager({
 
               {/* Rule Name */}
               <div className="space-y-1">
-                <Label htmlFor="rule-name" className="text-xs font-semibold">
-                  Rule Name *
+                <Label htmlFor="rule-name" className="text-xs font-semibold" required>
+                  Rule Name
                 </Label>
                 <Input
                   id="rule-name"
@@ -489,8 +489,8 @@ export function BankRulesManager({
                 </div>
 
                 <div className="space-y-1">
-                  <Label htmlFor="rule-match-text" className="text-[11px] text-muted-foreground">
-                    Pattern Text (case-insensitive) *
+                  <Label htmlFor="rule-match-text" className="text-[11px] text-muted-foreground" required>
+                    Pattern Text (case-insensitive)
                   </Label>
                   <Input
                     id="rule-match-text"
@@ -506,8 +506,8 @@ export function BankRulesManager({
               {/* Categorization Mapping */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <Label htmlFor="rule-target-account" className="text-xs font-semibold">
-                    Target GL Account *
+                  <Label htmlFor="rule-target-account" className="text-xs font-semibold" required>
+                    Target GL Account
                   </Label>
                   <Select searchable
                     id="rule-target-account"

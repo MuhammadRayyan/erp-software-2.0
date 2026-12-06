@@ -217,7 +217,7 @@ export function DebitNoteForm({
       header={
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor="supplierId">Supplier</Label>
+            <Label htmlFor="supplierId" required>Supplier</Label>
             <Controller
               control={control}
               name="supplierId"
@@ -296,7 +296,7 @@ export function DebitNoteForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="date">Debit note date</Label>
+            <Label htmlFor="date" required>Debit note date</Label>
             <Input
               id="date"
               type="date"
