@@ -37,7 +37,7 @@ import {
   resolveSortSql,
   SALES_ALLOCATED_BASE_EXPR,
   SALES_ALLOCATED_CTE,
-  SALES_ALLOCATED_FOREIGN_EXPR,
+  SALES_ALLOCATED_FOREIGN_EXPR, SALES_PAID_FOREIGN_EXPR,
   validIsoDate,
   type InvoiceListSummary,
 } from "@/modules/shared/list-query-helpers";
@@ -64,12 +64,14 @@ function derivePaymentStatus(
   totalMinor: number,
   allocatedMinor: number,
   dueDate: string,
+  /** Settled by receipts only; credit notes lower the balance but are not payments. */
+  paidMinor: number = allocatedMinor,
 ): PaymentStatus | null {
   if (documentStatus !== "posted") return null;
   const balanceMinor = Math.max(0, totalMinor - allocatedMinor);
   if (balanceMinor === 0) return "paid";
   if (dueDate < getBusinessTodayIso()) return "overdue";
-  if (allocatedMinor > 0) return "partially_paid";
+  if (paidMinor > 0) return "partially_paid";
   return "unpaid";
 }
 
@@ -192,6 +194,7 @@ function buildSalesInvoiceWhere(
   const { isVoidFilter } = pushInvoiceStatusConditions(filters?.status, {
     tableAlias: "i",
     allocatedExpr: SALES_ALLOCATED_FOREIGN_EXPR,
+    paymentsExpr: SALES_PAID_FOREIGN_EXPR,
     businessToday,
     conditions,
     values,
@@ -327,7 +330,7 @@ function listInvoiceRows(
     totalMinor: "i.total_minor",
     balanceMinor: `CASE WHEN i.document_status = 'posted' THEN MAX(0, i.total_minor - (${SALES_ALLOCATED_FOREIGN_EXPR})) ELSE 0 END`,
     documentStatus: "i.document_status",
-    paymentStatus: `CASE WHEN i.document_status <> 'posted' THEN 5 WHEN i.total_minor <= (${SALES_ALLOCATED_FOREIGN_EXPR}) THEN 4 WHEN i.due_date < '${businessToday}' THEN 1 WHEN (${SALES_ALLOCATED_FOREIGN_EXPR}) > 0 THEN 2 ELSE 3 END`,
+    paymentStatus: `CASE WHEN i.document_status <> 'posted' THEN 5 WHEN i.total_minor <= (${SALES_ALLOCATED_FOREIGN_EXPR}) THEN 4 WHEN i.due_date < '${businessToday}' THEN 1 WHEN (${SALES_PAID_FOREIGN_EXPR}) > 0 THEN 2 ELSE 3 END`,
   };
   const orderByClause = resolveSortSql(
     filters?.sort,
@@ -354,6 +357,7 @@ function listInvoiceRows(
              i.updated_at,
              COALESCE(ip.project_ids, i.project_id) AS project_ids,
              (${SALES_ALLOCATED_FOREIGN_EXPR}) AS allocated_minor,
+             (${SALES_PAID_FOREIGN_EXPR}) AS paid_minor,
              (${SALES_ALLOCATED_BASE_EXPR}) AS allocated_base_minor
       FROM sales_invoices i
       INNER JOIN customers c ON c.id = i.customer_id
@@ -383,6 +387,7 @@ function listInvoiceRows(
       document_status: DocumentStatus;
       updated_at: string;
       allocated_minor: number;
+      paid_minor: number;
       allocated_base_minor: number;
       project_ids: string | null;
     }[];
@@ -423,6 +428,7 @@ function listInvoiceRows(
         row.total_minor,
         row.allocated_minor,
         row.due_date,
+        row.paid_minor,
       ),
       projectIds,
       projectNames: projectIds.map((id) => projectById.get(id)?.name ?? id),
@@ -527,7 +533,8 @@ export function getOverviewInvoiceMetrics(
         i.currency_code,
         cur.minor_unit AS currency_minor_unit,
         i.document_status,
-        (${SALES_ALLOCATED_FOREIGN_EXPR}) AS allocated_minor
+        (${SALES_ALLOCATED_FOREIGN_EXPR}) AS allocated_minor,
+        (${SALES_PAID_FOREIGN_EXPR}) AS paid_minor
       FROM sales_invoices i
       INNER JOIN customers c ON c.id = i.customer_id
       INNER JOIN currencies cur ON cur.code = i.currency_code
@@ -547,6 +554,7 @@ export function getOverviewInvoiceMetrics(
     currency_minor_unit: number;
     document_status: DocumentStatus;
     allocated_minor: number;
+    paid_minor: number;
   }>;
 
   return {
@@ -570,6 +578,7 @@ export function getOverviewInvoiceMetrics(
         row.total_minor,
         row.allocated_minor,
         row.due_date,
+        row.paid_minor,
       ),
     })),
   };
@@ -682,6 +691,7 @@ export function getInvoice(businessId: string, userId: string, invoiceId: string
       header.invoice.totalMinor,
       allocatedMinor,
       header.invoice.dueDate,
+      receipts.reduce((sum, receipt) => sum + Number(receipt.allocated_minor), 0),
     ),
     receipts: receipts.map((receipt) => ({
       id: receipt.id,

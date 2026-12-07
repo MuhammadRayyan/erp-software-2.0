@@ -67,7 +67,7 @@ export function EmailTemplateManager({
 
   const sampleData: Record<string, string> = {
     customerName: "Acme Industrial Supplies LLC",
-    documentNumber: "INV-2026-088",
+    documentNumber: ({ receipt: "REC-0042", "sales-quote": "SQ-0042", "sales-order": "SO-0042", "sales-credit-note": "CN-0042", "delivery-note": "DEL-0042", "purchase-quote": "PQ-0042", "purchase-order": "PO-0042", "debit-note": "DN-0042", "customer-statement": "STATEMENT" } as Record<string, string>)[selectedType] ?? "INV-0042",
     businessName,
     total: formatMajorMoney("12450", currency),
     balance: formatMajorMoney("12450", currency),

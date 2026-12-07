@@ -50,11 +50,13 @@ export default async function ProfitAndLossReportPage({
   const showVariance = periods.length === 2;
   const totalCols = 1 + periods.length + (showVariance ? 2 : 0);
 
-  const sales = rows.filter((r) => r.type === "income" && r.subtype === "sales");
+  // Every income/expense account lands in exactly one group: anything not
+  // marked other income / cost of sales / other expense is sales or operating.
   const otherIncome = rows.filter((r) => r.type === "income" && r.subtype === "other_income");
+  const sales = rows.filter((r) => r.type === "income" && r.subtype !== "other_income");
   const costOfSales = rows.filter((r) => r.type === "expense" && r.subtype === "cost_of_sales");
-  const operatingExpenses = rows.filter((r) => r.type === "expense" && r.subtype === "operating");
   const otherExpenses = rows.filter((r) => r.type === "expense" && r.subtype === "other_expense");
+  const operatingExpenses = rows.filter((r) => r.type === "expense" && r.subtype !== "cost_of_sales" && r.subtype !== "other_expense");
 
   const sumPeriods = (arr: ComparativePnlRow[]) =>
     periods.map((_, idx) => arr.reduce((acc, r) => acc + r.amountsMinor[idx], 0));

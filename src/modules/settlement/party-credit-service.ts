@@ -703,7 +703,7 @@ export function getCreditActivity(businessId: string, userId: string, side: Part
   const t = sideSql[side];
   const s = sourceSql(side, kind);
   const refunds = sqlite.prepare(`
-    SELECT r.id, r.refund_number, r.date, r.amount_minor, r.document_status, r.reference, a.name AS bank_account_name
+    SELECT r.id, r.refund_number, r.date, r.amount_minor, r.document_status, r.reference, COALESCE((SELECT ba.name FROM bank_accounts ba WHERE ba.ledger_account_id = a.id AND ba.is_active = 1 ORDER BY ba.name LIMIT 1), a.name) AS bank_account_name
     FROM ${t.refundTable} r INNER JOIN accounts a ON a.id = r.bank_account_id
     WHERE r.${s.refundColumn} = ? ORDER BY r.date, r.created_at
   `).all(sourceId) as { id: string; refund_number: string; date: string; amount_minor: number; document_status: string; reference: string | null; bank_account_name: string }[];

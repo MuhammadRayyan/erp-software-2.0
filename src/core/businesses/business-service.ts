@@ -126,7 +126,7 @@ export const getBusinessForUser = cache((businessId: string, userId: string) => 
 });
 
 /**
- * Throws QUOTA_EXCEEDED when a non-super-admin already owns their allowed
+ * Throws (business limit reached) when a non-super-admin already owns their allowed
  * number of businesses. Every path that creates a business for an end user
  * (manual create, backup import, Manager.io import) must call this.
  */
@@ -142,7 +142,7 @@ export function assertBusinessQuota(userId: string) {
   const maxAllowed = creator.maxBusinesses ?? 3;
   if (existingCount >= maxAllowed) {
     throw new Error(
-      `QUOTA_EXCEEDED: You have reached your account limit of ${maxAllowed} business workspace(s). Please contact your administrator to upgrade your plan.`,
+      `You have reached your limit of ${maxAllowed} ${maxAllowed === 1 ? "business" : "businesses"}. Contact your administrator to raise it.`,
     );
   }
 }

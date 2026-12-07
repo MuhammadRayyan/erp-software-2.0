@@ -49,7 +49,7 @@ export async function moveTermsSectionSettingAction(businessId: string, id: stri
 
 export async function deleteTermsSectionSettingAction(businessId: string, id: string): Promise<Result> {
   try {
-    const { user } = await requirePermission(businessId, "settings", "delete");
+    const { user } = await requirePermission(businessId, "settings", "edit");
     deleteTermsSectionSetting(businessId, user.id, id);
     revalidatePath(settingsPath(businessId));
     return {};

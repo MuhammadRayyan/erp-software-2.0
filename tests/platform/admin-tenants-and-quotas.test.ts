@@ -188,7 +188,7 @@ test("Admin Control Panel, Tenant Lifecycle, Quotas & Safety Safeguards Suite", 
           { enforceQuota: true }
         );
       },
-      /QUOTA_EXCEEDED/,
+      /reached your limit of/,
       "Tenant attempting to exceed maxBusinesses quota must be blocked"
     );
 

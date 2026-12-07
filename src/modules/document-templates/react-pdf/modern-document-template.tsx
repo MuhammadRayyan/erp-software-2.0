@@ -136,7 +136,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
         {/* Quote sections placed above the line items */}
         {data.subject && (
           <Text style={{ fontSize: fontScale.table + 0.5, marginBottom: fontScale.gap * 0.6 }}>
-            <Text style={{ fontWeight: "heavy" }}>Subject: </Text>
+            <Text style={{ fontWeight: "heavy" }}>{data.subjectLabel ?? "Subject"}: </Text>
             {data.subject}
           </Text>
         )}
@@ -194,7 +194,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
             </View>
             </>
           ) : null}
-          {variant.showTax && settings.showTaxColumn !== false && (
+          {variant.showTax && (
             <View style={styles.totalsRow}>
               <Text style={{ color: colors.muted }}>VAT</Text>
               <Text>{data.tax}</Text>

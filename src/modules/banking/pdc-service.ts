@@ -346,6 +346,8 @@ function resolveChequeInput(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], 
 export function createPdc(businessId: string, userId: string, rawInput: PdcInput): string {
   assertMutationPermission(businessId, userId, "banking", "create");
   const input = pdcInputSchema.parse(rawInput);
+  // A "post-dated" cheque dated on or before the day it was received is a current cheque.
+  if (input.chequeType === "post_dated" && input.maturityDate <= input.issueDate) input.chequeType = "current";
   const { sqlite } = getBusinessDb(businessId, userId);
   const pdcId = randomUUID();
   const now = new Date().toISOString();
@@ -707,6 +709,8 @@ function loadEditableCheque(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], 
 export function updatePdc(businessId: string, userId: string, pdcId: string, rawInput: PdcInput): void {
   assertMutationPermission(businessId, userId, "banking", "edit");
   const input = pdcInputSchema.parse(rawInput);
+  // A "post-dated" cheque dated on or before the day it was received is a current cheque.
+  if (input.chequeType === "post_dated" && input.maturityDate <= input.issueDate) input.chequeType = "current";
   const { sqlite } = getBusinessDb(businessId, userId);
 
   sqlite.transaction(() => {
@@ -820,4 +824,12 @@ function settleClearedPdc(
     reference: `${pdc.pdc_number} / Cheque ${pdc.cheque_number}`,
     description: `Cleared cheque ${pdc.pdc_number}`,
   }, userId) as { id: string; paymentNumber: string };
+}
+
+/** The cheque whose clearing created this receipt / supplier payment, for linking back to it. */
+export function findChequeForSettlement(businessId: string, userId: string, kind: "receipt" | "supplier_payment", settlementId: string): { id: string; pdcNumber: string } | null {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const column = kind === "receipt" ? "receipt_id" : "supplier_payment_id";
+  const row = sqlite.prepare(`SELECT id, pdc_number FROM post_dated_cheques WHERE ${column} = ? LIMIT 1`).get(settlementId) as { id: string; pdc_number: string } | undefined;
+  return row ? { id: row.id, pdcNumber: row.pdc_number } : null;
 }

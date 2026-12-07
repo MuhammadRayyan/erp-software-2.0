@@ -168,7 +168,7 @@ function checkUserQuota(businessId: string, adminUserId: string, targetUserId: s
       const distinctSet = new Set(distinctMembers.map((m) => m.userId));
       if (!distinctSet.has(targetUserId) && distinctSet.size >= (ownerUser.maxUsers ?? 5)) {
         throw new Error(
-          `QUOTA_EXCEEDED: You have reached your account limit of ${ownerUser.maxUsers ?? 5} team member(s) across your businesses. Contact your administrator to increase your limit.`
+          `You have reached your limit of ${ownerUser.maxUsers ?? 5} team members across your businesses. Contact your administrator to raise it.`
         );
       }
     }

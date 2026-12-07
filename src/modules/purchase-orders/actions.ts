@@ -5,19 +5,14 @@ import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { purchaseOrderInputSchema } from "./purchase-order-input";
 import { cancelPurchaseOrder, closePurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
-import { savePurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getBusinessDb } from "@/core/db/business";
-import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
-import { addDaysIso } from "@/modules/tax/uae-vat-config";
 import {
   actionErrorMessage,
   documentCurrencyMinorUnit,
   exchangeRateToInput,
   pricedLinesToInput,
-  withLineAccount,
-  defaultInvoiceLineAccountId,
   revalidateDocumentPaths,
 } from "@/modules/documents/engine/document-action-helpers";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
@@ -89,53 +84,6 @@ export async function cancelPurchaseOrderAction(businessId: string, orderId: str
 
 export async function deletePurchaseOrderAction(businessId: string, orderId: string) {
   return runStatusAction(businessId, orderId, "delete");
-}
-
-export async function convertPurchaseOrderToInvoiceAction(businessId: string, orderId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "create");
-  try {
-    const orderData = getPurchaseOrder(businessId, user.id, orderId);
-    if (!orderData) return { error: "Order not found." };
-    if (orderData.order.status !== "issued") {
-      return { error: "Only issued orders can be converted." };
-    }
-    if (orderData.relatedInvoices && orderData.relatedInvoices.length > 0) {
-      return { error: "This purchase order has already been converted to an invoice." };
-    }
-
-    const { order } = orderData;
-    const today = getBusinessTodayIso();
-    const rawTerms = orderData.supplier?.paymentTermsDays;
-    const daysToAdd = (rawTerms !== null && rawTerms !== undefined) ? Number(rawTerms) : 30;
-    const dueDate = addDaysIso(getBusinessTodayIso(), daysToAdd);
-
-    const invoiceId = savePurchaseInvoice(businessId, user.id, {
-      supplierId: order.supplierId,
-      projectId: order.projectId || "",
-      amountsIncludeTax: order.amountsIncludeTax,
-      ...documentDiscountInputOf(order),
-      ...documentSectionsInputOf(order),
-      supplierInvoiceNumber: `INV-${order.orderNumber}`,
-      invoiceDate: today,
-      taxDate: today,
-      dueDate,
-      reference: order.orderNumber,
-      purchaseOrderId: orderId,
-      notes: order.notes || "",
-      terms: order.terms || "",
-      ...exchangeRateToInput(order, "Manual"),
-      lines: withLineAccount(pricedLinesToInput(orderData.lines, order.currencyCode), "expenseAccountId", defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "purchases", getFormDefaults(businessId, user.id, "purchase-invoice").defaultExpenseAccountId)),
-    }, "draft");
-
-    // Automated status trigger: the invoiced purchase order is closed.
-    getBusinessDb(businessId, user.id).sqlite.prepare("UPDATE purchase_orders SET status = ? WHERE id = ?").run("closed", orderId);
-
-    revalidateDocumentPaths(ordersPath(businessId), orderId);
-    revalidateDocumentPaths(`/b/${businessId}/purchases/invoices`, invoiceId);
-    return { invoiceId };
-  } catch (error) {
-    return { error: actionErrorMessage(error, "Failed to convert purchase order.") };
-  }
 }
 
 export async function createPurchaseOrderRevisionAction(businessId: string, orderId: string) {

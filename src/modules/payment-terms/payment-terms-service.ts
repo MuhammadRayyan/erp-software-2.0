@@ -180,3 +180,18 @@ export function calculateDueDate(
     return d.toISOString().slice(0, 10);
   }
 }
+
+/**
+ * Days until due for a new document dated `fromIso` under the business's
+ * default payment term (end-of-month terms count from the month's end), or
+ * null when no default term is set.
+ */
+export function defaultPaymentTermDays(businessId: string, fromIso: string): number | null {
+  const term = getDefaultPaymentTerm(businessId);
+  if (!term || !term.is_active) return null;
+  const days = Number(term.days) || 0;
+  if (!term.is_eom) return days;
+  const from = new Date(`${fromIso}T00:00:00Z`);
+  const monthEnd = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 0));
+  return Math.round((monthEnd.getTime() - from.getTime()) / 86_400_000) + days;
+}

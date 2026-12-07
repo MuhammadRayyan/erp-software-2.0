@@ -324,7 +324,7 @@ export function listAllSupplierPayments(businessId: string, userId: string, filt
     SELECT sp.id, sp.payment_number, sp.date, sp.amount_minor, sp.base_amount_minor,
       sp.currency_code, cur.minor_unit AS currency_minor_unit, sp.reference,
       sp.document_status, sp.created_at, s.id AS supplier_id, s.name AS supplier_name,
-      a.id AS bank_account_id, a.name AS bank_account_name
+      a.id AS bank_account_id, COALESCE((SELECT ba.name FROM bank_accounts ba WHERE ba.ledger_account_id = a.id AND ba.is_active = 1 ORDER BY ba.name LIMIT 1), a.name) AS bank_account_name
     FROM supplier_payments sp
     INNER JOIN suppliers s ON s.id = sp.supplier_id
     INNER JOIN accounts a ON a.id = sp.bank_account_id
@@ -371,7 +371,7 @@ export function getSupplierPayment(
   const { sqlite } = getBusinessDb(businessId, userId);
   const payment = sqlite.prepare(`
     SELECT sp.*, s.name AS supplier_name, s.email AS supplier_email,
-      a.name AS bank_account_name
+      COALESCE((SELECT ba.name FROM bank_accounts ba WHERE ba.ledger_account_id = a.id AND ba.is_active = 1 ORDER BY ba.name LIMIT 1), a.name) AS bank_account_name
     FROM supplier_payments sp
     INNER JOIN suppliers s ON s.id = sp.supplier_id
     INNER JOIN accounts a ON a.id = sp.bank_account_id

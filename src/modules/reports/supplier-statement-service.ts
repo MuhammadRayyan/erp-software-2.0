@@ -49,9 +49,10 @@ export function getSupplierStatement(
   const rows = sqlite.prepare(`
     SELECT pi.invoice_date AS date, pi.internal_number AS entry_number,
       'purchase_invoice' AS source_type, pi.id AS source_id,
-      'Purchase Invoice ' || pi.internal_number AS description, pi.reference,
+      'Purchase Invoice ' || pi.internal_number AS description, COALESCE(NULLIF(pi.supplier_invoice_number, ''), pi.reference) AS reference,
       pi.currency_code, 0 AS debit_minor, pi.total_minor AS credit_minor,
-      0 AS base_debit_minor, pi.base_total_minor AS base_credit_minor
+      0 AS base_debit_minor, pi.base_total_minor AS base_credit_minor,
+      0 AS sort_rank, pi.created_at AS sort_at
     FROM purchase_invoices pi
     WHERE pi.supplier_id = ? AND pi.document_status = 'posted'
     UNION ALL
@@ -59,7 +60,8 @@ export function getSupplierStatement(
       'supplier_payment' AS source_type, sp.id AS source_id,
       'Supplier Payment ' || sp.payment_number AS description, sp.reference,
       sp.currency_code, sp.amount_minor AS debit_minor, 0 AS credit_minor,
-      sp.base_amount_minor AS base_debit_minor, 0 AS base_credit_minor
+      sp.base_amount_minor AS base_debit_minor, 0 AS base_credit_minor,
+      2 AS sort_rank, sp.created_at AS sort_at
     FROM supplier_payments sp
     WHERE sp.supplier_id = ? AND sp.document_status = 'posted'
     UNION ALL
@@ -67,7 +69,8 @@ export function getSupplierStatement(
       'debit_note' AS source_type, dn.id AS source_id,
       'Debit Note ' || dn.debit_note_number AS description, dn.reference,
       dn.currency_code, dn.total_minor AS debit_minor, 0 AS credit_minor,
-      dn.base_total_minor AS base_debit_minor, 0 AS base_credit_minor
+      dn.base_total_minor AS base_debit_minor, 0 AS base_credit_minor,
+      1 AS sort_rank, dn.created_at AS sort_at
     FROM debit_notes dn
     WHERE dn.supplier_id = ? AND dn.document_status = 'posted'
     UNION ALL
@@ -75,10 +78,12 @@ export function getSupplierStatement(
       'supplier_refund' AS source_type, sr.id AS source_id,
       'Supplier Refund ' || sr.refund_number AS description, sr.reference,
       sr.currency_code, 0 AS debit_minor, sr.amount_minor AS credit_minor,
-      0 AS base_debit_minor, sr.released_carrying_amount_minor AS base_credit_minor
+      0 AS base_debit_minor, sr.released_carrying_amount_minor AS base_credit_minor,
+      3 AS sort_rank, sr.created_at AS sort_at
     FROM supplier_refunds sr
     WHERE sr.supplier_id = ? AND sr.document_status = 'posted'
-    ORDER BY date, entry_number
+    -- Same-day entries: documents first, then what settles them, refunds last.
+    ORDER BY date, sort_rank, sort_at, entry_number
   `).all(supplierId, supplierId, supplierId, supplierId) as Omit<SupplierStatementRow, "balanceMinor">[];
 
   const filtered = options.currencyCode

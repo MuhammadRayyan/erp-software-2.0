@@ -16,10 +16,12 @@ import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 
 export function SalesQuoteViewActions({
-  businessId, quoteId, quoteNumber, documentStatus, emailDefaults, linkedOrder, autoOpenEmail
+  businessId, quoteId, quoteNumber, documentStatus, emailDefaults, linkedOrder, linkedInvoice, autoOpenEmail
 }: {
   businessId: string; quoteId: string; quoteNumber: string; documentStatus: SalesQuoteStatus; emailDefaults: DocumentEmailDefaults;
   linkedOrder?: { id: string; order_number: string };
+  /** An invoice made straight from the quote (no order in between). */
+  linkedInvoice?: { id: string; invoice_number: string };
   autoOpenEmail?: boolean;
 }) {
   const router = useRouter();
@@ -29,9 +31,9 @@ export function SalesQuoteViewActions({
   const editable = documentStatus === "draft" || documentStatus === "sent";
   const showIssue = documentStatus === "draft" && canApprove;
   // Only the current, issued revision can be revised, and only while nothing is made from it yet.
-  const showRevise = (documentStatus === "sent" || documentStatus === "accepted" || documentStatus === "rejected") && !linkedOrder && canCreate;
+  const showRevise = (documentStatus === "sent" || documentStatus === "accepted" || documentStatus === "rejected") && !linkedOrder && !linkedInvoice && canCreate;
   const showMakeCurrent = documentStatus === "superseded" && canEdit && canApprove;
-  const showConvertOrLinked = Boolean(linkedOrder || documentStatus === "accepted") || (documentStatus === "sent" && canCreate);
+  const showConvertOrLinked = Boolean(linkedOrder || linkedInvoice) || (documentStatus === "sent" && canCreate);
   const hasExtraPrimary = showIssue || showRevise || showMakeCurrent || showConvertOrLinked;
   const [issuing, setIssuing] = useState(false);
   const [converting, setConverting] = useState(false);
@@ -94,7 +96,7 @@ export function SalesQuoteViewActions({
           if (result?.error) throw new Error(result.error);
         }}
         extraActions={
-          (documentStatus === "sent" || documentStatus === "accepted") && canCreate ? (
+          (documentStatus === "sent" || documentStatus === "accepted") && !linkedOrder && !linkedInvoice && canCreate ? (
             <DropdownMenuItem permission="create" asChild>
               <Link href={`/b/${businessId}/sales/invoices/new?quoteId=${quoteId}`}>
                 <ReceiptText className="size-4" /> Convert to Invoice
@@ -153,11 +155,18 @@ export function SalesQuoteViewActions({
               {showMakeCurrent && (
                 <MakeRevisionCurrentButton documentNumber={quoteNumber} action={() => makeSalesQuoteRevisionCurrentAction(businessId, quoteId)} />
               )}
-              {linkedOrder || documentStatus === "accepted" ? (
+              {linkedOrder ? (
                 <Button asChild variant="secondary" className="gap-1.5 border-primary/30 text-primary hover:bg-primary/5">
-                  <Link href={linkedOrder ? `/b/${businessId}/sales/orders/${linkedOrder.id}` : `/b/${businessId}/sales/orders`}>
+                  <Link href={`/b/${businessId}/sales/orders/${linkedOrder.id}`}>
                     <ShoppingCart className="size-4 text-primary" />
-                    {linkedOrder ? `Order: ${linkedOrder.order_number}` : "View Linked Order"}
+                    Order: {linkedOrder.order_number}
+                  </Link>
+                </Button>
+              ) : linkedInvoice ? (
+                <Button asChild variant="secondary" className="gap-1.5 border-primary/30 text-primary hover:bg-primary/5">
+                  <Link href={`/b/${businessId}/sales/invoices/${linkedInvoice.id}`}>
+                    <ReceiptText className="size-4 text-primary" />
+                    Invoice: {linkedInvoice.invoice_number}
                   </Link>
                 </Button>
               ) : documentStatus === "sent" ? (
