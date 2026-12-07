@@ -4,6 +4,40 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-07 (Fixes from the production QA run — schema v64)
+
+Found by testing end to end on the production test server (sales, purchases, cheques, settings changed after data exists); details in `reports/QA findings 2026-12-07 (production test server).md`.
+
+- **P&L includes operating expenses**: the report filtered on a subtype accounts never use (`operating` instead of `operating_expense`), so expenses were missing and net profit was overstated. Every income/expense account now lands in exactly one group.
+- **Seller details frozen as issued**: a posted invoice or credit note prints the seller name, address and TRN it was posted with, including "no TRN". Before, an empty TRN fell back to the current profile, so a TRN added later appeared on old invoices. Drafts print the current details.
+- **Tax Invoice title**: invoices and credit notes from a seller with a TRN are titled *TAX INVOICE* / *TAX CREDIT NOTE*.
+- **Credit and debit notes** print the invoice or bill they correct (with its date) and the reason.
+- **VAT total kept when the VAT column is hidden** in the PDF design.
+- **VAT warning on invoices**: the invoice page warns when VAT is charged while the business is not VAT-registered, or before its registration date.
+- **Payment terms**: a customer on *Immediate* (0 days) gets a same-day due date; the *Default* term in Settings → Payment terms is used when the customer and form defaults have none (end-of-month terms count from month end); a form default of 0 means immediate.
+- **Supplier balances**: the supplier list's Outstanding and the supplier page include debit notes and refunds (the list subtracted refunds and ignored debit notes); the supplier page shows *Debit Notes* and paid net of refunds.
+- **Statements**: on the same date, documents come before what settles them (credit notes, receipts, refunds), so the running balance no longer dips negative; supplier statements show the supplier's invoice number as reference.
+- **Receipt / payment paper** lists refunds made from it and the credit actually left.
+- **Status**: a credit or debit note alone no longer marks an invoice or bill *Partially Paid* (only receipts/payments do).
+- **Buttons**: a quote invoiced directly links to its invoice; *View Linked Order/Invoice/Bill* is shown only when a linked document exists.
+- **PO → bill**: *Create Invoice* opens the bill form prefilled from the order; the supplier's invoice number must be typed in (no generated `INV-PO-…`).
+- **Bank names**: bank/cash pickers, receipt/payment lists and refunds show the bank account's own name ("QA Bank"), not the ledger account's.
+- **Cheques**: a receipt/payment created by clearing a cheque links back to it; the cheque page warns when its invoice now owes less than the cheque (the rest becomes credit); a "post-dated" cheque dated on or before the day it was received is saved as current; the overview shows *Cheques to Receive / to Pay*.
+- **Projects**: Quoted/Ordered labelled net; the clients table's *Invoiced* is gross like Collected/Outstanding; budgets show *Remaining*.
+- **Settings**: terms & conditions sections can be deleted (settings has no `delete` permission; it uses `edit`); internal codes such as `PERMISSION_DENIED:` are no longer shown; clearing the emirate in Business profile or Tax settings clears the other.
+- **Email templates (v64)**: the templates seeded into every business said `{{total_amount}} {{currency}}`, so emails read "AED 1,050.00 AED"; saved templates are corrected.
+- **Smaller**: UAE dates (not UTC) for un-applied credit rows and customer/supplier "Added" dates; plain business/team limit messages; lock-date message with a readable date; email preview numbers per document type; project notes ask before deleting; receipt form back link; overview *Bank and cash balance*.
+
+## 2026-12-06 (Cheques, document subject, simpler projects page, sliding tabs — schema v62–v63)
+
+- **Cheque register (v62)**: post-dated and current cheques, received or issued. *Held → Deposit → Clear or Bounce*; Clear and Bounce appear only after Deposit, and each step asks for its date (a cheque cannot clear before its cheque date or deposit date, or in the future). Nothing posts until clearing, which creates the receipt / supplier payment on the clearing date, settles the linked invoice (capped at what it owes; the rest is credit) and links the cheque to it. Reversing that receipt or payment puts the cheque back to deposited. Register and edit on their own pages, a detail page per cheque, edit/delete while held (cheques booked to the ledger when received, before Nov 2026, can only be cancelled). Totals sum base-currency cheques; 3-decimal currencies work. v62 rebuilds `post_dated_cheques` (adds `cheque_type`, `receipt_id`, `supplier_payment_id`) and links already-cleared cheques to their receipts.
+- **Subject (v63)** on sales quotes, orders and invoices: carried quote → order → invoice (convert, duplicate, revisions), printed under the customer details on every PDF design and the paper view, shown on the detail pages; receipt lines show the invoice's subject (or its order's / quote's) under "Settlement toward Invoice …". `{{subject}}` and `{{this.note}}` for custom HTML designs.
+- **Titles**: receipt and supplier payment PDFs are titled *RECEIPT* / *PAYMENT*; the receipt email subject is "Receipt …" (v63 renames default templates only).
+- **Projects**: the detail page is in tabs (Overview, Clients & Stakeholders, Sales, Purchases, Activity, Files); sales and purchase quotes and sales orders are listed (current revisions only, purchase orders too); *Quoted* and *Ordered* figures; Sales/Purchases tabs only for people who may view those modules; extra copy, pills, contact column and new-document shortcuts removed.
+- **Required fields** show a red asterisk across forms (`Label` / `FormField` `required`).
+- **Sliding tabs**: every horizontal tab bar (pill and underline) shares one animated indicator; tab buttons have no focus ring (the pill marks the focused, active tab).
+- **Borders** stay one neutral colour app-wide (the global rule deliberately overrides border-colour utilities).
+
 ## 2026-12-05 (Customer and supplier credit: refunds, un-apply, balance sheet — schema v61)
 
 - **Overpayments stay as credit on the receipt**: money received beyond the invoices it settles is customer credit, held on that receipt (no credit note: the sale and its VAT are unchanged). Supplier payments work the same way.
