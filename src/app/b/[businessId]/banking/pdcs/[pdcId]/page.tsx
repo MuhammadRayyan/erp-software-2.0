@@ -2,7 +2,7 @@ import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { StatusBadge } from "@/components/status-badge";
-import { formatDate, formatMoney } from "@/core/format";
+import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
 import { getPdc } from "@/modules/banking/pdc-service";
 import { CHEQUE_TYPE_LABELS } from "@/modules/banking/pdc-input";
@@ -40,7 +40,7 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
     ...(pdc.depositedAt ? [{ label: "Deposited", date: pdc.depositedAt }] : []),
     ...(pdc.clearedAt ? [{ label: "Cleared", date: pdc.clearedAt }] : []),
     ...(pdc.bouncedAt ? [{ label: "Bounced", date: pdc.bouncedAt, note: pdc.bounceReason ?? undefined }] : []),
-    ...(pdc.cancelledAt ? [{ label: "Cancelled", date: pdc.cancelledAt.slice(0, 10) }] : []),
+    ...(pdc.cancelledAt ? [{ label: "Cancelled", date: getBusinessDateIso(pdc.cancelledAt) }] : []),
   ];
 
   return (
