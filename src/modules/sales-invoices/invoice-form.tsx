@@ -205,7 +205,8 @@ export function InvoiceForm({
         setValue("exchangeRateDate", code === currency ? invoiceDate : "");
         setValue("exchangeRateSource", code === currency ? "Base" : "");
       }
-      if (customer?.paymentTermsDays) {
+      // 0 days ("Immediate") is a real term: due on the invoice date.
+      if (typeof customer?.paymentTermsDays === "number") {
         const baseDate = invoiceDate || getBusinessTodayIso();
         const d = new Date(baseDate);
         if (!Number.isNaN(d.valueOf())) {
@@ -390,7 +391,7 @@ export function InvoiceForm({
                 onChange: (event) => {
                   if (documentStatus === "draft") {
                     const customer = customerList.find((c) => c.id === customerId);
-                    if (customer?.paymentTermsDays && event.target.value) {
+                    if (typeof customer?.paymentTermsDays === "number" && event.target.value) {
                       const d = new Date(event.target.value);
                       if (!Number.isNaN(d.valueOf())) {
                         d.setDate(d.getDate() + customer.paymentTermsDays);

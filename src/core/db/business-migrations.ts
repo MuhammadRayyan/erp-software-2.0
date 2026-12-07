@@ -2488,21 +2488,21 @@ export const businessMigrations = [
             document_type: "sales_invoice",
             name: "Sales Invoice",
             subject: "Invoice {{document_number}} from {{business_name}}",
-            body: "Dear {{customer_name}},\n\nPlease find attached invoice {{document_number}} for {{total_amount}} {{currency}}, due on {{due_date}}.\n\nThank you for your business.\n\nBest regards,\n{{business_name}}",
+            body: "Dear {{customer_name}},\n\nPlease find attached invoice {{document_number}} for {{total_amount}}, due on {{due_date}}.\n\nThank you for your business.\n\nBest regards,\n{{business_name}}",
           },
           {
             id: "et_sales_quote",
             document_type: "sales_quote",
             name: "Sales Quote",
             subject: "Quotation {{document_number}} from {{business_name}}",
-            body: "Dear {{customer_name}},\n\nThank you for your inquiry. Please find attached quotation {{document_number}} totaling {{total_amount}} {{currency}}.\n\nPlease let us know if you have any questions or require amendments.\n\nBest regards,\n{{business_name}}",
+            body: "Dear {{customer_name}},\n\nThank you for your inquiry. Please find attached quotation {{document_number}} totaling {{total_amount}}.\n\nPlease let us know if you have any questions or require amendments.\n\nBest regards,\n{{business_name}}",
           },
           {
             id: "et_sales_order",
             document_type: "sales_order",
             name: "Sales Order",
             subject: "Order Confirmation {{document_number}} - {{business_name}}",
-            body: "Dear {{customer_name}},\n\nWe have received your order {{document_number}} for {{total_amount}} {{currency}}.\n\nWe are processing this order and will update you once fulfilled.\n\nBest regards,\n{{business_name}}",
+            body: "Dear {{customer_name}},\n\nWe have received your order {{document_number}} for {{total_amount}}.\n\nWe are processing this order and will update you once fulfilled.\n\nBest regards,\n{{business_name}}",
           },
           {
             id: "et_delivery_note",
@@ -2516,21 +2516,21 @@ export const businessMigrations = [
             document_type: "purchase_order",
             name: "Purchase Order",
             subject: "Purchase Order {{document_number}} from {{business_name}}",
-            body: "Dear {{supplier_name}},\n\nPlease find attached purchase order {{document_number}} totaling {{total_amount}} {{currency}}.\n\nKindly acknowledge receipt and confirm expected delivery schedule.\n\nBest regards,\n{{business_name}}",
+            body: "Dear {{supplier_name}},\n\nPlease find attached purchase order {{document_number}} totaling {{total_amount}}.\n\nKindly acknowledge receipt and confirm expected delivery schedule.\n\nBest regards,\n{{business_name}}",
           },
           {
             id: "et_customer_statement",
             document_type: "customer_statement",
             name: "Customer Statement",
             subject: "Account Statement from {{business_name}}",
-            body: "Dear {{customer_name}},\n\nPlease find attached your latest statement of account from {{business_name}} showing outstanding balance of {{total_amount}} {{currency}}.\n\nKindly arrange settlement for any overdue amounts at your earliest convenience.\n\nBest regards,\n{{business_name}}",
+            body: "Dear {{customer_name}},\n\nPlease find attached your latest statement of account from {{business_name}} showing outstanding balance of {{total_amount}}.\n\nKindly arrange settlement for any overdue amounts at your earliest convenience.\n\nBest regards,\n{{business_name}}",
           },
           {
             id: "et_payment_receipt",
             document_type: "payment_receipt",
             name: "Receipt",
             subject: "Receipt {{document_number}} - Thank You",
-            body: "Dear {{customer_name}},\n\nThank you for your payment of {{total_amount}} {{currency}} received on {{document_date}} (Ref: {{document_number}}).\n\nBest regards,\n{{business_name}}",
+            body: "Dear {{customer_name}},\n\nThank you for your payment of {{total_amount}} received on {{document_date}} (Ref: {{document_number}}).\n\nBest regards,\n{{business_name}}",
           },
         ];
         const insertEmailTpl = sqlite.prepare(`
@@ -3672,7 +3672,24 @@ export const businessMigrations = [
         }
       },
     },
+    {
+      version: 64,
+      name: "email_templates_single_currency",
+      // {{total_amount}} already includes the currency ("AED 1,050.00"); the
+      // seeded templates added {{currency}} after it, so emails said "… AED".
+      up: (sqlite) => migrateEmailTemplatesSingleCurrency(sqlite),
+    },
   ] satisfies readonly SqliteMigration[];
+
+// v64: "{{total_amount}} {{currency}}" printed the currency twice.
+export function migrateEmailTemplatesSingleCurrency(sqlite: Database.Database) {
+  sqlite.exec(`
+    UPDATE email_templates
+    SET body = REPLACE(body, '{{total_amount}} {{currency}}', '{{total_amount}}'),
+        subject = REPLACE(subject, '{{total_amount}} {{currency}}', '{{total_amount}}')
+    WHERE body LIKE '%{{total_amount}} {{currency}}%' OR subject LIKE '%{{total_amount}} {{currency}}%'
+  `);
+}
 
 // ---------------------------------------------------------------------------
 // v62: cheque types (post-dated / current) and settlement link.

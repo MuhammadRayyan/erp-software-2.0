@@ -26,10 +26,16 @@ const SUPPLIER_TOTALS_CTE = `
     WHERE document_status = 'posted'
     GROUP BY supplier_id
   ),
+  -- Net of debit notes and refunds, the same balance as the supplier statement
+  -- and getSupplierAccountingSummary (payments − refunds + debit notes).
   payment_totals AS (
-    SELECT supplier_id, SUM(released_carrying_amount_minor) AS total_paid_minor
-    FROM supplier_payments
-    WHERE document_status = 'posted'
+    SELECT supplier_id, SUM(amount_minor) AS total_paid_minor FROM (
+      SELECT supplier_id, base_amount_minor AS amount_minor FROM supplier_payments WHERE document_status = 'posted'
+      UNION ALL
+      SELECT supplier_id, base_total_minor FROM debit_notes WHERE document_status = 'posted'
+      UNION ALL
+      SELECT supplier_id, -released_carrying_amount_minor FROM supplier_refunds WHERE document_status = 'posted'
+    )
     GROUP BY supplier_id
   )
 `;

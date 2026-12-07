@@ -115,7 +115,7 @@ export function TermsSettingsManager({ businessId, sections }: { businessId: str
                       <RowActiveMenuItem id={section.id} active={section.isActive} noun={{ one: "section", many: "sections" }} setActive={(ids, value) => batchSetTermsSectionSettingsActiveAction(businessId, ids, value)} />
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
-                        permission="delete"
+                        permission="edit"
                         className="text-danger focus:text-danger"
                         onSelect={() =>
                           ask({

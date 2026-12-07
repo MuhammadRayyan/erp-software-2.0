@@ -17,7 +17,8 @@ import { inventoryErrorMessage } from "@/modules/inventory/inventory-error";
  */
 
 export function actionErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
+  // Internal codes ("PERMISSION_DENIED: …") stay in logs and tests, not on screen.
+  return error instanceof Error ? error.message.replace(/^[A-Z][A-Z_]+:\s*/, "") : fallback;
 }
 
 /** Revalidates a document list (`basePath`) and the detail pages of `ids`. */

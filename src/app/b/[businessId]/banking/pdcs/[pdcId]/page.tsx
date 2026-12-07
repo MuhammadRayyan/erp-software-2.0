@@ -7,6 +7,9 @@ import { requireModule } from "@/core/permissions/require-module";
 import { getPdc } from "@/modules/banking/pdc-service";
 import { CHEQUE_TYPE_LABELS } from "@/modules/banking/pdc-input";
 import { ChequeActions } from "@/modules/banking/cheque-actions";
+import { Callout } from "@/components/ui/callout";
+import { getInvoice } from "@/modules/sales-invoices/invoice-service";
+import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 
 export const metadata = { title: "Cheque" };
 
@@ -30,6 +33,13 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
   const partyName = isReceivable ? pdc.customerName : pdc.supplierName;
   const partyHref = partyId ? `/b/${businessId}/${isReceivable ? "customers" : "suppliers"}/${partyId}` : null;
   const invoiceId = isReceivable ? pdc.salesInvoiceId : pdc.purchaseInvoiceId;
+  // Before clearing: what the linked invoice still owes (it may have been paid or credited meanwhile).
+  const invoiceOpenMinor =
+    invoiceId && (pdc.status === "held" || pdc.status === "deposited")
+      ? Math.max(0, (isReceivable
+          ? getInvoice(businessId, user.id, invoiceId)?.balanceMinor
+          : getPurchaseInvoice(businessId, user.id, invoiceId)?.balanceMinor) ?? 0)
+      : null;
   const invoiceHref = invoiceId ? `/b/${businessId}/${isReceivable ? "sales" : "purchases"}/invoices/${invoiceId}` : null;
   const settlementHref = pdc.settlementId
     ? `/b/${businessId}/${isReceivable ? "sales/receipts" : "purchases/payments"}/${pdc.settlementId}`
@@ -60,6 +70,11 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
         <ChequeActions businessId={businessId} pdc={pdc} variant="buttons" />
       </div>
 
+      {invoiceOpenMinor !== null && invoiceOpenMinor < pdc.amountMinor && (
+        <Callout tone="warning" className="mb-5">
+          {pdc.invoiceNumber} now has {formatMoney(invoiceOpenMinor, pdc.currencyCode)} left to {isReceivable ? "receive" : "pay"}. On clearing, the rest of this cheque is kept as {isReceivable ? "customer" : "supplier"} credit.
+        </Callout>
+      )}
       <article className="rounded-lg border border-border bg-surface-raised p-5 sm:p-7">
         <dl className="grid gap-5 text-sm sm:grid-cols-2 lg:grid-cols-3">
           <Field label={isReceivable ? "Customer" : "Supplier"}>

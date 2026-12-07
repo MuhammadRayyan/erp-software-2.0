@@ -28,6 +28,8 @@ import { DocumentViewLayout } from "@/modules/document-templates/components/docu
 import { EInvoiceAttentionNotice, EInvoiceHeaderBadge, eInvoiceViewTab } from "@/modules/einvoicing/ui/einvoice-tab";
 import { eInvoiceSourceLock, getEInvoicePanel } from "@/modules/einvoicing/einvoice-service";
 import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
+import { Callout } from "@/components/ui/callout";
+import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 
 export default async function InvoiceViewPage({ params, searchParams }: { params: Promise<{ businessId: string; invoiceId: string }>; searchParams: Promise<{ notice?: string; composeEmail?: string }> }) {
   const { businessId, invoiceId } = await params;
@@ -36,6 +38,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
   const record = getInvoice(businessId, user.id, invoiceId);
   if (!record) notFound();
   const { invoice, customer, lines } = record;
+  const taxSettings = getTaxSettings(businessId, user.id);
   const currency = invoice.currencyCode;
   const linkedProjects = Array.from(new Map(lines.flatMap((line) => line.project ? [[line.project.id, line.project] as const] : [])).values());
   const showLineProjects = linkedProjects.length > 1;
@@ -178,6 +181,14 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
           approval={getLatestApprovalForEntity(businessId, user.id, "sales_invoice", invoice.id)}
         />
       </div>
+      {invoice.taxMinor > 0 && invoice.documentStatus !== "void" && (!taxSettings.vatRegistered || (taxSettings.vatRegistrationEffectiveDate && invoice.taxDate < taxSettings.vatRegistrationEffectiveDate)) && (
+        <Callout tone="warning" className="mb-5">
+          {taxSettings.vatRegistered
+            ? `This invoice charges VAT but is dated before the VAT registration date (${formatDate(taxSettings.vatRegistrationEffectiveDate!)}).`
+            : "This invoice charges VAT, but the business is not VAT-registered."}{" "}
+          Check <Link href={`/b/${businessId}/settings/tax`} className="font-medium text-primary hover:underline">Settings → Tax</Link>, or use a no-VAT tax code.
+        </Callout>
+      )}
       <EInvoiceAttentionNotice panel={eInvoice} />
       {availableCredits.length > 0 && (
         <PartyCreditBanner

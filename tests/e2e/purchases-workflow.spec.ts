@@ -56,11 +56,9 @@ test.describe('Purchases Deep Workflow Testing', () => {
 
     // 5. Convert to Purchase Invoice
     await page.getByRole('button', { name: /Create Invoice/i }).click();
-    await expect(page).toHaveURL(/.*\/purchases\/invoices\/[a-zA-Z0-9-]{10,}.*/);
-    
-    // Click Edit to open the invoice form
-    await page.getByRole('link', { name: 'Edit', exact: true }).click();
-    await expect(page).toHaveURL(/.*\/purchases\/invoices\/[a-zA-Z0-9-]{10,}\/edit/);
+    // The bill form opens prefilled from the order; the supplier's invoice number is required.
+    await expect(page).toHaveURL(/.*\/purchases\/invoices\/new\?orderId=/);
+    await page.getByLabel(/^Supplier invoice #/).fill(`SUP-${Date.now()}`);
     
     // On the Purchase Invoice form
     await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible({ timeout: 30000 });

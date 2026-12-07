@@ -369,7 +369,7 @@ export function BankRulesManager({
                             <Edit2 className="size-3.5" />
                           </Button>
                           <Button
-                            permission="delete"
+                            permission="edit"
                             variant="ghost"
                             size="sm"
                             className="h-7 w-7 p-0 text-danger hover:text-danger hover:bg-danger/10"

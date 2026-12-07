@@ -140,7 +140,7 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
         {/* Quote sections placed above the line items */}
         {data.subject && (
           <Text style={{ fontSize: fontScale.table + 0.5, marginBottom: fontScale.gap * 0.6 }}>
-            <Text style={{ fontWeight: "heavy" }}>Subject: </Text>
+            <Text style={{ fontWeight: "heavy" }}>{data.subjectLabel ?? "Subject"}: </Text>
             {data.subject}
           </Text>
         )}
@@ -200,7 +200,7 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             </View>
             </>
           ) : null}
-          {variant.showTax && settings.showTaxColumn !== false && (
+          {variant.showTax && (
             <View style={styles.totalsRow}>
               <Text style={{ fontSize: 9 }}>VAT</Text>
               <Text style={{ fontSize: 9 }}>{data.tax}</Text>

@@ -1,4 +1,5 @@
 import Link from "@/components/ui/link";
+import { findChequeForSettlement } from "@/modules/banking/pdc-service";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
@@ -36,7 +37,9 @@ export default async function SupplierPaymentViewPage({
   const primaryJournal = record.journals.find((j) => j.source_type === "supplier_payment") ?? record.journals[0];
   const creditPanel = status === "posted" ? getCreditPanelData(businessId, user.id, "supplier", "payment", paymentId) : null;
 
+  const cheque = findChequeForSettlement(businessId, user.id, "supplier_payment", paymentId);
   const flowSteps: FlowStep[] = [
+    ...(cheque ? [{ key: "cheque", label: "Cheque", documentNumber: cheque.pdcNumber, href: `/b/${businessId}/banking/pdcs/${cheque.id}`, state: "completed" as const }] : []),
     ...(record.allocations.length > 0
       ? [{
           key: "invoices",

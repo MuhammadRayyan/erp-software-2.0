@@ -56,6 +56,12 @@ for (const purchase of [false, true]) {
     const orderId = new URL(page.url()).pathname.split("/").pop()!;
     await page.getByRole("button", { name: /issue order|activate order/i }).click();
     await page.getByRole("button", { name: /convert to invoice|create invoice|create bill/i }).click();
+    if (purchase) {
+      // A bill opens prefilled from the order; the supplier's invoice number must be typed in.
+      await expect(page).toHaveURL(/\/purchases\/invoices\/new\?orderId=/);
+      await page.getByLabel(/^Supplier invoice #/).fill(`SUP-ACC-${Date.now()}`);
+      await page.getByRole("button", { name: "Save draft", exact: true }).click();
+    }
     await expect(page).toHaveURL(new RegExp(`/${area}/invoices/[a-f0-9-]{36}(?:\\?.*)?$`));
     const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
     await page.getByRole("button", { name: /post invoice|post bill/i }).click();

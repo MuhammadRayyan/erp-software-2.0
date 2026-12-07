@@ -116,7 +116,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
             <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
           </div>
         </div>
-        <SalesQuoteViewActions businessId={businessId} quoteId={quote.id} quoteNumber={quote.quoteNumber} documentStatus={quote.documentStatus} emailDefaults={emailDefaults} linkedOrder={linkedOrder ? { id: linkedOrder.id, order_number: linkedOrder.order_number } : undefined} autoOpenEmail={composeEmail === "1"} />
+        <SalesQuoteViewActions businessId={businessId} quoteId={quote.id} quoteNumber={quote.quoteNumber} documentStatus={quote.documentStatus} emailDefaults={emailDefaults} linkedOrder={linkedOrder ? { id: linkedOrder.id, order_number: linkedOrder.order_number } : undefined} linkedInvoice={!linkedOrder && record.linkedInvoices[0] ? { id: record.linkedInvoices[0].id, invoice_number: record.linkedInvoices[0].invoice_number } : undefined} autoOpenEmail={composeEmail === "1"} />
       </div>
 
       <DocumentViewLayout

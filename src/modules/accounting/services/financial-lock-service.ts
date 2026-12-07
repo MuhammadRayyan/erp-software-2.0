@@ -1,5 +1,6 @@
 import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
+import { formatDate } from "@/core/format";
 import type Database from "better-sqlite3";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
@@ -47,7 +48,7 @@ export function assertFinancialLock(sqlite: Database.Database, date: string, act
       .get() as { financial_lock_date?: string | null } | undefined;
     if (row?.financial_lock_date && date <= row.financial_lock_date) {
       throw new Error(
-        `The financial period on or before ${row.financial_lock_date} is closed. ${actionDesc} cannot be created, posted, or modified.`,
+        `The financial period on or before ${formatDate(row.financial_lock_date)} is closed. ${actionDesc} cannot be created, posted, or modified.`,
       );
     }
   } catch (err: unknown) {

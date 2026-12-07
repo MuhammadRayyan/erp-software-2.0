@@ -133,7 +133,7 @@ export default async function OverviewPage({
           icon: "bank",
           label: "Bank & Cash",
           value: formatMoney(bankBalance ?? 0, currency),
-          note: "Posted receipt balance",
+          note: "Bank and cash balance",
           caption: "as of today",
           tooltip: "Sum of posted bank and cash account balances from the general ledger.",
           href: `/b/${businessId}/banking/accounts`,
@@ -403,11 +403,11 @@ export default async function OverviewPage({
                   </div>
                   <div className="grid gap-4 p-4 sm:grid-cols-3 border-b border-border">
                     <div>
-                      <p className="text-xs text-muted-foreground">Held Receivable PDCs</p>
+                      <p className="text-xs text-muted-foreground">Cheques to Receive</p>
                       <p className="money mt-0.5 text-base font-semibold">{formatMoney(pdcSummary.heldReceivableMinor, currency)}</p>
                     </div>
                     <div>
-                      <p className="text-xs text-muted-foreground">Held Payable PDCs</p>
+                      <p className="text-xs text-muted-foreground">Cheques to Pay</p>
                       <p className="money mt-0.5 text-base font-semibold">{formatMoney(pdcSummary.heldPayableMinor, currency)}</p>
                     </div>
                     <div>

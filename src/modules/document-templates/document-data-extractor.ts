@@ -59,6 +59,9 @@ export function resolveDocumentVariant(
     "purchase-quote",
     "sales-order",
     "purchase-order",
+    // Notes print the invoice they correct in the second date line.
+    "sales-credit-note",
+    "debit-note",
   ].includes(documentType);
 
   const showTax = [
@@ -95,6 +98,32 @@ function printableDocumentSections(header: { contentSections?: unknown; termsSec
     contentSections: printableContentSections(parseContentSections(header.contentSections ?? null)),
     termsSections: printableTermsSections(parseDocumentTermsSections(header.termsSections ?? null)),
   };
+}
+
+/**
+ * Lines of a receipt / supplier payment: what it settled, what was refunded
+ * from it, and the credit still left (amount − allocated − refunded).
+ */
+function settlementRows(input: {
+  allocations: { description: string; note?: string; amountMinor: number }[];
+  refunds: { refund_number: string; date: string; amount_minor: number }[];
+  totalMinor: number;
+  allocatedMinor: number;
+  creditLabel: string;
+  emptyLabel: string;
+  currency: string;
+}) {
+  const line = (description: string, amountMinor: number, note?: string) => ({
+    description, note, quantity: "1", unitPrice: formatMoney(amountMinor, input.currency), amount: formatMoney(amountMinor, input.currency),
+  });
+  if (!input.allocations.length && !input.refunds.length) return [line(input.emptyLabel, input.totalMinor)];
+  const refundedMinor = input.refunds.reduce((sum, r) => sum + Number(r.amount_minor), 0);
+  const creditMinor = input.totalMinor - input.allocatedMinor - refundedMinor;
+  return [
+    ...input.allocations.map((a) => line(a.description, a.amountMinor, a.note)),
+    ...input.refunds.map((r) => line(`Refunded ${r.refund_number} (${formatDate(r.date)})`, Number(r.amount_minor))),
+    ...(creditMinor > 0 ? [line(input.creditLabel, creditMinor)] : []),
+  ];
 }
 
 export function buildDocumentTemplateData(
@@ -135,6 +164,7 @@ export function buildDocumentTemplateData(
     return unitId ? unitCodes.get(unitId) : undefined;
   };
   let docSubject: string | undefined = undefined;
+  let subjectLabel: string | undefined = undefined;
   let rows: Array<{
     description: string;
     note?: string;
@@ -151,6 +181,9 @@ export function buildDocumentTemplateData(
   let snapshotSellerName: string | undefined = undefined;
   let snapshotSellerAddress: string | undefined = undefined;
   let snapshotSellerTrn: string | undefined = undefined;
+  // Posted (or voided) tax documents print the seller as issued, even when no
+  // TRN was set then; drafts always print the current business details.
+  let sellerFrozen = false;
 
   if (documentType === "sales-invoice") {
     const record = getInvoice(businessId, userId, documentId);
@@ -158,6 +191,7 @@ export function buildDocumentTemplateData(
     snapshotSellerName = (record.invoice as any).sellerLegalName || undefined;
     snapshotSellerAddress = (record.invoice as any).sellerAddress || undefined;
     snapshotSellerTrn = (record.invoice as any).sellerTrn || undefined;
+    sellerFrozen = record.invoice.documentStatus !== "draft" && record.invoice.documentStatus !== "pending_approval" && (record.invoice as any).sellerLegalName != null;
     currency = record.invoice.currencyCode;
     title = "INVOICE";
     number = record.invoice.invoiceNumber;
@@ -297,8 +331,9 @@ export function buildDocumentTemplateData(
     snapshotSellerName = (record.note as any).sellerLegalName || undefined;
     snapshotSellerAddress = (record.note as any).sellerAddress || undefined;
     snapshotSellerTrn = (record.note as any).sellerTrn || undefined;
+    sellerFrozen = (record.note as any).documentStatus !== "draft" && (record.note as any).documentStatus !== "pending_approval" && (record.note as any).sellerLegalName != null;
     currency = record.note.currencyCode;
-    title = "SALES CREDIT NOTE";
+    title = "CREDIT NOTE";
     number = record.note.creditNoteNumber;
     status = (record.note as any).documentStatus;
     partyLabel = "CREDIT TO";
@@ -314,7 +349,8 @@ export function buildDocumentTemplateData(
     docNotes = (record.note as any).notes || undefined;
     docTerms = (record.note as any).terms || undefined;
     dateLabel = formatDate(record.note.date);
-    dueLabel = `Invoice: ${record.invoice.invoiceNumber}`;
+    dueLabel = `Invoice: ${record.invoice.invoiceNumber} (${formatDate(record.invoice.invoiceDate)})`;
+    if ((record.note as any).reason) { docSubject = String((record.note as any).reason); subjectLabel = "Reason"; }
     if (currency !== baseCurrency) {
       foreignDetail = `Original Rate: 1 ${currency} = ${record.note.exchangeRateToBase} ${baseCurrency} (${record.note.exchangeRateSource}, ${record.note.exchangeRateDate}) • Base Carrying Reduction: ${formatMoney(record.note.baseTotalMinor, baseCurrency)} • Base VAT: ${formatMoney(record.note.baseTaxMinor, baseCurrency)}`;
     }
@@ -355,7 +391,8 @@ export function buildDocumentTemplateData(
     docNotes = (record.note as any).notes || undefined;
     docTerms = (record.note as any).terms || undefined;
     dateLabel = formatDate(record.note.debitNoteDate);
-    dueLabel = undefined;
+    dueLabel = (record.note as any).purchaseInvoiceNumber ? `Bill: ${(record.note as any).purchaseInvoiceNumber}` : undefined;
+    if ((record.note as any).reason) { docSubject = String((record.note as any).reason); subjectLabel = "Reason"; }
     subtotalMinor = record.note.subtotalMinor;
     documentDiscount = documentDiscountSummary(record.note, record.lines);
     ({ contentSections, termsSections } = printableDocumentSections(record.note));
@@ -575,34 +612,22 @@ export function buildDocumentTemplateData(
     taxMinor = 0;
     totalMinor = Number(record.receipt.amount_minor);
 
-    if (record.allocations.length > 0) {
-      rows = record.allocations.map((alloc) => ({
+    const refunds = getBusinessDb(businessId, userId).sqlite.prepare(
+      "SELECT refund_number, date, amount_minor FROM customer_refunds WHERE receipt_id = ? AND document_status = 'posted' ORDER BY date, refund_number",
+    ).all(documentId) as { refund_number: string; date: string; amount_minor: number }[];
+    rows = settlementRows({
+      allocations: record.allocations.map((alloc) => ({
         description: `Settlement toward Invoice ${alloc.invoice_number}`,
         note: alloc.invoice_subject || undefined,
-        quantity: "1",
-        unitPrice: formatMoney(Number(alloc.amount_minor), currency),
-        amount: formatMoney(Number(alloc.amount_minor), currency),
-      }));
-      // What was received beyond the invoices (later refunds do not change the receipt).
-      const excessMinor = Number(record.receipt.amount_minor) - Number(record.receipt.total_allocated_minor);
-      if (excessMinor > 0) {
-        rows.push({
-          description: "Customer credit",
-          quantity: "1",
-          unitPrice: formatMoney(excessMinor, currency),
-          amount: formatMoney(excessMinor, currency),
-        });
-      }
-    } else {
-      rows = [
-        {
-          description: record.receipt.description || "Customer Payment Received",
-          quantity: "1",
-          unitPrice: formatMoney(totalMinor, currency),
-          amount: formatMoney(totalMinor, currency),
-        },
-      ];
-    }
+        amountMinor: Number(alloc.amount_minor),
+      })),
+      refunds,
+      totalMinor,
+      allocatedMinor: Number(record.receipt.total_allocated_minor),
+      creditLabel: "Customer credit",
+      emptyLabel: record.receipt.description ? String(record.receipt.description) : "Customer Payment Received",
+      currency,
+    });
   } else if (
     documentType === "purchase-payment" ||
     documentType === "supplier-payment" ||
@@ -630,33 +655,21 @@ export function buildDocumentTemplateData(
     taxMinor = 0;
     totalMinor = Number(record.payment.amount_minor);
 
-    if (record.allocations.length > 0) {
-      rows = record.allocations.map((alloc) => ({
+    const refunds = getBusinessDb(businessId, userId).sqlite.prepare(
+      "SELECT refund_number, date, amount_minor FROM supplier_refunds WHERE supplier_payment_id = ? AND document_status = 'posted' ORDER BY date, refund_number",
+    ).all(documentId) as { refund_number: string; date: string; amount_minor: number }[];
+    rows = settlementRows({
+      allocations: record.allocations.map((alloc) => ({
         description: `Settlement for Supplier Invoice ${alloc.internal_number}`,
-        quantity: "1",
-        unitPrice: formatMoney(Number(alloc.amount_minor), currency),
-        amount: formatMoney(Number(alloc.amount_minor), currency),
-      }));
-      // What was paid beyond the bills (later refunds do not change the payment).
-      const excessMinor = Number(record.payment.amount_minor) - Number(record.payment.total_allocated_minor);
-      if (excessMinor > 0) {
-        rows.push({
-          description: "Supplier credit",
-          quantity: "1",
-          unitPrice: formatMoney(excessMinor, currency),
-          amount: formatMoney(excessMinor, currency),
-        });
-      }
-    } else {
-      rows = [
-        {
-          description: record.payment.description || "Supplier Payment Remitted",
-          quantity: "1",
-          unitPrice: formatMoney(totalMinor, currency),
-          amount: formatMoney(totalMinor, currency),
-        },
-      ];
-    }
+        amountMinor: Number(alloc.amount_minor),
+      })),
+      refunds,
+      totalMinor,
+      allocatedMinor: Number(record.payment.total_allocated_minor),
+      creditLabel: "Supplier credit",
+      emptyLabel: record.payment.description ? String(record.payment.description) : "Supplier Payment Remitted",
+      currency,
+    });
   } else if (documentType === "payslip") {
     const record = getPayslipWithLines(businessId, userId, documentId);
     if (!record) throw new Error("Payslip not found");
@@ -728,9 +741,14 @@ export function buildDocumentTemplateData(
     /* fallback to businessName */
   }
 
-  if (snapshotSellerName) resolvedCompanyName = snapshotSellerName;
-  if (snapshotSellerAddress) resolvedCompanyAddress = snapshotSellerAddress;
-  if (snapshotSellerTrn) resolvedSellerTrn = snapshotSellerTrn;
+  if (sellerFrozen) {
+    resolvedCompanyName = snapshotSellerName || resolvedCompanyName;
+    resolvedCompanyAddress = snapshotSellerAddress;
+    resolvedSellerTrn = snapshotSellerTrn;
+  }
+  // UAE VAT: a supplier with a TRN issues "Tax Invoice" / "Tax Credit Note".
+  if (resolvedSellerTrn && documentType === "sales-invoice") title = "TAX INVOICE";
+  if (resolvedSellerTrn && documentType === "sales-credit-note") title = "TAX CREDIT NOTE";
 
   // A revision prints the original date as its date and its own date as "Revised".
   const revisable = ({ "sales-quote": salesQuoteDocument, "purchase-quote": purchaseQuoteDocument, "sales-order": salesOrderDocument, "purchase-order": purchaseOrderDocument } as Record<string, TradeDocumentConfig | undefined>)[documentType];
@@ -758,6 +776,7 @@ export function buildDocumentTemplateData(
     customerEmail: partyEmail,
     customerPhone: partyPhone,
     subject: docSubject,
+    subjectLabel,
     invoiceDate: dateLabel,
     dueDate: dueLabel,
     revisedDate: revisionDates ? formatDate(revisionDates.revisedDate) : undefined,

@@ -38,6 +38,8 @@ export interface DocumentTemplateData {
   customerPhone?: string;
   /** One-line subject printed under the party details, above the sections and lines. */
   subject?: string;
+  /** Label printed before the subject; "Subject" unless set (credit/debit notes: "Reason"). */
+  subjectLabel?: string;
   lines: DocumentTemplateLine[];
   /** Before the discount on the total when there is one. */
   subtotal: string;

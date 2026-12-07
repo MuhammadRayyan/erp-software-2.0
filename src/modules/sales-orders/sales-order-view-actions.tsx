@@ -39,7 +39,7 @@ export function SalesOrderViewActions({
   const showRevise = (documentStatus === "active" || documentStatus === "completed") && !linkedInvoice && canCreate;
   const showMakeCurrent = documentStatus === "superseded" && canEdit && canApprove;
   const showShip = inventoryEnabled && hasDeliverableItems && documentStatus === "active" && canCreateInventory;
-  const showInvoiceOrConvert = Boolean(linkedInvoice || documentStatus === "completed") || (documentStatus === "active" && canCreate);
+  const showInvoiceOrConvert = Boolean(linkedInvoice) || (documentStatus === "active" && canCreate);
   const hasExtraPrimary = showActivate || showRevise || showMakeCurrent || showShip || showInvoiceOrConvert;
   const [issuing, setIssuing] = useState(false);
   const [converting, setConverting] = useState(false);
@@ -163,7 +163,7 @@ export function SalesOrderViewActions({
                   </Link>
                 </Button>
               )}
-              {linkedInvoice || documentStatus === "completed" ? (
+              {linkedInvoice ? (
                 <Button asChild variant="secondary" className="gap-1.5 border-primary/30 text-primary hover:bg-primary/5">
                   <Link href={linkedInvoice ? `/b/${businessId}/sales/invoices/${linkedInvoice.id}` : `/b/${businessId}/sales/invoices`}>
                     <ReceiptText className="size-4 text-primary" />

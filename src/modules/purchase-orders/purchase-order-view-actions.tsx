@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { MakeRevisionCurrentButton } from "@/components/documents/make-revision-current-button";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import { cancelPurchaseOrderAction, closePurchaseOrderAction, deletePurchaseOrderAction, convertPurchaseOrderToInvoiceAction, makePurchaseOrderRevisionCurrentAction, createPurchaseOrderRevisionAction, duplicatePurchaseOrderAction, issuePurchaseOrderAction } from "./actions";
+import { cancelPurchaseOrderAction, closePurchaseOrderAction, deletePurchaseOrderAction, makePurchaseOrderRevisionCurrentAction, createPurchaseOrderRevisionAction, duplicatePurchaseOrderAction, issuePurchaseOrderAction } from "./actions";
 import type { PurchaseOrderStatus } from "./purchase-order-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { useState } from "react";
@@ -32,7 +32,7 @@ export function PurchaseOrderViewActions({
   const showRevise = (status === "issued" || status === "closed") && !linkedInvoice && canCreate;
   const showMakeCurrent = status === "superseded" && canEdit && canApprove;
   const showReceive = status === "issued" && inventoryEnabled && hasReceivableItems && canCreateInventory;
-  const showConvertOrLinked = Boolean(linkedInvoice || status === "closed") || (status === "issued" && canCreate);
+  const showConvertOrLinked = Boolean(linkedInvoice) || (status === "issued" && canCreate);
   const hasExtraPrimary = showIssue || showRevise || showMakeCurrent || showReceive || showConvertOrLinked;
   const [issuing, setIssuing] = useState(false);
   const [converting, setConverting] = useState(false);
@@ -75,17 +75,11 @@ export function PurchaseOrderViewActions({
     }
   };
 
-  const handleConvert = async () => {
+  // The bill form opens prefilled from the order; the supplier's own invoice
+  // number has to be typed in before it can be saved.
+  const handleConvert = () => {
     setConverting(true);
-    try {
-      const result = await convertPurchaseOrderToInvoiceAction(businessId, orderId);
-      if (result.error) throw new Error(result.error);
-      toast.success("Purchase invoice created.");
-      router.push(`/b/${businessId}/purchases/invoices/${result.invoiceId}`);
-    } catch (err: any) {
-      toast.error(err.message);
-      setConverting(false);
-    }
+    router.push(`/b/${businessId}/purchases/invoices/new?orderId=${orderId}`);
   };
 
   return (
@@ -153,7 +147,7 @@ export function PurchaseOrderViewActions({
                   <Link href={`/b/${businessId}/purchases/goods-receipts/new?orderId=${orderId}`}><PackagePlus className="size-4 mr-2" /> Receive Goods</Link>
                 </Button>
               )}
-              {linkedInvoice || status === "closed" ? (
+              {linkedInvoice ? (
                 <Button asChild variant="secondary" className="gap-1.5 border-primary/30 text-primary hover:bg-primary/5">
                   <Link href={linkedInvoice ? `/b/${businessId}/purchases/invoices/${linkedInvoice.id}` : `/b/${businessId}/purchases/invoices`}>
                     <ReceiptText className="size-4 text-primary" />

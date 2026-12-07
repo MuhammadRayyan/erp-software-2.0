@@ -66,7 +66,10 @@ export function FormDefaultsEditor({
   const [showLineNumber, setShowLineNumber] = useState(initial.showLineNumber ?? false);
   const [showDescription, setShowDescription] = useState(initial.showDescription ?? true);
   const [showTaxCode, setShowTaxCode] = useState(initial.showTaxCode ?? true);
-  const [defaultPaymentTermsDays, setDefaultPaymentTermsDays] = useState(initial.defaultPaymentTermsDays ?? 0);
+  // Empty = no default (the business's default payment term applies); 0 = due immediately.
+  const [defaultPaymentTermsDays, setDefaultPaymentTermsDays] = useState(
+    initial.defaultPaymentTermsDays === undefined || initial.defaultPaymentTermsDays === null ? "" : String(initial.defaultPaymentTermsDays),
+  );
   const [defaultNotes, setDefaultNotes] = useState(initial.defaultNotes ?? "");
   const [defaultTerms, setDefaultTerms] = useState(initial.defaultTerms ?? "");
   const [saving, setSaving] = useState(false);
@@ -80,7 +83,7 @@ export function FormDefaultsEditor({
         showLineNumber,
         showDescription,
         showTaxCode,
-        defaultPaymentTermsDays: defaultPaymentTermsDays > 0 ? defaultPaymentTermsDays : undefined,
+        defaultPaymentTermsDays: defaultPaymentTermsDays.trim() === "" ? undefined : Math.min(365, Math.max(0, Math.round(Number(defaultPaymentTermsDays)) || 0)),
         defaultNotes,
         defaultTerms,
       });
@@ -165,7 +168,7 @@ export function FormDefaultsEditor({
                 max="365"
                 value={defaultPaymentTermsDays}
                 disabled={!canEdit}
-                onChange={(e) => setDefaultPaymentTermsDays(Number(e.target.value))}
+                onChange={(e) => setDefaultPaymentTermsDays(e.target.value)}
                 className="mt-1.5 h-9 w-32 rounded-md border border-border bg-surface px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               />
             </div>

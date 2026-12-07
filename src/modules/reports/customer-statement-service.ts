@@ -65,7 +65,8 @@ export function getCustomerStatement(
       'sales_invoice' AS source_type, i.id AS source_id,
       'Sales Invoice ' || i.invoice_number AS description, i.reference,
       i.currency_code, i.total_minor AS debit_minor, 0 AS credit_minor,
-      i.base_total_minor AS base_debit_minor, 0 AS base_credit_minor
+      i.base_total_minor AS base_debit_minor, 0 AS base_credit_minor,
+      0 AS sort_rank, i.created_at AS sort_at
     FROM sales_invoices i
     WHERE i.customer_id = ? AND i.document_status = 'posted'
     UNION ALL
@@ -73,7 +74,8 @@ export function getCustomerStatement(
       'receipt' AS source_type, r.id AS source_id,
       'Customer Receipt ' || r.receipt_number AS description, r.reference,
       r.currency_code, 0 AS debit_minor, r.amount_minor AS credit_minor,
-      0 AS base_debit_minor, r.base_amount_minor AS base_credit_minor
+      0 AS base_debit_minor, r.base_amount_minor AS base_credit_minor,
+      2 AS sort_rank, r.created_at AS sort_at
     FROM receipts r
     WHERE r.customer_id = ? AND r.document_status = 'posted'
     UNION ALL
@@ -81,7 +83,8 @@ export function getCustomerStatement(
       'sales_credit_note' AS source_type, scn.id AS source_id,
       'Sales Credit Note ' || scn.credit_note_number AS description, scn.reference,
       scn.currency_code, 0 AS debit_minor, scn.total_minor AS credit_minor,
-      0 AS base_debit_minor, scn.base_total_minor AS base_credit_minor
+      0 AS base_debit_minor, scn.base_total_minor AS base_credit_minor,
+      1 AS sort_rank, scn.created_at AS sort_at
     FROM sales_credit_notes scn
     WHERE scn.customer_id = ? AND scn.document_status = 'posted'
     UNION ALL
@@ -89,10 +92,12 @@ export function getCustomerStatement(
       'customer_refund' AS source_type, cr.id AS source_id,
       'Customer Refund ' || cr.refund_number AS description, cr.reference,
       cr.currency_code, cr.amount_minor AS debit_minor, 0 AS credit_minor,
-      cr.released_carrying_amount_minor AS base_debit_minor, 0 AS base_credit_minor
+      cr.released_carrying_amount_minor AS base_debit_minor, 0 AS base_credit_minor,
+      3 AS sort_rank, cr.created_at AS sort_at
     FROM customer_refunds cr
     WHERE cr.customer_id = ? AND cr.document_status = 'posted'
-    ORDER BY date, entry_number
+    -- Same-day entries: documents first, then what settles them, refunds last.
+    ORDER BY date, sort_rank, sort_at, entry_number
   `).all(customerId, customerId, customerId, customerId) as Omit<CustomerStatementRow, "balanceMinor">[];
 
   const filtered = options.currencyCode
