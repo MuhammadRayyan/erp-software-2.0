@@ -81,6 +81,12 @@ Released 2026-11-30 after the owner's dev-server test ([EINVOICING_PLAN.md 6.7](
 - **Rollback**: migrations are one-way; rolling the image back to a release before v53 needs the pre-deploy backup.
 - **Dev-server test data**: e-invoices created in the mock environment can be reset by turning e-invoicing off (sent mock documents return to Ready).
 
+## Cheques, subject, email templates (business schema v62–v64)
+
+- **v62** rebuilds `post_dated_cheques` (adds `cheque_type`, `receipt_id`, `supplier_payment_id`) with foreign keys off and links cheques cleared before it to their receipts / payments by reference (void ones are skipped). Rolling back past v62 needs the pre-deploy backup.
+- **v63** adds `subject` to sales quotes, orders and invoices (nullable, safe for older code) and renames the default receipt email templates from "Payment Receipt …" to "Receipt …"; edited templates are left alone.
+- **v64** only rewrites saved email templates (`{{total_amount}} {{currency}}` → `{{total_amount}}`); safe to roll back.
+
 ## Sections on every document (business schema v60)
 
 v60 adds `content_sections` and `terms_sections` to sales orders, invoices, credit notes, purchase quotes, orders, invoices and debit notes, and moves each document's notes and terms into sections (Notes / Terms & Conditions), keeping the plain text in `terms` and clearing `notes`. Documents locked by an issued e-invoice are left unchanged. Rolling back past v60 needs the pre-deploy backup (older code would show these documents without their notes).

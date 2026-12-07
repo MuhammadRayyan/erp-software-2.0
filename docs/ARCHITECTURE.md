@@ -15,7 +15,7 @@ flowchart LR
   NextApp --> Proxy["Request Proxy (src/proxy.ts)"]
   NextApp --> SysDB[("System SQLite\ndata/system/system.sqlite\nSchema v7 · 10 tables")]
   NextApp --> Pool["Business DB LRU Pool (MAX_CONNECTIONS=12)"]
-  Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v52 · 99 tables")]
+  Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v64 · 103 tables")]
   NextApp --> PdfPool["Pooled Headless Chrome\n(incognito, no-JS, offline interceptor)"]
   NextApp --> ZipStream["yazl Streaming ZIP\n(Backups & Batch PDFs)"]
 ```
@@ -33,7 +33,7 @@ flowchart LR
 | Store | Location | Schema Version | Verified Drizzle Footprint | Migration Source |
 | :--- | :--- | :---: | :--- | :--- |
 | **System DB** | `data/system/system.sqlite` | **7** | 10 tables, 79 columns, 10 indexes | [system.ts](../src/core/db/migrations/system.ts) |
-| **Business DB** (per workspace) | `data/businesses/<directoryKey>/business.sqlite` | **50** | 99 tables, 1531 columns, 224 indexes | [business-migrations.ts](../src/core/db/business-migrations.ts) |
+| **Business DB** (per workspace) | `data/businesses/<directoryKey>/business.sqlite` | **64** | 103 tables, 1663 columns, 237 indexes | [business-migrations.ts](../src/core/db/business-migrations.ts) |
 
 - **Migrations are hand-written TypeScript** (no `drizzle-kit`): the migrated database is the source of truth and the Drizzle schema files mirror it for typed queries.
 - **Schema verification**: `npm run check:schema` (CI static job) migrates a fresh temporary data directory, seeds a business, and fails if the Drizzle definitions differ from SQLite in tables, columns, indexes (name, column order, unique, partial) or inline UNIQUE constraints, or if foreign keys are violated. `npm run db:verify-schema` runs the same comparison against `ERP_DATA_DIR`.
@@ -66,6 +66,9 @@ flowchart LR
   - **Business v52** (`distinct_delivery_note_prefix`): delivery notes move to `DEL-` where they shared `DN-` with debit notes.
   - **Business v53** (`einvoicing_phase1_outbox_and_source_locks`): `report_due_date`, `rejection_stage` on `einvoice_documents`; `idempotency_key`, `payload_hash` on `einvoice_submissions`; `asp_config_json` on e-invoice settings; `inventory_items.service_accounting_code`; `einvoice_mock_transmissions`; source-document lock triggers.
   - **Business v61** (`refunds_from_payments_and_allocation_removals`): `customer_refunds.receipt_id` / `supplier_refunds.supplier_payment_id` (a refund comes from a note or a payment, exactly one); `credit_allocation_removals` keeps each un-applied allocation.
+  - **Business v62** (`cheque_types_and_settlement_link`): rebuilds `post_dated_cheques` with `cheque_type` (`post_dated` / `current`) and `receipt_id` / `supplier_payment_id` (the receipt or payment its clearing created); back-links cheques cleared before v62 by their reference.
+  - **Business v63** (`sales_document_subject`): `subject` on `sales_quotes`, `sales_orders`, `sales_invoices`; default receipt email templates renamed "Receipt …".
+  - **Business v64** (`email_templates_single_currency`): removes the duplicated `{{currency}}` after `{{total_amount}}` in saved email templates.
   - **Business v39** (`statement_match_items`): `bank_statement_match_items`, one row per book entry matched to a statement line, so one bank deposit can clear several receipts (and vice versa).
 
 ---
@@ -109,7 +112,7 @@ flowchart LR
   - **UAE VAT 201 & TRN Validation**: 15-digit UAE TRN validation ([trn-validation.ts](../src/modules/tax/trn-validation.ts); the mod-10 check is the app's own heuristic, while `meetsPintAeTrnRule()` applies the e-invoicing rule ibr-132-ae: starts with 1, ends with 03), supply emirate attribution, reverse charge handling, VAT periods/adjustments/snapshots/audit trail, and FTA Audit File (**FAF**) export (`src/modules/tax/faf-service.ts`).
   - **Import VAT**: purchase lines with an import code are self-assessed like reverse charge (supplier owed the net; output VAT in VAT201 Box 6, recoverable input in Box 10). The VAT period page shows the VAT201 box view.
   - **Payroll & WPS**: UAE EOSB gratuity computation, monthly gratuity accrual to an EOSB provision (`payroll/gratuity`; idempotent per month, drawn down by gratuity payslip lines), pay runs, payslips + GL posting, and MOHRE **WPS `.SIF`** file generation (`src/modules/payroll/services/wps-service.ts`).
-  - **Treasury & Banking**: Bank rules auto-categorization, statement reconciliation, and Post-Dated Cheques (**PDC**) lifecycle (`held -> deposited -> cleared | bounced | cancelled`) with clearing GL accounts (`acct-pdc-receivable-1120`, `acct-pdc-payable-2020`).
+  - **Treasury & Banking**: Bank rules auto-categorization, statement reconciliation, and cheque register (post-dated and current cheques, received or issued; `held -> deposited -> cleared | bounced`, or `cancelled` while held). Cheques stay off the ledger until cleared; clearing creates the receipt / supplier payment on the clearing date and links it (`post_dated_cheques.receipt_id` / `supplier_payment_id`), and voiding that settlement returns the cheque to deposited. Cheques registered before Nov 2026 keep their original journal at receipt through the clearing accounts (`acct-pdc-receivable-1120`, `acct-pdc-payable-2020`).
   - **Migration**: Universal Manager.io `.manager` backup inspector and business importer (`src/modules/migration/manager-importer.ts`).
   - **UAE e-invoicing (PINT AE 1.0.4)** ([src/modules/einvoicing/](../src/modules/einvoicing/), plan in [EINVOICING_PLAN.md](EINVOICING_PLAN.md), as built in section 6.6):
     - *Snapshot at posting*: `outbox/document-service.ts#recordEInvoiceAtPosting()` runs in a savepoint inside the posting transaction of sales invoices and credit notes (and amendments, tax recodes, voids). It builds the versioned canonical model (`domain/canonical.ts`) from the document and master data (`mapping/`), decides applicability (`mapping/applicability.ts`), applies the readiness rules (`readiness/rules.ts`, shared with the forms), generates UBL through the version registry (`pint-ae/registry.ts` → `v1.0.4/xml-generator.ts`) and stores everything on `einvoice_documents`. Failures are recorded, never thrown. Nothing is created while e-invoicing is off.
