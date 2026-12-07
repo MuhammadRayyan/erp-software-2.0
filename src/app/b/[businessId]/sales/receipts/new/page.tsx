@@ -44,8 +44,8 @@ export default async function NewReceiptPage({
 
   return (
     <div className="page-container">
-      <Link href={invoiceId ? `/b/${businessId}/sales/invoices/${invoiceId}` : `/b/${businessId}/sales/invoices`} className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" /> {selected?.invoiceNumber ?? "Sales Invoices"}
+      <Link href={invoiceId ? `/b/${businessId}/sales/invoices/${invoiceId}` : `/b/${businessId}/sales/receipts`} className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="size-4" /> {selected?.invoiceNumber ?? "Receipts"}
       </Link>
       <div className="mb-7">
         <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />

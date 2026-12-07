@@ -133,7 +133,7 @@ test("Top-Down Verification: Settings Changes Trigger Downstream Business Logic 
   // Attempting transaction on or before lock date must throw
   assert.throws(
     () => assertFinancialLock(sqlite, "2026-06-15", "Sales Invoice"),
-    /The financial period on or before 2026-06-30 is closed/,
+    /The financial period on or before 30 Jun 2026 is closed/,
     "Transaction before lock date should be rejected"
   );
   // Transaction strictly after lock date must succeed

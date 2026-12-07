@@ -91,7 +91,7 @@ export function moveTermsSectionSetting(businessId: string, userId: string, id: 
 
 /** Sections are only deleted when unused names matter; documents keep their own copy of the text. */
 export function deleteTermsSectionSetting(businessId: string, userId: string, id: string) {
-  assertMutationPermission(businessId, userId, "settings", "delete");
+  assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
   sqlite.prepare("DELETE FROM document_terms_sections WHERE id = ?").run(id);
 }

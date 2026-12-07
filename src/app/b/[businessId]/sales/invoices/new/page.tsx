@@ -1,5 +1,6 @@
 
 
+import { defaultPaymentTermDays } from "@/modules/payment-terms/payment-terms-service";
 import Link from "@/components/ui/link";
 import { ContactRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -104,7 +105,7 @@ export default async function NewInvoicePage({
     ? Number(rawCustTerms)
     : (rawDefTerms !== null && rawDefTerms !== undefined)
       ? Number(rawDefTerms)
-      : 30;
+      : (defaultPaymentTermDays(businessId, getBusinessTodayIso()) ?? 30);
   const due = new Date(today);
   due.setUTCDate(due.getUTCDate() + termDays);
   const iso = (date: Date) => date.toISOString().slice(0, 10);

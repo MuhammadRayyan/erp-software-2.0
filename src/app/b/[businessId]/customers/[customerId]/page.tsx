@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { formatDate, formatMoney, getBusinessTodayIso, getBusinessDateIso } from "@/core/format";
 import { getPartyCreditOverview } from "@/modules/settlement/party-credit-service";
 import { PartyCreditOverview } from "@/modules/settlement/party-credit-overview";
 import { requireModule } from "@/core/permissions/require-module";
@@ -49,7 +49,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
       ]}
     />
     <div className="page-header">
-      <div><h1 className="page-title mb-2 flex items-center gap-2">{customer.name} {!customer.isActive && <Badge tone="neutral">Inactive</Badge>}</h1><p className="page-description">Added {formatDate(customer.createdAt.slice(0, 10))}</p></div>
+      <div><h1 className="page-title mb-2 flex items-center gap-2">{customer.name} {!customer.isActive && <Badge tone="neutral">Inactive</Badge>}</h1><p className="page-description">Added {formatDate(getBusinessDateIso(customer.createdAt))}</p></div>
       <div className="flex flex-wrap gap-2"><Button press permission={"edit"} asChild variant="secondary"><Link href={`/b/${businessId}/customers/${customerId}/edit`}><Pencil className="size-4" /> Edit</Link></Button><Button asChild variant="secondary"><Link href={`/b/${businessId}/customers/${customerId}/statement`}><ScrollText className="size-4" /> Statement</Link></Button></div>
     </div>
     <section aria-label="Customer accounting summary" className="mb-5 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3"><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Outstanding</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.outstandingMinor, currency)}</p></div><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Total Invoiced</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.totalInvoicedMinor, currency)}</p></div><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Total Received</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.totalReceivedMinor, currency)}</p></div></section>

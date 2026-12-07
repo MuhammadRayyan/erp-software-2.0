@@ -113,7 +113,7 @@ test("business imports respect the owner's business quota", () => {
     .run();
   assert.doesNotThrow(() => assertBusinessQuota(limitedId));
   createBusiness({ name: "Only Business", country: "AE", currency: "AED", financialYearStartMonth: 1 }, limitedId);
-  assert.throws(() => assertBusinessQuota(limitedId), /QUOTA_EXCEEDED/);
+  assert.throws(() => assertBusinessQuota(limitedId), /reached your limit of/);
 });
 
 test("an entry that lies about its size is cut off while inflating", async () => {

@@ -134,7 +134,7 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
         {/* Quote sections placed above the line items */}
         {data.subject && (
           <Text style={{ fontSize: fontScale.table + 0.5, marginBottom: fontScale.gap * 0.6 }}>
-            <Text style={{ fontWeight: "heavy" }}>Subject: </Text>
+            <Text style={{ fontWeight: "heavy" }}>{data.subjectLabel ?? "Subject"}: </Text>
             {data.subject}
           </Text>
         )}
@@ -192,7 +192,7 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
             </View>
             </>
           ) : null}
-          {variant.showTax && settings.showTaxColumn !== false && (
+          {variant.showTax && (
             <View style={localStyles.totalsRow}>
               <Text style={{ color: "#71717a", fontSize: 8.5 }}>VAT</Text>
               <Text style={{ fontSize: 8.5 }}>{data.tax}</Text>

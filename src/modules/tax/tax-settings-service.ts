@@ -81,9 +81,10 @@ export function updateTaxSettings(
     if (existingProfile) {
       sqlite
         .prepare(
-          `UPDATE business_profile SET state_or_emirate = COALESCE(?, state_or_emirate), updated_at = ? WHERE id = 'default'`,
+          // A cleared supply emirate (still VAT-registered) clears the address emirate too.
+          `UPDATE business_profile SET state_or_emirate = CASE WHEN ? = 1 THEN ? ELSE COALESCE(?, state_or_emirate) END, updated_at = ? WHERE id = 'default'`,
         )
-        .run(normalizedSupplyEmirate, now);
+        .run(data.vatRegistered && !normalizedSupplyEmirate ? 1 : 0, normalizedSupplyEmirate, normalizedSupplyEmirate, now);
     } else {
       sqlite
         .prepare(`

@@ -49,12 +49,13 @@ export type PurchaseInvoiceStatus = "draft" | "pending_approval" | "posted" | "v
 export type PurchasePaymentStatus = "unpaid" | "partially_paid" | "paid" | "overdue";
 export type PurchaseInvoiceIntent = "draft" | "submit_approval" | "post";
 
-function deriveStatus(documentStatus: PurchaseInvoiceStatus, totalMinor: number, paidMinor: number, dueDate: string): PurchasePaymentStatus | null {
+/** `settledMinor` includes debit notes; only `paymentsMinor` (supplier payments) makes a bill "partially paid". */
+function deriveStatus(documentStatus: PurchaseInvoiceStatus, totalMinor: number, settledMinor: number, dueDate: string, paymentsMinor: number = settledMinor): PurchasePaymentStatus | null {
   if (documentStatus !== "posted") return null;
-  const balance = Math.max(0, totalMinor - paidMinor);
+  const balance = Math.max(0, totalMinor - settledMinor);
   if (balance === 0) return "paid";
   if (dueDate < getBusinessTodayIso()) return "overdue";
-  return paidMinor > 0 ? "partially_paid" : "unpaid";
+  return paymentsMinor > 0 ? "partially_paid" : "unpaid";
 }
 
 export function paidForPurchaseInvoice(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string) {
@@ -137,6 +138,8 @@ const PURCHASE_SETTLEMENT_CTE = `
 `;
 
 const PURCHASE_PAID_FOREIGN_EXPR = "COALESCE(pa.foreign_minor, 0) + COALESCE(da.foreign_minor, 0)";
+/** Supplier payments only (debit notes lower the balance but are not payments). */
+const PURCHASE_PAYMENTS_FOREIGN_EXPR = "COALESCE(pa.foreign_minor, 0)";
 
 export type PurchaseInvoiceListFilters = {
   status?: string;
@@ -194,6 +197,7 @@ function buildPurchaseInvoiceWhere(
   const { isVoidFilter } = pushInvoiceStatusConditions(filters?.status, {
     tableAlias: "pi",
     allocatedExpr: PURCHASE_PAID_FOREIGN_EXPR,
+    paymentsExpr: PURCHASE_PAYMENTS_FOREIGN_EXPR,
     businessToday,
     conditions,
     values,
@@ -335,7 +339,7 @@ export function listPurchaseInvoices(
     total: "pi.total_minor",
     balance: `CASE WHEN pi.document_status = 'posted' THEN MAX(0, pi.total_minor - (${PURCHASE_PAID_FOREIGN_EXPR})) ELSE 0 END`,
     document: "pi.document_status",
-    payment: `CASE WHEN pi.document_status <> 'posted' THEN 5 WHEN pi.total_minor <= (${PURCHASE_PAID_FOREIGN_EXPR}) THEN 4 WHEN pi.due_date < '${businessToday}' THEN 1 WHEN (${PURCHASE_PAID_FOREIGN_EXPR}) > 0 THEN 2 ELSE 3 END`,
+    payment: `CASE WHEN pi.document_status <> 'posted' THEN 5 WHEN pi.total_minor <= (${PURCHASE_PAID_FOREIGN_EXPR}) THEN 4 WHEN pi.due_date < '${businessToday}' THEN 1 WHEN (${PURCHASE_PAYMENTS_FOREIGN_EXPR}) > 0 THEN 2 ELSE 3 END`,
   };
   const orderByClause = resolveSortSql(
     filters?.sort,
@@ -357,7 +361,8 @@ export function listPurchaseInvoices(
     )
     SELECT pi.*, s.name AS supplier_name, cur.minor_unit AS currency_minor_unit,
       COALESCE(ip.project_ids, pi.project_id) AS project_ids,
-      (${PURCHASE_PAID_FOREIGN_EXPR}) AS paid_minor
+      (${PURCHASE_PAID_FOREIGN_EXPR}) AS paid_minor,
+      (${PURCHASE_PAYMENTS_FOREIGN_EXPR}) AS payments_minor
     FROM purchase_invoices pi
     INNER JOIN suppliers s ON s.id = pi.supplier_id
     INNER JOIN currencies cur ON cur.code = pi.currency_code
@@ -374,7 +379,7 @@ export function listPurchaseInvoices(
     project_ids: string | null; document_status: PurchaseInvoiceStatus; subtotal_minor: number;
     tax_minor: number; total_minor: number; base_total_minor: number; currency_code: string; currency_minor_unit: number;
     exchange_rate_to_base: string; exchange_rate_date: string; exchange_rate_source: string;
-    created_at: string; updated_at: string; paid_minor: number;
+    created_at: string; updated_at: string; paid_minor: number; payments_minor: number;
   }[];
   const referencedProjectIds = Array.from(
     new Set(rows.flatMap((row) => row.project_ids?.split(",").filter(Boolean) ?? [])),
@@ -394,7 +399,7 @@ export function listPurchaseInvoices(
       projectIds,
       projectNames: projectIds.map((id) => projectById.get(id) ?? id),
       balanceMinor: row.document_status === "posted" ? Math.max(0, row.total_minor - row.paid_minor) : 0,
-      paymentStatus: deriveStatus(row.document_status, row.total_minor, row.paid_minor, row.due_date),
+      paymentStatus: deriveStatus(row.document_status, row.total_minor, row.paid_minor, row.due_date, row.payments_minor),
     };
   });
 }
@@ -458,7 +463,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     }),
     paidMinor,
     balanceMinor: header.invoice.documentStatus === "posted" ? Math.max(0, header.invoice.totalMinor - paidMinor) : 0,
-    paymentStatus: deriveStatus(header.invoice.documentStatus, header.invoice.totalMinor, paidMinor, header.invoice.dueDate),
+    paymentStatus: deriveStatus(header.invoice.documentStatus, header.invoice.totalMinor, paidMinor, header.invoice.dueDate, payments.reduce((sum, row) => sum + Number(row.allocated_minor), 0)),
     payments: payments.map((row) => ({ id: row.id, paymentNumber: row.payment_number, date: row.date, reference: row.reference, allocatedMinor: row.allocated_minor })),
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,

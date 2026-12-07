@@ -1,4 +1,5 @@
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
+import { defaultPaymentTermDays } from "@/modules/payment-terms/payment-terms-service";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
@@ -63,7 +64,7 @@ export default async function NewPurchaseInvoicePage({
     ? Number(rawSuppTerms)
     : (rawDefTerms !== null && rawDefTerms !== undefined)
       ? Number(rawDefTerms)
-      : 30;
+      : (defaultPaymentTermDays(businessId, getBusinessTodayIso()) ?? 30);
   const due = new Date(today);
   due.setUTCDate(due.getUTCDate() + termDays);
   const iso = (date: Date) => date.toISOString().slice(0, 10);

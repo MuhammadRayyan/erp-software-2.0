@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useRef, useState } from "react";
 import Link from "@/components/ui/link";
 import { Download, FileUp, LoaderCircle, Trash2 } from "lucide-react";
@@ -16,9 +17,22 @@ type Attachment = { id: string; original_name: string; mime_type: string; size_b
 
 export function ProjectNotes({ businessId, projectId, notes }: { businessId: string; projectId: string; notes: Note[] }) {
   const [body, setBody] = useState(""); const [pending, setPending] = useState(false); const [error, setError] = useState(""); const router = useRouter();
+  const { ask, dialog: confirmDialog } = useConfirmDialog();
   async function add() { setPending(true); setError(""); const result = await addProjectNoteAction(businessId, projectId, { body }); setPending(false); if (result.error) return setError(result.error); setBody(""); toast.success("Project note added."); router.refresh(); }
-  async function remove(noteId: string) { const result = await deleteProjectNoteAction(businessId, projectId, noteId); if (result.error) return toast.error(result.error); toast.success("Project note deleted."); router.refresh(); }
-  return <div className="space-y-4"><div><label htmlFor="project-note" className="text-[13px] font-medium">Add a note</label><Textarea id="project-note" rows={3} value={body} onChange={(event) => setBody(event.target.value)} className="mt-1.5" placeholder="Record a concise project update…" />{error && <p role="alert" className="field-error">{error}</p>}<div className="mt-2 flex justify-end"><Button size="sm" onClick={add} disabled={pending || !body.trim()}>{pending && <LoaderCircle className="size-4 animate-spin" />} Add Note</Button></div></div>{notes.length ? <div className="divide-y divide-border border-y border-border">{notes.map((note) => <article key={note.id} className="group py-3"><div className="flex items-start justify-between gap-3"><div><p className="whitespace-pre-wrap text-sm leading-6">{note.body}</p><p className="mt-1 text-xs text-muted-foreground">{formatDate(note.created_at)}</p></div><Button variant="ghost" size="icon" aria-label="Delete project note" onClick={() => remove(note.id)}><Trash2 className="size-4 text-muted-foreground" /></Button></div></article>)}</div> : <p className="text-sm text-muted-foreground">No project notes yet.</p>}</div>;
+  function remove(noteId: string) {
+    ask({
+      title: "Delete this note?",
+      confirmLabel: "Delete note",
+      tone: "danger",
+      onConfirm: async () => {
+        const result = await deleteProjectNoteAction(businessId, projectId, noteId);
+        if (result.error) throw new Error(result.error);
+        toast.success("Project note deleted.");
+        router.refresh();
+      },
+    });
+  }
+  return <div className="space-y-4">{confirmDialog}<div><label htmlFor="project-note" className="text-[13px] font-medium">Add a note</label><Textarea id="project-note" rows={3} value={body} onChange={(event) => setBody(event.target.value)} className="mt-1.5" />{error && <p role="alert" className="field-error">{error}</p>}<div className="mt-2 flex justify-end"><Button size="sm" onClick={add} disabled={pending || !body.trim()}>{pending && <LoaderCircle className="size-4 animate-spin" />} Add Note</Button></div></div>{notes.length ? <div className="divide-y divide-border border-y border-border">{notes.map((note) => <article key={note.id} className="group py-3"><div className="flex items-start justify-between gap-3"><div><p className="whitespace-pre-wrap text-sm leading-6">{note.body}</p><p className="mt-1 text-xs text-muted-foreground">{formatDate(note.created_at)}</p></div><Button variant="ghost" size="icon" aria-label="Delete project note" onClick={() => remove(note.id)}><Trash2 className="size-4 text-muted-foreground" /></Button></div></article>)}</div> : <p className="text-sm text-muted-foreground">No project notes yet.</p>}</div>;
 }
 
 export function ProjectFiles({ businessId, projectId, attachments }: { businessId: string; projectId: string; attachments: Attachment[] }) {

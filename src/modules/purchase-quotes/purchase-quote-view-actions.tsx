@@ -47,7 +47,7 @@ export function PurchaseQuoteViewActions({
   // Only the current, issued revision can be revised, and only while nothing is made from it yet.
   const showRevise = (documentStatus === "sent" || documentStatus === "accepted" || documentStatus === "rejected") && !linkedOrder && canCreate;
   const showMakeCurrent = documentStatus === "superseded" && canEdit && canApprove;
-  const showConvertOrLinked = Boolean(linkedOrder || documentStatus === "accepted") || (documentStatus === "sent" && canCreate);
+  const showConvertOrLinked = Boolean(linkedOrder) || (documentStatus === "sent" && canCreate);
   const hasExtraPrimary = showIssue || showRevise || showMakeCurrent || showConvertOrLinked;
   const [issuing, setIssuing] = useState(false);
   const [converting, setConverting] = useState(false);
@@ -184,7 +184,7 @@ export function PurchaseQuoteViewActions({
               {showMakeCurrent && (
                 <MakeRevisionCurrentButton documentNumber={quoteNumber} action={() => makePurchaseQuoteRevisionCurrentAction(businessId, quoteId)} />
               )}
-              {linkedOrder || documentStatus === "accepted" ? (
+              {linkedOrder ? (
                 <Button asChild variant="secondary" className="gap-1.5 border-primary/30 text-primary hover:bg-primary/5">
                   <Link href={linkedOrder ? `/b/${businessId}/purchases/orders/${linkedOrder.id}` : `/b/${businessId}/purchases/orders`}>
                     <ShoppingCart className="size-4 text-primary" />

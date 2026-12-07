@@ -278,8 +278,10 @@ export function updateBusinessProfile(
     if (hasTaxId || hasEmirate) {
       const nextTrn = hasTaxId ? (normalizedTaxId ?? null) : (taxRow?.trn ?? null);
       const emirateSlug = hasEmirate ? normalizeEmirateToSlug(data.stateOrEmirate) : undefined;
-      // A non-emirate region (foreign address) leaves the supply emirate unchanged.
-      const nextSupplyEmirate = hasEmirate ? (emirateSlug ?? taxRow?.default_supply_emirate ?? null) : (taxRow?.default_supply_emirate ?? null);
+      // A non-emirate region (foreign address) leaves the supply emirate unchanged;
+      // clearing the emirate clears it too, so the two stay in sync both ways.
+      const clearedEmirate = hasEmirate && !String(data.stateOrEmirate ?? "").trim();
+      const nextSupplyEmirate = clearedEmirate ? null : hasEmirate ? (emirateSlug ?? taxRow?.default_supply_emirate ?? null) : (taxRow?.default_supply_emirate ?? null);
       try {
         sqlite
           .prepare(`

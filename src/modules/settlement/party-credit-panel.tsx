@@ -14,7 +14,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { DialogClose, DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useActionPermission } from "@/components/permissions-provider";
-import { formatDate, formatMoney } from "@/core/format";
+import { formatDate, formatMoney, getBusinessDateIso } from "@/core/format";
 import { minorToCurrencyInput } from "@/modules/currency/conversion";
 import {
   applyPartyCreditAction,
@@ -152,7 +152,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
                   <td>
                     Removed from <Link className="tabular hover:underline" href={`/b/${businessId}/${text.documentPath}/${row.documentId}`}>{row.documentNumber}</Link>
                   </td>
-                  <td>{formatDate(row.removedAt.slice(0, 10))}</td>
+                  <td>{formatDate(getBusinessDateIso(row.removedAt))}</td>
                   <td className="money text-right line-through">{money(row.amountMinor)}</td>
                   <td />
                 </tr>

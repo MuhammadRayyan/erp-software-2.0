@@ -117,7 +117,7 @@ export function ProjectStakeholders({
                 <th>Client / Stakeholder</th>
                 <th>Project Role</th>
                 <th className="text-right!">Share %</th>
-                <th className="text-right!">Invoiced (Net)</th>
+                <th className="text-right!">Invoiced</th>
                 <th className="text-right!">Collected</th>
                 <th className="text-right!">Outstanding</th>
                 <th><span className="sr-only">Actions</span></th>

@@ -204,7 +204,7 @@ export function DocumentPaperSheet({
 
         {data.subject && (
           <p className="pb-4 text-sm text-slate-800">
-            <span className="font-semibold">Subject:</span> {data.subject}
+            <span className="font-semibold">{data.subjectLabel ?? "Subject"}:</span> {data.subject}
           </p>
         )}
 
@@ -315,7 +315,7 @@ export function DocumentPaperSheet({
               </div>
               </>
             ) : null}
-            {variant.showTax && settings.showTaxColumn !== false && (
+            {variant.showTax && (
               <div className="flex justify-between py-1 text-slate-600">
                 <span>VAT</span>
                 <span className="font-mono font-semibold text-slate-900">{data.tax}</span>

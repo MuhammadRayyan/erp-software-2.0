@@ -163,8 +163,8 @@ export default async function ProjectViewPage({ params, searchParams }: { params
             </div>
           </dl>
           <dl aria-label="Project operational metrics" className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
-            <Metric label="Quoted" value={operational.metrics.quotedMinor} currency={currency} />
-            <Metric label="Ordered" value={operational.metrics.orderedMinor} currency={currency} />
+            <Metric label="Quoted (net)" value={operational.metrics.quotedMinor} currency={currency} />
+            <Metric label="Ordered (net)" value={operational.metrics.orderedMinor} currency={currency} />
             <Metric label="Invoiced (net)" value={operational.metrics.invoicedMinor} currency={currency} />
             <Metric label="Collected" value={operational.metrics.collectedMinor} currency={currency} />
             <Metric label="Outstanding" value={operational.metrics.outstandingMinor} currency={currency} />
@@ -179,12 +179,12 @@ export default async function ProjectViewPage({ params, searchParams }: { params
                 <div className="rounded-md bg-surface px-3 py-3">
                   <dt className="text-xs text-muted-foreground">Revenue budget</dt>
                   <dd className="money mt-1 font-semibold">{project.budgetRevenueMinor === null ? "Not set" : formatMoney(project.budgetRevenueMinor, currency)}</dd>
-                  <p className="money mt-1 text-xs text-muted-foreground">Variance {project.budgetRevenueMinor === null ? "—" : formatMoney(project.budgetRevenueMinor - project.revenueMinor, currency)}</p>
+                  <p className="money mt-1 text-xs text-muted-foreground">Remaining {project.budgetRevenueMinor === null ? "—" : formatMoney(project.budgetRevenueMinor - project.revenueMinor, currency)}</p>
                 </div>
                 <div className="rounded-md bg-surface px-3 py-3">
                   <dt className="text-xs text-muted-foreground">Cost budget</dt>
                   <dd className="money mt-1 font-semibold">{project.budgetCostMinor === null ? "Not set" : formatMoney(project.budgetCostMinor, currency)}</dd>
-                  <p className="money mt-1 text-xs text-muted-foreground">Variance {project.budgetCostMinor === null ? "—" : formatMoney(project.budgetCostMinor - project.costMinor, currency)}</p>
+                  <p className="money mt-1 text-xs text-muted-foreground">Remaining {project.budgetCostMinor === null ? "—" : formatMoney(project.budgetCostMinor - project.costMinor, currency)}</p>
                 </div>
               </dl>
             </section>

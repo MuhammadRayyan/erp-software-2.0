@@ -63,6 +63,8 @@ export function pushInvoiceStatusConditions(
   options: {
     tableAlias: string;
     allocatedExpr: string;
+    /** Settled by payments only (no credit/debit notes): decides "partially paid". Defaults to allocatedExpr. */
+    paymentsExpr?: string;
     businessToday: string;
     conditions: string[];
     values: Array<string | number>;
@@ -74,6 +76,7 @@ export function pushInvoiceStatusConditions(
   }
 
   const { tableAlias, allocatedExpr, businessToday, conditions, values } = options;
+  const paymentsExpr = options.paymentsExpr ?? allocatedExpr;
   switch (normalizedStatus) {
     case "document:draft":
       conditions.push(`${tableAlias}.document_status = 'draft'`);
@@ -98,13 +101,13 @@ export function pushInvoiceStatusConditions(
     case "payment:unpaid":
       conditions.push(`${tableAlias}.document_status = 'posted'`);
       conditions.push(`${tableAlias}.total_minor > (${allocatedExpr})`);
-      conditions.push(`(${allocatedExpr}) = 0`);
+      conditions.push(`(${paymentsExpr}) = 0`);
       conditions.push(`${tableAlias}.due_date >= ?`);
       values.push(businessToday);
       return { normalizedStatus, isVoidFilter: false };
     case "payment:partially_paid":
       conditions.push(`${tableAlias}.document_status = 'posted'`);
-      conditions.push(`(${allocatedExpr}) > 0`);
+      conditions.push(`(${paymentsExpr}) > 0`);
       conditions.push(`${tableAlias}.total_minor > (${allocatedExpr})`);
       conditions.push(`${tableAlias}.due_date >= ?`);
       values.push(businessToday);
@@ -263,6 +266,8 @@ export const SALES_ALLOCATED_CTE = `
 `;
 
 export const SALES_ALLOCATED_FOREIGN_EXPR = "COALESCE(ra.foreign_minor, 0) + COALESCE(ca.foreign_minor, 0)";
+/** Settled by receipts only (credit notes reduce the balance but are not payments). */
+export const SALES_PAID_FOREIGN_EXPR = "COALESCE(ra.foreign_minor, 0)";
 export const SALES_ALLOCATED_BASE_EXPR = "COALESCE(ra.base_minor, 0) + COALESCE(ca.base_minor, 0)";
 
 

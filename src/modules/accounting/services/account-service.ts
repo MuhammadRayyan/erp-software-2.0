@@ -219,12 +219,15 @@ export function getSalesAccountOptions(businessId: string, userId: string) {
  */
 export function getBankAccountOptions(businessId: string, userId: string) {
   const rows = getBusinessDb(businessId, userId).sqlite
-    .prepare("SELECT ledger_account_id, currency_code FROM bank_accounts")
-    .all() as { ledger_account_id: string; currency_code: string }[];
+    .prepare("SELECT ledger_account_id, currency_code, name, is_active FROM bank_accounts ORDER BY name")
+    .all() as { ledger_account_id: string; currency_code: string; name: string; is_active: number }[];
   const currencyByLedger = new Map(rows.map((row) => [row.ledger_account_id, row.currency_code]));
+  // Show the names people gave their bank/cash accounts (e.g. "QA Bank"), not the ledger account's.
+  const namesByLedger = new Map<string, string[]>();
+  for (const row of rows) if (row.is_active) namesByLedger.set(row.ledger_account_id, [...(namesByLedger.get(row.ledger_account_id) ?? []), row.name]);
   return listAccounts(businessId, userId)
     .filter((account) => account.isActive && ["bank", "cash"].includes(account.subtype))
-    .map((account) => ({ ...account, currencyCode: currencyByLedger.get(account.id) ?? null }));
+    .map((account) => ({ ...account, name: namesByLedger.get(account.id)?.join(" / ") ?? account.name, currencyCode: currencyByLedger.get(account.id) ?? null }));
 }
 
 export function getExpenseAccountOptions(businessId: string, userId: string) {
