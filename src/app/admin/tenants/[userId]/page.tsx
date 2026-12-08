@@ -1,28 +1,26 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireSuperAdmin } from "@/core/auth/session";
-import { getTenantDetails } from "@/core/admin/tenant-service";
+import { getTenantDetails, listBusinessesWithStats } from "@/core/admin/tenant-service";
 import { TenantDetailView } from "./tenant-detail-view";
 
-export const metadata = {
-  title: "Tenant Details | Admin Control Panel",
-};
+export const metadata = { title: "Account | Platform admin" };
 
-export default async function TenantDetailPage({
-  params,
-}: {
-  params: Promise<{ userId: string }>;
-}) {
+export default async function TenantDetailPage({ params }: { params: Promise<{ userId: string }> }) {
   await requireSuperAdmin();
   const { userId } = await params;
   const details = getTenantDetails(userId);
+  if (!details) notFound();
+  // Platform admins aren't accounts; they're managed on the admins page.
+  if (details.user.isSuperAdmin) redirect("/admin/admins");
 
-  if (!details) {
-    notFound();
-  }
+  const owned = new Map(details.businesses.map((b) => [b.id, b]));
+  const businessRows = listBusinessesWithStats({ includeStorageBytes: false })
+    .filter((b) => owned.has(b.id))
+    .map((b) => ({ ...b, storageBytes: owned.get(b.id)!.storageBytes, storageFormatted: owned.get(b.id)!.storageFormatted }));
 
   return (
-    <main className="page-container max-w-7xl py-6 space-y-6">
-      <TenantDetailView initialDetails={details} />
-    </main>
+    <div className="page-container max-w-5xl space-y-5">
+      <TenantDetailView details={details} businessRows={businessRows} />
+    </div>
   );
 }

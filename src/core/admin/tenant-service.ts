@@ -13,7 +13,7 @@ import {
   systemLogs,
   users,
 } from "@/core/db/system-schema";
-import { parseModules } from "@/core/permissions/permissions";
+import { moduleKeys, parseAllowedModules, parseModules, type ModuleKey } from "@/core/permissions/permissions";
 
 export function getBusinessStorageBytes(directoryKey: string): number {
   try {
@@ -29,17 +29,38 @@ export function getBusinessStorageBytes(directoryKey: string): number {
 }
 
 import { formatBytes } from "@/core/format";
+import { getAppBaseUrl } from "@/core/config/app-url";
+import { createPasswordResetToken, generateInvitationLink, revokeUserSignInLinks, userHasPassword } from "@/core/permissions/invitation-service";
+import { sendAccountWelcomeEmail, sendPasswordResetEmail } from "@/modules/email/system-email-service";
+import { getGlobalEmailConfigStatus } from "@/modules/email/email-driver";
+
+const EMAIL_NOT_SET_UP = "Platform email isn't set up.";
+
+/** False on a server with no mailbox (the dev log driver only prints emails to the console). */
+export function isPlatformEmailLive() {
+  return getGlobalEmailConfigStatus().configured;
+}
 export { formatBytes };
 
-export const createTenantSchema = z.object({
-  name: z.string().trim().min(2, "Name must be at least 2 characters."),
-  email: z.string().trim().email("Invalid email address.").transform((val) => val.toLowerCase()),
-  password: z.string().min(8, "Password must be at least 8 characters."),
-  maxBusinesses: z.coerce.number().int().min(1, "Max businesses must be at least 1.").default(3),
-  maxUsers: z.coerce.number().int().min(1, "Max sub-users must be at least 1.").default(5),
-});
+export const createTenantSchema = z
+  .object({
+    name: z.string().trim().min(2, "Name must be at least 2 characters."),
+    email: z.string().trim().email("Invalid email address.").transform((val) => val.toLowerCase()),
+    /** true (default): email a link so the owner sets their own password. */
+    sendInvite: z.boolean().default(false),
+    /** Required when sendInvite is false. */
+    password: z.string().optional(),
+    maxBusinesses: z.coerce.number().int().min(1, "Max businesses must be at least 1.").default(3),
+    maxUsers: z.coerce.number().int().min(1, "Max sub-users must be at least 1.").default(5),
+    /** Omitted or every module = no limit. */
+    modules: z.array(z.string()).optional(),
+  })
+  .refine((v) => v.sendInvite || (v.password?.length ?? 0) >= 8, {
+    message: "Password must be at least 8 characters.",
+    path: ["password"],
+  });
 
-export type CreateTenantInput = z.infer<typeof createTenantSchema>;
+export type CreateTenantInput = z.input<typeof createTenantSchema>;
 
 export type TenantSummaryRow = {
   id: string;
@@ -55,6 +76,10 @@ export type TenantSummaryRow = {
   subUsersCount: number;
   storageBytes: number;
   storageFormatted: string;
+  /** null = every module allowed */
+  allowedModuleCount: number | null;
+  /** Created with an invite and hasn't set a password yet. */
+  invited: boolean;
 };
 
 export type AdminBusinessSummaryRow = {
@@ -108,6 +133,7 @@ type AdminDirectorySnapshot = {
   ownedNonTrashByUser: Map<string, (typeof businesses.$inferSelect)[]>;
   legacyOwnedByUser: Map<string, (typeof businesses.$inferSelect)[]>;
   accountHolders: (typeof users.$inferSelect)[];
+  userIdsWithPassword: Set<string>;
 };
 
 function getCachedStorageBytes(
@@ -130,6 +156,11 @@ function loadAdminDirectorySnapshot(): AdminDirectorySnapshot {
   const allUsers = db.select().from(users).orderBy(desc(users.createdAt)).all();
   const allBusinesses = db.select().from(businesses).orderBy(desc(businesses.createdAt)).all();
   const allMemberships = db.select().from(memberships).all();
+  const userIdsWithPassword = new Set(
+    db.select({ userId: authAccounts.userId, password: authAccounts.password }).from(authAccounts).all()
+      .filter((a) => Boolean(a.password))
+      .map((a) => a.userId),
+  );
 
   const userById = new Map<string, typeof users.$inferSelect>();
   for (const user of allUsers) {
@@ -195,7 +226,8 @@ function loadAdminDirectorySnapshot(): AdminDirectorySnapshot {
   // Filter for Account Holders (Super-Admin, Tenant Admins, or Users who own at least one business).
   // Sub-users / team members invited to a business without ownership or tenant admin rights are excluded.
   const accountHolders = allUsers.filter((u) => {
-    if (u.isSuperAdmin || u.isTenantAdmin) return true;
+    if (u.isSuperAdmin) return false;
+    if (u.isTenantAdmin) return true;
     if ((ownedNonTrashByUser.get(u.id)?.length ?? 0) > 0) return true;
     return (legacyOwnedByUser.get(u.id)?.length ?? 0) > 0;
   });
@@ -210,6 +242,7 @@ function loadAdminDirectorySnapshot(): AdminDirectorySnapshot {
     ownedNonTrashByUser,
     legacyOwnedByUser,
     accountHolders,
+    userIdsWithPassword,
   };
 }
 
@@ -252,6 +285,8 @@ function buildTenantSummaryRows(
       subUsersCount: subUserIds.size,
       storageBytes,
       storageFormatted: formatBytes(storageBytes),
+      allowedModuleCount: u.allowedModulesJson ? parseAllowedModules(u.allowedModulesJson).length : null,
+      invited: !snapshot.userIdsWithPassword.has(u.id),
     };
   });
 }
@@ -411,6 +446,10 @@ export type TenantDetails = {
     maxUsers: number;
     createdAt: number;
     createdByUserId: string | null;
+    /** null = every module allowed */
+    allowedModules: ModuleKey[] | null;
+    /** Hasn't set a password yet. */
+    invited: boolean;
   };
   businesses: {
     id: string;
@@ -509,6 +548,8 @@ export function getTenantDetails(tenantUserId: string): TenantDetails | null {
       maxUsers: user.maxUsers ?? 5,
       createdAt: user.createdAt instanceof Date ? user.createdAt.getTime() : Number(user.createdAt),
       createdByUserId: user.createdByUserId ?? null,
+      allowedModules: user.allowedModulesJson ? parseAllowedModules(user.allowedModulesJson) : null,
+      invited: !db.select().from(authAccounts).where(eq(authAccounts.userId, user.id)).all().some((a) => Boolean(a.password)),
     },
     businesses: businessList,
     subUsers,
@@ -516,69 +557,65 @@ export function getTenantDetails(tenantUserId: string): TenantDetails | null {
 }
 
 export async function createTenantAccount(
-  rawInput: CreateTenantInput,
+  rawInput: z.input<typeof createTenantSchema>,
   superAdminUserId: string
 ) {
   const input = createTenantSchema.parse(rawInput);
   const db = getSystemDb();
   const sqlite = getSystemSqlite();
 
-  // 1. Verify super admin
   const superAdmin = db.select().from(users).where(eq(users.id, superAdminUserId)).get();
   if (!superAdmin || !superAdmin.isSuperAdmin) {
     throw new Error("PERMISSION_DENIED: Only super-administrators can provision tenant accounts.");
   }
 
-  // 2. Check for duplicate email
   const existing = db.select().from(users).where(eq(users.email, input.email)).get();
   if (existing) {
     throw new Error(`DUPLICATE_EMAIL: A user with email '${input.email}' already exists.`);
   }
 
-  // 3. Hash password
-  const hashedPassword = await hashPassword(input.password);
-
+  const hashedPassword = input.sendInvite ? null : await hashPassword(input.password!);
   const userId = crypto.randomUUID();
-  const accountId = crypto.randomUUID();
   const now = Date.now();
   const isoNow = new Date().toISOString();
+  const allowed = input.modules ? moduleKeys.filter((m) => m === "settings" || input.modules!.includes(m)) : [...moduleKeys];
+  const allowedJson = allowed.length === moduleKeys.length ? null : JSON.stringify(allowed);
 
   sqlite.transaction(() => {
     sqlite
       .prepare(`
         INSERT INTO user (
           id, name, email, emailVerified, createdAt, updatedAt,
-          is_super_admin, status, max_businesses, max_users, is_tenant_admin, created_by_user_id
-        ) VALUES (?, ?, ?, 1, ?, ?, 0, 'active', ?, ?, 1, ?)
+          is_super_admin, status, max_businesses, max_users, is_tenant_admin, created_by_user_id, allowed_modules_json
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?, ?, 1, ?, ?)
       `)
-      .run(userId, input.name, input.email, now, now, input.maxBusinesses, input.maxUsers, superAdminUserId);
+      .run(userId, input.name, input.email, hashedPassword ? 1 : 0, now, now, input.maxBusinesses, input.maxUsers, superAdminUserId, allowedJson);
+
+    if (hashedPassword) {
+      sqlite
+        .prepare(`
+          INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt)
+          VALUES (?, ?, 'credential', ?, ?, ?, ?)
+        `)
+        .run(crypto.randomUUID(), userId, userId, hashedPassword, now, now);
+    }
 
     sqlite
-      .prepare(`
-        INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt)
-        VALUES (?, ?, 'credential', ?, ?, ?, ?)
-      `)
-      .run(accountId, userId, userId, hashedPassword, now, now);
-
-    sqlite
-      .prepare(`
-        INSERT OR IGNORE INTO user_settings (user_id, theme_font, theme_size)
-        VALUES (?, 'inter', 'normal')
-      `)
+      .prepare(`INSERT OR IGNORE INTO user_settings (user_id, theme_font, theme_size) VALUES (?, 'inter', 'normal')`)
       .run(userId);
 
     sqlite
-      .prepare(`
-        INSERT INTO system_logs (id, level, message, user_id, created_at)
-        VALUES (?, 'info', ?, ?, ?)
-      `)
+      .prepare(`INSERT INTO system_logs (id, level, message, user_id, created_at) VALUES (?, 'info', ?, ?, ?)`)
       .run(
         crypto.randomUUID(),
-        `Created tenant account holder '${input.name}' (${input.email}) with limits: max ${input.maxBusinesses} businesses, max ${input.maxUsers} users. Provisioned by ${superAdmin.email}`,
+        `Created account '${input.name}' (${input.email}): ${input.maxBusinesses} businesses, ${input.maxUsers} team members, modules ${allowedJson ? allowed.join(", ") : "all"}. ${input.sendInvite ? "Invite emailed" : "Password set"} by ${superAdmin.email}`,
         superAdminUserId,
         isoNow
       );
   })();
+
+  let invite: { link: string; emailSent: boolean; emailError?: string } | undefined;
+  if (input.sendInvite) invite = await sendAccountInvite(userId);
 
   return {
     id: userId,
@@ -587,7 +624,64 @@ export async function createTenantAccount(
     maxBusinesses: input.maxBusinesses,
     maxUsers: input.maxUsers,
     status: "active" as const,
+    invite,
   };
+}
+
+/** Email (or re-email) the set-your-password link to an account that hasn't signed in yet. */
+export async function sendAccountInvite(userId: string) {
+  const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
+  if (!user) throw new Error("Account not found.");
+  if (user.status === "suspended") throw new Error("Reactivate the account before sending an invite.");
+  const link = generateInvitationLink(user.id, null, user.email);
+  const token = new URL(link).searchParams.get("token") ?? "";
+  if (!isPlatformEmailLive()) return { link, emailSent: false, emailError: EMAIL_NOT_SET_UP };
+  const sent = await sendAccountWelcomeEmail({ to: user.email, ownerName: user.name, inviteToken: token });
+  return { link, emailSent: sent.success, emailError: sent.error };
+}
+
+export async function resendAccountInvite(tenantUserId: string, superAdminUserId: string) {
+  const db = getSystemDb();
+  const superAdmin = db.select().from(users).where(eq(users.id, superAdminUserId)).get();
+  if (!superAdmin?.isSuperAdmin) throw new Error("PERMISSION_DENIED: Only a platform admin can send invites.");
+  const target = db.select().from(users).where(eq(users.id, tenantUserId)).get();
+  if (!target) throw new Error("Account not found.");
+  if (userHasPassword(target.id)) throw new Error("This person has already set their password. Send a reset link instead.");
+  const result = await sendAccountInvite(tenantUserId);
+  db.insert(systemLogs)
+    .values({
+      id: crypto.randomUUID(),
+      level: "info",
+      message: `Invite ${result.emailSent ? "emailed" : "link created (email failed)"} for '${target.name}' (${target.email}) by ${superAdmin.email}`,
+      userId: superAdminUserId,
+      createdAt: new Date().toISOString(),
+    })
+    .run();
+  return result;
+}
+
+/** Email a password reset link to an account (sent from the platform mailbox). */
+export async function sendAccountPasswordReset(tenantUserId: string, superAdminUserId: string) {
+  const db = getSystemDb();
+  const superAdmin = db.select().from(users).where(eq(users.id, superAdminUserId)).get();
+  if (!superAdmin?.isSuperAdmin) throw new Error("PERMISSION_DENIED: Only a platform admin can send reset links.");
+  const target = db.select().from(users).where(eq(users.id, tenantUserId)).get();
+  if (!target) throw new Error("Account not found.");
+  if (!userHasPassword(target.id)) return { ...(await resendAccountInvite(tenantUserId, superAdminUserId)), kind: "invite" as const };
+  const { token } = createPasswordResetToken(target.email);
+  const sent = isPlatformEmailLive()
+    ? await sendPasswordResetEmail({ to: target.email, userName: target.name, resetToken: token })
+    : { success: false, error: EMAIL_NOT_SET_UP, actionUrl: `${getAppBaseUrl()}/reset-password?token=${encodeURIComponent(token)}` };
+  db.insert(systemLogs)
+    .values({
+      id: crypto.randomUUID(),
+      level: "info",
+      message: `Password reset link ${sent.success ? "emailed" : "created (email failed)"} for '${target.name}' (${target.email}) by ${superAdmin.email}`,
+      userId: superAdminUserId,
+      createdAt: new Date().toISOString(),
+    })
+    .run();
+  return { link: sent.actionUrl, emailSent: sent.success, emailError: sent.error, kind: "reset" as const };
 }
 
 export function updateTenantQuotas(
@@ -710,14 +804,24 @@ export async function resetTenantPassword(
   const now = new Date().toISOString();
 
   getSystemSqlite().transaction(() => {
-    // Update password in account table
-    db.update(authAccounts)
-      .set({
-        password: hashedPassword,
-        updatedAt: new Date(now),
-      })
-      .where(eq(authAccounts.userId, tenantUserId))
-      .run();
+    // Invited accounts have no credential row yet: create it.
+    const existing = db.select({ id: authAccounts.id }).from(authAccounts).where(eq(authAccounts.userId, tenantUserId)).get();
+    if (existing) {
+      db.update(authAccounts).set({ password: hashedPassword, updatedAt: new Date(now) }).where(eq(authAccounts.id, existing.id)).run();
+    } else {
+      db.insert(authAccounts)
+        .values({
+          id: crypto.randomUUID(),
+          accountId: tenantUserId,
+          providerId: "credential",
+          userId: tenantUserId,
+          password: hashedPassword,
+          createdAt: new Date(now),
+          updatedAt: new Date(now),
+        })
+        .run();
+    }
+    db.update(users).set({ emailVerified: true, updatedAt: new Date(now) }).where(eq(users.id, tenantUserId)).run();
 
     // Revoke all existing sessions so tenant must sign in with new credentials
     db.delete(sessions).where(eq(sessions.userId, tenantUserId)).run();
@@ -732,13 +836,14 @@ export async function resetTenantPassword(
       })
       .run();
   })();
+  revokeUserSignInLinks(tenantUserId);
 
   return { success: true };
 }
 
 export function listSystemAuditLogs(limit = 100) {
   const db = getSystemDb();
-  return db
+  const rows = db
     .select({
       id: systemLogs.id,
       level: systemLogs.level,
@@ -751,4 +856,81 @@ export function listSystemAuditLogs(limit = 100) {
     .orderBy(desc(systemLogs.createdAt))
     .limit(limit)
     .all();
+  const userIds = new Set(rows.map((r) => r.userId).filter(Boolean) as string[]);
+  const businessIds = new Set(rows.map((r) => r.businessId).filter(Boolean) as string[]);
+  const people = new Map(
+    db.select({ id: users.id, name: users.name, email: users.email }).from(users).all()
+      .filter((u) => userIds.has(u.id))
+      .map((u) => [u.id, u]),
+  );
+  const names = new Map(
+    db.select({ id: businesses.id, name: businesses.name }).from(businesses).all()
+      .filter((b) => businessIds.has(b.id))
+      .map((b) => [b.id, b.name]),
+  );
+  return rows.map((r) => ({
+    ...r,
+    actorName: r.userId ? people.get(r.userId)?.name ?? null : null,
+    actorEmail: r.userId ? people.get(r.userId)?.email ?? null : null,
+    businessName: r.businessId ? names.get(r.businessId) ?? null : null,
+  }));
+}
+
+/**
+ * Set which modules a tenant's businesses may use. Passing every module stores NULL
+ * (no limit), so modules added to the product later are on by default.
+ */
+export function updateTenantModules(tenantUserId: string, modules: string[], superAdminUserId: string) {
+  const db = getSystemDb();
+  const superAdmin = db.select().from(users).where(eq(users.id, superAdminUserId)).get();
+  if (!superAdmin || !superAdmin.isSuperAdmin) {
+    throw new Error("PERMISSION_DENIED: Only the platform admin can change module access.");
+  }
+  const tenant = db.select().from(users).where(eq(users.id, tenantUserId)).get();
+  if (!tenant) throw new Error("Account not found.");
+  if (tenant.isSuperAdmin) throw new Error("The platform admin always has every module.");
+
+  const allowed = moduleKeys.filter((m) => m === "settings" || modules.includes(m));
+  const stored = allowed.length === moduleKeys.length ? null : JSON.stringify(allowed);
+  const now = new Date().toISOString();
+
+  getSystemSqlite().transaction(() => {
+    db.update(users).set({ allowedModulesJson: stored, updatedAt: new Date(now) }).where(eq(users.id, tenantUserId)).run();
+    db.insert(systemLogs)
+      .values({
+        id: crypto.randomUUID(),
+        level: "info",
+        message: `Module access for '${tenant.name}' (${tenant.email}) set to ${stored ? allowed.join(", ") : "all modules"} by ${superAdmin.email}`,
+        userId: superAdminUserId,
+        createdAt: now,
+      })
+      .run();
+  })();
+
+  return { success: true, allowedModules: stored ? allowed : null };
+}
+
+const superAdminVisitCache = new Map<string, number>();
+
+/** Record that the platform admin opened a tenant's business (at most once an hour per business). */
+export function recordSuperAdminBusinessVisit(businessId: string, businessName: string, superAdmin: { id: string; email: string }) {
+  const key = `${superAdmin.id}:${businessId}`;
+  const now = Date.now();
+  if ((superAdminVisitCache.get(key) ?? 0) > now - 60 * 60 * 1000) return;
+  superAdminVisitCache.set(key, now);
+  try {
+    getSystemDb()
+      .insert(systemLogs)
+      .values({
+        id: crypto.randomUUID(),
+        level: "info",
+        message: `Platform admin ${superAdmin.email} opened business '${businessName}'`,
+        businessId,
+        userId: superAdmin.id,
+        createdAt: new Date(now).toISOString(),
+      })
+      .run();
+  } catch {
+    // Logging must never block opening the business.
+  }
 }

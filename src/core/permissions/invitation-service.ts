@@ -38,6 +38,31 @@ function findTokenRow(kind: TokenKind, token: string) {
   return undefined;
 }
 
+/** True once the user has a sign-in password (the single test for "has set up their account"). */
+export function userHasPassword(userId: string) {
+  return getSystemDb().select({ password: authAccounts.password }).from(authAccounts).where(eq(authAccounts.userId, userId)).all()
+    .some((a) => Boolean(a.password));
+}
+
+/**
+ * Invalidate every outstanding invite and reset link for a user. Call whenever
+ * their password is set another way or their privileges change, so an old
+ * link held by someone else can't be used to take the account over.
+ */
+export function revokeUserSignInLinks(userId: string) {
+  const db = getSystemDb();
+  for (const row of db.select().from(verifications).all()) {
+    if (!row.identifier.startsWith("invite:") && !row.identifier.startsWith("reset-password:")) continue;
+    try {
+      if ((JSON.parse(row.value) as { userId?: string }).userId === userId) {
+        db.delete(verifications).where(eq(verifications.id, row.id)).run();
+      }
+    } catch {
+      // ignore malformed rows
+    }
+  }
+}
+
 function deleteToken(kind: TokenKind, token: string) {
   getSystemDb().delete(verifications).where(inArray(verifications.identifier, tokenIdentifierCandidates(kind, token))).run();
 }
@@ -45,7 +70,8 @@ function deleteToken(kind: TokenKind, token: string) {
 
 export interface InvitationPayload {
   userId: string;
-  businessId: string;
+  /** null for an account-owner invite sent by the platform admin (no business yet). */
+  businessId: string | null;
   email: string;
 }
 
@@ -58,7 +84,7 @@ export interface PasswordResetPayload {
 /**
  * Generate a cryptographically secure token and persist in verification table.
  */
-export function createInvitationToken(userId: string, businessId: string, email: string): string {
+export function createInvitationToken(userId: string, businessId: string | null, email: string): string {
   const token = crypto.randomBytes(32).toString("hex");
   const identifier = tokenIdentifier("invite", token);
   const now = Date.now();
@@ -82,7 +108,7 @@ export function createInvitationToken(userId: string, businessId: string, email:
   for (const inv of existingInvites) {
     try {
       const data = JSON.parse(inv.value) as InvitationPayload;
-      if (data.userId === userId && data.businessId === businessId) {
+      if (data.userId === userId && (data.businessId ?? null) === businessId) {
         db.delete(verifications).where(eq(verifications.id, inv.id)).run();
       }
     } catch {
@@ -107,7 +133,7 @@ export function createInvitationToken(userId: string, businessId: string, email:
 /**
  * Generate a full invitation link with cryptographic token.
  */
-export function generateInvitationLink(userId: string, businessId: string, email: string): string {
+export function generateInvitationLink(userId: string, businessId: string | null, email: string): string {
   const token = createInvitationToken(userId, businessId, email);
   const baseUrl = getAppBaseUrl();
   return `${baseUrl}/accept-invite?token=${encodeURIComponent(token)}`;
@@ -145,6 +171,20 @@ export function verifyInvitationToken(token: string) {
       return { valid: false, error: "This account has been suspended. Please contact your system administrator." };
     }
 
+    if (!payload.businessId) {
+      return {
+        valid: true,
+        data: {
+          userId: user.id,
+          email: user.email,
+          name: user.name,
+          businessId: null as string | null,
+          businessName: null as string | null,
+          emailVerified: user.emailVerified,
+        },
+      };
+    }
+
     const business = db.select().from(businesses).where(eq(businesses.id, payload.businessId)).get();
     if (!business) {
       return { valid: false, error: "The associated business was not found." };
@@ -156,8 +196,8 @@ export function verifyInvitationToken(token: string) {
         userId: user.id,
         email: user.email,
         name: user.name,
-        businessId: business.id,
-        businessName: business.name,
+        businessId: business.id as string | null,
+        businessName: business.name as string | null,
         emailVerified: user.emailVerified,
       },
     };
@@ -183,12 +223,25 @@ export async function completeInvitation(token: string, name: string, password: 
     throw new Error("Password must be at least 8 characters long.");
   }
 
+  const { userId, businessId, email } = verified.data;
+  // An invite only sets up an account that has no password yet. Once a password
+  // exists (set by the user, an admin or a reset), old invite links are dead.
+  if (userHasPassword(userId)) {
+    deleteToken("invite", token);
+    throw new Error("This account is already set up. Sign in, or use Forgot password.");
+  }
+
   const hashedPassword = await hashPassword(password);
   const db = getSystemDb();
-  const { userId, businessId, email } = verified.data;
   const now = Date.now();
 
   getSystemSqlite().transaction(() => {
+    // Single use: the token row must still exist inside this transaction.
+    const removed = getSystemSqlite()
+      .prepare(`DELETE FROM verification WHERE identifier IN (?, ?)`)
+      .run(tokenIdentifier("invite", token), `invite:${token.trim()}`);
+    if (removed.changes === 0) throw new Error("This invitation link has already been used.");
+
     // 1. Update user profile
     db.update(users)
       .set({
@@ -234,19 +287,22 @@ export async function completeInvitation(token: string, name: string, password: 
       .onConflictDoNothing()
       .run();
 
-    // 4. Invalidate invitation token
-    deleteToken("invite", token);
+    // 4. Sign out any existing sessions for this user.
+    db.delete(sessions).where(eq(sessions.userId, userId)).run();
   })();
+  revokeUserSignInLinks(userId);
 
-  recordActivity(businessId, {
-    userId,
-    action: "updated",
-    entityType: "user_access",
-    entityId: userId,
-    entityNumber: cleanName,
-    summary: `Team member ${cleanName} (${email}) completed invitation registration and password setup`,
-    details: { targetUserId: userId, email },
-  });
+  if (businessId) {
+    recordActivity(businessId, {
+      userId,
+      action: "updated",
+      entityType: "user_access",
+      entityId: userId,
+      entityNumber: cleanName,
+      summary: `Team member ${cleanName} (${email}) completed invitation registration and password setup`,
+      details: { targetUserId: userId, email },
+    });
+  }
 
   return {
     userId,
@@ -424,6 +480,7 @@ export async function completePasswordReset(token: string, newPassword: string) 
     // 4. Invalidate reset token
     deleteToken("reset-password", token);
   })();
+  revokeUserSignInLinks(userId);
 
   if (businessId) {
     recordActivity(businessId, {

@@ -22,6 +22,7 @@ export const users = sqliteTable("user", {
   maxUsers: integer("max_users").notNull().default(5),
   isTenantAdmin: integer("is_tenant_admin", { mode: "boolean" }).notNull().default(false),
   createdByUserId: text("created_by_user_id"),
+  allowedModulesJson: text("allowed_modules_json"),
 }, (table) => [index("user_created_by_user_idx").on(table.createdByUserId)]);
 
 export const userSettings = sqliteTable("user_settings", {
@@ -163,3 +164,11 @@ export const systemLogs = sqliteTable(
   ],
 );
 
+
+/** Platform-wide settings (key → JSON value) managed by platform admins. */
+export const platformSettings = sqliteTable("platform_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  updatedByUserId: text("updated_by_user_id"),
+});

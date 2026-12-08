@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import Link from "@/components/ui/link";
 
 export function LoginForm({
-  redirectTo = "/businesses",
+  redirectTo = "/",
   initialEmail = "",
 }: {
   redirectTo?: string;
@@ -62,7 +62,17 @@ export function LoginForm({
 
       // Full document navigation ensures the newly set session cookie is immediately
       // committed and applied across all server components and layouts.
-      const safeRedirect = redirectTo.startsWith("/") && !redirectTo.startsWith("//") ? redirectTo : "/businesses";
+      let safeRedirect = "/";
+      try {
+        const resolved = new URL(redirectTo, window.location.origin);
+        if (resolved.origin === window.location.origin && !/[\\\u0000-\u001f\u007f]/.test(redirectTo)) {
+          safeRedirect = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+        }
+      } catch {
+        // keep "/"
+      }
+      // Full page load on purpose: the new session cookie must reach the server render.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.href = safeRedirect;
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Sign in failed. Check your network or credentials.");

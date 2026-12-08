@@ -1,327 +1,170 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { Check, Copy, KeyRound, LoaderCircle, Sparkles, UserPlus } from "lucide-react";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Plus } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import {
-  DialogContent,
-  DialogDescription,
-  DialogRoot,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { FormError } from "@/components/form-error";
-import { copyToClipboard } from "@/lib/clipboard";
+import { FormField } from "@/components/ui/form-field";
+import { Input } from "@/components/ui/input";
+import { moduleKeys, type ModuleKey } from "@/core/permissions/module-access";
+import { ModuleChecklist } from "./admin-ui";
+import { LinkResultDialog, PasswordField } from "./account-actions";
 import { createTenantAction } from "./actions";
 
-function generateSecurePassword(): string {
-  const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%^&*";
-  const maxValid = Math.floor(0x100000000 / chars.length) * chars.length;
-  const buf = new Uint32Array(1);
-  let pwd = "";
-  while (pwd.length < 16) {
-    crypto.getRandomValues(buf);
-    if (buf[0] < maxValid) {
-      pwd += chars.charAt(buf[0] % chars.length);
-    }
-  }
-  return pwd;
-}
+type Errors = Partial<Record<"name" | "email" | "password" | "maxBusinesses" | "maxUsers", string>>;
 
-export function CreateTenantDialog({
-  onCreated,
-}: {
-  onCreated?: (tenant: { id: string; name: string; email: string }) => void;
-}) {
+export function CreateTenantDialog() {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [sendInvite, setSendInvite] = useState(true);
   const [password, setPassword] = useState("");
   const [maxBusinesses, setMaxBusinesses] = useState("3");
   const [maxUsers, setMaxUsers] = useState("5");
-  const [copied, setCopied] = useState(false);
+  const [modules, setModules] = useState<ModuleKey[]>([...moduleKeys]);
+  const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<{
-    name?: string;
-    email?: string;
-    password?: string;
-    maxBusinesses?: string;
-    maxUsers?: string;
-  }>({});
-  const [isPending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
+  const [linkResult, setLinkResult] = useState<{ title: string; description: string; link: string; goTo: string } | null>(null);
 
-  function handleGeneratePassword() {
-    const generated = generateSecurePassword();
-    setPassword(generated);
-    setCopied(false);
-    if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: undefined }));
-  }
-
-  async function handleCopyCredentials() {
-    const text = `UAE Manager Account\nName: ${name}\nEmail: ${email}\nPassword: ${password}`;
-    const ok = await copyToClipboard(text);
-    if (ok) {
-      setCopied(true);
-      toast.success("Credentials copied to clipboard.");
-      setTimeout(() => setCopied(false), 2000);
-    } else {
-      toast.error("Could not copy to clipboard. Please copy manually from the input.");
-    }
-  }
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  function reset() {
+    setName("");
+    setEmail("");
+    setSendInvite(true);
+    setPassword("");
+    setMaxBusinesses("3");
+    setMaxUsers("5");
+    setModules([...moduleKeys]);
+    setErrors({});
     setFormError("");
-    const nextErrors: {
-      name?: string;
-      email?: string;
-      password?: string;
-      maxBusinesses?: string;
-      maxUsers?: string;
-    } = {};
+  }
 
-    if (!name.trim()) nextErrors.name = "Full name is required.";
-    if (!email.trim() || !email.includes("@")) nextErrors.email = "A valid email address is required.";
-    if (!password || password.length < 8) nextErrors.password = "Password must be at least 8 characters.";
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const next: Errors = {};
+    const b = Number(maxBusinesses);
+    const u = Number(maxUsers);
+    if (name.trim().length < 2) next.name = "Enter at least 2 characters.";
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) next.email = "Enter a valid email address.";
+    if (!sendInvite && password.length < 8) next.password = "Use at least 8 characters.";
+    if (!Number.isInteger(b) || b < 1 || b > 1000) next.maxBusinesses = "1 to 1000.";
+    if (!Number.isInteger(u) || u < 1 || u > 10000) next.maxUsers = "1 to 10000.";
+    setErrors(next);
+    if (Object.keys(next).length) return;
 
-    const rawBusinesses = Number(maxBusinesses.trim());
-    const rawUsers = Number(maxUsers.trim());
+    setPending(true);
+    setFormError("");
+    const result = await createTenantAction({
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      sendInvite,
+      password: sendInvite ? undefined : password,
+      maxBusinesses: b,
+      maxUsers: u,
+      modules,
+    });
+    setPending(false);
+    if (result.error || !result.data) return setFormError(result.error ?? "Could not create the account.");
 
-    if (!Number.isInteger(rawBusinesses) || rawBusinesses < 1 || rawBusinesses > 1000) {
-      nextErrors.maxBusinesses = "Max businesses must be a whole number between 1 and 1000.";
-    }
-    if (!Number.isInteger(rawUsers) || rawUsers < 1 || rawUsers > 10000) {
-      nextErrors.maxUsers = "Max sub-users must be a whole number between 1 and 10000.";
-    }
-
-    if (Object.keys(nextErrors).length > 0) {
-      setFieldErrors(nextErrors);
+    const created = result.data;
+    const goTo = `/admin/tenants/${created.id}`;
+    setOpen(false);
+    reset();
+    if (created.invite && !created.invite.emailSent) {
+      setLinkResult({
+        title: "Account created, email not sent",
+        description: `${created.invite.emailError ?? "Platform email isn't working."} Copy this link and send it to ${created.name} so they can set their password.`,
+        link: created.invite.link,
+        goTo,
+      });
       return;
     }
-    setFieldErrors({});
-    const parsedBusinesses = rawBusinesses;
-    const parsedUsers = rawUsers;
-
-    startTransition(async () => {
-      const result = await createTenantAction({
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
-        password,
-        maxBusinesses: parsedBusinesses,
-        maxUsers: parsedUsers,
-      });
-
-      if (result.success && result.data) {
-        toast.success(`Account holder '${result.data.name}' created successfully!`);
-        onCreated?.(result.data);
-        setOpen(false);
-        setName("");
-        setEmail("");
-        setPassword("");
-        setMaxBusinesses("3");
-        setMaxUsers("5");
-        setFormError("");
-        setFieldErrors({});
-      } else {
-        const msg = result.error || "Failed to create account holder.";
-        setFormError(msg);
-        toast.error(msg);
-      }
-    });
+    toast.success(created.invite ? `Invite sent to ${created.email}.` : `Account created for ${created.name}.`);
+    router.push(goTo);
   }
 
   return (
-    <DialogRoot
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && isPending) return;
-        setOpen(next);
-        if (!next) {
-          setPassword("");
-          setCopied(false);
-          setFormError("");
-          setFieldErrors({});
-        }
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button size="sm" variant="primary" className="gap-1.5 text-xs">
-          <UserPlus className="size-3.5" /> New Account Holder
-        </Button>
-      </DialogTrigger>
+    <>
+      <DialogRoot
+        open={open}
+        onOpenChange={(next) => {
+          if (pending) return;
+          setOpen(next);
+          if (!next) reset();
+        }}
+      >
+        <DialogTrigger asChild>
+          <Button>
+            <Plus className="size-4" /> New account
+          </Button>
+        </DialogTrigger>
+        <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+          <DialogTitle>New account</DialogTitle>
+          <DialogDescription>The owner can create businesses and invite their team within these limits.</DialogDescription>
 
-      <DialogContent className="max-w-md">
-        <div className="flex items-start gap-3">
-          <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-            <UserPlus className="size-4" />
-          </div>
-          <div>
-            <DialogTitle className="text-base font-semibold text-foreground">
-              Provision New Account Holder
-            </DialogTitle>
-            <DialogDescription className="mt-1 text-xs text-muted-foreground">
-              Create an account holder (main tenant). They can create businesses and manage users up to their quota limits.
-            </DialogDescription>
-          </div>
-        </div>
+          <form onSubmit={submit} noValidate className="mt-4 space-y-5">
+            {formError && <FormError message={formError} />}
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4 text-sm" noValidate>
-          {formError && <FormError message={formError} />}
-          {/* Full Name */}
-          <div className="space-y-1.5">
-            <Label htmlFor="tenant-name" required>Full Name</Label>
-            <Input
-              id="tenant-name"
-              placeholder="e.g. John Doe / Acme Corp Lead"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (fieldErrors.name) setFieldErrors((p) => ({ ...p, name: undefined }));
-              }}
-              required
-              aria-invalid={!!fieldErrors.name}
-              className="text-sm"
-            />
-            {fieldErrors.name && <FormError message={fieldErrors.name} />}
-          </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField label="Owner name" htmlFor="tenant-name" required error={errors.name}>
+                <Input id="tenant-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+              </FormField>
+              <FormField label="Email" htmlFor="tenant-email" required error={errors.email}>
+                <Input id="tenant-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </FormField>
+            </div>
 
-          {/* Email */}
-          <div className="space-y-1.5">
-            <Label htmlFor="tenant-email" required>Email Address</Label>
-            <Input
-              id="tenant-email"
-              type="email"
-              placeholder="tenant@clientdomain.com"
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
-              }}
-              required
-              aria-invalid={!!fieldErrors.email}
-              className="text-sm"
-            />
-            {fieldErrors.email && <FormError message={fieldErrors.email} />}
-          </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField label="Businesses" htmlFor="max-businesses" required error={errors.maxBusinesses}>
+                <Input id="max-businesses" type="number" min={1} value={maxBusinesses} onChange={(e) => setMaxBusinesses(e.target.value)} />
+              </FormField>
+              <FormField label="Team members" htmlFor="max-users" required error={errors.maxUsers}>
+                <Input id="max-users" type="number" min={1} value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} />
+              </FormField>
+            </div>
 
-          {/* Password with generator & copy */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="tenant-password" required>Temporary Password</Label>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleGeneratePassword}
-                  className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                >
-                  <Sparkles className="size-3.5" /> Auto-Generate
-                </button>
-                {password && (
-                  <button
-                    type="button"
-                    onClick={handleCopyCredentials}
-                    className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-                  >
-                    {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
-                    {copied ? "Copied" : "Copy"}
-                  </button>
-                )}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-foreground">Modules</p>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setModules([...moduleKeys])}>
+                  Select all
+                </Button>
               </div>
+              <ModuleChecklist value={modules} onChange={setModules} disabled={pending} />
             </div>
-            <div className="relative">
-              <KeyRound className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                id="tenant-password"
-                type="text"
-                placeholder="Min 8 characters or auto-generate"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: undefined }));
-                }}
-                required
-                aria-invalid={!!fieldErrors.password}
-                className="pl-9 font-mono text-sm"
-              />
-            </div>
-            {fieldErrors.password && <FormError message={fieldErrors.password} />}
-          </div>
 
-          {/* Quotas */}
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <div className="space-y-1.5">
-              <Label htmlFor="max-businesses" required>Max Businesses Quota</Label>
-              <Input
-                id="max-businesses"
-                type="number"
-                min="1"
-                max="1000"
-                value={maxBusinesses}
-                onChange={(e) => {
-                  setMaxBusinesses(e.target.value);
-                  if (fieldErrors.maxBusinesses) setFieldErrors((p) => ({ ...p, maxBusinesses: undefined }));
-                }}
-                required
-                aria-invalid={!!fieldErrors.maxBusinesses}
-                className="text-sm"
-              />
-              {fieldErrors.maxBusinesses ? (
-                <FormError message={fieldErrors.maxBusinesses} />
-              ) : (
-                <span className="text-xs text-muted-foreground">Workspaces they can create</span>
+            <div className="space-y-3">
+              <label htmlFor="tenant-send-invite" className="flex w-fit cursor-pointer items-center gap-2.5 text-[13px] text-foreground">
+                <Checkbox id="tenant-send-invite" checked={sendInvite} onCheckedChange={(v) => setSendInvite(v === true)} />
+                Email an invite
+              </label>
+              {!sendInvite && (
+                <PasswordField id="tenant-password" label="Password" value={password} onChange={setPassword} error={errors.password} />
               )}
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="max-users" required>Max Sub-Users Quota</Label>
-              <Input
-                id="max-users"
-                type="number"
-                min="1"
-                max="10000"
-                value={maxUsers}
-                onChange={(e) => {
-                  setMaxUsers(e.target.value);
-                  if (fieldErrors.maxUsers) setFieldErrors((p) => ({ ...p, maxUsers: undefined }));
-                }}
-                required
-                aria-invalid={!!fieldErrors.maxUsers}
-                className="text-sm"
-              />
-              {fieldErrors.maxUsers ? (
-                <FormError message={fieldErrors.maxUsers} />
-              ) : (
-                <span className="text-xs text-muted-foreground">Team members across businesses</span>
-              )}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="secondary" disabled={pending} onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={pending}>{sendInvite ? "Create and send invite" : "Create account"}</Button>
             </div>
-          </div>
-
-          <div className="mt-6 flex justify-end gap-2.5 pt-2">
-            <Button press
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={isPending}
-              onClick={() => setOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              disabled={isPending}
-              className="gap-1.5"
-            >
-              {isPending && <LoaderCircle className="size-3.5 animate-spin" />}
-              Create Account Holder
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </DialogRoot>
+          </form>
+        </DialogContent>
+      </DialogRoot>
+      <LinkResultDialog
+        result={linkResult}
+        onClose={() => {
+          const goTo = linkResult?.goTo;
+          setLinkResult(null);
+          if (goTo) router.push(goTo);
+        }}
+      />
+    </>
   );
 }

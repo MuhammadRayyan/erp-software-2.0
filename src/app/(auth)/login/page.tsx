@@ -24,10 +24,17 @@ function getSourceArchiveUrl(): string | null {
   }
 }
 
+/** Same-origin paths only: rejects //host, /\host, control characters and anything that resolves elsewhere. */
 function safeRedirect(url?: string): string {
-  if (!url || typeof url !== "string") return "/businesses";
-  if (url.startsWith("/") && !url.startsWith("//")) return url;
-  return "/businesses";
+  if (!url || typeof url !== "string") return "/";
+  if (!url.startsWith("/") || url.startsWith("//") || /[\\\u0000-\u001f\u007f]/.test(url)) return "/";
+  try {
+    const resolved = new URL(url, "http://app.local");
+    if (resolved.host !== "app.local") return "/";
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  } catch {
+    return "/";
+  }
 }
 
 export default async function LoginPage({

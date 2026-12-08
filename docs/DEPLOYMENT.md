@@ -87,6 +87,10 @@ Released 2026-11-30 after the owner's dev-server test ([EINVOICING_PLAN.md 6.7](
 - **v63** adds `subject` to sales quotes, orders and invoices (nullable, safe for older code) and renames the default receipt email templates from "Payment Receipt …" to "Receipt …"; edited templates are left alone.
 - **v64** only rewrites saved email templates (`{{total_amount}} {{currency}}` → `{{total_amount}}`); safe to roll back.
 
+## Platform accounts and email (system schema v8–v9)
+
+v8 adds `user.allowed_modules_json` (NULL = every module) and v9 the `platform_settings` table. Both are additive. After deploying, open **Platform admin → Settings → Platform email**, save the platform's no-reply mailbox and send a test; until then platform emails use the server's SMTP environment settings if any, otherwise the admin is shown the link to share. Existing platform admins stay platform admins; existing tenants stay accounts with all modules allowed.
+
 ## Sections on every document (business schema v60)
 
 v60 adds `content_sections` and `terms_sections` to sales orders, invoices, credit notes, purchase quotes, orders, invoices and debit notes, and moves each document's notes and terms into sections (Notes / Terms & Conditions), keeping the plain text in `terms` and clearing `notes`. Documents locked by an issued e-invoice are left unchanged. Rolling back past v60 needs the pre-deploy backup (older code would show these documents without their notes).

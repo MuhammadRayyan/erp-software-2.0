@@ -1,12 +1,12 @@
 import { SettingsShell } from "@/components/settings-shell";
 import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { requireModule } from "@/core/permissions/require-module";
-import { listBusinessUsers } from "@/core/permissions/membership-service";
+import { listAccountBusinessesForInvite, listBusinessUsers } from "@/core/permissions/membership-service";
 import { listApprovalRules } from "@/modules/approvals/approval-policy";
-import { UserAccessList } from "@/modules/permissions/user-access-list";
+import { UsersList } from "@/modules/permissions/users-list";
 import { ApprovalRulesClient } from "../approvals/approval-rules-client";
 
-export const metadata = { title: "Users & approvals" };
+export const metadata = { title: "Users & permissions" };
 
 export default async function UsersPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
@@ -17,21 +17,31 @@ export default async function UsersPage({ params }: { params: Promise<{ business
   // Managing people is for administrators; everyone with settings access can see the approval rules.
   if (isAdmin) {
     const rows = listBusinessUsers(businessId, user.id).map(
-      ({ user: member, membership, invitationStatus, isOwner, requiresApproval, modules, capabilities }) => ({
+      ({ user: member, membership, invitationStatus, isOwner, requiresApproval, standardCapabilities }) => ({
         membershipId: membership.id,
         userId: member.id,
         name: member.name,
         email: member.email,
         role: membership.role,
         requiresApproval,
-        modules,
-        capabilities,
+        capabilities: standardCapabilities,
         current: member.id === user.id,
         status: invitationStatus,
         isOwner: Boolean(isOwner),
       }),
     );
-    tabs.push({ value: "users", label: "Users", content: <UserAccessList businessId={businessId} users={rows} /> });
+    tabs.push({
+      value: "users",
+      label: "Users",
+      content: (
+        <UsersList
+          businessId={businessId}
+          rows={rows}
+          allowedModules={access.allowedModules}
+          accountBusinesses={listAccountBusinessesForInvite(businessId, user.id)}
+        />
+      ),
+    });
   }
 
   tabs.push({
@@ -48,12 +58,8 @@ export default async function UsersPage({ params }: { params: Promise<{ business
   });
 
   return (
-    <SettingsShell
-      businessId={businessId}
-      title="Users & approvals"
-      description="Who can use this business, what they can do, and which documents need approval."
-    >
-      <SettingsTabs ariaLabel="Users and approvals sections" tabs={tabs} />
+    <SettingsShell businessId={businessId} title="Users & permissions">
+      <SettingsTabs ariaLabel="Users and permissions sections" tabs={tabs} />
     </SettingsShell>
   );
 }
