@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -131,15 +132,17 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
           { label: invoice.invoiceNumber },
         ]}
       />
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="page-title tabular">{invoice.invoiceNumber}</h1>
-            <DocumentStatusBadge status={invoice.documentStatus} />
-            {record.paymentStatus && <PaymentStatusBadge status={record.paymentStatus} />}
-            <AmendedBadge journals={record.amendmentJournals} />
-            <EInvoiceHeaderBadge panel={eInvoice} />
-          </div>
+      <PageHeader
+        stacked
+        title={invoice.invoiceNumber}
+        titleClassName="tabular"
+        badges={<>
+          <DocumentStatusBadge status={invoice.documentStatus} />
+          {record.paymentStatus && <PaymentStatusBadge status={record.paymentStatus} />}
+          <AmendedBadge journals={record.amendmentJournals} />
+          <EInvoiceHeaderBadge panel={eInvoice} />
+        </>}
+        meta={<>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
               {customer.name}
@@ -170,9 +173,10 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
               </>
             )}
           </div>
-        </div>
+        </>}
+      >
         <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} totalMinor={invoice.totalMinor} hasDeliveryNotes={record.deliveryNotes.length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} inventoryEnabled={access.modules.includes("inventory")} hasDeliverableItems={lines.some((line) => Boolean(line.itemId) && line.remainingToDeliverMicros > 0)} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} hasCredits={record.creditNotes.some((note) => note.documentStatus === "posted")} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id)} />
-      </div>
+      </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
           businessId={businessId}

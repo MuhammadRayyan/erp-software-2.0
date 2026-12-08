@@ -4,6 +4,7 @@ import { formatBytes, getAdminOverviewStats, listTenantsWithStats } from "@/core
 import { AccountsTable } from "./accounts-table";
 import { CreateTenantDialog } from "./create-tenant-dialog";
 import { SummaryStrip } from "./admin-ui";
+import { PageHeader } from "@/components/page-header";
 
 export const metadata = { title: "Accounts | Platform admin" };
 
@@ -23,9 +24,9 @@ export default async function AdminAccountsPage({
 
   return (
     <div className="page-container space-y-5">
-      <div className="page-header">
-        <div className="space-y-2">
-          <h1 className="page-title">Accounts</h1>
+      <PageHeader
+        title="Accounts"
+        meta={<div className="mt-2">
           <SummaryStrip
             items={[
               { label: rows.length === 1 ? "account" : "accounts", value: rows.length },
@@ -34,9 +35,10 @@ export default async function AdminAccountsPage({
               { label: "storage", value: formatBytes(stats.totalStorageBytes) },
             ]}
           />
-        </div>
+        </div>}
+      >
         <CreateTenantDialog />
-      </div>
+      </PageHeader>
 
       <AccountsTable rows={rows} />
     </div>

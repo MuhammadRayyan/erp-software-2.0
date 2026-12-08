@@ -8,6 +8,7 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
+import { PageHeader } from "@/components/page-header";
 import { postPayslipAction, voidPayslipAction } from "@/modules/payroll/actions/payroll-actions";
 
 interface PayslipActionsBarProps {
@@ -73,21 +74,24 @@ export function PayslipActionsBar({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="page-title tabular">{payslipNumber}</h1>
-          <StatusBadge status={status} />
-          {journalEntryId && (
-            <Link
-              href={`/b/${businessId}/accounting/journal/${journalEntryId}`}
-              className="text-xs text-primary hover:underline ml-2"
-            >
-              View General Ledger Entry
-            </Link>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
+      <PageHeader
+        className="print:hidden!"
+        title={payslipNumber}
+        titleClassName="tabular"
+        badges={
+          <>
+            <StatusBadge status={status} />
+            {journalEntryId && (
+              <Link
+                href={`/b/${businessId}/accounting/journal/${journalEntryId}`}
+                className="text-xs text-primary hover:underline ml-2"
+              >
+                View General Ledger Entry
+              </Link>
+            )}
+          </>
+        }
+      >
           <Button permission={"export"} asChild variant="secondary" size="sm" className="h-8">
             <a href={pdfUrl} target="_blank" rel="noopener noreferrer">
               <Download className="size-3.5" /> Download PDF
@@ -119,8 +123,7 @@ export function PayslipActionsBar({
               <Ban className="size-3.5" /> Void / Unpost
             </Button>
           )}
-        </div>
-      </div>
+      </PageHeader>
       {dialog}
     </>
   );

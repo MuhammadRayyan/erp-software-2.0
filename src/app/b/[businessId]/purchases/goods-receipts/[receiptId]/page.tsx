@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -76,12 +77,14 @@ export default async function GoodsReceiptViewPage({
           { label: String(r.receipt_number) },
         ]}
       />
-      <div className="mb-6 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="page-title tabular">{String(r.receipt_number)}</h1>
-            <StatusBadge status={status} />
-          </div>
+      <PageHeader
+        stacked
+        title={String(r.receipt_number)}
+        titleClassName="tabular"
+        badges={<>
+          <StatusBadge status={status} />
+        </>}
+        meta={<>
           <p className="mt-2 font-medium">
             {(r as any).supplier_id ? (
               <Link href={`/b/${businessId}/suppliers/${String((r as any).supplier_id)}`} className="hover:text-primary hover:underline transition-colors">
@@ -97,14 +100,15 @@ export default async function GoodsReceiptViewPage({
           <p className="money mt-3 text-xl font-semibold">
             {formatMoney(total, access.business.currency)}
           </p>
-        </div>
+        </>}
+      >
         <GoodsReceiptViewActions
           businessId={businessId}
           receiptId={receiptId}
           number={String(r.receipt_number)}
           status={status}
         />
-      </div>
+      </PageHeader>
       {Boolean(r.purchase_order_id || r.purchase_invoice_id) && (
         <DocumentFlowStepper steps={flowSteps} className="no-print" />
       )}

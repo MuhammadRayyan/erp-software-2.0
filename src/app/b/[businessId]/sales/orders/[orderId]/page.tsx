@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross, lineDocumentDiscountTax } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -90,8 +91,13 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
         ]}
       />
       <OlderRevisionBanner viewingId={order.id} revisionNumber={order.revisionNumber} status={order.documentStatus} revisions={revisions} numberOf={(r) => r.order_number} baseHref={`/b/${businessId}/sales/orders`} noun="order" />
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div><div className="flex flex-wrap items-center gap-2"><h1 className="page-title tabular">{order.orderNumber}</h1> <DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/sales/orders`} revisions={toRevisionItems(revisions)} /><StatusBadge status={order.documentStatus} /></div><p className="mt-2 text-base font-medium"><Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</Link></p><p className="mt-1 text-sm text-muted-foreground">Order date: {formatDate(order.orderDate)}{order.deliveryDate ? ` — Delivery: ${formatDate(order.deliveryDate)}` : ""}</p><div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1"><span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span><span className="text-sm text-muted-foreground">No ledger impact</span></div></div>
+      <PageHeader
+        stacked
+        title={order.orderNumber}
+        titleClassName="tabular"
+        badges={<><DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/sales/orders`} revisions={toRevisionItems(revisions)} /><StatusBadge status={order.documentStatus} /></>}
+        meta={<><p className="mt-2 text-base font-medium"><Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</Link></p><p className="mt-1 text-sm text-muted-foreground">Order date: {formatDate(order.orderDate)}{order.deliveryDate ? ` — Delivery: ${formatDate(order.deliveryDate)}` : ""}</p><div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1"><span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span><span className="text-sm text-muted-foreground">No ledger impact</span></div></>}
+      >
         <SalesOrderViewActions
           businessId={businessId}
           orderId={order.id}
@@ -102,7 +108,7 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
           emailDefaults={emailDefaults}
           linkedInvoice={record.relatedInvoices[0] ? { id: record.relatedInvoices[0].id, invoice_number: record.relatedInvoices[0].invoice_number } : undefined}
         />
-      </div>
+      </PageHeader>
 
       <DocumentViewLayout
         data={viewBundle.data}

@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross, lineDocumentDiscountTax } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -104,13 +105,15 @@ export default async function PurchaseQuoteViewPage({
 
       <OlderRevisionBanner viewingId={quote.id} revisionNumber={quote.revisionNumber} status={quote.documentStatus} revisions={revisions} numberOf={(r) => r.quote_number} baseHref={`/b/${businessId}/purchases/quotes`} noun="quote" />
 
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="page-title tabular">{quote.quoteNumber}</h1>
-            <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/purchases/quotes`} revisions={toRevisionItems(revisions)} />
-            <StatusBadge status={quote.documentStatus} />
-          </div>
+      <PageHeader
+        stacked
+        title={quote.quoteNumber}
+        titleClassName="tabular"
+        badges={<>
+          <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/purchases/quotes`} revisions={toRevisionItems(revisions)} />
+          <StatusBadge status={quote.documentStatus} />
+        </>}
+        meta={<>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
               {supplier.name}
@@ -123,7 +126,8 @@ export default async function PurchaseQuoteViewPage({
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
           </div>
-        </div>
+        </>}
+      >
         <PurchaseQuoteViewActions
           businessId={businessId}
           quoteId={quote.id}
@@ -132,7 +136,7 @@ export default async function PurchaseQuoteViewPage({
           emailDefaults={emailDefaults}
           linkedOrder={linkedOrder ? { id: linkedOrder.id, order_number: linkedOrder.order_number } : undefined}
         />
-      </div>
+      </PageHeader>
 
       <DocumentViewLayout
         data={viewBundle.data}

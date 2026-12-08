@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -78,12 +79,14 @@ export default async function DeliveryNoteViewPage({
           { label: String(d.delivery_number) },
         ]}
       />
-      <div className="mb-6 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="page-title tabular">{String(d.delivery_number)}</h1>
-            <StatusBadge status={status} />
-          </div>
+      <PageHeader
+        stacked
+        title={String(d.delivery_number)}
+        titleClassName="tabular"
+        badges={<>
+          <StatusBadge status={status} />
+        </>}
+        meta={<>
           <p className="mt-2 font-medium">
             {(d as any).customer_id ? (
               <Link href={`/b/${businessId}/customers/${String((d as any).customer_id)}`} className="hover:text-primary hover:underline transition-colors">
@@ -99,7 +102,8 @@ export default async function DeliveryNoteViewPage({
           <p className="money mt-3 text-xl font-semibold">
             COGS {formatMoney(total, access.business.currency)}
           </p>
-        </div>
+        </>}
+      >
         <DeliveryNoteViewActions
           businessId={businessId}
           deliveryId={deliveryId}
@@ -107,7 +111,7 @@ export default async function DeliveryNoteViewPage({
           status={status}
           journalId={record.journal?.id ?? null}
         />
-      </div>
+      </PageHeader>
       {(d.sales_invoice_id || record.journal) && <DocumentFlowStepper steps={flowSteps} className="no-print" />}
 
       <DocumentViewLayout

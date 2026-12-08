@@ -6,6 +6,7 @@ import Link from "@/components/ui/link";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/page-header";
 import { formatBytes } from "@/core/format";
 import { AdminSection, SummaryStrip } from "../admin-ui";
 import { getEngineDiagnosticsAction, type EngineDiagnostics } from "./actions";
@@ -56,12 +57,10 @@ export function EngineHealthView({ initialData }: { initialData: EngineDiagnosti
 
   return (
     <div className="space-y-5">
-      <div className="page-header">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <h1 className="page-title">System health</h1>
-            <Badge tone={healthy ? "success" : "danger"}>{healthy ? "Healthy" : "Needs attention"}</Badge>
-          </div>
+      <PageHeader
+        title="System health"
+        badges={<Badge tone={healthy ? "success" : "danger"}>{healthy ? "Healthy" : "Needs attention"}</Badge>}
+        meta={<div className="mt-2">
           <SummaryStrip
             items={[
               { label: "uptime", value: formatUptime(data.uptimeSeconds) },
@@ -69,11 +68,12 @@ export function EngineHealthView({ initialData }: { initialData: EngineDiagnosti
               { label: "app memory", value: `${Math.round(data.memory.rssMb)} MB` },
             ]}
           />
-        </div>
+        </div>}
+      >
         <Button variant="secondary" onClick={refresh} loading={refreshing}>
           <RefreshCw className="size-4" /> Refresh
         </Button>
-      </div>
+      </PageHeader>
 
       <div className="grid items-start gap-5 lg:grid-cols-2 xl:grid-cols-3">
         <AdminSection title="Server">

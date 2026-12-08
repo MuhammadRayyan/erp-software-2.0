@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -99,12 +100,14 @@ export default async function DebitNoteViewPage({
           { label: note.debitNoteNumber },
         ]}
       />
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="page-title tabular">{note.debitNoteNumber}</h1>
-            <StatusBadge status={note.documentStatus} />
-          </div>
+      <PageHeader
+        stacked
+        title={note.debitNoteNumber}
+        titleClassName="tabular"
+        badges={<>
+          <StatusBadge status={note.documentStatus} />
+        </>}
+        meta={<>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/suppliers/${note.supplierId}`} className="hover:text-primary hover:underline transition-colors">
               {note.supplierName}
@@ -119,7 +122,8 @@ export default async function DebitNoteViewPage({
               <span className="text-sm text-muted-foreground">No ledger impact</span>
             )}
           </div>
-        </div>
+        </>}
+      >
         <DebitNoteViewActions
           businessId={businessId}
           noteId={note.id}
@@ -128,7 +132,7 @@ export default async function DebitNoteViewPage({
           journalEntryId={note.journalEntryId ?? null}
           emailDefaults={emailDefaults}
         />
-      </div>
+      </PageHeader>
       {(Boolean(note.purchaseInvoiceId) || Boolean(journal)) && (
         <DocumentFlowStepper steps={flowSteps} className="no-print" />
       )}

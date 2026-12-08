@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { findChequeForSettlement } from "@/modules/banking/pdc-service";
 import { notFound } from "next/navigation";
@@ -94,12 +95,14 @@ export default async function ReceiptViewPage({
           { label: number },
         ]}
       />
-      <div className="mb-6 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="page-title tabular">{number}</h1>
-            <StatusBadge status={status} />
-          </div>
+      <PageHeader
+        stacked
+        title={number}
+        titleClassName="tabular"
+        badges={<>
+          <StatusBadge status={status} />
+        </>}
+        meta={<>
           <p className="mt-2 font-medium">
             <Link href={`/b/${businessId}/customers/${String(receipt.customer_id)}`} className="hover:text-primary hover:underline transition-colors">
               {String(receipt.customer_name)}
@@ -114,9 +117,10 @@ export default async function ReceiptViewPage({
               Bank {formatMoney(Number(receipt.base_amount_minor), access.business.currency)} at 1 {String(receipt.currency_code)} = {String(receipt.exchange_rate_to_base)} {access.business.currency} · Realized FX {formatMoney(Number(receipt.realized_fx_amount_minor), access.business.currency)}
             </p>
           )}
-        </div>
+        </>}
+      >
         <ReceiptViewActions businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.invoice_number)} />
-      </div>
+      </PageHeader>
       {(record.allocations.length > 0 || Boolean(primaryJournal)) && (
         <DocumentFlowStepper steps={flowSteps} className="no-print" />
       )}

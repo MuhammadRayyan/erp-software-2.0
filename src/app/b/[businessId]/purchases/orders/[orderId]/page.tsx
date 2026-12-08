@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross, lineDocumentDiscountTax } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -100,13 +101,15 @@ export default async function PurchaseOrderViewPage({
         ]}
       />
       <OlderRevisionBanner viewingId={order.id} revisionNumber={order.revisionNumber} status={order.status} revisions={revisions} numberOf={(r) => r.order_number} baseHref={`/b/${businessId}/purchases/orders`} noun="order" />
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="page-title tabular">{order.orderNumber}</h1>
-            <DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/purchases/orders`} revisions={toRevisionItems(revisions)} />
-            <StatusBadge status={order.status} />
-          </div>
+      <PageHeader
+        stacked
+        title={order.orderNumber}
+        titleClassName="tabular"
+        badges={<>
+          <DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/purchases/orders`} revisions={toRevisionItems(revisions)} />
+          <StatusBadge status={order.status} />
+        </>}
+        meta={<>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
               {supplier.name}
@@ -119,7 +122,8 @@ export default async function PurchaseOrderViewPage({
             <span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span>
             <span className="text-sm text-muted-foreground">No ledger impact</span>
           </div>
-        </div>
+        </>}
+      >
         <PurchaseOrderViewActions
           businessId={businessId}
           orderId={order.id}
@@ -130,7 +134,7 @@ export default async function PurchaseOrderViewPage({
           emailDefaults={emailDefaults}
           linkedInvoice={record.relatedInvoices[0] ? { id: record.relatedInvoices[0].id, invoice_number: record.relatedInvoices[0].internal_number } : undefined}
         />
-      </div>
+      </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
           businessId={businessId}
