@@ -1,20 +1,40 @@
 import React from "react";
+import { cn } from "@/lib/cn";
 
 interface PageHeaderProps {
   title: React.ReactNode;
+  /** Status badges, revision switcher, etc. Rendered beside the heading, not inside it,
+   *  so the heading's accessible name stays exactly the title. */
+  badges?: React.ReactNode;
   description?: React.ReactNode;
+  /** Free-form lines under the title/description: party link, dates, totals. */
+  meta?: React.ReactNode;
+  /** Actions, shown on the right. */
   children?: React.ReactNode;
+  /** Extra classes for the h1, e.g. "tabular" for document numbers. */
+  titleClassName?: string;
+  /** Stack the actions under the title until the lg breakpoint (for wide action bars). */
+  stacked?: boolean;
+  className?: string;
 }
 
-export function PageHeader({ title, description, children }: PageHeaderProps) {
+export function PageHeader({ title, badges, description, meta, children, titleClassName, stacked, className }: PageHeaderProps) {
+  const heading = <h1 className={cn("page-title", titleClassName)}>{title}</h1>;
   return (
-    <div className="page-header">
-      <div>
-        <h1 className="page-title">{title}</h1>
+    <div className={cn("page-header", stacked && "flex-col items-stretch! lg:flex-row lg:items-start!", className)}>
+      <div className="min-w-0">
+        {badges ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {heading}
+            {badges}
+          </div>
+        ) : (
+          heading
+        )}
         {description && <p className="page-description">{description}</p>}
+        {meta}
       </div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </div>
   );
 }
-

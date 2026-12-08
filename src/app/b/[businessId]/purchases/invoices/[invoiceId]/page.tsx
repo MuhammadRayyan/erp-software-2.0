@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -104,14 +105,16 @@ export default async function PurchaseInvoiceViewPage({
           { label: invoice.internalNumber },
         ]}
       />
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="page-title tabular">{invoice.internalNumber}</h1>
-            <StatusBadge status={invoice.documentStatus} />
-            {record.paymentStatus && <StatusBadge status={record.paymentStatus} />}
-            <AmendedBadge journals={record.amendmentJournals} />
-          </div>
+      <PageHeader
+        stacked
+        title={invoice.internalNumber}
+        titleClassName="tabular"
+        badges={<>
+          <StatusBadge status={invoice.documentStatus} />
+          {record.paymentStatus && <StatusBadge status={record.paymentStatus} />}
+          <AmendedBadge journals={record.amendmentJournals} />
+        </>}
+        meta={<>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
               {supplier.name}
@@ -146,7 +149,8 @@ export default async function PurchaseInvoiceViewPage({
               </>
             )}
           </div>
-        </div>
+        </>}
+      >
         <PurchaseInvoiceViewActions
           businessId={businessId}
           invoiceId={invoice.id}
@@ -160,7 +164,7 @@ export default async function PurchaseInvoiceViewPage({
           hasInventoryLines={lines.some((line) => Boolean(line.itemId))}
           hasGoodsReceipts={record.goodsReceipts.length > 0}
         />
-      </div>
+      </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
           businessId={businessId}

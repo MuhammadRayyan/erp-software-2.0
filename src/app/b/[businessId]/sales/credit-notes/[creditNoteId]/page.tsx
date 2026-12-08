@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -96,9 +97,12 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
           { label: note.creditNoteNumber },
         ]}
       />
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2"><h1 className="page-title tabular">{note.creditNoteNumber}</h1><StatusBadge status={note.documentStatus} /><EInvoiceHeaderBadge panel={eInvoice} /></div>
+      <PageHeader
+        stacked
+        title={note.creditNoteNumber}
+        titleClassName="tabular"
+        badges={<><StatusBadge status={note.documentStatus} /><EInvoiceHeaderBadge panel={eInvoice} /></>}
+        meta={<>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
               {customer.name}
@@ -107,9 +111,10 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
           <p className="mt-1 text-sm text-muted-foreground">Credit date: {formatDate(note.date)} · Applied to <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/sales/invoices/${invoice.id}`}>{invoice.invoiceNumber}</Link></p>
           {linkedProjects.length > 0 && <p className="mt-1 text-sm text-muted-foreground">Project: {linkedProjects.map((project, index) => <span key={project.id}>{index > 0 && ", "}<Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/projects/${project.id}`}>{project.name}</Link></span>)}</p>}
           <div className="mt-3 flex items-baseline gap-4"><span className="money text-xl font-semibold">{formatMoney(note.totalMinor, currency)}</span><span className="text-sm text-muted-foreground">{note.documentStatus === "posted" ? (creditPanel && creditPanel.unallocatedMinor > 0 ? `Reduces Accounts Receivable · ${formatMoney(creditPanel.unallocatedMinor, currency)} unallocated customer credit` : "Reduces Accounts Receivable") : "No ledger impact"}</span></div>
-        </div>
+        </>}
+      >
         <CreditNoteViewActions businessId={businessId} noteId={note.id} creditNoteNumber={note.creditNoteNumber} documentStatus={note.documentStatus} journalEntryId={record.journal?.id ?? null} emailDefaults={emailDefaults} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_credit_note", note.id)} />
-      </div>
+      </PageHeader>
       <DocumentFlowStepper steps={flowSteps} className="no-print" />
       <EInvoiceAttentionNotice panel={eInvoice} />
       {creditPanel && (

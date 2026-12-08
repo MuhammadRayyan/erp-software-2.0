@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
 import { SettingsHubClient } from "./settings-hub-client";
@@ -20,12 +21,7 @@ export default async function SettingsPage({
 
   return (
     <div className="page-container max-w-5xl space-y-5">
-      <div className="page-header mb-4">
-        <div>
-          <h1 className="page-title">Settings</h1>
-          <p className="page-description">Company setup, tax, currencies, numbering, and user access.</p>
-        </div>
-      </div>
+      <PageHeader title="Settings" description="Company setup, tax, currencies, numbering, and user access." />
       <SettingsHubClient
         businessId={businessId}
         vatRegistered={tax.vatRegistered}

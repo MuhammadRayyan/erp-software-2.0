@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,18 +29,16 @@ export default async function TrialBalancePage({
   return (
     <div className="page-container">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
-      <div className="page-header flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="page-title">Trial balance</h1>
-            <Badge tone={balanced ? "success" : "danger"}>
-              {balanced ? "Balanced" : "Out of balance"}
-            </Badge>
-          </div>
-          <p className="page-description">
-            Net account balances from all posted entries through the selected date. Click any balance to drill down.
-          </p>
-        </div>
+      <PageHeader
+        className="flex-wrap"
+        title="Trial balance"
+        badges={
+          <Badge tone={balanced ? "success" : "danger"}>
+            {balanced ? "Balanced" : "Out of balance"}
+          </Badge>
+        }
+        description="Net account balances from all posted entries through the selected date. Click any balance to drill down."
+      >
         <SavedReportToolbar
           businessId={businessId}
           reportType="trial_balance"
@@ -48,7 +47,7 @@ export default async function TrialBalancePage({
           activeViewId={query.viewId}
           basePath={`/b/${businessId}/reports/trial-balance`}
         />
-      </div>
+      </PageHeader>
       <form className="mb-3 flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-xs text-muted-foreground">
           Through date

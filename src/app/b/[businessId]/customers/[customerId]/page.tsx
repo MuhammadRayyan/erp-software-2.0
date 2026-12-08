@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { Mail, Pencil, Phone, ScrollText, Tag } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -48,10 +49,13 @@ export default async function CustomerPage({ params, searchParams }: { params: P
         { label: customer.name },
       ]}
     />
-    <div className="page-header">
-      <div><h1 className="page-title mb-2 flex items-center gap-2">{customer.name} {!customer.isActive && <Badge tone="neutral">Inactive</Badge>}</h1><p className="page-description">Added {formatDate(getBusinessDateIso(customer.createdAt))}</p></div>
-      <div className="flex flex-wrap gap-2"><Button press permission={"edit"} asChild variant="secondary"><Link href={`/b/${businessId}/customers/${customerId}/edit`}><Pencil className="size-4" /> Edit</Link></Button><Button asChild variant="secondary"><Link href={`/b/${businessId}/customers/${customerId}/statement`}><ScrollText className="size-4" /> Statement</Link></Button></div>
-    </div>
+    <PageHeader
+      title={customer.name}
+      badges={!customer.isActive && <Badge tone="neutral">Inactive</Badge>}
+      description={`Added ${formatDate(getBusinessDateIso(customer.createdAt))}`}
+    >
+      <Button press permission={"edit"} asChild variant="secondary"><Link href={`/b/${businessId}/customers/${customerId}/edit`}><Pencil className="size-4" /> Edit</Link></Button><Button asChild variant="secondary"><Link href={`/b/${businessId}/customers/${customerId}/statement`}><ScrollText className="size-4" /> Statement</Link></Button>
+    </PageHeader>
     <section aria-label="Customer accounting summary" className="mb-5 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3"><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Outstanding</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.outstandingMinor, currency)}</p></div><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Total Invoiced</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.totalInvoicedMinor, currency)}</p></div><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Total Received</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.totalReceivedMinor, currency)}</p></div></section>
     <PartyCreditOverview businessId={businessId} side="customer" baseCurrencyCode={currency} today={getBusinessTodayIso()} totalBaseMinor={credit.totalBaseMinor} sources={credit.sources.map((source) => ({ kind: source.kind, sourceId: source.sourceId, number: source.number, date: source.date, currencyCode: source.currencyCode, minorUnit: source.minorUnit, totalMinor: source.totalMinor, allocatedMinor: source.allocatedMinor, refundedMinor: source.refundedMinor, unallocatedMinor: source.unallocatedMinor, openDocuments: source.openDocuments, bankAccounts: source.bankAccounts }))} />
     <div className="grid gap-5 lg:grid-cols-[0.7fr_1.3fr]">
