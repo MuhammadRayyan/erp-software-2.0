@@ -9,6 +9,7 @@ import { getBusinessPaths } from "@/core/db/paths";
 import { businesses, memberships, userBusinessPreferences, users } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
 import { moduleKeys } from "@/core/permissions/module-access";
+import { assertBusinessWritable, getBusinessAccess, requireBusinessAdministratorAccess } from "@/core/permissions/permissions";
 import { businessInputSchema, type BusinessInput } from "./business-input";
 import { synchronizeBusinessBaseCurrency } from "@/modules/currency/exchange-rate";
 import {
@@ -125,6 +126,46 @@ export const getBusinessForUser = cache((businessId: string, userId: string) => 
   return undefined;
 });
 
+/** Platform admin and account owners (tenant admins) may create or import businesses. */
+export function canCreateBusinesses(user: { isSuperAdmin?: boolean | null; isTenantAdmin?: boolean | null } | null | undefined) {
+  return Boolean(user?.isSuperAdmin || user?.isTenantAdmin);
+}
+
+/** Businesses and team members an account owner is using against their limits. */
+export function getAccountUsage(userId: string) {
+  const db = getSystemDb();
+  const owner = db.select().from(users).where(eq(users.id, userId)).get();
+  if (!owner || owner.isSuperAdmin || !owner.isTenantAdmin) return null;
+  const owned = db
+    .select({ id: businesses.id, archived: businesses.archived })
+    .from(businesses)
+    .where(and(eq(businesses.ownerUserId, userId), ne(businesses.status, "trash")))
+    .all();
+  const ids = new Set(owned.map((b) => b.id));
+  const team = new Set(
+    db.select({ businessId: memberships.businessId, userId: memberships.userId }).from(memberships).all()
+      .filter((m) => ids.has(m.businessId) && m.userId !== userId)
+      .map((m) => m.userId),
+  );
+  return {
+    businesses: owned.filter((b) => !b.archived).length,
+    maxBusinesses: owner.maxBusinesses,
+    teamMembers: team.size,
+    maxTeamMembers: owner.maxUsers,
+  };
+}
+
+/** Platform admin only: bring an archived business back. */
+export function unarchiveBusiness(businessId: string, userId: string) {
+  const caller = getSystemDb().select({ isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, userId)).get();
+  if (!caller?.isSuperAdmin) throw new Error("PERMISSION_DENIED: Only the platform admin can restore archived businesses.");
+  getSystemDb()
+    .update(businesses)
+    .set({ archived: false, updatedAt: new Date().toISOString() })
+    .where(eq(businesses.id, businessId))
+    .run();
+}
+
 /**
  * Throws (business limit reached) when a non-super-admin already owns their allowed
  * number of businesses. Every path that creates a business for an end user
@@ -133,11 +174,16 @@ export const getBusinessForUser = cache((businessId: string, userId: string) => 
 export function assertBusinessQuota(userId: string) {
   const db = getSystemDb();
   const creator = db.select().from(users).where(eq(users.id, userId)).get();
-  if (!creator || creator.isSuperAdmin) return;
+  if (!creator) throw new Error("ACCOUNT_ACCESS_DENIED: This account is unavailable.");
+  if (creator.isSuperAdmin) return;
+  // Team members work inside their account's businesses; only account owners create new ones.
+  if (!canCreateBusinesses(creator)) {
+    throw new Error("Only the account owner can create businesses. Ask them to give you access to the business you need.");
+  }
   const existingCount = db
     .select()
     .from(businesses)
-    .where(and(eq(businesses.ownerUserId, userId), ne(businesses.status, "trash")))
+    .where(and(eq(businesses.ownerUserId, userId), ne(businesses.status, "trash"), eq(businesses.archived, false)))
     .all().length;
   const maxAllowed = creator.maxBusinesses ?? 3;
   if (existingCount >= maxAllowed) {
@@ -226,8 +272,7 @@ export function touchBusiness(businessId: string, userId: string) {
 }
 
 export function renameBusiness(businessId: string, userId: string, name: string) {
-  const access = getBusinessForUser(businessId, userId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  requireBusinessAdministratorAccess(businessId, userId);
   const nextName = z.string().trim().min(2).max(100).parse(name);
   getSystemDb()
     .update(businesses)
@@ -237,8 +282,11 @@ export function renameBusiness(businessId: string, userId: string, name: string)
 }
 
 export function archiveBusiness(businessId: string, userId: string) {
-  const access = getBusinessForUser(businessId, userId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  const access = requireBusinessAdministratorAccess(businessId, userId);
+  // Archiving hides the business from everyone, so only its owner (or the platform admin) may do it.
+  if (access.business.ownerUserId !== userId && !access.isSuperAdmin) {
+    throw new Error("Only the business owner can archive this business.");
+  }
   getSystemDb()
     .update(businesses)
     .set({ archived: true, updatedAt: new Date().toISOString() })
@@ -249,10 +297,12 @@ export function archiveBusiness(businessId: string, userId: string) {
 export function deleteBusiness(businessId: string, userId: string) {
   const access = getBusinessForUser(businessId, userId);
   if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  const writable = getBusinessAccess(businessId, userId);
+  if (writable) assertBusinessWritable(writable);
   // Permanent deletion destroys every record and attachment; only the owner
   // (or a super-admin) may do it, not any administrator the owner invited.
   const caller = getSystemDb().select({ isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, userId)).get();
-  if (access.business.ownerUserId && access.business.ownerUserId !== userId && !caller?.isSuperAdmin) {
+  if (access.business.ownerUserId !== userId && !caller?.isSuperAdmin) {
     throw new Error("Only the business owner can permanently delete this business.");
   }
   const paths = getBusinessPaths(access.business.directoryKey);

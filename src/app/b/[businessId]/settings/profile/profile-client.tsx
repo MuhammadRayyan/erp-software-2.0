@@ -126,16 +126,13 @@ export function ProfileClient({ user, role }: ProfileProps) {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-lg font-semibold text-foreground">{savedName}</h2>
-                <Badge tone={role === "administrator" ? "info" : "neutral"} className="capitalize">
+                <Badge tone={role === "standard" ? "neutral" : "info"}>
                   <Shield className="size-3 mr-1" />
-                  {role}
+                  {role === "administrator" ? "Administrator" : role === "standard" ? "Standard user" : role}
                 </Badge>
               </div>
               <p className="text-sm text-muted-foreground">{user.email}</p>
             </div>
-          </div>
-          <div className="text-xs text-muted-foreground bg-surface-muted/50 rounded-md px-3 py-2 border border-border/50 max-w-xs">
-            <span className="font-medium text-foreground">Active Session:</span> Managed via secure, HTTP-only session cookies.
           </div>
         </div>
       </div>

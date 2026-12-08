@@ -18,7 +18,7 @@ export function AcceptInviteForm({
   token: string;
   email: string;
   defaultName: string;
-  businessName: string;
+  businessName: string | null;
 }) {
   const router = useRouter();
   const [name, setName] = useState(defaultName || "");
@@ -75,8 +75,14 @@ export function AcceptInviteForm({
           Set up your account
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          You have been invited to join <strong className="text-foreground">{businessName}</strong>.
-          Choose your username and password below.
+          {businessName ? (
+            <>
+              You&apos;ve been invited to join <strong className="text-foreground">{businessName}</strong>. Choose your
+              name and password.
+            </>
+          ) : (
+            <>Your UAE Manager account is ready. Choose your name and password to sign in.</>
+          )}
         </p>
       </div>
 

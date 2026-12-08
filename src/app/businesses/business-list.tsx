@@ -38,6 +38,7 @@ export type BusinessCard = {
   currency: string;
   lastOpened: string;
   role: string;
+  isOwner: boolean;
 };
 
 function BusinessMenu({ business }: { business: BusinessCard }) {
@@ -117,16 +118,20 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
               <Download className="size-4" /> Backup
             </a>
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => setArchiveOpen(true)}>
-            <Archive className="size-4" /> Archive
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            className="text-danger focus:text-danger"
-            onSelect={() => setDeleteOpen(true)}
-          >
-            <Trash2 className="size-4" /> Delete
-          </DropdownMenuItem>
+          {business.isOwner && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => setArchiveOpen(true)}>
+                <Archive className="size-4" /> Archive
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="text-danger focus:text-danger"
+                onSelect={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="size-4" /> Delete
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
 
@@ -176,8 +181,7 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
         <DialogContent>
           <DialogTitle>Archive {business.name}?</DialogTitle>
           <DialogDescription>
-            Archiving hides the business from your list. Its data is kept, but there is no one-click unarchive — restore
-            a backup copy if you need it back.
+            Archiving hides the business for everyone. Its data is kept, and the platform administrator can restore it.
           </DialogDescription>
           <div className="mt-5 flex justify-end gap-2">
             <Button press variant="secondary" disabled={pendingAction === "archive"} onClick={() => setArchiveOpen(false)}>
@@ -216,7 +220,7 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
   );
 }
 
-export function BusinessList({ businesses }: { businesses: BusinessCard[] }) {
+export function BusinessList({ businesses, canCreate }: { businesses: BusinessCard[]; canCreate: boolean }) {
   const [query, setQuery] = useState("");
 
   const filtered = useMemo(
@@ -241,11 +245,13 @@ export function BusinessList({ businesses }: { businesses: BusinessCard[] }) {
         <EmptyState
           icon={<Building2 className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No businesses yet"
-          description="Create your first isolated business workspace."
+          description={canCreate ? "Create your first business to get started." : "Ask your account owner to give you access to a business."}
           action={
-            <Button asChild>
-              <Link href="/businesses/new">New business</Link>
-            </Button>
+            canCreate ? (
+              <Button asChild>
+                <Link href="/businesses/new">New business</Link>
+              </Button>
+            ) : undefined
           }
         />
       ) : filtered.length === 0 ? (

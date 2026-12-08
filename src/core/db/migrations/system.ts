@@ -193,4 +193,32 @@ export const systemMigrations = [
       }
     },
   },
+  {
+    version: 8,
+    name: "tenant_allowed_modules",
+    up(sqlite) {
+      // NULL = every module. Otherwise a JSON array of module keys the super admin
+      // allows for this tenant; applies to every business the tenant owns.
+      const cols = (sqlite.prepare(`PRAGMA table_info("user")`).all() as { name: string }[]).map((c) => c.name);
+      if (!cols.includes("allowed_modules_json")) {
+        sqlite.exec(`ALTER TABLE "user" ADD COLUMN "allowed_modules_json" TEXT;`);
+      }
+    },
+  },
+  {
+    version: 9,
+    name: "platform_settings",
+    up(sqlite) {
+      // Platform-wide key/value settings managed by platform admins (e.g. the
+      // sender used for account invites and password resets). Secrets are sealed.
+      sqlite.exec(`
+        CREATE TABLE IF NOT EXISTS "platform_settings" (
+          "key" TEXT PRIMARY KEY NOT NULL,
+          "value" TEXT NOT NULL,
+          "updated_at" TEXT NOT NULL,
+          "updated_by_user_id" TEXT
+        );
+      `);
+    },
+  },
 ] satisfies readonly SqliteMigration[];

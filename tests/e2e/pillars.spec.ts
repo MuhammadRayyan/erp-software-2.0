@@ -327,27 +327,26 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   // 2. Admin configures Approval Rule & toggles standard user to "Requires approval before posting"
   await login(page, "admin");
   await page.goto(`/b/${f.businessId}/settings/approvals`);
-  await expect(page.getByRole("heading", { name: "Users & approvals", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Users & permissions", exact: true })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Approval rules" })).toHaveAttribute("data-state", "active");
   await page.getByRole("button", { name: "Save Approval Settings", exact: true }).click();
   await expect(page.getByText("Approval settings saved.")).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/settings/users`);
-  const stdCard = page.locator("article", { hasText: "standard@demo.local" });
-  await expect(stdCard).toBeVisible();
-  const approvalSelect = stdCard.getByLabel(/Approval policy for/i);
-  await expect(approvalSelect).toHaveAttribute("data-value", "direct");
-  await selectComboboxOption(page, approvalSelect, "requires_approval");
-  const configurePermissionsBtn = stdCard.getByRole("button", { name: /Configure permissions/i });
-  if ((await configurePermissionsBtn.count()) > 0) {
-    await configurePermissionsBtn.click();
-  }
-  await stdCard.getByLabel(/Purchases/i).check();
-  await stdCard.getByRole("button", { name: "Save Access", exact: true }).click();
-  await expect(page.getByText(/Access updated for/i)).toBeVisible();
+  await page.getByRole("row", { name: /standard@demo\.local/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/users/`));
+  await page.getByRole("tab", { name: "Approvals", exact: true }).click();
+  const approvalSelect = page.getByLabel("Their documents");
+  await expect(approvalSelect).toHaveAttribute("data-value", "rules");
+  await selectComboboxOption(page, approvalSelect, "always");
+  await page.getByRole("tab", { name: "Permissions", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Purchases & Bills", exact: true }).check();
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(page.getByText(/Saved .* access/i)).toBeVisible();
 
   await page.reload();
-  await expect(page.locator("article", { hasText: "standard@demo.local" }).getByLabel(/Approval policy for/i)).toHaveAttribute("data-value", "requires_approval");
+  await page.getByRole("tab", { name: "Approvals", exact: true }).click();
+  await expect(page.getByLabel("Their documents")).toHaveAttribute("data-value", "always");
 
   // 3. Maker logs in -> saves a draft, then "Submit for Approval" on the invoice page
   await login(page, "standard");

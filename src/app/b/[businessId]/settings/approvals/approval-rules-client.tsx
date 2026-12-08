@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -131,19 +130,9 @@ export function ApprovalRulesClient({
           Only a business Administrator can modify approval rules and thresholds.
         </Callout>
       )}
-      <div className="rounded-lg border border-border bg-surface-raised p-4 text-sm text-muted-foreground flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="font-medium text-foreground">Per-User Approval Permissions</p>
-          <p className="text-xs">
-            Users set to <strong>Requires approval before posting</strong> always route submissions through the Approval Queue regardless of threshold. Users set to <strong>Can proceed without approval</strong> post directly below enabled thresholds.
-          </p>
-        </div>
-        {isAdmin && (
-          <Button asChild size="sm" variant="secondary">
-            <Link href={`/b/${businessId}/settings/users`}>Manage User Approval Control</Link>
-          </Button>
-        )}
-      </div>
+      <p className="text-sm text-muted-foreground">
+        These rules apply to every Standard user. Someone set to always need approval goes through the queue whatever the amount.
+      </p>
 
       <div className="data-panel divide-y divide-border">
         {rules.map((rule) => {

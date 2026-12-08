@@ -3,7 +3,7 @@ import { getEngineDiagnosticsAction } from "./actions";
 import { EngineHealthView } from "./engine-health-view";
 
 export const metadata = {
-  title: "Engine Health & Diagnostics | Admin Control Panel",
+  title: "System health | Platform admin",
 };
 
 export const dynamic = "force-dynamic";
@@ -13,8 +13,8 @@ export default async function AdminEngineHealthPage() {
   const initialData = await getEngineDiagnosticsAction();
 
   return (
-    <main className="page-container max-w-7xl py-6 space-y-6">
+    <div className="page-container">
       <EngineHealthView initialData={initialData} />
-    </main>
+    </div>
   );
 }

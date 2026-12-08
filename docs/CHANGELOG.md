@@ -4,6 +4,17 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-08 (Accounts, platform admin, users & permissions — system schema v8–v9)
+
+- **Account boundaries**: only account owners (and platform admins) create or import businesses; team members can't spin up their own. Suspending an account locks its whole team out of its businesses (pages, API, direct database access). A suspended business refuses rename, archive, delete and team changes. Only the owner archives; only a platform admin restores; archived businesses don't count against the limit.
+- **Module limits per account (system v8)**: the platform admin chooses which modules an account's businesses may use (e.g. no HR & Payroll). Applies to everyone in those businesses, admins included; Settings is always on.
+- **Account creation by invite**: *New account* emails a set-your-password link by default (or set a password directly). Invite links work once and are cancelled whenever the password is set another way or access changes.
+- **Platform email (system v9)**: Platform admin → Settings holds the platform's own mailbox (provider, sender, password stored encrypted, test send). Used for account invites and resets, and by businesses without their own email. Changing the server requires re-entering the password.
+- **Platform admin area**: sidebar layout like the app; Accounts (tabs: Permissions, Businesses, Team), Platform admins (add, resend invite, remove; never the last one), Audit log (who and which business), System health (simplified), Settings. A bar shows when a platform admin views someone's business.
+- **Users & permissions** (business settings): users table with a page per user (Permissions / Approvals tabs), ready-made roles (Sales, Purchasing, Accountant, HR & Payroll, Inventory, View only), copy permissions from another user, give a new user several businesses of the account at once, and switching to Administrator keeps their Standard permissions for later.
+- **Security fixes**: sign-in links for account owners and admins are email-only; old invite links can't open a promoted admin; login redirect accepts same-site paths only; admin pages re-check admin access on every load.
+- **Other**: standalone *My account* page for people without a business; My Businesses shows the account's usage against its limits.
+
 ## 2026-12-07 (Fixes from the production QA run — schema v64)
 
 Found by testing end to end on the production test server (sales, purchases, cheques, settings changed after data exists); details in `reports/QA findings 2026-12-07 (production test server).md`.

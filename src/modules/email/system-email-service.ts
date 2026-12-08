@@ -1,6 +1,7 @@
 import { getAppBaseUrl, getAppDomain } from "@/core/config/app-url";
 import { getEmailDriver, parseMailboxes, type SmtpTransportConfig } from "./email-driver";
 import { getEmailSettings } from "./email-settings-service";
+import { getPlatformSmtpConfig } from "./platform-email-store";
 
 export interface SendSystemEmailResult {
   success: boolean;
@@ -30,6 +31,14 @@ function resolveEmailTransport(businessId?: string) {
     }
   } else if (process.env.SMTP_USER && process.env.SMTP_USER.includes("@")) {
     senderEmail = process.env.SMTP_USER.trim();
+  }
+
+  // The platform mailbox (set in Platform admin → Settings) wins over environment variables.
+  const platform = getPlatformSmtpConfig();
+  if (platform) {
+    if (platform.senderName) senderName = platform.senderName;
+    if (platform.senderEmail) senderEmail = platform.senderEmail;
+    else if (platform.smtpUser?.includes("@")) senderEmail = platform.smtpUser;
   }
 
   if (businessId) {
@@ -451,4 +460,64 @@ export async function sendApprovalDecisionEmail(options: {
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err), actionUrl };
   }
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+/** Shared frame for platform account emails (welcome / set-password). */
+function platformEmailHtml(options: { title: string; paragraphs: string[]; buttonLabel: string; actionUrl: string; footnote: string }) {
+  const body = options.paragraphs
+    .map((p) => `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#475569">${p}</p>`)
+    .join("");
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${escapeHtml(options.title)}</title></head>
+<body style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background-color:#f8fafc;color:#1e293b">
+<table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f8fafc;padding:32px 16px"><tr><td align="center">
+<table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background-color:#ffffff;border-radius:12px;border:1px solid #e2e8f0;overflow:hidden">
+<tr><td style="padding:28px 32px 20px;border-bottom:1px solid #f1f5f9"><div style="font-size:18px;font-weight:700;color:#0f172a">UAE Manager</div></td></tr>
+<tr><td style="padding:32px">
+<h1 style="margin:0 0 16px;font-size:22px;font-weight:600;color:#0f172a;line-height:1.3">${escapeHtml(options.title)}</h1>
+${body}
+<div style="text-align:center;margin:28px 0"><a href="${options.actionUrl}" style="display:inline-block;background-color:#0f172a;color:#ffffff;padding:13px 26px;font-size:14px;font-weight:600;text-decoration:none;border-radius:8px">${escapeHtml(options.buttonLabel)}</a></div>
+<p style="margin:0 0 6px;font-size:13px;color:#64748b">If the button doesn't work, open this link:</p>
+<p style="margin:0;font-size:12px;word-break:break-all"><a href="${options.actionUrl}" style="color:#3b82f6">${options.actionUrl}</a></p>
+<p style="margin:24px 0 0;font-size:12px;color:#94a3b8">${escapeHtml(options.footnote)}</p>
+</td></tr></table></td></tr></table></body></html>`;
+}
+
+/**
+ * Welcome a new account owner created by the platform admin. The link lets them
+ * choose their own password (no password is ever emailed).
+ */
+export async function sendAccountWelcomeEmail(options: {
+  to: string;
+  ownerName: string;
+  inviteToken: string;
+  /** "admin" = invited to run the platform, not to own an account. */
+  kind?: "owner" | "admin";
+}): Promise<SendSystemEmailResult> {
+  const actionUrl = `${getAppBaseUrl()}/accept-invite?token=${encodeURIComponent(options.inviteToken)}`;
+  const { driver, senderName, senderEmail } = resolveEmailTransport();
+  const subject = "Your UAE Manager account is ready";
+  const name = escapeHtml(options.ownerName);
+  const result = await driver.send({
+    from: { name: senderName, email: senderEmail },
+    to: [{ email: options.to.trim().toLowerCase() }],
+    subject,
+    bodyHtml: platformEmailHtml({
+      title: "Welcome to UAE Manager",
+      paragraphs: [
+        `Hello ${name},`,
+        options.kind === "admin"
+          ? `You've been added as a platform admin of UAE Manager (<strong>${escapeHtml(options.to)}</strong>). Set your password to sign in.`
+          : `An account has been created for you (<strong>${escapeHtml(options.to)}</strong>). Set your password to sign in, then create your first business and invite your team.`,
+      ],
+      buttonLabel: "Set your password",
+      actionUrl,
+      footnote: "This link expires in 7 days. If you weren't expecting this email, you can ignore it.",
+    }),
+    bodyText: `Hello ${options.ownerName},\n\nAn account has been created for you (${options.to}). Set your password to sign in:\n\n${actionUrl}\n\nThis link expires in 7 days.`,
+  });
+  return { success: result.ok, messageId: result.ok ? result.messageId : undefined, error: !result.ok ? result.error : undefined, actionUrl };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { History, LayoutDashboard, ShieldAlert, ShieldCheck, UserRound } from "lucide-react";
+import { History, ShieldAlert, ShieldCheck, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -26,7 +26,7 @@ export function AccountMenu({
   const activityLogHref = businessId
     ? `/b/${businessId}/settings/activity-log`
     : isInsideAdmin || user.isSuperAdmin
-      ? "/admin?tab=audit"
+      ? "/admin/audit"
       : "/businesses";
 
   return (
@@ -45,7 +45,7 @@ export function AccountMenu({
           <span className="block font-normal text-muted-foreground">{user.email}</span>
           {user.isSuperAdmin && (
             <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-warning/35 bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning">
-              <ShieldCheck className="size-3" /> Platform Super-Admin
+              <ShieldCheck className="size-3" /> Platform admin
             </span>
           )}
         </DropdownMenuLabel>
@@ -54,33 +54,23 @@ export function AccountMenu({
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link href={profileHref} className="flex items-center gap-2">
-            <UserRound className="size-4" /> Profile & Security
+            <UserRound className="size-4" /> My account
           </Link>
         </DropdownMenuItem>
-        {Boolean(businessId || isInsideAdmin || user.isSuperAdmin) && (
+        {Boolean(businessId || (user.isSuperAdmin && !isInsideAdmin)) && (
           <DropdownMenuItem asChild>
             <Link href={activityLogHref} className="flex items-center gap-2">
-              <History className="size-4" /> Activity Log
+              <History className="size-4" /> {businessId ? "Activity log" : "Audit log"}
             </Link>
           </DropdownMenuItem>
         )}
 
-        {user.isSuperAdmin && (
-          <>
-            {isInsideAdmin ? (
-              <DropdownMenuItem asChild>
-                <Link href="/businesses" className="flex items-center gap-2 font-medium text-primary">
-                  <LayoutDashboard className="size-4" /> Switch to Business Overview
-                </Link>
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem asChild>
-                <Link href="/admin" className="flex items-center gap-2 font-medium text-warning">
-                  <ShieldAlert className="size-4" /> Admin Control Panel
-                </Link>
-              </DropdownMenuItem>
-            )}
-          </>
+        {user.isSuperAdmin && !isInsideAdmin && (
+          <DropdownMenuItem asChild>
+            <Link href="/admin" className="flex items-center gap-2">
+              <ShieldAlert className="size-4" /> Platform admin
+            </Link>
+          </DropdownMenuItem>
         )}
 
         {Boolean(businessId) && (

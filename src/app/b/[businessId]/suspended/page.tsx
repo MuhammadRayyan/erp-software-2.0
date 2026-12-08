@@ -28,31 +28,24 @@ export default async function SuspendedBusinessPage({
           <AlertTriangle className="size-7" />
         </div>
 
-        <h1 className="mt-5 text-2xl font-bold tracking-tight text-foreground">
-          Business Service Suspended
-        </h1>
+        <h1 className="mt-5 text-xl font-semibold tracking-tight text-foreground">Business suspended</h1>
 
-        <p className="mt-3 text-sm font-medium text-warning">
-          This business service has been temporarily suspended by the platform administrator.
-        </p>
-
-        <p className="mt-4 text-xs leading-5 text-muted-foreground">
-          Workspace data for <span className="font-semibold text-foreground">{access.business.name}</span> is securely
-          preserved and protected. If you believe this suspension is in error or require administrative assistance, please
-          contact your platform administrator.
+        <p className="mt-3 text-sm text-muted-foreground">
+          Access to <span className="font-medium text-foreground">{access.business.name}</span> is paused by the platform
+          administrator. Your data is kept safe. Contact your administrator to restore access.
         </p>
 
         <div className="mt-8 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
           <Button asChild variant="secondary" className="gap-2">
             <Link href="/businesses">
-              <ArrowLeft className="size-4" /> Return to My Businesses
+              <ArrowLeft className="size-4" /> My businesses
             </Link>
           </Button>
 
           {user.isSuperAdmin ? (
             <Button asChild variant="primary" className="gap-2">
               <Link href="/admin">
-                <ShieldAlert className="size-4" /> Admin Control Panel
+                <ShieldAlert className="size-4" /> Platform admin
               </Link>
             </Button>
           ) : null}

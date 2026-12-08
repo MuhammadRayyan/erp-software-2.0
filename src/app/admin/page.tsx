@@ -1,133 +1,44 @@
-import Link from "@/components/ui/link";
-import {
-  Building2,
-  HardDrive,
-  Mail,
-  UserCheck,
-  Users,
-} from "lucide-react";
+import { redirect } from "next/navigation";
 import { requireSuperAdmin } from "@/core/auth/session";
-import {
-  formatBytes,
-  getAdminPageData,
-  type AdminControlTab,
-} from "@/core/admin/tenant-service";
-import { getGlobalEmailConfigStatus } from "@/modules/email/email-driver";
-import { TenantsTable } from "./tenants-table";
-import { BusinessTable } from "./business-table";
-import { AuditLogTable } from "./audit-log-table";
+import { formatBytes, getAdminOverviewStats, listTenantsWithStats } from "@/core/admin/tenant-service";
+import { AccountsTable } from "./accounts-table";
 import { CreateTenantDialog } from "./create-tenant-dialog";
+import { SummaryStrip } from "./admin-ui";
 
-export const metadata = { title: "Admin Control Panel | UAE Manager" };
+export const metadata = { title: "Accounts | Platform admin" };
 
-function resolveAdminTab(raw?: string): AdminControlTab {
-  if (raw === "businesses" || raw === "audit") return raw;
-  return "tenants";
-}
-
-export default async function AdminPage({
+export default async function AdminAccountsPage({
   searchParams,
 }: {
   searchParams?: Promise<{ tab?: string }>;
 }) {
   await requireSuperAdmin();
   const params = searchParams ? await searchParams : {};
-  const currentTab = resolveAdminTab(params.tab);
+  // Old links used ?tab=…; keep them working.
+  if (params.tab === "audit") redirect("/admin/audit");
 
-  const { stats, tenantRows, businessRows, auditLogs } = getAdminPageData(currentTab);
-  const emailStatus = getGlobalEmailConfigStatus();
+  const stats = getAdminOverviewStats();
+  const rows = listTenantsWithStats();
+  const invited = rows.filter((r) => r.invited && r.status !== "suspended").length;
 
   return (
-    <main className="page-container max-w-7xl py-6 space-y-6">
-      {/* Platform Title & Actions */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Platform Administration & Tenant Management
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Provision account holders, allocate business & user quotas, isolate tenant data, and audit platform security.
-          </p>
+    <div className="page-container space-y-5">
+      <div className="page-header">
+        <div className="space-y-2">
+          <h1 className="page-title">Accounts</h1>
+          <SummaryStrip
+            items={[
+              { label: rows.length === 1 ? "account" : "accounts", value: rows.length },
+              ...(invited ? [{ label: "invited", value: invited }] : []),
+              ...(stats.suspendedTenantsCount ? [{ label: "suspended", value: stats.suspendedTenantsCount }] : []),
+              { label: "storage", value: formatBytes(stats.totalStorageBytes) },
+            ]}
+          />
         </div>
-
-        <div className="flex items-center gap-3">
-          <Link
-            href="/admin/engine-health"
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
-              emailStatus.configured
-                ? "border-success/30 bg-success/10 text-success"
-                : "border-warning/30 bg-warning/10 text-warning"
-            }`}
-            title={
-              emailStatus.configured
-                ? "Global SMTP active"
-                : "Global SMTP unconfigured (click for details)"
-            }
-          >
-            <Mail className="size-3.5" />
-            <span>Email: {emailStatus.configured ? "Active" : "Unconfigured"}</span>
-          </Link>
-          {currentTab === "tenants" && <CreateTenantDialog />}
-        </div>
+        <CreateTenantDialog />
       </div>
 
-      {/* Domain-Aligned Platform KPIs */}
-      {currentTab === "tenants" && (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          {/* Account Holders (Main Tenants) */}
-          <div className="rounded-xl border border-border bg-surface-raised p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-sm font-medium">Account Holders</span>
-              <UserCheck className="size-5 text-primary" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-foreground">
-              {stats.clientTenantsCount}
-            </div>
-            <span className="text-xs text-muted-foreground">
-              {stats.totalTenantsCount} total account holders
-            </span>
-          </div>
-
-          {/* Total Businesses */}
-          <div className="rounded-xl border border-border bg-surface-raised p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-sm font-medium">Total Businesses</span>
-              <Building2 className="size-5 text-primary" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-foreground">{stats.totalBusinessesCount}</div>
-            <span className="text-xs text-muted-foreground">Isolated ledgers</span>
-          </div>
-
-          {/* Platform Users */}
-          <div className="rounded-xl border border-border bg-surface-raised p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-sm font-medium">Platform Users</span>
-              <Users className="size-5 text-primary" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-foreground">{stats.totalUsersCount}</div>
-            <span className="text-xs text-muted-foreground">Tenants + team members</span>
-          </div>
-
-          {/* Storage Utilized */}
-          <div className="rounded-xl border border-border bg-surface-raised p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-sm font-medium">Storage Utilized</span>
-              <HardDrive className="size-5 text-primary" />
-            </div>
-            <div className="mt-2 text-2xl font-bold font-mono text-foreground">
-              {formatBytes(stats.totalStorageBytes)}
-            </div>
-            <span className="text-xs text-muted-foreground">Across all SQLite DBs</span>
-          </div>
-        </div>
-      )}
-
-      {/* Tab Contents */}
-      <section className="space-y-4">
-        {currentTab === "tenants" && <TenantsTable initialTenants={tenantRows} />}
-        {currentTab === "businesses" && <BusinessTable initialBusinesses={businessRows} />}
-        {currentTab === "audit" && <AuditLogTable logs={auditLogs} />}
-      </section>
-    </main>
+      <AccountsTable rows={rows} />
+    </div>
   );
 }

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { buildContentSecurityPolicy, createCspNonce } from "@/core/security/csp";
 
-const PROTECTED_PREFIXES = ["/b/", "/b", "/businesses", "/super-admin", "/admin"];
+const PROTECTED_PREFIXES = ["/b/", "/b", "/businesses", "/super-admin", "/admin", "/profile"];
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
