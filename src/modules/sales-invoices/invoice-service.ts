@@ -444,7 +444,7 @@ export function listInvoicesForCustomer(businessId: string, userId: string, cust
   return listInvoiceRows(businessId, userId, customerId);
 }
 
-export type OverviewRecentInvoice = {
+type OverviewRecentInvoice = {
   id: string;
   invoiceNumber: string;
   customerName: string;

@@ -18,21 +18,8 @@ export {
   moduleKeys,
   parseModules,
   parseCapabilities,
-  hasPermission,
-  getFullCapabilities,
-  getEmptyCapabilities,
-  getAvailableActionsForModule,
-  getModuleDefinition,
-  getAllModuleDefinitions,
-  getActionDefinition,
-  STANDARD_ACTIONS,
-  MODULE_DEFINITIONS,
-  ACTION_DEFINITIONS,
   type ModuleKey,
   type ActionKey,
-  type StandardAction,
-  type ModuleDefinition,
-  type ActionDefinition,
   type ModuleCapabilities,
   type ModuleCapabilitiesInput,
 } from "./module-access";
@@ -179,10 +166,6 @@ export type BusinessAccess = NonNullable<ReturnType<typeof getBusinessAccess>>;
 
 export function canAccessModule(businessId: string, userId: string, module: ModuleKey): boolean {
   return getBusinessAccess(businessId, userId)?.modules.includes(module) ?? false;
-}
-
-export function hasModuleAccess(businessId: string, userId: string, module: ModuleKey): boolean {
-  return canAccessModule(businessId, userId, module);
 }
 
 export function hasActionPermission(

@@ -8,7 +8,7 @@ import { users } from "@/core/db/system-schema";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { listBusinessUsers } from "@/core/permissions/membership-service";
 
-export type ActivityAction =
+type ActivityAction =
   | "created"
   | "updated"
   | "posted"
@@ -62,7 +62,7 @@ export interface ActivityLogFilters {
   offset?: number;
 }
 
-export interface ActivityLogMetrics {
+interface ActivityLogMetrics {
   totalCount: number;
   createdCount: number;
   postedCount: number;

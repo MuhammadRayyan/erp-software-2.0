@@ -154,11 +154,6 @@ export function formatRelativeOpened(value: string | null) {
   return `Last opened ${days} days ago`;
 }
 
-export const EMPTY_CELL = "—";
-export function formatOptional(value?: string | null): string {
-  return value ?? EMPTY_CELL;
-}
-
 export function formatBytes(bytes?: number | null): string {
   if (bytes == null || Number.isNaN(bytes)) return "—";
   if (bytes <= 0) return "0 B";

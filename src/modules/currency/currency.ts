@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 
-export type CurrencyRecord = {
+type CurrencyRecord = {
   code: string;
   name: string;
   symbol: string | null;

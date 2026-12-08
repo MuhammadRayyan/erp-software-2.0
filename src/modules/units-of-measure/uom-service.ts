@@ -35,11 +35,6 @@ export function listActiveUnitOptions(businessId: string, userId: string) {
     .map((unit) => ({ id: unit.id, code: unit.code, name: unit.name, isDefault: unit.isDefault }));
 }
 
-/** The unit applied to document lines that have no inventory item. */
-export function defaultUnitId(sqlite: Database.Database): string | null {
-  return (sqlite.prepare("SELECT id FROM units_of_measure WHERE is_default = 1").get() as { id: string } | undefined)?.id ?? null;
-}
-
 /**
  * Resolves a unit given as its id, code or name (case-insensitive).
  * Returns null when no unit matches.

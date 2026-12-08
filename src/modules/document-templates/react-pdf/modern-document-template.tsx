@@ -2,12 +2,12 @@
 import { Document, Page, Text, View, StyleSheet, Image } from "@react-pdf/renderer";
 import { sharedStyles, colors, getLogoDimensions, getFontScale } from "./primitives";
 import type { TemplateSettings } from "../template-settings";
-import type { DocumentTemplateData, DocumentTemplateVariant, DocumentTemplateLine } from "../types";
+import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { documentWatermark } from "../document-watermark";
 import { PdfContentSections, PdfTermsSections, PdfTotalInWords } from "./section-blocks";
 
-export type { DocumentTemplateData, DocumentTemplateVariant, DocumentTemplateLine };
+export type { DocumentTemplateData, DocumentTemplateVariant };
 
 const styles = StyleSheet.create({
   ...sharedStyles,

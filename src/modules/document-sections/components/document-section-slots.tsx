@@ -9,7 +9,7 @@ import { AddSectionButton, ContentSectionCards, newTableSection, newTextSection 
 import { TermsSectionsEditor } from "./terms-sections-editor";
 
 /** Sections have no inline error slot, so their errors are said above the form. */
-export function sectionErrorMessage(detail: unknown): string {
+function sectionErrorMessage(detail: unknown): string {
   const text = Array.isArray(detail) ? String(detail[0] ?? "") : typeof detail === "string" ? detail : "";
   return `A section or terms section can't be saved${text ? `: ${text}` : "."}`;
 }

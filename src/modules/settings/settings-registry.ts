@@ -25,9 +25,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-export type SettingBadgeTone = "info" | "success" | "neutral" | "warning";
+type SettingBadgeTone = "info" | "success" | "neutral" | "warning";
 
-export interface SettingEntry {
+interface SettingEntry {
   id: string;
   title: string;
   subtitle: string;

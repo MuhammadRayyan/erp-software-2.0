@@ -1,7 +1,7 @@
 "use client";
 
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
-import { Check, ChevronRight } from "lucide-react";
+import { Check } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useActionPermission } from "@/components/permissions-provider";
 import type { ActionKey, ModuleKey } from "@/core/permissions/module-access";
@@ -13,9 +13,6 @@ export function DropdownMenu({
   return <Dropdown.Root modal={modal} {...props} />;
 }
 export const DropdownMenuTrigger = Dropdown.Trigger;
-export const DropdownMenuGroup = Dropdown.Group;
-export const DropdownMenuPortal = Dropdown.Portal;
-export const DropdownMenuSub = Dropdown.Sub;
 export const DropdownMenuRadioGroup = Dropdown.RadioGroup;
 
 export function DropdownMenuContent({
@@ -85,16 +82,4 @@ export function DropdownMenuRadioItem({ className, children, ...props }: React.C
       {children}
     </Dropdown.RadioItem>
   );
-}
-
-export function DropdownMenuSubTrigger({ className, children, ...props }: React.ComponentProps<typeof Dropdown.SubTrigger>) {
-  return (
-    <Dropdown.SubTrigger className={cn("flex h-8 items-center rounded-[5px] px-2 text-[13px] outline-none focus:bg-surface-muted", className)} {...props}>
-      {children}<ChevronRight className="ml-auto size-4" />
-    </Dropdown.SubTrigger>
-  );
-}
-
-export function DropdownMenuSubContent({ className, ...props }: React.ComponentProps<typeof Dropdown.SubContent>) {
-  return <Dropdown.SubContent className={cn("erp-popover-animate z-[70] min-w-40 rounded-lg border border-border bg-surface-raised p-1 shadow-lg", className)} {...props} />;
 }

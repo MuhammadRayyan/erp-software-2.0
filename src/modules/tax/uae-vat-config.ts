@@ -9,8 +9,7 @@ export const vatCategories = [
 
 export type VatCategory = (typeof vatCategories)[number];
 
-export const taxDirections = ["sales", "purchases", "both"] as const;
-export type TaxDirection = (typeof taxDirections)[number];
+export type TaxDirection = "sales" | "purchases" | "both";
 
 export const emirates = [
   "abu_dhabi",
@@ -63,7 +62,6 @@ export const vatReportBuckets = [
 export type VatReportBucket = (typeof vatReportBuckets)[number]["id"];
 
 export const vatAdjustmentBuckets = ["output_vat_adjustment", "input_vat_adjustment"] as const;
-export type VatAdjustmentBucket = (typeof vatAdjustmentBuckets)[number];
 
 /**
  * Purchases on which the buyer self-assesses VAT: the supplier charges none,

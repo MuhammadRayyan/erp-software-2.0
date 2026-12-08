@@ -159,7 +159,7 @@ export function logDocumentActivity(
 }
 
 /** True when the text starts with one of the business's draft prefixes (e.g. "DRAFT-SQ-"). */
-export function isDraftReference(sqlite: Sqlite, reference: string): boolean {
+function isDraftReference(sqlite: Sqlite, reference: string): boolean {
   const settings = sqlite.prepare("SELECT * FROM business_accounting_settings LIMIT 1").get() as Record<string, unknown> | undefined;
   const text = reference.trim().toUpperCase();
   return Object.entries(settings ?? {}).some(

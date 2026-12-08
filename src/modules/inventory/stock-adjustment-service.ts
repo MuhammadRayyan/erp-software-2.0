@@ -37,7 +37,7 @@ import {
 } from "./inventory-valuation";
 import { getBusinessTodayIso } from "@/core/format";
 
-export type { InventoryDocumentIntent, InventoryDocumentStatus } from "./inventory-document";
+export type { InventoryDocumentIntent } from "./inventory-document";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 

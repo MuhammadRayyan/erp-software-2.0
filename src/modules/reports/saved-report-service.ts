@@ -4,7 +4,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 
-export const savedReportTypes = [
+const savedReportTypes = [
   "profit_loss",
   "balance_sheet",
   "trial_balance",
@@ -15,7 +15,7 @@ export const savedReportTypes = [
 
 export type SavedReportType = (typeof savedReportTypes)[number];
 
-export const savedReportInputSchema = z.object({
+const savedReportInputSchema = z.object({
   name: z.string().trim().min(2, "Enter a report view name").max(80),
   reportType: z.enum(savedReportTypes),
   description: z.string().trim().max(240).optional().default(""),

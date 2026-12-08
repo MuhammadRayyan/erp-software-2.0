@@ -328,7 +328,7 @@ export function listReceipts(businessId: string, userId: string, filters?: Recei
   `).all(...values) as ReceiptListRow[];
 }
 
-export type ReceiptDetailRecord = {
+type ReceiptDetailRecord = {
   id: string;
   receipt_number: string;
   customer_id: string;

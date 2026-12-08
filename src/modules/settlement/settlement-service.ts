@@ -27,7 +27,7 @@ export type SettlementConfig = {
 };
 
 /** What every settlement posting receives; each module maps it to its own posting function. */
-export type SettlementPostingPayload = {
+type SettlementPostingPayload = {
   id: string;
   number: string;
   partyId: string;

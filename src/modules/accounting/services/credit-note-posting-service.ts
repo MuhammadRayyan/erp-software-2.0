@@ -23,7 +23,7 @@ type PostedCreditLine = {
   taxAmountMinor: number;
 };
 
-export function buildJournalForCreditNote(
+function buildJournalForCreditNote(
   sqlite: Database.Database,
   note: PostedCreditNote,
   noteLines: PostedCreditLine[]

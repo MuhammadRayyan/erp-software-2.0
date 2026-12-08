@@ -6,7 +6,7 @@ import {
   refinePartyIdentity,
 } from "@/core/validation/party-schemas";
 
-export const einvoicePartyKinds = ["business", "government", "consumer"] as const;
+const einvoicePartyKinds = ["business", "government", "consumer"] as const;
 
 export const customerInputSchema = z.object({
   name: z.string().trim().min(2, "Enter a customer name").max(100),

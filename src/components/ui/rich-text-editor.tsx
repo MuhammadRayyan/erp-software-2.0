@@ -27,7 +27,7 @@ import { RichTextToolbarButton, useEditorRerender } from "./rich-text-toolbar";
 import { IMAGE_ACCEPT, formatKb, prepareImageUpload } from "@/lib/image-upload";
 
 /** Lets the user upload images (embedded in the content) within these limits. */
-export interface RichTextImageUpload {
+interface RichTextImageUpload {
   maxImages: number;
   maxDimension: number;
   maxBytes: number;

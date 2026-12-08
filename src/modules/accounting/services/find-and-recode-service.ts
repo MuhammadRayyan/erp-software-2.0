@@ -55,7 +55,7 @@ export type RecodableLine = {
   isLocked: boolean;
 };
 
-export type RecodeAction =
+type RecodeAction =
   | { type: "account"; targetAccountId: string }
   | { type: "project"; targetProjectId: string | null }
   | { type: "taxCode"; targetTaxCodeId: string };

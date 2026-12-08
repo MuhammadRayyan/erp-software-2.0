@@ -43,7 +43,7 @@ function Blocks({ blocks }: { blocks: RichBlock[] }) {
   );
 }
 
-export function PaperRichText({ doc }: { doc: RichDoc | null }) {
+function PaperRichText({ doc }: { doc: RichDoc | null }) {
   if (!doc) return null;
   return (
     <div className="leading-relaxed">

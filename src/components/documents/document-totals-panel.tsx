@@ -7,7 +7,7 @@ import { convertToBase } from "@/modules/currency/conversion";
 import { documentDiscountLabel } from "@/modules/accounting/calculations/document-pricing";
 import { useDocumentTotals, type DocumentLineTaxOption } from "./document-calculations";
 
-export interface DocumentTotalsPanelProps {
+interface DocumentTotalsPanelProps {
   /** Taxable amount: after line discounts and the discount on the total. */
   subtotalMinor: number;
   /** Discount on the total, at its net value; shows Subtotal → Discount → Taxable amount. */
@@ -24,7 +24,7 @@ export interface DocumentTotalsPanelProps {
   className?: string;
 }
 
-export function DocumentTotalsPanel({
+function DocumentTotalsPanel({
   subtotalMinor,
   documentDiscount,
   taxMinor,

@@ -194,7 +194,7 @@ export function eInvoiceStatusesForList(businessId: string, userId: string, sour
   return result;
 }
 
-export type EInvoiceAttempt = {
+type EInvoiceAttempt = {
   attemptNumber: number;
   status: string;
   providerKey: string;
@@ -247,7 +247,7 @@ const ATTENTION_SQL = `(d.status IN ('NeedsData', 'Rejected', 'Held') OR (d.stat
 /** On its way: queued, being sent, waiting for the final status, or failed with an automatic retry pending. */
 const IN_PROGRESS_SQL = "(d.status IN ('Queued', 'Submitting', 'Submitted') OR (d.status = 'Failed' AND d.next_attempt_at IS NOT NULL))";
 
-export function isOverdue(row: Pick<EInvoiceDocumentRow, "status" | "report_due_date">, today: string) {
+function isOverdue(row: Pick<EInvoiceDocumentRow, "status" | "report_due_date">, today: string) {
   return Boolean(row.report_due_date && OPEN_STATUSES.includes(row.status) && row.report_due_date < today);
 }
 

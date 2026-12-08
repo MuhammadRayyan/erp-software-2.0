@@ -19,7 +19,7 @@ import {
 import { UAE_ISSUING_AUTHORITIES } from "@/modules/einvoicing/domain/codelists/issuing-authorities";
 
 /** Fields rendered by `PartyEInvoicingFields`; forms open that section when one of them has an error. */
-export const PARTY_EINVOICING_FIELDS = [
+const PARTY_EINVOICING_FIELDS = [
   "legalRegistrationIdentifier",
   "legalRegistrationType",
   "legalRegistrationAuthority",

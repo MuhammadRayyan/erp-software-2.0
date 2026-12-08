@@ -21,7 +21,7 @@ const toMb = (bytes: number) => Math.round(bytes / (1024 * 1024));
 let cachedLimit: number | null | undefined;
 
 /** Reads the cgroup v2 (or v1) memory limit; null when unlimited or not in a container. */
-export function getContainerMemoryLimitBytes(): number | null {
+function getContainerMemoryLimitBytes(): number | null {
   if (cachedLimit !== undefined) return cachedLimit;
   cachedLimit = null;
   // Literal paths (not a loop variable): a dynamic fs path makes Turbopack's

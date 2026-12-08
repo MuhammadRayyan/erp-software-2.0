@@ -60,7 +60,7 @@ export interface ManagerImportOptions {
 }
 
 /** What the import did to the ledger (counts only; no business data). */
-export interface ManagerImportLedgerStats {
+interface ManagerImportLedgerStats {
   invoicesPosted: number;
   invoicesLeftAsDraft: number;
   billsPosted: number;
@@ -111,7 +111,7 @@ function importUnitId(sqlite: Database.Database, raw: string | null | undefined,
 }
 
 /** Manager keeps a free-text address; the first line becomes line 1, the rest line 2. */
-export function splitManagerAddress(text: string | null | undefined): { line1: string | null; line2: string | null } {
+function splitManagerAddress(text: string | null | undefined): { line1: string | null; line2: string | null } {
   const lines = (text ?? "").split(/\r?\n/).map((line) => line.trim().replace(/,$/, "")).filter(Boolean);
   return {
     line1: lines[0]?.slice(0, 160) ?? null,
@@ -159,7 +159,7 @@ export function managerQuantityToScaled(value: number | string) {
   return parseQuantityToMicros(absolute.toFixed(4));
 }
 
-export type ImportTaxCode = { id: string; rateBasisPoints: number };
+type ImportTaxCode = { id: string; rateBasisPoints: number };
 
 export type ImportLineInput = {
   quantity: number | string;
@@ -167,7 +167,7 @@ export type ImportLineInput = {
   taxCode: ImportTaxCode;
 };
 
-export type ComputedImportLine<T extends ImportLineInput> = {
+type ComputedImportLine<T extends ImportLineInput> = {
   source: T;
   quantityMicros: number;
   unitPriceMinor: number;
@@ -295,7 +295,7 @@ type BusinessTaxCodeRow = {
 };
 
 /** Picks the business tax code for a Manager rate: 5% -> standard, 0% -> zero-rated (sales) / out-of-scope. */
-export function pickBusinessTaxCode(
+function pickBusinessTaxCode(
   codes: readonly BusinessTaxCodeRow[],
   direction: "sales" | "purchases",
   rateBasisPoints: number,

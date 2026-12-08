@@ -5,7 +5,7 @@
  * since 2022). Public holidays are not modelled yet, so the computed date is
  * conservative (it can only be earlier than the legal one).
  */
-export const REPORTING_BUSINESS_DAYS = 14;
+const REPORTING_BUSINESS_DAYS = 14;
 
 function parseIsoDate(iso: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);

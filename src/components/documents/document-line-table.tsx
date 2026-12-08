@@ -41,12 +41,12 @@ export interface DocumentLineItemOption {
   inventoryAssetAccountId?: string;
 }
 
-export interface DocumentLineAccountOption {
+interface DocumentLineAccountOption {
   id: string;
   name: string;
 }
 
-export interface DocumentLineProjectOption {
+interface DocumentLineProjectOption {
   id: string;
   name: string;
   code?: string;

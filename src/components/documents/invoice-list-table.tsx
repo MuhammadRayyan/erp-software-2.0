@@ -60,7 +60,7 @@ export type InvoiceListRow = {
 type ColumnText = { id: string; header: string; label?: string };
 
 /** A "make something from this" link in the row menu of a posted invoice (e.g. Debit Note). */
-export type InvoiceListRowLink = {
+type InvoiceListRowLink = {
   label: string;
   /** Path inside the business. */
   href: (row: InvoiceListRow) => string;

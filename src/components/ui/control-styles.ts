@@ -9,9 +9,8 @@ export const controlSurface =
 
 export const controlFocus = "focus:border-primary focus:ring-2 focus:ring-ring/50";
 export const controlFocusVisible = "focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/50";
-export const controlFocusWithin = "focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/50";
 
-export const controlInvalid =
+const controlInvalid =
   "aria-invalid:border-danger aria-invalid:bg-danger/[0.03] aria-invalid:focus:border-danger aria-invalid:focus:ring-danger/40";
 export const controlInvalidVisible =
   "aria-invalid:border-danger aria-invalid:bg-danger/[0.03] aria-invalid:focus-visible:border-danger aria-invalid:focus-visible:ring-danger/40";

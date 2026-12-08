@@ -14,7 +14,7 @@ export interface WpsExportOptions {
   employerReference?: string;
 }
 
-export interface WpsValidationIssue {
+interface WpsValidationIssue {
   scope: "employer" | "employee" | "payslips";
   employeeId?: string;
   employeeName?: string;
@@ -22,7 +22,7 @@ export interface WpsValidationIssue {
   message: string;
 }
 
-export interface WpsEdrPreviewRow {
+interface WpsEdrPreviewRow {
   payslipId: string;
   payslipNumber: string;
   employeeId: string;

@@ -12,7 +12,7 @@ type PostedDebitNote = {
 };
 type PostedDebitNoteLine = { expenseAccountId: string; taxCodeId: string; projectId?: string | null; itemId?: string | null; netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number };
 
-export function buildJournalForDebitNote(sqlite: Database.Database, note: PostedDebitNote, noteLines: PostedDebitNoteLine[]) {
+function buildJournalForDebitNote(sqlite: Database.Database, note: PostedDebitNote, noteLines: PostedDebitNoteLine[]) {
   const convertedLines = convertDocumentLinesToBase(noteLines, note.rate).lines;
   const settings = sqlite.prepare(`SELECT accounts_payable_account_id, input_vat_account_id, vat_output_account_id, realized_fx_gain_account_id, realized_fx_loss_account_id FROM business_accounting_settings WHERE id = 'default'`).get() as { accounts_payable_account_id: string; input_vat_account_id: string; vat_output_account_id: string | null; realized_fx_gain_account_id: string | null; realized_fx_loss_account_id: string | null } | undefined;
   if (!settings?.accounts_payable_account_id) throw new Error("Accounts Payable account is not configured.");

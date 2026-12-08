@@ -17,7 +17,7 @@ type PostingLine = {
  * Rate snapshot stored on a bank transaction kept in a foreign-currency bank
  * account, or null for a base-currency account (amounts are already base).
  */
-export function bankTransactionRate(sqlite: Database.Database, transactionId: string): RateSnapshot | null {
+function bankTransactionRate(sqlite: Database.Database, transactionId: string): RateSnapshot | null {
   const row = sqlite.prepare(`
     SELECT ba.currency_code, bt.exchange_rate_to_base, bt.exchange_rate_date, bt.exchange_rate_source, bt.date
     FROM bank_transactions bt INNER JOIN bank_accounts ba ON ba.id = bt.bank_account_id

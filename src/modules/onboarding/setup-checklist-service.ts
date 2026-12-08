@@ -9,10 +9,10 @@ import { listPreferences, upsertPreferences } from "@/modules/preferences/prefer
  * week or skipped, and brought back from Help.
  */
 
-export const SETUP_CHECKLIST_PREF = "setup.checklist";
+const SETUP_CHECKLIST_PREF = "setup.checklist";
 const LATER_DAYS = 7;
 
-export interface SetupStep {
+interface SetupStep {
   key: string;
   title: string;
   description: string;
@@ -22,7 +22,7 @@ export interface SetupStep {
   optional?: boolean;
 }
 
-export type ChecklistVisibility = "visible" | "later" | "skipped";
+type ChecklistVisibility = "visible" | "later" | "skipped";
 
 export interface SetupChecklist {
   steps: SetupStep[];

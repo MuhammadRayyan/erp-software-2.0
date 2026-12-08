@@ -6,7 +6,7 @@ import { getVatTransactionDetail } from "@/modules/tax/vat-report-service";
 import { emirateLabels, type Emirate } from "@/modules/tax/uae-vat-config";
 import { validIsoDate } from "@/core/dates";
 
-export type DrilldownRow = {
+type DrilldownRow = {
   id: string;
   date: string;
   documentNumber: string;

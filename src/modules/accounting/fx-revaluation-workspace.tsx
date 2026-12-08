@@ -45,7 +45,7 @@ function SignedMoney({ minor, currency }: { minor: number; currency: string }) {
   return <span className={minor > 0 ? "text-success" : "text-danger"}>{minor > 0 ? "+" : "−"}{formatMoney(Math.abs(minor), currency)}</span>;
 }
 
-export function FxRevaluationLinesTable({ lines, baseCurrency }: {
+function FxRevaluationLinesTable({ lines, baseCurrency }: {
   lines: Array<{
     key: string; kind: FxRevaluationKind; sourceNumber: string; partyName: string | null; accountName: string;
     currencyCode: string; currencyMinorUnit: number; foreignOpenMinor: number; carryingBaseMinor: number;

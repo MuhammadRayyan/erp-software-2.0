@@ -52,7 +52,7 @@ function remainingBaseCarrying(sqlite: ReturnType<typeof getBusinessDb>["sqlite"
   return Math.max(0, invoice.base_total_minor - receipts - credits);
 }
 
-export function remainingInvoiceBalance(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string, excludeNoteId?: string) {
+function remainingInvoiceBalance(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string, excludeNoteId?: string) {
   const invoice = sqlite.prepare("SELECT total_minor FROM sales_invoices WHERE id = ? AND document_status = 'posted'").get(invoiceId) as { total_minor: number } | undefined;
   if (!invoice) return 0;
   return Math.max(0, invoice.total_minor - receiptTotal(sqlite, invoiceId) - creditTotal(sqlite, invoiceId, excludeNoteId));

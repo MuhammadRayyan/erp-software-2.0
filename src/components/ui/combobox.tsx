@@ -31,7 +31,7 @@ const VIRTUALIZATION_THRESHOLD = 40;
 export const COMBOBOX_SEARCH_THRESHOLD = 10;
 const ESTIMATED_OPTION_HEIGHT = 36;
 
-export interface ComboboxCreateAction {
+interface ComboboxCreateAction {
   label: string;
   /** Show the action only once something is typed in the search box. */
   requiresQuery?: boolean;

@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-export const currencyCodeInputSchema = z.string().trim().length(3)
+const currencyCodeInputSchema = z.string().trim().length(3)
   .transform((value) => value.toUpperCase()).default("AED");
 
-export const exchangeRateInputSchema = z.object({
+const exchangeRateInputSchema = z.object({
   currencyCode: currencyCodeInputSchema,
   exchangeRateToBase: z.string().trim().max(40).optional().default(""),
   exchangeRateDate: z.union([z.literal(""), z.iso.date()]).optional().default(""),

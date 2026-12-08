@@ -55,7 +55,7 @@ function startOfQuarter(date: Date): Date {
 }
 
 /** Default preset list — applied across all paginated lists that use the filter. */
-export const DEFAULT_DATE_PRESETS: DatePreset[] = [
+const DEFAULT_DATE_PRESETS: DatePreset[] = [
   {
     id: "this-month",
     label: "This month",

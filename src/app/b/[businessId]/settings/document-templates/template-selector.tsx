@@ -6,7 +6,7 @@ import { Select } from "@/components/ui/select";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FileText, ShoppingCart, Truck, Receipt } from "lucide-react";
 
-export const SUPPORTED_DOCUMENT_TYPES = [
+const SUPPORTED_DOCUMENT_TYPES = [
   { value: "sales-invoice", label: "Sales Invoice", category: "Sales" },
   { value: "sales-quote", label: "Sales Quote", category: "Sales" },
   { value: "sales-order", label: "Sales Order", category: "Sales" },

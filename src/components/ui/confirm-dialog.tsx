@@ -12,7 +12,7 @@ import {
 import { FormError } from "@/components/form-error";
 import { cn } from "@/lib/cn";
 
-export type ConfirmDialogTone = "danger" | "warning" | "primary";
+type ConfirmDialogTone = "danger" | "warning" | "primary";
 
 export interface ConfirmDialogProps {
   open: boolean;

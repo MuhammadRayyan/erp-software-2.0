@@ -4,7 +4,7 @@
  * stay small enough to store and to send inside an email.
  */
 
-export const UPLOADABLE_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+const UPLOADABLE_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 export const IMAGE_ACCEPT = UPLOADABLE_IMAGE_TYPES.join(",");
 
 export interface ImageUploadLimits {

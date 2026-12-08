@@ -31,7 +31,7 @@ function matchesBucket(row: VatDetailRow, bucket: string) {
   return false;
 }
 
-export type Vat201Box = { box: string; label: string; amountMinor: number; vatMinor: number; adjustmentMinor?: number };
+type Vat201Box = { box: string; label: string; amountMinor: number; vatMinor: number; adjustmentMinor?: number };
 
 /**
  * FTA VAT201 return boxes derived from tax entries. Self-assessed purchases
@@ -39,7 +39,7 @@ export type Vat201Box = { box: string; label: string; amountMinor: number; vatMi
  * goods), and the recoverable part again as input in Box 10. Manual working-paper
  * adjustments are carried into the Box 8 / Box 11 totals.
  */
-export function buildVat201Boxes(
+function buildVat201Boxes(
   details: VatDetailRow[],
   emirateBreakdown: { emirate: Emirate; netMinor: number; vatMinor: number }[],
   outputAdjustmentMinor: number,

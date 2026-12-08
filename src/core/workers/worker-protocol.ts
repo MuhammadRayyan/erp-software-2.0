@@ -10,7 +10,7 @@ export type WorkerToMainMessage =
   | { kind: "result"; value: unknown }
   | { kind: "error"; error: SerializedWorkerError };
 
-export type WorkerTaskContext = {
+type WorkerTaskContext = {
   /** Streams an intermediate value to the main thread (`onEvent`). */
   emit: (value: unknown, transferList?: ArrayBuffer[]) => void;
 };

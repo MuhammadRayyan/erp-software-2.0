@@ -26,7 +26,7 @@ export type ProviderSubmitRequest = {
 };
 
 /** Where a rejection happened. Only `provider` (before transmission) leaves the document editable. */
-export type RejectionStage = "provider" | "exchange" | "reporting";
+type RejectionStage = "provider" | "exchange" | "reporting";
 
 export type ProviderOutcome =
   | { kind: "accepted"; providerDocumentId: string; exchangeStatus: string | null; reportingStatus: string | null; responseCode: string | null; raw: unknown }
