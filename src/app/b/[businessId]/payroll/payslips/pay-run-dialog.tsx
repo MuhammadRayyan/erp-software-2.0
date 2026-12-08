@@ -12,6 +12,7 @@ import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { FormError } from "@/components/form-error";
 import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import { useTableDensity } from "@/components/use-table-density";
@@ -109,7 +110,7 @@ export function PayRunDialog({
         toast.error(res.error);
       } else {
         toast.success(
-          `Generated ${res.data?.createdCount ?? 0} payslips${shouldPost ? " and posted to General Ledger" : " as drafts"}.`
+          `Generated ${res.createdCount ?? 0} payslips${shouldPost ? " and posted to General Ledger" : " as drafts"}.`
         );
         onOpenChange(false);
         onGenerated?.();
@@ -125,7 +126,7 @@ export function PayRunDialog({
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogTitle>Generate Monthly Pay Run</DialogTitle>
+        <DialogTitle>Generate monthly pay run</DialogTitle>
         <DialogDescription>
           Generate regular monthly payslips for active employees from their predefined compensation structures in one click.
         </DialogDescription>
@@ -185,12 +186,10 @@ export function PayRunDialog({
                   <thead>
                     <tr>
                       <th className="w-10 text-center">
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.length === activeEmployees.length && activeEmployees.length > 0}
-                          onChange={toggleAll}
+                        <Checkbox
+                          checked={activeEmployees.length > 0 && selectedIds.length === activeEmployees.length ? true : selectedIds.length > 0 ? "indeterminate" : false}
+                          onCheckedChange={toggleAll}
                           aria-label="Select all active employees"
-                          className="rounded border-border text-primary focus:ring-primary size-4"
                         />
                       </th>
                       <th>Employee</th>
@@ -217,12 +216,10 @@ export function PayRunDialog({
                           onClick={() => toggleEmployee(emp.id)}
                         >
                           <td className="text-center" onClick={(e) => e.stopPropagation()}>
-                            <input
-                              type="checkbox"
+                            <Checkbox
                               checked={isChecked}
-                              onChange={() => toggleEmployee(emp.id)}
+                              onCheckedChange={() => toggleEmployee(emp.id)}
                               aria-label={`Select ${emp.name}`}
-                              className="rounded border-border text-primary focus:ring-primary size-4"
                             />
                           </td>
                           <td>
@@ -247,14 +244,12 @@ export function PayRunDialog({
           </div>
 
           <div className="flex items-center gap-2 pt-2">
-            <input
-              type="checkbox"
+            <Checkbox
               id="autoPost"
               name="autoPost"
               checked={canPost && autoPost}
               disabled={!canPost}
-              onChange={(e) => setAutoPost(e.target.checked)}
-              className="rounded border-border text-primary focus:ring-primary size-4 disabled:opacity-50"
+              onCheckedChange={(checked) => setAutoPost(checked === true)}
             />
             <Label htmlFor="autoPost" className={cn("cursor-pointer text-sm", !canPost && "text-muted-foreground")}>
               Automatically post to General Ledger (Credits 2200 Payroll Payable, Debits 6100 Salaries Expense)
@@ -270,8 +265,8 @@ export function PayRunDialog({
             >
               Cancel
             </Button>
-            <Button permission={canPost && autoPost ? ["create", "post"] : "create"} type="submit" disabled={loading || selectedIds.length === 0}>
-              {loading ? "Generating..." : `Generate ${selectedIds.length} Payslips`}
+            <Button permission={canPost && autoPost ? ["create", "post"] : "create"} type="submit" loading={loading} disabled={selectedIds.length === 0}>
+              {`Generate ${selectedIds.length} Payslips`}
             </Button>
           </div>
         </form>

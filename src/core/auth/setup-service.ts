@@ -29,12 +29,8 @@ export function verifySetupKey(providedKey: string): boolean {
   try {
     const expected = resolveSetupKey();
     if (!providedKey || !expected) return false;
+    // Without SETUP_KEY in development, `expected` is the dev key from resolveSetupKey.
     const trimmed = providedKey.trim();
-    if (process.env.NODE_ENV !== "production" && !process.env.SETUP_KEY?.trim()) {
-      if (trimmed === "uae-manager-dev-setup-key" || trimmed === "ledgerly-dev-setup-key") {
-        return true;
-      }
-    }
     const providedBuffer = Buffer.from(trimmed);
     const expectedBuffer = Buffer.from(expected.trim());
     if (providedBuffer.length !== expectedBuffer.length) return false;

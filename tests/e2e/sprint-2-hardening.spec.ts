@@ -73,7 +73,7 @@ test.describe("Sprint 2 browser verification", () => {
 
     // 3. Purchase Invoices DataTable + nuqs search
     await page.goto(`/b/${f.businessId}/purchases/invoices`);
-    await expect(page.getByRole("heading", { name: "Purchase Invoices", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Purchase invoices", exact: true })).toBeVisible();
     const piSearch = page.getByPlaceholder("Search purchase invoices…");
     await piSearch.fill("__NO_PURCHASE_MATCH__");
     await expect(page).toHaveURL(/q=__NO_PURCHASE_MATCH__/);
@@ -89,7 +89,7 @@ test.describe("Sprint 2 browser verification", () => {
 
     // 5. Supplier Payments DataTable toolbar, search, status & URL sync
     await page.goto(`/b/${f.businessId}/purchases/payments`);
-    await expect(page.getByRole("heading", { name: "Supplier Payments", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Supplier payments", exact: true })).toBeVisible();
     await expect(page.getByPlaceholder("Search supplier payments…")).toBeVisible();
     await expect(page.getByLabel("Filter supplier payments")).toBeVisible();
     await expect(page.getByLabel("Payment date from")).toBeVisible();

@@ -20,7 +20,7 @@ const { allocateNumber } = await import("../../src/modules/accounting/services/n
 const {
   getFinancialLockDate,
   setFinancialLockDate,
-  assertFinancialLock,
+  assertDateNotLocked,
 } = await import("../../src/modules/accounting/services/financial-lock-service");
 const {
   getFormDefaults,
@@ -44,7 +44,6 @@ const {
 const { interpolateEmailTemplate } = await import("../../src/modules/email/email-template-types");
 const {
   renderDocumentPdf,
-  renderInvoicePdf,
 } = await import("../../src/modules/document-templates/template-registry");
 const { saveTemplateSettings, getTemplateSettings } = await import(
   "../../src/modules/document-templates/template-service"
@@ -132,13 +131,13 @@ test("Top-Down Verification: Settings Changes Trigger Downstream Business Logic 
 
   // Attempting transaction on or before lock date must throw
   assert.throws(
-    () => assertFinancialLock(sqlite, "2026-06-15", "Sales Invoice"),
+    () => assertDateNotLocked(sqlite, "2026-06-15", "Sales Invoice"),
     /The financial period on or before 30 Jun 2026 is closed/,
     "Transaction before lock date should be rejected"
   );
   // Transaction strictly after lock date must succeed
   assert.doesNotThrow(
-    () => assertFinancialLock(sqlite, "2026-07-01", "Sales Invoice"),
+    () => assertDateNotLocked(sqlite, "2026-07-01", "Sales Invoice"),
     "Transaction after lock date should be allowed"
   );
 
@@ -290,7 +289,7 @@ test("Top-Down Verification: Comprehensive PDF Generation & Formatting Across Al
     const record = getInvoice(businessId, adminId, invoiceId);
     assert.ok(record, "Invoice record exists");
 
-    const invoicePdfBuffer = await renderInvoicePdf(businessId, adminId, {
+    const invoicePdfBuffer = await renderDocumentPdf(businessId, adminId, "sales-invoice", {
       invoiceTitle: "TAX INVOICE",
       companyName: "Top-Down Corporation LLC",
       companyAddress: "Level 42, Financial Tower, Dubai, UAE",

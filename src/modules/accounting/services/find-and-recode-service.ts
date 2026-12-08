@@ -6,7 +6,7 @@ import { reallocateCategoryVat } from "@/modules/accounting/services/document-li
 import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
 import { recordEInvoiceAtPosting } from "@/modules/einvoicing/outbox/document-service";
-import { assertFinancialLock } from "@/modules/accounting/services/financial-lock-service";
+import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { foreignBankLedgers } from "@/modules/accounting/services/posting-service";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
 import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
@@ -567,7 +567,7 @@ export function recodeSelectedLines(
       if (!inv || inv.document_status !== "posted") continue;
       assertNoDocumentDiscountForTaxRecode(inv, payload.action.type);
 
-      assertFinancialLock(sqlite, inv.invoice_date, "Recode Transactions");
+      assertDateNotLocked(sqlite, inv.invoice_date, "Recode Transactions");
       const invTaxCodeIds = (sqlite
         .prepare("SELECT tax_code_id FROM sales_invoice_lines WHERE invoice_id = ?")
         .all(invoiceId) as Array<{ tax_code_id: string | null }>)
@@ -726,7 +726,7 @@ export function recodeSelectedLines(
       if (!bill || bill.document_status !== "posted") continue;
       assertNoDocumentDiscountForTaxRecode(bill, payload.action.type);
 
-      assertFinancialLock(sqlite, bill.invoice_date, "Recode Transactions");
+      assertDateNotLocked(sqlite, bill.invoice_date, "Recode Transactions");
       const billTaxCodeIds = (sqlite
         .prepare("SELECT tax_code_id FROM purchase_invoice_lines WHERE purchase_invoice_id = ?")
         .all(billId) as Array<{ tax_code_id: string | null }>)
@@ -874,7 +874,7 @@ export function recodeSelectedLines(
         .get(btId) as any;
       if (!bt || bt.document_status !== "posted") continue;
 
-      assertFinancialLock(sqlite, bt.date, "Recode Transactions");
+      assertDateNotLocked(sqlite, bt.date, "Recode Transactions");
 
       const bankAcc = sqlite
         .prepare("SELECT ledger_account_id FROM bank_accounts WHERE id = ?")
@@ -962,7 +962,7 @@ export function recodeSelectedLines(
         .get(jeId) as any;
       if (!je || je.status !== "posted") continue;
 
-      assertFinancialLock(sqlite, je.date, "Recode Transactions");
+      assertDateNotLocked(sqlite, je.date, "Recode Transactions");
 
       for (const lineId of lineIds) {
         if (payload.action.type === "account") {

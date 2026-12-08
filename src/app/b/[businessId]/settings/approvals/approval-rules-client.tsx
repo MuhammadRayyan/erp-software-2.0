@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { SaveBar } from "@/components/ui/save-bar";
 import { Input } from "@/components/ui/input";
 import { getCurrencyMinorUnit } from "@/core/format";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -147,28 +148,20 @@ export function ApprovalRulesClient({
                 </div>
                 <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
                   <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       disabled={!isAdmin}
                       checked={rule.isEnabled}
-                      onChange={(e) =>
-                        updateLocal(rule.entityType, { isEnabled: e.target.checked })
-                      }
-                      className="size-4 accent-[var(--primary)]"
+                      onCheckedChange={(checked) => updateLocal(rule.entityType, { isEnabled: checked === true })}
                     />
                     Enable spend threshold ({currency})
                   </label>
                   <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       disabled={!isAdmin}
                       checked={rule.requireCheckerSeparation}
-                      onChange={(e) =>
-                        updateLocal(rule.entityType, {
-                          requireCheckerSeparation: e.target.checked,
-                        })
+                      onCheckedChange={(checked) =>
+                        updateLocal(rule.entityType, { requireCheckerSeparation: checked === true })
                       }
-                      className="size-4 accent-[var(--primary)]"
                     />
                     Require different user as checker
                   </label>
@@ -215,15 +208,19 @@ export function ApprovalRulesClient({
       </div>
 
       {isAdmin && (
-        <div className="flex justify-end">
-          <Button
-            permission="edit"
-            disabled={savingAll}
-            onClick={saveAllRules}
-          >
-            {savingAll ? "Saving…" : "Save Approval Settings"}
-          </Button>
-        </div>
+        <SaveBar
+          dirty={isDirty}
+          saving={savingAll}
+          onSave={saveAllRules}
+          onDiscard={() => {
+            setRules(baselineRules);
+            setThresholdInputs(
+              Object.fromEntries(
+                baselineRules.map((r) => [r.entityType, minorToCurrencyInput(r.thresholdMinor, minorUnit)]),
+              ),
+            );
+          }}
+        />
       )}
     </div>
   );

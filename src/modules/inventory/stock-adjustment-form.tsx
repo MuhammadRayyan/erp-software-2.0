@@ -5,7 +5,6 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LoaderCircle } from "lucide-react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
@@ -220,7 +219,7 @@ export function StockAdjustmentForm({
             <Label htmlFor="notes">
               Notes
             </Label>
-            <Textarea id="notes" rows={2} placeholder="Reason for inventory adjustment / discrepancy notes..." {...register("notes")} {...fieldErrorProps("notes", errors.notes)} />
+            <Textarea id="notes" rows={2} placeholder="Reason for inventory adjustment / discrepancy notes…" {...register("notes")} {...fieldErrorProps("notes", errors.notes)} />
             <FieldError name="notes" message={errors.notes?.message} />
           </div>
         </div>
@@ -230,10 +229,9 @@ export function StockAdjustmentForm({
         {status === "posted" ? (
           <Button permission={["save", "post"]}
             type="button"
-            disabled={isSubmitting}
+            loading={isSubmitting}
             onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}
           >
-            {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}
             Update Posted Adjustment
           </Button>
         ) : (
@@ -248,10 +246,9 @@ export function StockAdjustmentForm({
             </Button>
             <Button permission={["save", "post"]}
               type="button"
-              disabled={isSubmitting}
+              loading={isSubmitting}
               onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}
             >
-              {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}
               Post Adjustment
             </Button>
           </div>

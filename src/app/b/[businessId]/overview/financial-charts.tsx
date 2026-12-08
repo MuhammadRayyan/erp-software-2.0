@@ -209,7 +209,7 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
                 {days60Pct > 0 && (
                   <div
                     style={{ width: `${days60Pct}%` }}
-                    className="bg-orange-500 transition-all"
+                    className="bg-[color:color-mix(in_srgb,var(--warning),var(--danger))] transition-all"
                     title={`31-60 Days: ${formatMoney(aging.days60Minor, currency)} (${Math.round(days60Pct)}%)`}
                   />
                 )}
@@ -253,10 +253,10 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
 
               <div className="rounded-md border border-border/70 bg-surface-muted/30 p-2.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-orange-500" />
+                  <span className="size-2 rounded-full bg-[color:color-mix(in_srgb,var(--warning),var(--danger))]" />
                   <span className="text-[11px] font-medium text-muted-foreground">31 – 60 Days</span>
                 </div>
-                <div className="mt-1 text-xs font-semibold tabular-nums text-orange-600 dark:text-orange-400">
+                <div className="mt-1 text-xs font-semibold tabular-nums text-[color:color-mix(in_srgb,var(--warning),var(--danger))]">
                   {formatMoney(aging.days60Minor, currency)}
                 </div>
                 <div className="text-[10px] text-muted-foreground mt-0.5">
@@ -264,7 +264,7 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
                 </div>
               </div>
 
-              <div className="rounded-md border border-danger/60 bg-danger/10 p-2.5">
+              <div className="rounded-md border border-border/70 bg-danger/10 p-2.5">
                 <div className="flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-danger" />
                   <span className="text-[11px] font-medium text-danger">60+ Days</span>

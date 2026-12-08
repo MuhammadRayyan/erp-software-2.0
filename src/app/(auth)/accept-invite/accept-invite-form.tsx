@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Eye, EyeOff, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ArrowRight, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import { FormError } from "@/components/form-error";
 import { completeInvitationAction } from "./actions";
 
@@ -24,7 +25,6 @@ export function AcceptInviteForm({
   const [name, setName] = useState(defaultName || "");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -89,12 +89,12 @@ export function AcceptInviteForm({
       {error && <FormError message={error} />}
 
       <div className="space-y-1.5">
-        <Label htmlFor="email">Email Address</Label>
+        <Label htmlFor="email">Email address</Label>
         <Input id="email" type="email" value={email} readOnly disabled className="bg-surface-muted cursor-not-allowed opacity-80" />
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="name">Full Name / Username</Label>
+        <Label htmlFor="name">Full name</Label>
         <Input
           id="name"
           type="text"
@@ -107,33 +107,20 @@ export function AcceptInviteForm({
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="password">Choose Password</Label>
-        <div className="relative">
-          <Input
-            id="password"
-            type={showPassword ? "text" : "password"}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Minimum 8 characters"
-            className="pr-10"
-            required
-          />
-          <button
-            type="button"
-            onClick={() => setShowPassword((prev) => !prev)}
-            aria-label={showPassword ? "Hide password" : "Show password"}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1"
-          >
-            {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-          </button>
-        </div>
+        <Label htmlFor="password">Choose password</Label>
+        <PasswordInput
+          id="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Minimum 8 characters"
+          required
+        />
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="confirmPassword">Confirm Password</Label>
-        <Input
+        <Label htmlFor="confirmPassword">Confirm password</Label>
+        <PasswordInput
           id="confirmPassword"
-          type={showPassword ? "text" : "password"}
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
           placeholder="Repeat your password"
@@ -142,14 +129,8 @@ export function AcceptInviteForm({
       </div>
 
       <div className="pt-2">
-        <Button type="submit" size="lg" className="w-full gap-1.5" disabled={pending}>
-          {pending ? (
-            <LoaderCircle className="size-4 animate-spin" />
-          ) : (
-            <>
-              Complete Registration <ArrowRight className="size-4" />
-            </>
-          )}
+        <Button type="submit" size="lg" className="w-full gap-1.5" loading={pending}>
+          Complete registration <ArrowRight className="size-4" />
         </Button>
       </div>
 

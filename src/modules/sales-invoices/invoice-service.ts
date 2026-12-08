@@ -13,7 +13,6 @@ import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { postSalesInvoice } from "@/modules/accounting/services/invoice-posting-service";
 import {
   describeAmendment,
-  formatMinorAmount,
   listAmendmentJournals,
   postingFingerprint,
   supersedePosting,
@@ -38,7 +37,6 @@ import {
   SALES_ALLOCATED_BASE_EXPR,
   SALES_ALLOCATED_CTE,
   SALES_ALLOCATED_FOREIGN_EXPR, SALES_PAID_FOREIGN_EXPR,
-  validIsoDate,
   type InvoiceListSummary,
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -54,6 +52,7 @@ import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
+import { addDaysIso, validIsoDate } from "@/core/dates";
 
 export type DocumentStatus = "draft" | "pending_approval" | "posted" | "void";
 export type PaymentStatus = "unpaid" | "partially_paid" | "paid" | "overdue";
@@ -1039,7 +1038,7 @@ export function updateInvoice(
   const base = convertDocumentLinesToBase(lines, rate);
   if (totals.totalMinor < allocatedMinor) {
     throw new Error(
-      `Cannot reduce invoice ${current.invoiceNumber} to ${rate.currencyCode} ${formatMinorAmount(totals.totalMinor, rate.currencyMinorUnit)}: ${rate.currencyCode} ${formatMinorAmount(allocatedMinor, rate.currencyMinorUnit)} is already settled by receipts or credit notes. Remove those allocations first or issue a credit note instead.`,
+      `Cannot reduce invoice ${current.invoiceNumber} to ${rate.currencyCode} ${minorToDecimalString(totals.totalMinor, undefined, rate.currencyMinorUnit)}: ${rate.currencyCode} ${minorToDecimalString(allocatedMinor, undefined, rate.currencyMinorUnit)} is already settled by receipts or credit notes. Remove those allocations first or issue a credit note instead.`,
     );
   }
   // A posted invoice is amended by reversing its journal/VAT rows and posting
@@ -1327,7 +1326,7 @@ export function updateInvoice(
       entityType: "sales_invoice",
       entityId: invoiceId,
       entityNumber: current.invoiceNumber,
-      summary: `Amended posted sales invoice ${current.invoiceNumber}: total ${beforeSnapshot.currencyCode} ${formatMinorAmount(beforeSnapshot.totalMinor, minorUnit)} → ${rate.currencyCode} ${formatMinorAmount(totals.totalMinor, minorUnit)} (${change.lineChangeSummary})${journalNote}`,
+      summary: `Amended posted sales invoice ${current.invoiceNumber}: total ${beforeSnapshot.currencyCode} ${minorToDecimalString(beforeSnapshot.totalMinor, undefined, minorUnit)} → ${rate.currencyCode} ${minorToDecimalString(totals.totalMinor, undefined, minorUnit)} (${change.lineChangeSummary})${journalNote}`,
       details: {
         customerId: data.customerId,
         totalMinor: totals.totalMinor,
@@ -1638,8 +1637,7 @@ export function revertSalesInvoiceToDraft(businessId: string, userId: string, in
 
 export type { BatchActionResult } from "@/modules/shared/batch";
 import type { BatchActionResult } from "@/modules/shared/batch";
-import { getBusinessTodayIso } from "@/core/format";
-import { addDaysIso } from "@/modules/tax/uae-vat-config";
+import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 

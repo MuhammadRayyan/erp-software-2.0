@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 
@@ -18,17 +18,8 @@ export type PaginationInfo = {
   totalPages: number;
 };
 
-export function toPaginationInfo(data: { page: number; pageSize: number; total: number; totalPages: number }): PaginationInfo {
-  return {
-    page: data.page,
-    pageSize: data.pageSize,
-    total: data.total,
-    totalPages: data.totalPages,
-  };
-}
-
 /** Page-size options offered in the selector. `0` means "all rows". */
-export const DEFAULT_PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
+const DEFAULT_PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
 
 function buildPageHref(pathname: string, searchParams: URLSearchParams, page: number): string {
   const next = new URLSearchParams(searchParams);
@@ -67,7 +58,7 @@ type PagerTarget =
  * Pure presentational pagination bar shared between server-driven
  * (`ListPagination`) and client-driven (`ClientListPagination`) tables.
  */
-export function PaginationBar({
+function PaginationBar({
   info,
   pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
   onPageSizeChange,
@@ -88,14 +79,10 @@ export function PaginationBar({
   const hasPrev = safePage > 1;
   const hasNext = safePage < safeTotalPages;
 
-  const prevClasses = cn(
-    "inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 transition-colors",
-    hasPrev ? "text-foreground hover:bg-surface-muted hover:border-border-strong" : "pointer-events-none opacity-40",
-  );
-  const nextClasses = cn(
-    "inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 transition-colors",
-    hasNext ? "text-foreground hover:bg-surface-muted hover:border-border-strong" : "pointer-events-none opacity-40",
-  );
+  const pagerClasses = (enabled: boolean) =>
+    cn(buttonVariants({ variant: "secondary", size: "sm" }), "gap-1 text-xs", !enabled && "pointer-events-none opacity-50");
+  const prevClasses = pagerClasses(hasPrev);
+  const nextClasses = pagerClasses(hasNext);
 
   return (
     <nav
@@ -232,91 +219,3 @@ export function ClientListPagination({
   );
 }
 
-/** Client-side pagination hook for filtered/sorted rows that mirrors server `PaginationInfo`. */
-export function useClientPagination<T>(rows: readonly T[], initialPageSize = 50) {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSizeState] = useState(initialPageSize);
-
-  const total = rows.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(page, totalPages);
-
-  const paginatedRows = useMemo(() => {
-    const startIndex = (safePage - 1) * pageSize;
-    return rows.slice(startIndex, startIndex + pageSize);
-  }, [rows, safePage, pageSize]);
-
-  const setPageSize = useCallback((nextSize: number) => {
-    setPageSizeState(nextSize);
-    setPage(1);
-  }, []);
-
-  const resetPage = useCallback(() => {
-    setPage(1);
-  }, []);
-
-  const paginationInfo: PaginationInfo = useMemo(
-    () => ({
-      page: safePage,
-      pageSize,
-      total,
-      totalPages,
-    }),
-    [safePage, pageSize, total, totalPages],
-  );
-
-  return {
-    paginatedRows,
-    page: safePage,
-    pageSize,
-    setPage,
-    setPageSize,
-    resetPage,
-    paginationInfo,
-  };
-}
-
-/**
- * TanStack-compatible pagination state hook so client-sorted tables sort all
- * filtered rows first (`getSortedRowModel`) before slicing (`getPaginationRowModel`).
- */
-export function useTablePagination(totalRows: number, initialPageSize = 50) {
-  const [paginationState, setPaginationState] = useState({
-    pageIndex: 0,
-    pageSize: initialPageSize,
-  });
-
-  const totalPages = Math.max(1, Math.ceil(totalRows / paginationState.pageSize));
-  const safePageIndex = Math.min(paginationState.pageIndex, totalPages - 1);
-
-  const pagination = useMemo(
-    () => ({ pageIndex: safePageIndex, pageSize: paginationState.pageSize }),
-    [safePageIndex, paginationState.pageSize],
-  );
-
-  const paginationInfo: PaginationInfo = useMemo(
-    () => ({
-      page: safePageIndex + 1,
-      pageSize: paginationState.pageSize,
-      total: totalRows,
-      totalPages,
-    }),
-    [safePageIndex, paginationState.pageSize, totalRows, totalPages],
-  );
-
-  const setPage = useCallback((nextPage: number) => {
-    setPaginationState((prev) => ({ ...prev, pageIndex: Math.max(0, nextPage - 1) }));
-  }, []);
-
-  const setPageSize = useCallback((nextSize: number) => {
-    setPaginationState({ pageIndex: 0, pageSize: nextSize });
-  }, []);
-
-  return {
-    pagination,
-    onPaginationChange: setPaginationState,
-    paginationInfo,
-    setPage,
-    setPageSize,
-  };
-}

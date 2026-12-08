@@ -1,4 +1,5 @@
 import { getBusinessDb } from "@/core/db/business";
+import { validIsoDate } from "@/core/dates";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { getBusinessTodayIso } from "@/core/format";
 
@@ -106,10 +107,7 @@ export function getCashFlowForecast(
   const baseCurrency = getBaseCurrency(sqlite);
   const horizonDays: CashFlowHorizon =
     options.horizonDays === 60 ? 60 : options.horizonDays === 90 ? 90 : 30;
-  const asOfDate =
-    options.asOfDate && /^\d{4}-\d{2}-\d{2}$/.test(options.asOfDate)
-      ? options.asOfDate
-      : getBusinessTodayIso();
+  const asOfDate = validIsoDate(options.asOfDate) ?? getBusinessTodayIso();
 
   // 1. Fetch liquid accounts (cash and bank) with balances as of asOfDate
   const rawAccounts = sqlite

@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { normalizeInvoiceStatusToken, type ListSortDir } from "@/lib/list-query-params";
+import { validIsoDate } from "@/core/dates";
 
 export type CurrencyBucketTotal = {
   currencyCode: string;
@@ -34,10 +35,6 @@ export const MAX_LIST_PAGE_SIZE = 200;
 export function clampPositiveInt(value: number | undefined, fallback: number, max: number): number {
   if (value === undefined || !Number.isInteger(value) || value < 1) return fallback;
   return Math.min(value, max);
-}
-
-export function validIsoDate(value?: string): string | undefined {
-  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
 }
 
 /**

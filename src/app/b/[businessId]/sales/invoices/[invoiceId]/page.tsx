@@ -127,7 +127,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Sales Invoices", href: `/b/${businessId}/sales/invoices` },
+          { label: "Sales invoices", href: `/b/${businessId}/sales/invoices` },
           { label: invoice.invoiceNumber },
         ]}
       />

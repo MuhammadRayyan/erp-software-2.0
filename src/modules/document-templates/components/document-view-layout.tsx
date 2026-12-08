@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { FileText, Layers } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { DocumentPaperSheet } from "./document-paper-sheet";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import type { TemplateSettings } from "../template-settings";
@@ -39,6 +40,12 @@ export interface DocumentViewLayoutProps {
   defaultView?: "document" | "operations";
   extraTabs?: DocumentViewTab[];
 }
+
+const ZOOM_OPTIONS = [
+  { value: "75", label: "75%", title: "Scale to 75%" },
+  { value: "fit", label: "Fit", title: "Fit to container width" },
+  { value: "100", label: "100%", title: "100% standard size" },
+] as const;
 
 export function DocumentViewLayout({
   data,
@@ -98,36 +105,13 @@ export function DocumentViewLayout({
         {activeTab === "document" && (
           <div className="flex items-center gap-2">
             {/* Zoom Controls */}
-            <div className="hidden sm:flex items-center gap-1 text-xs text-muted-foreground bg-surface-muted px-2 py-1 rounded-md border border-border" role="toolbar" aria-label="Zoom controls">
-              <span className="text-[11px] font-medium mr-1">Zoom:</span>
-              <button
-                type="button"
-                title="Scale to 75%"
-                aria-pressed={zoom === "75"}
-                onClick={() => setZoom("75")}
-                className={`px-1.5 py-0.5 rounded transition-colors ${zoom === "75" ? "bg-surface-raised font-bold text-foreground shadow-xs" : "hover:text-foreground"}`}
-              >
-                75%
-              </button>
-              <button
-                type="button"
-                title="Fit to container width"
-                aria-pressed={zoom === "fit"}
-                onClick={() => setZoom("fit")}
-                className={`px-1.5 py-0.5 rounded transition-colors ${zoom === "fit" ? "bg-surface-raised font-bold text-foreground shadow-xs" : "hover:text-foreground"}`}
-              >
-                Fit
-              </button>
-              <button
-                type="button"
-                title="100% standard size"
-                aria-pressed={zoom === "100"}
-                onClick={() => setZoom("100")}
-                className={`px-1.5 py-0.5 rounded transition-colors ${zoom === "100" ? "bg-surface-raised font-bold text-foreground shadow-xs" : "hover:text-foreground"}`}
-              >
-                100%
-              </button>
-            </div>
+            <SegmentedControl
+              ariaLabel="Zoom"
+              className="hidden sm:inline-flex"
+              value={zoom}
+              onValueChange={setZoom}
+              options={ZOOM_OPTIONS}
+            />
           </div>
         )}
       </div>

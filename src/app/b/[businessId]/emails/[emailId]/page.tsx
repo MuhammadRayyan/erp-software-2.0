@@ -36,7 +36,7 @@ export default async function SentEmailViewPage({ params }: { params: Promise<{ 
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Sent Emails", href: `/b/${businessId}/emails` },
+          { label: "Sent emails", href: `/b/${businessId}/emails` },
           { label: email.subject },
         ]}
       />

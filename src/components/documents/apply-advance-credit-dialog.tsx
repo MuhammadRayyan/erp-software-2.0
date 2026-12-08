@@ -2,8 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Coins, LoaderCircle, CheckCircle2 } from "lucide-react";
+import { Coins, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -155,24 +156,19 @@ export function ApplyAdvanceCreditDialog({
   }
 
   return (
-    <div className="mb-5 rounded-lg border border-success/30 bg-success/5 p-4 text-sm">
+    <Callout tone="success" icon={Coins} className="mb-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 rounded-full bg-success/10 p-1.5 text-success">
-            <Coins className="size-5" />
-          </div>
-          <div>
-            <h4 className="font-semibold text-foreground">{labels.bannerTitle}</h4>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {labels.bannerDescription(formatMoney(totalPoolMinor, currencyCode, minorUnit))}
-            </p>
-          </div>
+        <div>
+          <h4 className="font-semibold text-foreground">{labels.bannerTitle}</h4>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {labels.bannerDescription(formatMoney(totalPoolMinor, currencyCode, minorUnit))}
+          </p>
         </div>
 
         <DialogRoot open={open} onOpenChange={handleOpenChange}>
           <DialogTrigger asChild>
-            <Button size="sm" className="bg-success hover:bg-success text-white shrink-0">
-              <Coins className="mr-1.5 size-4" /> {labels.triggerLabel}
+            <Button size="sm" className="shrink-0">
+              <Coins className="size-4" /> {labels.triggerLabel}
             </Button>
           </DialogTrigger>
           <DialogContent className="max-w-lg">
@@ -214,7 +210,7 @@ export function ApplyAdvanceCreditDialog({
                   </span>
                 </div>
                 <div className="flex justify-between border-t border-border pt-1 font-medium">
-                  <span>Max Applicable:</span>
+                  <span>Max applicable:</span>
                   <span className="tabular">
                     {formatMoney(maxApplicableMinor, currencyCode, minorUnit)}
                   </span>
@@ -223,7 +219,7 @@ export function ApplyAdvanceCreditDialog({
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <Label htmlFor="applyAmount" required>Amount to Apply ({currencyCode})</Label>
+                  <Label htmlFor="applyAmount" required>Amount to apply ({currencyCode})</Label>
                   <button
                     type="button"
                     onClick={handleSetMax}
@@ -252,14 +248,9 @@ export function ApplyAdvanceCreditDialog({
                 </DialogClose>
                 <Button
                   type="submit"
-                  disabled={isPending}
-                  className="bg-success hover:bg-success text-white"
+                  loading={isPending}
                 >
-                  {isPending ? (
-                    <LoaderCircle className="mr-1.5 size-4 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="mr-1.5 size-4" />
-                  )}
+                  <CheckCircle2 className="size-4" />
                   {labels.submitLabel}
                 </Button>
               </div>
@@ -267,6 +258,6 @@ export function ApplyAdvanceCreditDialog({
           </DialogContent>
         </DialogRoot>
       </div>
-    </div>
+    </Callout>
   );
 }

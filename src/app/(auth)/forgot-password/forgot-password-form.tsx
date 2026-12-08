@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import Link from "@/components/ui/link";
-import { ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
@@ -44,19 +45,16 @@ export function ForgotPasswordForm() {
   if (submitted) {
     return (
       <div className="space-y-5">
-        <div className="rounded-lg border border-success/30 bg-success/10 p-4 text-xs text-success space-y-2">
-          <div className="flex items-center gap-2 font-semibold text-sm">
-            <CheckCircle2 className="size-4 shrink-0 text-success" />
-            Check your inbox
-          </div>
-          <p className="leading-relaxed">
+        <Callout tone="success" icon={CheckCircle2}>
+          <p className="font-semibold">Check your inbox</p>
+          <p className="mt-0.5 text-muted-foreground">
             If an account is associated with <strong>{email}</strong>, a password reset link has been dispatched to your email.
           </p>
-        </div>
+        </Callout>
 
         <Button asChild variant="secondary" className="w-full gap-2">
           <Link href="/login">
-            <ArrowLeft className="size-4" /> Return to Sign In
+            <ArrowLeft className="size-4" /> Return to sign in
           </Link>
         </Button>
       </div>
@@ -77,7 +75,7 @@ export function ForgotPasswordForm() {
       {error && <FormError message={error} />}
 
       <div className="space-y-1.5">
-        <Label htmlFor="email">Email Address</Label>
+        <Label htmlFor="email">Email address</Label>
         <Input
           id="email"
           type="email"
@@ -90,14 +88,8 @@ export function ForgotPasswordForm() {
       </div>
 
       <div className="pt-2 space-y-3">
-        <Button type="submit" size="lg" className="w-full gap-1.5" disabled={pending}>
-          {pending ? (
-            <LoaderCircle className="size-4 animate-spin" />
-          ) : (
-            <>
-              Send Reset Link <ArrowRight className="size-4" />
-            </>
-          )}
+        <Button type="submit" size="lg" className="w-full gap-1.5" loading={pending}>
+          Send reset link <ArrowRight className="size-4" />
         </Button>
 
         <div className="text-center">
@@ -105,7 +97,7 @@ export function ForgotPasswordForm() {
             href="/login"
             className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
-            <ArrowLeft className="size-3.5" /> Back to Sign In
+            <ArrowLeft className="size-3.5" /> Back to sign in
           </Link>
         </div>
       </div>

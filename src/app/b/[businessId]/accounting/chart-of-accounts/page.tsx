@@ -1,8 +1,9 @@
+import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { AccountManager } from "@/modules/accounting/components/account-manager";
 import { listAccountsWithBalances } from "@/modules/accounting/services/account-service";
 
-export const metadata = { title: "Chart of Accounts" };
+export const metadata = { title: "Chart of accounts" };
 
 export default async function ChartOfAccountsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
@@ -10,12 +11,7 @@ export default async function ChartOfAccountsPage({ params }: { params: Promise<
   const accounts = listAccountsWithBalances(businessId, user.id);
   return (
     <div className="page-container">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Chart of Accounts</h1>
-          <p className="page-description">Business-local accounts used by automated postings and financial reports.</p>
-        </div>
-      </div>
+      <PageHeader title="Chart of accounts" description="Business-local accounts used by automated postings and financial reports." />
       <AccountManager businessId={businessId} accounts={accounts} currency={access.business.currency} />
     </div>
   );

@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
@@ -189,13 +190,7 @@ export default async function ProfitAndLossReportPage({
     <div className="page-container max-w-6xl">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
 
-      <div className="page-header flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="page-title">Profit &amp; Loss</h1>
-          <p className="page-description">
-            Income vs expenses with comparative periods and click-to-drill-down ledger inspection.
-          </p>
-        </div>
+      <PageHeader title="Profit & loss" description="Income vs expenses with comparative periods and click-to-drill-down ledger inspection.">
         <div className="flex flex-wrap items-center gap-2">
           <SavedReportToolbar
             businessId={businessId}
@@ -218,7 +213,7 @@ export default async function ProfitAndLossReportPage({
             data={csvData}
           />
         </div>
-      </div>
+      </PageHeader>
 
       <ProfitLossFilterForm
         key={`${filters.dateFrom ?? ""}|${filters.dateTo ?? ""}|${basis}|${compareMode}|${filters.compareDateFrom ?? ""}|${filters.compareDateTo ?? ""}|${filters.viewId ?? ""}`}

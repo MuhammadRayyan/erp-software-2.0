@@ -9,7 +9,8 @@ import { quantityMicrosToInput, rateBasisPointsToPercent } from "@/modules/accou
 import { getSalesOrder, listSalesOrderRevisions } from "@/modules/sales-orders/sales-order-service";
 import { StatusBadge } from "@/components/status-badge";
 import { SalesOrderViewActions } from "@/modules/sales-orders/sales-order-view-actions";
-import { OrderRevisionSwitcher } from "@/modules/sales-orders/order-revision-switcher";
+import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
+import { toRevisionItems } from "@/components/documents/revision-items";
 import { ProjectLinks } from "@/modules/projects/project-links";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
@@ -84,13 +85,13 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Sales Orders", href: `/b/${businessId}/sales/orders` },
+          { label: "Sales orders", href: `/b/${businessId}/sales/orders` },
           { label: order.orderNumber },
         ]}
       />
       <OlderRevisionBanner viewingId={order.id} revisionNumber={order.revisionNumber} status={order.documentStatus} revisions={revisions} numberOf={(r) => r.order_number} baseHref={`/b/${businessId}/sales/orders`} noun="order" />
       <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div><div className="flex flex-wrap items-center gap-2"><h1 className="page-title tabular">{order.orderNumber}</h1> <OrderRevisionSwitcher businessId={businessId} currentOrderId={order.id} revisions={revisions} /><StatusBadge status={order.documentStatus} /></div><p className="mt-2 text-base font-medium"><Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</Link></p><p className="mt-1 text-sm text-muted-foreground">Order date: {formatDate(order.orderDate)}{order.deliveryDate ? ` — Delivery: ${formatDate(order.deliveryDate)}` : ""}</p><div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1"><span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span><span className="text-sm text-muted-foreground">No ledger impact</span></div></div>
+        <div><div className="flex flex-wrap items-center gap-2"><h1 className="page-title tabular">{order.orderNumber}</h1> <DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/sales/orders`} revisions={toRevisionItems(revisions)} /><StatusBadge status={order.documentStatus} /></div><p className="mt-2 text-base font-medium"><Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</Link></p><p className="mt-1 text-sm text-muted-foreground">Order date: {formatDate(order.orderDate)}{order.deliveryDate ? ` — Delivery: ${formatDate(order.deliveryDate)}` : ""}</p><div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1"><span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span><span className="text-sm text-muted-foreground">No ledger impact</span></div></div>
         <SalesOrderViewActions
           businessId={businessId}
           orderId={order.id}

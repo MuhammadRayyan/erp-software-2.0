@@ -276,7 +276,7 @@ export function EmployeeTable({
         <SearchInput
           value={query}
           onChange={(val) => setFilter("q", val)}
-          placeholder="Search by name, code, designation..."
+          placeholder="Search by name, code, designation…"
           ariaLabel="Search employees"
         />
         <ToolbarSelect

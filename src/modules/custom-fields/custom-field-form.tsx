@@ -6,6 +6,7 @@ import { toast } from "@/lib/toast";
 import { ArrowDown, ArrowUp, EyeOff, Pencil, Plus, Printer, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -175,30 +176,16 @@ export function CustomFieldsManager({
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-border bg-surface-raised p-1">
-          <button
-            type="button"
-            onClick={() => setScopeTab("header")}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-              scopeTab === "header"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Header &amp; Party Fields ({headerCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setScopeTab("line")}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-              scopeTab === "line"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Line Item Fields ({lineCount})
-          </button>
-        </div>
+        <SegmentedControl
+          ariaLabel="Field scope"
+          size="md"
+          value={scopeTab}
+          onValueChange={setScopeTab}
+          options={[
+            { value: "header", label: `Header & Party Fields (${headerCount})` },
+            { value: "line", label: `Line Item Fields (${lineCount})` },
+          ]}
+        />
         <Button permission="edit" onClick={() => open()}>
           <Plus className="size-4" /> New Custom Field
         </Button>

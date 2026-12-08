@@ -95,7 +95,7 @@ export default async function DebitNoteViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Debit Notes", href: `/b/${businessId}/purchases/debit-notes` },
+          { label: "Debit notes", href: `/b/${businessId}/purchases/debit-notes` },
           { label: note.debitNoteNumber },
         ]}
       />

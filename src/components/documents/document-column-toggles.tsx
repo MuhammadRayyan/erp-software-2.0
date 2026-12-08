@@ -1,6 +1,6 @@
 "use client";
 
-import { Controller, type Control, type FieldValues, type Path, type UseFormRegisterReturn } from "react-hook-form";
+import { Controller, type Control, type FieldValues, type Path } from "react-hook-form";
 import { SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -58,7 +58,7 @@ export function LineColumnsMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52 p-2">
         <DropdownMenuLabel className="px-1.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Visible Line Columns
+          Visible line columns
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <div className="space-y-2 px-1.5 py-1.5">
@@ -78,7 +78,6 @@ export interface DocumentPricingOptionsProps<TFieldValues extends FieldValues = 
   /** Default tax for new lines; changing it updates the lines (handled by the form). */
   defaultTax?: { options: ComboboxOption[]; value: string; onChange: (taxCodeId: string) => void };
   showAmountsIncludeTaxToggle?: boolean;
-  registerAmountsIncludeTax?: UseFormRegisterReturn;
   /** "Discount on total" (needs `control`). */
   showDocumentDiscount?: boolean;
   /** The document's currency (a compact DocumentCurrencyFields), first in the box. */
@@ -96,7 +95,6 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
   control,
   defaultTax,
   showAmountsIncludeTaxToggle = false,
-  registerAmountsIncludeTax,
   showDocumentDiscount = false,
   currency,
   className,
@@ -124,11 +122,6 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
             </label>
           )}
         />
-      ) : registerAmountsIncludeTax ? (
-        <label className={optionLabel}>
-          <input type="checkbox" className="size-4 rounded-[4px] border-border-strong accent-primary cursor-pointer" {...registerAmountsIncludeTax} />
-          <span>Amounts are tax inclusive</span>
-        </label>
       ) : null}
       {showDocumentDiscount && formControl ? <DocumentDiscountField control={formControl} /> : null}
     </div>

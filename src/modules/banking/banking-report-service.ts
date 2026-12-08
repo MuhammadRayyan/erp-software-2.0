@@ -1,13 +1,10 @@
 import { getBusinessDb } from "@/core/db/business";
 import { BANK_AMOUNT_SQL } from "./bank-currency";
+import { validIsoDate } from "@/core/dates";
 
 export type BankHistoryFilters = {
   dateFrom?: string; dateTo?: string; sourceType?: string; reconciled?: "yes" | "no";
 };
-
-function validDate(value?: string) {
-  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
-}
 
 export function getBankTransactionHistory(
   businessId: string,
@@ -23,8 +20,8 @@ export function getBankTransactionHistory(
   if (!bank) throw new Error("Bank Account not found.");
   const conditions = ["je.status = 'posted'", "jl.account_id = ?"];
   const values: (string | number)[] = [bank.ledger_account_id];
-  const dateFrom = validDate(filters.dateFrom);
-  const dateTo = validDate(filters.dateTo);
+  const dateFrom = validIsoDate(filters.dateFrom);
+  const dateTo = validIsoDate(filters.dateTo);
   if (dateFrom) { conditions.push("je.date >= ?"); values.push(dateFrom); }
   if (dateTo) { conditions.push("je.date <= ?"); values.push(dateTo); }
   if (filters.sourceType) { conditions.push("je.source_type = ?"); values.push(filters.sourceType); }

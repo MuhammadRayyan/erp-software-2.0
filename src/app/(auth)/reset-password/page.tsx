@@ -2,11 +2,12 @@ import Link from "@/components/ui/link";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { verifyPasswordResetToken } from "@/core/permissions/invitation-service";
 import { ResetPasswordForm } from "./reset-password-form";
 
 export const metadata = {
-  title: "Reset Password · UAE Manager",
+  title: "Reset password · UAE Manager",
 };
 
 export default async function ResetPasswordPage({
@@ -26,7 +27,7 @@ export default async function ResetPasswordPage({
           <BrandMark />
           <div className="my-auto max-w-sm">
             <p className="mb-4 text-xs font-semibold tracking-[0.15em] text-primary uppercase">
-              Account Security
+              Account security
             </p>
             <h2 className="text-[38px] leading-[1.08] font-semibold tracking-[-0.045em]">
               Safe, fast password recovery.
@@ -53,23 +54,20 @@ export default async function ResetPasswordPage({
 
             {!verification.valid || !verification.data ? (
               <div className="space-y-5">
-                <div className="rounded-lg border border-warning/30 bg-warning/10 p-4 text-xs text-warning space-y-2">
-                  <div className="flex items-center gap-2 font-semibold text-sm">
-                    <AlertCircle className="size-4 shrink-0 text-warning" />
-                    Reset Link Expired or Invalid
-                  </div>
-                  <p className="leading-relaxed">
+                <Callout tone="warning" icon={AlertCircle}>
+                  <p className="font-semibold">Reset link expired or invalid</p>
+                  <p className="mt-0.5 text-muted-foreground">
                     {verification.error ||
                       "This password reset link is invalid or has expired. Please request a new password reset link."}
                   </p>
-                </div>
+                </Callout>
                 <div className="flex flex-col gap-2">
                   <Button asChild className="w-full">
-                    <Link href="/forgot-password">Request New Reset Link</Link>
+                    <Link href="/forgot-password">Request new reset link</Link>
                   </Button>
                   <Button asChild variant="ghost" className="w-full gap-2">
                     <Link href="/login">
-                      <ArrowLeft className="size-4" /> Return to Sign In
+                      <ArrowLeft className="size-4" /> Return to sign in
                     </Link>
                   </Button>
                 </div>

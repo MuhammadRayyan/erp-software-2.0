@@ -251,8 +251,8 @@ export function ProjectStakeholders({
                   Cancel
                 </Button>
               </DialogClose>
-              <Button permission="edit" type="submit" disabled={pending || !selectedCustomerId}>
-                {pending ? "Adding…" : "Add Client"}
+              <Button permission="edit" type="submit" loading={pending} disabled={!selectedCustomerId}>
+                Add Client
               </Button>
             </div>
           </form>
@@ -273,8 +273,8 @@ export function ProjectStakeholders({
                 Cancel
               </Button>
             </DialogClose>
-            <Button permission="delete" variant="danger" disabled={pending} onClick={handleRemove}>
-              {pending ? "Removing…" : "Remove Client"}
+            <Button permission="delete" variant="danger" loading={pending} onClick={handleRemove}>
+              Remove Client
             </Button>
           </div>
         </DialogContent>

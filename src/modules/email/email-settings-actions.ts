@@ -3,6 +3,8 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { requireApiAuth } from "@/core/auth/api-auth";
+import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
+import { actionErrorMessage } from "@/lib/action-result";
 import {
   saveEmailSettings,
   verifyAndSendTestEmail,
@@ -51,14 +53,19 @@ export async function saveEmailSettingsAction(businessId: string, input: unknown
     businessId,
     module: "settings",
   });
-  if (authError || !session || !access || access.membership.role !== "administrator") {
-    return { ok: false, error: "Unauthorized: Administrator permissions required." };
+  if (authError || !session || !access) {
+    return { error: "Unauthorized: Administrator permissions required." };
+  }
+  try {
+    assertBusinessAdministrator(businessId, session.user.id);
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Unauthorized: Administrator permissions required.") };
   }
 
   const parsed = saveEmailSettingsSchema.safeParse(input);
   if (!parsed.success) {
     const firstIssue = parsed.error.issues[0]?.message || "Validation failed";
-    return { ok: false, error: firstIssue };
+    return { error: firstIssue };
   }
 
   try {
@@ -73,12 +80,9 @@ export async function saveEmailSettingsAction(businessId: string, input: unknown
     });
 
     revalidatePath(`/b/${businessId}/settings/email`);
-    return { ok: true, settings: sanitizeEmailSettingsForClient(updated) };
+    return { settings: sanitizeEmailSettingsForClient(updated) };
   } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "Failed to save email settings.",
-    };
+    return { error: actionErrorMessage(err, "Failed to save email settings.") };
   }
 }
 
@@ -88,14 +92,19 @@ export async function sendTestEmailAction(businessId: string, input: unknown) {
     businessId,
     module: "settings",
   });
-  if (authError || !session || !access || access.membership.role !== "administrator") {
-    return { ok: false, error: "Unauthorized: Administrator permissions required." };
+  if (authError || !session || !access) {
+    return { error: "Unauthorized: Administrator permissions required." };
+  }
+  try {
+    assertBusinessAdministrator(businessId, session.user.id);
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Unauthorized: Administrator permissions required.") };
   }
 
   const parsed = sendTestEmailSchema.safeParse(input);
   if (!parsed.success) {
     const firstIssue = parsed.error.issues[0]?.message || "Validation failed";
-    return { ok: false, error: firstIssue };
+    return { error: firstIssue };
   }
 
   try {
@@ -109,9 +118,8 @@ export async function sendTestEmailAction(businessId: string, input: unknown) {
 
     revalidatePath(`/b/${businessId}/settings/email`);
     return result.success
-      ? { ok: true, message: result.message || "Test message sent.", settings: result.settings }
+      ? { message: result.message || "Test message sent.", settings: result.settings }
       : {
-          ok: false,
           error: result.error || "The test message could not be sent.",
           stage: result.stage,
           detail: result.detail,
@@ -119,7 +127,6 @@ export async function sendTestEmailAction(businessId: string, input: unknown) {
         };
   } catch (err) {
     return {
-      ok: false,
       error: "The connection test could not run. Try again in a moment.",
       detail: err instanceof Error ? err.message : String(err),
     };

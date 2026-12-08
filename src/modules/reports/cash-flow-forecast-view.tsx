@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { TabNav } from "@/components/ui/tab-indicator";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import Link from "@/components/ui/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { formatMoney, formatDate, minorToDecimalString } from "@/core/format";
 import { ExportCsvButton } from "@/components/export-csv-button";
+import { Badge } from "@/components/ui/badge";
 import type {
   CashFlowForecastData,
   CashFlowHorizon,
@@ -78,24 +80,17 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
       {/* Horizon Controls & Summary Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-            Forecast Horizon:
-          </span>
-          <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-xs font-medium">
-            {([30, 60, 90] as CashFlowHorizon[]).map((h) => (
-              <button
-                key={h}
-                onClick={() => handleHorizonChange(h)}
-                className={`rounded-md px-3 py-1.5 transition-all ${
-                  summary.horizonDays === h
-                    ? "bg-primary text-primary-foreground shadow-xs font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {h} Days
-              </button>
-            ))}
-          </div>
+          <span className="text-xs font-medium text-muted-foreground">Horizon</span>
+          <SegmentedControl
+            ariaLabel="Forecast horizon"
+            value={String(summary.horizonDays)}
+            onValueChange={(value) => handleHorizonChange(Number(value) as CashFlowHorizon)}
+            options={[
+              { value: "30", label: "30 days" },
+              { value: "60", label: "60 days" },
+              { value: "90", label: "90 days" },
+            ]}
+          />
         </div>
 
         <div className="flex items-center gap-3">
@@ -188,12 +183,12 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         </div>
 
         {/* Card 5: Runway Status & Trough */}
-        <div className={`rounded-xl border p-4 shadow-2xs ${
+        <div className={`rounded-xl border border-border p-4 ${
           summary.runwayStatus === "deficit"
-            ? "border-danger/30 bg-danger/10"
+            ? "bg-danger/10 shadow-[inset_3px_0_0_var(--danger)]"
             : summary.runwayStatus === "caution"
-            ? "border-warning/30 bg-warning/10"
-            : "border-border bg-surface"
+            ? "bg-warning/10 shadow-[inset_3px_0_0_var(--warning)]"
+            : "bg-surface shadow-2xs"
         }`}>
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground uppercase">Liquidity Health</span>
@@ -302,7 +297,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
               key={b.label}
               className={`rounded-lg border p-3 ${
                 b.isOverdue && (b.data.inflowsMinor > 0 || b.data.outflowsMinor > 0)
-                  ? "border-warning/30 bg-warning/10"
+                  ? "border-border bg-warning/10 shadow-[inset_3px_0_0_var(--warning)]"
                   : "border-border bg-surface-raised"
               }`}
             >
@@ -369,9 +364,9 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                   <td className="font-medium">
                     {formatDate(d.date)}
                     {d.isToday && (
-                      <span className="ml-2 inline-flex items-center rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                      <Badge tone="info" className="ml-2">
                         Today
-                      </span>
+                      </Badge>
                     )}
                   </td>
                   <td className="text-xs text-muted-foreground">
@@ -410,13 +405,13 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                   </td>
                   <td className="text-center">
                     {d.isDeficit ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-semibold text-danger">
+                      <Badge tone="danger" className="gap-1">
                         <AlertTriangle className="size-3" /> Deficit
-                      </span>
+                      </Badge>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success">
+                      <Badge tone="success" className="gap-1">
                         <CheckCircle2 className="size-3" /> Safe
-                      </span>
+                      </Badge>
                     )}
                   </td>
                 </tr>
@@ -469,9 +464,9 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                     <td className="text-xs font-medium">{formatDate(item.dueDate)}</td>
                     <td>
                       {item.isOverdue ? (
-                        <span className="inline-flex items-center rounded-md bg-warning/10 px-2 py-0.5 text-xs font-semibold text-warning">
+                        <Badge tone="warning">
                           Overdue ({Math.abs(item.daysFromAsOf)}d)
-                        </span>
+                        </Badge>
                       ) : (
                         <span className="inline-flex items-center rounded-md bg-surface-raised px-2 py-0.5 text-xs text-muted-foreground">
                           In {item.daysFromAsOf}d ({item.ageBucket})
@@ -535,9 +530,9 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                     <td className="text-xs font-medium">{formatDate(item.dueDate)}</td>
                     <td>
                       {item.isOverdue ? (
-                        <span className="inline-flex items-center rounded-md bg-danger/10 px-2 py-0.5 text-xs font-semibold text-danger">
+                        <Badge tone="danger">
                           Overdue ({Math.abs(item.daysFromAsOf)}d)
-                        </span>
+                        </Badge>
                       ) : (
                         <span className="inline-flex items-center rounded-md bg-surface-raised px-2 py-0.5 text-xs text-muted-foreground">
                           In {item.daysFromAsOf}d ({item.ageBucket})

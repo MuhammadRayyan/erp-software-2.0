@@ -84,6 +84,91 @@ export function ToolbarSelect({
   );
 }
 
+/**
+ * The date-range fields every list date filter shows: a compact pill with a
+ * calendar icon, "From" and "To" date inputs and a clear button once a date is
+ * set. `DateRangeFilter` (client-state lists) and `ListDateFilter` (URL-driven
+ * lists) both render it, so the two look the same.
+ */
+export function DateRangeFields({
+  from,
+  to,
+  onFromChange,
+  onToChange,
+  onClear,
+  onBlur,
+  onKeyDown,
+  fromLabel = "From",
+  toLabel = "To",
+  fromAriaLabel,
+  toAriaLabel,
+  clearAriaLabel = "Clear date range",
+  className,
+}: {
+  from: string;
+  to: string;
+  onFromChange: (value: string) => void;
+  onToChange: (value: string) => void;
+  onClear: () => void;
+  onBlur?: () => void;
+  onKeyDown?: (event: React.KeyboardEvent<HTMLInputElement>) => void;
+  fromLabel?: string;
+  toLabel?: string;
+  fromAriaLabel?: string;
+  toAriaLabel?: string;
+  clearAriaLabel?: string;
+  className?: string;
+}) {
+  const hasValue = Boolean(from || to);
+  const inputClass = "w-28 cursor-pointer bg-transparent text-xs text-foreground outline-none [color-scheme:light_dark]";
+  return (
+    <div
+      className={cn(
+        "inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-input bg-surface-raised px-2.5 text-xs shadow-[0_1px_1px_rgb(15_23_42/0.03)] transition-colors focus-within:ring-2 focus-within:ring-ring/50",
+        hasValue && "bg-primary/5",
+        className,
+      )}
+    >
+      <Calendar className={cn("size-3.5 shrink-0", hasValue ? "text-primary" : "text-muted-foreground")} aria-hidden="true" />
+      <label className="inline-flex items-center gap-1.5">
+        <span className="font-medium text-muted-foreground select-none">{fromLabel}</span>
+        <input
+          type="date"
+          value={from}
+          onChange={(event) => onFromChange(event.target.value)}
+          onBlur={onBlur}
+          onKeyDown={onKeyDown}
+          aria-label={fromAriaLabel ?? fromLabel}
+          className={inputClass}
+        />
+      </label>
+      <span className="text-muted-foreground/60 select-none" aria-hidden="true">–</span>
+      <label className="inline-flex items-center gap-1.5">
+        <span className="font-medium text-muted-foreground select-none">{toLabel}</span>
+        <input
+          type="date"
+          value={to}
+          onChange={(event) => onToChange(event.target.value)}
+          onBlur={onBlur}
+          onKeyDown={onKeyDown}
+          aria-label={toAriaLabel ?? toLabel}
+          className={inputClass}
+        />
+      </label>
+      {hasValue && (
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label={clearAriaLabel}
+          className="ml-0.5 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors outline-none hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <X className="size-3" aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Standard unified date range filter pill: replaces awkward raw separate date inputs. */
 export function DateRangeFilter({
   fromDate,
@@ -104,8 +189,6 @@ export function DateRangeFilter({
   toAriaLabel?: string;
   className?: string;
 }) {
-  const hasValue = Boolean(fromDate || toDate);
-
   const handleClear = () => {
     onFromChange("");
     onToChange("");
@@ -113,42 +196,16 @@ export function DateRangeFilter({
   };
 
   return (
-    <div
-      className={cn(
-        "inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-input bg-surface-raised px-2.5 text-xs shadow-[0_1px_1px_rgb(15_23_42/0.03)] focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/50 transition-all",
-        hasValue && "border-primary/50 bg-primary/5 font-medium",
-        className
-      )}
-    >
-      <Calendar className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="text-[11px] font-medium text-muted-foreground select-none">From:</span>
-      <input
-        type="date"
-        value={fromDate}
-        onChange={(e) => onFromChange(e.target.value)}
-        aria-label={fromAriaLabel}
-        className="w-28 bg-transparent text-xs text-foreground outline-none cursor-pointer [color-scheme:light_dark]"
-      />
-      <span className="text-muted-foreground/50 select-none text-[10px]">—</span>
-      <span className="text-[11px] font-medium text-muted-foreground select-none">To:</span>
-      <input
-        type="date"
-        value={toDate}
-        onChange={(e) => onToChange(e.target.value)}
-        aria-label={toAriaLabel}
-        className="w-28 bg-transparent text-xs text-foreground outline-none cursor-pointer [color-scheme:light_dark]"
-      />
-      {hasValue && (
-        <button
-          type="button"
-          onClick={handleClear}
-          aria-label="Clear date range"
-          className="ml-0.5 rounded p-0.5 text-muted-foreground hover:bg-surface-muted hover:text-foreground transition-colors"
-        >
-          <X className="size-3" />
-        </button>
-      )}
-    </div>
+    <DateRangeFields
+      from={fromDate}
+      to={toDate}
+      onFromChange={onFromChange}
+      onToChange={onToChange}
+      onClear={handleClear}
+      fromAriaLabel={fromAriaLabel}
+      toAriaLabel={toAriaLabel}
+      className={className}
+    />
   );
 }
 

@@ -25,11 +25,16 @@ import {
   Upload,
   Sliders,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Callout } from "@/components/ui/callout";
+import { Checkbox } from "@/components/ui/checkbox";
+import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { formatDate, formatDateTime, getBusinessDateIso, getBusinessTodayIso } from "@/core/format";
 import {
   type ActivityLogItem,
@@ -63,6 +68,22 @@ const RETENTION_OPTIONS = [
   { value: "2555", label: "2,555 Days (7 Years · Statutory Tax)" },
 ];
 
+const ACTION_OPTIONS = [
+  { value: "all", label: "All actions" },
+  ...(["posted", "created", "updated", "voided", "deleted", "emailed", "reconciled"] as const).map((action) => ({
+    value: action,
+    label: action[0].toUpperCase() + action.slice(1),
+  })),
+  { value: "settings_changed", label: "Settings changed" },
+];
+
+const DATE_RANGE_OPTIONS = [
+  { value: "all", label: "All time" },
+  { value: "today", label: "Today" },
+  { value: "7d", label: "7 days" },
+  { value: "30d", label: "30 days" },
+] as const;
+
 const ENTITY_TYPE_OPTIONS = [
   { value: "all", label: "All Document Types" },
   { value: "sales_invoice", label: "Sales Invoices", description: "Sales" },
@@ -93,64 +114,26 @@ const ENTITY_TYPE_OPTIONS = [
   { value: "activity_log_retention", label: "Retention Policy", description: "Accounting & Operations" },
 ];
 
+const ACTION_BADGES: Record<string, { tone: "neutral" | "info" | "warning" | "success" | "danger"; icon: typeof CheckCircle2; label: string }> = {
+  posted: { tone: "success", icon: CheckCircle2, label: "Posted" },
+  created: { tone: "info", icon: PlusCircle, label: "Created" },
+  voided: { tone: "danger", icon: XCircle, label: "Voided" },
+  deleted: { tone: "danger", icon: Trash2, label: "Deleted" },
+  emailed: { tone: "info", icon: Mail, label: "Emailed" },
+  reconciled: { tone: "success", icon: CheckCheck, label: "Reconciled" },
+  imported: { tone: "neutral", icon: Upload, label: "Imported" },
+  settings_changed: { tone: "neutral", icon: Settings, label: "Setting" },
+  updated: { tone: "warning", icon: RefreshCw, label: "Updated" },
+};
+
 function getActionBadge(action: string) {
-  switch (action) {
-    case "posted":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
-          <CheckCircle2 className="size-3" /> Posted
-        </span>
-      );
-    case "created":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-info/10 px-2 py-0.5 text-xs font-medium text-info">
-          <PlusCircle className="size-3" /> Created
-        </span>
-      );
-    case "voided":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger">
-          <XCircle className="size-3" /> Voided
-        </span>
-      );
-    case "deleted":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger">
-          <Trash2 className="size-3" /> Deleted
-        </span>
-      );
-    case "emailed":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-info/10 px-2 py-0.5 text-xs font-medium text-info">
-          <Mail className="size-3" /> Emailed
-        </span>
-      );
-    case "reconciled":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/10 px-2 py-0.5 text-xs font-medium text-teal-700 dark:text-teal-300">
-          <CheckCheck className="size-3" /> Reconciled
-        </span>
-      );
-    case "imported":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:text-indigo-300">
-          <Upload className="size-3" /> Imported
-        </span>
-      );
-    case "settings_changed":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-2 py-0.5 text-xs font-medium text-purple-700 dark:text-purple-300">
-          <Settings className="size-3" /> Setting
-        </span>
-      );
-    case "updated":
-    default:
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
-          <RefreshCw className="size-3" /> Updated
-        </span>
-      );
-  }
+  const badge = ACTION_BADGES[action] ?? ACTION_BADGES.updated;
+  const Icon = badge.icon;
+  return (
+    <Badge tone={badge.tone} className="gap-1">
+      <Icon className="size-3" aria-hidden="true" /> {badge.label}
+    </Badge>
+  );
 }
 
 function getEntityLink(businessId: string, entityType: string, entityId: string | null) {
@@ -477,6 +460,9 @@ export function ActivityLogClient({
     });
   }
 
+  const hasActiveFilters =
+    Boolean(search) || selectedAction !== "all" || selectedEntityType !== "all" || dateRange !== "all" || (isAdmin && selectedUser !== "all");
+
   // Group logs by date
   const groupedLogs = useMemo(() => {
     const groups: { dateGroup: string; items: ActivityLogItem[] }[] = [];
@@ -551,12 +537,12 @@ export function ActivityLogClient({
           <div className="flex items-center gap-2 text-muted-foreground">
             {isAdmin ? (
               <>
-                <Users className="size-4 text-indigo-600 dark:text-indigo-400" />
+                <Users className="size-4 text-primary" />
                 <span className="text-xs font-medium uppercase tracking-wider">Active Users</span>
               </>
             ) : (
               <>
-                <Settings className="size-4 text-purple-600 dark:text-purple-400" />
+                <Settings className="size-4 text-muted-foreground" />
                 <span className="text-xs font-medium uppercase tracking-wider">Settings</span>
               </>
             )}
@@ -572,17 +558,14 @@ export function ActivityLogClient({
 
       {/* Role notice banner if standard user */}
       {!isAdmin && (
-        <div className="flex items-start gap-3 rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm">
-          <Shield className="mt-0.5 size-4 shrink-0 text-primary" />
-          <div>
-            <p className="font-medium text-foreground">
-              Personal Audit View ({usersList.find((u) => u.id === currentUserId)?.name || "Your Account"})
-            </p>
-            <p className="text-xs text-muted-foreground">
-              You are viewing your personal activity history. Administrator accounts can inspect organization-wide activity across all users.
-            </p>
-          </div>
-        </div>
+        <Callout tone="info" icon={Shield}>
+          <p className="font-medium text-foreground">
+            Personal audit view ({usersList.find((u) => u.id === currentUserId)?.name || "Your account"})
+          </p>
+          <p className="text-xs text-muted-foreground">
+            You are viewing your personal activity history. Administrator accounts can inspect organization-wide activity across all users.
+          </p>
+        </Callout>
       )}
 
       {/* Admin Automated Log Retention & Cleanup Policy */}
@@ -623,7 +606,7 @@ export function ActivityLogClient({
               className="gap-1.5 self-start sm:self-auto text-xs"
             >
               <Sliders className="size-3.5" />
-              <span>{showRetentionPanel ? "Hide Policy Controls" : "Configure Retention"}</span>
+              <span>{showRetentionPanel ? "Hide policy controls" : "Configure retention"}</span>
             </Button>
           </div>
 
@@ -632,16 +615,15 @@ export function ActivityLogClient({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {/* Enable toggle */}
                 <div className="flex items-start gap-3 rounded-lg border border-border/60 bg-surface p-3">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     id="retentionEnabled"
                     checked={retentionEnabled}
-                    onChange={(e) => setRetentionEnabled(e.target.checked)}
-                    className="mt-0.5 size-4 rounded border-border text-primary focus:ring-primary"
+                    onCheckedChange={(checked) => setRetentionEnabled(checked === true)}
+                    className="mt-0.5"
                   />
                   <div>
                     <label htmlFor="retentionEnabled" className="text-xs font-semibold text-foreground cursor-pointer">
-                      Enable Automated Retention
+                      Enable automated retention
                     </label>
                   </div>
                 </div>
@@ -649,11 +631,11 @@ export function ActivityLogClient({
                 {/* Duration selector */}
                 <div className="rounded-lg border border-border/60 bg-surface p-3 space-y-1">
                   <label htmlFor="retentionDays" className="text-xs font-semibold text-foreground">
-                    Retention Window
+                    Retention window
                   </label>
                   <Select
                     id="retentionDays"
-                    ariaLabel="Retention Window"
+                    ariaLabel="Retention window"
                     size="sm"
                     value={String(retentionDays)}
                     onValueChange={(value) => setRetentionDays(Number(value))}
@@ -686,21 +668,20 @@ export function ActivityLogClient({
                     variant="secondary"
                     size="sm"
                     onClick={handlePruneLogs}
-                    disabled={isPruningLogs}
+                    loading={isPruningLogs}
                     className="text-xs gap-1.5 text-danger hover:text-danger hover:bg-danger/10"
                   >
                     <Trash2 className="size-3.5" />
-                    <span>{isPruningLogs ? "Pruning..." : "Prune Expired Logs Now"}</span>
+                    <span>Prune expired logs now</span>
                   </Button>
                   <Button permission={"save"}
                     variant="primary"
                     size="sm"
                     onClick={handleSaveRetention}
-                    disabled={isSavingRetention}
-                    className="text-xs gap-1.5"
+                    loading={isSavingRetention}
+                    className="text-xs"
                   >
-                    <CheckCircle2 className="size-3.5" />
-                    <span>{isSavingRetention ? "Saving..." : "Save Retention Policy"}</span>
+                    Save changes
                   </Button>
                 </div>
               </div>
@@ -717,7 +698,7 @@ export function ActivityLogClient({
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="text"
-              placeholder="Search by document #, customer, summary, or user..."
+              placeholder="Search by document #, customer, summary, or user…"
               value={search}
               onChange={(e) => {
                 const val = e.target.value;
@@ -797,49 +778,33 @@ export function ActivityLogClient({
             />
           </div>
 
-          {/* Date Range pills */}
-          <div className="flex items-center gap-1 ml-auto">
-            <Calendar className="size-3.5 text-muted-foreground mr-1" />
-            {(["all", "today", "7d", "30d"] as const).map((range) => (
-              <button
-                key={range}
-                type="button"
-                onClick={() => {
-                  setDateRange(range);
-                  handleFilterChange({ dateRange: range });
-                }}
-                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-                  dateRange === range
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-surface text-muted-foreground hover:bg-surface-muted hover:text-foreground"
-                }`}
-              >
-                {range === "all" ? "All Time" : range === "today" ? "Today" : range === "7d" ? "7 Days" : "30 Days"}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Action badges filter row */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <span className="text-xs text-muted-foreground font-medium mr-1">Action:</span>
-          {(["all", "posted", "created", "updated", "voided", "deleted", "emailed", "reconciled", "settings_changed"] as const).map((act) => (
-            <button
-              key={act}
-              type="button"
-              onClick={() => {
-                setSelectedAction(act);
-                handleFilterChange({ action: act });
+          {/* Action selector */}
+          <div className="flex w-44 items-center gap-1.5">
+            <Select
+              ariaLabel="Action"
+              size="sm"
+              value={selectedAction}
+              onValueChange={(value) => {
+                setSelectedAction(value);
+                handleFilterChange({ action: value });
               }}
-              className={`rounded-full px-2.5 py-0.5 text-xs transition-colors ${
-                selectedAction === act
-                  ? "bg-secondary text-secondary-foreground font-semibold ring-1 ring-border-strong"
-                  : "bg-surface-muted/60 text-muted-foreground hover:bg-surface-muted hover:text-foreground"
-              }`}
-            >
-              {act === "all" ? "All" : act === "settings_changed" ? "Settings" : act[0].toUpperCase() + act.slice(1)}
-            </button>
-          ))}
+              options={ACTION_OPTIONS}
+            />
+          </div>
+
+          {/* Date range */}
+          <div className="ml-auto flex items-center gap-1.5">
+            <Calendar className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <SegmentedControl
+              ariaLabel="Date range"
+              value={dateRange === "custom" ? null : dateRange}
+              onValueChange={(range) => {
+                setDateRange(range);
+                handleFilterChange({ dateRange: range });
+              }}
+              options={DATE_RANGE_OPTIONS}
+            />
+          </div>
         </div>
       </div>
 
@@ -848,23 +813,25 @@ export function ActivityLogClient({
         {isPending ? (
           <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
             <RefreshCw className="mr-2 size-4 animate-spin text-primary" />
-            Loading activity history...
+            Loading activity history…
           </div>
         ) : groupedLogs.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border p-12 text-center">
-            <div className="mx-auto grid size-12 place-items-center rounded-full bg-surface-muted">
-              <History className="size-6 text-muted-foreground" />
-            </div>
-            <h3 className="mt-4 text-base font-semibold">No activity logs found</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {search || selectedAction !== "all" || selectedEntityType !== "all" || dateRange !== "all" || (isAdmin && selectedUser !== "all")
+          <EmptyState
+            icon={<History className="mx-auto mb-3 size-7 text-muted-foreground" />}
+            title="No activity logs found"
+            description={
+              hasActiveFilters
                 ? "Try clearing filters or search terms to inspect more events."
-                : "Actions taken across invoices, receipts, and settings will appear here automatically."}
-            </p>
-            <Button variant="secondary" size="sm" onClick={resetFilters} className="mt-4">
-              Clear all filters
-            </Button>
-          </div>
+                : "Actions taken across invoices, receipts, and settings will appear here automatically."
+            }
+            action={
+              hasActiveFilters ? (
+                <Button variant="secondary" size="sm" onClick={resetFilters}>
+                  Clear all filters
+                </Button>
+              ) : undefined
+            }
+          />
         ) : (
           groupedLogs.map((group) => (
             <div key={group.dateGroup} className="space-y-3">

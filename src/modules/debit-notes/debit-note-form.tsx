@@ -237,7 +237,7 @@ export function DebitNoteForm({
                     setValue("exchangeRateSource", "Base");
                   }}
                   placeholder="Choose a supplier…"
-                  searchPlaceholder="Search supplier..."
+                  searchPlaceholder="Search supplier…"
                 />
               )}
             />
@@ -279,7 +279,7 @@ export function DebitNoteForm({
                   allowClear
                   clearLabel="Standalone (no bill)"
                   placeholder="Choose a posted bill…"
-                  searchPlaceholder="Search purchase bill..."
+                  searchPlaceholder="Search purchase bill…"
                   emptyText={supplierId ? "No posted open bills for supplier." : "Select a supplier first."}
                 />
               )}
@@ -334,7 +334,7 @@ export function DebitNoteForm({
                   allowClear
                   clearLabel="No project"
                   placeholder="No project"
-                  searchPlaceholder="Search project..."
+                  searchPlaceholder="Search project…"
                 />
               )}
             />
@@ -388,7 +388,7 @@ export function DebitNoteForm({
           accountFieldName="expenseAccountId"
           accountColumnLabel="Expense account"
           accountAriaLabel="expense account"
-          accountPlaceholder="Choose an account..."
+          accountPlaceholder="Choose an account…"
           taxCodes={taxCodes}
           projects={eligibleProjects}
           currencyCode={currencyCode}

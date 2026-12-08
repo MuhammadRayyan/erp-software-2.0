@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, Mail, MapPin, Image as ImageIcon, LoaderCircle } from "lucide-react";
+import { Building2, Mail, MapPin, Image as ImageIcon } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { Button } from "@/components/ui/button";
+import { SaveBar } from "@/components/ui/save-bar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
@@ -381,12 +381,14 @@ export function BusinessProfileForm({
       {serverError && <FormError message={serverError} />}
 
       {isAdmin && (
-        <div className="flex justify-end gap-3 pt-2">
-          <Button permission={"save"} type="submit" disabled={pending}>
-            {pending && <LoaderCircle className="size-4 animate-spin mr-1.5" />}
-            Save Business Profile
-          </Button>
-        </div>
+        <SaveBar
+          dirty={isDirty}
+          saving={pending}
+          onDiscard={() => {
+            setValues(savedValues);
+            setServerError("");
+          }}
+        />
       )}
     </form>
   );

@@ -543,7 +543,7 @@ export function InvoiceTable({
 
       const handleDownloadZip = async () => {
         try {
-          toast.loading("Generating batch PDF archive...", { id: "batch-pdf" });
+          toast.loading("Generating batch PDF archive…", { id: "batch-pdf" });
           const res = await fetch(`/api/businesses/${businessId}/documents/sales-invoice/batch-pdf`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },

@@ -245,7 +245,7 @@ export function CreditNoteForm({
                     setValue("exchangeRateSource", "Base");
                   }}
                   placeholder="Choose a customer…"
-                  searchPlaceholder="Search customer..."
+                  searchPlaceholder="Search customer…"
                 />
               )}
             />
@@ -286,7 +286,7 @@ export function CreditNoteForm({
                     );
                   }}
                   placeholder="Choose a posted invoice…"
-                  searchPlaceholder="Search invoice number..."
+                  searchPlaceholder="Search invoice number…"
                   emptyText={customerId ? "No creditable posted invoices for customer." : "Select a customer first."}
                 />
               )}
@@ -330,7 +330,7 @@ export function CreditNoteForm({
                   allowClear
                   clearLabel="No project"
                   placeholder="No project"
-                  searchPlaceholder="Search project..."
+                  searchPlaceholder="Search project…"
                 />
               )}
             />
@@ -376,7 +376,7 @@ export function CreditNoteForm({
           accounts={salesAccounts}
           accountFieldName="salesAccountId"
           accountAriaLabel="sales account"
-          accountPlaceholder="Choose an account..."
+          accountPlaceholder="Choose an account…"
           taxCodes={taxCodes}
           projects={eligibleProjects}
           currencyCode={currencyCode}

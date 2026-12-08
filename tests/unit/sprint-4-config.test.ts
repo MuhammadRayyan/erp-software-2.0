@@ -108,7 +108,7 @@ test("Sprint 4: documentation follows the 5-document hierarchy with valid relati
   assert.equal(existsSync(path.join(root, "SYSTEM_DOSSIER.md")), false, "SYSTEM_DOSSIER.md must be archived under docs/history/");
   assert.deepEqual(
     readdirSync(path.join(root, "docs")).sort(),
-    ["ARCHITECTURE.md", "CHANGELOG.md", "DEPLOYMENT.md", "DESIGN_SYSTEM.md", "EINVOICING_PLAN.md", "UX_IMPROVEMENT_PLAN.md", "history"],
+    ["ARCHITECTURE.md", "CHANGELOG.md", "DEPLOYMENT.md", "DESIGN_SYSTEM.md", "EINVOICING_PLAN.md", "history"],
   );
 
   const docsToCheck = [

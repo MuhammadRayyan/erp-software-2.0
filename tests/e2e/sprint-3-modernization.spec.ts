@@ -200,18 +200,19 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     // 4b. Customize navigation toggles via Settings Hub (hide EOSB Calculator, then hide HR group, then restore)
     await page.getByRole("link", { name: /Customize menu/i }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/customize`));
-    await page.getByLabel("EOSB Calculator", { exact: true }).uncheck();
+    await page.getByLabel("EOSB calculator", { exact: true }).uncheck();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
-    await expect(rail.getByRole("link", { name: "EOSB Calculator", exact: true })).toHaveCount(0);
+    await expect(rail.getByRole("link", { name: "EOSB calculator", exact: true })).toHaveCount(0);
     await expect(rail.getByRole("link", { name: "Employees", exact: true })).toBeVisible();
 
-    await page.getByLabel("HR & Payroll", { exact: true }).uncheck();
+    await page.getByLabel("HR & payroll", { exact: true }).click(); // part-checked ("mixed") group: one click hides it all
+    await expect(page.getByLabel("HR & payroll", { exact: true })).toHaveAttribute("aria-checked", "false");
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect(rail.getByRole("link", { name: "Employees", exact: true })).toHaveCount(0);
 
     await page.getByRole("button", { name: "Show all", exact: true }).click();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
-    await expect(rail.getByRole("link", { name: "EOSB Calculator", exact: true })).toBeVisible();
+    await expect(rail.getByRole("link", { name: "EOSB calculator", exact: true })).toBeVisible();
 
     // 5. Platform admin sidebar navigation
     await page.goto("/admin");
@@ -283,7 +284,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await expect(glLink).toBeVisible();
     await glLink.click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/reports/general-ledger\\?accountId=`));
-    await expect(page.getByRole("heading", { name: "General Ledger", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "General ledger", exact: true })).toBeVisible();
 
     // 3. Settings Hub removes legacy tab UI (renders unified grid without tabs) and preserves ?q= search filtering
     await page.goto(`/b/${f.businessId}/settings?tab=security&q=appearance`);
@@ -295,7 +296,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
 
     // 4. Virtualized Combobox (>40 options) and DocumentLineTable checkbox onKeyDown on secondary business
     await page.goto(`/b/${f.secondaryBusinessId}/settings/custom-fields`);
-    await page.getByRole("button", { name: /Line Item Fields/i }).click();
+    await page.getByRole("radio", { name: /Line Item Fields/i }).click();
     await page.getByRole("button", { name: /New Custom Field/i }).first().click();
     await selectComboboxOption(page, page.locator("#custom-field-entity"), "sales_invoice_line");
     await selectComboboxOption(page, page.locator("#custom-field-type"), "checkbox");
@@ -330,7 +331,8 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     // 5. Read-only settings:view user can save personal Appearance Settings without permission="save" lock or Zod JIT errors
     await login(page, "settingsviewer");
     await page.goto(`/b/${f.businessId}/settings/appearance`);
-    const saveAppearanceBtn = page.getByRole("button", { name: "Save Appearance Settings", exact: true });
+    await page.getByRole("radio", { name: /^Roboto/ }).click();
+    const saveAppearanceBtn = page.getByRole("button", { name: "Save changes", exact: true });
     await expect(saveAppearanceBtn).toBeVisible();
     await expect(saveAppearanceBtn).toBeEnabled();
     await saveAppearanceBtn.click();

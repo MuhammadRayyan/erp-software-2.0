@@ -26,6 +26,9 @@ import {
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -625,7 +628,7 @@ export function TemplateEditor({
             }
             className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
           >
-            <div className="rounded-md bg-indigo-500/10 p-2 text-indigo-600 dark:text-indigo-400 group-hover:scale-105 transition-transform">
+            <div className="rounded-md bg-primary/10 p-2 text-primary group-hover:scale-105 transition-transform">
               <Briefcase className="size-4" />
             </div>
             <div>
@@ -666,73 +669,22 @@ export function TemplateEditor({
                   Letterhead
                 </h3>
 
-                <div className="mt-3 grid grid-cols-1 gap-2.5">
-                  <label
-                    className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-all ${
-                      settings.letterheadMode === "digital"
-                        ? "border-primary bg-primary/5"
-                        : "border-border hover:bg-surface-muted/40"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="letterheadMode"
-                      checked={settings.letterheadMode === "digital"}
-                      onChange={() => switchLetterhead("digital")}
-                      className="mt-0.5 size-4 accent-primary"
+                <ChoiceCardGroup ariaLabel="Letterhead" className="mt-3 grid-cols-1 gap-2.5">
+                  {([
+                    ["digital", "Printed by the app (default)", "Your logo, company name, address and TRN are printed on every page."],
+                    ["preprinted", "Pre-printed paper", "Leaves the header and footer empty and adds space, for paper that already has your letterhead."],
+                    ["background", "Letterhead image", "An A4 image of your letterhead is placed behind every page."],
+                  ] as const).map(([mode, title, description]) => (
+                    <ChoiceCard
+                      key={mode}
+                      selected={settings.letterheadMode === mode}
+                      onSelect={() => switchLetterhead(mode)}
+                      title={title}
+                      description={description}
+                      className="p-3"
                     />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">Printed by the app (default)</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        Your logo, company name, address and TRN are printed on every page.
-                      </p>
-                    </div>
-                  </label>
-
-                  <label
-                    className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-all ${
-                      settings.letterheadMode === "preprinted"
-                        ? "border-primary bg-primary/5"
-                        : "border-border hover:bg-surface-muted/40"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="letterheadMode"
-                      checked={settings.letterheadMode === "preprinted"}
-                      onChange={() => switchLetterhead("preprinted")}
-                      className="mt-0.5 size-4 accent-primary"
-                    />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">Pre-printed paper</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        Leaves the header and footer empty and adds space, for paper that already has your letterhead.
-                      </p>
-                    </div>
-                  </label>
-
-                  <label
-                    className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-all ${
-                      settings.letterheadMode === "background"
-                        ? "border-primary bg-primary/5"
-                        : "border-border hover:bg-surface-muted/40"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="letterheadMode"
-                      checked={settings.letterheadMode === "background"}
-                      onChange={() => switchLetterhead("background")}
-                      className="mt-0.5 size-4 accent-primary"
-                    />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">Letterhead image</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        An A4 image of your letterhead is placed behind every page.
-                      </p>
-                    </div>
-                  </label>
-                </div>
+                  ))}
+                </ChoiceCardGroup>
 
                 {settings.letterheadMode === "background" && (
                   <div className="mt-4 space-y-2 rounded-lg border border-border/80 bg-surface-muted/30 p-3">
@@ -817,22 +769,20 @@ export function TemplateEditor({
                 <p className="mt-2 text-[11px] text-muted-foreground">Margins are in points (72 pt = 1 inch).</p>
 
                 <div className="mt-4 pt-3 border-t border-border grid grid-cols-2 gap-3">
-                  <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-hideDigitalHeader" className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                    <Checkbox
+                      id="tpl-hideDigitalHeader"
                       checked={settings.hideDigitalHeader ?? false}
-                      onChange={(e) => update("hideDigitalHeader", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("hideDigitalHeader", checked === true)}
                     />
                     Hide the company header
                   </label>
 
-                  <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-hideDigitalFooter" className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                    <Checkbox
+                      id="tpl-hideDigitalFooter"
                       checked={settings.hideDigitalFooter ?? false}
-                      onChange={(e) => update("hideDigitalFooter", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("hideDigitalFooter", checked === true)}
                     />
                     Hide the footer
                   </label>
@@ -847,30 +797,26 @@ export function TemplateEditor({
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
                 <h3 className="text-sm font-semibold text-foreground">Layout</h3>
 
-                <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <ChoiceCardGroup ariaLabel="Layout" className="mt-3 grid-cols-2 gap-2 sm:grid-cols-4">
                   {(["modern", "classic", "minimal", "custom-html"] as const).map((type) => (
-                    <button
+                    <ChoiceCard
                       key={type}
-                      type="button"
-                      onClick={() => update("templateType", type)}
-                      className={`flex flex-col items-center justify-center rounded-lg border p-3 text-center transition-all ${
-                        settings.templateType === type
-                          ? "border-primary bg-primary/10 text-primary font-semibold shadow-xs"
-                          : "border-border text-muted-foreground hover:bg-surface-muted hover:text-foreground"
-                      }`}
-                    >
-                      <span className="text-xs">
-                        {type === "modern" ? "Modern" : type === "classic" ? "Classic" : type === "minimal" ? "Minimal" : "Custom HTML"}
-                      </span>
-                      <span className="text-[10px] text-muted-foreground font-normal">
-                        {type === "modern" && "Clean and bold"}
-                        {type === "classic" && "Formal, boxed"}
-                        {type === "minimal" && "Compact"}
-                        {type === "custom-html" && "Advanced: your own code"}
-                      </span>
-                    </button>
+                      selected={settings.templateType === type}
+                      onSelect={() => update("templateType", type)}
+                      title={type === "modern" ? "Modern" : type === "classic" ? "Classic" : type === "minimal" ? "Minimal" : "Custom HTML"}
+                      description={
+                        type === "modern"
+                          ? "Clean and bold"
+                          : type === "classic"
+                            ? "Formal, boxed"
+                            : type === "minimal"
+                              ? "Compact"
+                              : "Advanced: your own code"
+                      }
+                      className="p-3"
+                    />
                   ))}
-                </div>
+                </ChoiceCardGroup>
               </section>
 
               {settings.templateType !== "custom-html" && (
@@ -1014,43 +960,37 @@ export function TemplateEditor({
 
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Label className="text-xs">Logo Alignment</Label>
-                      <div className="flex gap-1.5">
-                        {(["left", "center", "right"] as const).map((pos) => (
-                          <button
-                            key={pos}
-                            type="button"
-                            onClick={() => update("logoPosition", pos)}
-                            className={`flex-1 rounded-md border py-1.5 text-xs font-medium capitalize transition-colors ${
-                              (settings.logoPosition ?? "left") === pos
-                                ? "border-primary bg-primary/10 text-primary"
-                                : "border-border text-muted-foreground hover:bg-surface-muted"
-                            }`}
-                          >
-                            {pos}
-                          </button>
-                        ))}
-                      </div>
+                      <Label className="text-xs">Logo alignment</Label>
+                      <SegmentedControl
+                        ariaLabel="Logo alignment"
+                        size="md"
+                        className="flex w-full"
+                        itemClassName="flex-1"
+                        value={settings.logoPosition ?? "left"}
+                        onValueChange={(pos) => update("logoPosition", pos)}
+                        options={[
+                          { value: "left", label: "Left" },
+                          { value: "center", label: "Center" },
+                          { value: "right", label: "Right" },
+                        ]}
+                      />
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label className="text-xs">Logo Size</Label>
-                      <div className="flex gap-1.5">
-                        {(["small", "medium", "large"] as const).map((sz) => (
-                          <button
-                            key={sz}
-                            type="button"
-                            onClick={() => update("logoSize", sz)}
-                            className={`flex-1 rounded-md border py-1.5 text-xs font-medium capitalize transition-colors ${
-                              (settings.logoSize ?? "medium") === sz
-                                ? "border-primary bg-primary/10 text-primary"
-                                : "border-border text-muted-foreground hover:bg-surface-muted"
-                            }`}
-                          >
-                            {sz}
-                          </button>
-                        ))}
-                      </div>
+                      <Label className="text-xs">Logo size</Label>
+                      <SegmentedControl
+                        ariaLabel="Logo size"
+                        size="md"
+                        className="flex w-full"
+                        itemClassName="flex-1"
+                        value={settings.logoSize ?? "medium"}
+                        onValueChange={(sz) => update("logoSize", sz)}
+                        options={[
+                          { value: "small", label: "Small" },
+                          { value: "medium", label: "Medium" },
+                          { value: "large", label: "Large" },
+                        ]}
+                      />
                     </div>
                   </div>
                 </div>
@@ -1248,12 +1188,11 @@ export function TemplateEditor({
                     <CreditCard className="size-4 text-primary" />
                     Structured Bank Details & Remittance
                   </h3>
-                  <label className="flex items-center gap-2 text-xs cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-showPaymentInstructions" className="flex items-center gap-2 text-xs cursor-pointer">
+                    <Checkbox
+                      id="tpl-showPaymentInstructions"
                       checked={settings.showPaymentInstructions}
-                      onChange={(e) => update("showPaymentInstructions", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("showPaymentInstructions", checked === true)}
                     />
                     Enable
                   </label>
@@ -1334,12 +1273,11 @@ export function TemplateEditor({
                     <PenTool className="size-4 text-primary" />
                     Signature & Company Stamp Block
                   </h3>
-                  <label className="flex items-center gap-2 text-xs cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-showSignatureBlock" className="flex items-center gap-2 text-xs cursor-pointer">
+                    <Checkbox
+                      id="tpl-showSignatureBlock"
                       checked={settings.showSignatureBlock}
-                      onChange={(e) => update("showSignatureBlock", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("showSignatureBlock", checked === true)}
                     />
                     Enable
                   </label>
@@ -1348,31 +1286,22 @@ export function TemplateEditor({
                 {settings.showSignatureBlock && (
                   <div className="mt-3 space-y-4 pt-3 border-t border-border">
                     <div className="space-y-1.5">
-                      <Label className="text-xs">Signature Layout</Label>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => update("signatureLayout", "single")}
-                          className={`flex-1 rounded-md border py-1.5 text-xs font-medium transition-colors ${
-                            settings.signatureLayout === "single"
-                              ? "border-primary bg-primary/10 text-primary"
-                              : "border-border text-muted-foreground hover:bg-surface-muted"
-                          }`}
-                        >
-                          Single Signatory
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => update("signatureLayout", "dual")}
-                          className={`flex-1 rounded-md border py-1.5 text-xs font-medium transition-colors ${
-                            settings.signatureLayout === "dual"
-                              ? "border-primary bg-primary/10 text-primary"
-                              : "border-border text-muted-foreground hover:bg-surface-muted"
-                          }`}
-                        >
-                          Dual Signatories (Prepared By + Authorized By)
-                        </button>
-                      </div>
+                      <Label className="text-xs">Signature layout</Label>
+                      <ChoiceCardGroup ariaLabel="Signature layout" className="grid-cols-2 gap-2">
+                        <ChoiceCard
+                          selected={settings.signatureLayout === "single"}
+                          onSelect={() => update("signatureLayout", "single")}
+                          title="Single Signatory"
+                          className="p-3"
+                        />
+                        <ChoiceCard
+                          selected={settings.signatureLayout === "dual"}
+                          onSelect={() => update("signatureLayout", "dual")}
+                          title="Dual Signatories"
+                          description="Prepared By + Authorized By"
+                          className="p-3"
+                        />
+                      </ChoiceCardGroup>
                     </div>
 
                     {settings.signatureLayout === "dual" && (
@@ -1448,102 +1377,92 @@ export function TemplateEditor({
                 <p className="mt-0.5 text-xs text-muted-foreground">Control which columns and blocks appear on {typeLabel} PDFs.</p>
 
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-showTaxColumn" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                    <Checkbox
+                      id="tpl-showTaxColumn"
                       checked={settings.showTaxColumn ?? true}
-                      onChange={(e) => update("showTaxColumn", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("showTaxColumn", checked === true)}
                     />
                     Tax / VAT Column
                   </label>
 
-                  <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-showDiscountColumn" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                    <Checkbox
+                      id="tpl-showDiscountColumn"
                       checked={settings.showDiscountColumn ?? true}
-                      onChange={(e) => update("showDiscountColumn", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("showDiscountColumn", checked === true)}
                     />
                     Discount Column
                   </label>
 
-                  <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-showProjectColumn" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                    <Checkbox
+                      id="tpl-showProjectColumn"
                       checked={settings.showProjectColumn ?? false}
-                      onChange={(e) => update("showProjectColumn", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("showProjectColumn", checked === true)}
                     />
                     Project Column
                   </label>
 
-                  <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-showCustomerTrn" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                    <Checkbox
+                      id="tpl-showCustomerTrn"
                       checked={settings.showCustomerTrn ?? true}
-                      onChange={(e) => update("showCustomerTrn", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("showCustomerTrn", checked === true)}
                     />
                     Client / Supplier TRN
                   </label>
 
-                  <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-showNotes" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                    <Checkbox
+                      id="tpl-showNotes"
                       checked={settings.showNotes ?? true}
-                      onChange={(e) => update("showNotes", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("showNotes", checked === true)}
                     />
                     Document Notes & Remarks
                   </label>
 
-                  <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-showPaymentTerms" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                    <Checkbox
+                      id="tpl-showPaymentTerms"
                       checked={settings.showPaymentTerms ?? true}
-                      onChange={(e) => update("showPaymentTerms", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("showPaymentTerms", checked === true)}
                     />
                     Terms & Conditions
                   </label>
 
-                  <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-showPageNumbers" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                    <Checkbox
+                      id="tpl-showPageNumbers"
                       checked={settings.showPageNumbers ?? true}
-                      onChange={(e) => update("showPageNumbers", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("showPageNumbers", checked === true)}
                     />
                     Page Numbers (Page X of Y)
                   </label>
 
-                  <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-showCompanyAddress" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                    <Checkbox
+                      id="tpl-showCompanyAddress"
                       checked={settings.showCompanyAddress ?? true}
-                      onChange={(e) => update("showCompanyAddress", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("showCompanyAddress", checked === true)}
                     />
                     Company Address
                   </label>
 
-                  <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-showCompanyTrn" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                    <Checkbox
+                      id="tpl-showCompanyTrn"
                       checked={settings.showCompanyTrn ?? true}
-                      onChange={(e) => update("showCompanyTrn", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("showCompanyTrn", checked === true)}
                     />
                     Company TRN / Tax ID
                   </label>
 
-                  <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label htmlFor="tpl-showCustomFields" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                    <Checkbox
+                      id="tpl-showCustomFields"
                       checked={settings.showCustomFields ?? true}
-                      onChange={(e) => update("showCustomFields", e.target.checked)}
-                      className="size-4 rounded accent-primary"
+                      onCheckedChange={(checked) => update("showCustomFields", checked === true)}
                     />
                     Custom Entity Fields
                   </label>
@@ -1565,23 +1484,14 @@ export function TemplateEditor({
                   </div>
 
                   <div>
-                    <span className="text-xs text-muted-foreground">Watermark Presets</span>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {WATERMARK_PRESETS.map((preset) => (
-                        <button
-                          key={preset || "none"}
-                          type="button"
-                          onClick={() => update("watermarkText", preset)}
-                          className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
-                            (settings.watermarkText ?? "") === preset
-                              ? "border-primary bg-primary/10 text-primary font-medium"
-                              : "border-border text-muted-foreground hover:bg-surface-muted hover:text-foreground"
-                          }`}
-                        >
-                          {preset || "None"}
-                        </button>
-                      ))}
-                    </div>
+                    <span className="text-xs text-muted-foreground">Watermark presets</span>
+                    <SegmentedControl
+                      ariaLabel="Watermark presets"
+                      className="mt-1"
+                      value={settings.watermarkText ?? ""}
+                      onValueChange={(preset) => update("watermarkText", preset)}
+                      options={WATERMARK_PRESETS.map((preset) => ({ value: preset, label: preset || "None" }))}
+                    />
                   </div>
                 </div>
               </section>
@@ -1679,35 +1589,18 @@ export function TemplateEditor({
 
               <div className="flex items-center gap-1.5">
                 {/* Zoom Preset Toggles */}
-                <div className="flex items-center rounded-md border border-border bg-surface p-0.5 mr-1" role="group" aria-label="Preview size">
-                  <button
-                    type="button"
-                    onClick={() => setZoomHeight(560)}
-                    className={`px-1.5 py-0.5 text-[10px] rounded transition-colors ${
-                      zoomHeight === 560 ? "bg-primary text-primary-foreground font-semibold" : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    S
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setZoomHeight(720)}
-                    className={`px-1.5 py-0.5 text-[10px] rounded transition-colors ${
-                      zoomHeight === 720 ? "bg-primary text-primary-foreground font-semibold" : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    M
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setZoomHeight(960)}
-                    className={`px-1.5 py-0.5 text-[10px] rounded transition-colors ${
-                      zoomHeight === 960 ? "bg-primary text-primary-foreground font-semibold" : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    L
-                  </button>
-                </div>
+                <SegmentedControl
+                  ariaLabel="Preview size"
+                  className="mr-1"
+                  itemClassName="px-2 py-0.5 text-[11px]"
+                  value={String(zoomHeight)}
+                  onValueChange={(value) => setZoomHeight(Number(value))}
+                  options={[
+                    { value: "560", label: "S", title: "Small preview" },
+                    { value: "720", label: "M", title: "Medium preview" },
+                    { value: "960", label: "L", title: "Large preview" },
+                  ]}
+                />
 
                 {/* Both use the preview on screen, including unsaved changes. */}
                 <a

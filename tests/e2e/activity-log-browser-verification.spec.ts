@@ -72,8 +72,8 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     // Select 180 Days
     await selectComboboxOption(page, retentionDaysSelect, '180');
 
-    // Click Save Retention Policy
-    const saveBtn = page.getByRole('button', { name: /Save Retention Policy/i });
+    // Save the retention policy
+    const saveBtn = page.getByRole('button', { name: 'Save changes' });
     await expect(saveBtn).toBeVisible();
     await saveBtn.click();
 
@@ -107,17 +107,19 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     }
     await page.keyboard.press('Escape');
 
-    // Filter by Posted actions
-    const postedActionBtn = page.getByRole('button', { name: 'Posted', exact: true });
-    if (await postedActionBtn.isVisible()) {
-      await postedActionBtn.click();
-      await page.waitForTimeout(500);
-    }
-
-    // Filter by All
-    const allActionBtn = page.getByRole('button', { name: 'All', exact: true }).first();
-    await allActionBtn.click();
+    // Filter by Posted actions, then back to all
+    const actionSelect = page.getByRole('combobox', { name: 'Action' });
+    await actionSelect.click();
+    await page.locator('[cmdk-item][data-option-value="posted"]').click();
     await page.waitForTimeout(500);
+    await actionSelect.click();
+    await page.locator('[cmdk-item][data-option-value="all"]').click();
+    await page.waitForTimeout(500);
+
+    // Date range toggle
+    await page.getByRole('radio', { name: '7 days' }).click();
+    await expect(page.getByRole('radio', { name: '7 days' })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('radio', { name: 'All time' }).click();
 
     // Verify compact card layout without View audit details button per user preference
     await expect(page.getByRole('button', { name: /View audit details/i })).toHaveCount(0);

@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
@@ -34,7 +35,7 @@ export async function savePurchaseInvoiceAction(
   if (!parsed.success) return { error: "Check the purchase invoice fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
   let id: string;
   try { id = savePurchaseInvoice(businessId, user.id, parsed.data, intent, invoiceId ?? undefined); }
-  catch (error) { return { error: error instanceof Error ? error.message : "The purchase invoice could not be saved." }; }
+  catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be saved.") }; }
   const saved = getPurchaseInvoice(businessId, user.id, id);
   const status = saved?.invoice.documentStatus;
   const notice =
@@ -61,14 +62,14 @@ export async function duplicatePurchaseInvoiceAction(businessId: string, invoice
   try {
     id = duplicatePurchaseInvoice(businessId, user.id, invoiceId);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The purchase invoice could not be duplicated." };
+    return { error: actionErrorMessage(error, "The purchase invoice could not be duplicated.") };
   }
   revalidatePath(`/b/${businessId}/purchases/invoices`);
   revalidatePath(`/b/${businessId}/purchases/invoices/${id}`);
   redirect(`/b/${businessId}/purchases/invoices/${id}?notice=Purchase invoice duplicated as draft`);
 }
-export async function deletePurchaseInvoiceAction(businessId: string, invoiceId: string) { const { user } = await requirePermission(businessId, "purchases", "delete"); try { deletePurchaseInvoice(businessId, user.id, invoiceId); revalidatePath(`/b/${businessId}/purchases/invoices`); return {}; } catch (error) { return { error: error instanceof Error ? error.message : "The purchase invoice could not be deleted." }; } }
-export async function voidPurchaseInvoiceAction(businessId: string, invoiceId: string) { const { user } = await requirePermission(businessId, "purchases", "delete"); try { voidPurchaseInvoice(businessId, user.id, invoiceId); revalidatePath(`/b/${businessId}/purchases/invoices/${invoiceId}`); return {}; } catch (error) { return { error: error instanceof Error ? error.message : "The purchase invoice could not be voided." }; } }
+export async function deletePurchaseInvoiceAction(businessId: string, invoiceId: string) { const { user } = await requirePermission(businessId, "purchases", "delete"); try { deletePurchaseInvoice(businessId, user.id, invoiceId); revalidatePath(`/b/${businessId}/purchases/invoices`); return {}; } catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be deleted.") }; } }
+export async function voidPurchaseInvoiceAction(businessId: string, invoiceId: string) { const { user } = await requirePermission(businessId, "purchases", "delete"); try { voidPurchaseInvoice(businessId, user.id, invoiceId); revalidatePath(`/b/${businessId}/purchases/invoices/${invoiceId}`); return {}; } catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be voided.") }; } }
 
 export async function postPurchaseInvoiceAction(
   businessId: string,
@@ -87,7 +88,7 @@ export async function postPurchaseInvoiceAction(
     revalidatePath(`/b/${businessId}/overview`);
     return { documentStatus };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The purchase bill could not be posted." };
+    return { error: actionErrorMessage(error, "The purchase bill could not be posted.") };
   }
 }
 

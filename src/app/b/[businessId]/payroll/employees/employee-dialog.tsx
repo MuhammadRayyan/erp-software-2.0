@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { FormError } from "@/components/form-error";
 import { getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -150,7 +151,7 @@ export function EmployeeDialog({
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogTitle>{isEdit ? "Edit Employee" : "New Employee"}</DialogTitle>
+        <DialogTitle>{isEdit ? "Edit employee" : "New employee"}</DialogTitle>
         <DialogDescription>
           {isEdit
             ? "Update the employee master details and default compensation structure."
@@ -360,12 +361,10 @@ export function EmployeeDialog({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <Checkbox
                 id="wpsEnabled"
                 name="wpsEnabled"
                 defaultChecked={employee ? employee.wpsEnabled : true}
-                className="rounded border-border text-primary focus:ring-primary size-4"
               />
               <Label htmlFor="wpsEnabled" className="cursor-pointer text-xs text-muted-foreground">
                 Include employee in WPS (.SIF) salary transfers
@@ -374,12 +373,10 @@ export function EmployeeDialog({
           </div>
 
           <div className="flex items-center gap-2 pt-2">
-            <input
-              type="checkbox"
+            <Checkbox
               id="isActive"
               name="isActive"
               defaultChecked={employee ? employee.isActive : true}
-              className="rounded border-border text-primary focus:ring-primary size-4"
             />
             <Label htmlFor="isActive" className="cursor-pointer text-sm">
               Active employee (included in regular payroll)
@@ -395,8 +392,8 @@ export function EmployeeDialog({
             >
               Cancel
             </Button>
-            <Button permission={isEdit ? "edit" : "create"} type="submit" disabled={loading}>
-              {loading ? "Saving..." : isEdit ? "Save changes" : "Create employee"}
+            <Button permission={isEdit ? "edit" : "create"} type="submit" loading={loading}>
+              {isEdit ? "Save changes" : "Create employee"}
             </Button>
           </div>
         </form>

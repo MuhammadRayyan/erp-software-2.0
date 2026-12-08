@@ -138,38 +138,33 @@ export function WpsExportDialog({
               </div>
 
               {preview.errors.length > 0 && (
-                <div className="rounded-lg border border-danger/30 bg-danger/10 p-3 space-y-1.5">
-                  <p className="text-xs font-semibold text-danger flex items-center gap-1.5">
-                    <AlertTriangle className="size-3.5" /> Fix before bank submission:
-                  </p>
-                  <ul className="list-disc pl-5 text-xs text-danger space-y-1">
+                <Callout tone="danger" icon={AlertTriangle}>
+                  <p className="font-medium">Fix before bank submission:</p>
+                  <ul className="mt-1 list-disc space-y-1 pl-5 text-xs">
                     {preview.errors.map((err, i) => (
                       <li key={i}>{err.message}</li>
                     ))}
                   </ul>
-                </div>
+                </Callout>
               )}
 
               {preview.warnings.length > 0 && (
-                <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 space-y-1.5">
-                  <p className="text-xs font-semibold text-warning-foreground">Warnings</p>
-                  <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-1">
+                <Callout tone="warning" icon={AlertTriangle}>
+                  <p className="font-medium">Warnings</p>
+                  <ul className="mt-1 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
                     {preview.warnings.map((w, i) => (
                       <li key={i}>{w.message}</li>
                     ))}
                   </ul>
-                </div>
+                </Callout>
               )}
 
               {preview.valid && preview.rows.length > 0 && (
-                <div className="rounded-md border border-success/30 bg-success/10 p-3 text-xs text-foreground flex items-center gap-2">
-                  <CheckCircle2 className="size-4 text-success shrink-0" />
-                  <span>
-                    All {preview.rows.length} posted payslip(s) validated against MOHRE Establishment{" "}
-                    <span className="font-mono font-semibold">{preview.summary.employerMolId}</span>. File:{" "}
-                    <span className="font-mono">{preview.filename}</span>
-                  </span>
-                </div>
+                <Callout tone="success" icon={CheckCircle2}>
+                  All {preview.rows.length} posted payslip(s) validated against MOHRE Establishment{" "}
+                  <span className="font-mono font-semibold">{preview.summary.employerMolId}</span>. File:{" "}
+                  <span className="font-mono">{preview.filename}</span>
+                </Callout>
               )}
             </div>
           )}

@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { BackLink } from "@/components/back-link";
 import Link from "@/components/ui/link";
 import { Download, Search, X } from "lucide-react";
@@ -55,11 +56,7 @@ export default async function VatTransactionsPage({
 
   return <div className="page-container">
     <BackLink href={backHref}>Back</BackLink>
-    <div className="page-header flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 className="page-title">VAT Transaction Detail</h1>
-        <p className="page-description">Posted source tax detail with preserved classifications and drill-down totals.</p>
-      </div>
+    <PageHeader title="VAT transaction detail" description="Posted source tax detail with preserved classifications and drill-down totals.">
       <div className="flex flex-wrap items-center gap-2">
         <SavedReportToolbar
           businessId={businessId}
@@ -75,7 +72,7 @@ export default async function VatTransactionsPage({
           </a>
         </Button>
       </div>
-    </div>
+    </PageHeader>
 
     <form method="get" className="mb-5 rounded-lg border border-border bg-surface-raised p-4">
       {query.bucket && <input type="hidden" name="bucket" value={query.bucket} />}

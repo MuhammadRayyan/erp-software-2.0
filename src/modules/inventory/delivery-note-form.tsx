@@ -5,7 +5,7 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Columns3, LoaderCircle, Plus, Trash2 } from "lucide-react";
+import { Columns3, Plus, Trash2 } from "lucide-react";
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
@@ -210,7 +210,7 @@ export function DeliveryNoteForm({
             <Label htmlFor="notes">
               Notes
             </Label>
-            <Textarea id="notes" rows={2} placeholder="Delivery notes and transport instructions..." {...register("notes")} />
+            <Textarea id="notes" rows={2} placeholder="Delivery notes and transport instructions…" {...register("notes")} />
           </div>
         </div>
       </section>
@@ -349,8 +349,7 @@ export function DeliveryNoteForm({
 
       <DocumentFormFooter cancelHref={deliveryId ? `/b/${businessId}/sales/delivery-notes/${deliveryId}` : `/b/${businessId}/sales/delivery-notes`}>
         {status === "posted" ? (
-          <Button permission={["save", "post"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}>
-            {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}
+          <Button permission={["save", "post"]} type="button" loading={isSubmitting} onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}>
             Update Posted Delivery
           </Button>
         ) : (
@@ -358,8 +357,7 @@ export function DeliveryNoteForm({
             <Button press permission={"save"} type="button" variant="secondary" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "draft"), focusFirstInvalidField)}>
               Save draft
             </Button>
-            <Button permission={["save", "post"]} type="button" disabled={isSubmitting} onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}>
-              {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}
+            <Button permission={["save", "post"]} type="button" loading={isSubmitting} onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}>
               Post Delivery
             </Button>
           </div>

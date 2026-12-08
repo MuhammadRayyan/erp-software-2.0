@@ -42,7 +42,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
 
   // 1. Comparative P&L + drill-down modal
   await page.goto(`/b/${f.businessId}/reports/profit-loss`);
-  await expect(page.getByRole("heading", { name: "Profit & Loss", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Profit & loss", exact: true })).toBeVisible();
 
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "prior_period");
   await page.getByRole("button", { name: "Update", exact: true }).click();
@@ -66,7 +66,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
 
   // Balance Sheet custom date input toggles immediately client-side & submits cleanly
   await page.goto(`/b/${f.businessId}/reports/balance-sheet`);
-  await expect(page.getByRole("heading", { name: "Balance Sheet", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Balance sheet", exact: true })).toBeVisible();
   await selectComboboxOption(page, page.getByRole("combobox", { name: "Compare" }), "custom");
   await expect(page.locator('input[name="compareThroughDate"]')).toBeVisible();
   await page.locator('input[name="compareThroughDate"]').fill("2025-12-31");
@@ -88,10 +88,10 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // 2. Save custom report view & reopen it from clean P&L URL
-  await page.getByRole("button", { name: "Save View", exact: true }).click();
-  await page.getByLabel(/^View Name/).fill("E2E Comparative View");
+  await page.getByRole("button", { name: "Save view", exact: true }).click();
+  await page.getByLabel(/^View name/).fill("E2E Comparative View");
   await page.getByLabel(/Description/i).fill("Automated E2E verification view");
-  await page.getByRole("dialog").getByRole("button", { name: "Save View", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save view", exact: true }).click();
   await expect(page).toHaveURL(/viewId=/);
 
   await page.goto(`/b/${f.businessId}/reports/profit-loss`);
@@ -116,7 +116,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await expect(page).toHaveURL(/\/purchases\/invoices\/[a-f0-9-]{36}(?:\?.*)?$/);
 
   await page.goto(`/b/${f.businessId}/reports/accounts-payable`);
-  await expect(page.getByRole("heading", { name: "Accounts Payable", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Accounts payable", exact: true })).toBeVisible();
   const apDocLink = page.locator('table.data-table tbody a[href*="/purchases/invoices/"]').first();
   await expect(apDocLink).toBeVisible();
   await expect(page.locator('table.data-table tbody a[href*="/reports/supplier-statement?supplierId="]').first()).toBeVisible();
@@ -129,7 +129,7 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await login(page, "admin");
 
   await page.goto(`/b/${f.businessId}/settings/custom-fields`);
-  await page.getByRole("button", { name: /Line Item Fields/i }).click();
+  await page.getByRole("radio", { name: /Line Item Fields/i }).click();
 
   // Create showOnPdf = true line custom field on sales_invoice_line
   await page.getByRole("button", { name: "New Custom Field", exact: true }).first().click();
@@ -261,7 +261,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await page.goto(`/b/${f.businessId}/settings/tax`);
   await page.getByLabel("TRN (15 digits)").fill(verifiedTrn);
   await expect(page.getByText("Verified Checksum", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Save VAT settings", exact: true }).click();
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(page.getByText("VAT registration settings saved.")).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/tax/vat`);
@@ -283,7 +283,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   }
   await page.getByLabel(/MOL \/ MOHRE Establishment ID/i).fill("9988776655443");
   await page.getByLabel(/WPS Bank Routing Code/i).fill("303100001");
-  await page.getByRole("button", { name: "Save Business Profile", exact: true }).click();
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(page.getByText(/Business profile and organization branding updated/i)).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/payroll/employees`);
@@ -329,8 +329,8 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await page.goto(`/b/${f.businessId}/settings/approvals`);
   await expect(page.getByRole("heading", { name: "Users & permissions", exact: true })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Approval rules" })).toHaveAttribute("data-state", "active");
-  await page.getByRole("button", { name: "Save Approval Settings", exact: true }).click();
-  await expect(page.getByText("Approval settings saved.")).toBeVisible();
+  // Nothing changed yet, so the save bar stays disabled.
+  await expect(page.getByRole("button", { name: "Save changes", exact: true })).toBeDisabled();
 
   await page.goto(`/b/${f.businessId}/settings/users`);
   await page.getByRole("row", { name: /standard@demo\.local/ }).click();

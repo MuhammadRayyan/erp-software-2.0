@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 import { type PayslipItemRecord } from "@/modules/payroll/services/payroll-service";
@@ -104,7 +105,7 @@ export function ItemDialog({
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
-        <DialogTitle>{isEdit ? "Edit Payslip Item" : "New Payslip Item"}</DialogTitle>
+        <DialogTitle>{isEdit ? "Edit payslip item" : "New payslip item"}</DialogTitle>
         <DialogDescription>
           Predefined earnings or deductions linked to your General Ledger Chart of Accounts.
         </DialogDescription>
@@ -170,12 +171,10 @@ export function ItemDialog({
           </div>
 
           <div className="flex items-center gap-2 pt-2">
-            <input
-              type="checkbox"
+            <Checkbox
               id="isActive"
               name="isActive"
               defaultChecked={item ? item.isActive : true}
-              className="rounded border-border text-primary focus:ring-primary size-4"
             />
             <Label htmlFor="isActive" className="cursor-pointer text-sm">
               Active item (visible when generating payslips)
@@ -191,8 +190,8 @@ export function ItemDialog({
             >
               Cancel
             </Button>
-            <Button permission={isEdit ? "edit" : "create"} type="submit" disabled={loading}>
-              {loading ? "Saving..." : isEdit ? "Save changes" : "Create item"}
+            <Button permission={isEdit ? "edit" : "create"} type="submit" loading={loading}>
+              {isEdit ? "Save changes" : "Create item"}
             </Button>
           </div>
         </form>

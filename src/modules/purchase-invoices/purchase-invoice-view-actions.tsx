@@ -97,8 +97,8 @@ export function PurchaseInvoiceViewActions({
         hasExtraPrimary ? (
           <>
             {documentStatus === "draft" && (
-              <Button permission={mustSubmitForApproval ? "edit" : "post"} onClick={handlePost} disabled={posting} className="gap-1.5">
-                <CheckCircle2 className={`size-4 ${posting ? "animate-spin" : ""}`} />
+              <Button permission={mustSubmitForApproval ? "edit" : "post"} onClick={handlePost} loading={posting} className="gap-1.5">
+                <CheckCircle2 className="size-4" />
                 {mustSubmitForApproval ? "Submit for Approval" : "Post Bill"}
               </Button>
             )}

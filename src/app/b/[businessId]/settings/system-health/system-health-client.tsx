@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { formatBytes, formatDate } from "@/core/format";
 import { copyToClipboard } from "@/lib/clipboard";
 import { triggerDiagnosticTraceAction } from "./actions";
@@ -78,12 +80,21 @@ function formatUptime(seconds: number): string {
   return parts.length ? parts.join(" ") : "0s";
 }
 
+type LevelFilter = "all" | "error" | "warn" | "info";
+
+const LEVEL_OPTIONS: { value: LevelFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "error", label: "Error" },
+  { value: "warn", label: "Warn" },
+  { value: "info", label: "Info" },
+];
+
 export function SystemHealthClient({ initialData }: { initialData: SystemHealthData }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [levelFilter, setLevelFilter] = useState<string>("all");
+  const [levelFilter, setLevelFilter] = useState<LevelFilter>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
 
@@ -177,7 +188,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
             size="sm"
             onClick={handleTriggerTrace}
             disabled={isPending}
-            className="gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white"
+            className="gap-1.5"
           >
             <Sparkles className="size-3.5" />
             {isPending ? "Emitting Trace…" : "Trigger Sample Sentry Trace"}
@@ -305,7 +316,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
       <div className="rounded-lg border border-border bg-surface-raised p-5 shadow-xs">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <div className="grid size-10 place-items-center rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+            <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
               <Activity className="size-5" />
             </div>
             <div>
@@ -335,34 +346,25 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
             </p>
           </div>
 
-          {/* Level Filter Tabs */}
+          {/* Search and level filter */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
+              <Input
+                type="search"
+                aria-label="Filter logs or trace ID"
                 placeholder="Filter logs or trace ID…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-8 rounded-md border border-border bg-surface pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring w-48 sm:w-64"
+                className="h-8 w-48 pl-8 text-xs sm:w-64"
               />
             </div>
-            <div className="inline-flex rounded-md border border-border bg-surface p-0.5">
-              {(["all", "error", "warn", "info"] as const).map((lvl) => (
-                <button
-                  key={lvl}
-                  type="button"
-                  onClick={() => setLevelFilter(lvl)}
-                  className={`rounded px-2.5 py-1 text-xs font-medium capitalize transition-colors ${
-                    levelFilter === lvl
-                      ? "bg-surface-raised text-foreground shadow-xs font-semibold"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {lvl}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              ariaLabel="Log level"
+              options={LEVEL_OPTIONS}
+              value={levelFilter}
+              onValueChange={setLevelFilter}
+            />
           </div>
         </div>
 

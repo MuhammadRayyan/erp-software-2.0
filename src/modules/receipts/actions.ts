@@ -3,11 +3,12 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
-import { receiptInputSchema, applyReceiptCreditInputSchema } from "./receipt-input";
-import { createReceipt, voidReceipt, applyReceiptCredit, submitOrPostDraftReceipt, deleteDraftReceipt } from "./receipt-service";
+import { receiptInputSchema } from "./receipt-input";
+import { createReceipt, voidReceipt, submitOrPostDraftReceipt, deleteDraftReceipt } from "./receipt-service";
 import { revalidatePath } from "next/cache";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import { getBusinessDb } from "@/core/db/business";
+import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 
 export type ReceiptActionResult = {
   error?: string;
@@ -33,7 +34,7 @@ export async function createReceiptAction(
   try {
     result = createReceipt(businessId, user.id, parsed.data);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The receipt could not be posted." };
+    return { error: actionErrorMessage(error, "The receipt could not be posted.") };
   }
   revalidatePath(`/b/${businessId}/sales/receipts`);
   revalidatePath(`/b/${businessId}/sales/invoices`);
@@ -50,30 +51,7 @@ export async function createReceiptAction(
   redirect(`/b/${businessId}/sales/receipts/${result.id}?notice=${encodeURIComponent(notice)}`);
 }
 
-export async function applyReceiptCreditAction(
-  businessId: string,
-  input: unknown,
-) {
-  const { user } = await requirePermission(businessId, "sales", "post");
-  const parsed = applyReceiptCreditInputSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      error: "Check the credit allocation fields.",
-      fieldErrors: z.flattenError(parsed.error).fieldErrors,
-    };
-  }
-  try {
-    applyReceiptCredit(businessId, user.id, parsed.data);
-    revalidatePath(`/b/${businessId}/sales/invoices/${parsed.data.invoiceId}`);
-    revalidatePath(`/b/${businessId}/sales/receipts/${parsed.data.receiptId}`);
-    revalidatePath(`/b/${businessId}/sales/invoices`);
-    return { ok: true };
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : "The credit could not be applied." };
-  }
-}
-
-export async function voidReceiptAction(businessId: string, receiptId: string) {
+export async function voidReceiptAction(businessId: string, receiptId: string): Promise<ActionResult> {
   const { user } = await requirePermission(businessId, "sales", "delete");
   try {
     voidReceipt(businessId, user.id, receiptId);
@@ -82,7 +60,7 @@ export async function voidReceiptAction(businessId: string, receiptId: string) {
     revalidatePath(`/b/${businessId}/banking/pdcs`, "layout"); // a cheque cleared into it reopens
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The Receipt could not be reversed." };
+    return { error: actionErrorMessage(error, "The Receipt could not be reversed.") };
   }
 }
 
@@ -90,7 +68,7 @@ export async function submitOrPostDraftReceiptAction(
   businessId: string,
   receiptId: string,
   intent: "post" | "submit_approval" = "post",
-) {
+): Promise<ActionResult<{ documentStatus: string }>> {
   const { user, access } = await requirePermission(businessId, "sales", "edit");
   if (intent !== "submit_approval" && !access.requiresApproval) {
     await requirePermission(businessId, "sales", "post");
@@ -102,22 +80,22 @@ export async function submitOrPostDraftReceiptAction(
     revalidatePath(`/b/${businessId}/sales/invoices`);
     revalidatePath(`/b/${businessId}/approvals`);
     revalidatePath(`/b/${businessId}/overview`);
-    return { ok: true, documentStatus: result.documentStatus };
+    return { documentStatus: result.documentStatus };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The Receipt could not be submitted." };
+    return { error: actionErrorMessage(error, "The Receipt could not be submitted.") };
   }
 }
 
-export async function deleteDraftReceiptAction(businessId: string, receiptId: string) {
+export async function deleteDraftReceiptAction(businessId: string, receiptId: string): Promise<ActionResult> {
   const { user } = await requirePermission(businessId, "sales", "delete");
   try {
     deleteDraftReceipt(businessId, user.id, receiptId);
     revalidatePath(`/b/${businessId}/sales/receipts`);
     revalidatePath(`/b/${businessId}/approvals`);
     revalidatePath(`/b/${businessId}/overview`);
-    return { ok: true };
+    return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The draft receipt could not be deleted." };
+    return { error: actionErrorMessage(error, "The draft receipt could not be deleted.") };
   }
 }
 

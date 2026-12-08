@@ -31,7 +31,7 @@ export default async function TrialBalancePage({
       <div className="page-header flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="page-title">Trial Balance</h1>
+            <h1 className="page-title">Trial balance</h1>
             <Badge tone={balanced ? "success" : "danger"}>
               {balanced ? "Balanced" : "Out of balance"}
             </Badge>

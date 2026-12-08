@@ -284,8 +284,8 @@ export function RecordPaymentSheet({
             </Link>
             <div className="flex gap-2">
               <Button press type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={submitting}>Cancel</Button>
-              <Button type="submit" disabled={!context || submitting} className="gap-1.5">
-                {submitting ? <LoaderCircle className="size-4 animate-spin" /> : <CircleDollarSign className="size-4" />}
+              <Button type="submit" disabled={!context} loading={submitting} className="gap-1.5">
+                <CircleDollarSign className="size-4" />
                 {copy.action}
               </Button>
             </div>

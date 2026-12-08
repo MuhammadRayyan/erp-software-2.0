@@ -43,6 +43,7 @@ export default async function PayslipDetailPage({
       <PayslipActionsBar
         businessId={businessId}
         payslipId={payslip.id}
+        payslipNumber={payslip.payslipNumber}
         status={payslip.documentStatus}
         journalEntryId={payslip.journalEntryId}
       />
@@ -52,9 +53,9 @@ export default async function PayslipDetailPage({
         {/* Document Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start gap-4 border-b border-border pb-6">
           <div>
-            <h1 className="text-xl font-bold text-foreground">
+            <p className="text-xl font-semibold text-foreground">
               {profile?.tradingName || profile?.legalName || "UAE Manager Business"}
-            </h1>
+            </p>
             <div className="text-xs text-muted-foreground mt-1 space-y-0.5">
               {profile?.addressLine1 && <div>{profile.addressLine1}</div>}
               {(profile?.city || profile?.country) && (
@@ -83,7 +84,7 @@ export default async function PayslipDetailPage({
         </div>
 
         {/* Employee Info Grid */}
-        <div className="rounded-md bg-muted/30 p-4 border border-border/60">
+        <div className="rounded-md bg-surface-muted p-4 border border-border/60">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
             <div>
               <span className="text-muted-foreground block">Employee Name</span>
@@ -189,7 +190,7 @@ export default async function PayslipDetailPage({
         </div>
 
         {/* Net Salary Payable Box */}
-        <div className="rounded-md bg-muted/40 border border-border p-4 flex justify-between items-center">
+        <div className="rounded-md bg-surface-muted border border-border p-4 flex justify-between items-center">
           <div>
             <div className="text-xs font-semibold uppercase text-muted-foreground">Net Salary Payable</div>
             <div className="text-xs text-muted-foreground mt-0.5">

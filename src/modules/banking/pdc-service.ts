@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { addDaysIso, isDateOnly } from "@/core/dates";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { allocateNumber } from "@/modules/accounting/services/numbering-service";
@@ -6,8 +7,7 @@ import { postTransaction, reverseTransaction } from "@/modules/accounting/servic
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { pdcInputSchema, type ChequeType, type PdcDirection, type PdcInput, type PdcStatus } from "./pdc-input";
-import { formatDate as formatIsoDate, getBusinessTodayIso } from "@/core/format";
-import { addDaysIso } from "@/modules/tax/uae-vat-config";
+import { formatDate as formatIsoDate, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { createSettlement, getOpenState } from "@/modules/settlement/settlement-service";
 import { receiptConfig } from "@/modules/receipts/receipt-service";
 import { supplierPaymentConfig } from "@/modules/supplier-payments/supplier-payment-service";
@@ -21,13 +21,6 @@ function hasLegacyPdcJournal(sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
   return Boolean(
     sqlite.prepare("SELECT 1 FROM journal_entries WHERE source_type = 'pdc_receive' AND source_id = ?").get(pdcId),
   );
-}
-
-function formatMinorAsDecimal(amountMinor: number, minorUnit: number) {
-  const digits = String(Math.abs(amountMinor)).padStart(minorUnit + 1, "0");
-  const whole = minorUnit > 0 ? digits.slice(0, -minorUnit) : digits;
-  const fraction = minorUnit > 0 ? `.${digits.slice(-minorUnit)}` : "";
-  return `${amountMinor < 0 ? "-" : ""}${whole}${fraction}`;
 }
 
 export interface PdcRecord {
@@ -774,7 +767,7 @@ export function deletePdc(businessId: string, userId: string, pdcId: string): vo
 }
 
 function assertIsoDate(value: string, label: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error(`Enter a valid ${label}.`);
+  if (!isDateOnly(value)) throw new Error(`Enter a valid ${label}.`);
 }
 
 function settleClearedPdc(
@@ -810,7 +803,7 @@ function settleClearedPdc(
     if (document?.document_status === "posted" && document.currency_code === pdc.currency_code) {
       const open = getOpenState(sqlite, config, linkedDocumentId);
       const allocatable = Math.min(open?.foreign_open_minor ?? 0, pdc.amount_minor);
-      if (allocatable > 0) allocations.push({ invoiceId: linkedDocumentId, amount: formatMinorAsDecimal(allocatable, minorUnit) });
+      if (allocatable > 0) allocations.push({ invoiceId: linkedDocumentId, amount: minorToDecimalString(allocatable, undefined, minorUnit) });
     }
   }
 
@@ -818,7 +811,7 @@ function settleClearedPdc(
     ...(isReceivable ? { customerId: partyId } : { supplierId: partyId }),
     date: clearDate,
     bankAccountId: pdc.ledger_account_id,
-    amount: formatMinorAsDecimal(pdc.amount_minor, minorUnit),
+    amount: minorToDecimalString(pdc.amount_minor, undefined, minorUnit),
     currencyCode: pdc.currency_code,
     allocations,
     reference: `${pdc.pdc_number} / Cheque ${pdc.cheque_number}`,

@@ -24,7 +24,7 @@ test("nav customization normalizes, filters groups/items, and resolves landing f
   assert.ok(allPaths.has("/payroll/eosb-calculator"));
 
   const groups = getNavGroupOptions();
-  const hrGroup = groups.find((g) => g.label === "HR & Payroll");
+  const hrGroup = groups.find((g) => g.label === "HR & payroll");
   assert.ok(hrGroup);
   assert.deepEqual(
     hrGroup.items.map((i) => i.path),
@@ -42,14 +42,14 @@ test("nav customization normalizes, filters groups/items, and resolves landing f
 
   // Partial hide removes sub-item while preserving remaining HR items
   const partialNav = filterNavGroups(primaryNav, ["/payroll/eosb-calculator"]);
-  const partialHr = partialNav.find((g) => g.label === "HR & Payroll");
+  const partialHr = partialNav.find((g) => g.label === "HR & payroll");
   assert.ok(partialHr);
   assert.equal(partialHr.items.some((i) => i.path === "/payroll/eosb-calculator"), false);
   assert.equal(partialHr.items.some((i) => i.path === "/payroll/employees"), true);
 
   // Full group hide drops the entire empty group section cleanly
   const noHrNav = filterNavGroups(primaryNav, hrGroup.items.map((i) => i.path));
-  assert.equal(noHrNav.some((g) => g.label === "HR & Payroll"), false);
+  assert.equal(noHrNav.some((g) => g.label === "HR & payroll"), false);
 
   assert.equal(isNavPathVisible("/customers", ["/payroll/eosb-calculator"]), true);
   assert.equal(isNavPathVisible("/payroll/eosb-calculator", ["/payroll/eosb-calculator"]), false);

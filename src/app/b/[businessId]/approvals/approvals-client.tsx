@@ -306,7 +306,7 @@ export function ApprovalsClient({
   return (
     <div className="page-container space-y-6">
       <PageHeader
-        title="Approval Queue"
+        title="Approval queue"
         description="Documents waiting for someone to approve them before they are issued or posted."
       >
         {isAdmin && (

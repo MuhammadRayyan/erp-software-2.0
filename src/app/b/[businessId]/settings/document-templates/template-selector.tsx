@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { requestGuardedNavigation } from "@/hooks/use-unsaved-changes";
 import { Select } from "@/components/ui/select";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FileText, ShoppingCart, Truck, Receipt } from "lucide-react";
 
 export const SUPPORTED_DOCUMENT_TYPES = [
@@ -56,28 +57,27 @@ export function TemplateSelector({
       {/* Quick Pills */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium text-muted-foreground mr-1">Document:</span>
-        {POPULAR_TYPES.map((pt) => {
-          const Icon = pt.icon;
-          const isActive = currentType === pt.value;
-          return (
-            <button
-              key={pt.value}
-              type="button"
-              onClick={() => selectType(pt.value)}
-              className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-sm font-medium transition-all ${
-                isActive
-                  ? "border-primary bg-primary text-primary-foreground shadow-xs font-semibold"
-                  : "border-border bg-surface text-muted-foreground hover:bg-surface-muted hover:text-foreground"
-              }`}
-            >
-              <Icon className="size-4" />
-              {pt.label}
-              {pt.value !== "sales-invoice" && own.has(pt.value) ? (
-                <span className="size-1.5 rounded-full bg-current opacity-70" aria-label="Has its own design" title="Has its own design" />
-              ) : null}
-            </button>
-          );
-        })}
+        <SegmentedControl
+          ariaLabel="Document"
+          size="md"
+          value={POPULAR_TYPES.some((pt) => pt.value === currentType) ? currentType : null}
+          onValueChange={selectType}
+          options={POPULAR_TYPES.map((pt) => {
+            const Icon = pt.icon;
+            return {
+              value: pt.value,
+              label: (
+                <>
+                  <Icon className="size-4" aria-hidden="true" />
+                  {pt.label}
+                  {pt.value !== "sales-invoice" && own.has(pt.value) ? (
+                    <span className="size-1.5 rounded-full bg-current opacity-70" aria-label="Has its own design" title="Has its own design" />
+                  ) : null}
+                </>
+              ),
+            };
+          })}
+        />
       </div>
 
       {/* Full Dropdown */}

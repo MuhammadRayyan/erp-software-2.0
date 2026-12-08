@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LoaderCircle } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -233,8 +232,8 @@ export function ChequeForm({
         </div>
       </section>
       <DocumentFormFooter cancelHref={pdcId ? `/b/${businessId}/banking/pdcs/${pdcId}` : `/b/${businessId}/banking/pdcs`}>
-        <Button permission={pdcId ? "edit" : "create"} type="submit" disabled={submitting}>
-          {submitting && <LoaderCircle className="size-4 animate-spin" />} {pdcId ? "Save Cheque" : "Register Cheque"}
+        <Button permission={pdcId ? "edit" : "create"} type="submit" loading={submitting}>
+          {pdcId ? "Save Cheque" : "Register Cheque"}
         </Button>
       </DocumentFormFooter>
     </form>

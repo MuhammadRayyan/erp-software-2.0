@@ -16,8 +16,8 @@ test.describe('Navigation & Rendering', () => {
   });
 
   test('Sales Invoices page loads', async ({ page }) => {
-    await page.getByRole('link', { name: 'Sales Invoices', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Sales Invoices', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Sales invoices', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Sales invoices', exact: true })).toBeVisible();
   });
 
   test('Purchases Suppliers page loads', async ({ page }) => {
@@ -26,12 +26,12 @@ test.describe('Navigation & Rendering', () => {
   });
 
   test('Purchase Orders page loads', async ({ page }) => {
-    await page.getByRole('link', { name: 'Purchase Orders', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Purchase Orders', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Purchase orders', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Purchase orders', exact: true })).toBeVisible();
   });
 
   test('Inventory Items page loads', async ({ page }) => {
-    await page.getByRole('link', { name: 'Inventory Items', exact: true }).click();
+    await page.getByRole('link', { name: 'Inventory items', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Inventory Items' })).toBeVisible();
   });
 

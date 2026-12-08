@@ -1,5 +1,5 @@
 import { documentSectionsShape } from "@/modules/document-sections/sections";
-﻿import { z } from "zod";
+import { z } from "zod";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
   moneySchema,

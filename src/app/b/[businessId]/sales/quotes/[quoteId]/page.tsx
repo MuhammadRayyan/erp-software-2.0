@@ -9,7 +9,8 @@ import { quantityMicrosToInput, rateBasisPointsToPercent } from "@/modules/accou
 import { getSalesQuote, listSalesQuoteRevisions } from "@/modules/sales-quotes/quote-service";
 import { StatusBadge } from "@/components/status-badge";
 import { SalesQuoteViewActions } from "@/modules/sales-quotes/quote-view-actions";
-import { QuoteRevisionSwitcher } from "@/modules/sales-quotes/quote-revision-switcher";
+import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
+import { toRevisionItems } from "@/components/documents/revision-items";
 import { ProjectLinks } from "@/modules/projects/project-links";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
@@ -88,7 +89,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Sales Quotes", href: `/b/${businessId}/sales/quotes` },
+          { label: "Sales quotes", href: `/b/${businessId}/sales/quotes` },
           { label: quote.quoteNumber },
         ]}
       />
@@ -99,11 +100,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="page-title tabular">{quote.quoteNumber}</h1>
-            <QuoteRevisionSwitcher
-              businessId={businessId}
-              currentQuoteId={quote.id}
-              revisions={revisions}
-            />
+            <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/sales/quotes`} revisions={toRevisionItems(revisions)} />
             <StatusBadge status={quote.documentStatus} />
           </div>
           <p className="mt-2 text-base font-medium">

@@ -1,6 +1,6 @@
 # Production releases and recovery
 
-The supported production path is a pull request to `main`, required verification, an immutable ARM64 container image, and a serialized deployment to the Oracle VM. Use Node 24 LTS and npm 11 with `package-lock.json` (strict peer dependencies; no `legacy-peer-deps`); `.nvmrc` selects the supported major. `docker-compose.yml` is the canonical production definition. `compose.prod.yaml` includes it for compatibility.
+The supported production path is a pull request to `main`, required verification, an immutable ARM64 container image, and a serialized deployment to the Oracle VM. Use Node 24 LTS and npm 11 (bundled with Node 24; `packageManager` in `package.json` pins it) with `package-lock.json` (strict peer dependencies; no `legacy-peer-deps`); `.nvmrc` selects the supported major. `docker-compose.yml` is the canonical production definition. `compose.prod.yaml` includes it for compatibility.
 
 ## Everyday remote work
 
@@ -66,9 +66,9 @@ After the deployment, walk through the user-visible checklist in [EINVOICING_PLA
 
 Runtime changes:
 
-- **Background jobs**: a job runner starts with the server (one 15-second timer, a read-only scan of every business file every 10 minutes). Nothing enqueues jobs until Phase 1. Set `ERP_BACKGROUND_JOBS=off` to disable it.
+- **Background jobs**: a job runner starts with the server (one 15-second timer, a read-only scan of every business file every 10 minutes). E-invoicing (Phase 1) enqueues its submissions here. Set `ERP_BACKGROUND_JOBS=off` to disable it.
 - **Restored backups** arrive with e-invoicing disabled, provider credentials removed and unsent e-invoices held; the activity log notes it and warns when another business uses the same TRN.
-- **PINT AE validator**: the OpenPeppol artefacts are not in the repository (their redistribution terms are unclear). Phase 0 never validated in production; Phase 1 fetches them during the image build (see the Phase 1 section below).
+- **PINT AE validator**: the OpenPeppol artefacts are not in the repository (their redistribution terms are unclear). The image build fetches them during the image build (see the Phase 1 section below).
 
 ## E-invoicing Phase 1 (business schema v53)
 
@@ -81,15 +81,19 @@ Released 2026-11-30 after the owner's dev-server test ([EINVOICING_PLAN.md 6.7](
 - **Rollback**: migrations are one-way; rolling the image back to a release before v53 needs the pre-deploy backup.
 - **Dev-server test data**: e-invoices created in the mock environment can be reset by turning e-invoicing off (sent mock documents return to Ready).
 
+## Platform accounts and email (system schema v8–v9)
+
+v8 adds `user.allowed_modules_json` (NULL = every module) and v9 the `platform_settings` table. Both are additive. After deploying, open **Platform admin → Settings → Platform email**, save the platform's no-reply mailbox and send a test; until then platform emails use the server's SMTP environment settings if any, otherwise the admin is shown the link to share. Existing platform admins stay platform admins; existing tenants stay accounts with all modules allowed.
+
 ## Cheques, subject, email templates (business schema v62–v64)
 
 - **v62** rebuilds `post_dated_cheques` (adds `cheque_type`, `receipt_id`, `supplier_payment_id`) with foreign keys off and links cheques cleared before it to their receipts / payments by reference (void ones are skipped). Rolling back past v62 needs the pre-deploy backup.
 - **v63** adds `subject` to sales quotes, orders and invoices (nullable, safe for older code) and renames the default receipt email templates from "Payment Receipt …" to "Receipt …"; edited templates are left alone.
 - **v64** only rewrites saved email templates (`{{total_amount}} {{currency}}` → `{{total_amount}}`); safe to roll back.
 
-## Platform accounts and email (system schema v8–v9)
+## Refunds from payments (business schema v61)
 
-v8 adds `user.allowed_modules_json` (NULL = every module) and v9 the `platform_settings` table. Both are additive. After deploying, open **Platform admin → Settings → Platform email**, save the platform's no-reply mailbox and send a test; until then platform emails use the server's SMTP environment settings if any, otherwise the admin is shown the link to share. Existing platform admins stay platform admins; existing tenants stay accounts with all modules allowed.
+v61 rebuilds `customer_refunds` and `supplier_refunds` with foreign keys off, so a refund points at either a note or a payment (`receipt_id` / `supplier_payment_id`), and adds `credit_allocation_removals`, which records each un-applied allocation and the FX journal that undid it. Rolling back past v61 needs the pre-deploy backup.
 
 ## Sections on every document (business schema v60)
 
@@ -102,6 +106,10 @@ v59 only adds columns (three on each of the eight document headers, three on eac
 ## Quotes: draft numbering, revisions, sections and terms (business schema v56–v58)
 
 Released 2026-12-03 after the owner's dev-server test. Production still holds only test data (owner, 2026-11-29), so the usual pre-deploy backup is the only data step. The migrations are one-way: v56 rebuilds the party and quote/order line tables, v57 adds draft series and revision tracking, v58 moves each sales quote's notes and terms into terms sections. Rolling the image back past them needs the pre-deploy backup.
+
+## Email signatures and style (business schema v54–v55)
+
+v54 adds the business signature (`email_settings.signature_html`), per-member signatures (`user_email_signatures`) and `sent_emails.bcc_addresses`; v55 adds `email_settings.email_style` (`plain` by default, or `branded`). Both are additive with defaults, so rolling the image back is safe; older code ignores them.
 
 ## Runtime secrets
 

@@ -6,10 +6,13 @@ import { CheckCircle2, ChevronDown, Eye, EyeOff, Mail, Pencil, Power, Send, Tria
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Wizard, type WizardStep } from "@/components/ui/wizard";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { formatDateTime } from "@/core/format";
 import { cn } from "@/lib/cn";
@@ -76,6 +79,11 @@ function draftFromSettings(settings: BusinessEmailSettings, businessName: string
 function signInName(draft: Draft) {
   return (draft.customUsername ? draft.username : draft.email).trim();
 }
+
+const SMTP_SECURITY_OPTIONS = [
+  { value: "ssl", secure: true, label: "SSL/TLS", port: "465" },
+  { value: "starttls", secure: false, label: "STARTTLS", port: "587" },
+] as const;
 
 export function EmailSettingsClient({
   businessId,
@@ -187,7 +195,7 @@ export function EmailSettingsClient({
     startTesting(async () => {
       const res = await sendTestEmailAction(businessId, { recipient: recipient.trim(), ...(payload ?? {}) });
       if (res.settings) setSettings(res.settings);
-      if (res.ok) {
+      if (!res.error) {
         setResult({ status: "passed", message: res.message ?? "Test message sent." });
       } else {
         const failed = res as { error?: string; stage?: SmtpTestStage; detail?: string };
@@ -222,7 +230,7 @@ export function EmailSettingsClient({
         replyToEmail: draft.replyTo.trim() || "",
         isActive: turnOn,
       });
-      if (res.ok && res.settings) {
+      if (!res.error && res.settings) {
         setSettings(res.settings);
         setMode("overview");
         setOverviewTest({ status: "idle" });
@@ -237,7 +245,7 @@ export function EmailSettingsClient({
   function setActive(isActive: boolean) {
     startSaving(async () => {
       const res = await saveEmailSettingsAction(businessId, { isActive });
-      if (res.ok && res.settings) {
+      if (!res.error && res.settings) {
         setSettings(res.settings);
         setConfirmOff(false);
         toast.success(isActive ? "Email turned on." : "Email turned off.");
@@ -254,31 +262,18 @@ export function EmailSettingsClient({
         title: "Who provides your email?",
         description: "We’ll fill in the server details for you.",
         body: (
-          <div role="radiogroup" aria-label="Email provider" className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {EMAIL_PROVIDERS.map((option) => {
-              const selected = option.id === draft.providerId;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => chooseProvider(option.id)}
-                  className={cn(
-                    "flex flex-col items-start rounded-md border px-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    selected
-                      ? "border-primary bg-accent text-accent-foreground"
-                      : "border-border bg-surface hover:border-border-strong hover:bg-surface-muted",
-                  )}
-                >
-                  <span className="text-sm font-semibold">{option.name}</span>
-                  <span className={cn("mt-0.5 text-xs", selected ? "text-accent-foreground/80" : "text-muted-foreground")}>
-                    {option.tagline}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          <ChoiceCardGroup ariaLabel="Email provider" className="gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {EMAIL_PROVIDERS.map((option) => (
+              <ChoiceCard
+                key={option.id}
+                selected={option.id === draft.providerId}
+                onSelect={() => chooseProvider(option.id)}
+                title={option.name}
+                description={option.tagline}
+                className="gap-0.5 px-3.5 py-3"
+              />
+            ))}
+          </ChoiceCardGroup>
         ),
       },
       {
@@ -368,43 +363,35 @@ export function EmailSettingsClient({
                         Security
                       </span>
                     </div>
-                    <div role="radiogroup" aria-labelledby="smtp-security-label" className="inline-flex rounded-md border border-border bg-surface-muted p-1">
-                      {[
-                        { secure: true, label: "SSL/TLS", port: "465" },
-                        { secure: false, label: "STARTTLS", port: "587" },
-                      ].map((option) => (
-                        <button
-                          key={option.label}
-                          type="button"
-                          role="radio"
-                          aria-checked={draft.secure === option.secure}
-                          onClick={() =>
-                            update({
-                              secure: option.secure,
-                              // Keep the port in step with the usual pairing when it was the default.
-                              port: draft.port === "465" || draft.port === "587" ? option.port : draft.port,
-                            })
-                          }
-                          className={cn(
-                            "rounded-[6px] px-3 py-1.5 text-xs font-medium transition-colors",
-                            draft.secure === option.secure
-                              ? "bg-surface-raised text-foreground shadow-xs"
-                              : "text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {option.label}
-                          <span className="ml-1 text-muted-foreground">({option.port})</span>
-                        </button>
-                      ))}
-                    </div>
+                    <SegmentedControl
+                      ariaLabel="Security"
+                      size="md"
+                      value={draft.secure ? "ssl" : "starttls"}
+                      onValueChange={(mode) => {
+                        const option = SMTP_SECURITY_OPTIONS.find((item) => item.value === mode);
+                        if (!option) return;
+                        update({
+                          secure: option.secure,
+                          // Keep the port in step with the usual pairing when it was the default.
+                          port: draft.port === "465" || draft.port === "587" ? option.port : draft.port,
+                        });
+                      }}
+                      options={SMTP_SECURITY_OPTIONS.map((option) => ({
+                        value: option.value,
+                        label: (
+                          <>
+                            {option.label}
+                            <span className="font-normal text-muted-foreground">({option.port})</span>
+                          </>
+                        ),
+                      }))}
+                    />
                   </div>
                   {provider.usernameIsEmail ? (
                     <label className="flex items-center gap-2 text-sm text-foreground">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={draft.customUsername}
-                        onChange={(e) => update({ customUsername: e.target.checked })}
-                        className="size-4 accent-primary"
+                        onCheckedChange={(checked) => update({ customUsername: checked === true })}
                       />
                       I sign in with a different name than my email address
                     </label>
@@ -482,7 +469,7 @@ export function EmailSettingsClient({
               </FormField>
               <Button
                 variant="secondary"
-                disabled={isTesting}
+                loading={isTesting}
                 onClick={() => {
                   if (validateStep(3)) runTest(connectionPayload(), testRecipient, setWizardTest);
                 }}
@@ -639,7 +626,7 @@ export function EmailSettingsClient({
                 Turn off
               </Button>
             ) : (
-              <Button onClick={() => setActive(true)} disabled={isSaving}>
+              <Button onClick={() => setActive(true)} loading={isSaving}>
                 <Power className="size-4" />
                 Turn on
               </Button>
@@ -684,7 +671,7 @@ export function EmailSettingsClient({
               </FormField>
               <div className="flex gap-2">
                 <Button
-                  disabled={isTesting}
+                  loading={isTesting}
                   onClick={() => {
                     if (!EMAIL_PATTERN.test(testRecipient.trim())) {
                       setErrors((current) => ({ ...current, overviewRecipient: "Enter where to send the test message." }));

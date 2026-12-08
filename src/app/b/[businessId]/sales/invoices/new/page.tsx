@@ -1,5 +1,6 @@
 
 
+import { PageHeader } from "@/components/page-header";
 import { defaultPaymentTermDays } from "@/modules/payment-terms/payment-terms-service";
 import Link from "@/components/ui/link";
 import { ContactRound } from "lucide-react";
@@ -25,6 +26,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
 
 import { getBusinessTodayIso } from "@/core/format";
+import { addDaysIso } from "@/core/dates";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { defaultTermsSections } from "@/modules/document-sections/terms-options";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
@@ -97,7 +99,7 @@ export default async function NewInvoicePage({
   const formDefaults = getFormDefaults(businessId, user.id, "sales-invoice");
 
   // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
-  const today = new Date(`${getBusinessTodayIso()}T00:00:00Z`);
+  const today = getBusinessTodayIso();
   const selectedCustomer = customers.find((customer) => customer.id === selectedCustomerId);
   const rawCustTerms = selectedCustomer?.paymentTermsDays;
   const rawDefTerms = formDefaults.defaultPaymentTermsDays;
@@ -105,10 +107,8 @@ export default async function NewInvoicePage({
     ? Number(rawCustTerms)
     : (rawDefTerms !== null && rawDefTerms !== undefined)
       ? Number(rawDefTerms)
-      : (defaultPaymentTermDays(businessId, getBusinessTodayIso()) ?? 30);
-  const due = new Date(today);
-  due.setUTCDate(due.getUTCDate() + termDays);
-  const iso = (date: Date) => date.toISOString().slice(0, 10);
+      : (defaultPaymentTermDays(businessId, today) ?? 30);
+  const due = addDaysIso(today, termDays);
   const defaultTaxCode =
     (formDefaults.defaultTaxCodeId ? taxCodes.find((t) => t.id === formDefaults.defaultTaxCodeId) : undefined) ??
     taxCodes.find((taxCode) => taxCode.vatCategory === "standard" && taxCode.rateBasisPoints === 500) ??
@@ -149,14 +149,12 @@ export default async function NewInvoicePage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Sales Invoices", href: `/b/${businessId}/sales/invoices` },
-          { label: "New Invoice" },
+          { label: "Sales invoices", href: `/b/${businessId}/sales/invoices` },
+          { label: "New invoice" },
         ]}
       />
-      <div className="mb-7">
-        <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
-        <h1 className="page-title">New Sales Invoice</h1>
-      </div>
+      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
+      <PageHeader title="New sales invoice" />
       {ready ? (
         <InvoiceForm termsOptions={termsOptions}
           key={query.fresh ?? "new"}
@@ -203,7 +201,7 @@ export default async function NewInvoicePage({
             exchangeRateDate:
               sourceOrder?.order.exchangeRateDate ??
               sourceQuote?.quote.exchangeRateDate ??
-              (documentCurrency === access.business.currency ? iso(today) : ""),
+              (documentCurrency === access.business.currency ? today : ""),
             exchangeRateSource:
               ((sourceOrder?.order.exchangeRateSource ?? sourceQuote?.quote.exchangeRateSource) as any) ??
               (documentCurrency === access.business.currency ? "Base" : ""),
@@ -211,8 +209,8 @@ export default async function NewInvoicePage({
             quoteId: sourceOrder?.order.salesQuoteId ?? sourceQuote?.quote.id ?? "",
             customerId: selectedCustomerId,
             projectId: selectedProject?.id ?? "",
-            invoiceDate: iso(today),
-            dueDate: iso(due),
+            invoiceDate: today,
+            dueDate: due,
             reference:
               sourceOrder?.order.orderNumber ??
               (sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber) ??

@@ -9,7 +9,8 @@ import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getPurchaseQuote, listPurchaseQuoteRevisions } from "@/modules/purchase-quotes/purchase-quote-service";
 import { StatusBadge } from "@/components/status-badge";
 import { PurchaseQuoteViewActions } from "@/modules/purchase-quotes/purchase-quote-view-actions";
-import { PurchaseQuoteRevisionSwitcher } from "@/modules/purchase-quotes/purchase-quote-revision-switcher";
+import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
+import { toRevisionItems } from "@/components/documents/revision-items";
 import { ProjectLinks } from "@/modules/projects/project-links";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -96,7 +97,7 @@ export default async function PurchaseQuoteViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Purchase Quotes", href: `/b/${businessId}/purchases/quotes` },
+          { label: "Purchase quotes", href: `/b/${businessId}/purchases/quotes` },
           { label: quote.quoteNumber },
         ]}
       />
@@ -107,11 +108,7 @@ export default async function PurchaseQuoteViewPage({
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="page-title tabular">{quote.quoteNumber}</h1>
-            <PurchaseQuoteRevisionSwitcher
-              businessId={businessId}
-              currentQuoteId={quote.id}
-              revisions={revisions}
-            />
+            <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/purchases/quotes`} revisions={toRevisionItems(revisions)} />
             <StatusBadge status={quote.documentStatus} />
           </div>
           <p className="mt-2 text-base font-medium">

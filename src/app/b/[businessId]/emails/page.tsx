@@ -7,7 +7,7 @@ import { SentEmailTable, type SentEmailRow } from "@/modules/email/sent-email-ta
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
-export const metadata = { title: "Sent Emails" };
+export const metadata = { title: "Sent emails" };
 
 export default async function SentEmailsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
@@ -18,7 +18,7 @@ export default async function SentEmailsPage({ params }: { params: Promise<{ bus
   return (
     <div className="page-container">
       <PageHeader
-        title="Sent Emails"
+        title="Sent emails"
         description="Dispatched document emails and delivery logs."
       />
       {emails.length ? (

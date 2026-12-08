@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { addDaysIso } from "@/core/dates";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
@@ -70,12 +71,6 @@ export const fxRevaluationInputSchema = z.object({
   notes: z.string().trim().max(300).optional().default(""),
 });
 export type FxRevaluationInput = z.input<typeof fxRevaluationInputSchema>;
-
-export function nextDayIso(date: string) {
-  const value = new Date(`${isoDate.parse(date)}T00:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + 1);
-  return value.toISOString().slice(0, 10);
-}
 
 function controlAccounts(sqlite: Sqlite) {
   const settings = sqlite.prepare(`
@@ -289,7 +284,7 @@ export function computeFxRevaluation(sqlite: Sqlite, date: string, inputRates: R
   }
   return {
     date: revaluationDate,
-    reversalDate: nextDayIso(revaluationDate),
+    reversalDate: addDaysIso(revaluationDate, 1),
     baseCurrencyCode: base.code,
     rates,
     missingRates: [...missing].sort(),

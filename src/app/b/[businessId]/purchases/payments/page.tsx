@@ -18,7 +18,7 @@ import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { listSupplierPaymentsPaginated } from "@/modules/supplier-payments/supplier-payment-service";
 import { SupplierPaymentTable } from "@/modules/supplier-payments/supplier-payment-table";
 
-export const metadata = { title: "Supplier Payments" };
+export const metadata = { title: "Supplier payments" };
 export const dynamic = "force-dynamic";
 
 export default async function SupplierPaymentsPage({
@@ -73,7 +73,7 @@ export default async function SupplierPaymentsPage({
     <div className="page-container">
       <LiveRefresh />
       <PageHeader
-        title="Supplier Payments"
+        title="Supplier payments"
         description="Posted supplier disbursements and their reversals."
       >
         <Button permission="create" asChild>

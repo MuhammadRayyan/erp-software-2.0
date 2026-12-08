@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
@@ -27,24 +28,16 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
   if (record.order.status === "pending_approval") {
     return (
       <div className="page-container">
-        <h1 className="page-title">Pending approval</h1>
-        <p className="page-description">This Purchase Order is awaiting approval. Withdraw or reject it to draft before editing.</p>
-        <Button asChild className="mt-5"><Link href={`/b/${businessId}/purchases/orders/${orderId}`}>Return to order</Link></Button>
+        <PageHeader title="Pending approval" description="This Purchase Order is awaiting approval. Withdraw or reject it to draft before editing." />
+        <Button asChild><Link href={`/b/${businessId}/purchases/orders/${orderId}`}>Return to order</Link></Button>
       </div>
     );
   }
   if (["closed", "cancelled", "superseded"].includes(record.order.status)) {
     return (
       <div className="page-container">
-        <h1 className="page-title">{record.order.status === "closed" ? "Closed order" : record.order.status === "superseded" ? "Superseded order" : "Cancelled order"}</h1>
-        <p className="page-description">
-          {record.order.status === "closed"
-            ? "Closed purchase orders are completed and cannot be edited directly."
-            : record.order.status === "superseded"
-            ? "This order has been superseded by a newer revision and cannot be edited."
-            : "Cancelled orders are retained for history and cannot be edited."}
-        </p>
-        <Button asChild className="mt-5"><Link href={`/b/${businessId}/purchases/orders/${orderId}`}>Return to order</Link></Button>
+        <PageHeader title={record.order.status === "closed" ? "Closed order" : record.order.status === "superseded" ? "Superseded order" : "Cancelled order"} description={record.order.status === "closed" ? "Closed purchase orders are completed and cannot be edited directly." : record.order.status === "superseded" ? "This order has been superseded by a newer revision and cannot be edited." : "Cancelled orders are retained for history and cannot be edited."} />
+        <Button asChild><Link href={`/b/${businessId}/purchases/orders/${orderId}`}>Return to order</Link></Button>
       </div>
     );
   }
@@ -63,14 +56,12 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Purchase Orders", href: `/b/${businessId}/purchases/orders` },
+          { label: "Purchase orders", href: `/b/${businessId}/purchases/orders` },
           { label: record.order.orderNumber, href: `/b/${businessId}/purchases/orders/${orderId}` },
           { label: "Edit" },
         ]}
       />
-      <div className="mb-7">
-        <h1 className="page-title">Edit Purchase Order</h1>
-      </div>
+      <PageHeader title="Edit purchase order" />
       <PurchaseOrderForm termsOptions={termsOptions}
         businessId={businessId}
         orderId={orderId}

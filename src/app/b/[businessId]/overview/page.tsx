@@ -1,4 +1,7 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { PermissionDenied } from "@/components/permission-denied";
 import { notFound } from "next/navigation";
 import { ArrowRight, Landmark, Mail, ShieldCheck } from "lucide-react";
@@ -251,11 +254,7 @@ export default async function OverviewPage({
   return (
     <div className="page-container">
       <NoticeToast message={notice} />
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Overview</h1>
-        </div>
-      </div>
+      <PageHeader title="Overview" />
 
       <OverviewTabsLayout
         businessId={businessId}
@@ -276,11 +275,10 @@ export default async function OverviewPage({
               <OverviewCustomizeMenu />
             </div>
             {pendingApprovals.length > 0 && <OverviewSection id="approvals-banner">
-              <section className="rounded-lg border border-warning/40 bg-warning/10 p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <ShieldCheck className="size-5 text-warning shrink-0" />
+              <Callout tone="warning" icon={ShieldCheck}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-sm font-semibold text-foreground">
+                    <p className="font-medium text-foreground">
                       {actionableApprovals.length > 0
                         ? `${actionableApprovals.length} document(s) awaiting your approval`
                         : `${pendingApprovals.length} submitted document(s) pending approval`}
@@ -289,14 +287,13 @@ export default async function OverviewPage({
                       Review Maker-Checker submissions before ledger posting or order issuance.
                     </p>
                   </div>
+                  <Button asChild size="sm">
+                    <Link href={`/b/${businessId}/approvals`}>
+                      Open approval queue <ArrowRight className="size-3.5" />
+                    </Link>
+                  </Button>
                 </div>
-                <Link
-                  href={`/b/${businessId}/approvals`}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90"
-                >
-                  Open Approval Queue <ArrowRight className="size-3.5" />
-                </Link>
-              </section>
+              </Callout>
             </OverviewSection>}
             <KpiCards cards={cards} />
             {canViewReports && <OverviewSection id="financial-summary"><FinancialSummary businessId={businessId} userId={user.id} currency={currency} /></OverviewSection>}
@@ -382,9 +379,8 @@ export default async function OverviewPage({
                       })}
                     </ul>
                   ) : (
-                    <div className="p-8 text-center">
-                      <Mail className="mx-auto mb-2 size-6 text-muted-foreground/60" aria-hidden />
-                      <p className="font-medium">No emails sent yet</p>
+                    <div className="px-4 py-8 text-center">
+                      <p className="text-sm font-medium">No emails sent yet</p>
                       <p className="mt-1 text-sm text-muted-foreground">Open an invoice and use the Email action.</p>
                     </div>
                   )}

@@ -16,10 +16,7 @@ import { inventoryErrorMessage } from "@/modules/inventory/inventory-error";
  * duplicate / convert flows.
  */
 
-export function actionErrorMessage(error: unknown, fallback: string) {
-  // Internal codes ("PERMISSION_DENIED: …") stay in logs and tests, not on screen.
-  return error instanceof Error ? error.message.replace(/^[A-Z][A-Z_]+:\s*/, "") : fallback;
-}
+export { actionErrorMessage } from "@/lib/action-result";
 
 /** Revalidates a document list (`basePath`) and the detail pages of `ids`. */
 export function revalidateDocumentPaths(basePath: string, ...ids: (string | null | undefined)[]) {

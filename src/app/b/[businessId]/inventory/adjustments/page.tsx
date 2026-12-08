@@ -10,7 +10,7 @@ import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
 export const metadata = {
-  title: "Stock Adjustments",
+  title: "Stock adjustments",
 };
 
 export default async function StockAdjustmentsPage({ params }: { params: Promise<{ businessId: string }> }) {
@@ -22,7 +22,7 @@ export default async function StockAdjustmentsPage({ params }: { params: Promise
   return (
     <div className="page-container">
       <PageHeader
-        title="Stock Adjustments"
+        title="Stock adjustments"
         description="Opening balances and controlled stock corrections."
       >
         <Button permission="create" asChild>

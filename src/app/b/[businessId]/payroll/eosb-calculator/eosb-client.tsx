@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { Callout } from "@/components/ui/callout";
+import { EmptyState } from "@/components/empty-state";
 import { formatMoney, getBusinessTodayIso, getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { useTableDensity } from "@/components/use-table-density";
@@ -116,10 +118,9 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
         </div>
 
         {calcError && (
-          <div className="p-3 text-xs rounded bg-danger/10 border border-danger/30 text-danger flex items-start gap-2">
-            <AlertCircle className="size-4 shrink-0 mt-0.5" />
-            <div>{calcError}</div>
-          </div>
+          <Callout tone="danger" icon={AlertCircle} role="alert">
+            {calcError}
+          </Callout>
         )}
 
         <form onSubmit={handleCalculate} className="space-y-3.5">
@@ -238,7 +239,7 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
             </div>
 
             {/* Service Duration Details */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs bg-muted/30 p-4 rounded-md border border-border/50">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs bg-surface-muted p-4 rounded-md border border-border/50">
               <div>
                 <span className="text-muted-foreground block">Continuous Service</span>
                 <span className="font-semibold text-foreground text-sm">
@@ -368,13 +369,11 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
             </div>
           </div>
         ) : (
-          <div className="rounded-lg border border-dashed border-border bg-muted/20 p-12 text-center space-y-3">
-            <ShieldCheck className="size-10 text-muted-foreground mx-auto" />
-            <h4 className="text-sm font-semibold text-foreground">UAE Labor Law Compliance Engine</h4>
-            <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
-              Enter employee joining and end dates on the left to compute Article 51 Severance Gratuity and Article 29 Leave Encashment with zero manual guesswork.
-            </p>
-          </div>
+          <EmptyState
+            icon={<ShieldCheck className="mx-auto mb-3 size-8 text-muted-foreground" aria-hidden />}
+            title="UAE labor law compliance engine"
+            description="Enter employee joining and end dates on the left to compute Article 51 Severance Gratuity and Article 29 Leave Encashment with zero manual guesswork."
+          />
         )}
       </div>
     </div>

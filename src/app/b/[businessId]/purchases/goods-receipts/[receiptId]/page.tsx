@@ -72,7 +72,7 @@ export default async function GoodsReceiptViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Goods Receipts", href: `/b/${businessId}/purchases/goods-receipts` },
+          { label: "Goods receipts", href: `/b/${businessId}/purchases/goods-receipts` },
           { label: String(r.receipt_number) },
         ]}
       />

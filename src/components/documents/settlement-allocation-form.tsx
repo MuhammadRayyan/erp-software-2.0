@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
-import { AlertTriangle, CheckCheck, Coins, FileText, LoaderCircle, RotateCcw, Sparkles } from "lucide-react";
+import { AlertTriangle, CheckCheck, Coins, FileText, RotateCcw, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -592,17 +593,12 @@ export function SettlementAllocationForm({
             {copy.chooseCounterpartyHint}
           </div>
         ) : filteredDocuments.length === 0 ? (
-          <div className="mt-4 rounded-lg border border-warning/30 bg-warning/10 p-4 text-sm text-warning">
-            <div className="flex items-start gap-3">
-              <Coins className="size-5 shrink-0 text-warning mt-0.5" />
-              <div>
-                <h4 className="font-semibold">{copy.advanceTitle}</h4>
-                <p className="mt-0.5 text-xs">
-                  {copy.advanceHint.replace("{currencyCode}", currencyCode)}
-                </p>
-              </div>
-            </div>
-          </div>
+          <Callout tone="warning" icon={Coins} className="mt-4">
+            <h4 className="font-semibold">{copy.advanceTitle}</h4>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {copy.advanceHint.replace("{currencyCode}", currencyCode)}
+            </p>
+          </Callout>
         ) : (
           <div className="mt-4 overflow-x-auto rounded-lg border border-border">
             <table className="data-table min-w-table-lg">
@@ -758,14 +754,11 @@ export function SettlementAllocationForm({
         )}
 
         {isOverAllocated && (
-          <div className="mt-3 flex items-center gap-2 rounded-md border border-danger/30 bg-danger/10 p-3 text-xs text-danger">
-            <AlertTriangle className="size-4 shrink-0" />
-            <span>
-              The total allocated across {copy.entityNoun} (
-              {formatMoney(totalAllocatedMinor, currencyCode, minorUnit)}) exceeds the{" "}
-              {copy.exceedsHeaderNotice} ({formatMoney(totalAmountMinor, currencyCode, minorUnit)}).
-            </span>
-          </div>
+          <Callout tone="danger" icon={AlertTriangle} role="alert" className="mt-3 text-xs">
+            The total allocated across {copy.entityNoun} (
+            {formatMoney(totalAllocatedMinor, currencyCode, minorUnit)}) exceeds the{" "}
+            {copy.exceedsHeaderNotice} ({formatMoney(totalAmountMinor, currencyCode, minorUnit)}).
+          </Callout>
         )}
       </section>
 
@@ -774,18 +767,20 @@ export function SettlementAllocationForm({
           <Button
             permission="create"
             type="submit"
-            disabled={isSubmitting || isOverAllocated}
+            disabled={isOverAllocated}
+            loading={isSubmitting}
           >
-            {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Submit for Approval
+            Submit for Approval
           </Button>
         ) : (
           <Button
             permission={["create", "post"]}
             type="button"
-            disabled={isSubmitting || isOverAllocated}
+            disabled={isOverAllocated}
+            loading={isSubmitting}
             onClick={handleSubmit((v) => submit(v), focusFirstInvalidField)}
           >
-            {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} {copy.submitLabel}
+            {copy.submitLabel}
           </Button>
         )}
       </DocumentFormFooter>

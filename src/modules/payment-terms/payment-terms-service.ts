@@ -1,4 +1,5 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { addDaysIso } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import { randomUUID } from "node:crypto";
 
@@ -24,7 +25,7 @@ export function listPaymentTerms(businessId: string): PaymentTerm[] {
     .all() as PaymentTerm[];
 }
 
-export function getPaymentTerm(businessId: string, id: string): PaymentTerm | null {
+function getPaymentTerm(businessId: string, id: string): PaymentTerm | null {
   const { sqlite } = getBusinessDb(businessId);
   return (
     (sqlite
@@ -37,7 +38,7 @@ export function getPaymentTerm(businessId: string, id: string): PaymentTerm | nu
   );
 }
 
-export function getDefaultPaymentTerm(businessId: string): PaymentTerm | null {
+function getDefaultPaymentTerm(businessId: string): PaymentTerm | null {
   const { sqlite } = getBusinessDb(businessId);
   return (
     (sqlite
@@ -171,14 +172,10 @@ export function calculateDueDate(
   if (isEom) {
     // Last day of current month: month is 1-indexed here, so passing month to Date.UTC(year, month, 0) gives last day of month
     const lastDay = new Date(Date.UTC(year, month, 0));
-    if (days > 0) {
-      lastDay.setUTCDate(lastDay.getUTCDate() + days);
-    }
-    return lastDay.toISOString().slice(0, 10);
-  } else {
-    d.setUTCDate(d.getUTCDate() + days);
-    return d.toISOString().slice(0, 10);
+    return addDaysIso(lastDay.toISOString().slice(0, 10), days > 0 ? days : 0);
   }
+  // Date.UTC normalized the parts above, so this is always a real date.
+  return addDaysIso(d.toISOString().slice(0, 10), days);
 }
 
 /**

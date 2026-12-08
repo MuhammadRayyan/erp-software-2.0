@@ -14,7 +14,7 @@ import {
   prepareVatPeriodAction,
   reopenVatPeriodAction,
 } from "./actions";
-import { addDaysIso } from "./uae-vat-config";
+import { addDaysIso, isDateOnly } from "@/core/dates";
 import { Select } from "@/components/ui/select";
 import { getBusinessTodayIso } from "@/core/format";
 
@@ -45,11 +45,11 @@ export function NewVatPeriodForm({ businessId }: { businessId: string }) {
     <div className="mt-4 grid gap-3 md:grid-cols-4">
       <div className="space-y-1"><Label htmlFor="vat-period-reference" required>Reference</Label><Input id="vat-period-reference" value={values.periodReference} onChange={(event) => setValues((current) => ({ ...current, periodReference: event.target.value }))} placeholder="Apr–Jun 2026" /></div>
       <div className="space-y-1"><Label htmlFor="vat-period-start" required>Start</Label><Input id="vat-period-start" type="date" value={values.startDate} onChange={(event) => setValues((current) => ({ ...current, startDate: event.target.value }))} /></div>
-      <div className="space-y-1"><Label htmlFor="vat-period-end" required>End</Label><Input id="vat-period-end" type="date" value={values.endDate} onChange={(event) => setValues((current) => ({ ...current, endDate: event.target.value, filingDueDate: event.target.value ? addDaysIso(event.target.value, 28) : "" }))} /></div>
+      <div className="space-y-1"><Label htmlFor="vat-period-end" required>End</Label><Input id="vat-period-end" type="date" value={values.endDate} onChange={(event) => setValues((current) => ({ ...current, endDate: event.target.value, filingDueDate: isDateOnly(event.target.value) ? addDaysIso(event.target.value, 28) : "" }))} /></div>
       <div className="space-y-1"><Label htmlFor="vat-period-due" required>Filing due</Label><Input id="vat-period-due" type="date" value={values.filingDueDate} onChange={(event) => setValues((current) => ({ ...current, filingDueDate: event.target.value }))} /></div>
     </div>
     {error && <p role="alert" className="field-error mt-3">{error}</p>}
-    <div className="mt-4 flex justify-end"><Button type="button" onClick={create} disabled={pending}>{pending ? "Creating…" : "Create period"}</Button></div>
+    <div className="mt-4 flex justify-end"><Button type="button" onClick={create} loading={pending}>Create period</Button></div>
   </section>;
 }
 

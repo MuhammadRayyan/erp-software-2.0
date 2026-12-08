@@ -1,7 +1,9 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { headers } from "next/headers";
 import { createFixedWindowLimiter } from "@/core/auth/rate-limiter";
+import { clientIpFromHeaders } from "@/core/auth/client-ip";
 import { completePasswordReset, createPasswordResetToken } from "@/core/permissions/invitation-service";
 import { sendPasswordResetEmail } from "@/modules/email/system-email-service";
 
@@ -26,10 +28,10 @@ export async function completePasswordResetAction(input: {
 
   try {
     const res = await completePasswordReset(token, password);
-    return { success: true, email: res.email };
+    return { email: res.email };
   } catch (err) {
     return {
-      error: err instanceof Error ? err.message : "Failed to reset password.",
+      error: actionErrorMessage(err, "Failed to reset password."),
     };
   }
 }
@@ -42,12 +44,7 @@ const resetRequestsPerEmail = createFixedWindowLimiter({ windowMs: 60 * 60 * 100
 
 async function getClientIp() {
   try {
-    const requestHeaders = await headers();
-    const forwarded = requestHeaders.get("x-forwarded-for");
-    const parts = forwarded?.split(",").map((part) => part.trim()).filter(Boolean) ?? [];
-    // The rightmost entry is appended by our own proxy (Caddy).
-    if (parts.length > 0) return parts[parts.length - 1];
-    return requestHeaders.get("x-real-ip")?.trim() || "unknown";
+    return clientIpFromHeaders(await headers());
   } catch {
     return "unknown";
   }
@@ -67,7 +64,7 @@ export async function requestPasswordResetAction(email: string) {
   }
   if (!emailAllowed) {
     // Same response as a normal request so callers cannot learn anything.
-    return { success: true, emailSent: true };
+    return { emailSent: true };
   }
 
   try {
@@ -84,8 +81,5 @@ export async function requestPasswordResetAction(email: string) {
 
   // Always return identical success response to protect against user enumeration
   // and NEVER return reset URL/token to unauthenticated public callers.
-  return {
-    success: true,
-    emailSent: true,
-  };
+  return { emailSent: true };
 }

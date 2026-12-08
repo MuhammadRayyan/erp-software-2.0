@@ -210,7 +210,3 @@ export function describeAmendment(before: DocumentSnapshot, after: DocumentSnaps
     currencyChanged: before.currencyCode !== after.currencyCode || before.exchangeRateToBase !== after.exchangeRateToBase,
   };
 }
-
-export function formatMinorAmount(amountMinor: number, minorUnit: number) {
-  return (amountMinor / 10 ** minorUnit).toFixed(minorUnit);
-}

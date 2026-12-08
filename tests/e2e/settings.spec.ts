@@ -41,7 +41,7 @@ test.describe('Settings Module', () => {
     await page.locator('#addressLine1').fill('Office 802, Business Bay Tower');
 
     // Submit
-    await page.getByRole('button', { name: /Save Business Profile/i }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByText(/Business profile and organization branding updated/i)).toBeVisible();
 
     // Refresh and verify persistence
@@ -57,17 +57,17 @@ test.describe('Settings Module', () => {
     await expect(page.getByRole('tab', { name: 'Regional formats' })).toHaveAttribute('data-state', 'active');
 
     // Select ISO date format and 24-hour time
-    await page.locator('input[value="YYYY-MM-DD"]').check();
-    await page.locator('input[value="24h"]').check();
+    await page.getByRole('radio', { name: /^YYYY-MM-DD/ }).click();
+    await page.getByRole('radio', { name: /^24-hour clock/i }).click();
 
     // Save
-    await page.getByRole('button', { name: /Save Localization Settings/i }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByText(/Regional and localization settings updated/i)).toBeVisible();
 
     // Refresh and check persisted values
     await page.reload();
-    await expect(page.locator('input[value="YYYY-MM-DD"]')).toBeChecked();
-    await expect(page.locator('input[value="24h"]')).toBeChecked();
+    await expect(page.getByRole('radio', { name: /^YYYY-MM-DD/ })).toBeChecked();
+    await expect(page.getByRole('radio', { name: /^24-hour clock/i })).toBeChecked();
   });
 
   test('can view and update document numbering sequences', async ({ page }) => {
@@ -108,7 +108,7 @@ test.describe('Settings Module', () => {
     await page.locator('#defaultPaymentTermsDays').fill('45');
     // Notes and terms come from Settings → Terms & conditions for commercial documents.
     await expect(page.locator('#defaultNotes')).toHaveCount(0);
-    await page.getByRole('button', { name: /Save defaults/i }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByText(/Form defaults saved/i)).toBeVisible();
   });
 
@@ -120,8 +120,8 @@ test.describe('Settings Module', () => {
 
     // Check live preview card and theme controls
     await expect(page.getByText(/Live Interface Preview/i)).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Light\b/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Dark\b/i })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /^Light\b/i })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /^Dark\b/i })).toBeVisible();
   });
 
   test('can view tax codes settings', async ({ page }) => {
@@ -142,7 +142,7 @@ test.describe('Settings Module', () => {
 
     // Style & Colors tab
     await page.getByRole('tab', { name: /Style & Colors/i }).click();
-    await expect(page.getByRole('button', { name: /minimal/i })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /minimal/i })).toBeVisible();
 
     // Verify tabs
     await page.getByRole('tab', { name: /Logo & images/i }).click();

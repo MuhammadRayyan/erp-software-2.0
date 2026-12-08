@@ -10,7 +10,7 @@ import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
 export const metadata = {
-  title: "Inventory Items",
+  title: "Inventory items",
 };
 
 export default async function InventoryItemsPage({
@@ -26,7 +26,7 @@ export default async function InventoryItemsPage({
   return (
     <div className="page-container">
       <PageHeader
-        title="Inventory Items"
+        title="Inventory items"
         description="Stock on hand and moving weighted-average valuation."
       >
         <Button press permission="create" asChild variant="secondary">

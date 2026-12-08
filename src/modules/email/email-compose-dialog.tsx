@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { TabIndicator } from "@/components/ui/tab-indicator";
 import { Eye, ExternalLink, FileText, Mail, Paperclip, PenLine, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -188,7 +188,7 @@ export function DocumentEmailDialog({
       : sendDocumentEmailAction(businessId, documentType, documentId, documentNumber, payload);
     sending
       .then((result) => {
-        if (!result.ok) {
+        if (result.error) {
           // Nothing was sent (e.g. the PDF could not be made). Keep the draft so it can be fixed.
           setError(result.error);
           if (result.fieldErrors) showErrors(result.fieldErrors);
@@ -254,14 +254,14 @@ export function DocumentEmailDialog({
               <Label htmlFor="email-to" required>To</Label>
               <div className="flex items-center gap-1 text-xs">
                 {!showCc ? (
-                  <button type="button" className="rounded px-1.5 py-0.5 font-medium text-muted-foreground hover:bg-surface-muted hover:text-foreground" onClick={() => setShowCc(true)}>
+                  <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs text-muted-foreground" onClick={() => setShowCc(true)}>
                     Cc
-                  </button>
+                  </Button>
                 ) : null}
                 {!showBcc ? (
-                  <button type="button" className="rounded px-1.5 py-0.5 font-medium text-muted-foreground hover:bg-surface-muted hover:text-foreground" onClick={() => setShowBcc(true)}>
+                  <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs text-muted-foreground" onClick={() => setShowBcc(true)}>
                     Bcc
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             </div>
@@ -301,30 +301,15 @@ export function DocumentEmailDialog({
               <span id="email-message-label" className="text-[13px] font-medium text-foreground">
                 Message
               </span>
-              <div role="tablist" aria-label="Message view" className="group/tabs relative inline-flex rounded-md border border-border bg-surface-muted p-0.5 text-xs">
-                {[
-                  { value: false, label: "Write", icon: PenLine },
-                  { value: true, label: "Preview", icon: Eye },
-                ].map((option) => (
-                  <button
-                    key={option.label}
-                    type="button"
-                    role="tab"
-                    aria-selected={preview === option.value}
-                    onClick={() => setPreview(option.value)}
-                    className={cn(
-                      "relative z-10 inline-flex items-center gap-1 rounded-[5px] px-2.5 py-1 font-medium transition-colors",
-                      preview === option.value
-                        ? "bg-surface-raised text-foreground shadow-xs group-data-[indicator=ready]/tabs:bg-transparent group-data-[indicator=ready]/tabs:shadow-none"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <option.icon className="size-3.5" />
-                    {option.label}
-                  </button>
-                ))}
-                <TabIndicator variant="pill" className="rounded-[5px]" />
-              </div>
+              <SegmentedControl
+                ariaLabel="Message view"
+                value={preview ? "preview" : "write"}
+                onValueChange={(value) => setPreview(value === "preview")}
+                options={[
+                  { value: "write", label: <><PenLine className="size-3.5" />Write</> },
+                  { value: "preview", label: <><Eye className="size-3.5" />Preview</> },
+                ]}
+              />
             </div>
             <div className={cn(preview && "hidden")}>
               <RichTextEditor

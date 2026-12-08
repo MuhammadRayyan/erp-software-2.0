@@ -13,7 +13,7 @@ export function PostDocumentButton({ label, success, action }: { label: string; 
   return (
     <Button
       permission="post"
-      disabled={posting}
+      loading={posting}
       className="gap-1.5"
       onClick={async () => {
         setPosting(true);
@@ -27,7 +27,7 @@ export function PostDocumentButton({ label, success, action }: { label: string; 
         router.refresh();
       }}
     >
-      <CheckCircle2 className={`size-4 ${posting ? "animate-spin" : ""}`} /> {label}
+      <CheckCircle2 className="size-4" /> {label}
     </Button>
   );
 }

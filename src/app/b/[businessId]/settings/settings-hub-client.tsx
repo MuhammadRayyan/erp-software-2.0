@@ -2,8 +2,11 @@
 
 import { useMemo, useState } from "react";
 import Link from "@/components/ui/link";
-import { ChevronRight, Search, X } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/empty-state";
+import { SearchInput } from "@/components/list-toolbar";
 import { getVisibleSettingsGroups } from "@/modules/settings/settings-registry";
 
 export function SettingsHubClient({
@@ -52,66 +55,35 @@ export function SettingsHubClient({
       .filter((group) => group.items.length > 0);
   }, [groups, query]);
 
+  const updateQuery = (next: string) => {
+    setQuery(next);
+    const url = new URL(window.location.href);
+    if (next.trim()) url.searchParams.set("q", next);
+    else url.searchParams.delete("q");
+    window.history.replaceState(null, "", url.toString());
+  };
+
   const totalResults = visibleGroups.reduce((acc, g) => acc + g.items.length, 0);
 
   return (
     <div className="space-y-5">
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => {
-            const next = e.target.value;
-            setQuery(next);
-            if (typeof window !== "undefined") {
-              const url = new URL(window.location.href);
-              if (next.trim()) url.searchParams.set("q", next);
-              else url.searchParams.delete("q");
-              window.history.replaceState(null, "", url.toString());
-            }
-          }}
-          placeholder="Search settings (e.g. TRN, logo, numbering, date format, VAT, email, bank rules, users)…"
-          className="h-10 w-full rounded-lg border border-input bg-surface-raised pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground shadow-xs outline-none transition-colors focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/50"
-        />
-        {query && (
-          <button
-            type="button"
-            aria-label="Clear settings search"
-            onClick={() => {
-              setQuery("");
-              if (typeof window !== "undefined") {
-                const url = new URL(window.location.href);
-                url.searchParams.delete("q");
-                window.history.replaceState(null, "", url.toString());
-              }
-            }}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <X className="size-4" />
-          </button>
-        )}
-      </div>
+      <SearchInput
+        value={query}
+        onChange={updateQuery}
+        placeholder="Search settings (e.g. TRN, logo, numbering, date format, VAT, email, bank rules, users)…"
+        ariaLabel="Search settings"
+        className="w-full sm:w-full md:w-full"
+      />
 
       {visibleGroups.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-surface p-8 text-center">
-          <p className="text-sm font-semibold text-foreground">No settings match &ldquo;{query}&rdquo;</p>
-          <p className="mt-1 text-xs text-muted-foreground">Try searching with another keyword.</p>
-          <button
-            type="button"
-            onClick={() => {
-              setQuery("");
-              if (typeof window !== "undefined") {
-                const url = new URL(window.location.href);
-                url.searchParams.delete("q");
-                window.history.replaceState(null, "", url.toString());
-              }
-            }}
-            className="mt-3 text-xs font-semibold text-primary hover:underline"
-          >
-            Clear search & show all settings
-          </button>
-        </div>
+        <EmptyState
+          title={`No settings match “${query}”`}
+          action={
+            <Button variant="secondary" size="sm" onClick={() => updateQuery("")}>
+              Clear search
+            </Button>
+          }
+        />
       ) : (
         <div className="space-y-5">
           {query.trim() && (

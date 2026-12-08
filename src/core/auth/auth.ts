@@ -5,22 +5,7 @@ import { getSystemSqlite } from "@/core/db/system";
 import { resolveBetterAuthSecret } from "./auth-config";
 import { checkRateLimit, recordFailedAttempt, clearAttempts } from "./rate-limiter";
 import { getAppBaseUrl, getTrustedOrigins } from "@/core/config/app-url";
-
-/**
- * Resolve the client IP for the strict failed-login limiter.
- * The rightmost `x-forwarded-for` entry is appended by the nearest proxy,
- * so it is the least spoofable value when a single trusted proxy fronts the app.
- */
-function clientIpFromRequest(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const parts = forwarded.split(",").map((part) => part.trim()).filter(Boolean);
-    if (parts.length > 0) return parts[parts.length - 1];
-  }
-  const realIp = request.headers.get("x-real-ip");
-  if (realIp?.trim()) return realIp.trim();
-  return "unknown";
-}
+import { clientIpFromHeaders } from "./client-ip";
 
 export const auth = betterAuth({
   appName: "UAE Manager",
@@ -131,7 +116,7 @@ export const auth = betterAuth({
 
         // 2. Failed attempt rate limiting (when HTTP request is present)
         if (ctx.request) {
-          const ip = clientIpFromRequest(ctx.request);
+          const ip = clientIpFromHeaders(ctx.request.headers);
           const status = checkRateLimit(ip);
           if (!status.allowed) {
             const minutes = Math.max(1, Math.ceil((status.resetAt - Date.now()) / 60_000));
@@ -148,7 +133,7 @@ export const auth = betterAuth({
       const body = (ctx as any).body || (ctx.context as any)?.body;
 
       if (ctx.request) {
-        const ip = clientIpFromRequest(ctx.request);
+        const ip = clientIpFromHeaders(ctx.request.headers);
         if (returned instanceof APIError) {
           const status = (returned as any).status || (returned as any).statusCode;
           const code = (returned as any).body?.code || (returned as any).code;

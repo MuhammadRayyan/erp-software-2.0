@@ -271,7 +271,7 @@ export function PayslipTable({
         <SearchInput
           value={query}
           onChange={(val) => setFilter("q", val)}
-          placeholder="Search payslip #, employee, period..."
+          placeholder="Search payslip #, employee, period…"
           ariaLabel="Search payslips"
         />
         <DateRangeFilter

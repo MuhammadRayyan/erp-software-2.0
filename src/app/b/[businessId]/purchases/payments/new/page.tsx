@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { ArrowLeft } from "lucide-react";
 import { requireModule } from "@/core/permissions/require-module";
@@ -50,13 +51,8 @@ export default async function NewSupplierPaymentPage({
       >
         <ArrowLeft className="size-4" /> {selected?.internal_number ?? "Purchase Invoices"}
       </Link>
-      <div className="mb-7">
-        <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
-        <h1 className="page-title">Record Supplier Payment</h1>
-        <p className="page-description">
-          Pay one or more supplier bills; anything left stays as supplier credit.
-        </p>
-      </div>
+      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
+      <PageHeader title="Record supplier payment" description="Pay one or more supplier bills; anything left stays as supplier credit." />
       <SupplierPaymentForm
         key={query.fresh ?? "new"}
         businessId={businessId}

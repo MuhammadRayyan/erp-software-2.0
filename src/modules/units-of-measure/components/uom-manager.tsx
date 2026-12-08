@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { CircleCheck, CircleSlash, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,16 @@ import { useActionPermission } from "@/components/permissions-provider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/status-badge";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { FormError } from "@/components/form-error";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { UnitOfMeasure } from "../uom-service";
 import { createUnitOfMeasureAction, deleteUnitOfMeasureAction, setDefaultUnitAction, setUnitUneceCodeAction, toggleUnitOfMeasureAction } from "../actions";
 import { Combobox } from "@/components/ui/combobox";
@@ -26,10 +35,12 @@ export function UomManager({
 }) {
   const router = useRouter();
   const canEdit = useActionPermission("edit");
+  const canDelete = useActionPermission("delete");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [uneceCode, setUneceCode] = useState("");
   const [pending, setPending] = useState(false);
+  const { ask, dialog: confirmDialog } = useConfirmDialog();
   const [error, setError] = useState("");
 
   async function handleAdd() {
@@ -52,16 +63,21 @@ export function UomManager({
     router.refresh();
   }
 
-  async function handleDelete(id: string) {
-    setPending(true);
-    const res = await deleteUnitOfMeasureAction(businessId, id);
-    setPending(false);
-    if (res.error) {
-      toast.error(res.error);
-      return;
-    }
-    toast.success("Unit of measure removed.");
-    router.refresh();
+  function handleDelete(id: string, name: string) {
+    ask({
+      title: "Delete unit?",
+      description: `${name} will be deleted. A unit already used by items or documents can only be deactivated.`,
+      confirmLabel: "Delete unit",
+      tone: "danger",
+      onConfirm: async () => {
+        setPending(true);
+        const res = await deleteUnitOfMeasureAction(businessId, id);
+        setPending(false);
+        if (res.error) throw new Error(res.error);
+        toast.success("Unit of measure removed.");
+        router.refresh();
+      },
+    });
   }
 
   async function handleUneceChange(id: string, value: string) {
@@ -136,7 +152,7 @@ export function UomManager({
             />
           </div>
           <Button permission="edit" onClick={handleAdd} disabled={pending || !code.trim() || !name.trim() || !uneceCode}>
-            <Plus className="size-4" /> Add Unit
+            <Plus className="size-4" /> Add unit
           </Button>
         </div>
 
@@ -157,7 +173,7 @@ export function UomManager({
                 <th className="w-72">E-invoice code</th>
                 <th className="w-28">Default</th>
                 <th className="w-28">Status</th>
-                <th className="w-24 text-right!">Action</th>
+                <th className="w-24 text-right!"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -194,29 +210,41 @@ export function UomManager({
                     )}
                   </td>
                   <td>
-                    <button
-                      type="button"
-                      disabled={!canEdit || pending}
-                      onClick={() => canEdit && handleToggle(u.id, u.isActive)}
-                      className={canEdit ? "cursor-pointer" : "cursor-not-allowed opacity-60"}
-                    >
-                      <Badge tone={u.isActive ? "success" : "neutral"}>
-                        {u.isActive ? "Active" : "Disabled"}
-                      </Badge>
-                    </button>
+                    <StatusBadge status={u.isActive ? "active" : "inactive"} />
                   </td>
                   <td className="text-right">
-                    <Button
-                      permission="delete"
-                      variant="ghost"
-                      size="icon"
-                      className="text-muted-foreground hover:text-danger"
-                      onClick={() => handleDelete(u.id)}
-                      disabled={pending}
-                      title="Delete unit"
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
+                    {canEdit || canDelete ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-7 text-muted-foreground hover:text-foreground"
+                            aria-label={`Actions for ${u.name}`}
+                          >
+                            <MoreHorizontal className="size-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-44">
+                          <DropdownMenuItem permission="edit" disabled={pending} onSelect={() => handleToggle(u.id, u.isActive)}>
+                            {u.isActive ? (
+                              <><CircleSlash className="size-4 text-muted-foreground" /> Deactivate</>
+                            ) : (
+                              <><CircleCheck className="size-4 text-muted-foreground" /> Activate</>
+                            )}
+                          </DropdownMenuItem>
+                          {canEdit && canDelete ? <DropdownMenuSeparator /> : null}
+                          <DropdownMenuItem
+                            permission="delete"
+                            className="text-danger focus:text-danger"
+                            disabled={pending}
+                            onSelect={() => handleDelete(u.id, u.name)}
+                          >
+                            <Trash2 className="size-4" /> Delete
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
                   </td>
                 </tr>
               ))}
@@ -224,6 +252,7 @@ export function UomManager({
           </table>
         </div>
       </div>
+      {confirmDialog}
     </div>
   );
 }

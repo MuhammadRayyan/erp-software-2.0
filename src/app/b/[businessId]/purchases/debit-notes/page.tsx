@@ -9,7 +9,7 @@ import { listDebitNotes } from "@/modules/debit-notes/debit-note-service";
 import { DebitNoteTable } from "@/modules/debit-notes/debit-note-table";
 import { LiveRefresh } from "@/components/live-refresh";
 
-export const metadata = { title: "Debit Notes" };
+export const metadata = { title: "Debit notes" };
 
 export default async function DebitNoteListPage({
   params,
@@ -29,7 +29,7 @@ export default async function DebitNoteListPage({
     <div className="page-container">
       <LiveRefresh />
       <PageHeader
-        title="Debit Notes"
+        title="Debit notes"
         description="Draft, post, and track supplier debit notes."
       >
         <Button permission="create" asChild>

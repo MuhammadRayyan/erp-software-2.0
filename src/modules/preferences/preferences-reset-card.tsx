@@ -23,7 +23,7 @@ export function PreferencesResetCard({ businessId, count }: { businessId: string
   const handleReset = () => {
     startTransition(async () => {
       const result = await resetBusinessPreferences(businessId);
-      if ("error" in result) {
+      if (result.error) {
         toast.error(result.error);
         return;
       }

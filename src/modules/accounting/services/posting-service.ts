@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { addMinor } from "../calculations/money";
 import { allocateNumber } from "./numbering-service";
-import { assertFinancialLock } from "./financial-lock-service";
+import { assertDateNotLocked } from "./financial-lock-service";
 
 export type JournalLineInput = {
   accountId: string;
@@ -122,7 +122,7 @@ export function settlementBankCurrencyAmount(
 
 export function postTransaction(sqlite: Database.Database, input: PostTransactionInput) {
   const execute = () => {
-    assertFinancialLock(sqlite, input.date, "Transactions");
+    assertDateNotLocked(sqlite, input.date, "Transactions");
     validateLines(sqlite, input.lines);
     const existing = sqlite
       .prepare(

@@ -79,7 +79,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await page.locator('#uom-code').fill(testCode);
     await page.locator('#uom-name').fill(testName);
     await selectComboboxOption(page, page.locator('#uom-unece'), 'XBX — Box');
-    await page.getByRole('button', { name: 'Add Unit', exact: true }).click();
+    await page.getByRole('button', { name: 'Add unit', exact: true }).click();
 
     // Verify added
     const uomRow = page.locator('tr').filter({ hasText: testCode }).first();
@@ -87,7 +87,9 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await expect(uomRow.getByText(testName)).toBeVisible();
 
     // Delete custom UOM
-    await uomRow.getByRole('button', { name: 'Delete unit' }).click();
+    await uomRow.getByRole('button', { name: `Actions for ${testName}` }).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete unit' }).click();
     await expect(page.getByText(testCode)).not.toBeVisible({ timeout: 5000 });
   });
 
@@ -98,7 +100,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await expect(page.getByRole('tab', { name: 'Templates' })).toHaveAttribute('data-state', 'active');
 
     // Switch tabs
-    await page.getByRole('button', { name: /Sales Quote/i }).click();
+    await page.getByRole('radio', { name: /Sales Quote/i }).click();
     await expect(page.getByText(/present.*estimate or quote/i)).toBeVisible();
 
     // Dynamic variable tokens
@@ -161,7 +163,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
   });
 
   test('7. Chart of Accounts universal clickable balance drill-down', async ({ page }) => {
-    await page.getByRole('link', { name: 'Chart of Accounts', exact: true }).click();
+    await page.getByRole('link', { name: 'Chart of accounts', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Chart of Accounts/i })).toBeVisible();
 
     // Check account balances are interactive links drilling into the General Ledger
@@ -182,7 +184,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
   test('8. Profit & Loss reports drill-down and Cash vs Accrual basis toggle', async ({ page }) => {
     await page.getByRole('link', { name: 'Reports', exact: true }).click();
     await page.locator('a[href*="/reports/profit-loss"]').first().click();
-    await expect(page.getByRole('heading', { name: 'Profit & Loss', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Profit & loss', exact: true })).toBeVisible();
 
     // Verify Cash vs Accrual basis select dropdown exists
     const basisSelect = page.getByRole('combobox', { name: 'Basis' });
@@ -203,7 +205,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
   });
 
   test('9. Commercial register multi-select batch operations bar', async ({ page }) => {
-    await page.getByRole('link', { name: 'Sales Invoices', exact: true }).click();
+    await page.getByRole('link', { name: 'Sales invoices', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Sales Invoices' })).toBeVisible();
 
     // Look for row selection checkboxes in table
@@ -227,7 +229,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
   });
 
   test('10. Commercial forms end with in-page Cancel and Save draft; totals stay in the totals panel', async ({ page }) => {
-    await page.getByRole('link', { name: 'Sales Invoices', exact: true }).click();
+    await page.getByRole('link', { name: 'Sales invoices', exact: true }).click();
     await page.getByRole('link', { name: 'New Invoice' }).first().click();
     await expect(page.getByRole('heading', { name: 'New Sales Invoice' })).toBeVisible();
 

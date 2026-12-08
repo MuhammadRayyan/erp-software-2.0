@@ -16,13 +16,8 @@ import {
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import { postGratuityAccrual, reverseGratuityAccrual } from "../services/gratuity-accrual-service";
 import { getBusinessDb } from "@/core/db/business";
+import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 
-export type ActionResult<T = unknown> = {
-  success?: boolean;
-  error?: string;
-  fieldErrors?: Record<string, string[]>;
-  data?: T;
-};
 
 const employeeSchema = z.object({
   id: z.string().optional(),
@@ -100,9 +95,9 @@ export async function saveEmployeeAction(
   try {
     const id = saveEmployee(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/payroll/employees`);
-    return { success: true, data: { id } };
+    return { id };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to save employee.";
+    const message = actionErrorMessage(err, "Failed to save employee.");
     return { error: message };
   }
 }
@@ -116,9 +111,9 @@ export async function toggleEmployeeActiveAction(
   try {
     toggleEmployeeActive(businessId, user.id, employeeId, isActive);
     revalidatePath(`/b/${businessId}/payroll/employees`);
-    return { success: true };
+    return {};
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to update employee status.";
+    const message = actionErrorMessage(err, "Failed to update employee status.");
     return { error: message };
   }
 }
@@ -139,9 +134,9 @@ export async function savePayslipItemAction(
   try {
     const id = savePayslipItem(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/payroll/items`);
-    return { success: true, data: { id } };
+    return { id };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to save payslip item.";
+    const message = actionErrorMessage(err, "Failed to save payslip item.");
     return { error: message };
   }
 }
@@ -164,7 +159,7 @@ export async function savePayslipAction(
     payslipId = savePayslip(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/payroll/payslips`);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to save payslip.";
+    const message = actionErrorMessage(err, "Failed to save payslip.");
     return { error: message };
   }
 
@@ -180,9 +175,9 @@ export async function postPayslipAction(
     postPayslipToLedger(businessId, user.id, payslipId);
     revalidatePath(`/b/${businessId}/payroll/payslips/${payslipId}`);
     revalidatePath(`/b/${businessId}/payroll/payslips`);
-    return { success: true };
+    return {};
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to post payslip to ledger.";
+    const message = actionErrorMessage(err, "Failed to post payslip to ledger.");
     return { error: message };
   }
 }
@@ -196,9 +191,9 @@ export async function voidPayslipAction(
     voidPayslip(businessId, user.id, payslipId);
     revalidatePath(`/b/${businessId}/payroll/payslips/${payslipId}`);
     revalidatePath(`/b/${businessId}/payroll/payslips`);
-    return { success: true };
+    return {};
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to void payslip.";
+    const message = actionErrorMessage(err, "Failed to void payslip.");
     return { error: message };
   }
 }
@@ -219,9 +214,9 @@ export async function generateBatchPayslipsAction(
   try {
     const result = generateBatchPayslips(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/payroll/payslips`);
-    return { success: true, data: { createdCount: result.createdCount } };
+    return { createdCount: result.createdCount };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to generate batch payslips.";
+    const message = actionErrorMessage(err, "Failed to generate batch payslips.");
     return { error: message };
   }
 }
@@ -258,9 +253,9 @@ export async function postGratuityAccrualAction(
   try {
     const result = postGratuityAccrual(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/payroll/gratuity`);
-    return { success: true, data: { totalAmountMinor: result.totalAmountMinor, employeeCount: result.employeeCount, replaced: result.replaced } };
+    return { totalAmountMinor: result.totalAmountMinor, employeeCount: result.employeeCount, replaced: result.replaced };
   } catch (err: unknown) {
-    return { error: err instanceof Error ? err.message : "Failed to post the gratuity accrual." };
+    return { error: actionErrorMessage(err, "Failed to post the gratuity accrual.") };
   }
 }
 
@@ -271,8 +266,8 @@ export async function reverseGratuityAccrualAction(businessId: string, period: s
   try {
     reverseGratuityAccrual(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/payroll/gratuity`);
-    return { success: true };
+    return {};
   } catch (err: unknown) {
-    return { error: err instanceof Error ? err.message : "Failed to reverse the gratuity accrual." };
+    return { error: actionErrorMessage(err, "Failed to reverse the gratuity accrual.") };
   }
 }

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
-import { getBusinessTodayIso } from "@/core/format";
+import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { postTransaction, reverseTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -287,7 +287,7 @@ function accountingSettings(sqlite: Database.Database) {
 
 function formatMinor(sqlite: Database.Database, amountMinor: number, currencyCode: string) {
   const minorUnit = getCurrency(sqlite, currencyCode).minor_unit;
-  return `${currencyCode} ${(amountMinor / 10 ** minorUnit).toFixed(minorUnit)}`;
+  return `${currencyCode} ${minorToDecimalString(amountMinor, currencyCode, minorUnit)}`;
 }
 
 /** Applies a note's unallocated credit to another open document of the same party. */

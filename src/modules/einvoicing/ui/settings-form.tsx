@@ -4,13 +4,13 @@ import Link from "@/components/ui/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { FormError } from "@/components/form-error";
+import { SaveBar } from "@/components/ui/save-bar";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { PAYMENT_MEANS_CODES } from "@/modules/einvoicing/domain/codelists";
 import { LEGAL_REGISTRATION_TYPES } from "@/modules/einvoicing/domain/codelists/registration-types";
@@ -187,9 +187,7 @@ export function EInvoiceSettingsForm({
 
       {error && <FormError message={error} />}
       {canConfigure && (
-        <div className="flex justify-end">
-          <Button permission="configure" permissionModule="einvoicing" onClick={save} disabled={pending || !isDirty}>{pending ? "Saving…" : "Save e-invoicing settings"}</Button>
-        </div>
+        <SaveBar dirty={isDirty} saving={pending} onSave={save} onDiscard={() => { setValues(initial); setError(""); setFieldErrors({}); }} />
       )}
     </div>
   );

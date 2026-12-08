@@ -3,11 +3,12 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
-import { supplierPaymentInputSchema, applySupplierPaymentCreditInputSchema } from "./supplier-payment-input";
-import { createSupplierPayment, voidSupplierPayment, applySupplierPaymentCredit, submitOrPostDraftSupplierPayment, deleteDraftSupplierPayment } from "./supplier-payment-service";
+import { supplierPaymentInputSchema } from "./supplier-payment-input";
+import { createSupplierPayment, voidSupplierPayment, submitOrPostDraftSupplierPayment, deleteDraftSupplierPayment } from "./supplier-payment-service";
 import { revalidatePath } from "next/cache";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import { getBusinessDb } from "@/core/db/business";
+import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 
 export type SupplierPaymentActionResult = {
   error?: string;
@@ -30,7 +31,7 @@ export async function createSupplierPaymentAction(
   try {
     result = createSupplierPayment(businessId, user.id, parsed.data);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The supplier payment could not be posted." };
+    return { error: actionErrorMessage(error, "The supplier payment could not be posted.") };
   }
   revalidatePath(`/b/${businessId}/purchases/payments`);
   revalidatePath(`/b/${businessId}/purchases/invoices`);
@@ -47,30 +48,7 @@ export async function createSupplierPaymentAction(
   redirect(`/b/${businessId}/purchases/payments/${result.id}?notice=${encodeURIComponent(notice)}`);
 }
 
-export async function applySupplierPaymentCreditAction(
-  businessId: string,
-  input: unknown,
-) {
-  const { user } = await requirePermission(businessId, "purchases", "post");
-  const parsed = applySupplierPaymentCreditInputSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      error: "Check the credit allocation fields.",
-      fieldErrors: z.flattenError(parsed.error).fieldErrors,
-    };
-  }
-  try {
-    applySupplierPaymentCredit(businessId, user.id, parsed.data);
-    revalidatePath(`/b/${businessId}/purchases/invoices/${parsed.data.invoiceId}`);
-    revalidatePath(`/b/${businessId}/purchases/payments/${parsed.data.paymentId}`);
-    revalidatePath(`/b/${businessId}/purchases/invoices`);
-    return { ok: true };
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : "The credit could not be applied." };
-  }
-}
-
-export async function voidSupplierPaymentAction(businessId: string, paymentId: string) {
+export async function voidSupplierPaymentAction(businessId: string, paymentId: string): Promise<ActionResult> {
   const { user } = await requirePermission(businessId, "purchases", "delete");
   try {
     voidSupplierPayment(businessId, user.id, paymentId);
@@ -80,7 +58,7 @@ export async function voidSupplierPaymentAction(businessId: string, paymentId: s
     return {};
   } catch (error) {
     return {
-      error: error instanceof Error ? error.message : "The Supplier Payment could not be reversed.",
+      error: actionErrorMessage(error, "The Supplier Payment could not be reversed."),
     };
   }
 }
@@ -89,7 +67,7 @@ export async function submitOrPostDraftSupplierPaymentAction(
   businessId: string,
   paymentId: string,
   intent: "post" | "submit_approval" = "post",
-) {
+): Promise<ActionResult<{ documentStatus: string }>> {
   const { user, access } = await requirePermission(businessId, "purchases", "edit");
   if (intent !== "submit_approval" && !access.requiresApproval) {
     await requirePermission(businessId, "purchases", "post");
@@ -101,25 +79,25 @@ export async function submitOrPostDraftSupplierPaymentAction(
     revalidatePath(`/b/${businessId}/purchases/invoices`);
     revalidatePath(`/b/${businessId}/approvals`);
     revalidatePath(`/b/${businessId}/overview`);
-    return { ok: true, documentStatus: result.documentStatus };
+    return { documentStatus: result.documentStatus };
   } catch (error) {
     return {
-      error: error instanceof Error ? error.message : "The Supplier Payment could not be submitted.",
+      error: actionErrorMessage(error, "The Supplier Payment could not be submitted."),
     };
   }
 }
 
-export async function deleteDraftSupplierPaymentAction(businessId: string, paymentId: string) {
+export async function deleteDraftSupplierPaymentAction(businessId: string, paymentId: string): Promise<ActionResult> {
   const { user } = await requirePermission(businessId, "purchases", "delete");
   try {
     deleteDraftSupplierPayment(businessId, user.id, paymentId);
     revalidatePath(`/b/${businessId}/purchases/payments`);
     revalidatePath(`/b/${businessId}/approvals`);
     revalidatePath(`/b/${businessId}/overview`);
-    return { ok: true };
+    return {};
   } catch (error) {
     return {
-      error: error instanceof Error ? error.message : "The draft supplier payment could not be deleted.",
+      error: actionErrorMessage(error, "The draft supplier payment could not be deleted."),
     };
   }
 }

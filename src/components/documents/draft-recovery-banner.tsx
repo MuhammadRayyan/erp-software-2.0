@@ -2,6 +2,7 @@
 
 import { History } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 
 export function DraftRecoveryBanner({
   hasDraft,
@@ -21,22 +22,18 @@ export function DraftRecoveryBanner({
     : "earlier";
 
   return (
-    <div
-      role="status"
-      className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/8 px-3.5 py-2.5 text-sm"
-    >
-      <div className="flex items-center gap-2 text-foreground">
-        <History className="size-4 shrink-0 text-primary" aria-hidden="true" />
-        <span>Unsaved draft recovered from {formattedTime}.</span>
+    <Callout tone="info" icon={History} role="status" className="no-print mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <span className="text-foreground">Unsaved draft recovered from {formattedTime}.</span>
+        <div className="flex items-center gap-2">
+          <Button press type="button" size="sm" variant="secondary" onClick={onRestore}>
+            Restore draft
+          </Button>
+          <Button press type="button" size="sm" variant="ghost" onClick={onDiscard}>
+            Discard
+          </Button>
+        </div>
       </div>
-      <div className="flex items-center gap-2">
-        <Button press type="button" size="sm" variant="secondary" onClick={onRestore}>
-          Restore draft
-        </Button>
-        <Button press type="button" size="sm" variant="ghost" onClick={onDiscard}>
-          Discard
-        </Button>
-      </div>
-    </div>
+    </Callout>
   );
 }

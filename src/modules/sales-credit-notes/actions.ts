@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
@@ -25,7 +26,7 @@ export async function saveCreditNoteAction(
   try {
     id = saveCreditNote(businessId, user.id, parsed.data, intent, noteId ?? undefined);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The credit note could not be saved." };
+    return { error: actionErrorMessage(error, "The credit note could not be saved.") };
   }
   revalidatePath(`/b/${businessId}/sales/credit-notes`);
   if (noteId) revalidatePath(`/b/${businessId}/sales/credit-notes/${noteId}`);
@@ -39,7 +40,7 @@ export async function duplicateCreditNoteAction(businessId: string, noteId: stri
   try {
     id = duplicateCreditNote(businessId, user.id, noteId);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The credit note could not be duplicated." };
+    return { error: actionErrorMessage(error, "The credit note could not be duplicated.") };
   }
   revalidatePath(`/b/${businessId}/sales/credit-notes`);
   revalidatePath(`/b/${businessId}/sales/credit-notes/${id}`);
@@ -53,7 +54,7 @@ export async function deleteCreditNoteAction(businessId: string, noteId: string)
     revalidatePath(`/b/${businessId}/sales/credit-notes`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The credit note could not be deleted." };
+    return { error: actionErrorMessage(error, "The credit note could not be deleted.") };
   }
 }
 
@@ -65,7 +66,7 @@ export async function voidCreditNoteAction(businessId: string, noteId: string) {
     revalidatePath(`/b/${businessId}/sales/credit-notes/${noteId}`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The credit note could not be voided." };
+    return { error: actionErrorMessage(error, "The credit note could not be voided.") };
   }
 }
 
@@ -75,7 +76,7 @@ export async function postDraftCreditNoteAction(businessId: string, noteId: stri
   try {
     postDraftCreditNote(businessId, user.id, noteId);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The credit note could not be posted." };
+    return { error: actionErrorMessage(error, "The credit note could not be posted.") };
   }
   revalidatePath(`/b/${businessId}/sales/credit-notes`);
   revalidatePath(`/b/${businessId}/sales/credit-notes/${noteId}`);

@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 
 import { revalidatePath } from "next/cache";
@@ -50,7 +51,7 @@ export async function createInvoiceAction(
   try {
     invoiceId = createInvoice(businessId, user.id, parsed.data, intent, parsedCustomFields.data);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The invoice could not be saved. Your entries are still here." };
+    return { error: actionErrorMessage(error, "The invoice could not be saved. Your entries are still here.") };
   }
   const created = getInvoice(businessId, user.id, invoiceId);
   const status = created?.invoice.documentStatus;
@@ -92,7 +93,7 @@ export async function updateInvoiceAction(
   try {
     updateInvoice(businessId, user.id, invoiceId, parsed.data, intent, parsedCustomFields.data);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The invoice could not be updated. Your entries are still here." };
+    return { error: actionErrorMessage(error, "The invoice could not be updated. Your entries are still here.") };
   }
   const updated = getInvoice(businessId, user.id, invoiceId);
   const status = updated?.invoice.documentStatus;
@@ -126,7 +127,7 @@ export async function postInvoiceAction(
     revalidatePath(`/b/${businessId}/overview`);
     return { documentStatus };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The invoice could not be posted." };
+    return { error: actionErrorMessage(error, "The invoice could not be posted.") };
   }
 }
 
@@ -137,7 +138,7 @@ export async function deleteInvoiceAction(businessId: string, invoiceId: string)
     revalidatePath(`/b/${businessId}/sales/invoices`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The invoice could not be deleted." };
+    return { error: actionErrorMessage(error, "The invoice could not be deleted.") };
   }
 }
 
@@ -147,7 +148,7 @@ export async function duplicateInvoiceAction(businessId: string, invoiceId: stri
   try {
     duplicateId = duplicateInvoice(businessId, user.id, invoiceId);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The invoice could not be duplicated." };
+    return { error: actionErrorMessage(error, "The invoice could not be duplicated.") };
   }
   revalidatePath(`/b/${businessId}/sales/invoices`);
   revalidatePath(`/b/${businessId}/sales/invoices/${duplicateId}`);
@@ -161,7 +162,7 @@ export async function voidInvoiceAction(businessId: string, invoiceId: string) {
     revalidatePath(`/b/${businessId}/sales/invoices/${invoiceId}`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The invoice could not be voided." };
+    return { error: actionErrorMessage(error, "The invoice could not be voided.") };
   }
 }
 
@@ -173,7 +174,7 @@ export async function cancelInvoiceWithCreditNoteAction(businessId: string, invo
     revalidatePath(`/b/${businessId}/sales/credit-notes`);
     return { creditNoteId };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The invoice could not be cancelled." };
+    return { error: actionErrorMessage(error, "The invoice could not be cancelled.") };
   }
 }
 

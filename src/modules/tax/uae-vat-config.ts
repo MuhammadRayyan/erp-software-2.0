@@ -82,9 +82,3 @@ export function categoryIsVatAffecting(category: VatCategory | null) {
 export function directionAllows(configured: TaxDirection, used: Exclude<TaxDirection, "both">) {
   return configured === "both" || configured === used;
 }
-
-export function addDaysIso(date: string, days: number) {
-  const value = new Date(`${date}T00:00:00.000Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
-}

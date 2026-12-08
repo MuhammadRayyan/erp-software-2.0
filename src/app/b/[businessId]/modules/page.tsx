@@ -7,6 +7,7 @@ import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-servi
 import { isNavPathVisible } from "@/components/app-shell/nav-customization";
 import { FileText, ShoppingCart, ReceiptText, Truck, FileInput, Package, Banknote, Scale, ContactRound } from "lucide-react";
 import Link from "@/components/ui/link";
+import { PageHeader } from "@/components/page-header";
 
 export default async function ModulesPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
@@ -78,12 +79,7 @@ export default async function ModulesPage({ params }: { params: Promise<{ busine
 
   return (
     <div className="page-container">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Modules Directory</h1>
-          <p className="page-description">Quick access and record counts for all functional areas.</p>
-        </div>
-      </div>
+      <PageHeader title="Modules directory" description="Quick access and record counts for all functional areas." />
       <div className="mt-5 grid gap-6 md:grid-cols-2 xl:grid-cols-4">
         {sections.map(section => (
           <section key={section.title} className="rounded-xl border border-border bg-surface shadow-sm overflow-hidden flex flex-col">

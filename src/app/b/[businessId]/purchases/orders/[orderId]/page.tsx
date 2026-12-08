@@ -13,7 +13,8 @@ import { getPurchaseOrder, listPurchaseOrderRevisions } from "@/modules/purchase
 import { PurchaseOrderViewActions } from "@/modules/purchase-orders/purchase-order-view-actions";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
-import { OrderRevisionSwitcher } from "@/modules/purchase-orders/order-revision-switcher";
+import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
+import { toRevisionItems } from "@/components/documents/revision-items";
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
 import { DONE_INVOICE_STATUSES, fulfillmentFlowStep, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -94,7 +95,7 @@ export default async function PurchaseOrderViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Purchase Orders", href: `/b/${businessId}/purchases/orders` },
+          { label: "Purchase orders", href: `/b/${businessId}/purchases/orders` },
           { label: order.orderNumber },
         ]}
       />
@@ -103,7 +104,7 @@ export default async function PurchaseOrderViewPage({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="page-title tabular">{order.orderNumber}</h1>
-            <OrderRevisionSwitcher businessId={businessId} currentOrderId={order.id} revisions={revisions} />
+            <DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/purchases/orders`} revisions={toRevisionItems(revisions)} />
             <StatusBadge status={order.status} />
           </div>
           <p className="mt-2 text-base font-medium">

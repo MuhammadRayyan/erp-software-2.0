@@ -92,7 +92,7 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Sales Credit Notes", href: `/b/${businessId}/sales/credit-notes` },
+          { label: "Sales credit notes", href: `/b/${businessId}/sales/credit-notes` },
           { label: note.creditNoteNumber },
         ]}
       />

@@ -1,3 +1,5 @@
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,13 +39,7 @@ export default async function GeneralLedgerPage({
   return (
     <div className="page-container">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
-      <div className="page-header flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="page-title">General Ledger</h1>
-          <p className="page-description">
-            Posted journal lines with natural running balances and direct source voucher links.
-          </p>
-        </div>
+      <PageHeader title="General ledger" description="Posted journal lines with natural running balances and direct source voucher links.">
         <SavedReportToolbar
           businessId={businessId}
           reportType="general_ledger"
@@ -57,7 +53,7 @@ export default async function GeneralLedgerPage({
           activeViewId={filters.viewId}
           basePath={`/b/${businessId}/reports/general-ledger`}
         />
-      </div>
+      </PageHeader>
       <form className="mb-3 flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-xs text-muted-foreground">
           Date from
@@ -151,10 +147,7 @@ export default async function GeneralLedgerPage({
           </table>
         </div>
       ) : (
-        <div className="rounded-lg border border-border bg-surface py-10 text-center">
-          <p className="font-medium">No ledger activity for these filters</p>
-          <p className="mt-1 text-sm text-muted-foreground">Adjust the date, account, or customer selection.</p>
-        </div>
+        <EmptyState title="No ledger activity for these filters" description="Adjust the date, account, or customer selection." />
       )}
     </div>
   );

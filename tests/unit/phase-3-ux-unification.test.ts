@@ -151,9 +151,9 @@ test("navigation includes inventory adjustments and UAE VAT return; command pale
   const stockAdj = navItems.find((item) => item.path === "/inventory/adjustments");
   const vatReturn = navItems.find((item) => item.path === "/tax/vat");
 
-  assert.equal(stockAdj?.label, "Stock Adjustments");
+  assert.equal(stockAdj?.label, "Stock adjustments");
   assert.equal(stockAdj?.module, "inventory");
-  assert.equal(vatReturn?.label, "UAE VAT Return");
+  assert.equal(vatReturn?.label, "UAE VAT return");
   assert.equal(vatReturn?.module, "reports");
 
   const paletteSrc = readFileSync(

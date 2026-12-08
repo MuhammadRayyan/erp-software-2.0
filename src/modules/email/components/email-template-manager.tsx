@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { LoaderCircle, RotateCcw, Save, Variable, Eye } from "lucide-react";
+import { RotateCcw, Save, Variable, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatMajorMoney } from "@/core/format";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -11,6 +11,7 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FormError } from "@/components/form-error";
 import {
   type EmailTemplate,
@@ -165,25 +166,16 @@ export function EmailTemplateManager({
   return (
     <div className="space-y-6">
       {/* Template Type Selector */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-        {SUPPORTED_TEMPLATE_TYPES.map((t) => (
-          <button
-            key={t.type}
-            type="button"
-            onClick={() => {
-              setSelectedType(t.type);
-              setError("");
-            }}
-            className={`rounded-md px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors ${
-              selectedType === t.type
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "bg-surface text-muted-foreground hover:bg-surface-muted hover:text-foreground"
-            }`}
-          >
-            {t.name}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        ariaLabel="Email template"
+        size="md"
+        value={selectedType}
+        onValueChange={(type) => {
+          setSelectedType(type);
+          setError("");
+        }}
+        options={SUPPORTED_TEMPLATE_TYPES.map((t) => ({ value: t.type, label: t.name }))}
+      />
 
       {error && <FormError message={error} />}
 
@@ -239,7 +231,7 @@ export function EmailTemplateManager({
                 disabled={!canEdit}
                 onChange={(e) => handleBodyChange(e.target.value)}
                 onFocus={() => setActiveFocusField("body")}
-                placeholder="Write your email message using dynamic variables..."
+                placeholder="Write your email message using dynamic variables…"
                 className="font-mono text-xs leading-relaxed"
               />
             </div>
@@ -253,12 +245,12 @@ export function EmailTemplateManager({
                 disabled={resetting || saving}
                 className="text-muted-foreground hover:text-danger gap-1 text-xs"
               >
-                <RotateCcw className="size-3.5" /> Reset to Default
+                <RotateCcw className="size-3.5" /> Reset to default
               </Button>
 
-              <Button permission="edit" onClick={handleSave} disabled={saving || resetting} className="gap-1.5">
-                {saving ? <LoaderCircle className="size-4 animate-spin" /> : <Save className="size-4" />}
-                Save Template
+              <Button permission="edit" onClick={handleSave} loading={saving} disabled={resetting}>
+                <Save className="size-4" />
+                Save template
               </Button>
             </div>
           </div>

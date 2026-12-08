@@ -90,7 +90,7 @@ export default async function SupplierPaymentViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Supplier Payments", href: `/b/${businessId}/purchases/payments` },
+          { label: "Supplier payments", href: `/b/${businessId}/purchases/payments` },
           { label: number },
         ]}
       />

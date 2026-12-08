@@ -74,7 +74,7 @@ export function FinancialSummary({ businessId, userId, currency }: { businessId:
         {renderGroup("Liabilities", "liability", false)}
         {renderGroup("Equity", "equity", false)}
         {!hasBalanceSheetActivity && (
-          <p className="text-sm text-muted-foreground text-center py-8">No balance sheet activity yet.</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">No balance sheet activity yet.</p>
         )}
       </section>
       <section className="rounded-xl border border-border bg-surface p-5 shadow-sm">
@@ -85,7 +85,7 @@ export function FinancialSummary({ businessId, userId, currency }: { businessId:
         {renderGroup("Income", "income", false)}
         {renderGroup("Expenses", "expense", true)}
         {!hasProfitLossActivity && (
-          <p className="text-sm text-muted-foreground text-center py-8">No income or expense activity yet.</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">No income or expense activity yet.</p>
         )}
       </section>
     </div>

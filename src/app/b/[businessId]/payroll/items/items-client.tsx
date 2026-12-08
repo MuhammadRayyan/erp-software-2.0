@@ -243,7 +243,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
   return (
     <>
       <PageHeader
-        title="Payslip Items"
+        title="Payslip items"
         description="Earnings and deductions used on payslips, and the accounts they post to."
       >
         <Button
@@ -261,7 +261,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
         <SearchInput
           value={query}
           onChange={(v) => setFilter("q", v)}
-          placeholder="Search item name, GL account..."
+          placeholder="Search item name, GL account…"
           ariaLabel="Search compensation items"
         />
         <ToolbarSelect

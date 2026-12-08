@@ -74,7 +74,7 @@ export default async function DeliveryNoteViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Delivery Notes", href: `/b/${businessId}/sales/delivery-notes` },
+          { label: "Delivery notes", href: `/b/${businessId}/sales/delivery-notes` },
           { label: String(d.delivery_number) },
         ]}
       />

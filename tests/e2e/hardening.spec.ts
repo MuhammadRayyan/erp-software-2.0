@@ -33,7 +33,7 @@ test("create-only sales users can save a draft but are not offered posting", asy
 test("administrator payroll uses the shared footer and preserves input after validation", async ({ page }) => {
   await login(page, "admin");
   await page.goto(`/b/${businessId()}/payroll/payslips/new`);
-  await expect(page.getByRole("heading", { name: "New Payslip", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New payslip", exact: true })).toBeVisible();
   await page.getByLabel("Period Description").fill("Synthetic monthly payroll");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Please select an employee" })).toBeVisible();

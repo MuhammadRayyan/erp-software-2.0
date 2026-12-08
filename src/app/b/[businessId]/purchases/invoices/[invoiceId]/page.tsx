@@ -100,7 +100,7 @@ export default async function PurchaseInvoiceViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Purchase Invoices", href: `/b/${businessId}/purchases/invoices` },
+          { label: "Purchase invoices", href: `/b/${businessId}/purchases/invoices` },
           { label: invoice.internalNumber },
         ]}
       />

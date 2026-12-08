@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
@@ -28,27 +29,24 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
   if (record.invoice.documentStatus === "pending_approval") {
     return (
       <div className="page-container">
-        <h1 className="page-title">Pending approval</h1>
-        <p className="page-description">This Purchase Invoice is awaiting approval. Withdraw or reject it to draft before editing.</p>
-        <Button asChild className="mt-5"><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
+        <PageHeader title="Pending approval" description="This Purchase Invoice is awaiting approval. Withdraw or reject it to draft before editing." />
+        <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
       </div>
     );
   }
   if (record.goodsReceipts && record.goodsReceipts.length > 0) {
     return (
       <div className="page-container">
-        <h1 className="page-title">Locked Bill</h1>
-        <p className="page-description">A Purchase Invoice cannot be edited after a Goods Receipt has been created from it.</p>
-        <Button asChild className="mt-5"><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
+        <PageHeader title="Locked bill" description="A Purchase Invoice cannot be edited after a Goods Receipt has been created from it." />
+        <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
       </div>
     );
   }
   if (record.invoice.documentStatus === "posted" && record.balanceMinor !== record.invoice.totalMinor) {
     return (
       <div className="page-container">
-        <h1 className="page-title">Locked Bill</h1>
-        <p className="page-description">A Purchase Invoice cannot be edited after payments have been allocated to it.</p>
-        <Button asChild className="mt-5"><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
+        <PageHeader title="Locked bill" description="A Purchase Invoice cannot be edited after payments have been allocated to it." />
+        <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
       </div>
     );
   }
@@ -66,14 +64,12 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Purchase Invoices", href: `/b/${businessId}/purchases/invoices` },
+          { label: "Purchase invoices", href: `/b/${businessId}/purchases/invoices` },
           { label: record.invoice.internalNumber, href: `/b/${businessId}/purchases/invoices/${invoiceId}` },
           { label: "Edit" },
         ]}
       />
-      <div className="mb-7">
-        <h1 className="page-title">Edit Purchase Invoice</h1>
-      </div>
+      <PageHeader title="Edit purchase invoice" />
       <PurchaseInvoiceForm termsOptions={termsOptions}
         businessId={businessId}
         invoiceId={invoiceId}

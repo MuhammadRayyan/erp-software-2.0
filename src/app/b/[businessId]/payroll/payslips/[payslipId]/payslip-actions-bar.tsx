@@ -13,6 +13,7 @@ import { postPayslipAction, voidPayslipAction } from "@/modules/payroll/actions/
 interface PayslipActionsBarProps {
   businessId: string;
   payslipId: string;
+  payslipNumber: string;
   status: "draft" | "posted" | "void";
   journalEntryId?: string | null;
 }
@@ -20,6 +21,7 @@ interface PayslipActionsBarProps {
 export function PayslipActionsBar({
   businessId,
   payslipId,
+  payslipNumber,
   status,
   journalEntryId,
 }: PayslipActionsBarProps) {
@@ -72,7 +74,8 @@ export function PayslipActionsBar({
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="page-title tabular">{payslipNumber}</h1>
           <StatusBadge status={status} />
           {journalEntryId && (
             <Link

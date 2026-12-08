@@ -494,8 +494,6 @@ export function getSupplierUnallocatedCredit(
     .filter((r) => r.unallocatedAmountMinor > 0);
 }
 
-export const getSupplierUnallocatedPrepayments = getSupplierUnallocatedCredit;
-
 export function applySupplierPaymentCredit(
   businessId: string,
   userId: string,

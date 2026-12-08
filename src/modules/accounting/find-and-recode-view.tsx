@@ -10,7 +10,6 @@ import {
   Layers,
   Lock,
   Percent,
-  RefreshCw,
   Search,
   SlidersHorizontal,
   X,
@@ -34,6 +33,10 @@ import type {
   RecodableSourceType,
 } from "./services/find-and-recode-service";
 import { InfoTip } from "@/components/ui/info-tip";
+import { Badge } from "@/components/ui/badge";
+import { Callout } from "@/components/ui/callout";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 type OptionItem = { id: string; name: string };
 type AccountOption = OptionItem & { type: string; subtype: string };
@@ -210,13 +213,13 @@ export function FindAndRecodeView({
   const getSourceBadge = (type: RecodableSourceType) => {
     switch (type) {
       case "sales_invoice":
-        return <span className="rounded-md bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success">Sales Invoice</span>;
+        return <Badge tone="success">Sales invoice</Badge>;
       case "purchase_invoice":
-        return <span className="rounded-md bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-danger">Purchase Bill</span>;
+        return <Badge tone="danger">Purchase bill</Badge>;
       case "bank_transaction":
-        return <span className="rounded-md bg-info/10 px-2 py-0.5 text-[11px] font-medium text-info">Bank Entry</span>;
+        return <Badge tone="info">Bank entry</Badge>;
       case "manual_journal":
-        return <span className="rounded-md bg-purple-100 px-2 py-0.5 text-[11px] font-medium text-purple-800 dark:bg-purple-950/60 dark:text-purple-300">Manual Journal</span>;
+        return <Badge>Manual journal</Badge>;
     }
   };
 
@@ -237,18 +240,19 @@ export function FindAndRecodeView({
     <div className="space-y-6">
       {/* Top Banner Alert / Success */}
       {actionSuccess && (
-        <div className="flex items-center justify-between rounded-lg border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-4 shrink-0 text-success" />
+        <Callout tone="success" icon={CheckCircle2} role="status">
+          <div className="flex items-start justify-between gap-3">
             <span className="font-medium">{actionSuccess}</span>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setActionSuccess(null)}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
           </div>
-          <button
-            onClick={() => setActionSuccess(null)}
-            className="text-success hover:text-success"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
+        </Callout>
       )}
 
       {/* Filter / Search Bar Panel */}
@@ -351,39 +355,28 @@ export function FindAndRecodeView({
 
           {/* Date From */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Date From</label>
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              className="h-9 w-full rounded-md border border-border-strong bg-surface-raised px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
-            >
-            </input>
+            <Label htmlFor="recode-from" className="text-xs text-muted-foreground">Date from</Label>
+            <Input id="recode-from" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="text-xs" />
           </div>
 
           {/* Date To */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Date To</label>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              className="h-9 w-full rounded-md border border-border-strong bg-surface-raised px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
-            >
-            </input>
+            <Label htmlFor="recode-to" className="text-xs text-muted-foreground">Date to</Label>
+            <Input id="recode-to" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="text-xs" />
           </div>
 
           {/* Search Query */}
           <div className="space-y-1 sm:col-span-2">
-            <label className="text-xs font-medium text-muted-foreground">Search Query</label>
+            <Label htmlFor="recode-search" className="text-xs text-muted-foreground">Search</Label>
             <div className="relative">
-              <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder="Search description, document number, or contact name..."
+              <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+              <Input
+                id="recode-search"
+                type="search"
+                placeholder="Description, document number or contact"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="h-9 w-full rounded-md border border-border-strong bg-surface-raised pr-3 pl-8 text-xs text-foreground focus:border-primary focus:outline-none"
+                className="pl-8 text-xs"
               />
             </div>
           </div>
@@ -469,9 +462,9 @@ export function FindAndRecodeView({
       {/* Results Table */}
       <div className="data-panel overflow-x-auto">
         {initialLines.length === 0 ? (
-          <div className="py-12 text-center">
-            <p className="font-medium text-foreground">No matching transaction lines found</p>
-            <p className="mt-1 text-xs text-muted-foreground">
+          <div className="px-4 py-8 text-center">
+            <p className="text-sm font-medium">No matching transaction lines found</p>
+            <p className="mt-1 text-sm text-muted-foreground">
               Adjust your search filters above to query across posted transactions.
             </p>
           </div>
@@ -617,7 +610,7 @@ export function FindAndRecodeView({
                   }))}
                   value={targetAccount}
                   onValueChange={setTargetAccount}
-                  placeholder="Select target account..."
+                  placeholder="Select target account…"
                   searchPlaceholder="Search GL accounts…"
                   emptyText="No accounts found."
                 />
@@ -658,7 +651,7 @@ export function FindAndRecodeView({
                   }))}
                   value={targetTaxCode}
                   onValueChange={setTargetTaxCode}
-                  placeholder="Select tax code..."
+                  placeholder="Select tax code…"
                   searchPlaceholder="Search tax codes…"
                   emptyText="No tax codes found."
                 />
@@ -668,9 +661,9 @@ export function FindAndRecodeView({
               </div>
             )}
 
-            <div className="rounded-md border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning">
-              <span className="font-semibold">Note:</span> This bulk operation runs atomically. If any document is in a locked period or fails validation, no changes will be made.
-            </div>
+            <Callout tone="warning">
+              This bulk operation runs atomically. If any document is in a locked period or fails validation, no changes will be made.
+            </Callout>
           </div>
 
           <div className="mt-6 flex justify-end gap-2">
@@ -679,15 +672,8 @@ export function FindAndRecodeView({
                 Cancel
               </Button>
             </DialogClose>
-            <Button permission="post" onClick={handleExecuteRecode} disabled={isPending}>
-              {isPending ? (
-                <>
-                  <RefreshCw className="mr-1.5 size-3.5 animate-spin" />
-                  Recoding...
-                </>
-              ) : (
-                "Apply Recode"
-              )}
+            <Button permission="post" onClick={handleExecuteRecode} loading={isPending}>
+              Apply recode
             </Button>
           </div>
         </DialogContent>

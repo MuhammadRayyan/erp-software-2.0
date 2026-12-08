@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
@@ -55,13 +56,7 @@ export default async function CustomerStatementPage({
     <div className="page-container space-y-6">
       <BackLink href={`/b/${businessId}/customers/${customerId}`}>{customer.name}</BackLink>
 
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Customer Statement</h1>
-          <p className="page-description">
-            {customer.name} · Posted Accounts Receivable activity, aging & running balance
-          </p>
-        </div>
+      <PageHeader title="Customer statement" description={<>{customer.name} · Posted Accounts Receivable activity, aging & running balance</>}>
         <div className="flex gap-2 print:hidden">
           <Button permission={"export"} asChild variant="primary">
             <Link href={pdfHref} target="_blank">
@@ -69,7 +64,7 @@ export default async function CustomerStatementPage({
             </Link>
           </Button>
         </div>
-      </div>
+      </PageHeader>
 
       {/* Aging Analysis Bar */}
       <StatementAgingBar aging={aging} partyType="customer" />
@@ -137,8 +132,8 @@ export default async function CustomerStatementPage({
             </table>
           </div>
         ) : (
-          <div className="rounded-b-lg bg-surface py-10 text-center">
-            <p className="font-medium">No posted activity found</p>
+          <div className="px-4 py-8 text-center">
+            <p className="text-sm font-medium">No posted activity found</p>
             <p className="mt-1 text-sm text-muted-foreground">
               Try adjusting the date range filter or clear it to view all activity.
             </p>

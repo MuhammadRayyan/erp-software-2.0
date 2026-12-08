@@ -1,9 +1,10 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import Link from "@/components/ui/link";
 import { useMemo, useState, useTransition, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDownLeft, ArrowUpRight, Check, ExternalLink, LoaderCircle, Plus, RotateCcw, Search, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Check, ExternalLink, Plus, RotateCcw, Search, X } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -258,7 +259,7 @@ export function ReconciliationWorkspace({
                       <div className="min-w-0 flex-1">
                         <p className="flex items-center gap-2 truncate text-sm font-medium">
                           {movement.sourceNumber}
-                          {exact ? <span className="rounded-sm bg-success/12 px-1.5 py-px text-[11px] font-medium text-success">Exact amount</span> : null}
+                          {exact ? <Badge tone="success">Exact amount</Badge> : null}
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
                           {journalSourceLabel(movement.sourceType)} · {formatDate(movement.date)}
@@ -303,8 +304,8 @@ export function ReconciliationWorkspace({
                       <X className="size-3.5" /> Ignore
                     </Button>
                   </div>
-                  <Button permission="edit" size="sm" disabled={!canMatch || pending} onClick={match}>
-                    {pending ? <LoaderCircle className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+                  <Button permission="edit" size="sm" loading={pending} disabled={!canMatch} onClick={match}>
+                    <Check className="size-3.5" />
                     Match{pickedMovements.length > 1 ? ` ${pickedMovements.length} entries` : ""}
                   </Button>
                 </div>

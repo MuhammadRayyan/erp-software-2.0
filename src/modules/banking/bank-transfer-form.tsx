@@ -5,7 +5,7 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowRight, LoaderCircle } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
@@ -70,6 +70,6 @@ export function BankTransferForm({ businessId, accounts, initial }: { businessId
         <FieldError name="description" message={errors.description?.message} />
       </div>
     </div></section>
-    <DocumentFormFooter cancelHref={`/b/${businessId}/banking/accounts`}><Button permission="create" type="submit" disabled={isSubmitting}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Post Transfer</Button></DocumentFormFooter>
+    <DocumentFormFooter cancelHref={`/b/${businessId}/banking/accounts`}><Button permission="create" type="submit" loading={isSubmitting}>Post Transfer</Button></DocumentFormFooter>
   </form>;
 }

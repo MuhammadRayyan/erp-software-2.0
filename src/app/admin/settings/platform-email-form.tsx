@@ -110,7 +110,7 @@ export function PlatformEmailForm({
     setTestResult(null);
     const result = await testPlatformEmailAction(payload(), recipient.trim());
     setTesting(false);
-    setTestResult(result.success ? { ok: true, message: result.message } : { ok: false, message: result.error });
+    setTestResult(result.error ? { ok: false, message: result.error } : { ok: true, message: result.message ?? "" });
   }
 
   return (

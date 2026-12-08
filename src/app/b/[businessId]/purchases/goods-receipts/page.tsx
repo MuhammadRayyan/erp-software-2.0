@@ -10,7 +10,7 @@ import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { LiveRefresh } from "@/components/live-refresh";
 
-export const metadata = { title: "Goods Receipts" };
+export const metadata = { title: "Goods receipts" };
 
 export default async function GoodsReceiptsPage({
   params,
@@ -27,7 +27,7 @@ export default async function GoodsReceiptsPage({
     <div className="page-container">
       <LiveRefresh />
       <PageHeader
-        title="Goods Receipts"
+        title="Goods receipts"
         description="Supplier receipts update physical stock valuation."
       >
         <Button permission="create" asChild>

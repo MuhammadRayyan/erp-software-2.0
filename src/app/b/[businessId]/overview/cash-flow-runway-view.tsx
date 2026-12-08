@@ -1,5 +1,6 @@
 "use client";
 
+import { Callout } from "@/components/ui/callout";
 import Link from "@/components/ui/link";
 import { AlertTriangle, ArrowRight, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { formatMoney } from "@/core/format";
@@ -47,13 +48,10 @@ export function CashFlowRunwayView({
       </div>
 
       {hasDeficitRisk && (
-        <div className="mt-3 flex items-center gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
-          <AlertTriangle className="size-4 shrink-0" />
-          <span>
-            <strong>Deficit Warning:</strong> Projected cash dips to{" "}
-            {formatMoney(summary.minimumProjectedCashMinor, currency)} within the next 30 days.
-          </span>
-        </div>
+        <Callout tone="danger" icon={AlertTriangle} className="mt-3">
+          <strong>Deficit warning:</strong> Projected cash dips to{" "}
+          {formatMoney(summary.minimumProjectedCashMinor, currency)} within the next 30 days.
+        </Callout>
       )}
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

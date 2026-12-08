@@ -3,15 +3,15 @@
 import { useMemo, useState, useTransition } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
+  CircleCheck,
+  CircleSlash,
   Edit2,
   Filter,
+  MoreHorizontal,
   Plus,
-  Power,
-  Search,
   Sparkles,
   Trash2,
   Wand2,
-  X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,17 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { EmptyState } from "@/components/empty-state";
+import { SearchInput } from "@/components/list-toolbar";
+import { StatusBadge } from "@/components/status-badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -192,6 +203,7 @@ export function BankRulesManager({
       if (res.error) {
         toast.error(res.error);
       } else {
+        toast.success(current ? "Bank rule deactivated." : "Bank rule activated.");
         router.refresh();
       }
     });
@@ -213,46 +225,31 @@ export function BankRulesManager({
     <div className="space-y-4">
       {/* Action Header & Filter */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search bank rules…"
-            className="pl-9 h-9 text-xs sm:text-sm"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
-        </div>
+        <SearchInput value={search} onChange={setSearch} placeholder="Search bank rules…" />
 
         <Button permission="edit" size="sm" onClick={openCreateModal} className="shrink-0 shadow-xs">
-          <Plus className="size-4 mr-1.5" /> New Bank Rule
+          <Plus className="size-4" /> New bank rule
         </Button>
       </div>
 
       {/* Rules Table / Cards */}
       {filteredRules.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border bg-surface p-10 text-center">
-          <div className="mx-auto grid size-10 place-items-center rounded-lg bg-primary/10 text-primary mb-3">
-            <Wand2 className="size-5" />
-          </div>
-          <h3 className="text-sm font-semibold text-foreground">No bank rules found</h3>
-          <p className="mt-1 text-xs text-muted-foreground max-w-sm mx-auto">
-            {search
-              ? "No bank rules match your search filter."
-              : "Bank rules automatically categorize recurring bank statement transactions (utility bills, subscriptions, bank charges, revenue)."}
-          </p>
-          <Button permission="edit" size="sm" onClick={openCreateModal} className="mt-4 shadow-xs">
-            <Plus className="size-4 mr-1.5" /> Create First Rule
-          </Button>
-        </div>
+        <EmptyState
+          icon={<Wand2 className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          title={search ? "No bank rules match your search" : "No bank rules yet"}
+          description={
+            search
+              ? undefined
+              : "Bank rules automatically categorize recurring bank statement transactions (utility bills, subscriptions, bank charges, revenue)."
+          }
+          action={
+            search ? undefined : (
+              <Button permission="edit" size="sm" onClick={openCreateModal}>
+                <Plus className="size-4" /> New bank rule
+              </Button>
+            )
+          }
+        />
       ) : (
         <div className="data-panel overflow-hidden border border-border rounded-lg bg-surface-raised">
           <div className="overflow-x-auto">
@@ -341,44 +338,40 @@ export function BankRulesManager({
                       </td>
 
                       <td className="py-2.5 px-3">
-                        <button
-                          type="button"
-                          disabled={!canEdit || pending}
-                          onClick={() => canEdit && handleToggle(rule.id, rule.is_active)}
-                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold border transition-colors ${!canEdit ? "opacity-60 cursor-not-allowed " : ""}${
-                            rule.is_active
-                              ? "bg-success/10 text-success border-success/30 hover:bg-success/20"
-                              : "bg-surface-muted text-muted-foreground border-border hover:bg-surface-muted/80"
-                          }`}
-                        >
-                          <Power className="size-2.5" />
-                          {rule.is_active ? "Active" : "Disabled"}
-                        </button>
+                        <StatusBadge status={rule.is_active ? "active" : "inactive"} />
                       </td>
 
                       <td className="py-2.5 px-3 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            permission="edit"
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 w-7 p-0"
-                            onClick={() => openEditModal(rule)}
-                            title="Edit rule"
-                          >
-                            <Edit2 className="size-3.5" />
-                          </Button>
-                          <Button
-                            permission="edit"
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 w-7 p-0 text-danger hover:text-danger hover:bg-danger/10"
-                            onClick={() => handleDelete(rule.id)}
-                            title="Delete rule"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </div>
+                        {canEdit ? (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="size-7 text-muted-foreground hover:text-foreground"
+                                aria-label={`Actions for ${rule.name}`}
+                              >
+                                <MoreHorizontal className="size-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-44">
+                              <DropdownMenuItem onSelect={() => openEditModal(rule)}>
+                                <Edit2 className="size-4 text-muted-foreground" /> Edit
+                              </DropdownMenuItem>
+                              <DropdownMenuItem disabled={pending} onSelect={() => handleToggle(rule.id, rule.is_active)}>
+                                {rule.is_active ? (
+                                  <><CircleSlash className="size-4 text-muted-foreground" /> Deactivate</>
+                                ) : (
+                                  <><CircleCheck className="size-4 text-muted-foreground" /> Activate</>
+                                )}
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => handleDelete(rule.id)}>
+                                <Trash2 className="size-4" /> Delete
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ) : null}
                       </td>
                     </tr>
                   );
@@ -396,7 +389,7 @@ export function BankRulesManager({
             <div>
               <DialogTitle className="flex items-center gap-2">
                 <Wand2 className="size-5 text-primary" />
-                {editingRule ? "Edit Bank Rule" : "Create New Bank Rule"}
+                {editingRule ? "Edit bank rule" : "New bank rule"}
               </DialogTitle>
               <DialogDescription>
                 Define criteria to automatically categorize incoming or outgoing statement lines.
@@ -550,12 +543,10 @@ export function BankRulesManager({
 
               {/* Active Toggle */}
               <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="checkbox"
+                <Checkbox
                   id="rule-active"
                   checked={isActive}
-                  onChange={(e) => setIsActive(e.target.checked)}
-                  className="rounded border-border text-primary focus:ring-primary size-4"
+                  onCheckedChange={(checked) => setIsActive(checked === true)}
                 />
                 <Label htmlFor="rule-active" className="text-xs cursor-pointer font-medium">
                   Rule is active and will evaluate imported statement lines
@@ -573,8 +564,8 @@ export function BankRulesManager({
               >
                 Cancel
               </Button>
-              <Button permission="edit" type="submit" size="sm" disabled={pending} className="shadow-xs">
-                {pending ? "Saving..." : editingRule ? "Update Rule" : "Create Rule"}
+              <Button permission="edit" type="submit" size="sm" loading={pending}>
+                {editingRule ? "Save changes" : "Create rule"}
               </Button>
             </div>
           </form>

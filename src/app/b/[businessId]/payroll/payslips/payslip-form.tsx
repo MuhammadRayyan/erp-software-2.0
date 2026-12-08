@@ -2,7 +2,7 @@
 
 
 import { useState } from "react";
-import { LoaderCircle, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -656,8 +656,8 @@ export function PayslipForm({
       </div>
 
       <DocumentFormFooter onCancel={() => router.push(`/b/${businessId}/payroll/payslips`)} status="draft">
-        <Button press permission={"save"} type="button" onClick={() => handleSubmit()} disabled={loading}>
-          {loading && <LoaderCircle className="size-4 animate-spin" />} Save draft
+        <Button press permission={"save"} type="button" onClick={() => handleSubmit()} loading={loading}>
+          Save draft
         </Button>
       </DocumentFormFooter>
     </div>

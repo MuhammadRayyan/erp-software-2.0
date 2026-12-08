@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyState } from "@/components/empty-state";
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
 import {
@@ -236,12 +237,7 @@ export function BankAccountTransactionsTable({
 
   if (rows.length === 0) {
     return (
-      <div className="rounded-lg border border-border bg-surface py-10 text-center">
-        <p className="font-medium">No GL activity for this account</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Post a Receipt, Supplier Payment, Bank Transaction, or Transfer.
-        </p>
-      </div>
+      <EmptyState title="No GL activity for this account" description="Post a Receipt, Supplier Payment, Bank Transaction, or Transfer." />
     );
   }
 
@@ -501,15 +497,15 @@ export function BankAccountImportedTable({
 
   if (lines.length === 0) {
     return (
-      <div className="rounded-lg border border-border bg-surface py-10 text-center">
-        <p className="font-medium">No statement lines yet</p>
-        <p className="mt-1 text-sm text-muted-foreground">Import a CSV statement to begin matching.</p>
-        {!isCashAccount && (
-          <Button permission="create" asChild className="mt-4">
+      <EmptyState
+        title="No statement lines yet"
+        description="Import a CSV statement to begin matching."
+        action={!isCashAccount ? (
+          <Button permission="create" asChild>
             <Link href={`/b/${businessId}/banking/accounts/${accountId}/import`}>Import Statement</Link>
           </Button>
-        )}
-      </div>
+        ) : undefined}
+      />
     );
   }
 

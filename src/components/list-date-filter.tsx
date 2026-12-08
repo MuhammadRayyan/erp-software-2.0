@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Calendar, X } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { DateRangeFields } from "@/components/list-toolbar";
 
 /**
  * Preset date range. The `from`/`to` values are ISO date strings
@@ -93,7 +94,7 @@ export const DEFAULT_DATE_PRESETS: DatePreset[] = [
 export const STATEMENT_DATE_PRESETS: DatePreset[] = [
   {
     id: "this-month",
-    label: "This Month",
+    label: "This month",
     range: () => {
       const now = new Date();
       return { from: toIsoDate(startOfMonth(now)), to: toIsoDate(now) };
@@ -101,7 +102,7 @@ export const STATEMENT_DATE_PRESETS: DatePreset[] = [
   },
   {
     id: "last-month",
-    label: "Last Month",
+    label: "Last month",
     range: () => {
       const now = new Date();
       return { from: toIsoDate(startOfLastMonth(now)), to: toIsoDate(endOfLastMonth(now)) };
@@ -109,7 +110,7 @@ export const STATEMENT_DATE_PRESETS: DatePreset[] = [
   },
   {
     id: "this-quarter",
-    label: "This Quarter",
+    label: "This quarter",
     range: () => {
       const now = new Date();
       return { from: toIsoDate(startOfQuarter(now)), to: toIsoDate(now) };
@@ -117,7 +118,7 @@ export const STATEMENT_DATE_PRESETS: DatePreset[] = [
   },
   {
     id: "this-year",
-    label: "This Year",
+    label: "This year",
     range: () => {
       const now = new Date();
       return { from: toIsoDate(startOfYear(now)), to: toIsoDate(now) };
@@ -148,9 +149,9 @@ function buildDateHref(
 }
 
 /**
- * Server-side date filter for list pages. Renders two native
- * `<input type="date">` controls + optional preset links + a Clear
- * button. The URL is the source of truth — `router.replace()` navigates
+ * Server-side date filter for list pages. Renders the shared
+ * `DateRangeFields` pill (same look as `DateRangeFilter`) + optional
+ * preset shortcuts. The URL is the source of truth — `router.replace()` navigates
  * instead of pushing client state, so the filter is shareable, refresh-
  * safe, and survives a back-button press.
  *
@@ -248,14 +249,12 @@ export function ListDateFilter({
     [pathname, searchParams, fromName, toName, router],
   );
 
-  const onFromChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const value = event.target.value;
+  const onFromChange = (value: string) => {
     setFrom(value);
     debouncedCommit(value, to);
   };
 
-  const onToChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const value = event.target.value;
+  const onToChange = (value: string) => {
     setTo(value);
     debouncedCommit(from, value);
   };
@@ -270,6 +269,13 @@ export function ListDateFilter({
       commit(from, to);
     }
   };
+
+  // The preset whose range matches the fields, if any, shows as chosen.
+  const activePresetId =
+    presets.find((preset) => {
+      const range = preset.range();
+      return (range.from ?? "") === from && (range.to ?? "") === to;
+    })?.id ?? null;
 
   const applyPreset = (preset: DatePreset) => {
     const { from: pFrom = "", to: pTo = "" } = preset.range();
@@ -286,15 +292,6 @@ export function ListDateFilter({
 
   const hasFilter = Boolean(from || to);
 
-  // Inputs get a subtle accent border when their value is set —
-  // gives the user a glance-able "this filter is active" cue without
-  // needing a separate "Filter active" badge.
-  const inputClass = (active: boolean) =>
-    cn(
-      "h-7 rounded-md border bg-surface px-1.5 py-0 text-xs text-foreground transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-      active ? "border-primary/60 text-foreground" : "border-border text-foreground",
-    );
-
   return (
     <div
       className={cn(
@@ -303,57 +300,30 @@ export function ListDateFilter({
         className,
       )}
     >
-      <Calendar className={cn("size-3.5", hasFilter ? "text-primary" : "text-muted-foreground")} aria-hidden />
-      <label className="flex items-center gap-1.5 text-xs">
-        <span className="text-muted-foreground">{fromLabel}</span>
-        <input
-          type="date"
-          value={from}
-          onChange={onFromChange}
-          onBlur={() => commit(from, to)}
-          onKeyDown={onKeyDown}
-          aria-label={fromLabel}
-          className={inputClass(Boolean(from))}
-        />
-      </label>
-      <span className="text-muted-foreground" aria-hidden>
-        –
-      </span>
-      <label className="flex items-center gap-1.5 text-xs">
-        <span className="text-muted-foreground">{toLabel}</span>
-        <input
-          type="date"
-          value={to}
-          onChange={onToChange}
-          onBlur={() => commit(from, to)}
-          onKeyDown={onKeyDown}
-          aria-label={toLabel}
-          className={inputClass(Boolean(to))}
-        />
-      </label>
+      <DateRangeFields
+        from={from}
+        to={to}
+        onFromChange={onFromChange}
+        onToChange={onToChange}
+        onClear={onClear}
+        onBlur={() => commit(from, to)}
+        onKeyDown={onKeyDown}
+        fromLabel={fromLabel}
+        toLabel={toLabel}
+        clearAriaLabel="Clear date filter"
+      />
       {presets.length > 0 && (
-        <div className="ml-1 flex flex-wrap items-center gap-1">
-          {presets.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => applyPreset(preset)}
-              className="rounded-md border border-border bg-surface px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-surface-muted hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-      )}
-      {hasFilter && (
-        <button
-          type="button"
-          onClick={onClear}
-          className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Clear date filter"
-        >
-          <X className="size-3" aria-hidden /> Clear
-        </button>
+        <SegmentedControl
+          ariaLabel="Quick range"
+          className="ml-1"
+          itemClassName="py-0.5"
+          value={activePresetId}
+          onValueChange={(id) => {
+            const preset = presets.find((item) => item.id === id);
+            if (preset) applyPreset(preset);
+          }}
+          options={presets.map((preset) => ({ value: preset.id, label: preset.label }))}
+        />
       )}
     </div>
   );

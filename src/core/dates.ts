@@ -9,3 +9,18 @@ export function parseDateOnly(value: string): Date {
   if (!isDateOnly(value)) throw new Error("Enter a valid calendar date in YYYY-MM-DD format.");
   return new Date(`${value}T00:00:00.000Z`);
 }
+
+/**
+ * `iso` plus `days` calendar days, as YYYY-MM-DD. Pure UTC arithmetic, so the
+ * result never shifts with the browser's or server's time zone.
+ */
+export function addDaysIso(iso: string, days: number): string {
+  const date = parseDateOnly(iso);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** `value` when it is a real YYYY-MM-DD date, otherwise undefined (for optional filters). */
+export function validIsoDate(value?: string | null): string | undefined {
+  return value && isDateOnly(value) ? value : undefined;
+}

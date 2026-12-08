@@ -115,7 +115,7 @@ export function listSavedReports(
   return (rows as Parameters<typeof mapSavedReportRow>[0][]).map(mapSavedReportRow);
 }
 
-export function getSavedReport(
+function getSavedReport(
   businessId: string,
   userId: string,
   id: string,

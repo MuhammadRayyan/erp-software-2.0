@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/empty-state";
 import Link from "@/components/ui/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -105,16 +106,14 @@ export function AgingReportView({
           </table>
         </div>
       ) : (
-        <div className="rounded-lg border border-border bg-surface py-10 text-center">
-          <p className="font-medium">{side === "receivable" ? "No outstanding receivables" : "No outstanding payables"}</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Posted {side === "receivable" ? "invoices" : "purchase invoices"} dated on or before {formatDate(report.asOfDate)} with a remaining balance appear here.
-          </p>
-        </div>
+        <EmptyState
+          title={side === "receivable" ? "No outstanding receivables" : "No outstanding payables"}
+          description={`Posted ${side === "receivable" ? "invoices" : "purchase invoices"} dated on or before ${formatDate(report.asOfDate)} with a remaining balance appear here.`}
+        />
       )}
 
       <section className="mt-4" aria-label="General ledger tie-out">
-        <div className={`data-panel overflow-x-auto ${tiedOut ? "" : "border-danger/30"}`}>
+        <div className={`data-panel overflow-x-auto ${tiedOut ? "" : "shadow-[inset_3px_0_0_var(--danger)]"}`}>
           <table className="data-table min-w-table-md">
             <thead>
               <tr>

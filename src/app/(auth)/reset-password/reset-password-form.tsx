@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Eye, EyeOff, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ArrowRight, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import { FormError } from "@/components/form-error";
 import { completePasswordResetAction } from "./actions";
 
@@ -21,7 +21,6 @@ export function ResetPasswordForm({
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -74,34 +73,21 @@ export function ResetPasswordForm({
       {error && <FormError message={error} />}
 
       <div className="space-y-1.5">
-        <Label htmlFor="password">New Password</Label>
-        <div className="relative">
-          <Input
-            id="password"
-            type={showPassword ? "text" : "password"}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Minimum 8 characters"
-            className="pr-10"
-            autoFocus
-            required
-          />
-          <button
-            type="button"
-            onClick={() => setShowPassword((prev) => !prev)}
-            aria-label={showPassword ? "Hide password" : "Show password"}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1"
-          >
-            {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-          </button>
-        </div>
+        <Label htmlFor="password">New password</Label>
+        <PasswordInput
+          id="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Minimum 8 characters"
+          autoFocus
+          required
+        />
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="confirmPassword">Confirm New Password</Label>
-        <Input
+        <Label htmlFor="confirmPassword">Confirm new password</Label>
+        <PasswordInput
           id="confirmPassword"
-          type={showPassword ? "text" : "password"}
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
           placeholder="Repeat your new password"
@@ -110,14 +96,8 @@ export function ResetPasswordForm({
       </div>
 
       <div className="pt-2">
-        <Button type="submit" size="lg" className="w-full gap-1.5" disabled={pending}>
-          {pending ? (
-            <LoaderCircle className="size-4 animate-spin" />
-          ) : (
-            <>
-              Update Password & Sign In <ArrowRight className="size-4" />
-            </>
-          )}
+        <Button type="submit" size="lg" className="w-full gap-1.5" loading={pending}>
+          Update password & sign in <ArrowRight className="size-4" />
         </Button>
       </div>
 

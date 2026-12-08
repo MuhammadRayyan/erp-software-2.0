@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
@@ -199,13 +200,7 @@ export default async function BalanceSheetReportPage({
     <div className="page-container max-w-6xl">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
 
-      <div className="page-header flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="page-title">Balance Sheet</h1>
-          <p className="page-description">
-            Assets, Liabilities, and Equity with comparative dates and ledger drill-down.
-          </p>
-        </div>
+      <PageHeader title="Balance sheet" description="Assets, Liabilities, and Equity with comparative dates and ledger drill-down.">
         <div className="flex flex-wrap items-center gap-2">
           <SavedReportToolbar
             businessId={businessId}
@@ -225,7 +220,7 @@ export default async function BalanceSheetReportPage({
             data={csvData}
           />
         </div>
-      </div>
+      </PageHeader>
 
       <BalanceSheetFilterForm
         key={`${filters.throughDate ?? ""}|${compareMode}|${filters.compareThroughDate ?? ""}|${filters.viewId ?? ""}`}

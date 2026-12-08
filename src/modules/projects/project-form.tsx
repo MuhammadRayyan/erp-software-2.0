@@ -4,7 +4,6 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LoaderCircle } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -69,7 +68,7 @@ export function ProjectForm({ businessId, projectId, customers, initial }: { bus
       </div>
     </section>
     <DocumentFormFooter onCancel={() => requestGuardedNavigation(cancelHref, () => router.push(cancelHref))}>
-      <Button permission={"save"} type="submit" disabled={isSubmitting}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />}{projectId ? "Save changes" : "Create project"}</Button>
+      <Button permission={"save"} type="submit" loading={isSubmitting}>{projectId ? "Save changes" : "Create project"}</Button>
     </DocumentFormFooter>
     </form>;
 }

@@ -2,8 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "@/lib/toast";
-import { Check } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import type { EmailStyle } from "../email-layout";
 import { saveEmailStyleAction } from "../email-signature-actions";
 
@@ -73,7 +73,7 @@ export function EmailStylePicker({
     setStyle(next);
     startTransition(async () => {
       const res = await saveEmailStyleAction(businessId, next);
-      if (res.ok) toast.success(next === "plain" ? "Emails will look like normal messages." : "Emails will use the branded layout.");
+      if (!res.error) toast.success(next === "plain" ? "Emails will look like normal messages." : "Emails will use the branded layout.");
       else {
         setStyle(previous);
         toast.error("Email style not changed.", { description: res.error });
@@ -85,39 +85,28 @@ export function EmailStylePicker({
     <section className="rounded-lg border border-border bg-surface-raised p-5 shadow-xs sm:p-6">
       <h2 className="text-base font-semibold text-foreground">Email style</h2>
       <p className="mt-1 text-sm text-muted-foreground">How document emails look in your customer&apos;s inbox.</p>
-      <div role="radiogroup" aria-label="Email style" className="mt-4 grid max-w-2xl gap-3 sm:grid-cols-2">
-        {OPTIONS.map((option) => {
-          const selected = style === option.value;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              disabled={readOnly || pending}
-              onClick={() => choose(option.value)}
-              className={cn(
-                "relative flex flex-col gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
-                selected ? "border-primary bg-accent/50" : "border-border bg-surface hover:border-border-strong",
-              )}
-            >
+      <ChoiceCardGroup ariaLabel="Email style" className="mt-4 max-w-2xl sm:grid-cols-2">
+        {OPTIONS.map((option) => (
+          <ChoiceCard
+            key={option.value}
+            selected={style === option.value}
+            disabled={readOnly || pending}
+            onSelect={() => choose(option.value)}
+            className="p-3"
+            title={
+              <>
+                {option.title}
+                {option.value === "plain" ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">(recommended)</span> : null}
+              </>
+            }
+            description={option.description}
+          >
+            <div className="mt-1.5 w-full">
               <Sketch style={option.value} />
-              <span>
-                <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                  {option.title}
-                  {option.value === "plain" ? <span className="text-xs font-normal text-muted-foreground">(recommended)</span> : null}
-                </span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">{option.description}</span>
-              </span>
-              {selected ? (
-                <span className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                  <Check className="size-3.5" aria-hidden="true" />
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
+            </div>
+          </ChoiceCard>
+        ))}
+      </ChoiceCardGroup>
     </section>
   );
 }

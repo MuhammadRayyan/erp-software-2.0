@@ -4,7 +4,6 @@ import { FormError } from "@/components/form-error";
 import Link from "@/components/ui/link";
 import { useState, useMemo } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LoaderCircle } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -280,8 +279,7 @@ export function CustomerForm({
 
       <div className="flex justify-end gap-2">
         <Button press asChild variant="ghost"><Link href={cancelHref}>Cancel</Link></Button>
-        <Button permission={"save"} type="submit" disabled={isSubmitting}>
-          {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}
+        <Button permission={"save"} type="submit" loading={isSubmitting}>
           {customerId ? "Save changes" : "Save customer"}
         </Button>
       </div>

@@ -9,6 +9,7 @@ import type { ModuleKey } from "@/core/permissions/permissions";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { primaryNav, settingsNav, type NavItem } from "./nav-items";
 import { isNavPathVisible } from "./nav-customization";
+import { navItemClassName, navItemIconClassName } from "./nav-link-styles";
 
 const COLLAPSED_GROUPS_STORAGE_KEY = "uaemanager.navGroupsCollapsed";
 
@@ -49,13 +50,9 @@ function NavLink({
       href={href}
       onClick={onNavigate}
       aria-label={collapsed ? item.label : undefined}
-      className={cn(
-        "flex h-8.5 items-center rounded-[6px] text-[13px] text-muted-foreground outline-none transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-        collapsed ? "mx-auto size-9 justify-center px-0" : "gap-2.5 px-2.5",
-        active && "bg-accent font-medium text-accent-foreground",
-      )}
+      className={navItemClassName({ active, collapsed })}
     >
-      <Icon className="size-[16px] shrink-0" />
+      <Icon className={navItemIconClassName} />
       {!collapsed && <span className="truncate">{item.label}</span>}
     </Link>
   );

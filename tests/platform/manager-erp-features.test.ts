@@ -17,7 +17,7 @@ const { getBusinessDb } = await import("../../src/core/db/business");
 const {
   getFinancialLockDate,
   setFinancialLockDate,
-  assertFinancialLock,
+  assertDateNotLocked,
 } = await import("../../src/modules/accounting/services/financial-lock-service");
 
 // 1.B Accounts with balances
@@ -73,25 +73,25 @@ test("Manager.io & Modern ERP Feature Suite", async (suite) => {
 
     // Posting on or before lock date must throw
     assert.throws(
-      () => assertFinancialLock(sqlite, "2026-06-30", "Test transaction"),
+      () => assertDateNotLocked(sqlite, "2026-06-30", "Test transaction"),
       /The financial period on or before 30 Jun 2026 is closed/
     );
     assert.throws(
-      () => assertFinancialLock(sqlite, "2026-01-15", "Back-dated bill"),
+      () => assertDateNotLocked(sqlite, "2026-01-15", "Back-dated bill"),
       /The financial period on or before 30 Jun 2026 is closed/
     );
 
     // Posting after lock date must succeed without throwing
     assert.doesNotThrow(() => {
-      assertFinancialLock(sqlite, "2026-07-01", "Future posting");
-      assertFinancialLock(sqlite, "2026-10-15", "Current posting");
+      assertDateNotLocked(sqlite, "2026-07-01", "Future posting");
+      assertDateNotLocked(sqlite, "2026-10-15", "Current posting");
     });
 
     // Clear lock date
     setFinancialLockDate(businessId, userId, null);
     assert.equal(getFinancialLockDate(businessId, userId), null);
     assert.doesNotThrow(() => {
-      assertFinancialLock(sqlite, "2025-01-01", "Unlocked posting");
+      assertDateNotLocked(sqlite, "2025-01-01", "Unlocked posting");
     });
   });
 

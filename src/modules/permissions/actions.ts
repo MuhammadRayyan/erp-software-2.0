@@ -1,9 +1,10 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/core/permissions/require-module";
+import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
 import {
-  createAndAddBusinessUser,
   createInvitationLinkForUser,
   createPasswordResetLinkForUser,
   inviteBusinessUser,
@@ -27,10 +28,9 @@ export async function inviteBusinessUserAction(
     businessIds?: string[];
   }
 ) {
-  const { user, access } = await requirePermission(businessId, "settings", "edit");
-  if (access.membership.role !== "administrator") return { error: "Administrator access is required." };
-
+  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    assertBusinessAdministrator(businessId, user.id);
     const safeModules = input.modules
       ? (input.modules.filter((m) => moduleKeys.includes(m as ModuleKey)) as ModuleKey[])
       : undefined;
@@ -46,64 +46,57 @@ export async function inviteBusinessUserAction(
     });
 
     revalidatePath(`/b/${businessId}/settings/users`);
-    return {
-      success: true,
-      data: res,
-    };
+    return { data: res };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not invite user" };
+    return { error: actionErrorMessage(error, "Could not invite user") };
   }
 }
 
 export async function createInvitationLinkAction(businessId: string, targetUserId: string) {
-  const { user, access } = await requirePermission(businessId, "settings", "edit");
-  if (access.membership.role !== "administrator") return { error: "Administrator access is required." };
-
+  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    assertBusinessAdministrator(businessId, user.id);
     const res = createInvitationLinkForUser(businessId, user.id, targetUserId);
     revalidatePath(`/b/${businessId}/settings/users`);
-    return { success: true, data: res };
+    return { data: res };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not create invitation link" };
+    return { error: actionErrorMessage(error, "Could not create invitation link") };
   }
 }
 
 export async function createPasswordResetLinkAction(businessId: string, targetUserId: string) {
-  const { user, access } = await requirePermission(businessId, "settings", "edit");
-  if (access.membership.role !== "administrator") return { error: "Administrator access is required." };
-
+  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    assertBusinessAdministrator(businessId, user.id);
     const res = createPasswordResetLinkForUser(businessId, user.id, targetUserId);
     revalidatePath(`/b/${businessId}/settings/users`);
-    return { success: true, data: res };
+    return { data: res };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not create password reset link" };
+    return { error: actionErrorMessage(error, "Could not create password reset link") };
   }
 }
 
 export async function resendInvitationAction(businessId: string, targetUserId: string) {
-  const { user, access } = await requirePermission(businessId, "settings", "edit");
-  if (access.membership.role !== "administrator") return { error: "Administrator access is required." };
-
+  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    assertBusinessAdministrator(businessId, user.id);
     const res = await resendInvitation(businessId, user.id, targetUserId);
     revalidatePath(`/b/${businessId}/settings/users`);
-    return { success: true, data: res };
+    return { data: res };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not resend invitation" };
+    return { error: actionErrorMessage(error, "Could not resend invitation") };
   }
 }
 
 export async function sendPasswordResetAction(businessId: string, targetUserId: string) {
-  const { user, access } = await requirePermission(businessId, "settings", "edit");
-  if (access.membership.role !== "administrator") return { error: "Administrator access is required." };
-
+  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    assertBusinessAdministrator(businessId, user.id);
     const res = await sendPasswordResetForUser(businessId, user.id, targetUserId);
     revalidatePath(`/b/${businessId}/settings/users`);
-    return { success: true, data: res };
+    return { data: res };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not send password reset email" };
+    return { error: actionErrorMessage(error, "Could not send password reset email") };
   }
 }
 
@@ -113,28 +106,26 @@ export async function toggleUserSuspensionAction(
   targetUserId: string,
   status: "active" | "suspended"
 ) {
-  const { user, access } = await requirePermission(businessId, "settings", "edit");
-  if (access.membership.role !== "administrator") return { error: "Administrator access is required." };
-
+  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    assertBusinessAdministrator(businessId, user.id);
     const res = toggleUserSuspension(businessId, user.id, targetUserId, status);
     revalidatePath(`/b/${businessId}/settings/users`);
-    return { success: true, newStatus: res.newStatus };
+    return { newStatus: res.newStatus };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not update user status" };
+    return { error: actionErrorMessage(error, "Could not update user status") };
   }
 }
 
 export async function removeBusinessUserAction(businessId: string, membershipId: string) {
-  const { user, access } = await requirePermission(businessId, "settings", "edit");
-  if (access.membership.role !== "administrator") return { error: "Administrator access is required." };
-
+  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    assertBusinessAdministrator(businessId, user.id);
     removeBusinessUser(businessId, user.id, membershipId);
     revalidatePath(`/b/${businessId}/settings/users`);
-    return { success: true };
+    return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not remove user access" };
+    return { error: actionErrorMessage(error, "Could not remove user access") };
   }
 }
 
@@ -146,9 +137,9 @@ export async function updateMembershipAction(
   capabilities?: Record<string, string[]>,
   requiresApproval?: boolean
 ) {
-  const { user, access } = await requirePermission(businessId, "settings", "edit");
-  if (access.membership.role !== "administrator") return { error: "Administrator access is required." };
+  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    assertBusinessAdministrator(businessId, user.id);
     const payload =
       capabilities ??
       (moduleKeys.filter((module) => modules.includes(module)) as ModuleKey[]);
@@ -162,30 +153,8 @@ export async function updateMembershipAction(
       requiresApproval
     );
     revalidatePath(`/b/${businessId}/settings/users`);
-    return { success: true };
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not update access" };
-  }
-}
-
-export async function createAndAddBusinessUserAction(
-  businessId: string,
-  input: {
-    name: string;
-    email: string;
-    password?: string;
-    role?: "administrator" | "standard";
-    modules?: ModuleKey[];
-    capabilities?: Record<string, string[]>;
-  }
-) {
-  const { user, access } = await requirePermission(businessId, "settings", "edit");
-  if (access.membership.role !== "administrator") return { error: "Administrator access is required." };
-  try {
-    await createAndAddBusinessUser(businessId, user.id, input);
-    revalidatePath(`/b/${businessId}/settings/users`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not create user" };
+    return { error: actionErrorMessage(error, "Could not update access") };
   }
 }

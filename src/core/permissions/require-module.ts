@@ -100,11 +100,6 @@ export async function requirePermission(
   return { user: currentUser, access };
 }
 
-/**
- * Standardized alias for requirePermission.
- */
-export const assertBusinessPermission = requirePermission;
-
 export async function requireSavePermission(businessId: string, module: ModuleKey, id?: string | null, intent = "draft") {
   const user = await requireUser();
   assertSavePermission(businessId, user.id, module, id, intent);

@@ -55,6 +55,11 @@ export function formatMajorMoney(major?: string | number | null, currency = "AED
   }
 }
 
+/**
+ * The canonical minor-units → plain decimal string conversion ("-12.50",
+ * "1000", "3.250"): exact Decimal arithmetic, always `minorUnit` fraction
+ * digits, no grouping or currency code. `minorUnit` wins over `currency`.
+ */
 export function minorToDecimalString(minor: number = 0, currency = "AED", minorUnit?: number): string {
   const resolvedMinorUnit = minorUnit ?? knownMinorUnits[currency.toUpperCase()] ?? 2;
   return new Decimal(minor).div(new Decimal(10).pow(resolvedMinorUnit)).toFixed(resolvedMinorUnit);

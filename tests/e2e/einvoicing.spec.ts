@@ -82,7 +82,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.locator("#einv-reg-authority").fill("Dubai Department of Economy and Tourism");
     await selectComboboxOption(page, page.locator("#einv-payment"), "10");
     await selectComboboxOption(page, page.locator("#einv-scenario"), "provider_rejected");
-    await page.getByRole("button", { name: "Save e-invoicing settings" }).click();
+    await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect(page.getByRole("tab", { name: /E-invoicing/ }).getByLabel("On")).toBeVisible();
     await shot(page, "01-settings");
 

@@ -36,7 +36,7 @@ const {
 
 // Financial Lock
 const {
-  assertFinancialLock,
+  assertDateNotLocked,
   setFinancialLockDate,
   getFinancialLockDate,
 } = await import("../../src/modules/accounting/services/financial-lock-service");
@@ -295,24 +295,24 @@ test("Top-Down Rigorous Edge Cases & Stress Invariants Suite", async (suite) => 
 
     // Date on lock date must throw
     assert.throws(
-      () => assertFinancialLock(sqlite, "2026-06-30", "Posting"),
+      () => assertDateNotLocked(sqlite, "2026-06-30", "Posting"),
       /period on or before 30 Jun 2026 is closed/
     );
 
     // Date before lock date must throw
     assert.throws(
-      () => assertFinancialLock(sqlite, "2026-06-29", "Posting"),
+      () => assertDateNotLocked(sqlite, "2026-06-29", "Posting"),
       /period on or before 30 Jun 2026 is closed/
     );
 
     // Date after lock date must succeed without throwing
-    assert.doesNotThrow(() => assertFinancialLock(sqlite, "2026-07-01", "Posting"));
-    assert.doesNotThrow(() => assertFinancialLock(sqlite, "2026-12-31", "Posting"));
+    assert.doesNotThrow(() => assertDateNotLocked(sqlite, "2026-07-01", "Posting"));
+    assert.doesNotThrow(() => assertDateNotLocked(sqlite, "2026-12-31", "Posting"));
 
     // Clear lock date -> backdated postings succeed
     setFinancialLockDate(businessId, adminId, null);
     assert.equal(getFinancialLockDate(businessId, adminId), null);
-    assert.doesNotThrow(() => assertFinancialLock(sqlite, "2026-06-15", "Posting"));
+    assert.doesNotThrow(() => assertDateNotLocked(sqlite, "2026-06-15", "Posting"));
   });
 
   // =========================================================================

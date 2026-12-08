@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listCustomers } from "@/modules/customers/customer-service";
@@ -87,13 +88,11 @@ export default async function NewOrderPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Sales Orders", href: `/b/${businessId}/sales/orders` },
-          { label: "New Sales Order" },
+          { label: "Sales orders", href: `/b/${businessId}/sales/orders` },
+          { label: "New sales order" },
         ]}
       />
-      <div className="mb-7">
-        <h1 className="page-title">New Sales Order</h1>
-      </div>
+      <PageHeader title="New sales order" />
       <SalesOrderForm termsOptions={termsOptions}
         businessId={businessId}
         isPrefilled={Boolean(query.quoteId || query.customerId || query.projectId)}

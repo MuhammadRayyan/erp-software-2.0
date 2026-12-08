@@ -1,4 +1,5 @@
 import { documentSectionColumns } from "@/modules/document-sections/sections";
+import { addDaysIso } from "@/core/dates";
 import { assignLineUnitsSql, type LineTable } from "@/modules/units-of-measure/line-units";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
@@ -597,7 +598,7 @@ function dateRevisionToday(sqlite: Sqlite, config: TradeDocumentConfig, revision
   const expiry = source.expiry_date as string | null | undefined;
   const days = expiry && sourceDate ? Math.round((Date.parse(expiry) - Date.parse(sourceDate)) / 86_400_000) : NaN;
   if (Number.isFinite(days)) {
-    const shifted = new Date(Date.parse(today) + Math.max(days, 0) * 86_400_000).toISOString().slice(0, 10);
+    const shifted = addDaysIso(today, Math.max(days, 0));
     sqlite.prepare(`UPDATE ${config.table} SET ${config.dateColumn} = ?, expiry_date = ? WHERE id = ?`).run(today, shifted, revisionId);
   } else {
     sqlite.prepare(`UPDATE ${config.table} SET ${config.dateColumn} = ? WHERE id = ?`).run(today, revisionId);

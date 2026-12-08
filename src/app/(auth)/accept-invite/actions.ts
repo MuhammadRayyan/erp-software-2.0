@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { completeInvitation } from "@/core/permissions/invitation-service";
 
 export async function completeInvitationAction(input: {
@@ -29,13 +30,10 @@ export async function completeInvitationAction(input: {
 
   try {
     const res = await completeInvitation(token, name, password);
-    return {
-      success: true,
-      email: res.email,
-    };
+    return { email: res.email };
   } catch (err) {
     return {
-      error: err instanceof Error ? err.message : "Failed to complete account registration.",
+      error: actionErrorMessage(err, "Failed to complete account registration."),
     };
   }
 }

@@ -1,49 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, RotateCcw, Save } from "lucide-react";
+import { Check } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { SaveBar } from "@/components/ui/save-bar";
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import {
   getNavGroupOptions,
   normalizeHiddenNavPaths,
 } from "@/components/app-shell/nav-customization";
 import { saveNavCustomizationAction } from "@/modules/preferences/nav-customization-actions";
-
-function TriStateCheckbox({
-  id,
-  checked,
-  indeterminate,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  checked: boolean;
-  indeterminate: boolean;
-  disabled?: boolean;
-  onChange: () => void;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (inputRef.current) {
-      inputRef.current.indeterminate = indeterminate;
-    }
-  }, [indeterminate]);
-
-  return (
-    <input
-      ref={inputRef}
-      id={id}
-      type="checkbox"
-      checked={checked}
-      disabled={disabled}
-      onChange={onChange}
-      className="size-4 rounded border-border-strong accent-primary cursor-pointer disabled:cursor-not-allowed"
-    />
-  );
-}
 
 /** Manager.io-style workspace navigation visibility configurator with tri-state group toggles. */
 export function NavCustomizationForm({
@@ -78,6 +47,7 @@ export function NavCustomizationForm({
   const dirty =
     currentHidden.length !== savedHidden.length ||
     currentHidden.some((p, idx) => p !== savedHidden[idx]);
+  useUnsavedChanges(dirty);
 
   const toggleGroup = (paths: string[], currentlyAnyVisible: boolean) => {
     setHiddenSet((prev) => {
@@ -149,26 +119,6 @@ export function NavCustomizationForm({
               Show all
             </Button>
           )}
-          {dirty && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={saving}
-              onClick={handleResetUnsaved}
-            >
-              <RotateCcw className="size-3.5" /> Revert
-            </Button>
-          )}
-          <Button
-            type="button"
-            permission="edit"
-            size="sm"
-            disabled={!canEdit || saving || !dirty}
-            onClick={handleSave}
-          >
-            <Save className="size-3.5" /> {saving ? "Saving..." : "Save changes"}
-          </Button>
         </div>
       </div>
 
@@ -191,12 +141,11 @@ export function NavCustomizationForm({
                   htmlFor={groupInputId}
                   className="flex items-center gap-2.5 text-sm font-semibold text-foreground cursor-pointer select-none"
                 >
-                  <TriStateCheckbox
+                  <Checkbox
                     id={groupInputId}
-                    checked={anyChecked}
-                    indeterminate={indeterminate}
+                    checked={indeterminate ? "indeterminate" : anyChecked}
                     disabled={!canEdit}
-                    onChange={() => toggleGroup(paths, anyChecked)}
+                    onCheckedChange={() => toggleGroup(paths, anyChecked)}
                   />
                   <span>{group.label}</span>
                 </label>
@@ -215,13 +164,11 @@ export function NavCustomizationForm({
                         htmlFor={itemId}
                         className="flex items-center gap-2.5 rounded px-1.5 py-1 text-sm text-foreground hover:bg-surface-muted/60 cursor-pointer select-none"
                       >
-                        <input
+                        <Checkbox
                           id={itemId}
-                          type="checkbox"
                           checked={isVisible}
                           disabled={!canEdit}
-                          onChange={() => toggleItem(item.path)}
-                          className="size-4 rounded border-border-strong accent-primary cursor-pointer disabled:cursor-not-allowed"
+                          onCheckedChange={() => toggleItem(item.path)}
                         />
                         <span className={isVisible ? "" : "text-muted-foreground line-through"}>
                           {item.label}
@@ -235,6 +182,8 @@ export function NavCustomizationForm({
           );
         })}
       </div>
+
+      {canEdit ? <SaveBar dirty={dirty} saving={saving} onSave={handleSave} onDiscard={handleResetUnsaved} /> : null}
     </div>
   );
 }

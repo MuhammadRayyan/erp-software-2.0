@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
@@ -28,7 +29,7 @@ export async function saveDebitNoteAction(
     id = saveDebitNote(businessId, user.id, parsed.data, intent, noteId ?? undefined);
   } catch (error) {
     return {
-      error: error instanceof Error ? error.message : "The debit note could not be saved.",
+      error: actionErrorMessage(error, "The debit note could not be saved."),
     };
   }
   revalidatePath(`/b/${businessId}/purchases/debit-notes`);
@@ -48,7 +49,7 @@ export async function duplicateDebitNoteAction(businessId: string, noteId: strin
     id = duplicateDebitNote(businessId, user.id, noteId);
   } catch (error) {
     return {
-      error: error instanceof Error ? error.message : "The debit note could not be duplicated.",
+      error: actionErrorMessage(error, "The debit note could not be duplicated."),
     };
   }
   revalidatePath(`/b/${businessId}/purchases/debit-notes`);
@@ -64,7 +65,7 @@ export async function deleteDebitNoteAction(businessId: string, noteId: string) 
     return {};
   } catch (error) {
     return {
-      error: error instanceof Error ? error.message : "The debit note could not be deleted.",
+      error: actionErrorMessage(error, "The debit note could not be deleted."),
     };
   }
 }
@@ -78,7 +79,7 @@ export async function voidDebitNoteAction(businessId: string, noteId: string) {
     return {};
   } catch (error) {
     return {
-      error: error instanceof Error ? error.message : "The debit note could not be voided.",
+      error: actionErrorMessage(error, "The debit note could not be voided."),
     };
   }
 }
@@ -89,7 +90,7 @@ export async function postDraftDebitNoteAction(businessId: string, noteId: strin
   try {
     postDraftDebitNote(businessId, user.id, noteId);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The debit note could not be posted." };
+    return { error: actionErrorMessage(error, "The debit note could not be posted.") };
   }
   revalidatePath(`/b/${businessId}/purchases/debit-notes`);
   revalidatePath(`/b/${businessId}/purchases/debit-notes/${noteId}`);

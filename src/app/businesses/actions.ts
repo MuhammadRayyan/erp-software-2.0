@@ -12,10 +12,9 @@ import {
   createBusiness,
   deleteBusiness,
   renameBusiness,
-  setBusinessPinned,
 } from "@/core/businesses/business-service";
 
-export type ActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
+import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 
 export async function createBusinessAction(input: unknown): Promise<ActionResult> {
   const user = await requireUser();
@@ -51,7 +50,7 @@ export async function createBusinessAction(input: unknown): Promise<ActionResult
     if (err instanceof Error && (err.message.includes("NEXT_REDIRECT") || (err as any).digest?.startsWith("NEXT_REDIRECT"))) {
       throw err;
     }
-    return { error: err instanceof Error ? err.message : "Failed to create business." };
+    return { error: actionErrorMessage(err, "Failed to create business.") };
   }
 }
 
@@ -62,7 +61,7 @@ export async function renameBusinessAction(businessId: string, name: string): Pr
     revalidatePath("/businesses");
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not rename business" };
+    return { error: actionErrorMessage(error, "Could not rename business") };
   }
 }
 
@@ -87,15 +86,3 @@ export async function deleteBusinessAction(businessId: string): Promise<ActionRe
     return { error: "Could not delete business" };
   }
 }
-
-export async function togglePinBusinessAction(businessId: string, pinned: boolean): Promise<ActionResult> {
-  const user = await requireUser();
-  try {
-    setBusinessPinned(businessId, user.id, pinned);
-    revalidatePath("/businesses");
-    return {};
-  } catch {
-    return { error: "Could not update pinned status" };
-  }
-}
-

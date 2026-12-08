@@ -10,7 +10,7 @@ import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
 export const metadata = {
-  title: "Inventory Locations",
+  title: "Inventory locations",
 };
 
 export default async function InventoryLocationsPage({ params }: { params: Promise<{ businessId: string }> }) {
@@ -22,7 +22,7 @@ export default async function InventoryLocationsPage({ params }: { params: Promi
   return (
     <div className="page-container">
       <PageHeader
-        title="Inventory Locations"
+        title="Inventory locations"
         description="Warehouses, stores, and stock locations."
       >
         <Button permission="create" asChild>
