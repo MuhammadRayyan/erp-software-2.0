@@ -41,7 +41,7 @@ export type AgingRow = {
   total_minor: number;
 };
 
-export type AgingTieOut = {
+type AgingTieOut = {
   controlAccountId: string | null;
   controlAccountName: string | null;
   subledgerMinor: number;
@@ -65,7 +65,7 @@ export type AgingOptions = {
   includeFutureDated?: boolean;
 };
 
-export function resolveAsOfDate(value?: string | null) {
+function resolveAsOfDate(value?: string | null) {
   return validIsoDate(value) ?? getBusinessTodayIso();
 }
 

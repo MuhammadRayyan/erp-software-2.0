@@ -39,7 +39,7 @@ export type StoredLine = BaseStoredLine & {
  *      aligned-ibrp-s-09, which per-line rounding breaks on long invoices.
  * Documents keep the version they were issued with, so they are never recomputed.
  */
-export const CURRENT_CALCULATION_VERSION = 2;
+const CURRENT_CALCULATION_VERSION = 2;
 export type CalculationVersion = 1 | 2;
 
 type Config = {

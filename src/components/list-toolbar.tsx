@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 export { FilterChip } from "@/components/ui/filter-chip";
-export { StatusFilterSelect, type StatusOption } from "@/components/status-filter-select";
+export { StatusFilterSelect } from "@/components/status-filter-select";
 
 /** Primary container for list table filters: search, selects, date range, actions. */
 export function ListToolbar({ children, className }: { children?: ReactNode; className?: string }) {

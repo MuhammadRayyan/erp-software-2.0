@@ -21,11 +21,9 @@ export function ProjectStatusBadge({ status }: { status: ProjectStatus }) {
   return <Badge tone={tones[status]}>{labels[status]}</Badge>;
 }
 
-export function projectStatusLabel(status: ProjectStatus) { return labels[status]; }
-
 import type { ProjectCustomerRole } from "./project-input";
 
-export const customerRoleLabels: Record<ProjectCustomerRole, string> = {
+const customerRoleLabels: Record<ProjectCustomerRole, string> = {
   primary_client: "Primary Client",
   co_client: "Co-Client",
   joint_venture: "Joint Venture Partner",
@@ -35,7 +33,7 @@ export const customerRoleLabels: Record<ProjectCustomerRole, string> = {
   consultant: "Consultant / Rep",
 };
 
-export const customerRoleTones: Record<ProjectCustomerRole, "neutral" | "info" | "warning" | "success" | "danger"> = {
+const customerRoleTones: Record<ProjectCustomerRole, "neutral" | "info" | "warning" | "success" | "danger"> = {
   primary_client: "info",
   co_client: "neutral",
   joint_venture: "warning",
@@ -47,8 +45,4 @@ export const customerRoleTones: Record<ProjectCustomerRole, "neutral" | "info" |
 
 export function ProjectCustomerRoleBadge({ role }: { role: ProjectCustomerRole }) {
   return <Badge tone={customerRoleTones[role] ?? "neutral"}>{customerRoleLabels[role] ?? role}</Badge>;
-}
-
-export function projectCustomerRoleLabel(role: ProjectCustomerRole) {
-  return customerRoleLabels[role] ?? role;
 }

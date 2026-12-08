@@ -28,7 +28,7 @@ const INDICATOR_CLASS: Record<NonNullable<DocumentViewTab["indicator"]>, string>
 };
 
 /** The query parameter that holds the open tab, so links (and reloads) can open a specific tab. */
-export const DOCUMENT_TAB_PARAM = "tab";
+const DOCUMENT_TAB_PARAM = "tab";
 
 export interface DocumentViewLayoutProps {
   data: DocumentTemplateData;

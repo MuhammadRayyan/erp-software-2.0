@@ -18,7 +18,7 @@ import { bouncePdcAction, cancelPdcAction, clearPdcAction, deletePdcAction, depo
 type ChequeAction = "deposit" | "clear" | "bounce" | "edit" | "cancel" | "delete";
 
 /** What can be done next, in lifecycle order: deposit → clear or bounce. */
-export function availableChequeActions(pdc: Pick<PdcRecord, "status" | "isLegacy">): ChequeAction[] {
+function availableChequeActions(pdc: Pick<PdcRecord, "status" | "isLegacy">): ChequeAction[] {
   if (pdc.status === "held") {
     // Cheques booked to the ledger when received can only be cancelled, not edited or deleted.
     return pdc.isLegacy ? ["deposit", "cancel"] : ["deposit", "edit", "cancel", "delete"];

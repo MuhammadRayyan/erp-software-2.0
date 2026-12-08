@@ -2,13 +2,10 @@ import { z } from "zod";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import { positiveMoneySchema } from "@/core/validation/document-schemas";
 
-export const receiptAllocationInputSchema = z.object({
+const receiptAllocationInputSchema = z.object({
   invoiceId: z.string().uuid("Choose an invoice"),
   amount: positiveMoneySchema,
 });
-
-export type ReceiptAllocationInput = z.input<typeof receiptAllocationInputSchema>;
-export type ReceiptAllocationData = z.output<typeof receiptAllocationInputSchema>;
 
 export const receiptInputSchema = z
   .object({
@@ -35,7 +32,6 @@ export const receiptInputSchema = z
   });
 
 export type ReceiptInput = z.input<typeof receiptInputSchema>;
-export type ReceiptData = z.output<typeof receiptInputSchema>;
 
 export const applyReceiptCreditInputSchema = z.object({
   receiptId: z.string().uuid("Choose a receipt"),
@@ -44,4 +40,3 @@ export const applyReceiptCreditInputSchema = z.object({
 });
 
 export type ApplyReceiptCreditInput = z.input<typeof applyReceiptCreditInputSchema>;
-export type ApplyReceiptCreditData = z.output<typeof applyReceiptCreditInputSchema>;

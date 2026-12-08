@@ -208,11 +208,6 @@ export function getCreditState(sqlite: Database.Database, side: PartySide, kind:
   return row ? toState(kind, row) : null;
 }
 
-export function getNoteCreditState(sqlite: Database.Database, side: PartySide, noteId: string): NoteCreditState | null {
-  const state = getCreditState(sqlite, side, "note", noteId);
-  return state ? { ...state, noteId } : null;
-}
-
 /** Posted receipts/payments and notes of a party that still carry unallocated credit, oldest first. */
 export function listPartyCredits(
   businessId: string,
@@ -255,12 +250,6 @@ export function noteCreditInUse(sqlite: Database.Database, side: PartySide, note
     SELECT 1 FROM ${t.refundTable} WHERE ${t.refundNoteColumn} = ? AND document_status = 'posted' LIMIT 1
   `).get(noteId);
   return Boolean(applied || refunded);
-}
-
-/** Posted refunds paid out of (or received against) a receipt / supplier payment. */
-export function paymentHasPostedRefunds(sqlite: Database.Database, side: PartySide, paymentId: string) {
-  const t = sideSql[side];
-  return Boolean(sqlite.prepare(`SELECT 1 FROM ${t.refundTable} WHERE ${t.refundPaymentColumn} = ? AND document_status = 'posted' LIMIT 1`).get(paymentId));
 }
 
 function nextRefundNumber(sqlite: Database.Database, table: "customer_refunds" | "supplier_refunds", prefix: string) {
@@ -695,7 +684,6 @@ export type CreditActivity = {
   applications: Array<{ allocationId: string; documentId: string; documentNumber: string; date: string; amountMinor: number; isSource: boolean }>;
   removals: Array<{ id: string; documentId: string; documentNumber: string; amountMinor: number; removedAt: string }>;
 };
-export type NoteCreditActivity = CreditActivity;
 
 /** Applications, refunds and removed applications of one credit source, for its page. */
 export function getCreditActivity(businessId: string, userId: string, side: PartySide, kind: CreditSourceKind, sourceId: string): CreditActivity {
@@ -739,10 +727,6 @@ export function getCreditActivity(businessId: string, userId: string, side: Part
   };
 }
 
-export function getNoteCreditActivity(businessId: string, userId: string, side: PartySide, noteId: string): CreditActivity {
-  return getCreditActivity(businessId, userId, side, "note", noteId);
-}
-
 /** Everything a source document's page needs to show and act on its credit. */
 export function getCreditPanelData(businessId: string, userId: string, side: PartySide, kind: CreditSourceKind, sourceId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -777,7 +761,7 @@ function documentsAppliedBy(sqlite: Database.Database, side: PartySide, kind: Cr
 }
 
 /** Open posted documents of a party in one currency, for the apply-credit picker. */
-export function listOpenDocumentsForCredit(businessId: string, userId: string, side: PartySide, partyId: string, currencyCode: string) {
+function listOpenDocumentsForCredit(businessId: string, userId: string, side: PartySide, partyId: string, currencyCode: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const t = sideSql[side];
   const config = side === "customer" ? receiptConfig : supplierPaymentConfig;

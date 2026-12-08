@@ -146,7 +146,7 @@ function canBeSubmessage(buf: Buffer): boolean {
   return field > 0 && field < 100 && (wire === 0 || wire === 2 || wire === 1 || wire === 5);
 }
 
-export function formatDotNetGuid(buf: Buffer): string {
+function formatDotNetGuid(buf: Buffer): string {
   if (buf.length !== 16) return "";
   const d1 = buf.readUInt32LE(0).toString(16).padStart(8, "0");
   const d2 = buf.readUInt16LE(4).toString(16).padStart(4, "0");
@@ -165,7 +165,7 @@ export function resolveGuidSubmessage(rawHex1: string, rawHex2: string): string 
 /**
  * Decodes Zigzag encoded integer representing days since Unix Epoch (1970-01-01) into ISO YYYY-MM-DD.
  */
-export function unzigzag(n: number): number {
+function unzigzag(n: number): number {
   return (n >>> 1) ^ -(n & 1);
 }
 

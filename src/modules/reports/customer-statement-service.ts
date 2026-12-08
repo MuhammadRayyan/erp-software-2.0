@@ -2,7 +2,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { resolveBaseCurrencyCode } from "./currency-fallback";
 import { getBusinessTodayIso } from "@/core/format";
 
-export type CustomerStatementRow = {
+type CustomerStatementRow = {
   date: string;
   entry_number: string;
   source_type: string;

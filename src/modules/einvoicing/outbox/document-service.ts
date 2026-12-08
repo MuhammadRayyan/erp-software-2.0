@@ -56,7 +56,7 @@ export type ValidationRecord = {
 export const JOB_VALIDATE = "einvoice.validate";
 export const JOB_SUBMIT = "einvoice.submit";
 export const JOB_POLL = "einvoice.poll";
-export const EINVOICE_JOB_KINDS = [JOB_VALIDATE, JOB_SUBMIT, JOB_POLL];
+const EINVOICE_JOB_KINDS = [JOB_VALIDATE, JOB_SUBMIT, JOB_POLL];
 
 /** The background actor recorded in the activity log for queue work. */
 export const SYSTEM_ACTOR = { userId: "system", userName: "E-invoicing", userEmail: "system" };
@@ -71,7 +71,7 @@ export function parseValidation(json: string | null | undefined): ValidationReco
   }
 }
 
-export function payloadHash(xml: string) {
+function payloadHash(xml: string) {
   return createHash("sha256").update(xml, "utf8").digest("hex");
 }
 

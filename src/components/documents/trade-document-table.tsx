@@ -42,7 +42,7 @@ export type TradeDocumentRow = {
 };
 
 /** A "make something from this" link in the row menu (convert, bill, receive…). */
-export type TradeDocumentRowLink = {
+type TradeDocumentRowLink = {
   label: string;
   /** Path inside the business, e.g. `/sales/orders/new?quoteId=…`. */
   href: (row: TradeDocumentRow) => string;

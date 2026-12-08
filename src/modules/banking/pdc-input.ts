@@ -1,10 +1,9 @@
 import { z } from "zod";
 
-export const pdcDirections = ["receivable", "payable"] as const;
+const pdcDirections = ["receivable", "payable"] as const;
 export type PdcDirection = (typeof pdcDirections)[number];
 
-export const pdcStatuses = ["held", "deposited", "cleared", "bounced", "cancelled"] as const;
-export type PdcStatus = (typeof pdcStatuses)[number];
+export type PdcStatus = "held" | "deposited" | "cleared" | "bounced" | "cancelled";
 
 /**
  * post_dated: dated in the future, banked on/after its date.

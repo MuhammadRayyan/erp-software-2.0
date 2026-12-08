@@ -3,7 +3,7 @@
  * PINT AE code list (transactiontype.gc), stored on sales documents as JSON in
  * `einvoice_transaction_flags_json`.
  */
-export const TRANSACTION_FLAG_KEYS = [
+const TRANSACTION_FLAG_KEYS = [
   "freeTradeZone",
   "deemedSupply",
   "marginScheme",
@@ -13,7 +13,7 @@ export const TRANSACTION_FLAG_KEYS = [
   "eCommerce",
   "export",
 ] as const;
-export type TransactionFlagKey = (typeof TRANSACTION_FLAG_KEYS)[number];
+type TransactionFlagKey = (typeof TRANSACTION_FLAG_KEYS)[number];
 export type TransactionFlags = Record<TransactionFlagKey, boolean>;
 
 export const STANDARD_TRANSACTION = "00000000";

@@ -12,7 +12,7 @@ import {
   lineCustomFieldsSchema,
 } from "@/core/validation/document-schemas";
 
-export const purchaseQuoteLineSchema = z.object({
+const purchaseQuoteLineSchema = z.object({
   itemId: itemIdField,
   description: z.string().trim().min(1, "Enter a description").max(300),
   quantity: quantitySchema,

@@ -36,7 +36,7 @@ import {
 } from "@/modules/email/system-email-service";
 
 
-export type UserInvitationStatus = "registered" | "invited" | "suspended";
+type UserInvitationStatus = "registered" | "invited" | "suspended";
 
 export function listBusinessUsers(businessId: string, adminUserId: string) {
   const access = getBusinessAccess(businessId, adminUserId);

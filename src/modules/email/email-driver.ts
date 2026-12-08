@@ -8,7 +8,7 @@ import { getPlatformSmtpConfig } from "./platform-email-store";
 
 export { formatMailbox, joinMailboxes, parseMailboxes };
 
-export const logDriver: EmailDriver = {
+const logDriver: EmailDriver = {
   name: "log",
   async send(input: SendEmailInput) {
     void input;
@@ -45,7 +45,7 @@ export function createNodemailerTransporter(config: SmtpTransportConfig, options
   });
 }
 
-export async function dispatchNodemailerMail(
+async function dispatchNodemailerMail(
   transporter: ReturnType<typeof createNodemailerTransporter>,
   input: SendEmailInput,
   driverLabel: "Business SMTP" | "Platform SMTP" | "SMTP",

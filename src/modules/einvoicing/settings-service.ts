@@ -107,7 +107,7 @@ export type EInvoiceSettingsInput = z.input<typeof eInvoiceSettingsInputSchema>;
  * documents to Ready under the new one, keeping their attempt log
  * (plan 6.2 step 10). Production statuses are never reset (DB trigger too).
  */
-export function resetDocumentsForEnvironmentChange(sqlite: Database.Database, from: EInvoiceEnvironment, to: EInvoiceEnvironment, now = new Date()) {
+function resetDocumentsForEnvironmentChange(sqlite: Database.Database, from: EInvoiceEnvironment, to: EInvoiceEnvironment, now = new Date()) {
   if (from === to) return { reset: 0, moved: 0 };
   const nowIso = now.toISOString();
   let reset = 0;

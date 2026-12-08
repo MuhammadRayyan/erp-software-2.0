@@ -335,7 +335,7 @@ export function listAllSupplierPayments(businessId: string, userId: string, filt
   `).all(...values) as SupplierPaymentListRow[];
 }
 
-export type SupplierPaymentDetailRecord = {
+type SupplierPaymentDetailRecord = {
   id: string;
   payment_number: string;
   supplier_id: string;

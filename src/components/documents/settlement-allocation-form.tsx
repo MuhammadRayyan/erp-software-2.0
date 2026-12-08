@@ -31,7 +31,7 @@ import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, focusFirstInvalidField } from "@/lib/form-errors";
 
 /** `currencyCode` is set for foreign-currency bank accounts, which only settle their own currency. */
-export type SettlementOption = { id: string; name: string; currencyCode?: string | null };
+type SettlementOption = { id: string; name: string; currencyCode?: string | null };
 
 export type SettlementFormValues = {
   counterpartyId: string;
@@ -47,7 +47,7 @@ export type SettlementFormValues = {
   allocations: Record<string, string>;
 };
 
-export type SettlementSubmitResult = {
+type SettlementSubmitResult = {
   error?: string;
   fieldErrors?: Record<string, string[]>;
 };

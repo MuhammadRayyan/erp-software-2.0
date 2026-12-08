@@ -25,12 +25,3 @@ export async function showSetupChecklistAction(businessId: string) {
   showSetupChecklist(businessId, await signedIn(businessId));
   revalidatePath(`/b/${businessId}/overview`);
 }
-
-export type SetupStatus =
-  | { show: false }
-  | {
-      show: true;
-      doneCount: number;
-      requiredCount: number;
-      steps: { key: string; title: string; description: string; path: string; done: boolean; optional?: boolean }[];
-    };

@@ -32,11 +32,11 @@ import {
 import { convertToBase } from "@/modules/currency/conversion";
 import { getBaseCurrency } from "@/modules/currency/currency";
 
-export type { InventoryDocumentIntent, InventoryDocumentStatus } from "./inventory-document";
+export type { InventoryDocumentIntent } from "./inventory-document";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 
-export type StoredLine = BaseStoredLine & {
+type StoredLine = BaseStoredLine & {
   purchaseInvoiceLineId: string | null;
   itemId: string;
   unitCostMinor: number;
@@ -114,7 +114,7 @@ function postMovements(
   }
 }
 
-export const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { item_id: string; location_id: string }[]> = {
+const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { item_id: string; location_id: string }[]> = {
   sourceType: "goods_receipt",
   label: "Goods Receipt",
   pluralLabel: "Goods Receipts",

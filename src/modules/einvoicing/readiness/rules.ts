@@ -13,7 +13,7 @@ import { meetsPintAeTrnRule } from "@/modules/tax/trn-validation";
  *
  * `error` issues make a document NeedsData. `warning` issues never block.
  */
-export type ReadinessSeverity = "error" | "warning";
+type ReadinessSeverity = "error" | "warning";
 export type ReadinessFixTarget = "business-profile" | "tax-settings" | "einvoice-settings" | "customer" | "item" | "tax-code" | "unit" | "bank-account" | "document";
 
 export type ReadinessIssue = {

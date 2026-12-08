@@ -31,7 +31,7 @@ export interface ActionDefinition {
 }
 
 /** Module-specific actions outside the standard set. */
-export const EXTRA_ACTION_DEFINITIONS: Record<string, { label: string; description: string }> = {
+const EXTRA_ACTION_DEFINITIONS: Record<string, { label: string; description: string }> = {
   submit: { label: "Submit", description: "Send e-invoices to the service provider and retry failed ones" },
   configure: { label: "Configure", description: "Change e-invoicing settings and provider credentials" },
 };

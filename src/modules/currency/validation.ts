@@ -38,7 +38,7 @@ export function storedRateSnapshot(
   };
 }
 
-export function isVatRelevant(
+function isVatRelevant(
   sqlite: Database.Database,
   taxCodeIds: readonly string[],
 ) {

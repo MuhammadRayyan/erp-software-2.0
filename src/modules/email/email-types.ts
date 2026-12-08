@@ -1,7 +1,5 @@
 import type { SentEmailRelatedEntityType, SentEmailStatus } from "@/core/db/business-schema";
 
-export type { SentEmailRelatedEntityType, SentEmailStatus };
-
 export interface EmailRecipient {
   /** Display name (optional). */
   name?: string;

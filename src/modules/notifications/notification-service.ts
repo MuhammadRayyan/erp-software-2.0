@@ -51,7 +51,7 @@ function mapRow(row: Record<string, unknown>): NotificationRecord {
   };
 }
 
-export function insertNotification(
+function insertNotification(
   sqlite: Database.Database,
   input: {
     recipientUserId: string;
@@ -93,7 +93,7 @@ export function insertNotification(
   return id;
 }
 
-export function resolveEligibleApprovers(
+function resolveEligibleApprovers(
   businessId: string,
   module: ModuleKey,
   requiredAction: ActionKey = "approve",

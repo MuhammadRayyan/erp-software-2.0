@@ -17,8 +17,8 @@
  */
 export const CANONICAL_VERSION = 1;
 
-export type PintVatCategory = "S" | "Z" | "E" | "O" | "AE";
-export type DocumentKind = "invoice" | "credit_note";
+type PintVatCategory = "S" | "Z" | "E" | "O" | "AE";
+type DocumentKind = "invoice" | "credit_note";
 /** 380 tax invoice, 381 tax credit note, 480 / 81 out-of-scope invoice / credit note. */
 export type DocumentTypeCode = "380" | "381" | "480" | "81";
 
@@ -32,7 +32,7 @@ export type CanonicalAddress = {
   countryCode: string | null;
 };
 
-export type CanonicalLegalRegistration = {
+type CanonicalLegalRegistration = {
   id: string;
   /** BTAE-15 / BTAE-16: TL, EID, PAS, CD (buyer also CL). */
   type: string | null;

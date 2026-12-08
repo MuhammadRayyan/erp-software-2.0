@@ -16,6 +16,15 @@
   "ignore": [
     "src/modules/einvoicing/domain/codelists/generated/**"
   ],
+  "ignoreIssues": {
+    // Drizzle schema: every table is passed as `import * as schema` to drizzle({ schema }), so all exports are used.
+    "src/core/db/business-schema.ts": ["exports", "types"],
+    // Migration code is append-only history and is not edited for export hygiene.
+    "src/core/db/business-migrations.ts": ["exports"],
+    "src/core/db/migrations/**": ["exports"],
+    // Shared Playwright helpers: kept as a toolkit for specs.
+    "tests/e2e/helpers/**": ["exports"]
+  },
   "ignoreDependencies": [
     "xslt3",
     "tailwindcss"

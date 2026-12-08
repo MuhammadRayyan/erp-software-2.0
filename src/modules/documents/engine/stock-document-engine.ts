@@ -85,7 +85,7 @@ export type StockDocumentConfig<Data extends StockInput, Line extends StockLineB
   afterVoidMovements?: (sqlite: Sqlite, header: VoidHeader & { id: string }) => void;
 };
 
-export type VoidLine = {
+type VoidLine = {
   id: string;
   item_id: string;
   quantity_micros: number;
@@ -93,7 +93,7 @@ export type VoidLine = {
   unit_cost_micros: number | null;
   value_delta_minor: number | null;
 };
-export type VoidHeader = {
+type VoidHeader = {
   number: string;
   date: string;
   location_id: string;

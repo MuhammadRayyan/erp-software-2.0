@@ -81,7 +81,7 @@ function wordBulletStyle(marker: string): string {
   return "";
 }
 
-export function wordListsToHtml(html: string): string {
+function wordListsToHtml(html: string): string {
   if (!/mso-list|MsoListParagraph/i.test(html) || typeof DOMParser === "undefined") return html;
   const doc = new DOMParser().parseFromString(html, "text/html");
   const isListItem = (element: Element) => element.tagName === "P" && (/MsoListParagraph/i.test(element.className) || /mso-list:\s*l\d/i.test(element.getAttribute("style") ?? ""));

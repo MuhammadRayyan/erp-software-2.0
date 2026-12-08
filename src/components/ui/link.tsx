@@ -23,7 +23,7 @@ function canPrefetch(href: LinkProps["href"]): boolean {
  * Preloaded pages are reused for at most `experimental.staleTimes.static` seconds
  * (next.config.ts), and any save that revalidates clears them.
  */
-export function Link({ href, prefetch, onMouseEnter, onMouseLeave, onFocus, onTouchStart, ...props }: LinkProps) {
+function Link({ href, prefetch, onMouseEnter, onMouseLeave, onFocus, onTouchStart, ...props }: LinkProps) {
   const [intent, setIntent] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const enabled = prefetch !== false && canPrefetch(href);

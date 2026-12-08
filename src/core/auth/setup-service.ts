@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import { getSystemSqlite } from "@/core/db/system";
 
-export function getSystemUserCount(): number {
+function getSystemUserCount(): number {
   try {
     const sqlite = getSystemSqlite();
     const row = sqlite.prepare("SELECT count(*) as count FROM user").get() as { count: number } | undefined;

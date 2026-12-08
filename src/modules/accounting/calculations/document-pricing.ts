@@ -34,7 +34,7 @@ export type PricingLine = {
   groupKey: string;
 };
 
-export type PricedLine = {
+type PricedLine = {
   netAmountMinor: number;
   taxAmountMinor: number;
   grossAmountMinor: number;
@@ -68,7 +68,7 @@ export function normalizeDocumentDiscount(type: unknown, value: unknown): Docume
 }
 
 /** The document discount amount for the summed line bases (same parsing and cap as line discounts). */
-export function resolveDocumentDiscountMinor(baseTotalMinor: number, discount: DocumentDiscount, minorUnit: number) {
+function resolveDocumentDiscountMinor(baseTotalMinor: number, discount: DocumentDiscount, minorUnit: number) {
   if (discount.type === "none" || baseTotalMinor <= 0) return 0;
   return calculateDiscount(baseTotalMinor, discount.type, discount.value, minorUnit);
 }

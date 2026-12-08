@@ -29,7 +29,7 @@ type Sqlite = Database.Database;
 
 export type FxRevaluationKind = "receivable" | "customer_credit" | "payable" | "supplier_credit" | "bank";
 
-export type FxRevaluationLine = {
+type FxRevaluationLine = {
   kind: FxRevaluationKind;
   sourceType: string;
   sourceId: string;
@@ -249,7 +249,7 @@ function normalizeRates(rates: Record<string, string>) {
   return normalized;
 }
 
-export function computeFxRevaluation(sqlite: Sqlite, date: string, inputRates: Record<string, string>): FxRevaluationPreview {
+function computeFxRevaluation(sqlite: Sqlite, date: string, inputRates: Record<string, string>): FxRevaluationPreview {
   const revaluationDate = isoDate.parse(date);
   const rates = normalizeRates(inputRates);
   const base = getBaseCurrency(sqlite);
@@ -450,7 +450,7 @@ export function voidFxRevaluation(businessId: string, userId: string, revaluatio
   });
 }
 
-export type FxRevaluationRun = {
+type FxRevaluationRun = {
   id: string; revaluation_number: string; date: string; reversal_date: string; rates_json: string;
   net_adjustment_minor: number; status: "posted" | "void"; notes: string | null;
   created_at: string; voided_at: string | null; line_count: number;

@@ -16,9 +16,9 @@ export const MOCK_SCENARIOS = [
   { value: "transport_error", label: "Transport error", description: "The provider cannot be reached; the queue retries with backoff." },
   { value: "flaky", label: "Transport error, then accepted", description: "The first attempt is lost in transit; the automatic retry is accepted." },
 ] as const;
-export type MockScenario = (typeof MOCK_SCENARIOS)[number]["value"];
+type MockScenario = (typeof MOCK_SCENARIOS)[number]["value"];
 
-export function isMockScenario(value: unknown): value is MockScenario {
+function isMockScenario(value: unknown): value is MockScenario {
   return typeof value === "string" && MOCK_SCENARIOS.some((scenario) => scenario.value === value);
 }
 

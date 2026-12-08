@@ -68,14 +68,14 @@ function deleteToken(kind: TokenKind, token: string) {
 }
 
 
-export interface InvitationPayload {
+interface InvitationPayload {
   userId: string;
   /** null for an account-owner invite sent by the platform admin (no business yet). */
   businessId: string | null;
   email: string;
 }
 
-export interface PasswordResetPayload {
+interface PasswordResetPayload {
   userId: string;
   email: string;
   businessId?: string;
@@ -84,7 +84,7 @@ export interface PasswordResetPayload {
 /**
  * Generate a cryptographically secure token and persist in verification table.
  */
-export function createInvitationToken(userId: string, businessId: string | null, email: string): string {
+function createInvitationToken(userId: string, businessId: string | null, email: string): string {
   const token = crypto.randomBytes(32).toString("hex");
   const identifier = tokenIdentifier("invite", token);
   const now = Date.now();

@@ -16,7 +16,7 @@ const cardIcons = {
   approvals: ShieldCheck,
 } as const;
 
-export type KpiCardIcon = keyof typeof cardIcons;
+type KpiCardIcon = keyof typeof cardIcons;
 
 export type KpiCardData = {
   id: string;

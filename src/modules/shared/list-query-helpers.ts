@@ -2,7 +2,7 @@ import type Database from "better-sqlite3";
 import { normalizeInvoiceStatusToken, type ListSortDir } from "@/lib/list-query-params";
 import { validIsoDate } from "@/core/dates";
 
-export type CurrencyBucketTotal = {
+type CurrencyBucketTotal = {
   currencyCode: string;
   currencyMinorUnit: number;
   totalMinor: number;
@@ -41,7 +41,7 @@ export function clampPositiveInt(value: number | undefined, fallback: number, ma
  * Escape `%`, `_`, and `\` so SQLite `LIKE ... ESCAPE '\'` searches treat user
  * input as a literal substring match.
  */
-export function escapeSqlLike(term: string): string {
+function escapeSqlLike(term: string): string {
   return term.replace(/[\\%_]/g, "\\$&");
 }
 
