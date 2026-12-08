@@ -1,12 +1,18 @@
 "use server";
 
-import { actionErrorMessage } from "@/lib/action-result";
 import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
+import {
+  APPROVALS_AND_OVERVIEW,
+  actionErrorMessage,
+  businessPath,
+  documentUrl,
+  revalidateBusinessDocument,
+  savedDocumentNotice,
+} from "@/modules/documents/engine/document-action-helpers";
 import { invoiceInputSchema } from "./invoice-input";
 import {
   createInvoice,
@@ -32,6 +38,7 @@ export type InvoiceActionResult = {
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 const customFieldValuesSchema = z.record(z.string(), z.string()).optional();
 
+const SECTION = "sales/invoices";
 
 export async function createInvoiceAction(
   businessId: string,
@@ -55,25 +62,19 @@ export async function createInvoiceAction(
   }
   const created = getInvoice(businessId, user.id, invoiceId);
   const status = created?.invoice.documentStatus;
-  const notice =
-    status === "pending_approval"
-      ? "Submitted for approval"
-      : status === "posted"
-        ? parsed.data.applyAvailableCredit
-          ? "Invoice posted & advance credit applied"
-          : "Invoice posted"
-        : "Draft saved";
-  revalidatePath(`/b/${businessId}/sales/invoices`);
-  revalidatePath(`/b/${businessId}/sales/invoices/${invoiceId}`);
-  revalidatePath(`/b/${businessId}/approvals`);
-  revalidatePath(`/b/${businessId}/overview`);
+  const notice = savedDocumentNotice(status, {
+    posted: parsed.data.applyAvailableCredit ? "Invoice posted & advance credit applied" : "Invoice posted",
+    draft: "Draft saved",
+  });
+  revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
+  const basePath = businessPath(businessId, SECTION);
   if (afterSave === "new") {
-    redirect(`/b/${businessId}/sales/invoices/new?notice=${encodeURIComponent(notice)}&fresh=${Date.now()}`);
+    redirect(documentUrl(`${basePath}/new`, { notice, fresh: Date.now() }));
   }
   if (afterSave === "email" && status === "posted") {
-    redirect(`/b/${businessId}/sales/invoices/${invoiceId}?composeEmail=1&notice=${encodeURIComponent(notice)}`);
+    redirect(documentUrl(`${basePath}/${invoiceId}`, { composeEmail: 1, notice }));
   }
-  redirect(`/b/${businessId}/sales/invoices/${invoiceId}?notice=${encodeURIComponent(notice)}`);
+  redirect(documentUrl(`${basePath}/${invoiceId}`, { notice }));
 }
 
 export async function updateInvoiceAction(
@@ -96,18 +97,9 @@ export async function updateInvoiceAction(
     return { error: actionErrorMessage(error, "The invoice could not be updated. Your entries are still here.") };
   }
   const updated = getInvoice(businessId, user.id, invoiceId);
-  const status = updated?.invoice.documentStatus;
-  const notice =
-    status === "pending_approval"
-      ? "Submitted for approval"
-      : status === "posted"
-        ? "Invoice posting updated"
-        : "Draft updated";
-  revalidatePath(`/b/${businessId}/sales/invoices`);
-  revalidatePath(`/b/${businessId}/sales/invoices/${invoiceId}`);
-  revalidatePath(`/b/${businessId}/approvals`);
-  revalidatePath(`/b/${businessId}/overview`);
-  redirect(`/b/${businessId}/sales/invoices/${invoiceId}?notice=${encodeURIComponent(notice)}`);
+  const notice = savedDocumentNotice(updated?.invoice.documentStatus, { posted: "Invoice posting updated", draft: "Draft updated" });
+  revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
+  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${invoiceId}`, { notice }));
 }
 
 export async function postInvoiceAction(
@@ -121,10 +113,7 @@ export async function postInvoiceAction(
       await requirePermission(businessId, "sales", "post");
     }
     const documentStatus = postInvoice(businessId, user.id, invoiceId, intent);
-    revalidatePath(`/b/${businessId}/sales/invoices`);
-    revalidatePath(`/b/${businessId}/sales/invoices/${invoiceId}`);
-    revalidatePath(`/b/${businessId}/approvals`);
-    revalidatePath(`/b/${businessId}/overview`);
+    revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
     return { documentStatus };
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be posted.") };
@@ -135,7 +124,7 @@ export async function deleteInvoiceAction(businessId: string, invoiceId: string)
   try {
     const { user } = await requirePermission(businessId, "sales", "delete");
     deleteInvoice(businessId, user.id, invoiceId);
-    revalidatePath(`/b/${businessId}/sales/invoices`);
+    revalidateBusinessDocument(businessId, SECTION);
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be deleted.") };
@@ -150,16 +139,16 @@ export async function duplicateInvoiceAction(businessId: string, invoiceId: stri
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be duplicated.") };
   }
-  revalidatePath(`/b/${businessId}/sales/invoices`);
-  revalidatePath(`/b/${businessId}/sales/invoices/${duplicateId}`);
-  redirect(`/b/${businessId}/sales/invoices/${duplicateId}?notice=${encodeURIComponent("Invoice duplicated as draft")}`);
+  revalidateBusinessDocument(businessId, SECTION, [duplicateId]);
+  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${duplicateId}`, { notice: "Invoice duplicated as draft" }));
 }
 
 export async function voidInvoiceAction(businessId: string, invoiceId: string) {
   const { user } = await requirePermission(businessId, "sales", "delete");
   try {
     voidInvoice(businessId, user.id, invoiceId);
-    revalidatePath(`/b/${businessId}/sales/invoices/${invoiceId}`);
+    // The list is revalidated too (it shows the voided status).
+    revalidateBusinessDocument(businessId, SECTION, [invoiceId]);
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be voided.") };
@@ -170,8 +159,7 @@ export async function cancelInvoiceWithCreditNoteAction(businessId: string, invo
   const { user } = await requirePermission(businessId, "sales", "post");
   try {
     const creditNoteId = cancelInvoiceWithCreditNote(businessId, user.id, invoiceId);
-    revalidatePath(`/b/${businessId}/sales/invoices/${invoiceId}`);
-    revalidatePath(`/b/${businessId}/sales/credit-notes`);
+    revalidateBusinessDocument(businessId, SECTION, [invoiceId], ["sales/credit-notes"]);
     return { creditNoteId };
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be cancelled.") };
@@ -188,22 +176,20 @@ export async function batchPostInvoicesAction(
     await requirePermission(businessId, "sales", "post");
   }
   const result = batchPostInvoices(businessId, user.id, invoiceIds, intent);
-  revalidatePath(`/b/${businessId}/sales/invoices`);
-  revalidatePath(`/b/${businessId}/approvals`);
-  revalidatePath(`/b/${businessId}/overview`);
+  revalidateBusinessDocument(businessId, SECTION, [], APPROVALS_AND_OVERVIEW);
   return result;
 }
 
 export async function batchVoidInvoicesAction(businessId: string, invoiceIds: string[]): Promise<BatchActionResult> {
   const { user } = await requirePermission(businessId, "sales", "delete");
   const result = batchVoidInvoices(businessId, user.id, invoiceIds);
-  revalidatePath(`/b/${businessId}/sales/invoices`);
+  revalidateBusinessDocument(businessId, SECTION);
   return result;
 }
 
 export async function batchDeleteInvoicesAction(businessId: string, invoiceIds: string[]): Promise<BatchActionResult> {
   const { user } = await requirePermission(businessId, "sales", "delete");
   const result = batchDeleteInvoices(businessId, user.id, invoiceIds);
-  revalidatePath(`/b/${businessId}/sales/invoices`);
+  revalidateBusinessDocument(businessId, SECTION);
   return result;
 }

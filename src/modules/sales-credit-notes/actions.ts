@@ -1,15 +1,21 @@
 "use server";
 
-import { actionErrorMessage } from "@/lib/action-result";
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
+import {
+  actionErrorMessage,
+  businessPath,
+  documentUrl,
+  revalidateBusinessDocument,
+} from "@/modules/documents/engine/document-action-helpers";
 import { creditNoteInputSchema } from "./credit-note-input";
 import { deleteCreditNote, duplicateCreditNote, saveCreditNote, voidCreditNote, type CreditNoteIntent, postDraftCreditNote } from "./credit-note-service";
 
 import { formatZodFieldErrors } from "@/lib/zod-errors";
 
 export type CreditNoteActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
+
+const SECTION = "sales/credit-notes";
 
 export async function saveCreditNoteAction(
   businessId: string,
@@ -28,10 +34,8 @@ export async function saveCreditNoteAction(
   } catch (error) {
     return { error: actionErrorMessage(error, "The credit note could not be saved.") };
   }
-  revalidatePath(`/b/${businessId}/sales/credit-notes`);
-  if (noteId) revalidatePath(`/b/${businessId}/sales/credit-notes/${noteId}`);
-  revalidatePath(`/b/${businessId}/sales/credit-notes/${id}`);
-  redirect(`/b/${businessId}/sales/credit-notes/${id}?notice=${intent === "post" ? "Credit note posted" : "Draft saved"}`);
+  revalidateBusinessDocument(businessId, SECTION, [noteId, id]);
+  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: intent === "post" ? "Credit note posted" : "Draft saved" }));
 }
 
 export async function duplicateCreditNoteAction(businessId: string, noteId: string) {
@@ -42,16 +46,15 @@ export async function duplicateCreditNoteAction(businessId: string, noteId: stri
   } catch (error) {
     return { error: actionErrorMessage(error, "The credit note could not be duplicated.") };
   }
-  revalidatePath(`/b/${businessId}/sales/credit-notes`);
-  revalidatePath(`/b/${businessId}/sales/credit-notes/${id}`);
-  redirect(`/b/${businessId}/sales/credit-notes/${id}?notice=Credit note duplicated as draft`);
+  revalidateBusinessDocument(businessId, SECTION, [id]);
+  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Credit note duplicated as draft" }));
 }
 
 export async function deleteCreditNoteAction(businessId: string, noteId: string) {
   const { user } = await requirePermission(businessId, "sales", "delete");
   try {
     deleteCreditNote(businessId, user.id, noteId);
-    revalidatePath(`/b/${businessId}/sales/credit-notes`);
+    revalidateBusinessDocument(businessId, SECTION);
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The credit note could not be deleted.") };
@@ -62,8 +65,7 @@ export async function voidCreditNoteAction(businessId: string, noteId: string) {
   const { user } = await requirePermission(businessId, "sales", "delete");
   try {
     voidCreditNote(businessId, user.id, noteId);
-    revalidatePath(`/b/${businessId}/sales/credit-notes`);
-    revalidatePath(`/b/${businessId}/sales/credit-notes/${noteId}`);
+    revalidateBusinessDocument(businessId, SECTION, [noteId]);
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The credit note could not be voided.") };
@@ -78,7 +80,6 @@ export async function postDraftCreditNoteAction(businessId: string, noteId: stri
   } catch (error) {
     return { error: actionErrorMessage(error, "The credit note could not be posted.") };
   }
-  revalidatePath(`/b/${businessId}/sales/credit-notes`);
-  revalidatePath(`/b/${businessId}/sales/credit-notes/${noteId}`);
+  revalidateBusinessDocument(businessId, SECTION, [noteId]);
   return {};
 }
