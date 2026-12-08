@@ -22,6 +22,11 @@ export async function requireApiAuth(
       return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
     }
 
+    // A suspended business (or one whose owner is suspended) serves nothing but the platform admin.
+    if (access.business.status === "suspended" && !access.isSuperAdmin) {
+      return { error: NextResponse.json({ error: "This business is suspended." }, { status: 403 }) };
+    }
+
     if (options.requireAdmin && access.membership.role !== "administrator") {
       return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
     }

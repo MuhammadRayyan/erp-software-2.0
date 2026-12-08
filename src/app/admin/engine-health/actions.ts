@@ -7,12 +7,8 @@ import { getSystemSqlite } from "@/core/db/system";
 import { SYSTEM_DB_PATH } from "@/core/db/paths";
 import { businesses, users } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
-import {
-  getGlobalEmailConfigStatus,
-  verifyGlobalEmailConnection,
-  sendGlobalTestEmail,
-  type GlobalEmailConfigStatus,
-} from "@/modules/email/email-driver";
+import { getGlobalEmailConfigStatus, type GlobalEmailConfigStatus } from "@/modules/email/email-driver";
+import { getBusinessStorageBytes } from "@/core/admin/tenant-service";
 
 export type EngineDiagnostics = {
   status: "ok" | "degraded" | "error";
@@ -53,6 +49,8 @@ export type EngineDiagnostics = {
     totalTenants: number;
     totalUsers: number;
   };
+  /** All business databases together. */
+  businessDataBytes: number;
   emailSystem: GlobalEmailConfigStatus;
 };
 
@@ -95,7 +93,9 @@ export async function getEngineDiagnosticsAction(): Promise<EngineDiagnostics> {
   const mem = process.memoryUsage();
   const db = getSystemDb();
 
-  const totalBusinesses = db.select().from(businesses).all().length;
+  const allBusinesses = db.select().from(businesses).all();
+  const totalBusinesses = allBusinesses.length;
+  const businessDataBytes = allBusinesses.reduce((sum, b) => sum + getBusinessStorageBytes(b.directoryKey), 0);
   const allUsers = db.select().from(users).all();
   const totalTenants = allUsers.filter((u) => u.isTenantAdmin || !u.createdByUserId).length;
   const totalUsers = allUsers.length;
@@ -139,14 +139,7 @@ export async function getEngineDiagnosticsAction(): Promise<EngineDiagnostics> {
       totalTenants,
       totalUsers,
     },
+    businessDataBytes,
     emailSystem: getGlobalEmailConfigStatus(),
   };
-}
-
-export async function testGlobalEmailDeliveryAction(recipientEmail?: string) {
-  await requireSuperAdmin();
-  if (recipientEmail && recipientEmail.trim()) {
-    return sendGlobalTestEmail(recipientEmail);
-  }
-  return verifyGlobalEmailConnection();
 }

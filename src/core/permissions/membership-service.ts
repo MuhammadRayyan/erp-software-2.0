@@ -4,6 +4,7 @@ import { z } from "zod";
 import { hashPassword } from "better-auth/crypto";
 import {
   getBusinessAccess,
+  requireBusinessAdministratorAccess,
   moduleKeys,
   parseModules,
   parseCapabilities,
@@ -102,6 +103,9 @@ export function listBusinessUsers(businessId: string, adminUserId: string) {
       requiresApproval: membership.role !== "administrator" && Boolean(membership.requiresApproval),
       modules: parseModules(membership.role, membership.modulesJson),
       capabilities: parseCapabilities(membership.role, membership.modulesJson),
+      /** What they'd have as a Standard user (kept while they're an Administrator). */
+      standardCapabilities: parseCapabilities("standard", membership.modulesJson),
+      standardRequiresApproval: Boolean(membership.requiresApproval),
     };
   });
 }
@@ -119,8 +123,13 @@ function canIssueDirectCredentialLink(businessId: string, callerUserId: string, 
   const db = getSystemDb();
   const caller = db.select({ isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, callerUserId)).get();
   if (caller?.isSuperAdmin) return true;
-  const target = db.select({ isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, targetUserId)).get();
-  if (!target || target.isSuperAdmin) return false;
+  const target = db
+    .select({ isSuperAdmin: users.isSuperAdmin, isTenantAdmin: users.isTenantAdmin })
+    .from(users)
+    .where(eq(users.id, targetUserId))
+    .get();
+  // Platform admins and account owners are never managed by a business: their links go by email only.
+  if (!target || target.isSuperAdmin || target.isTenantAdmin) return false;
 
   const targetBusinessIds = new Set([
     ...db.select({ id: memberships.businessId }).from(memberships).where(eq(memberships.userId, targetUserId)).all().map((r) => r.id),
@@ -146,6 +155,48 @@ function canIssueDirectCredentialLink(businessId: string, callerUserId: string, 
 const DIRECT_LINK_DENIED =
   "This person also has access to other businesses, so their sign-in links can only be sent to their own email address.";
 
+/**
+ * Other businesses of the same account (same owner) that the caller administers.
+ * Used to grant a new team member access to several businesses at once.
+ */
+export function listAccountBusinessesForInvite(businessId: string, adminUserId: string) {
+  const db = getSystemDb();
+  const current = db.select().from(businesses).where(eq(businesses.id, businessId)).get();
+  if (!current) return [];
+  const ownerId = current.ownerUserId;
+  const candidates = db
+    .select({ id: businesses.id, name: businesses.name })
+    .from(businesses)
+    .where(and(
+      ownerId ? eq(businesses.ownerUserId, ownerId) : eq(businesses.id, businessId),
+      eq(businesses.archived, false),
+      ne(businesses.status, "trash"),
+    ))
+    .all();
+  return candidates
+    .filter((b) => {
+      const access = getBusinessAccess(b.id, adminUserId);
+      return Boolean(access && access.membership.role === "administrator" && access.business.status === "active");
+    })
+    .sort((a, b) => (a.id === businessId ? -1 : b.id === businessId ? 1 : a.name.localeCompare(b.name)));
+}
+
+function resolveExtraBusinessIds(businessId: string, adminUserId: string, requested: string[] | undefined) {
+  const extra = Array.from(new Set((requested ?? []).filter((id) => id && id !== businessId)));
+  if (extra.length === 0) return [];
+  const allowed = new Set(listAccountBusinessesForInvite(businessId, adminUserId).map((b) => b.id));
+  for (const id of extra) {
+    if (!allowed.has(id)) throw new Error("You can only give access to businesses you administer in this account.");
+  }
+  return extra;
+}
+
+function assertInvitableUser(target: { isSuperAdmin: boolean } | undefined, adminUserId: string) {
+  if (!target?.isSuperAdmin) return;
+  const caller = getSystemDb().select({ isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, adminUserId)).get();
+  if (!caller?.isSuperAdmin) throw new Error("This email address can't be added to a business.");
+}
+
 function checkUserQuota(businessId: string, adminUserId: string, targetUserId: string) {
   const db = getSystemDb();
   const currentBusiness = db.select().from(businesses).where(eq(businesses.id, businessId)).get();
@@ -156,7 +207,7 @@ function checkUserQuota(businessId: string, adminUserId: string, targetUserId: s
     const allOwnerBusinesses = db
       .select({ id: businesses.id })
       .from(businesses)
-      .where(eq(businesses.ownerUserId, ownerId))
+      .where(and(eq(businesses.ownerUserId, ownerId), ne(businesses.status, "trash")))
       .all();
     const bIds = allOwnerBusinesses.map((b) => b.id);
     if (bIds.length > 0) {
@@ -190,10 +241,12 @@ export async function inviteBusinessUser(
     capabilities?: ModuleCapabilitiesInput;
     requiresApproval?: boolean;
     sendEmail?: boolean;
+    /** Extra businesses of the same account to grant the same access to. */
+    businessIds?: string[];
   }
 ) {
-  const access = getBusinessAccess(businessId, adminUserId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  requireBusinessAdministratorAccess(businessId, adminUserId);
+  const extraBusinessIds = resolveExtraBusinessIds(businessId, adminUserId, input.businessIds);
 
   const normalized = z.email().parse(input.email.trim().toLowerCase());
   const db = getSystemDb();
@@ -210,10 +263,18 @@ export async function inviteBusinessUser(
     safeModules = moduleKeys.filter((m) => modules.includes(m));
     modulesJson = JSON.stringify(safeModules);
   }
+  if (role === "administrator") {
+    // Admins get everything at runtime; store no Standard permissions so a later
+    // switch to Standard starts empty instead of silently granting everything.
+    modulesJson = "[]";
+  } else if (safeModules.length === 0) {
+    throw new Error("Give them access to at least one module.");
+  }
   const shouldSendEmail = input.sendEmail !== false;
 
   let user = db.select().from(users).where(eq(users.email, normalized)).get();
   const userExisted = Boolean(user);
+  assertInvitableUser(user, adminUserId);
 
   // If user does not exist, check quota with placeholder or create user record
   const targetUserId = user ? user.id : randomUUID();
@@ -276,17 +337,35 @@ export async function inviteBusinessUser(
   // Create membership
   const membershipId = randomUUID();
   const requiresApproval = role === "administrator" ? false : Boolean(input.requiresApproval);
-  db.insert(memberships)
-    .values({
-      id: membershipId,
-      businessId,
-      userId: user.id,
-      role,
-      modulesJson,
-      requiresApproval,
-      createdAt: new Date().toISOString(),
-    })
-    .run();
+  const grantedAt = new Date().toISOString();
+  const memberUserId = user.id;
+  getSystemSqlite().transaction(() => {
+    db.insert(memberships)
+      .values({ id: membershipId, businessId, userId: memberUserId, role, modulesJson, requiresApproval, createdAt: grantedAt })
+      .run();
+    for (const extraId of extraBusinessIds) {
+      const already = db
+        .select({ id: memberships.id })
+        .from(memberships)
+        .where(and(eq(memberships.businessId, extraId), eq(memberships.userId, memberUserId)))
+        .get();
+      if (already) continue;
+      db.insert(memberships)
+        .values({ id: randomUUID(), businessId: extraId, userId: memberUserId, role, modulesJson, requiresApproval, createdAt: grantedAt })
+        .run();
+    }
+  })();
+  for (const extraId of extraBusinessIds) {
+    recordActivity(extraId, {
+      userId: adminUserId,
+      action: "created",
+      entityType: "user_access",
+      entityId: memberUserId,
+      entityNumber: user.name,
+      summary: `Gave ${user.email} access as ${role}`,
+      details: { targetUserId: memberUserId, targetEmail: user.email, role, modules: safeModules },
+    });
+  }
 
   const business = db.select().from(businesses).where(eq(businesses.id, businessId)).get();
   const adminUser = db.select().from(users).where(eq(users.id, adminUserId)).get();
@@ -367,8 +446,7 @@ export async function inviteBusinessUser(
  * Resend invitation email with a fresh secure token.
  */
 export async function resendInvitation(businessId: string, adminUserId: string, targetUserId: string) {
-  const access = getBusinessAccess(businessId, adminUserId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  requireBusinessAdministratorAccess(businessId, adminUserId);
 
   const db = getSystemDb();
   const target = db.select().from(users).where(eq(users.id, targetUserId)).get();
@@ -425,8 +503,7 @@ export async function resendInvitation(businessId: string, adminUserId: string, 
  * Create a direct invitation setup link for a pending team member without sending an email.
  */
 export function createInvitationLinkForUser(businessId: string, adminUserId: string, targetUserId: string) {
-  const access = getBusinessAccess(businessId, adminUserId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  requireBusinessAdministratorAccess(businessId, adminUserId);
 
   const db = getSystemDb();
   const target = db.select().from(users).where(eq(users.id, targetUserId)).get();
@@ -471,8 +548,7 @@ export function createInvitationLinkForUser(businessId: string, adminUserId: str
  * Send password reset email directly to a team member.
  */
 export async function sendPasswordResetForUser(businessId: string, adminUserId: string, targetUserId: string) {
-  const access = getBusinessAccess(businessId, adminUserId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  requireBusinessAdministratorAccess(businessId, adminUserId);
 
   const db = getSystemDb();
   const membership = db
@@ -526,8 +602,7 @@ export async function sendPasswordResetForUser(businessId: string, adminUserId: 
  * Create a direct password reset link for a team member without sending an email.
  */
 export function createPasswordResetLinkForUser(businessId: string, adminUserId: string, targetUserId: string) {
-  const access = getBusinessAccess(businessId, adminUserId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  requireBusinessAdministratorAccess(businessId, adminUserId);
 
   const db = getSystemDb();
   const membership = db
@@ -581,8 +656,7 @@ export function toggleUserSuspension(
   targetUserId: string,
   status: "active" | "suspended"
 ) {
-  const access = getBusinessAccess(businessId, adminUserId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  requireBusinessAdministratorAccess(businessId, adminUserId);
 
   if (targetUserId === adminUserId) {
     throw new Error("You cannot suspend your own administrator account.");
@@ -606,6 +680,10 @@ export function toggleUserSuspension(
   if (!target) throw new Error("User was not found.");
   if (target.isSuperAdmin && !caller?.isSuperAdmin) {
     throw new Error("Super-Administrator accounts cannot be suspended from a business workspace.");
+  }
+  // Suspension is account-wide; another account's owner can only be removed from this business.
+  if (target.isTenantAdmin && !caller?.isSuperAdmin) {
+    throw new Error("This person owns their own account. Remove them from this business instead.");
   }
 
   const otherMemberships = db
@@ -657,8 +735,7 @@ export function toggleUserSuspension(
  * Remove user membership from the business.
  */
 export function removeBusinessUser(businessId: string, adminUserId: string, membershipId: string) {
-  const access = getBusinessAccess(businessId, adminUserId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  requireBusinessAdministratorAccess(businessId, adminUserId);
 
   const db = getSystemDb();
   const currentBusiness = db.select().from(businesses).where(eq(businesses.id, businessId)).get();
@@ -732,8 +809,7 @@ export function updateMembership(
   modulesOrCapabilities: ModuleKey[] | ModuleCapabilitiesInput,
   requiresApproval?: boolean
 ) {
-  const access = getBusinessAccess(businessId, adminUserId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  requireBusinessAdministratorAccess(businessId, adminUserId);
 
   const target = getSystemDb()
     .select()
@@ -752,7 +828,12 @@ export function updateMembership(
   let modulesJson: string;
   let safeModules: ModuleKey[];
 
-  if (Array.isArray(modulesOrCapabilities)) {
+  if (role === "administrator") {
+    // Administrators get everything at runtime; keep their standard permissions
+    // and approval setting stored so switching back to Standard restores them.
+    modulesJson = target.modulesJson;
+    safeModules = [...moduleKeys];
+  } else if (Array.isArray(modulesOrCapabilities)) {
     safeModules = moduleKeys.filter((module) => modulesOrCapabilities.includes(module));
     modulesJson = JSON.stringify(safeModules);
   } else if (typeof modulesOrCapabilities === "object" && modulesOrCapabilities !== null) {
@@ -764,9 +845,13 @@ export function updateMembership(
     modulesJson = JSON.stringify(safeModules);
   }
 
+  if (role === "standard" && safeModules.length === 0) {
+    throw new Error("Give them access to at least one module.");
+  }
+
   const nextRequiresApproval =
     role === "administrator"
-      ? false
+      ? Boolean(target.requiresApproval)
       : requiresApproval !== undefined
         ? Boolean(requiresApproval)
         : Boolean(target.requiresApproval);
@@ -813,8 +898,7 @@ export async function createAndAddBusinessUser(
     requiresApproval?: boolean;
   }
 ) {
-  const access = getBusinessAccess(businessId, adminUserId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
+  requireBusinessAdministratorAccess(businessId, adminUserId);
   const normalized = z.email().parse(input.email.trim().toLowerCase());
   const name = input.name.trim();
   if (name.length < 2) throw new Error("Name must be at least 2 characters.");
@@ -873,6 +957,7 @@ export async function createAndAddBusinessUser(
   }
 
   if (!user) throw new Error("Failed to create user.");
+  assertInvitableUser(user, adminUserId);
 
   checkUserQuota(businessId, adminUserId, user.id);
 

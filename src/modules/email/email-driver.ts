@@ -4,6 +4,7 @@ import { getAppDomain } from "@/core/config/app-url";
 import type { EmailDriver, SendEmailInput } from "./email-types";
 import { resolvePublicSmtpHost } from "./smtp-host-guard";
 import { formatMailbox, joinMailboxes, parseMailboxes } from "./mailbox-utils";
+import { getPlatformSmtpConfig } from "./platform-email-store";
 
 export { formatMailbox, joinMailboxes, parseMailboxes };
 
@@ -47,7 +48,7 @@ export function createNodemailerTransporter(config: SmtpTransportConfig, options
 export async function dispatchNodemailerMail(
   transporter: ReturnType<typeof createNodemailerTransporter>,
   input: SendEmailInput,
-  driverLabel: "Business SMTP" | "SMTP",
+  driverLabel: "Business SMTP" | "Platform SMTP" | "SMTP",
 ): Promise<{ ok: true; messageId: string } | { ok: false; error: string }> {
   try {
     const info = await transporter.sendMail({
@@ -83,6 +84,8 @@ export async function dispatchNodemailerMail(
 
 export interface GlobalEmailConfigStatus {
   configured: boolean;
+  /** Where the active settings come from: the platform admin's saved mailbox, or server environment variables. */
+  source: "platform" | "environment" | null;
   driverName: "smtp" | "log" | "disabled";
   host: string | null;
   port: number | null;
@@ -92,6 +95,19 @@ export interface GlobalEmailConfigStatus {
 }
 
 export function getGlobalEmailConfigStatus(): GlobalEmailConfigStatus {
+  const platform = getPlatformSmtpConfig();
+  if (platform) {
+    return {
+      configured: true,
+      source: "platform",
+      driverName: "smtp",
+      host: platform.smtpHost,
+      port: platform.smtpPort,
+      secure: platform.smtpSecure,
+      hasAuth: Boolean(platform.smtpUser && platform.smtpPass),
+      fromEmail: platform.senderEmail || platform.smtpUser,
+    };
+  }
   const host = process.env.SMTP_HOST || null;
   const port = process.env.SMTP_PORT
     ? Number(process.env.SMTP_PORT)
@@ -110,6 +126,7 @@ export function getGlobalEmailConfigStatus(): GlobalEmailConfigStatus {
 
   return {
     configured,
+    source: configured ? "environment" : null,
     driverName,
     host,
     port,
@@ -140,7 +157,28 @@ export function getEmailDriver(customSettings?: SmtpTransportConfig | null): Ema
     };
   }
 
-  // 2. Global environment SMTP settings fallback
+  // 2. Platform mailbox saved by a platform admin
+  const platform = getPlatformSmtpConfig();
+  if (platform) {
+    return {
+      name: "platform-smtp",
+      send: async (input) => {
+        let target: { address: string; servername: string };
+        try {
+          target = await resolvePublicSmtpHost(platform.smtpHost);
+        } catch (error) {
+          return { ok: false, error: error instanceof Error ? error.message : "SMTP host is not allowed." };
+        }
+        const transporter = createNodemailerTransporter(
+          { ...platform, smtpHost: target.address },
+          { tlsServername: target.servername },
+        );
+        return dispatchNodemailerMail(transporter, input, "Platform SMTP");
+      },
+    };
+  }
+
+  // 3. Global environment SMTP settings fallback
   if (process.env.SMTP_HOST) {
     const port = process.env.SMTP_PORT
       ? Number(process.env.SMTP_PORT)
@@ -199,12 +237,13 @@ export async function verifyGlobalEmailConnection(): Promise<{
     };
   }
 
+  const platform = status.source === "platform" ? getPlatformSmtpConfig() : null;
   const transporter = createNodemailerTransporter({
     smtpHost: status.host,
     smtpPort: status.port,
     smtpSecure: status.secure,
-    smtpUser: process.env.SMTP_USER,
-    smtpPass: process.env.SMTP_PASS,
+    smtpUser: platform ? platform.smtpUser : process.env.SMTP_USER,
+    smtpPass: platform ? platform.smtpPass : process.env.SMTP_PASS,
   });
 
   try {

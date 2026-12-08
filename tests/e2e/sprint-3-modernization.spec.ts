@@ -213,15 +213,15 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect(rail.getByRole("link", { name: "EOSB Calculator", exact: true })).toBeVisible();
 
-    // 5. Unified /admin sub-navigation
+    // 5. Platform admin sidebar navigation
     await page.goto("/admin");
-    const adminTabs = page.getByLabel("Admin Navigation Tabs");
-    await expect(adminTabs).toBeVisible();
-    await adminTabs.getByRole("link", { name: /All Workspaces/i }).click();
-    await expect(page).toHaveURL(/\/admin\?tab=businesses/);
-    await adminTabs.getByRole("link", { name: /Engine Health/i }).click();
+    const adminNav = page.getByRole("navigation", { name: "Platform admin" }).last();
+    await expect(adminNav).toBeVisible();
+    await adminNav.getByRole("link", { name: "Audit log", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/audit/);
+    await adminNav.getByRole("link", { name: "System health", exact: true }).click();
     await expect(page).toHaveURL(/\/admin\/engine-health/);
-    await expect(page.getByLabel("Admin Navigation Tabs")).toBeVisible();
+    await expect(adminNav).toBeVisible();
 
     // 6. Mobile viewport top-header Search (no floating bottom-right FAB) & zero horizontal overflow
     await page.setViewportSize({ width: 390, height: 844 });

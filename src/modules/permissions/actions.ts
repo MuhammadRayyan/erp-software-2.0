@@ -24,6 +24,7 @@ export async function inviteBusinessUserAction(
     capabilities?: Record<string, string[]>;
     requiresApproval?: boolean;
     sendEmail?: boolean;
+    businessIds?: string[];
   }
 ) {
   const { user, access } = await requirePermission(businessId, "settings", "edit");
@@ -41,6 +42,7 @@ export async function inviteBusinessUserAction(
       capabilities: input.capabilities,
       requiresApproval: input.requiresApproval,
       sendEmail: input.sendEmail,
+      businessIds: Array.isArray(input.businessIds) ? input.businessIds.filter((id) => typeof id === "string") : undefined,
     });
 
     revalidatePath(`/b/${businessId}/settings/users`);

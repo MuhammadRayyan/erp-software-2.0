@@ -170,6 +170,11 @@ const resolveBusinessDbAccess = cache((businessId: string, userId?: string) => {
     if (row.business.status === "suspended" && !isSuper) {
       throw new Error("BUSINESS_SUSPENDED");
     }
+    // A business whose owner's account is suspended is closed to its team too.
+    if (!isSuper && row.business.ownerUserId && row.business.ownerUserId !== userId) {
+      const owner = getSystemDb().select({ status: users.status, isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, row.business.ownerUserId)).get();
+      if (owner && !owner.isSuperAdmin && owner.status === "suspended") throw new Error("BUSINESS_SUSPENDED");
+    }
 
     return {
       directoryKey: row.business.directoryKey,

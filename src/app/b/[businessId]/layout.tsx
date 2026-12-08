@@ -1,9 +1,15 @@
 import { notFound, redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import Link from "@/components/ui/link";
+import { AlertTriangle, ArrowLeft, Eye } from "lucide-react";
+import { eq } from "drizzle-orm";
+import { getSystemDb } from "@/core/db/system";
+import { users } from "@/core/db/system-schema";
+import { cn } from "@/lib/cn";
 import { AppShell } from "@/components/app-shell/app-shell";
 import { requireUser } from "@/core/auth/session";
 import { touchBusiness } from "@/core/businesses/business-service";
+import { recordSuperAdminBusinessVisit } from "@/core/admin/tenant-service";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { moduleForBusinessPath } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
@@ -58,6 +64,17 @@ export default async function BusinessLayout({ children, params }: { children: R
 
   // touchBusiness has its own in-memory throttle to prevent DB thrashing
   touchBusiness(businessId, user.id);
+  // Platform admin opening someone else's business (not as a member): show a bar and log the visit.
+  const viewingAsAdmin = isSuper && !access.isOwner && access.membership.id.startsWith("super-admin-");
+  if (viewingAsAdmin) {
+    recordSuperAdminBusinessVisit(businessId, access.business.name, { id: user.id, email: user.email });
+  }
+  const owner = viewingAsAdmin && access.business.ownerUserId
+    ? getSystemDb().select({ id: users.id, name: users.name }).from(users).where(eq(users.id, access.business.ownerUserId)).get()
+    : undefined;
+  const adminView = viewingAsAdmin || (isSuspended && isSuper)
+    ? { ownerId: owner?.id ?? access.business.ownerUserId ?? null, ownerName: owner?.name ?? null }
+    : null;
 
   const unreadNotificationsCount = getUnreadNotificationCount(businessId, user.id);
   const pendingApprovalsCount = getPendingApprovalCount(businessId, user.id);
@@ -82,19 +99,32 @@ export default async function BusinessLayout({ children, params }: { children: R
       unreadNotificationsCount={unreadNotificationsCount}
       pendingApprovalsCount={pendingApprovalsCount}
     >
-      {isSuspended && isSuper && (
-        <div className="sticky top-14 z-30 flex items-center justify-between border-b border-warning/30 bg-warning/10 px-4 py-2.5 text-xs font-medium text-warning">
-          <div className="flex items-center gap-2">
-            <span className="text-base leading-none">⚠️</span>
-            <span>
-              <strong>Super-Admin Live View:</strong> This business is currently suspended for tenant users.
+      {adminView && (
+        <div
+          className={cn(
+            "sticky top-14 z-30 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs",
+            isSuspended ? "border-warning/30 bg-warning/10 text-warning" : "border-info/25 bg-info/8 text-foreground",
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            {isSuspended ? <AlertTriangle className="size-4 shrink-0" /> : <Eye className="size-4 shrink-0 text-info" />}
+            <span className="truncate">
+              {isSuspended
+                ? access.ownerSuspended
+                  ? "This account is suspended. Its team can't open this business."
+                  : "This business is suspended. Its team can't open it."
+                : (
+                  <>
+                    Viewing as platform admin{adminView.ownerName ? <> · Owner <strong className="font-medium">{adminView.ownerName}</strong></> : null}
+                  </>
+                )}
             </span>
           </div>
           <Link
-            href="/admin"
-            className="rounded px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-warning underline hover:text-warning"
+            href={adminView.ownerId ? `/admin/tenants/${adminView.ownerId}?tab=businesses` : "/admin"}
+            className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 font-medium underline-offset-2 hover:underline"
           >
-            Manage in Admin Panel &rarr;
+            <ArrowLeft className="size-3.5" /> Back to admin
           </Link>
         </div>
       )}
