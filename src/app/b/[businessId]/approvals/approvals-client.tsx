@@ -4,12 +4,8 @@ import { useCallback, useMemo, useState } from "react";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Clock, RotateCcw, Settings, ShieldCheck, XCircle } from "lucide-react";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel,
-} from "@tanstack/react-table/legacy";
+import { useTable } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { toast } from "@/lib/toast";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
@@ -291,13 +287,11 @@ export function ApprovalsClient({
   const { pagination, paginationInfo } = buildPagination(visible.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: visible,
     columns,
     state: { sorting, pagination, columnVisibility: colVisibility },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const clearFilters = resetFilters;

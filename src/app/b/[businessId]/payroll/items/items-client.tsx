@@ -2,12 +2,8 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel,
-} from "@tanstack/react-table/legacy";
+import { useTable } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { Plus, MoreHorizontal, FileEdit, CheckCircle2, Ban } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
@@ -224,13 +220,11 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
   const { pagination, paginationInfo } = buildPagination(filteredItems.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: filteredItems,
     columns,
     state: { sorting, pagination, columnVisibility: colVisibility },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const earningsCount = useMemo(() => filteredItems.filter((i) => i.type === "earnings").length, [filteredItems]);

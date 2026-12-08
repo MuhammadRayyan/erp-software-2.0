@@ -1,11 +1,8 @@
 "use client";
 
 import { useMemo, useState, useTransition, type ReactNode } from "react";
-import type { RowSelectionState } from "@tanstack/react-table";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-} from "@tanstack/react-table/legacy";
+import { useTable, type RowSelectionState } from "@tanstack/react-table";
+import { serverListTableFeatures } from "@/components/ui/table-features";
 import { debounce, useQueryStates } from "nuqs";
 import { MoreHorizontal, FileEdit, BookOpenText } from "lucide-react";
 import Link from "@/components/ui/link";
@@ -230,6 +227,7 @@ export function PartyTable<T extends PartyTableRow>({
   const tableColumns = useMemo(() => [selectionColumn<T>((row) => row.name), ...columns], [columns]);
 
   const table = useTable({
+    features: serverListTableFeatures,
     data: rows,
     columns: tableColumns,
     manualSorting: true,
@@ -245,7 +243,6 @@ export function PartyTable<T extends PartyTableRow>({
       const next = resolveNextSortFromUpdater(updater, urlState.sort, urlState.dir, "asc");
       void setUrlState({ sort: next.sort, dir: next.dir, page: 1 });
     },
-    getCoreRowModel: createCoreRowModel(),
   });
 
   const clearFilters = () => {

@@ -1,19 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { RowSelectionState } from "@tanstack/react-table";
 import { BatchDocumentActions } from "@/components/batch/batch-document-actions";
 import { selectionColumn } from "@/components/batch/selection-column";
 import { batchPostPayslipsAction, batchVoidPayslipsAction } from "@/modules/payroll/actions/payroll-actions";
 import Link from "@/components/ui/link";
 import { FileEdit } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
-import { 
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel
-} from "@tanstack/react-table/legacy";
+import { useTable, type RowSelectionState } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { ListToolbar, SearchInput, ToolbarSelect, DateRangeFilter, ActiveFiltersRow, FilterChip } from "@/components/list-toolbar";
@@ -232,6 +227,7 @@ export function PayslipTable({
   const { pagination, paginationInfo } = buildPagination(filteredRows.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: filteredRows,
     columns,
     getRowId: (row: PayslipRecord) => row.id,
@@ -244,9 +240,6 @@ export function PayslipTable({
       rowSelection,
     },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const clearFilters = resetFilters;

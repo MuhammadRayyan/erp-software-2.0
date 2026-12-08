@@ -3,13 +3,8 @@
 import { useMemo, useState, type ComponentType } from "react";
 import Link from "@/components/ui/link";
 import { Download, FileEdit, MoreHorizontal } from "lucide-react";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel,
-} from "@tanstack/react-table/legacy";
-import type { RowSelectionState } from "@tanstack/react-table";
+import { useTable, type RowSelectionState } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { useActionPermission } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -266,6 +261,7 @@ export function TradeDocumentTable({
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
   const table = useTable({
+    features: clientListTableFeatures,
     data: rows,
     columns,
     getRowId: (row: TradeDocumentRow) => row.id,
@@ -273,9 +269,6 @@ export function TradeDocumentTable({
     enableRowSelection: true,
     onRowSelectionChange: setRowSelection,
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const hasActiveFilter = Boolean(partyFilter || projectId || fromDate || toDate || status || query);

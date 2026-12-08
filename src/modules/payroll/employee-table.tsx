@@ -3,12 +3,8 @@
 import { useMemo } from "react";
 import { MoreHorizontal, FileEdit, CheckCircle2, Ban } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
-import { 
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel
-} from "@tanstack/react-table/legacy";
+import { useTable } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { StatusBadge } from "@/components/status-badge";
 import { ListToolbar, SearchInput, ToolbarSelect, ActiveFiltersRow, FilterChip } from "@/components/list-toolbar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -233,6 +229,7 @@ export function EmployeeTable({
   const { pagination, paginationInfo } = buildPagination(filteredRows.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: filteredRows,
     columns,
     state: {
@@ -241,9 +238,6 @@ export function EmployeeTable({
       columnVisibility: colVisibility,
     },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const clearFilters = resetFilters;
