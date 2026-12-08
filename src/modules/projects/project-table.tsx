@@ -4,12 +4,8 @@ import Link from "@/components/ui/link";
 import { useMemo } from "react";
 import { MoreHorizontal, FileEdit, ReceiptText, FileInput, BarChart3 } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
-import { 
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel
-} from "@tanstack/react-table/legacy";
+import { useTable } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { ListToolbar, SearchInput, ToolbarSelect, DateRangeFilter, ActiveFiltersRow, FilterChip } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -211,6 +207,7 @@ export function ProjectTable({
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: rows,
     columns,
     state: {
@@ -219,9 +216,6 @@ export function ProjectTable({
       columnVisibility: colVisibility,
     },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const clearFilters = resetFilters;

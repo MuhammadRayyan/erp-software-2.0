@@ -9,8 +9,8 @@ import { toast } from "@/lib/toast";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { MoreHorizontal, FileEdit, Download, CircleDollarSign, CheckCircle2, FileArchive, Ban } from "lucide-react";
-import { useLegacyTable as useTable, getCoreRowModel as createCoreRowModel } from "@tanstack/react-table/legacy";
-import { type RowSelectionState } from "@tanstack/react-table";
+import { useTable, type RowSelectionState } from "@tanstack/react-table";
+import { serverListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
 import { ListToolbar, SearchInput, ToolbarSelect, DateRangeFilter, StatusFilterSelect, ActiveFiltersRow, FilterChip } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
@@ -405,6 +405,7 @@ export function InvoiceListTable({
   }, [businessId, canCreatePerm, canEditPerm, canExportPerm, config, extraColumns, isEditLocked, listHref]);
 
   const table = useTable({
+    features: serverListTableFeatures,
     data: rows,
     columns,
     manualSorting: true,
@@ -419,7 +420,6 @@ export function InvoiceListTable({
       const next = resolveNextSortFromUpdater(updater, urlState.sort, urlState.dir, "desc");
       void setUrlState({ sort: next.sort, dir: next.dir, page: 1 });
     },
-    getCoreRowModel: createCoreRowModel(),
   });
 
   const clearFilters = () => {

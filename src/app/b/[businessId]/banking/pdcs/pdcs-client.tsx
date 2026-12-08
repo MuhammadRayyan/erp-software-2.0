@@ -2,12 +2,8 @@
 
 import { useMemo } from "react";
 import { ArrowDownLeft, ArrowUpRight, Plus } from "lucide-react";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel,
-} from "@tanstack/react-table/legacy";
+import { useTable } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import Link from "@/components/ui/link";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
@@ -222,13 +218,11 @@ export function PdcsClient({
   const { pagination, paginationInfo } = buildPagination(filtered.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: filtered,
     columns,
     state: { sorting, pagination, columnVisibility: colVisibility },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const clearFilters = resetFilters;

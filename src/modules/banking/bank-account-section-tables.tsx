@@ -3,12 +3,8 @@
 import { EmptyState } from "@/components/empty-state";
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel,
-} from "@tanstack/react-table/legacy";
+import { useTable } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
@@ -222,13 +218,11 @@ export function BankAccountTransactionsTable({
   const { pagination, paginationInfo } = buildPagination(filtered.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: filtered,
     columns,
     state: { sorting, pagination, columnVisibility: colVisibility },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const totalInMinor = useMemo(() => filtered.reduce((sum, r) => sum + r.money_in_minor, 0), [filtered]);
@@ -480,13 +474,11 @@ export function BankAccountImportedTable({
   const { pagination, paginationInfo } = buildPagination(filtered.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: filtered,
     columns,
     state: { sorting, pagination, columnVisibility: colVisibility },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const hasActiveFilter = Boolean(query || statusFilter || fromDate || toDate);
