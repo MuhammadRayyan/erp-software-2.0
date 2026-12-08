@@ -147,6 +147,8 @@ function applyBaseline(sqlite: Database.Database, options: RunnerOptions) {
     throw new Error(`${options.label} cannot adopt unknown baseline version ${version}.`);
   }
   sqlite.transaction(() => {
+    // A parallel process may have adopted it (or migrated) since the check above.
+    if (readHistory(sqlite).length > 0) return;
     const insert = sqlite.prepare(
       `INSERT INTO "${MIGRATION_TABLE}" (version, name, applied_at) VALUES (?, ?, ?)`,
     );
@@ -188,7 +190,13 @@ export function runMigrations(sqlite: Database.Database, options: RunnerOptions)
     const foreignKeysEnabled = Number(sqlite.pragma("foreign_keys", { simple: true })) === 1;
     if (migration.foreignKeys === "off") sqlite.pragma("foreign_keys = OFF");
     try {
+      let applied = false;
       sqlite.transaction(() => {
+        // Another process (e.g. a parallel build worker on a fresh data
+        // directory) may have applied it since the state was read; the
+        // immediate transaction holds the write lock, so this check is final.
+        const alreadyApplied = sqlite.prepare(`SELECT 1 FROM "${MIGRATION_TABLE}" WHERE version = ?`).get(migration.version);
+        if (alreadyApplied) return;
         migration.up(sqlite);
         const violations = sqlite.pragma("foreign_key_check") as unknown[];
         if (violations.length > 0) {
@@ -199,8 +207,9 @@ export function runMigrations(sqlite: Database.Database, options: RunnerOptions)
             `INSERT INTO "${MIGRATION_TABLE}" (version, name, applied_at) VALUES (?, ?, ?)`,
           )
           .run(migration.version, migration.name, new Date().toISOString());
+        applied = true;
       }).immediate();
-      console.info(`[db:migrate] ${options.label}: applied ${migration.version} ${migration.name}.`);
+      if (applied) console.info(`[db:migrate] ${options.label}: applied ${migration.version} ${migration.name}.`);
     } catch (error) {
       console.error(
         `[db:migrate] ${options.label}: failed ${migration.version} ${migration.name}.`,
