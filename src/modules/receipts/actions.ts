@@ -5,10 +5,16 @@ import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
 import { receiptInputSchema } from "./receipt-input";
 import { createReceipt, voidReceipt, submitOrPostDraftReceipt, deleteDraftReceipt } from "./receipt-service";
-import { revalidatePath } from "next/cache";
 import { runBatch, type BatchActionResult } from "@/modules/shared/batch";
 import { getBusinessDb } from "@/core/db/business";
-import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
+import type { ActionResult } from "@/lib/action-result";
+import {
+  APPROVALS_AND_OVERVIEW,
+  actionErrorMessage,
+  businessPath,
+  documentUrl,
+  revalidateBusinessDocument,
+} from "@/modules/documents/engine/document-action-helpers";
 
 export type ReceiptActionResult = {
   error?: string;
@@ -16,6 +22,10 @@ export type ReceiptActionResult = {
   /** Set when afterSave is "stay" (e.g. the Record Payment side sheet). */
   saved?: { id: string; number: string; documentStatus: string };
 };
+
+const SECTION = "sales/receipts";
+/** The invoice list shows what each receipt settled. */
+const INVOICES = "sales/invoices";
 
 export async function createReceiptAction(
   businessId: string,
@@ -36,28 +46,29 @@ export async function createReceiptAction(
   } catch (error) {
     return { error: actionErrorMessage(error, "The receipt could not be posted.") };
   }
-  revalidatePath(`/b/${businessId}/sales/receipts`);
-  revalidatePath(`/b/${businessId}/sales/invoices`);
-  revalidatePath(`/b/${businessId}/approvals`);
-  revalidatePath(`/b/${businessId}/overview`);
+  // "stay" (the Record Payment sheet on an invoice) also refreshes every invoice page.
+  revalidateBusinessDocument(businessId, SECTION, [], [
+    INVOICES,
+    ...APPROVALS_AND_OVERVIEW,
+    ...(afterSave === "stay" ? [{ layout: INVOICES }] : []),
+  ]);
   const notice = result.documentStatus === "pending_approval" ? "Receipt submitted for approval" : "Receipt posted";
   if (afterSave === "stay") {
-    revalidatePath(`/b/${businessId}/sales/invoices`, "layout");
     return { saved: { id: result.id, number: result.paymentNumber, documentStatus: result.documentStatus } };
   }
+  const basePath = businessPath(businessId, SECTION);
   if (afterSave === "new") {
-    redirect(`/b/${businessId}/sales/receipts/new?notice=${encodeURIComponent(notice)}&fresh=${Date.now()}`);
+    redirect(documentUrl(`${basePath}/new`, { notice, fresh: Date.now() }));
   }
-  redirect(`/b/${businessId}/sales/receipts/${result.id}?notice=${encodeURIComponent(notice)}`);
+  redirect(documentUrl(`${basePath}/${result.id}`, { notice }));
 }
 
 export async function voidReceiptAction(businessId: string, receiptId: string): Promise<ActionResult> {
   const { user } = await requirePermission(businessId, "sales", "delete");
   try {
     voidReceipt(businessId, user.id, receiptId);
-    revalidatePath(`/b/${businessId}/sales/receipts`);
-    revalidatePath(`/b/${businessId}/sales/receipts/${receiptId}`);
-    revalidatePath(`/b/${businessId}/banking/pdcs`, "layout"); // a cheque cleared into it reopens
+    // A cheque cleared into the receipt reopens.
+    revalidateBusinessDocument(businessId, SECTION, [receiptId], [{ layout: "banking/pdcs" }]);
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The Receipt could not be reversed.") };
@@ -75,11 +86,7 @@ export async function submitOrPostDraftReceiptAction(
   }
   try {
     const result = submitOrPostDraftReceipt(businessId, user.id, receiptId, intent);
-    revalidatePath(`/b/${businessId}/sales/receipts`);
-    revalidatePath(`/b/${businessId}/sales/receipts/${receiptId}`);
-    revalidatePath(`/b/${businessId}/sales/invoices`);
-    revalidatePath(`/b/${businessId}/approvals`);
-    revalidatePath(`/b/${businessId}/overview`);
+    revalidateBusinessDocument(businessId, SECTION, [receiptId], [INVOICES, ...APPROVALS_AND_OVERVIEW]);
     return { documentStatus: result.documentStatus };
   } catch (error) {
     return { error: actionErrorMessage(error, "The Receipt could not be submitted.") };
@@ -90,9 +97,7 @@ export async function deleteDraftReceiptAction(businessId: string, receiptId: st
   const { user } = await requirePermission(businessId, "sales", "delete");
   try {
     deleteDraftReceipt(businessId, user.id, receiptId);
-    revalidatePath(`/b/${businessId}/sales/receipts`);
-    revalidatePath(`/b/${businessId}/approvals`);
-    revalidatePath(`/b/${businessId}/overview`);
+    revalidateBusinessDocument(businessId, SECTION, [], APPROVALS_AND_OVERVIEW);
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The draft receipt could not be deleted.") };
@@ -108,15 +113,13 @@ function documentNumber(businessId: string, userId: string) {
 export async function batchVoidReceiptsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {
   const { user } = await requirePermission(businessId, "sales", "delete");
   const result = runBatch(ids, (id) => voidReceipt(businessId, user.id, id), documentNumber(businessId, user.id));
-  revalidatePath(`/b/${businessId}/sales/receipts`);
-  revalidatePath(`/b/${businessId}/overview`);
+  revalidateBusinessDocument(businessId, SECTION, [], ["overview"]);
   return result;
 }
 
 export async function batchDeleteDraftReceiptsAction(businessId: string, ids: string[]): Promise<BatchActionResult> {
   const { user } = await requirePermission(businessId, "sales", "delete");
   const result = runBatch(ids, (id) => deleteDraftReceipt(businessId, user.id, id), documentNumber(businessId, user.id));
-  revalidatePath(`/b/${businessId}/sales/receipts`);
-  revalidatePath(`/b/${businessId}/approvals`);
+  revalidateBusinessDocument(businessId, SECTION, [], ["approvals"]);
   return result;
 }
