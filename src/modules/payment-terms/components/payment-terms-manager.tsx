@@ -204,7 +204,7 @@ export function PaymentTermsManager({
       <div className="rounded-lg border border-border bg-surface shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-border bg-surface-muted/40">
           <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            Configured Payment Terms ({terms.length})
+            Configured payment terms ({terms.length})
           </h3>
         </div>
 

@@ -83,7 +83,6 @@ export function PartyTable<T extends PartyTableRow>({
 }) {
   const { noun, plural } = config;
   const nouns = useMemo(() => ({ one: noun, many: plural }), [noun, plural]);
-  const nounTitle = noun === "customer" ? "Customer" : "Supplier";
   const basePath = `/b/${businessId}/${plural}`;
 
   const { density } = useTableDensity(businessId);
@@ -204,7 +203,7 @@ export function PartyTable<T extends PartyTableRow>({
                 <DropdownMenuContent align="end" className="w-48">
                   <DropdownMenuItem permission="edit" asChild>
                     <Link href={`${basePath}/${party.id}/edit`}>
-                      <FileEdit className="size-4 text-muted-foreground" /> Edit {nounTitle}
+                      <FileEdit className="size-4 text-muted-foreground" /> Edit {noun}
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
@@ -221,7 +220,7 @@ export function PartyTable<T extends PartyTableRow>({
         },
       },
     ],
-    [basePath, businessId, canEditPerm, config, customFields, extraColumns, nounTitle, nouns],
+    [basePath, businessId, canEditPerm, config, customFields, extraColumns, noun, nouns],
   );
 
   const tableColumns = useMemo(() => [selectionColumn<T>((row) => row.name), ...columns], [columns]);
