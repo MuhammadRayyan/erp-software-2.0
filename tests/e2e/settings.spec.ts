@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { openDemoBusiness } from './helpers/session';
+import { selectComboboxOption } from './helpers/combobox';
 
 test.describe('Settings Module', () => {
   test.beforeEach(async ({ page }) => {
@@ -60,7 +61,8 @@ test.describe('Settings Module', () => {
 
   test('can update regional and localization settings', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.getByRole('link', { name: /Regional formats/i }).click();
+    await page.getByPlaceholder('Search settings', { exact: true }).fill('regional');
+    await page.locator('main').getByRole('link', { name: /Business profile › Regional formats/ }).click();
     await expect(page.getByRole('heading', { name: 'Business profile', exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Regional formats' })).toHaveAttribute('data-state', 'active');
 
@@ -80,8 +82,9 @@ test.describe('Settings Module', () => {
 
   test('can view and update document numbering sequences', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.getByRole('link', { name: /Document Numbering/i }).click();
-    await expect(page.getByRole('heading', { name: 'Numbering' })).toBeVisible();
+    await page.getByPlaceholder('Search settings', { exact: true }).fill('numbering');
+    await page.locator('main').getByRole('link', { name: /Document defaults › Document numbering/ }).click();
+    await expect(page.getByRole('tab', { name: 'Numbering', exact: true })).toHaveAttribute('data-state', 'active');
 
     // Groups are tabs; the purchases tab holds the debit note sequence
     for (const tab of ['Sales', 'Purchases', 'Inventory & projects', 'Banking & journals']) {
@@ -90,6 +93,9 @@ test.describe('Settings Module', () => {
     await expect(page.locator('#salesQuotePrefix')).toBeVisible();
     await page.getByRole('tab', { name: 'Purchases', exact: true }).click();
     await expect(page.locator('#debitNotePrefix')).toBeVisible();
+    // A numbering group tab never replaces the page's own tab
+    await expect(page.getByRole('tab', { name: 'Numbering', exact: true })).toHaveAttribute('data-state', 'active');
+    await expect(page).toHaveURL(/tab=numbering&section=purchases$/);
     await page.getByRole('tab', { name: 'Sales', exact: true }).click();
 
     // Update quote prefix
@@ -98,26 +104,24 @@ test.describe('Settings Module', () => {
     await expect(page.getByText(/Document numbering updated/i)).toBeVisible();
   });
 
-  test('can configure form defaults with line toggles', async ({ page }) => {
+  test('can configure form defaults per document', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.getByRole('link', { name: /^Form defaults/i }).click();
+    await page.locator('main').getByRole('link', { name: /^Document defaults/i }).click();
     await expect(page.getByRole('heading', { name: 'Document defaults', exact: true })).toBeVisible();
 
-    // Verify sections
-    await expect(page.getByText('Sales Documents')).toBeVisible();
-    await expect(page.getByText('Purchase Documents')).toBeVisible();
-    await expect(page.getByText('Inventory & Stock')).toBeVisible();
+    for (const group of ['Sales', 'Purchases', 'Inventory']) {
+      await expect(page.getByRole('heading', { name: group, exact: true })).toBeVisible();
+    }
 
-    // Click on Sales Invoice form default
+    // A sales invoice starts with a chosen payment term; notes come from Terms & conditions
     await page.locator('main a[href*="form-defaults/sales-invoice"]').click();
-    await expect(page.getByRole('heading', { name: /Sales Invoice defaults/i })).toBeVisible();
-
-    // Check payment terms input and toggle
-    await page.locator('#defaultPaymentTermsDays').fill('45');
-    // Notes and terms come from Settings → Terms & conditions for commercial documents.
+    await expect(page.getByRole('heading', { name: 'Sales invoice defaults' })).toBeVisible();
+    await selectComboboxOption(page, page.locator('#defaultPaymentTerm'), 'Net 45');
     await expect(page.locator('#defaultNotes')).toHaveCount(0);
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByText(/Form defaults saved/i)).toBeVisible();
+    await page.reload();
+    await expect(page.locator('#defaultPaymentTerm')).toContainText('Net 45');
   });
 
   test('can view appearance settings', async ({ page }) => {

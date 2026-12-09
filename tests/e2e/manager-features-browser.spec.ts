@@ -11,26 +11,26 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 
-    // Verify all new settings modules exist in the hub via their dedicated hrefs
-    await expect(page.locator('a[href*="/settings/form-defaults?tab=payment-terms"]')).toBeVisible();
-    await expect(page.locator('a[href*="/settings/form-defaults?tab=units"]')).toBeVisible();
-    await expect(page.locator('a[href*="/settings/email?tab=templates"]')).toBeVisible();
-    await expect(page.locator('a[href*="/settings/opening-balances?tab=lock-date"]')).toBeVisible();
-    await expect(page.locator('a[href$="/settings/opening-balances"]')).toBeVisible();
+    // One card per page; tabs such as Payment terms and Lock date live inside their page
+    await expect(page.locator('main a[href$="/settings/form-defaults"]')).toBeVisible();
+    await expect(page.locator('main a[href$="/settings/email"]')).toBeVisible();
+    await expect(page.locator('main a[href$="/settings/opening-balances"]')).toBeVisible();
+    await expect(page.locator('main a[href*="?tab="]')).toHaveCount(0);
 
-    // Filter by keyword "Payment"
-    const searchInput = page.getByPlaceholder(/Search settings/i);
+    // Search reaches tabs: "Payment" finds Payment terms, not Units
+    const searchInput = page.getByPlaceholder('Search settings', { exact: true });
     await searchInput.fill('Payment');
     await expect(page.locator('a[href*="/settings/form-defaults?tab=payment-terms"]')).toBeVisible();
-    await expect(page.locator('a[href*="/settings/form-defaults?tab=units"]')).not.toBeVisible();
+    await expect(page.locator('a[href*="/settings/form-defaults?tab=units"]')).toHaveCount(0);
 
     // Clear filter
     await page.locator('button:has(svg.lucide-x)').click();
-    await expect(page.locator('a[href*="/settings/form-defaults?tab=units"]')).toBeVisible();
+    await expect(page.locator('main a[href$="/settings/form-defaults"]')).toBeVisible();
   });
 
   test('2. Payment Terms Presets Manager CRUD and calculations', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByPlaceholder('Search settings', { exact: true }).fill('payment terms');
     await page.locator('a[href*="/settings/form-defaults?tab=payment-terms"]').first().click();
     await expect(page.getByRole('heading', { name: 'Document defaults', exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Payment terms' })).toHaveAttribute('data-state', 'active');
@@ -51,6 +51,8 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     const termRow = page.locator(`[data-settings-row="${testTermName}"]`);
     await expect(termRow).toBeVisible();
     await expect(termRow.getByText(/21 days from invoice date/i)).toBeVisible();
+    // The success toast sits over the right-hand row menus until it fades.
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15000 });
 
     // Edit term
     await termRow.getByRole('button', { name: `Actions for ${testTermName}` }).click();
@@ -58,12 +60,13 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await dialog.locator('#daysCount').fill('28');
     await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(termRow.getByText(/28 days from invoice date/i)).toBeVisible();
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15000 });
 
     // Clean up - delete term
     await termRow.getByRole('button', { name: `Actions for ${testTermName}` }).click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete payment term' }).click();
-    await expect(page.getByText(testTermName)).not.toBeVisible({ timeout: 5000 });
+    await expect(termRow).toHaveCount(0, { timeout: 5000 });
   });
 
   test('3. Units of Measure (UOM) Catalog CRUD', async ({ page }) => {
@@ -89,16 +92,18 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     const uomRow = page.locator(`[data-settings-row="${testName}"]`);
     await expect(uomRow).toBeVisible();
     await expect(uomRow.getByText(testCode)).toBeVisible();
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15000 });
 
     // Delete custom UOM
     await uomRow.getByRole('button', { name: `Actions for ${testName}` }).click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete unit' }).click();
-    await expect(page.getByText(testName)).not.toBeVisible({ timeout: 5000 });
+    await expect(uomRow).toHaveCount(0, { timeout: 5000 });
   });
 
   test('4. Email Templates Studio with dynamic token insertion and live preview', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByPlaceholder('Search settings', { exact: true }).fill('email templates');
     await page.locator('a[href*="/settings/email?tab=templates"]').first().click();
     await expect(page.getByRole('heading', { name: 'Email', exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Templates' })).toHaveAttribute('data-state', 'active');
@@ -145,6 +150,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
 
   test('6. Global Financial Lock Date period closing controls', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByPlaceholder('Search settings', { exact: true }).fill('lock date');
     await page.locator('a[href*="/settings/opening-balances?tab=lock-date"]').first().click();
     await expect(page.getByRole('heading', { name: 'Books setup', exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Lock date' })).toHaveAttribute('data-state', 'active');
