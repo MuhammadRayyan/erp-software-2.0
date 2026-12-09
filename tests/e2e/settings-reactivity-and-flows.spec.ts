@@ -29,7 +29,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
     await page.locator('#legalName').fill(uniqueLegalName);
     await page.locator('#taxId').fill('100999888777003');
     await page.getByRole('button', { name: 'Save changes' }).filter({ visible: true }).click();
-    await expect(page.getByText(/business profile and organization branding updated/i).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/business profile updated/i).first()).toBeVisible({ timeout: 10000 });
 
     // ── C. Payment Terms Presets CRUD ───────────────────────────────────────
     await page.goto(`/b/${businessId}/settings/payment-terms`);
