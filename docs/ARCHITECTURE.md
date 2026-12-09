@@ -15,7 +15,7 @@ flowchart LR
   NextApp --> Proxy["Request Proxy (src/proxy.ts)"]
   NextApp --> SysDB[("System SQLite\ndata/system/system.sqlite\nSchema v9 · 11 tables")]
   NextApp --> Pool["Business DB LRU Pool (MAX_CONNECTIONS=12)"]
-  Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v65 · 103 tables")]
+  Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v66 · 103 tables")]
   NextApp --> PdfPool["Pooled Headless Chrome\n(incognito, no-JS, offline interceptor)"]
   NextApp --> ZipStream["yazl Streaming ZIP\n(Backups & Batch PDFs)"]
 ```
@@ -33,7 +33,7 @@ flowchart LR
 | Store | Location | Schema Version | Verified Drizzle Footprint | Migration Source |
 | :--- | :--- | :---: | :--- | :--- |
 | **System DB** | `data/system/system.sqlite` | **9** | 11 tables, 84 columns, 10 indexes | [system.ts](../src/core/db/migrations/system.ts) |
-| **Business DB** (per workspace) | `data/businesses/<directoryKey>/business.sqlite` | **65** | 103 tables, 1662 columns, 237 indexes | [business-migrations.ts](../src/core/db/business-migrations.ts) + [business-baseline.generated.ts](../src/core/db/business-baseline.generated.ts) |
+| **Business DB** (per workspace) | `data/businesses/<directoryKey>/business.sqlite` | **66** | 103 tables, 1662 columns, 237 indexes | [business-migrations.ts](../src/core/db/business-migrations.ts) + [business-baseline.generated.ts](../src/core/db/business-baseline.generated.ts) |
 
 - **Migrations are hand-written TypeScript** (no `drizzle-kit`): the migrated database is the source of truth and the Drizzle schema files mirror it for typed queries.
 - **Schema verification**: `npm run check:schema` (CI static job) migrates a fresh temporary data directory, seeds a business, and fails if the Drizzle definitions differ from SQLite in tables, columns, indexes (name, column order, unique, partial) or inline UNIQUE constraints, or if foreign keys are violated. `npm run db:verify-schema` runs the same comparison against `ERP_DATA_DIR`.
@@ -80,6 +80,7 @@ flowchart LR
   - **Business v63** (`sales_document_subject`): `subject` on `sales_quotes`, `sales_orders`, `sales_invoices`; default receipt email templates renamed "Receipt …".
   - **Business v64** (`email_templates_single_currency`): removes the duplicated `{{currency}}` after `{{total_amount}}` in saved email templates.
   - **Business v65** (`drop_document_templates_template_json`): drops the unused v1 `document_templates.template_json` column (superseded by `settings_json`).
+  - **Business v66** (`restore_settlement_currency_triggers`): re-creates `posted_{debit_note,receipt,supplier_payment}_currency_immutable` where an earlier table rebuild had dropped them (production had lost them; new databases already had them).
 
 ---
 
