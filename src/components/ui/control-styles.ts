@@ -7,7 +7,7 @@
 export const controlSurface =
   "rounded-[6px] border border-input bg-surface-raised text-foreground shadow-[0_1px_1px_rgb(15_23_42/0.03)] outline-none transition-colors";
 
-export const controlFocus = "focus:border-primary focus:ring-2 focus:ring-ring/50";
+const controlFocus = "focus:border-primary focus:ring-2 focus:ring-ring/50";
 export const controlFocusVisible = "focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/50";
 
 const controlInvalid =

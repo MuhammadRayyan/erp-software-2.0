@@ -11,8 +11,7 @@ Object.assign(process.env, {
   NODE_ENV: "test",
 });
 
-const { businessMigrations } = await import("../../src/core/db/business-migrations");
-const { runMigrations } = await import("../../src/core/db/migrations/runner");
+const { migrateBusinessDatabase } = await import("../../src/core/db/business-migrations");
 const { calculateLines, totalsForLines, calculationVersionFor } = await import("../../src/modules/accounting/services/document-line-calculator");
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
@@ -21,7 +20,7 @@ const { createInvoice, updateInvoice, getInvoice } = await import("../../src/mod
 const { recodeSelectedLines } = await import("../../src/modules/accounting/services/find-and-recode-service");
 
 const sqlite = new Database(":memory:");
-runMigrations(sqlite, { label: "calc", migrations: businessMigrations });
+migrateBusinessDatabase(sqlite, "calc");
 const account = (sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' LIMIT 1").get() as { id: string }).id;
 const vat5 = (sqlite.prepare("SELECT id FROM tax_codes WHERE vat_category = 'standard' AND rate_basis_points = 500 AND direction IN ('sales', 'both') LIMIT 1").get() as { id: string }).id;
 const zero = (sqlite.prepare("SELECT id FROM tax_codes WHERE vat_category = 'zero_rated' AND direction IN ('sales', 'both') LIMIT 1").get() as { id: string }).id;

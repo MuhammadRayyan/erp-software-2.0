@@ -512,19 +512,16 @@ test("pre-Phase-5 service invariants", async (suite) => {
     );
   });
 
-  await suite.test("migration state, adoption, incomplete, and newer schemas are guarded", () => {
+  await suite.test("migration state: fresh databases start at the baseline; older and newer schemas are refused", () => {
     const current = readMigrationState(sqlite, businessMigrations, "current regression DB");
     assert.equal(current.current, true);
 
-    const legacy = new Database(":memory:");
-    businessMigrations[0].up(legacy);
-    migrateBusinessDatabase(legacy, "valid legacy regression DB");
-    assert.equal(
-      readMigrationState(legacy, businessMigrations, "valid legacy regression DB").current,
-      true,
-    );
-    legacy.close();
+    const fresh = new Database(":memory:");
+    migrateBusinessDatabase(fresh, "fresh regression DB");
+    assert.equal(readMigrationState(fresh, businessMigrations, "fresh regression DB").current, true);
+    fresh.close();
 
+    // Databases from before the v65 baseline (no history, or a partial schema) are refused.
     const incomplete = new Database(":memory:");
     incomplete.exec(`
       CREATE TABLE sales_invoices (
@@ -534,7 +531,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
     `);
     assert.throws(
       () => migrateBusinessDatabase(incomplete, "incomplete legacy regression DB"),
-      /Cannot adopt legacy business schema baseline 0/i,
+      /older than the v65 baseline/i,
     );
     incomplete.close();
 

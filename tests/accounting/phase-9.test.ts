@@ -3,7 +3,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import Database from "better-sqlite3";
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-phase-9-")),
@@ -15,8 +14,6 @@ const { seedDemoData } = await import("../../src/core/db/seed");
 const { createBusiness, listBusinessesForUser } = await import("../../src/core/businesses/business-service");
 const { exportBusinessBackup, importBusinessBackup } = await import("../../src/core/businesses/backup-service");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { businessMigrations } = await import("../../src/core/db/business-migrations");
-const { runMigrations } = await import("../../src/core/db/migrations/runner");
 const { changeBaseCurrency, getCurrencySettings, saveCurrency, saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
 const { convertFromBase, convertToBase, parseCurrencyAmountToMinor, proportionalCarryingRelease, roundCurrencyAmount, validateExchangeRate } = await import("../../src/modules/currency/conversion");
 const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
@@ -295,25 +292,6 @@ test("Phase 9 backup v2 preserves fiscal/base currency configuration and exclude
   assert.deepEqual(restored.prepare("SELECT base_currency_code FROM business_currency_settings WHERE id = 'default'").get(), { base_currency_code: "USD" });
   assert.deepEqual(restored.prepare("SELECT minor_unit, is_active FROM currencies WHERE code = 'KWD'").get(), { minor_unit: 3, is_active: 1 });
   assert.deepEqual(restored.prepare("SELECT rate_to_base, source_reference FROM exchange_rates WHERE currency_code = 'EUR'").get(), { rate_to_base: "1.090000", source_reference: "Portable backup fixture" });
-});
-
-test("Phase 9 migration preserves Phase 8 data and installs business-local currency metadata", () => {
-  const legacy = new Database(":memory:");
-  runMigrations(legacy, { label: "Phase 9 migration fixture", migrations: businessMigrations.filter((migration) => migration.version <= 8) });
-  const now = new Date().toISOString();
-  legacy.prepare("INSERT INTO customers (id, name, status, created_at, updated_at) VALUES ('legacy-customer', 'Legacy Customer', 'active', ?, ?)").run(now, now);
-  runMigrations(legacy, { label: "Phase 9 migration fixture", migrations: businessMigrations });
-  assert.ok((legacy.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as { version: number }).version >= 20);
-  assert.deepEqual(legacy.prepare("SELECT base_currency_code, metadata_source FROM business_currency_settings WHERE id = 'default'").get(), { base_currency_code: "AED", metadata_source: "migration_default" });
-  assert.deepEqual(legacy.prepare("SELECT code, minor_unit, is_base FROM currencies ORDER BY code").all(), [
-    { code: "AED", minor_unit: 2, is_base: 1 },
-    { code: "EUR", minor_unit: 2, is_base: 0 },
-    { code: "JPY", minor_unit: 0, is_base: 0 },
-    { code: "USD", minor_unit: 2, is_base: 0 },
-  ]);
-  assert.equal((legacy.prepare("SELECT default_currency_code FROM customers WHERE id = 'legacy-customer'").get() as { default_currency_code: string }).default_currency_code, "AED");
-  assert.ok(legacy.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'posted_sales_invoice_currency_immutable'").get());
-  legacy.close();
 });
 
 test("Phase 9 Decimal currency primitives use one precise base-per-foreign convention", () => {
