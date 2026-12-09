@@ -25,7 +25,7 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     await page.goto(`/b/${businessId}/settings/activity-log`);
 
     // Verify main page title and description
-    await expect(page.getByRole('heading', { name: /Activity & Audit Log|My Activity Log/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^(Activity log|My activity log)$/i })).toBeVisible();
 
     // Verify KPI ribbon cards
     await expect(page.locator('span.uppercase', { hasText: 'Total Events' })).toBeVisible();

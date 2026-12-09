@@ -19,10 +19,12 @@ export function ThemedToaster() {
   return (
     <Toaster
       theme={resolvedTheme === "dark" ? "dark" : "light"}
-      position="bottom-right"
-      // Clear the sticky document footer and the bulk-action bar so toasts never cover Save.
-      offset={{ bottom: 84, right: 24 }}
-      mobileOffset={{ bottom: 84, right: 16, left: 16 }}
+      // Top centre, just under the 56px header: the empty middle of the page heading. Bottom-right
+      // covered the row "⋯" menus (and bottom-centre would cover list rows); this also stays clear
+      // of the sticky Save bar and the bulk-action bar at the bottom.
+      position="top-center"
+      offset={{ top: 64 }}
+      mobileOffset={{ top: 64, right: 16, left: 16 }}
       // A readable list instead of the collapsed card deck that hides older toasts.
       expand
       visibleToasts={4}

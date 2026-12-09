@@ -51,8 +51,6 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     const termRow = page.locator(`[data-settings-row="${testTermName}"]`);
     await expect(termRow).toBeVisible();
     await expect(termRow.getByText(/21 days from invoice date/i)).toBeVisible();
-    // The success toast sits over the right-hand row menus until it fades.
-    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15000 });
 
     // Edit term
     await termRow.getByRole('button', { name: `Actions for ${testTermName}` }).click();
@@ -60,7 +58,6 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await dialog.locator('#daysCount').fill('28');
     await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(termRow.getByText(/28 days from invoice date/i)).toBeVisible();
-    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15000 });
 
     // Clean up - delete term
     await termRow.getByRole('button', { name: `Actions for ${testTermName}` }).click();
@@ -92,7 +89,6 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     const uomRow = page.locator(`[data-settings-row="${testName}"]`);
     await expect(uomRow).toBeVisible();
     await expect(uomRow.getByText(testCode)).toBeVisible();
-    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15000 });
 
     // Delete custom UOM
     await uomRow.getByRole('button', { name: `Actions for ${testName}` }).click();
