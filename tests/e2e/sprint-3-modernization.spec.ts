@@ -425,7 +425,7 @@ test.describe("Phase 3 UX Unification", () => {
     // 2. Settings Hub subtitles + single-column layout + SettingsQuickSwitcher
     await page.goto(`/b/${f.businessId}/settings`);
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
-    await expect(page.getByText("Legal name, address, tax number and logo")).toBeVisible();
+    await expect(page.getByText("Legal name, tax number and registration")).toBeVisible();
 
     await page.goto(`/b/${f.businessId}/settings/business-profile`);
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
