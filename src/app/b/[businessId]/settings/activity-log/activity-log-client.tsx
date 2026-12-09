@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "@/components/ui/link";
-import { toast } from "@/lib/toast";
 import {
   History,
   Search,
@@ -19,34 +18,28 @@ import {
   ExternalLink,
   Users,
   Layers,
-  Clock,
   Mail,
   CheckCheck,
   Upload,
-  Sliders,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
-import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
-import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { formatDate, formatDateTime, getBusinessDateIso, getBusinessTodayIso } from "@/core/format";
+import { formatDate, getBusinessDateIso, getBusinessTodayIso } from "@/core/format";
 import {
   type ActivityLogItem,
   type ListActivityLogsResult,
   type ActivityLogFilters,
   type ActivityLogSettings,
 } from "@/modules/activity-log/activity-log-service";
-import {
-  getActivityLogsAction,
-  updateActivityLogSettingsAction,
-  runActivityLogCleanupAction,
-} from "@/modules/activity-log/actions";
+import { getActivityLogsAction } from "@/modules/activity-log/actions";
+import { RetentionSettingsForm } from "./retention-settings-form";
 
 interface ActivityLogClientProps {
   businessId: string;
@@ -57,16 +50,6 @@ interface ActivityLogClientProps {
   currentUserId: string;
   isAdmin: boolean;
 }
-
-const RETENTION_OPTIONS = [
-  { value: "30", label: "30 days (1 month)" },
-  { value: "60", label: "60 days (2 months)" },
-  { value: "90", label: "90 days (recommended)" },
-  { value: "180", label: "180 days (6 months)" },
-  { value: "365", label: "365 days (1 year)" },
-  { value: "730", label: "730 days (2 years)" },
-  { value: "2555", label: "2,555 days (7 years · statutory tax)" },
-];
 
 const ACTION_OPTIONS = [
   { value: "all", label: "All actions" },
@@ -299,15 +282,6 @@ export function ActivityLogClient({
 }: ActivityLogClientProps) {
   const [data, setData] = useState<ListActivityLogsResult>(initialData);
   const [isPending, startTransition] = useTransition();
-  const { ask, dialog: confirmDialog } = useConfirmDialog();
-
-  // Retention policy state (Admin only)
-  const [retentionSettings, setRetentionSettings] = useState<ActivityLogSettings | null>(initialRetentionSettings);
-  const [retentionEnabled, setRetentionEnabled] = useState(initialRetentionSettings?.retentionEnabled ?? false);
-  const [retentionDays, setRetentionDays] = useState(initialRetentionSettings?.retentionDays ?? 90);
-  const [isSavingRetention, setIsSavingRetention] = useState(false);
-  const [isPruningLogs, setIsPruningLogs] = useState(false);
-  const [showRetentionPanel, setShowRetentionPanel] = useState(false);
 
   // Filters state
   const [search, setSearch] = useState(initialFilters?.search ?? "");
@@ -339,64 +313,17 @@ export function ActivityLogClient({
     };
   }, []);
 
-  async function handleSaveRetention() {
-    try {
-      setIsSavingRetention(true);
-      const updated = await updateActivityLogSettingsAction(businessId, {
-        retentionEnabled,
-        retentionDays,
-      });
-      setRetentionSettings(updated);
-      toast.success(
-        updated.retentionEnabled
-          ? `Automated retention cleanup active (${updated.retentionDays} days).`
-          : "Automated retention cleanup disabled. Audit logs will be preserved indefinitely.",
-      );
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update retention policy.");
-    } finally {
-      setIsSavingRetention(false);
-    }
-  }
-
-  function handlePruneLogs() {
-    ask({
-      title: "Purge old activity logs?",
-      description: `Permanently purge all activity logs older than ${retentionDays} days? This action cannot be undone.`,
-      confirmLabel: "Purge logs",
-      tone: "danger",
-      onConfirm: async () => {
-        setIsPruningLogs(true);
-        try {
-          const result = await runActivityLogCleanupAction(businessId, retentionDays);
-          toast.success(
-            result.deletedCount > 0
-              ? `Pruned ${result.deletedCount} activity logs older than ${retentionDays} days (${result.cutoffDate.slice(0, 10)}).`
-              : `No activity logs found older than ${retentionDays} days to prune.`,
-          );
-          setRetentionSettings((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  lastCleanupAt: result.lastCleanupAt,
-                  lastCleanupCount: result.deletedCount,
-                }
-              : prev,
-          );
-          const cur = filtersRef.current;
-          const refreshed = await getActivityLogsAction(businessId, {
-            search: cur.search || undefined,
-            userId: cur.userId === "all" ? undefined : cur.userId,
-            action: cur.action === "all" ? undefined : cur.action,
-            entityType: cur.entityType === "all" ? undefined : cur.entityType,
-            dateRange: cur.dateRange,
-          });
-          setData(refreshed);
-        } finally {
-          setIsPruningLogs(false);
-        }
-      },
+  async function refreshLogs() {
+    const cur = filtersRef.current;
+    const seq = ++requestSeqRef.current;
+    const refreshed = await getActivityLogsAction(businessId, {
+      search: cur.search || undefined,
+      userId: cur.userId === "all" ? undefined : cur.userId,
+      action: cur.action === "all" ? undefined : cur.action,
+      entityType: cur.entityType === "all" ? undefined : cur.entityType,
+      dateRange: cur.dateRange,
     });
+    if (seq === requestSeqRef.current) setData(refreshed);
   }
 
   function handleFilterChange(newFilters: Partial<ActivityLogFilters>) {
@@ -483,7 +410,7 @@ export function ActivityLogClient({
     return groups;
   }, [data.logs]);
 
-  return (
+  const logContent = (
     <div className="space-y-6">
       {/* Metrics Header */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -566,128 +493,6 @@ export function ActivityLogClient({
             You are viewing your personal activity history. Administrator accounts can inspect organization-wide activity across all users.
           </p>
         </Callout>
-      )}
-
-      {/* Admin Automated Log Retention & Cleanup Policy */}
-      {isAdmin && retentionSettings && (
-        <div className="rounded-lg border border-border bg-surface-raised p-4 transition-all">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <div className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
-                <Clock className="size-4" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    Automated log retention & cleanup policy
-                  </h3>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                      retentionSettings.retentionEnabled
-                        ? "bg-success/10 text-success"
-                        : "bg-surface-muted text-muted-foreground"
-                    }`}
-                  >
-                    {retentionSettings.retentionEnabled
-                      ? `Active · ${retentionSettings.retentionDays} Days`
-                      : "Disabled · Indefinite"}
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Delete old activity automatically to keep the log small.
-                </p>
-              </div>
-            </div>
-
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowRetentionPanel(!showRetentionPanel)}
-              className="gap-1.5 self-start sm:self-auto text-xs"
-            >
-              <Sliders className="size-3.5" />
-              <span>{showRetentionPanel ? "Hide policy controls" : "Configure retention"}</span>
-            </Button>
-          </div>
-
-          {showRetentionPanel && (
-            <div className="mt-4 pt-4 border-t border-border/60 space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {/* Enable toggle */}
-                <div className="flex items-start gap-3 rounded-lg border border-border/60 bg-surface p-3">
-                  <Checkbox
-                    id="retentionEnabled"
-                    checked={retentionEnabled}
-                    onCheckedChange={(checked) => setRetentionEnabled(checked === true)}
-                    className="mt-0.5"
-                  />
-                  <div>
-                    <label htmlFor="retentionEnabled" className="text-xs font-semibold text-foreground cursor-pointer">
-                      Enable automated retention
-                    </label>
-                  </div>
-                </div>
-
-                {/* Duration selector */}
-                <div className="rounded-lg border border-border/60 bg-surface p-3 space-y-1">
-                  <label htmlFor="retentionDays" className="text-xs font-semibold text-foreground">
-                    Retention window
-                  </label>
-                  <Select
-                    id="retentionDays"
-                    ariaLabel="Retention window"
-                    size="sm"
-                    value={String(retentionDays)}
-                    onValueChange={(value) => setRetentionDays(Number(value))}
-                    options={RETENTION_OPTIONS}
-                  />
-                </div>
-
-                {/* Status info */}
-                <div className="rounded-lg border border-border/60 bg-surface p-3 flex flex-col justify-between">
-                  <div>
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                      Pruning telemetry
-                    </span>
-                    <p className="text-xs text-foreground mt-1">
-                      {retentionSettings.lastCleanupAt
-                        ? `Last pruned: ${formatDateTime(retentionSettings.lastCleanupAt)}`
-                        : "No manual or automated pruning recorded"}
-                    </p>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    {retentionSettings.lastCleanupCount} records pruned in latest cycle
-                  </p>
-                </div>
-              </div>
-
-              {/* Actions row */}
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border/40">
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={handlePruneLogs}
-                    loading={isPruningLogs}
-                    className="text-xs gap-1.5 text-danger hover:text-danger hover:bg-danger/10"
-                  >
-                    <Trash2 className="size-3.5" />
-                    <span>Prune expired logs now</span>
-                  </Button>
-                  <Button permission={"save"}
-                    variant="primary"
-                    size="sm"
-                    onClick={handleSaveRetention}
-                    loading={isSavingRetention}
-                    className="text-xs"
-                  >
-                    Save changes
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
       )}
 
       {/* Filter and Control Toolbar */}
@@ -919,7 +724,23 @@ export function ActivityLogClient({
           ))
         )}
       </div>
-      {confirmDialog}
     </div>
   );
+
+  const tabs: SettingsTab[] = [{ value: "log", label: "Log", content: logContent }];
+  if (isAdmin && initialRetentionSettings) {
+    tabs.push({
+      value: "retention",
+      label: "Retention",
+      content: (
+        <RetentionSettingsForm
+          businessId={businessId}
+          initialSettings={initialRetentionSettings}
+          onPruned={refreshLogs}
+        />
+      ),
+    });
+  }
+
+  return <SettingsTabs tabs={tabs} ariaLabel="Activity log sections" />;
 }

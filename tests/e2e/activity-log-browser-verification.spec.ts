@@ -42,14 +42,11 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     test.setTimeout(60000);
     await page.goto(`/b/${businessId}/settings/activity-log`);
 
-    // Check retention policy card
-    const retentionCard = page.locator('text=Automated Log Retention & Cleanup Policy');
-    await expect(retentionCard).toBeVisible();
-
-    // Click Configure Retention button
-    const configureBtn = page.getByRole('button', { name: /Configure Retention|Hide Policy Controls/i });
-    await expect(configureBtn).toBeVisible();
-    await configureBtn.click();
+    // Open the Retention tab (administrators only)
+    const retentionTab = page.getByRole('tab', { name: 'Retention' });
+    await expect(retentionTab).toBeVisible();
+    await retentionTab.click();
+    await expect(page).toHaveURL(/[?&]tab=retention/);
 
     // Check configuration inputs
     const enableCheckbox = page.locator('#retentionEnabled');
@@ -66,32 +63,41 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     expect(options.some((o) => o.includes('365 days'))).toBeTruthy();
     expect(options.some((o) => o.includes('7 years'))).toBeTruthy();
 
-    // Check enable checkbox
-    await enableCheckbox.check();
-
-    // Select 180 Days
-    await selectComboboxOption(page, retentionDaysSelect, '180');
-
-    // Save the retention policy
+    // Make the form dirty: toggle the checkbox and pick a different window
     const saveBtn = page.getByRole('button', { name: 'Save changes' });
-    await expect(saveBtn).toBeVisible();
+    const discardBtn = page.getByRole('button', { name: 'Discard' });
+    await expect(saveBtn).toBeDisabled();
+    const wasEnabled = await enableCheckbox.isChecked();
+    await enableCheckbox.click();
+    await expect(saveBtn).toBeEnabled();
+
+    // Discard puts the form back
+    await discardBtn.click();
+    await expect(saveBtn).toBeDisabled();
+    expect(await enableCheckbox.isChecked()).toBe(wasEnabled);
+
+    // Enable, pick 180 days and save
+    if (!wasEnabled) await enableCheckbox.click();
+    await selectComboboxOption(page, retentionDaysSelect, '180');
+    if (wasEnabled && !(await saveBtn.isEnabled())) {
+      await selectComboboxOption(page, retentionDaysSelect, '365');
+    }
+    await expect(saveBtn).toBeEnabled();
     await saveBtn.click();
 
     // Verify toast or feedback
     await expect(page.getByText(/Automated retention cleanup/i).first()).toBeVisible({ timeout: 10000 });
 
-    // Test Prune Expired Logs Now with dialog confirmation handler
-    page.once('dialog', async (dialog) => {
-      expect(dialog.message()).toContain('Permanently purge');
-      await dialog.accept();
-    });
-
-    const pruneBtn = page.getByRole('button', { name: /Prune Expired Logs Now/i });
+    // Prune expired logs now, through the confirm dialog
+    const pruneBtn = page.getByRole('button', { name: /Prune expired logs now/i });
     await expect(pruneBtn).toBeVisible();
     await pruneBtn.click();
+    const confirm = page.getByRole('alertdialog').filter({ hasText: 'Permanently purge' });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: 'Purge logs' }).click();
 
     // Verify toast notification appears after pruning
-    await expect(page.getByText(/activity logs/i).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/activity logs older than/i).first()).toBeVisible({ timeout: 10000 });
   });
 
   test('3. Verify Document Type and Action Filtering with Event Cards', async ({ page }) => {
