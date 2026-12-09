@@ -328,6 +328,17 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         isPersonal: true,
       },
       {
+        id: "activity-log-retention",
+        title: "Activity log retention",
+        subtitle: "How long activity is kept",
+        path: "/settings/activity-log?tab=retention",
+        icon: History,
+        keywords: "activity log retention cleanup prune purge delete old audit history keep days",
+        hint: "Audit",
+        isPersonal: true,
+        requiresAdmin: true,
+      },
+      {
         id: "system-health",
         title: "System health",
         subtitle: "Server, database and memory status",
