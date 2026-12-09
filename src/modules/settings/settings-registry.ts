@@ -405,9 +405,9 @@ export function getFlatSettingsItems(options: VisibilityOptions): ResolvedSettin
   return getVisibleSettingsGroups(options).flatMap((group) => group.searchItems);
 }
 
-/** Every word of the query must appear in the title, its page, its group or its keywords. */
+/** Every word of the query must appear in the title, its page or its keywords. */
 export function matchesSettingQuery(item: ResolvedSettingItem, query: string): boolean {
-  const haystack = `${item.title} ${item.pageTitle ?? ""} ${item.groupCategory} ${item.keywords}`.toLowerCase();
+  const haystack = `${item.title} ${item.pageTitle ?? ""} ${item.keywords}`.toLowerCase();
   return query
     .toLowerCase()
     .split(/\s+/)

@@ -371,6 +371,7 @@ test("settings hub lists one entry per page; search also reaches each page's oth
   assert.ok(matchesSettingQuery(branding!, "logo"));
   assert.ok(matchesSettingQuery(flat.find((item) => item.id === "numbering")!, "invoice prefix"));
   assert.equal(flat.find((item) => item.id === "email-templates")?.href, "/b/biz-1/settings/email?tab=templates");
+  assert.deepEqual(flat.filter((item) => matchesSettingQuery(item, "email templates")).map((item) => item.id), ["email-templates"]);
 
   const member = getFlatSettingsItems({ businessId: "biz-1", isAdmin: false, hasSettingsModule: true });
   assert.ok(member.some((item) => item.id === "email"), "Members still reach email templates and signature");
