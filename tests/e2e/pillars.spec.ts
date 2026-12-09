@@ -284,7 +284,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await page.getByLabel(/MOL \/ MOHRE Establishment ID/i).fill("9988776655443");
   await page.getByLabel(/WPS Bank Routing Code/i).fill("303100001");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
-  await expect(page.getByText(/Business profile and organization branding updated/i)).toBeVisible();
+  await expect(page.getByText(/Business profile updated/i)).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/payroll/employees`);
   await page.getByRole("button", { name: "New employee", exact: true }).click();

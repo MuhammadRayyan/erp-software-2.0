@@ -37,17 +37,25 @@ test.describe('Settings Module', () => {
     const testTradingName = `Acme Gulf ${Date.now().toString().slice(-4)}`;
     await page.locator('#tradingName').fill(testTradingName);
     await page.locator('#legalName').fill(`${testTradingName} FZ-LLC`);
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByText(/Business profile updated/i)).toBeVisible();
+
+    // Contact & address saves on its own and keeps the details saved above
+    await page.getByRole('tab', { name: 'Contact & address' }).click();
     await page.locator('#city').fill('Dubai');
     await page.locator('#addressLine1').fill('Office 802, Business Bay Tower');
-
-    // Submit
     await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByText(/Business profile and organization branding updated/i)).toBeVisible();
+    await expect(page.getByText(/Business profile updated/i).first()).toBeVisible();
 
     // Refresh and verify persistence
     await page.reload();
     await expect(page.locator('#tradingName')).toHaveValue(testTradingName);
     await expect(page.locator('#city')).toHaveValue('Dubai');
+
+    // The old single-tab link opens Details
+    await page.goto(`${page.url().replace(/\?.*$/, '')}?tab=company`);
+    await expect(page).toHaveURL(/\?tab=details$/);
+    await expect(page.getByRole('tab', { name: 'Details' })).toHaveAttribute('data-state', 'active');
   });
 
   test('can update regional and localization settings', async ({ page }) => {
