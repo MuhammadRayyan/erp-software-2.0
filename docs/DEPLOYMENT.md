@@ -81,6 +81,10 @@ Released 2026-11-30 after the owner's dev-server test ([EINVOICING_PLAN.md 6.7](
 - **Rollback**: migrations are one-way; rolling the image back to a release before v53 needs the pre-deploy backup.
 - **Dev-server test data**: e-invoices created in the mock environment can be reset by turning e-invoicing off (sent mock documents return to Ready).
 
+## Currency guards restored (business schema v66)
+
+v66 only creates three missing triggers (`posted_debit_note_currency_immutable`, `posted_receipt_currency_immutable`, `posted_supplier_payment_currency_immutable`) where they are absent; it changes no data and is safe to roll back. After it, every production business database matches a freshly created one object for object.
+
 ## Business migrations squashed to the v65 baseline
 
 The business migration steps 0–65 are replaced by one generated baseline. Production must already be at business v65 (deployed by the release before this one) — the deploy's restore rehearsal and migration step then find nothing to do. A business database or backup older than v65 can no longer be upgraded by this or later releases: restore it with an earlier release image (one before the squash), let it migrate to v65, then take a new backup. Rolling the image back to the previous release is safe (it understands v65).
