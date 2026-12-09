@@ -24,7 +24,7 @@ export function CashFlowRunwayView({
 
   return (
     <section
-      aria-label="30-Day Liquidity Forecast"
+      aria-label="30-day liquidity forecast"
       className="rounded-xl border border-border bg-surface p-5 shadow-sm mt-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
@@ -33,7 +33,7 @@ export function CashFlowRunwayView({
             <Wallet className="size-4" />
           </span>
           <div>
-            <h2 className="text-base font-semibold">30-Day Cash Runway Forecast</h2>
+            <h2 className="text-base font-semibold">30-day cash runway forecast</h2>
             <p className="text-xs text-muted-foreground">
               Projected cash movement based on open receivables and payables due within 30 days.
             </p>
@@ -56,7 +56,7 @@ export function CashFlowRunwayView({
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-lg border border-border/70 bg-surface-raised p-3.5">
-          <span className="text-xs text-muted-foreground">Current Liquid Cash</span>
+          <span className="text-xs text-muted-foreground">Current liquid cash</span>
           <p className="money mt-1 text-lg font-semibold">
             {formatMoney(summary.startingCashMinor, currency)}
           </p>
@@ -65,7 +65,7 @@ export function CashFlowRunwayView({
 
         <div className="rounded-lg border border-border/70 bg-surface-raised p-3.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground">Expected Inflows (30d)</span>
+            <span className="text-xs text-muted-foreground">Expected inflows (30d)</span>
             <TrendingUp className="size-3.5 text-success" />
           </div>
           <p className="money mt-1 text-lg font-semibold text-success">
@@ -78,7 +78,7 @@ export function CashFlowRunwayView({
 
         <div className="rounded-lg border border-border/70 bg-surface-raised p-3.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground">Expected Outflows (30d)</span>
+            <span className="text-xs text-muted-foreground">Expected outflows (30d)</span>
             <TrendingDown className="size-3.5 text-warning" />
           </div>
           <p className="money mt-1 text-lg font-semibold text-warning">
@@ -90,7 +90,7 @@ export function CashFlowRunwayView({
         </div>
 
         <div className="rounded-lg border border-border/70 bg-surface-raised p-3.5">
-          <span className="text-xs text-muted-foreground">Projected Position (Day 30)</span>
+          <span className="text-xs text-muted-foreground">Projected position (day 30)</span>
           <p
             className={`money mt-1 text-lg font-semibold ${
               summary.projectedClosingCashMinor < 0

@@ -50,7 +50,7 @@ for (const purchase of [false, true]) {
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/quotes/[a-f0-9-]{36}(?:\\?.*)?$`));
     const quoteId = new URL(page.url()).pathname.split("/").pop()!;
-    await page.getByRole("button", { name: "Issue Quote", exact: true }).click();
+    await page.getByRole("button", { name: "Issue quote", exact: true }).click();
     await page.getByRole("button", { name: /convert to order/i }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/orders/[a-f0-9-]{36}(?:\\?.*)?$`));
     const orderId = new URL(page.url()).pathname.split("/").pop()!;
@@ -76,12 +76,12 @@ for (const purchase of [false, true]) {
     const pdf = await page.request.get(`/api/businesses/${f.businessId}/documents/${purchase ? "purchase-invoice" : "sales-invoice"}/${invoiceId}/pdf`);
     expect(pdf.status()).toBe(200); expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
     await page.screenshot({ path: `test-results/acceptance/${area}-posted.png`, fullPage: true });
-    // Record Receipt/Payment opens the quick side sheet; this flow continues on the full form.
-    await page.getByRole("button", { name: purchase ? "Record Payment" : "Record Receipt", exact: true }).first().click();
+    // Record receipt/payment opens the quick side sheet; this flow continues on the full form.
+    await page.getByRole("button", { name: purchase ? "Record payment" : "Record receipt", exact: true }).first().click();
     await page.getByRole("dialog").getByRole("link", { name: "Open full form" }).click();
-    await selectComboboxOption(page, page.getByLabel(/Bank \/ Cash Account/), f.bankAccountId);
-    await page.getByLabel(/^Amount (Paid|Received)/).fill("200.00");
-    await page.getByRole("button", { name: purchase ? "Post Payment" : "Post Receipt", exact: true }).click();
+    await selectComboboxOption(page, page.getByLabel(/bank \/ cash account/i), f.bankAccountId);
+    await page.getByLabel(/^Amount (paid|received)/).fill("200.00");
+    await page.getByRole("button", { name: purchase ? "Post payment" : "Post receipt", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/${purchase ? "payments" : "receipts"}/[a-f0-9-]{36}(?:\\?.*)?$`));
     const settlementId = new URL(page.url()).pathname.split("/").pop()!;
     const allocations = query<{ paid: number }>(`SELECT SUM(amount_minor) paid FROM ${purchase ? "supplier_payment_allocations" : "receipt_allocations"} WHERE ${purchase ? "purchase_invoice_id" : "sales_invoice_id"}=?`, invoiceId);
@@ -94,17 +94,17 @@ for (const purchase of [false, true]) {
 test("payroll draft → posted → void renders correctly and reconciles", async ({ page }) => {
   const f = fixture(); await login(page);
   await page.goto(`/b/${f.foreignBusinessId}/payroll/payslips/${f.payslipId}`);
-  await page.getByRole("button", { name: "Post to Ledger", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Void / Unpost", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Post to ledger", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Void / unpost", exact: true })).toBeVisible();
   expect(queryIn<{ n: number }>(f.payrollDatabasePath, "SELECT COUNT(*) n FROM journal_entries WHERE source_id=? AND source_type='payslip'", f.payslipId).n).toBe(1);
-  await expect(page.getByRole("button", { name: "Post to Ledger", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Void / Unpost", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Post to ledger", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Void / unpost", exact: true }).click();
   const confirmDialog = page.getByRole("alertdialog");
   await expect(confirmDialog).toBeVisible();
   await confirmDialog.getByRole("button", { name: "Void payslip", exact: true }).click();
   await expect(confirmDialog).toHaveCount(0);
   await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Void / Unpost", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Void / unpost", exact: true })).toHaveCount(0);
   await expect.poll(() => queryIn<{ document_status: string }>(f.payrollDatabasePath, "SELECT document_status FROM payslips WHERE id=?", f.payslipId).document_status).toBe("void");
   const db = new Database(f.payrollDatabasePath, { readonly: true });
   try { expect(Object.values(reconcileBusinessDatabase(db)).every(n => n === 0)).toBe(true); } finally { db.close(); }

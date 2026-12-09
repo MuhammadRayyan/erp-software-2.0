@@ -13,11 +13,11 @@ const CONFIG: TradeDocumentTableConfig = {
   party: "supplier",
   noun: "quote",
   listName: "purchase quotes",
-  expectedDateLabel: "Valid Until",
+  expectedDateLabel: "Valid until",
   statusColumnId: "documentStatus",
   statusOptions: [
     { value: "draft", label: "Draft" },
-    { value: "sent", label: "Issued / Sent" },
+    { value: "sent", label: "Issued / sent" },
     { value: "accepted", label: "Accepted" },
     { value: "rejected", label: "Rejected" },
     { value: "superseded", label: "Superseded" },
@@ -25,9 +25,9 @@ const CONFIG: TradeDocumentTableConfig = {
   ],
   lockedStatuses: ["accepted", "rejected", "cancelled", "superseded"],
   rowLinksStatus: "sent",
-  rowLinks: [{ label: "Convert to Purchase Order", icon: ShoppingCart, href: (row) => `/purchases/orders/new?quoteId=${row.id}` }],
+  rowLinks: [{ label: "Convert to purchase order", icon: ShoppingCart, href: (row) => `/purchases/orders/new?quoteId=${row.id}` }],
   excludedFromTotal: ["cancelled", "superseded", "rejected"],
-  totalLabel: "Total Quoted Value",
+  totalLabel: "Total quoted value",
   countMetric: { label: "Accepted", statuses: ["accepted"], tone: "success" },
 };
 

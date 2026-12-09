@@ -24,8 +24,8 @@ const CONFIG: NoteDocumentTableConfig = {
   kind: "debit-note",
   basePath: "/purchases/debit-notes",
   storageKey: "debit-notes",
-  documentType: "Debit Note",
-  numberHeader: "Debit Note",
+  documentType: "Debit note",
+  numberHeader: "Debit note",
   listName: "debit notes",
   noun: "Debit note",
   party: { param: "supplierId", label: "Supplier", plural: "suppliers" },
@@ -33,7 +33,7 @@ const CONFIG: NoteDocumentTableConfig = {
   projectColumn: false,
   referenceColumnId: "reference",
   minWidth: "min-w-table-lg",
-  totalLabel: "Total Debited",
+  totalLabel: "Total debited",
 };
 
 export function DebitNoteTable({

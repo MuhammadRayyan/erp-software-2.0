@@ -51,19 +51,19 @@ type TaxCodeOption = { id: string; name: string; rateBasisPoints: number };
 type BankAccountOption = { id: string; name: string; currency_code: string };
 
 const DIRECTION_OPTIONS = [
-  { value: "money_out", label: "Money Out (Payment)" },
-  { value: "money_in", label: "Money In (Receipt)" },
-  { value: "both", label: "Both (Any)" },
+  { value: "money_out", label: "Money out (payment)" },
+  { value: "money_in", label: "Money in (receipt)" },
+  { value: "both", label: "Both (any)" },
 ];
 const MATCH_FIELD_OPTIONS = [
   { value: "description", label: "Description" },
   { value: "reference", label: "Reference" },
-  { value: "any", label: "Description or Reference" },
+  { value: "any", label: "Description or reference" },
 ];
 const MATCH_TYPE_OPTIONS = [
   { value: "contains", label: "Contains (substring)" },
-  { value: "exact", label: "Exact Match" },
-  { value: "starts_with", label: "Starts With" },
+  { value: "exact", label: "Exact match" },
+  { value: "starts_with", label: "Starts with" },
 ];
 
 export function BankRulesManager({
@@ -256,12 +256,12 @@ export function BankRulesManager({
             <table className="data-table min-w-table-xl w-full text-left text-xs">
               <thead className="bg-surface border-b border-border text-muted-foreground uppercase tracking-wider text-[10px]">
                 <tr>
-                  <th className="py-2.5 px-3 font-semibold">Rule Name</th>
+                  <th className="py-2.5 px-3 font-semibold">Rule name</th>
                   <th className="py-2.5 px-3 font-semibold">Direction</th>
-                  <th className="py-2.5 px-3 font-semibold">Match Criteria</th>
-                  <th className="py-2.5 px-3 font-semibold">Target Account</th>
-                  <th className="py-2.5 px-3 font-semibold">Tax Code</th>
-                  <th className="py-2.5 px-3 font-semibold">Bank Scope</th>
+                  <th className="py-2.5 px-3 font-semibold">Match criteria</th>
+                  <th className="py-2.5 px-3 font-semibold">Target account</th>
+                  <th className="py-2.5 px-3 font-semibold">Tax code</th>
+                  <th className="py-2.5 px-3 font-semibold">Bank scope</th>
                   <th className="py-2.5 px-3 font-semibold">Status</th>
                   <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
                 </tr>
@@ -298,9 +298,9 @@ export function BankRulesManager({
                           }
                         >
                           {rule.direction === "money_in"
-                            ? "Money In"
+                            ? "Money in"
                             : rule.direction === "money_out"
-                            ? "Money Out"
+                            ? "Money out"
                             : "Both"}
                         </Badge>
                       </td>
@@ -332,7 +332,7 @@ export function BankRulesManager({
                           </span>
                         ) : (
                           <span className="italic text-muted-foreground/70">
-                            All Accounts
+                            All accounts
                           </span>
                         )}
                       </td>
@@ -406,7 +406,7 @@ export function BankRulesManager({
               {/* Rule Name */}
               <div className="space-y-1">
                 <Label htmlFor="rule-name" className="text-xs font-semibold" required>
-                  Rule Name
+                  Rule name
                 </Label>
                 <Input
                   id="rule-name"
@@ -436,15 +436,15 @@ export function BankRulesManager({
 
                 <div className="space-y-1">
                   <Label htmlFor="rule-bank-account" className="text-xs font-semibold">
-                    Bank Account Scope
+                    Bank account scope
                   </Label>
                   <Select searchable
                     id="rule-bank-account"
-                    ariaLabel="Bank Account Scope"
+                    ariaLabel="Bank account scope"
                     size="sm"
                     value={bankAccountId}
                     onValueChange={setBankAccountId}
-                    options={[{ value: "all", label: "All Bank Accounts" }, ...bankAccounts.map((ba) => ({ value: ba.id, label: `${ba.name} (${ba.currency_code})` }))]}
+                    options={[{ value: "all", label: "All bank accounts" }, ...bankAccounts.map((ba) => ({ value: ba.id, label: `${ba.name} (${ba.currency_code})` }))]}
                   />
                 </div>
               </div>
@@ -452,15 +452,15 @@ export function BankRulesManager({
               {/* Match Criteria */}
               <div className="rounded-md border border-border/70 bg-surface-muted/30 p-3 space-y-2.5">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                  <Filter className="size-3.5 text-primary" /> Matching Condition
+                  <Filter className="size-3.5 text-primary" /> Matching condition
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div className="space-y-1">
-                    <Label htmlFor="rule-match-field" className="text-[11px] text-muted-foreground">Match In</Label>
+                    <Label htmlFor="rule-match-field" className="text-[11px] text-muted-foreground">Match in</Label>
                     <Select
                       id="rule-match-field"
-                      ariaLabel="Match In"
+                      ariaLabel="Match in"
                       size="sm"
                       value={matchField}
                       onValueChange={(value) => setMatchField(value as BankRuleMatchField)}
@@ -483,7 +483,7 @@ export function BankRulesManager({
 
                 <div className="space-y-1">
                   <Label htmlFor="rule-match-text" className="text-[11px] text-muted-foreground" required>
-                    Pattern Text (case-insensitive)
+                    Pattern text (case-insensitive)
                   </Label>
                   <Input
                     id="rule-match-text"
@@ -500,11 +500,11 @@ export function BankRulesManager({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label htmlFor="rule-target-account" className="text-xs font-semibold" required>
-                    Target GL Account
+                    Target GL account
                   </Label>
                   <Select searchable
                     id="rule-target-account"
-                    ariaLabel="Target GL Account"
+                    ariaLabel="Target GL account"
                     size="sm"
                     value={targetAccountId}
                     onValueChange={setTargetAccountId}
@@ -514,11 +514,11 @@ export function BankRulesManager({
 
                 <div className="space-y-1">
                   <Label htmlFor="rule-target-tax" className="text-xs font-semibold">
-                    Tax Code
+                    Tax code
                   </Label>
                   <Select searchable
                     id="rule-target-tax"
-                    ariaLabel="Tax Code"
+                    ariaLabel="Tax code"
                     size="sm"
                     value={targetTaxCodeId}
                     onValueChange={setTargetTaxCodeId}
@@ -530,7 +530,7 @@ export function BankRulesManager({
               {/* Auto Description */}
               <div className="space-y-1">
                 <Label htmlFor="rule-auto-desc" className="text-xs font-semibold">
-                  Auto-Generated Description (Optional)
+                  Auto-generated description (optional)
                 </Label>
                 <Input
                   id="rule-auto-desc"

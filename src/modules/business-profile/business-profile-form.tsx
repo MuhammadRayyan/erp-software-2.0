@@ -76,7 +76,7 @@ export function BusinessProfileForm({
     }
   }
 
-  const displayName = values.tradingName || values.legalName || "Your Company";
+  const displayName = values.tradingName || values.legalName || "Your company";
 
   return (
     <form onSubmit={handleSubmit} className="space-y-8 max-w-4xl">
@@ -90,7 +90,7 @@ export function BusinessProfileForm({
         <summary className="flex cursor-pointer items-center justify-between px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground select-none list-none [&::-webkit-details-marker]:hidden">
           <div className="flex items-center gap-2">
             <span className="transition-transform group-open:rotate-90 text-xs">▸</span>
-            <span>Live Document Letterhead Preview</span>
+            <span>Live document letterhead preview</span>
           </div>
           <span className="text-xs font-normal normal-case text-muted-foreground">
             {displayName} · {initial.baseCurrency}
@@ -152,11 +152,11 @@ export function BusinessProfileForm({
       <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <Building2 className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Legal & Brand Identity</h2>
+          <h2 className="text-base font-semibold text-foreground">Legal & brand identity</h2>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="tradingName">Trading / Brand Name</Label>
+            <Label htmlFor="tradingName">Trading / brand name</Label>
             <Input
               id="tradingName"
               placeholder="e.g. Acme Global"
@@ -167,7 +167,7 @@ export function BusinessProfileForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="legalName">Legal Registered Name</Label>
+            <Label htmlFor="legalName">Legal registered name</Label>
             <Input
               id="legalName"
               placeholder="e.g. Acme Trading FZ-LLC"
@@ -178,7 +178,7 @@ export function BusinessProfileForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="taxId">Tax Registration Number (TRN / VAT ID)</Label>
+            <Label htmlFor="taxId">Tax registration number (TRN / VAT ID)</Label>
             <Input
               id="taxId"
               placeholder="e.g. 100234567800003"
@@ -189,7 +189,7 @@ export function BusinessProfileForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="companyRegistrationNumber">Trade License / Registration Number</Label>
+            <Label htmlFor="companyRegistrationNumber">Trade license / registration number</Label>
             <Input
               id="companyRegistrationNumber"
               placeholder="e.g. CN-1234567"
@@ -205,7 +205,7 @@ export function BusinessProfileForm({
             </summary>
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="molEstablishmentId">MOL / MOHRE Establishment ID (13 digits)</Label>
+                <Label htmlFor="molEstablishmentId">MOL / MOHRE establishment ID (13 digits)</Label>
                 <Input
                   id="molEstablishmentId"
                   placeholder="e.g. 1234567890123"
@@ -216,7 +216,7 @@ export function BusinessProfileForm({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="wpsBankRoutingCode">WPS Bank Routing Code (9 digits)</Label>
+                <Label htmlFor="wpsBankRoutingCode">WPS bank routing code (9 digits)</Label>
                 <Input
                   id="wpsBankRoutingCode"
                   placeholder="e.g. 303100001"
@@ -234,11 +234,11 @@ export function BusinessProfileForm({
       <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <Mail className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Contact Information</h2>
+          <h2 className="text-base font-semibold text-foreground">Contact information</h2>
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor="email">Official Business Email</Label>
+            <Label htmlFor="email">Official business email</Label>
             <Input
               id="email"
               type="email"
@@ -250,7 +250,7 @@ export function BusinessProfileForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="phone">Phone Number</Label>
+            <Label htmlFor="phone">Phone number</Label>
             <Input
               id="phone"
               type="tel"
@@ -278,14 +278,14 @@ export function BusinessProfileForm({
       <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <MapPin className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Registered Address</h2>
+          <h2 className="text-base font-semibold text-foreground">Registered address</h2>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2 space-y-1.5">
-            <Label htmlFor="addressLine1">Address Line 1</Label>
+            <Label htmlFor="addressLine1">Address line 1</Label>
             <Input
               id="addressLine1"
-              placeholder="Building, Suite, Street name"
+              placeholder="Building, suite, street name"
               value={values.addressLine1}
               onChange={(e) => setValues({ ...values, addressLine1: e.target.value })}
               disabled={!isAdmin}
@@ -293,10 +293,10 @@ export function BusinessProfileForm({
           </div>
 
           <div className="sm:col-span-2 space-y-1.5">
-            <Label htmlFor="addressLine2">Address Line 2 (Optional)</Label>
+            <Label htmlFor="addressLine2">Address line 2 (optional)</Label>
             <Input
               id="addressLine2"
-              placeholder="Floor, Area, Landmark"
+              placeholder="Floor, area, landmark"
               value={values.addressLine2}
               onChange={(e) => setValues({ ...values, addressLine2: e.target.value })}
               disabled={!isAdmin}
@@ -315,7 +315,7 @@ export function BusinessProfileForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="stateOrEmirate">{values.countryCode === "AE" ? "Emirate" : "State / Province"}</Label>
+            <Label htmlFor="stateOrEmirate">{values.countryCode === "AE" ? "Emirate" : "State / province"}</Label>
             {values.countryCode === "AE" ? (
               <Select
                 id="stateOrEmirate"
@@ -336,7 +336,7 @@ export function BusinessProfileForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="postalCode">Postal Code / P.O. Box</Label>
+            <Label htmlFor="postalCode">Postal code / P.O. Box</Label>
             <Input
               id="postalCode"
               placeholder="e.g. P.O. Box 12345"
@@ -369,7 +369,7 @@ export function BusinessProfileForm({
       <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <ImageIcon className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Branding & Logo</h2>
+          <h2 className="text-base font-semibold text-foreground">Branding & logo</h2>
         </div>
         <LogoField
           value={values.logoUrl ?? ""}

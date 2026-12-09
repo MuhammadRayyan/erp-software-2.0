@@ -48,9 +48,9 @@ export function FinancialLockForm({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-semibold">Ledger Lock Status</h2>
+                <h2 className="text-base font-semibold">Ledger lock status</h2>
                 <Badge tone={isLocked ? "warning" : "neutral"}>
-                  {isLocked ? `Locked through ${currentLockDate}` : "Open (No Lock Date)"}
+                  {isLocked ? `Locked through ${currentLockDate}` : "Open (no lock date)"}
                 </Badge>
               </div>
               <p className="mt-0.5 text-xs text-muted-foreground">
@@ -63,7 +63,7 @@ export function FinancialLockForm({
         <div className="mt-6 border-t border-border pt-6">
           <div className="max-w-md space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="lock-date" required>Financial Lock Date</Label>
+              <Label htmlFor="lock-date" required>Financial lock date</Label>
               <Input
                 id="lock-date"
                 type="date"
@@ -83,7 +83,7 @@ export function FinancialLockForm({
                 onClick={() => handleSave(lockDate || null)}
                 disabled={pending || !lockDate}
               >
-                <Lock className="size-4" /> Apply Lock Date
+                <Lock className="size-4" /> Apply lock date
               </Button>
 
               {isLocked && (
@@ -95,7 +95,7 @@ export function FinancialLockForm({
                   }}
                   disabled={pending}
                 >
-                  <Unlock className="size-4" /> Remove Lock Date
+                  <Unlock className="size-4" /> Remove lock date
                 </Button>
               )}
             </div>
@@ -105,7 +105,7 @@ export function FinancialLockForm({
 
       <div className="rounded-lg border border-border bg-surface-muted/30 p-4 text-xs text-muted-foreground space-y-2">
         <div className="flex items-center gap-2 font-medium text-foreground">
-          <ShieldCheck className="size-4 text-primary" /> Accounting Audit Best Practices
+          <ShieldCheck className="size-4 text-primary" /> Accounting audit best practices
         </div>
         <p>
           In accordance with standard GAAP / IFRS accounting controls, set a lock date at the end of each closed fiscal month or annual audit period.

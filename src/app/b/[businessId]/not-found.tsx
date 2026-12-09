@@ -17,7 +17,7 @@ export default function BusinessNotFound() {
           It may have been deleted, or the link may be wrong. Nothing was changed.
         </p>
         <Button asChild className="mt-5">
-          <Link href={`/b/${businessId}/overview`}>Go to Overview</Link>
+          <Link href={`/b/${businessId}/overview`}>Go to overview</Link>
         </Button>
       </div>
     </div>

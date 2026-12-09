@@ -59,13 +59,13 @@ interface ActivityLogClientProps {
 }
 
 const RETENTION_OPTIONS = [
-  { value: "30", label: "30 Days (1 Month)" },
-  { value: "60", label: "60 Days (2 Months)" },
-  { value: "90", label: "90 Days (Recommended)" },
-  { value: "180", label: "180 Days (6 Months)" },
-  { value: "365", label: "365 Days (1 Year)" },
-  { value: "730", label: "730 Days (2 Years)" },
-  { value: "2555", label: "2,555 Days (7 Years · Statutory Tax)" },
+  { value: "30", label: "30 days (1 month)" },
+  { value: "60", label: "60 days (2 months)" },
+  { value: "90", label: "90 days (recommended)" },
+  { value: "180", label: "180 days (6 months)" },
+  { value: "365", label: "365 days (1 year)" },
+  { value: "730", label: "730 days (2 years)" },
+  { value: "2555", label: "2,555 days (7 years · statutory tax)" },
 ];
 
 const ACTION_OPTIONS = [
@@ -85,33 +85,33 @@ const DATE_RANGE_OPTIONS = [
 ] as const;
 
 const ENTITY_TYPE_OPTIONS = [
-  { value: "all", label: "All Document Types" },
-  { value: "sales_invoice", label: "Sales Invoices", description: "Sales" },
-  { value: "sales_quote", label: "Sales Quotes", description: "Sales" },
-  { value: "sales_order", label: "Sales Orders", description: "Sales" },
-  { value: "sales_credit_note", label: "Credit Notes", description: "Sales" },
+  { value: "all", label: "All document types" },
+  { value: "sales_invoice", label: "Sales invoices", description: "Sales" },
+  { value: "sales_quote", label: "Sales quotes", description: "Sales" },
+  { value: "sales_order", label: "Sales orders", description: "Sales" },
+  { value: "sales_credit_note", label: "Credit notes", description: "Sales" },
   { value: "receipt", label: "Receipts", description: "Sales" },
   { value: "customer", label: "Customers", description: "Sales" },
-  { value: "purchase_invoice", label: "Purchase Invoices", description: "Purchases" },
-  { value: "purchase_quote", label: "Purchase Quotes", description: "Purchases" },
-  { value: "purchase_order", label: "Purchase Orders", description: "Purchases" },
-  { value: "debit_note", label: "Debit Notes", description: "Purchases" },
-  { value: "supplier_payment", label: "Supplier Payments", description: "Purchases" },
+  { value: "purchase_invoice", label: "Purchase invoices", description: "Purchases" },
+  { value: "purchase_quote", label: "Purchase quotes", description: "Purchases" },
+  { value: "purchase_order", label: "Purchase orders", description: "Purchases" },
+  { value: "debit_note", label: "Debit notes", description: "Purchases" },
+  { value: "supplier_payment", label: "Supplier payments", description: "Purchases" },
   { value: "supplier", label: "Suppliers", description: "Purchases" },
-  { value: "inventory_item", label: "Inventory Items", description: "Inventory & Projects" },
-  { value: "stock_adjustment", label: "Stock Adjustments", description: "Inventory & Projects" },
-  { value: "project", label: "Projects", description: "Inventory & Projects" },
-  { value: "account", label: "Chart of Accounts", description: "Accounting & Operations" },
-  { value: "bank_rule", label: "Bank Rules", description: "Accounting & Operations" },
-  { value: "post_dated_cheque", label: "Post-Dated Cheques", description: "Accounting & Operations" },
-  { value: "email", label: "Emails", description: "Accounting & Operations" },
-  { value: "email_dispatch", label: "Email Dispatches", description: "Accounting & Operations" },
-  { value: "financial_lock", label: "Financial Lock", description: "Accounting & Operations" },
-  { value: "user_access", label: "User Access", description: "Accounting & Operations" },
-  { value: "business_profile", label: "Business Profile", description: "Accounting & Operations" },
-  { value: "tax_settings", label: "Tax Settings", description: "Accounting & Operations" },
-  { value: "custom_field", label: "Custom Fields", description: "Accounting & Operations" },
-  { value: "activity_log_retention", label: "Retention Policy", description: "Accounting & Operations" },
+  { value: "inventory_item", label: "Inventory items", description: "Inventory & projects" },
+  { value: "stock_adjustment", label: "Stock adjustments", description: "Inventory & projects" },
+  { value: "project", label: "Projects", description: "Inventory & projects" },
+  { value: "account", label: "Chart of accounts", description: "Accounting & operations" },
+  { value: "bank_rule", label: "Bank rules", description: "Accounting & operations" },
+  { value: "post_dated_cheque", label: "Post-dated cheques", description: "Accounting & operations" },
+  { value: "email", label: "Emails", description: "Accounting & operations" },
+  { value: "email_dispatch", label: "Email dispatches", description: "Accounting & operations" },
+  { value: "financial_lock", label: "Financial lock", description: "Accounting & operations" },
+  { value: "user_access", label: "User access", description: "Accounting & operations" },
+  { value: "business_profile", label: "Business profile", description: "Accounting & operations" },
+  { value: "tax_settings", label: "Tax Settings", description: "Accounting & operations" },
+  { value: "custom_field", label: "Custom fields", description: "Accounting & operations" },
+  { value: "activity_log_retention", label: "Retention policy", description: "Accounting & operations" },
 ];
 
 const ACTION_BADGES: Record<string, { tone: "neutral" | "info" | "warning" | "success" | "danger"; icon: typeof CheckCircle2; label: string }> = {
@@ -198,57 +198,57 @@ function getEntityLink(businessId: string, entityType: string, entityId: string 
 function getEntityDisplayName(entityType: string) {
   switch (entityType) {
     case "sales_invoice":
-      return "Sales Invoice";
+      return "Sales invoice";
     case "receipt":
       return "Receipt";
     case "sales_quote":
-      return "Sales Quote";
+      return "Sales quote";
     case "sales_order":
-      return "Sales Order";
+      return "Sales order";
     case "sales_credit_note":
-      return "Credit Note";
+      return "Credit note";
     case "purchase_invoice":
-      return "Purchase Invoice";
+      return "Purchase invoice";
     case "purchase_quote":
-      return "Purchase Quote";
+      return "Purchase quote";
     case "purchase_order":
-      return "Purchase Order";
+      return "Purchase order";
     case "supplier_payment":
-      return "Supplier Payment";
+      return "Supplier payment";
     case "debit_note":
-      return "Debit Note";
+      return "Debit note";
     case "customer":
       return "Customer";
     case "supplier":
       return "Supplier";
     case "inventory_item":
-      return "Inventory Item";
+      return "Inventory item";
     case "stock_adjustment":
-      return "Stock Adjustment";
+      return "Stock adjustment";
     case "bank_rule":
-      return "Bank Rule";
+      return "Bank rule";
     case "project":
       return "Project";
     case "account":
-      return "Chart of Accounts";
+      return "Chart of accounts";
     case "email":
       return "Email";
     case "email_dispatch":
-      return "Email Dispatch";
+      return "Email dispatch";
     case "post_dated_cheque":
-      return "Post-Dated Cheque";
+      return "Post-dated cheque";
     case "financial_lock":
-      return "Financial Lock";
+      return "Financial lock";
     case "user_access":
-      return "User Access";
+      return "User access";
     case "business_profile":
-      return "Business Profile";
+      return "Business profile";
     case "tax_settings":
       return "Tax Settings";
     case "custom_field":
-      return "Custom Field";
+      return "Custom field";
     case "activity_log_retention":
-      return "Retention Policy";
+      return "Retention policy";
     default:
       return entityType
         .split("_")
@@ -490,7 +490,7 @@ export function ActivityLogClient({
         <div className="rounded-lg border border-border bg-surface-raised p-4 transition-all">
           <div className="flex items-center gap-2 text-muted-foreground">
             <History className="size-4 text-primary" />
-            <span className="text-xs font-medium uppercase tracking-wider">Total Events</span>
+            <span className="text-xs font-medium uppercase tracking-wider">Total events</span>
           </div>
           <p className="mt-2 text-2xl font-bold tracking-tight text-foreground">
             {data.metrics.totalCount.toLocaleString()}
@@ -538,7 +538,7 @@ export function ActivityLogClient({
             {isAdmin ? (
               <>
                 <Users className="size-4 text-primary" />
-                <span className="text-xs font-medium uppercase tracking-wider">Active Users</span>
+                <span className="text-xs font-medium uppercase tracking-wider">Active users</span>
               </>
             ) : (
               <>
@@ -579,7 +579,7 @@ export function ActivityLogClient({
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-sm font-semibold text-foreground">
-                    Automated Log Retention & Cleanup Policy
+                    Automated log retention & cleanup policy
                   </h3>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
@@ -647,7 +647,7 @@ export function ActivityLogClient({
                 <div className="rounded-lg border border-border/60 bg-surface p-3 flex flex-col justify-between">
                   <div>
                     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                      Pruning Telemetry
+                      Pruning telemetry
                     </span>
                     <p className="text-xs text-foreground mt-1">
                       {retentionSettings.lastCleanupAt
@@ -756,7 +756,7 @@ export function ActivityLogClient({
                   handleFilterChange({ userId: value });
                 }}
                 options={[
-                  { value: "all", label: "All Team Members" },
+                  { value: "all", label: "All team members" },
                   ...usersList.map((u) => ({ value: u.id, label: `${u.name} (${u.role === "administrator" ? "Admin" : "Standard"})` })),
                 ]}
               />

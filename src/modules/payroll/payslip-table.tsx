@@ -33,10 +33,10 @@ interface PayslipTableProps {
 
 const columnLabels: Record<string, string> = {
   employeeName: "Employee",
-  date: "Date & Period",
+  date: "Date & period",
   grossAmountMinor: "Gross",
   deductionsMinor: "Deductions",
-  netAmountMinor: "Net Pay",
+  netAmountMinor: "Net pay",
   documentStatus: "Status",
 };
 
@@ -146,7 +146,7 @@ export function PayslipTable({
     },
     {
       accessorKey: "date",
-      header: "Date & Period",
+      header: "Date & period",
       meta: { wrap: true },
       cell: ({ row }: any) => {
         const slip = row.original;
@@ -181,7 +181,7 @@ export function PayslipTable({
     },
     {
       accessorKey: "netAmountMinor",
-      header: "Net Pay",
+      header: "Net pay",
       meta: { numeric: true },
       cell: ({ row }: any) => (
         <span className="money font-medium text-foreground">
@@ -318,7 +318,7 @@ export function PayslipTable({
           framed={false}
           minWidth="min-w-table-xl"
           noResultsMessage={payslips.length === 0 ? "No payslips yet" : "No payslips match these filters"}
-          noResultsSubtext={payslips.length === 0 ? "Create one with New Payslip, or run payroll for everyone with Generate Pay Run." : "Try a different search or status."}
+          noResultsSubtext={payslips.length === 0 ? "Create one with New payslip, or run payroll for everyone with Generate pay run." : "Try a different search or status."}
           onClearFilters={payslips.length === 0 ? undefined : clearFilters}
           getRowHref={(row: PayslipRecord) => `/b/${businessId}/payroll/payslips/${row.id}`}
         />
@@ -329,9 +329,9 @@ export function PayslipTable({
             totalCount={payslips.length}
             itemLabel="payslips"
             metrics={[
-              { label: "Total Gross", value: formatMoney(totalGross, currency) },
-              { label: "Total Deductions", value: totalDeductions > 0 ? `-${formatMoney(totalDeductions, currency)}` : formatMoney(0, currency) },
-              { label: "Net Payable", value: formatMoney(totalNet, currency), tone: "primary" },
+              { label: "Total gross", value: formatMoney(totalGross, currency) },
+              { label: "Total deductions", value: totalDeductions > 0 ? `-${formatMoney(totalDeductions, currency)}` : formatMoney(0, currency) },
+              { label: "Net payable", value: formatMoney(totalNet, currency), tone: "primary" },
             ]}
           />
         )}

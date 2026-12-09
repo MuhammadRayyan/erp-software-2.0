@@ -33,7 +33,7 @@ const ACTION_META: Record<ChequeAction, { label: string; icon: typeof Send; perm
   deposit: { label: "Deposit", icon: Send, permission: "edit" },
   clear: { label: "Clear", icon: CheckCircle2, permission: "approve" },
   bounce: { label: "Bounce", icon: AlertTriangle, permission: "approve", danger: true },
-  cancel: { label: "Cancel Cheque", icon: Ban, permission: "edit", danger: true },
+  cancel: { label: "Cancel cheque", icon: Ban, permission: "edit", danger: true },
 };
 
 function actionLabel(action: ChequeAction) {
@@ -169,8 +169,8 @@ export function ChequeActions({ businessId, pdc, variant }: { businessId: string
         onOpenChange={(next) => !next && setOpen(null)}
         title={titles.cancel}
         description={`Cheque ${pdc.chequeNumber} (${formatMoney(pdc.amountMinor, pdc.currencyCode)}) will be marked as cancelled.`}
-        confirmLabel="Cancel Cheque"
-        cancelLabel="Keep Cheque"
+        confirmLabel="Cancel cheque"
+        cancelLabel="Keep cheque"
         tone="danger"
         pending={pending}
         error={error || undefined}
@@ -249,7 +249,7 @@ export function ChequeActions({ businessId, pdc, variant }: { businessId: string
                   variant={ACTION_META[dialogAction].danger ? "danger" : "primary"}
                   loading={pending}
                 >
-                  {dialogAction === "clear" ? "Confirm Clearing" : dialogAction === "bounce" ? "Confirm Bounce" : actionLabel(dialogAction)}
+                  {dialogAction === "clear" ? "Confirm clearing" : dialogAction === "bounce" ? "Confirm bounce" : actionLabel(dialogAction)}
                 </Button>
               )}
             </div>

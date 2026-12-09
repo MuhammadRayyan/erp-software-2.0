@@ -47,18 +47,18 @@ export function InventoryItemRowActions({
         <DropdownMenuContent align="end" className="w-52">
           <DropdownMenuItem permission="edit" asChild>
             <Link href={`/b/${businessId}/inventory/items/${itemId}/edit`}>
-              <FileEdit className="size-4 text-muted-foreground" /> Edit Item
+              <FileEdit className="size-4 text-muted-foreground" /> Edit item
             </Link>
           </DropdownMenuItem>
           {canEdit && hasLower && <DropdownMenuSeparator />}
           <DropdownMenuItem permission="create" asChild>
             <Link href={`/b/${businessId}/inventory/adjustments/new?itemId=${itemId}`}>
-              <ClipboardPlus className="size-4 text-muted-foreground" /> Adjust Stock
+              <ClipboardPlus className="size-4 text-muted-foreground" /> Adjust stock
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem permission="view" permissionModule="reports" asChild>
             <Link href={`/b/${businessId}/reports/inventory-movement?itemId=${itemId}`}>
-              <BarChart3 className="size-4 text-muted-foreground" /> Stock Movement Report
+              <BarChart3 className="size-4 text-muted-foreground" /> Stock movement report
             </Link>
           </DropdownMenuItem>
         </DropdownMenuContent>

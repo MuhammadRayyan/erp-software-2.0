@@ -17,7 +17,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 
 const TABS = [
   ["overview", "Overview"],
-  ["clients", "Clients & Stakeholders"],
+  ["clients", "Clients & stakeholders"],
   ["sales", "Sales"],
   ["purchases", "Purchases"],
   ["activity", "Activity"],
@@ -156,7 +156,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
           <dl aria-label="Project financial actuals" className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
             <Metric label="Revenue" value={project.revenueMinor} currency={currency} />
             <Metric label="Costs" value={project.costMinor} currency={currency} />
-            <Metric label="Gross Profit" value={project.profitMinor} currency={currency} emphasis />
+            <Metric label="Gross profit" value={project.profitMinor} currency={currency} emphasis />
             <div className="bg-surface-raised px-4 py-3">
               <dt className="text-xs text-muted-foreground">Margin</dt>
               <dd className="money mt-1 text-base font-semibold">{project.marginPercent === null ? "—" : `${project.marginPercent.toFixed(1)}%`}</dd>
@@ -168,7 +168,7 @@ export default async function ProjectViewPage({ params, searchParams }: { params
             <Metric label="Invoiced (net)" value={operational.metrics.invoicedMinor} currency={currency} />
             <Metric label="Collected" value={operational.metrics.collectedMinor} currency={currency} />
             <Metric label="Outstanding" value={operational.metrics.outstandingMinor} currency={currency} />
-            <Metric label="PO Committed (net)" value={operational.metrics.committedMinor} currency={currency} />
+            <Metric label="PO committed (net)" value={operational.metrics.committedMinor} currency={currency} />
             <Metric label="Purchased (net)" value={operational.metrics.purchasedMinor} currency={currency} />
             <Metric label="Paid" value={operational.metrics.paidMinor} currency={currency} />
           </dl>
@@ -227,10 +227,10 @@ export default async function ProjectViewPage({ params, searchParams }: { params
 
       {tab === "sales" && (
         <section aria-label="Sales" className="space-y-4">
-          <Panel title="Sales Quotes"><DocumentTable businessId={businessId} rows={operational.salesQuotes} kind="sales/quotes" partyLabel="Customer" /></Panel>
-          <Panel title="Sales Orders"><DocumentTable businessId={businessId} rows={operational.salesOrders} kind="sales/orders" partyLabel="Customer" /></Panel>
-          <Panel title="Sales Invoices"><DocumentTable businessId={businessId} rows={operational.salesInvoices} kind="sales/invoices" partyLabel="Customer" /></Panel>
-          <Panel title="Sales Credit Notes"><DocumentTable businessId={businessId} rows={operational.creditNotes} kind="sales/credit-notes" partyLabel="Customer" /></Panel>
+          <Panel title="Sales quotes"><DocumentTable businessId={businessId} rows={operational.salesQuotes} kind="sales/quotes" partyLabel="Customer" /></Panel>
+          <Panel title="Sales orders"><DocumentTable businessId={businessId} rows={operational.salesOrders} kind="sales/orders" partyLabel="Customer" /></Panel>
+          <Panel title="Sales invoices"><DocumentTable businessId={businessId} rows={operational.salesInvoices} kind="sales/invoices" partyLabel="Customer" /></Panel>
+          <Panel title="Sales credit notes"><DocumentTable businessId={businessId} rows={operational.creditNotes} kind="sales/credit-notes" partyLabel="Customer" /></Panel>
           {operational.receipts.length > 0 && (
             <Panel title="Receipts"><SettlementTable businessId={businessId} rows={operational.receipts} kind="receipts" currency={currency} /></Panel>
           )}
@@ -239,11 +239,11 @@ export default async function ProjectViewPage({ params, searchParams }: { params
 
       {tab === "purchases" && (
         <section aria-label="Purchases" className="space-y-4">
-          <Panel title="Purchase Quotes"><DocumentTable businessId={businessId} rows={operational.purchaseQuotes} kind="purchases/quotes" partyLabel="Supplier" /></Panel>
-          <Panel title="Purchase Orders"><DocumentTable businessId={businessId} rows={operational.purchaseOrders} kind="purchases/orders" partyLabel="Supplier" /></Panel>
-          <Panel title="Purchase Invoices"><DocumentTable businessId={businessId} rows={operational.purchaseInvoices} kind="purchases/invoices" partyLabel="Supplier" /></Panel>
+          <Panel title="Purchase quotes"><DocumentTable businessId={businessId} rows={operational.purchaseQuotes} kind="purchases/quotes" partyLabel="Supplier" /></Panel>
+          <Panel title="Purchase orders"><DocumentTable businessId={businessId} rows={operational.purchaseOrders} kind="purchases/orders" partyLabel="Supplier" /></Panel>
+          <Panel title="Purchase invoices"><DocumentTable businessId={businessId} rows={operational.purchaseInvoices} kind="purchases/invoices" partyLabel="Supplier" /></Panel>
           {operational.payments.length > 0 && (
-            <Panel title="Supplier Payments"><SettlementTable businessId={businessId} rows={operational.payments} kind="payments" currency={currency} /></Panel>
+            <Panel title="Supplier payments"><SettlementTable businessId={businessId} rows={operational.payments} kind="payments" currency={currency} /></Panel>
           )}
         </section>
       )}

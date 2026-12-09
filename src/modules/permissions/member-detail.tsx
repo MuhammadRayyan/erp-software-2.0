@@ -144,7 +144,7 @@ export function MemberDetail({
       {isAdmin ? (
         <p className="rounded-[8px] border border-border bg-surface-raised px-4 py-3 text-[13px] text-muted-foreground">
           Administrators can do everything in this business, including managing users.
-          {!locked && " Their Standard permissions are kept if you switch them back."}
+          {!locked && " Their standard permissions are kept if you switch them back."}
         </p>
       ) : (
         <PermissionEditor value={capabilities} onChange={setCapabilities} modules={modules} disabled={locked} />

@@ -38,7 +38,7 @@ export default async function PurchaseQuotesPage({
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/quotes/new`}>
-            <Plus className="size-4" /> New Purchase Quote
+            <Plus className="size-4" /> New purchase quote
           </Link>
         </Button>
       </PageHeader>
@@ -56,7 +56,7 @@ export default async function PurchaseQuotesPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/quotes/new`}>
-                <Plus className="size-4" /> New Purchase Quote
+                <Plus className="size-4" /> New purchase quote
               </Link>
             </Button>
           }

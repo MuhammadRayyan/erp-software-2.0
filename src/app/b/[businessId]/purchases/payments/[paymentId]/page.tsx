@@ -44,7 +44,7 @@ export default async function SupplierPaymentViewPage({
     ...(record.allocations.length > 0
       ? [{
           key: "invoices",
-          label: record.allocations.length === 1 ? "Purchase Invoice" : "Purchase Invoices",
+          label: record.allocations.length === 1 ? "Purchase invoice" : "Purchase invoices",
           documentNumber:
             record.allocations.length === 1
               ? record.allocations[0].internal_number
@@ -58,7 +58,7 @@ export default async function SupplierPaymentViewPage({
       : []),
     {
       key: "payment",
-      label: "Supplier Payment",
+      label: "Supplier payment",
       documentNumber: number,
       statusLabel: status,
       state: "current",
@@ -156,7 +156,7 @@ export default async function SupplierPaymentViewPage({
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Bank / Cash account</dt>
+            <dt className="text-xs text-muted-foreground">Bank / cash account</dt>
             <dd className="mt-1">
               {String(payment.bank_account_name)}
             </dd>
@@ -187,7 +187,7 @@ export default async function SupplierPaymentViewPage({
               <table className="data-table min-w-table-md">
                 <thead>
                   <tr>
-                    <th>Purchase Invoice</th>
+                    <th>Purchase invoice</th>
                     <th className="text-right!">Foreign allocated</th>
                     <th className="text-right!">Base carrying released</th>
                     <th>Status</th>
@@ -229,7 +229,7 @@ export default async function SupplierPaymentViewPage({
           <h2 className="text-sm font-semibold">Banking</h2>
           <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-3">
             <div>
-              <dt className="text-xs text-muted-foreground">Bank Account</dt>
+              <dt className="text-xs text-muted-foreground">Bank account</dt>
               <dd className="mt-1">
                 {banking?.bank_account_id && access.modules.includes("banking") ? (
                   <Link href={`/b/${businessId}/banking/accounts/${banking.bank_account_id}`} className="font-medium text-primary hover:underline">

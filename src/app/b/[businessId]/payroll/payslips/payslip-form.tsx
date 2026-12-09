@@ -48,7 +48,7 @@ interface PayslipFormProps {
   };
 }
 
-const CUSTOM_ITEM_OPTION = { value: "", label: "Custom Item" };
+const CUSTOM_ITEM_OPTION = { value: "", label: "Custom item" };
 
 export function PayslipForm({
   businessId,
@@ -111,7 +111,7 @@ export function PayslipForm({
         prefillLines.push({
           itemId: basicItem?.id || "item-basic-salary",
           type: "earnings",
-          description: "Basic Salary (Final Month)",
+          description: "Basic salary (final month)",
           accountId: basicItem?.accountId || defaultAccountForEarnings,
           amount: minorToInput(selectedEmp.basicSalaryMinor, currencyMinorUnit),
         });
@@ -121,7 +121,7 @@ export function PayslipForm({
         prefillLines.push({
           itemId: eosbItem?.id || "item-eosb-gratuity",
           type: "earnings",
-          description: "End of Service Gratuity (UAE Article 51)",
+          description: "End of service gratuity (UAE Article 51)",
           accountId: eosbItem?.accountId || defaultAccountForEarnings,
           amount: parseFloat(prefill.gratuityAED).toFixed(currencyMinorUnit),
         });
@@ -130,7 +130,7 @@ export function PayslipForm({
       if (prefill.leaveEncashmentAED && parseFloat(prefill.leaveEncashmentAED) > 0) {
         prefillLines.push({
           type: "earnings",
-          description: "Leave Encashment (UAE Article 29)",
+          description: "Leave encashment (UAE Article 29)",
           accountId: defaultAccountForEarnings,
           amount: parseFloat(prefill.leaveEncashmentAED).toFixed(currencyMinorUnit),
         });
@@ -146,7 +146,7 @@ export function PayslipForm({
       lines.push({
         itemId: basicItem?.id || "item-basic-salary",
         type: "earnings",
-        description: basicItem?.name || "Basic Salary",
+        description: basicItem?.name || "Basic salary",
         accountId: basicItem?.accountId || defaultAccountForEarnings,
         amount: minorToInput(emp.basicSalaryMinor, currencyMinorUnit),
       });
@@ -155,7 +155,7 @@ export function PayslipForm({
       lines.push({
         itemId: housingItem?.id || "item-housing-allowance",
         type: "earnings",
-        description: housingItem?.name || "Housing Allowance",
+        description: housingItem?.name || "Housing allowance",
         accountId: housingItem?.accountId || defaultAccountForEarnings,
         amount: minorToInput(emp.housingAllowanceMinor, currencyMinorUnit),
       });
@@ -164,7 +164,7 @@ export function PayslipForm({
       lines.push({
         itemId: transportItem?.id || "item-transport-allowance",
         type: "earnings",
-        description: transportItem?.name || "Transport Allowance",
+        description: transportItem?.name || "Transport allowance",
         accountId: transportItem?.accountId || defaultAccountForEarnings,
         amount: minorToInput(emp.transportAllowanceMinor, currencyMinorUnit),
       });
@@ -173,7 +173,7 @@ export function PayslipForm({
       lines.push({
         itemId: otherItem?.id || "item-bonus-commission",
         type: "earnings",
-        description: otherItem?.name || "Other Allowance",
+        description: otherItem?.name || "Other allowance",
         accountId: otherItem?.accountId || defaultAccountForEarnings,
         amount: minorToInput(emp.otherAllowancesMinor, currencyMinorUnit),
       });
@@ -183,7 +183,7 @@ export function PayslipForm({
       lines.push({
         itemId: basicItem?.id || "item-basic-salary",
         type: "earnings",
-        description: basicItem?.name || "Basic Salary",
+        description: basicItem?.name || "Basic salary",
         accountId: basicItem?.accountId || defaultAccountForEarnings,
         amount: minorToInput(0, currencyMinorUnit),
       });
@@ -206,7 +206,7 @@ export function PayslipForm({
         newLines.push({
           itemId: basicItem?.id || "item-basic-salary",
           type: "earnings",
-          description: basicItem?.name || "Basic Salary",
+          description: basicItem?.name || "Basic salary",
           accountId: basicItem?.accountId || defaultAccountForEarnings,
           amount: minorToInput(emp.basicSalaryMinor, currencyMinorUnit),
         });
@@ -215,7 +215,7 @@ export function PayslipForm({
         newLines.push({
           itemId: housingItem?.id || "item-housing-allowance",
           type: "earnings",
-          description: housingItem?.name || "Housing Allowance",
+          description: housingItem?.name || "Housing allowance",
           accountId: housingItem?.accountId || defaultAccountForEarnings,
           amount: minorToInput(emp.housingAllowanceMinor, currencyMinorUnit),
         });
@@ -224,7 +224,7 @@ export function PayslipForm({
         newLines.push({
           itemId: transportItem?.id || "item-transport-allowance",
           type: "earnings",
-          description: transportItem?.name || "Transport Allowance",
+          description: transportItem?.name || "Transport allowance",
           accountId: transportItem?.accountId || defaultAccountForEarnings,
           amount: minorToInput(emp.transportAllowanceMinor, currencyMinorUnit),
         });
@@ -233,7 +233,7 @@ export function PayslipForm({
         newLines.push({
           itemId: otherItem?.id || "item-bonus-commission",
           type: "earnings",
-          description: otherItem?.name || "Other Allowance",
+          description: otherItem?.name || "Other allowance",
           accountId: otherItem?.accountId || defaultAccountForEarnings,
           amount: minorToInput(emp.otherAllowancesMinor, currencyMinorUnit),
         });
@@ -367,7 +367,7 @@ export function PayslipForm({
       {/* Header Form Card */}
       <div className="rounded-lg border border-border bg-surface-raised p-5 space-y-4">
         <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
-          Payslip Details
+          Payslip details
         </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
@@ -387,7 +387,7 @@ export function PayslipForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="date" required>Payslip Date</Label>
+            <Label htmlFor="date" required>Payslip date</Label>
             <Input
               id="date"
               type="date"
@@ -398,7 +398,7 @@ export function PayslipForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="periodDescription">Period Description</Label>
+            <Label htmlFor="periodDescription">Period description</Label>
             <Input
               id="periodDescription"
               value={periodDescription}
@@ -420,7 +420,7 @@ export function PayslipForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="notes">Notes / Memo</Label>
+            <Label htmlFor="notes">Notes / memo</Label>
             <Input
               id="notes"
               value={notes}
@@ -436,7 +436,7 @@ export function PayslipForm({
         <div className="flex justify-between items-center">
           <div>
             <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
-              Earnings & Allowances
+              Earnings & allowances
             </h3>
             <p className="text-xs text-muted-foreground">Add salary items, allowances, overtime, or severance.</p>
           </div>
@@ -447,7 +447,7 @@ export function PayslipForm({
             onClick={() => addLine("earnings")}
             className="h-8 text-xs"
           >
-            <Plus className="size-3.5 mr-1" /> Add Earnings
+            <Plus className="size-3.5 mr-1" /> Add earnings
           </Button>
         </div>
 
@@ -455,9 +455,9 @@ export function PayslipForm({
           <table className="line-item-table w-full">
             <thead>
               <tr>
-                <th className="w-[26%] min-w-40">Predefined Item</th>
+                <th className="w-[26%] min-w-40">Predefined item</th>
                 <th className="min-w-40">Description</th>
-                <th className="w-[26%] min-w-40">GL Account</th>
+                <th className="w-[26%] min-w-40">GL account</th>
                 <th className="w-32 min-w-28 col-numeric text-right!">Amount ({currency})</th>
                 <th className="w-10 text-center"><span className="sr-only">Actions</span></th>
               </tr>
@@ -533,7 +533,7 @@ export function PayslipForm({
         <div className="flex justify-between items-center">
           <div>
             <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
-              Deductions & Recoveries
+              Deductions & recoveries
             </h3>
             <p className="text-xs text-muted-foreground">Salary advance repayments, unpaid absence, or penalty deductions.</p>
           </div>
@@ -544,7 +544,7 @@ export function PayslipForm({
             onClick={() => addLine("deduction")}
             className="h-8 text-xs"
           >
-            <Plus className="size-3.5 mr-1" /> Add Deduction
+            <Plus className="size-3.5 mr-1" /> Add deduction
           </Button>
         </div>
 
@@ -552,9 +552,9 @@ export function PayslipForm({
           <table className="line-item-table w-full">
             <thead>
               <tr>
-                <th className="w-[26%] min-w-40">Predefined Item</th>
+                <th className="w-[26%] min-w-40">Predefined item</th>
                 <th className="min-w-40">Description</th>
-                <th className="w-[26%] min-w-40">GL Account</th>
+                <th className="w-[26%] min-w-40">GL account</th>
                 <th className="w-32 min-w-28 col-numeric text-right!">Amount ({currency})</th>
                 <th className="w-10 text-center"><span className="sr-only">Actions</span></th>
               </tr>
@@ -629,24 +629,24 @@ export function PayslipForm({
       <div className="rounded-lg border border-border bg-surface-raised p-5">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div className="text-xs text-muted-foreground">
-            Balanced GL Posting: debits salary expense accounts, credits payroll payable & advances.
+            Balanced GL posting: debits salary expense accounts, credits payroll payable & advances.
           </div>
 
           <div className="space-y-1.5 min-w-70">
             <div className="flex justify-between text-sm text-foreground">
-              <span>Gross Earnings:</span>
+              <span>Gross earnings:</span>
               <span className="font-medium money">
                 {formatMoney(grossTotal, currency, currencyMinorUnit)}
               </span>
             </div>
             <div className="flex justify-between text-sm text-muted-foreground">
-              <span>Total Deductions:</span>
+              <span>Total deductions:</span>
               <span className="font-medium money">
                 {deductionsTotal > 0 ? `-${formatMoney(deductionsTotal, currency, currencyMinorUnit)}` : formatMoney(0, currency, currencyMinorUnit)}
               </span>
             </div>
             <div className="pt-2 border-t border-border flex justify-between text-base font-bold text-foreground">
-              <span>Net Pay:</span>
+              <span>Net pay:</span>
               <span className="text-primary text-lg money font-black">
                 {formatMoney(netPay, currency, currencyMinorUnit)}
               </span>

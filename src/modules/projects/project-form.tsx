@@ -20,7 +20,7 @@ import { fieldErrorId, fieldErrorProps, applyServerFieldErrors, focusFirstInvali
 const PROJECT_STATUS_OPTIONS = [
   { value: "draft", label: "Draft" },
   { value: "active", label: "Active" },
-  { value: "on_hold", label: "On Hold" },
+  { value: "on_hold", label: "On hold" },
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
 ];

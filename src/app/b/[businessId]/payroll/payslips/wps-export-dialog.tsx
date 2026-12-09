@@ -73,7 +73,7 @@ export function WpsExportDialog({
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogTitle className="flex items-center gap-2">
           <FileSpreadsheet className="size-4 text-primary" />
-          Export UAE WPS (.SIF) Salary File
+          Export UAE WPS (.SIF) salary file
         </DialogTitle>
         <DialogDescription>
           Generates a CBUAE / MOHRE Wage Protection System Salary Information File (.SIF) from posted payslips.
@@ -82,7 +82,7 @@ export function WpsExportDialog({
         <div className="mt-4 space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="wps-month" required>Salary Month</Label>
+              <Label htmlFor="wps-month" required>Salary month</Label>
               <Input
                 id="wps-month"
                 type="month"
@@ -91,7 +91,7 @@ export function WpsExportDialog({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="wps-ref">Employer Batch Reference (optional)</Label>
+              <Label htmlFor="wps-ref">Employer batch reference (optional)</Label>
               <Input
                 id="wps-ref"
                 placeholder={`PAY-${month}`}
@@ -122,16 +122,16 @@ export function WpsExportDialog({
                   <p className="mt-1 text-lg font-semibold tabular-nums">{preview.summary.edrCount}</p>
                 </div>
                 <div className="rounded-lg border border-border bg-surface-raised p-3">
-                  <p className="text-xs text-muted-foreground">Total Salary</p>
+                  <p className="text-xs text-muted-foreground">Total salary</p>
                   <p className="money mt-1 text-lg font-semibold">
                     {formatMoney(preview.summary.totalSalaryMinor, currency)}
                   </p>
                 </div>
                 <div className="rounded-lg border border-border bg-surface-raised p-3">
-                  <p className="text-xs text-muted-foreground">WPS Readiness</p>
+                  <p className="text-xs text-muted-foreground">WPS readiness</p>
                   <div className="mt-1">
                     <Badge tone={preview.valid ? "success" : "danger"}>
-                      {preview.valid ? "Ready to Export" : `${preview.errors.length} Blocking Issue(s)`}
+                      {preview.valid ? "Ready to export" : `${preview.errors.length} blocking issue(s)`}
                     </Badge>
                   </div>
                 </div>
@@ -176,12 +176,12 @@ export function WpsExportDialog({
             {preview?.valid ? (
               <Button permission="export" asChild>
                 <a href={downloadHref} download={preview.filename}>
-                  <Download className="size-4" /> Download .SIF File
+                  <Download className="size-4" /> Download .SIF file
                 </a>
               </Button>
             ) : (
               <Button permission="export" disabled>
-                <Download className="size-4" /> Download .SIF File
+                <Download className="size-4" /> Download .SIF file
               </Button>
             )}
           </div>

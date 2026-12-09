@@ -101,7 +101,7 @@ const settlementResolver =
     if (!values.bankAccountId || values.bankAccountId.trim().length === 0) {
       errors.bankAccountId = {
         type: "required",
-        message: "Choose a Bank or Cash account",
+        message: "Choose a bank or cash account",
       };
     }
 
@@ -175,15 +175,15 @@ export function SettlementAllocationForm({
             counterpartyPlaceholder: "Choose a customer…",
             counterpartySearch: "Search customers…",
             counterpartyEmpty: "No customers found.",
-            sectionTitle: "Receipt Details",
+            sectionTitle: "Receipt details",
             sectionDescription:
-              "Debits the Bank/Cash account and credits Accounts Receivable. Anything not allocated stays on the receipt as customer credit.",
-            bankLabel: "Deposit To (Bank / Cash Account)",
-            dateLabel: "Receipt Date",
-            amountLabel: "Amount Received",
+              "Debits the Bank/Cash account and credits accounts receivable. Anything not allocated stays on the receipt as customer credit.",
+            bankLabel: "Deposit to (bank / cash account)",
+            dateLabel: "Receipt date",
+            amountLabel: "Amount received",
             referencePlaceholder: "e.g. WIRE-98471",
             descriptionPlaceholder: "",
-            allocSectionTitle: "Invoice Allocations",
+            allocSectionTitle: "Invoice allocations",
             allocSectionDescription:
               "",
             chooseCounterpartyHint:
@@ -192,17 +192,17 @@ export function SettlementAllocationForm({
             advanceHint:
               "This customer has no open {currencyCode} invoices. The whole amount stays on the receipt as customer credit.",
             docNumberHeader: "Invoice #",
-            docTotalHeader: "Invoice Total",
+            docTotalHeader: "Invoice total",
             entityNoun: "invoices",
             surplusNotice: "as customer credit.",
-            totalLabel: "Total Received",
-            allocatedLabel: "Allocated to Invoices",
+            totalLabel: "Total received",
+            allocatedLabel: "Allocated to invoices",
             surplusTitle: "Customer credit",
             surplusBadge: "Unallocated",
             capLabel: "Cap to balance & keep the excess as credit",
             exceedsLinePrefix: "Exceeds balance by",
             exceedsHeaderNotice: "received payment amount",
-            submitLabel: "Post Receipt",
+            submitLabel: "Post receipt",
             amountMissingFifo: "Please enter a receipt amount first to auto-allocate",
             fifoTooltip: "Automatically allocates payment starting from the oldest due invoice",
             payAllTooltip: "Sets allocations and total amount to pay all open invoices in full",
@@ -213,15 +213,15 @@ export function SettlementAllocationForm({
             counterpartyPlaceholder: "Choose a supplier…",
             counterpartySearch: "Search suppliers…",
             counterpartyEmpty: "No suppliers found.",
-            sectionTitle: "Payment Details",
+            sectionTitle: "Payment details",
             sectionDescription:
-              "Debits Accounts Payable and credits the Bank/Cash account. Anything not allocated stays on the payment as supplier credit.",
-            bankLabel: "Pay From (Bank / Cash Account)",
-            dateLabel: "Payment Date",
-            amountLabel: "Amount Paid",
+              "Debits accounts payable and credits the Bank/Cash account. Anything not allocated stays on the payment as supplier credit.",
+            bankLabel: "Pay from (bank / cash account)",
+            dateLabel: "Payment date",
+            amountLabel: "Amount paid",
             referencePlaceholder: "e.g. WIRE-OUT-77123",
             descriptionPlaceholder: "",
-            allocSectionTitle: "Purchase Bill Allocations",
+            allocSectionTitle: "Purchase bill allocations",
             allocSectionDescription:
               "",
             chooseCounterpartyHint:
@@ -230,17 +230,17 @@ export function SettlementAllocationForm({
             advanceHint:
               "This supplier has no open {currencyCode} bills. The whole amount stays on the payment as supplier credit.",
             docNumberHeader: "Bill #",
-            docTotalHeader: "Bill Total",
+            docTotalHeader: "Bill total",
             entityNoun: "bills",
             surplusNotice: "as supplier credit.",
-            totalLabel: "Total Paid from Bank",
-            allocatedLabel: "Allocated to Bills",
+            totalLabel: "Total paid from bank",
+            allocatedLabel: "Allocated to bills",
             surplusTitle: "Supplier credit",
             surplusBadge: "Unallocated",
             capLabel: "Cap to balance & keep the excess as credit",
             exceedsLinePrefix: "Exceeds payable balance by",
             exceedsHeaderNotice: "payment amount",
-            submitLabel: "Post Payment",
+            submitLabel: "Post payment",
             amountMissingFifo: "Please enter a payment amount first to auto-allocate",
             fifoTooltip: "Automatically allocates payment starting from the oldest due bill",
             payAllTooltip: "Sets allocations and total amount to pay all open bills in full",
@@ -472,7 +472,7 @@ export function SettlementAllocationForm({
                   options={bankOptions}
                   value={field.value ?? ""}
                   onValueChange={(next) => field.onChange(next)}
-                  placeholder="Choose Bank or Cash…"
+                  placeholder="Choose bank or cash…"
                   searchPlaceholder="Search bank accounts…"
                   emptyText="No accounts found."
                   ariaInvalid={!!errors.bankAccountId} ariaDescribedBy={errors.bankAccountId ? fieldErrorId("bankAccountId") : undefined}
@@ -530,7 +530,7 @@ export function SettlementAllocationForm({
 
           <div className="space-y-1.5">
             <Label htmlFor="reference">
-              Reference <span className="font-normal text-muted-foreground">(Cheque / Wire / Transfer Ref)</span>
+              Reference <span className="font-normal text-muted-foreground">(Cheque / wire / transfer ref)</span>
             </Label>
             <Input id="reference" placeholder={copy.referencePlaceholder} {...register("reference")} />
           </div>
@@ -563,7 +563,7 @@ export function SettlementAllocationForm({
                 className="text-xs"
                 title={copy.fifoTooltip}
               >
-                <Sparkles className="size-3.5 text-warning" /> Auto-Allocate FIFO
+                <Sparkles className="size-3.5 text-warning" /> Auto-allocate FIFO
               </Button>
               <Button press
                 type="button"
@@ -573,7 +573,7 @@ export function SettlementAllocationForm({
                 className="text-xs"
                 title={copy.payAllTooltip}
               >
-                <CheckCheck className="size-3.5 text-success" /> Pay All Open
+                <CheckCheck className="size-3.5 text-success" /> Pay all open
               </Button>
               <Button
                 type="button"
@@ -606,10 +606,10 @@ export function SettlementAllocationForm({
                 <tr>
                   <th>{copy.docNumberHeader}</th>
                   <th>Date</th>
-                  <th>Due Date</th>
+                  <th>Due date</th>
                   <th className="col-numeric">{copy.docTotalHeader}</th>
-                  <th className="col-numeric">Open Balance</th>
-                  <th className="col-numeric w-44">Allocate Amount</th>
+                  <th className="col-numeric">Open balance</th>
+                  <th className="col-numeric w-44">Allocate amount</th>
                   <th className="text-center! w-24">Action</th>
                 </tr>
               </thead>
@@ -706,7 +706,7 @@ export function SettlementAllocationForm({
                           className="h-8 px-2 text-xs font-normal hover:bg-primary/10 hover:text-primary"
                           onClick={() => handlePayFull(doc)}
                         >
-                          Pay Full
+                          Pay full
                         </Button>
                       </td>
                     </tr>
@@ -737,7 +737,7 @@ export function SettlementAllocationForm({
             </div>
             <div>
               <span className="text-xs text-muted-foreground block">
-                {unallocatedMinor > 0 ? copy.surplusTitle : "Unallocated Balance"}
+                {unallocatedMinor > 0 ? copy.surplusTitle : "Unallocated balance"}
               </span>
               <div className="flex items-center gap-2 mt-0.5">
                 <span className="money text-base font-semibold text-success tabular-nums">
@@ -770,7 +770,7 @@ export function SettlementAllocationForm({
             disabled={isOverAllocated}
             loading={isSubmitting}
           >
-            Submit for Approval
+            Submit for approval
           </Button>
         ) : (
           <Button

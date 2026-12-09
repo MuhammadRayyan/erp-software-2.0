@@ -67,19 +67,19 @@ export interface ModuleDefinition {
 export const MODULE_DEFINITIONS: Record<ModuleKey, ModuleDefinition> = {
   sales: {
     key: "sales",
-    label: "Sales & Invoicing",
+    label: "Sales & invoicing",
     description: "Customers, quotes, sales orders, invoices, and credit notes",
     actions: ["view", "create", "edit", "delete", "post", "approve", "export"],
   },
   purchases: {
     key: "purchases",
-    label: "Purchases & Bills",
+    label: "Purchases & bills",
     description: "Suppliers, purchase quotes, purchase orders, bills, and debit notes",
     actions: ["view", "create", "edit", "delete", "post", "approve", "export"],
   },
   banking: {
     key: "banking",
-    label: "Banking & Accounts",
+    label: "Banking & accounts",
     description: "Bank accounts, statements, reconciliations, and inter-account transfers",
     actions: ["view", "create", "edit", "delete", "post", "export"],
   },
@@ -97,19 +97,19 @@ export const MODULE_DEFINITIONS: Record<ModuleKey, ModuleDefinition> = {
   },
   accounting: {
     key: "accounting",
-    label: "General Ledger & Accounting",
+    label: "General ledger & accounting",
     description: "Chart of accounts, manual journal entries, period locks, and recoding",
     actions: ["view", "create", "edit", "delete", "post", "export"],
   },
   reports: {
     key: "reports",
-    label: "Financial Reports & VAT",
+    label: "Financial reports & VAT",
     description: "Balance sheet, P&L, general ledger, trial balance, and tax returns",
     actions: ["view", "export"],
   },
   payroll: {
     key: "payroll",
-    label: "HR & Payroll",
+    label: "HR & payroll",
     description: "Employees, pay runs, payslips, deductions, and salary advances",
     actions: ["view", "create", "edit", "delete", "post", "approve", "export"],
   },
@@ -121,7 +121,7 @@ export const MODULE_DEFINITIONS: Record<ModuleKey, ModuleDefinition> = {
   },
   settings: {
     key: "settings",
-    label: "Settings & Administration",
+    label: "Settings & administration",
     description: "Business profile, numbering series, custom fields, and email dispatch",
     actions: ["view", "edit", "export"],
   },

@@ -57,7 +57,7 @@ export default async function PurchaseInvoiceViewPage({
   const flowSteps: FlowStep[] = [
     {
       key: "quote",
-      label: "Purchase Quote",
+      label: "Purchase quote",
       documentNumber: record.linkedQuote?.quote_number,
       href: record.linkedQuote ? `/b/${businessId}/purchases/quotes/${record.linkedQuote.id}` : undefined,
       statusLabel: record.linkedQuote?.document_status,
@@ -65,7 +65,7 @@ export default async function PurchaseInvoiceViewPage({
     },
     {
       key: "order",
-      label: "Purchase Order",
+      label: "Purchase order",
       documentNumber: record.order?.orderNumber,
       href: record.order ? `/b/${businessId}/purchases/orders/${record.order.id}` : undefined,
       statusLabel: record.order?.status,
@@ -73,14 +73,14 @@ export default async function PurchaseInvoiceViewPage({
     },
     {
       key: "invoice",
-      label: "Purchase Invoice",
+      label: "Purchase invoice",
       documentNumber: invoice.internalNumber,
       statusLabel: invoice.documentStatus,
       state: "current",
     },
     settlementFlowStep({
       key: "settlement",
-      label: "Payment & Goods Receipt",
+      label: "Payment & goods receipt",
       documentStatus: invoice.documentStatus,
       paymentStatus: record.paymentStatus,
       totalMinor: invoice.totalMinor,
@@ -128,11 +128,11 @@ export default async function PurchaseInvoiceViewPage({
               <>
                 <span className="money text-xl font-semibold line-through text-muted-foreground">{formatMoney(invoice.totalMinor, currency)}</span>
                 <span className="text-sm font-semibold text-danger">
-                  Voided · 0.00 Balance
+                  Voided · 0.00 balance
                   {record.reversalJournal ? (
                     <> (Reversal: <Link href={`/b/${businessId}/accounting/journal/${record.reversalJournal.id}`} className="underline hover:text-danger/80">{record.reversalJournal.entryNumber}</Link>)</>
                   ) : (
-                    " (GL Reversal Posted)"
+                    " (GL reversal posted)"
                   )}
                 </span>
               </>
@@ -217,7 +217,7 @@ export default async function PurchaseInvoiceViewPage({
               <dd className="money mt-1 font-semibold">{formatMoney(invoice.baseTotalMinor, access.business.currency)}</dd>
             </div>
           </dl>
-          <p className="mt-3 text-xs text-muted-foreground">Base Input VAT {formatMoney(invoice.baseTaxMinor, access.business.currency)} · Inventory purchases remain base historical cost and do not move stock here.</p>
+          <p className="mt-3 text-xs text-muted-foreground">Base input VAT {formatMoney(invoice.baseTaxMinor, access.business.currency)} · Inventory purchases remain base historical cost and do not move stock here.</p>
         </section>
       )}
 
@@ -273,9 +273,9 @@ export default async function PurchaseInvoiceViewPage({
           <table className={`data-table ${showLineProjects ? "min-w-table-xl" : "min-w-table-lg"}`}>
             <thead>
               <tr>
-                <th>Item / Description</th>
+                <th>Item / description</th>
                 <th className="text-right!">Qty</th>
-                <th className="text-right!">Unit Price</th>
+                <th className="text-right!">Unit price</th>
                 <th>VAT</th>
                 {showLineProjects && <th>Project</th>}
                 <th className="text-right!">Amount</th>
@@ -287,7 +287,7 @@ export default async function PurchaseInvoiceViewPage({
                   <td>
                     <span className="font-medium">{line.item ? `${line.item.sku ? `${line.item.sku} · ` : ""}${line.item.name}` : line.description}</span>
                     {line.item && <span className="mt-0.5 block text-xs text-muted-foreground">{line.description}</span>}
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{line.expenseAccount ? line.expenseAccount.name : line.item ? "Inventory Asset from item" : "Expense account unavailable"}</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{line.expenseAccount ? line.expenseAccount.name : line.item ? "Inventory asset from item" : "Expense account unavailable"}</span>
                   </td>
                   <td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td>
                   <td className="money text-right">{formatMoney(line.unitPriceMinor, currency)}</td>
@@ -320,7 +320,7 @@ export default async function PurchaseInvoiceViewPage({
           )}
           {invoice.documentStatus === "void" && (
             <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold text-danger">
-              <dt>Voided Balance</dt>
+              <dt>Voided balance</dt>
               <dd className="money">0.00 {currency}</dd>
             </div>
           )}
@@ -345,7 +345,7 @@ export default async function PurchaseInvoiceViewPage({
         </section>
 
         <section className="mt-8 border-t border-border pt-5">
-          <h2 className="text-sm font-semibold">Goods Receipts</h2>
+          <h2 className="text-sm font-semibold">Goods receipts</h2>
           {record.goodsReceipts.length ? (
             <div className="mt-3 overflow-x-auto rounded-md border border-border">
               <table className="data-table min-w-table-sm">

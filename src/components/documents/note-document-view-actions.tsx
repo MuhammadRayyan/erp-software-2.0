@@ -101,7 +101,7 @@ export function NoteDocumentViewActions({
         extraActions={
           journalEntryId && canViewAccounting ? (
             <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
-              <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View Journal Entry</Link>
+              <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View journal entry</Link>
             </DropdownMenuItem>
           ) : undefined
         }

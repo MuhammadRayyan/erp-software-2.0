@@ -147,7 +147,7 @@ export function DocumentCurrencyFields({
       disabled={disabled || lockCurrency}
       onValueChange={selectCurrency}
       placeholder="Select currency"
-      searchPlaceholder="Search currency..."
+      searchPlaceholder="Search currency…"
       {...(compact ? { size: "sm" as const } : {})}
     />
   );

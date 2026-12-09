@@ -36,7 +36,7 @@ export default async function OrderListPage({
       <PageHeader title="Sales orders">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/orders/new`}>
-            <Plus className="size-4" /> New Order
+            <Plus className="size-4" /> New order
           </Link>
         </Button>
       </PageHeader>
@@ -54,7 +54,7 @@ export default async function OrderListPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/orders/new`}>
-                <Plus className="size-4" /> New Order
+                <Plus className="size-4" /> New order
               </Link>
             </Button>
           }

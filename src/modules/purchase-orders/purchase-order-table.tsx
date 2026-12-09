@@ -17,7 +17,7 @@ const CONFIG: TradeDocumentTableConfig = {
   statusColumnId: "status",
   statusOptions: [
     { value: "draft", label: "Draft" },
-    { value: "pending_approval", label: "Pending Approval" },
+    { value: "pending_approval", label: "Pending approval" },
     { value: "issued", label: "Issued" },
     { value: "closed", label: "Closed" },
     { value: "cancelled", label: "Cancelled" },
@@ -25,12 +25,12 @@ const CONFIG: TradeDocumentTableConfig = {
   lockedStatuses: ["closed", "cancelled", "superseded", "pending_approval"],
   rowLinksStatus: "issued",
   rowLinks: [
-    { label: "Bill Purchase Order", icon: FileText, href: (row) => `/purchases/invoices/new?orderId=${row.id}` },
-    { label: "Receive Goods", icon: PackagePlus, permissionModule: "inventory", href: (row) => `/purchases/goods-receipts/new?orderId=${row.id}` },
+    { label: "Bill purchase order", icon: FileText, href: (row) => `/purchases/invoices/new?orderId=${row.id}` },
+    { label: "Receive goods", icon: PackagePlus, permissionModule: "inventory", href: (row) => `/purchases/goods-receipts/new?orderId=${row.id}` },
   ],
   excludedFromTotal: ["cancelled", "superseded"],
-  totalLabel: "Total PO Value",
-  countMetric: { label: "Active Orders", statuses: ["issued", "draft"] },
+  totalLabel: "Total PO value",
+  countMetric: { label: "Active orders", statuses: ["issued", "draft"] },
 };
 
 export function PurchaseOrderTable({

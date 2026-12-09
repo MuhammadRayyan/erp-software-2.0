@@ -5,17 +5,17 @@ import { getFormDefaults, isFormType } from "@/modules/form-defaults/form-defaul
 import { FormDefaultsEditor } from "@/modules/form-defaults/form-defaults-editor";
 
 const FORM_LABELS: Record<string, string> = {
-  "sales-quote": "Sales Quote",
-  "sales-order": "Sales Order",
-  "sales-invoice": "Sales Invoice",
-  "sales-credit-note": "Sales Credit Note",
-  "delivery-note": "Delivery Note",
-  "purchase-quote": "Purchase Quote",
-  "purchase-order": "Purchase Order",
-  "purchase-invoice": "Purchase Invoice",
-  "debit-note": "Debit Note",
-  "goods-receipt": "Goods Receipt",
-  "stock-adjustment": "Stock Adjustment",
+  "sales-quote": "Sales quote",
+  "sales-order": "Sales order",
+  "sales-invoice": "Sales invoice",
+  "sales-credit-note": "Sales credit note",
+  "delivery-note": "Delivery note",
+  "purchase-quote": "Purchase quote",
+  "purchase-order": "Purchase order",
+  "purchase-invoice": "Purchase invoice",
+  "debit-note": "Debit note",
+  "goods-receipt": "Goods receipt",
+  "stock-adjustment": "Stock adjustment",
 };
 
 export default async function FormDefaultsDetailPage({
@@ -37,7 +37,7 @@ export default async function FormDefaultsDetailPage({
       description={`Configure the default fields and layout that appear when creating a new ${label.toLowerCase()}.`}
       maxWidth="max-w-4xl"
       backHref={`/b/${businessId}/settings/form-defaults`}
-      backLabel="Form Defaults"
+      backLabel="Form defaults"
     >
       <FormDefaultsEditor businessId={businessId} formType={formId} initial={initial} />
     </SettingsShell>

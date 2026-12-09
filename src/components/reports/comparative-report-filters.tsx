@@ -6,8 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 
 const BASIS_OPTIONS = [
-  { value: "accrual", label: "Accrual Basis" },
-  { value: "cash", label: "Cash Basis" },
+  { value: "accrual", label: "Accrual basis" },
+  { value: "cash", label: "Cash basis" },
 ];
 
 const PL_COMPARE_OPTIONS = [
@@ -94,7 +94,7 @@ export function ProfitLossFilterForm({
       {selectedCompareMode === "custom" && (
         <>
           <label className="space-y-1 text-xs text-muted-foreground">
-            Compare From
+            Compare from
             <Input
               name="compareDateFrom"
               type="date"
@@ -103,7 +103,7 @@ export function ProfitLossFilterForm({
             />
           </label>
           <label className="space-y-1 text-xs text-muted-foreground">
-            Compare To
+            Compare to
             <Input
               name="compareDateTo"
               type="date"
@@ -160,7 +160,7 @@ export function BalanceSheetFilterForm({
       </label>
       {selectedCompareMode === "custom" && (
         <label className="space-y-1 text-xs text-muted-foreground">
-          Compare As of
+          Compare as of
           <Input
             name="compareThroughDate"
             type="date"

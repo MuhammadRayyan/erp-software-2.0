@@ -8,7 +8,7 @@ import type { DebitNoteStatus } from "./debit-note-service";
 const CONFIG: NoteDocumentViewConfig = {
   kind: "debit-note",
   basePath: "/purchases/debit-notes",
-  documentType: "Debit Note",
+  documentType: "Debit note",
   noun: "Debit note",
   voidDescription: "This retains the debit note and creates a balanced reversing journal entry.",
 };

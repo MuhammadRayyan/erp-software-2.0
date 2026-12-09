@@ -89,7 +89,7 @@ export function ReportDrilldownButton({
 
       <DialogRoot open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-4xl max-h-[85vh] flex flex-col">
-          <DialogTitle>{result?.title ?? "Transaction Drill-Down"}</DialogTitle>
+          <DialogTitle>{result?.title ?? "Transaction drill-down"}</DialogTitle>
           <DialogDescription>
             {result?.subtitle ?? "Inspecting underlying ledger postings and source vouchers."}
           </DialogDescription>
@@ -111,11 +111,11 @@ export function ReportDrilldownButton({
                       <th>Date</th>
                       <th>Voucher</th>
                       <th>Type</th>
-                      <th>Party / Ref</th>
+                      <th>Party / ref</th>
                       <th>Description</th>
                       <th className="text-right!">{isVat ? "Net" : "Debit"}</th>
                       <th className="text-right!">{isVat ? "VAT" : "Credit"}</th>
-                      <th className="text-right!">Net Impact</th>
+                      <th className="text-right!">Net impact</th>
                     </tr>
                   </thead>
                   <tbody>

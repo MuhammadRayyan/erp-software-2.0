@@ -230,10 +230,10 @@ export default async function NewInvoicePage({
           <ContactRound className="size-6 text-primary" />
           <h2 className="mt-4 text-base font-semibold">Invoice setup needs attention</h2>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Add a customer and ensure at least one active Sales account and tax code exist.
+            Add a customer and ensure at least one active sales account and tax code exist.
           </p>
           <Button permission="create" asChild className="mt-5">
-            <Link href={`/b/${businessId}/customers/new`}>New Customer</Link>
+            <Link href={`/b/${businessId}/customers/new`}>New customer</Link>
           </Button>
         </div>
       )}

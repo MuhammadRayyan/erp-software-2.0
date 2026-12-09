@@ -137,7 +137,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
       <div className="rounded-lg border border-border bg-surface p-6 shadow-xs space-y-4">
         <div>
           <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
-            <UserRound className="size-4 text-primary" /> Display Name
+            <UserRound className="size-4 text-primary" /> Display name
           </h3>
           <p className="text-sm text-muted-foreground">
             Update how your name appears on activity logs, document histories, and notifications.
@@ -148,7 +148,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
 
         <form onSubmit={handleUpdateName} className="space-y-4 max-w-lg">
           <div className="space-y-1.5">
-            <Label htmlFor="displayName" required>Full Name</Label>
+            <Label htmlFor="displayName" required>Full name</Label>
             <Input
               id="displayName"
               value={displayName}
@@ -163,7 +163,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="emailReadonly">Email Address</Label>
+            <Label htmlFor="emailReadonly">Email address</Label>
             <Input
               id="emailReadonly"
               value={user.email}
@@ -193,7 +193,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
       <div className="rounded-lg border border-border bg-surface p-6 shadow-xs space-y-4">
         <div>
           <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
-            <KeyRound className="size-4 text-primary" /> Change Password
+            <KeyRound className="size-4 text-primary" /> Change password
           </h3>
           <p className="text-sm text-muted-foreground">
             Ensure your account is protected with a secure password of at least 8 characters.

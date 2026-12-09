@@ -27,7 +27,7 @@ export default async function InventoryLocationsPage({ params }: { params: Promi
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/inventory/locations/new`}>
-            <Plus className="size-4" /> New Location
+            <Plus className="size-4" /> New location
           </Link>
         </Button>
       </PageHeader>
@@ -46,7 +46,7 @@ export default async function InventoryLocationsPage({ params }: { params: Promi
           description="Create your first location to track inventory."
           action={
             <Button permission="create" asChild>
-              <Link href={`/b/${businessId}/inventory/locations/new`}>Create first Location</Link>
+              <Link href={`/b/${businessId}/inventory/locations/new`}>Create first location</Link>
             </Button>
           }
         />

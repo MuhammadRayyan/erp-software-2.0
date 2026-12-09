@@ -40,7 +40,7 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-3">
           <div className="flex items-center gap-2">
             <BarChart3 className="size-4 text-primary" />
-            <h2 className="text-sm font-semibold text-foreground">Revenue vs Expenses Trend</h2>
+            <h2 className="text-sm font-semibold text-foreground">Revenue vs expenses trend</h2>
           </div>
           <div className="flex items-center gap-3 text-xs">
             <span className="flex items-center gap-1.5 font-medium text-foreground">
@@ -55,7 +55,7 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
         {/* High level period summary banner */}
         <div className="mt-3 flex items-center justify-between rounded-md bg-surface-muted/50 p-2.5 text-xs">
           <div>
-            <span className="text-muted-foreground">6-Mo Net: </span>
+            <span className="text-muted-foreground">6-Mo net: </span>
             <span
               className={`font-semibold tabular-nums ${
                 netIncome >= 0 ? "text-success" : "text-danger"
@@ -161,7 +161,7 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-3">
           <div className="flex items-center gap-2">
             <Clock className="size-4 text-primary" />
-            <h2 className="text-sm font-semibold text-foreground">Receivables Aging Breakdown</h2>
+            <h2 className="text-sm font-semibold text-foreground">Receivables aging breakdown</h2>
           </div>
           <Link
             href={`/b/${businessId}/sales/invoices?status=unpaid`}
@@ -176,7 +176,7 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
             <div className="mx-auto mb-2 grid size-10 place-items-center rounded-full bg-success/10 text-success">
               <DollarSign className="size-5" />
             </div>
-            <p className="font-medium text-sm text-foreground">All Invoices Settled</p>
+            <p className="font-medium text-sm text-foreground">All invoices settled</p>
             <p className="mt-1 text-xs text-muted-foreground">
               There are no unpaid or overdue customer invoices at this time.
             </p>
@@ -186,7 +186,7 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
             {/* Stacked Percentage Visual Bar */}
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
-                <span className="text-muted-foreground">Outstanding Aging Distribution</span>
+                <span className="text-muted-foreground">Outstanding aging distribution</span>
                 <span className="font-semibold tabular-nums text-foreground">
                   Total: {formatMoney(aging.totalMinor, currency)} ({aging.totalCount} {aging.totalCount === 1 ? "invoice" : "invoices"})
                 </span>
@@ -217,7 +217,7 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
                   <div
                     style={{ width: `${days60PlusPct}%` }}
                     className="bg-danger transition-all"
-                    title={`60+ Days Overdue: ${formatMoney(aging.days60PlusMinor, currency)} (${Math.round(days60PlusPct)}%)`}
+                    title={`60+ days overdue: ${formatMoney(aging.days60PlusMinor, currency)} (${Math.round(days60PlusPct)}%)`}
                   />
                 )}
               </div>
@@ -241,7 +241,7 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
               <div className="rounded-md border border-border/70 bg-surface-muted/30 p-2.5">
                 <div className="flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-warning" />
-                  <span className="text-[11px] font-medium text-muted-foreground">1 – 30 Days</span>
+                  <span className="text-[11px] font-medium text-muted-foreground">1 – 30 days</span>
                 </div>
                 <div className="mt-1 text-xs font-semibold tabular-nums text-warning">
                   {formatMoney(aging.days30Minor, currency)}
@@ -254,7 +254,7 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
               <div className="rounded-md border border-border/70 bg-surface-muted/30 p-2.5">
                 <div className="flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-[color:color-mix(in_srgb,var(--warning),var(--danger))]" />
-                  <span className="text-[11px] font-medium text-muted-foreground">31 – 60 Days</span>
+                  <span className="text-[11px] font-medium text-muted-foreground">31 – 60 days</span>
                 </div>
                 <div className="mt-1 text-xs font-semibold tabular-nums text-[color:color-mix(in_srgb,var(--warning),var(--danger))]">
                   {formatMoney(aging.days60Minor, currency)}
@@ -267,7 +267,7 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
               <div className="rounded-md border border-border/70 bg-danger/10 p-2.5">
                 <div className="flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-danger" />
-                  <span className="text-[11px] font-medium text-danger">60+ Days</span>
+                  <span className="text-[11px] font-medium text-danger">60+ days</span>
                 </div>
                 <div className="mt-1 text-xs font-bold tabular-nums text-danger">
                   {formatMoney(aging.days60PlusMinor, currency)}

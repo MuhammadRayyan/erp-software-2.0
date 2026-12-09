@@ -58,7 +58,7 @@ export function StatementImportWizard({ businessId, accountId, accountName }: { 
   function continueToPreview() {
     setError("");
     if (!mapping.date || !mapping.description || (!mapping.amount && !(mapping.debit && mapping.credit))) {
-      return setError("Map Date, Description, and either signed Amount or both Debit and Credit.");
+      return setError("Map date, description, and either signed amount or both debit and credit.");
     }
     if (new Set(mappedHeaders).size !== mappedHeaders.length) return setError("Each CSV column can only be mapped once.");
     setStep(3);
@@ -69,7 +69,7 @@ export function StatementImportWizard({ businessId, accountId, accountName }: { 
     setPending(false); if (response.error) return setError(response.error);
     setResult({ importedCount: response.importedCount ?? 0, duplicateCount: response.duplicateCount ?? 0 }); setStep(4);
   }
-  const labels = ["Upload", "Map Columns", "Preview", "Import"];
+  const labels = ["Upload", "Map columns", "Preview", "Import"];
   return <div>
     <ol className="mb-7 grid grid-cols-4 gap-2" aria-label="Import progress">{labels.map((label, index) => <li key={label} className={`border-t-2 pt-2 text-xs font-medium ${index + 1 <= step ? "border-primary text-foreground" : "border-border text-muted-foreground"}`}><span className="tabular">{index + 1}.</span> {label}</li>)}</ol>
     {error && <FormError message={error} />}

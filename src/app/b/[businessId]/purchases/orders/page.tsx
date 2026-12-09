@@ -35,7 +35,7 @@ export default async function PurchaseOrdersPage({
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/orders/new`}>
-            <Plus className="size-4" /> New Purchase Order
+            <Plus className="size-4" /> New purchase order
           </Link>
         </Button>
       </PageHeader>
@@ -50,7 +50,7 @@ export default async function PurchaseOrdersPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/orders/new`}>
-                <Plus className="size-4" /> New Purchase Order
+                <Plus className="size-4" /> New purchase order
               </Link>
             </Button>
           }

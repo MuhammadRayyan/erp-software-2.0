@@ -40,7 +40,7 @@ export default async function DebitNoteViewPage({
     ...(note.purchaseInvoiceId
       ? [{
           key: "invoice",
-          label: "Purchase Invoice",
+          label: "Purchase invoice",
           documentNumber: note.purchaseInvoiceNumber ?? undefined,
           href: `/b/${businessId}/purchases/invoices/${note.purchaseInvoiceId}`,
           state: "completed" as const,
@@ -48,7 +48,7 @@ export default async function DebitNoteViewPage({
       : []),
     {
       key: "debit-note",
-      label: "Debit Note",
+      label: "Debit note",
       documentNumber: note.debitNoteNumber,
       statusLabel: note.documentStatus,
       state: "current" as const,
@@ -197,7 +197,7 @@ export default async function DebitNoteViewPage({
                 <tr>
                   <th>Description</th>
                   <th className="text-right!">Qty</th>
-                  <th className="text-right!">Unit Price</th>
+                  <th className="text-right!">Unit price</th>
                   <th>VAT</th>
                   <th className="text-right!">Amount</th>
                 </tr>

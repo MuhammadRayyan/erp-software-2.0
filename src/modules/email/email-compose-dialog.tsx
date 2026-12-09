@@ -221,9 +221,9 @@ export function DocumentEmailDialog({
       .catch(() => {
         toast.error(`${documentNumber} was not sent`, {
           id: toastId,
-          description: "The connection was interrupted. Check Sent Emails before trying again.",
+          description: "The connection was interrupted. Check Sent emails before trying again.",
           duration: 15_000,
-          action: { label: "Sent Emails", onClick: () => router.push(`/b/${businessId}/emails`) },
+          action: { label: "Sent emails", onClick: () => router.push(`/b/${businessId}/emails`) },
         });
       })
       .finally(releaseGuard);
@@ -246,7 +246,7 @@ export function DocumentEmailDialog({
           <Mail className="size-4 text-muted-foreground" />
           Email {documentNumber}
         </DialogTitle>
-        <DialogDescription>Check the message, then send. A copy is kept in Sent Emails.</DialogDescription>
+        <DialogDescription>Check the message, then send. A copy is kept in Sent emails.</DialogDescription>
 
         <div className="mt-4 space-y-4">
           <div className="space-y-1.5">

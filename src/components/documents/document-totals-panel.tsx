@@ -92,7 +92,7 @@ function DocumentTotalsPanel({
             </dd>
           </div>
           <div className="flex justify-between gap-4 border-t border-border pt-2 text-base font-semibold">
-            <dt>Net Due</dt>
+            <dt>Net due</dt>
             <dd className="money whitespace-nowrap tabular-nums">
               {formatMoney(netDueMinor, currencyCode, minorUnit)}
             </dd>

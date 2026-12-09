@@ -49,7 +49,7 @@ export default async function NewSupplierPaymentPage({
         href={invoiceId ? `/b/${businessId}/purchases/invoices/${invoiceId}` : `/b/${businessId}/purchases/invoices`}
         className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground"
       >
-        <ArrowLeft className="size-4" /> {selected?.internal_number ?? "Purchase Invoices"}
+        <ArrowLeft className="size-4" /> {selected?.internal_number ?? "Purchase invoices"}
       </Link>
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="Record supplier payment" description="Pay one or more supplier bills; anything left stays as supplier credit." />

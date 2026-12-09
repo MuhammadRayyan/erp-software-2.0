@@ -75,7 +75,7 @@ export default async function CustomersPage({
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/customers/new`}>
-            <Plus className="size-4" /> New Customer
+            <Plus className="size-4" /> New customer
           </Link>
         </Button>
       </PageHeader>
@@ -98,7 +98,7 @@ export default async function CustomersPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/customers/new`}>
-                <Plus className="size-4" /> New Customer
+                <Plus className="size-4" /> New customer
               </Link>
             </Button>
           }

@@ -25,16 +25,16 @@ const CONFIG: NoteDocumentTableConfig = {
   kind: "sales-credit-note",
   basePath: "/sales/credit-notes",
   storageKey: "sales-credit-notes",
-  documentType: "Credit Note",
+  documentType: "Credit note",
   numberHeader: "Credit note",
   listName: "credit notes",
   noun: "Credit note",
   party: { param: "customerId", label: "Customer", plural: "customers", byName: true },
   columnIds: { number: "credit_note_number", party: "customer_name", date: "date", total: "total_minor", status: "document_status" },
   projectColumn: true,
-  invoice: { columnId: "source_invoice_id", label: "Invoice", basePath: "/sales/invoices", menuLabel: "View Invoice" },
+  invoice: { columnId: "source_invoice_id", label: "Invoice", basePath: "/sales/invoices", menuLabel: "View invoice" },
   minWidth: "min-w-table-xl",
-  totalLabel: "Total Credited",
+  totalLabel: "Total credited",
 };
 
 export function CreditNoteTable({

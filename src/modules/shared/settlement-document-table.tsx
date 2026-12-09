@@ -25,7 +25,7 @@ export type SettlementListRowBase = {
 };
 
 const INITIAL_COLUMNS = { bank_account_name: true, reference: true, base_amount_minor: true, document_status: true };
-const COLUMN_LABELS = { bank_account_name: "Bank / Cash", reference: "Reference", base_amount_minor: "Base Bank", document_status: "Status" };
+const COLUMN_LABELS = { bank_account_name: "Bank / cash", reference: "Reference", base_amount_minor: "Base bank", document_status: "Status" };
 
 const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 
@@ -78,7 +78,7 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
       },
       { accessorKey: partyNameKey, header: Party },
       { accessorKey: "date", header: "Date", cell: ({ row }: { row: { original: TRow } }) => formatDate(row.original.date) },
-      { accessorKey: "bank_account_name", header: "Bank / Cash" },
+      { accessorKey: "bank_account_name", header: "Bank / cash" },
       {
         accessorKey: "reference",
         header: "Reference",
@@ -94,7 +94,7 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
       },
       {
         accessorKey: "base_amount_minor",
-        header: "Base Bank",
+        header: "Base bank",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: TRow } }) => <span className="money">{formatMoney(row.original.base_amount_minor, baseCurrency)}</span>,
       },

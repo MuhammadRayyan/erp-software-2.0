@@ -12,7 +12,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getRelatedDocumentPath } from "@/modules/email/email-links";
 import { sentAttachmentNames } from "@/modules/email/attachment-rules";
 
-export const metadata = { title: "Sent Email" };
+export const metadata = { title: "Sent email" };
 
 function displayMailbox(mailboxes: ReturnType<typeof parseMailboxes>): string {
   if (mailboxes.length === 0) return "—";
@@ -97,7 +97,7 @@ export default async function SentEmailViewPage({ params }: { params: Promise<{ 
 
       <section aria-label="Email body preview" className="rounded-lg border border-border bg-surface-raised overflow-hidden">
         <header className="border-b border-border bg-surface-muted/40 px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Body Preview
+          Body preview
         </header>
         <iframe
           title="Email body preview"

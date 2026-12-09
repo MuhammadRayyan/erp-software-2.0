@@ -37,7 +37,7 @@ type Values = {
 const COPY = {
   receipt: {
     title: "Record receipt",
-    action: "Record Receipt",
+    action: "Record receipt",
     dateLabel: "Receipt date",
     bankLabel: "Deposit to",
     party: "Customer",
@@ -48,7 +48,7 @@ const COPY = {
   },
   payment: {
     title: "Record payment",
-    action: "Record Payment",
+    action: "Record payment",
     dateLabel: "Payment date",
     bankLabel: "Pay from",
     party: "Supplier",

@@ -7,22 +7,22 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FileText, ShoppingCart, Truck, Receipt } from "lucide-react";
 
 const SUPPORTED_DOCUMENT_TYPES = [
-  { value: "sales-invoice", label: "Sales Invoice", category: "Sales" },
-  { value: "sales-quote", label: "Sales Quote", category: "Sales" },
-  { value: "sales-order", label: "Sales Order", category: "Sales" },
-  { value: "sales-credit-note", label: "Sales Credit Note", category: "Sales" },
-  { value: "purchase-quote", label: "Purchase Quote", category: "Purchases" },
-  { value: "purchase-order", label: "Purchase Order", category: "Purchases" },
-  { value: "purchase-invoice", label: "Purchase Invoice", category: "Purchases" },
-  { value: "debit-note", label: "Debit Note", category: "Purchases" },
-  { value: "delivery-note", label: "Delivery Note", category: "Inventory" },
-  { value: "goods-receipt", label: "Goods Receipt", category: "Inventory" },
+  { value: "sales-invoice", label: "Sales invoice", category: "Sales" },
+  { value: "sales-quote", label: "Sales quote", category: "Sales" },
+  { value: "sales-order", label: "Sales order", category: "Sales" },
+  { value: "sales-credit-note", label: "Sales credit note", category: "Sales" },
+  { value: "purchase-quote", label: "Purchase quote", category: "Purchases" },
+  { value: "purchase-order", label: "Purchase order", category: "Purchases" },
+  { value: "purchase-invoice", label: "Purchase invoice", category: "Purchases" },
+  { value: "debit-note", label: "Debit note", category: "Purchases" },
+  { value: "delivery-note", label: "Delivery note", category: "Inventory" },
+  { value: "goods-receipt", label: "Goods receipt", category: "Inventory" },
 ];
 
 const CATEGORY_GROUP_LABELS: Record<string, string> = {
-  Sales: "Sales Documents",
-  Purchases: "Purchase Documents",
-  Inventory: "Inventory Documents",
+  Sales: "Sales documents",
+  Purchases: "Purchase documents",
+  Inventory: "Inventory documents",
 };
 
 const POPULAR_TYPES = [

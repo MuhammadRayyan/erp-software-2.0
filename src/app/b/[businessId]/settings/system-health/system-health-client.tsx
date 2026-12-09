@@ -105,7 +105,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
       toast.success(`Trace ID copied: ${traceId}`);
       setTimeout(() => setCopiedId(null), 2500);
     } else {
-      toast.error("Failed to copy Trace ID");
+      toast.error("Failed to copy trace ID");
     }
   };
 
@@ -115,7 +115,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
         const result = await triggerDiagnosticTraceAction(initialData.businessId);
         if (result.success) {
           toast.success("Sample Sentry trace & error logged successfully", {
-            description: `Correlated Trace ID: ${result.traceId}`,
+            description: `Correlated trace ID: ${result.traceId}`,
           });
           router.refresh();
         }
@@ -163,7 +163,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-foreground">System Status: Operational</h2>
+              <h2 className="text-sm font-semibold text-foreground">System status: operational</h2>
               <Badge tone="success">Health: 100%</Badge>
             </div>
             <p className="text-xs text-muted-foreground">
@@ -191,7 +191,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
             className="gap-1.5"
           >
             <Sparkles className="size-3.5" />
-            {isPending ? "Emitting Trace…" : "Trigger Sample Sentry Trace"}
+            {isPending ? "Emitting trace…" : "Trigger sample Sentry trace"}
           </Button>
         </div>
       </div>
@@ -201,7 +201,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
         {/* Card 1: Memory */}
         <div className="data-panel rounded-lg border border-border bg-surface-raised p-4">
           <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Heap Memory</span>
+            <span className="text-xs font-medium">Heap memory</span>
             <Cpu className="size-4" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
@@ -238,13 +238,13 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
           </div>
           <div className="mt-3 space-y-1 text-[11px] text-muted-foreground">
             <div className="flex justify-between">
-              <span>WAL Log Size:</span>
+              <span>WAL log size:</span>
               <span className="font-mono font-medium text-foreground">
                 {formatBytes(initialData.businessDb.walSizeBytes)}
               </span>
             </div>
             <div className="flex justify-between">
-              <span>Pages / Tables:</span>
+              <span>Pages / tables:</span>
               <span className="font-mono text-foreground">
                 {initialData.businessDb.pageCount} pages ({initialData.businessDb.tableCount} tables)
               </span>
@@ -255,7 +255,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
         {/* Card 3: Pragmas & Concurrency */}
         <div className="data-panel rounded-lg border border-border bg-surface-raised p-4">
           <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Hardened Pragmas</span>
+            <span className="text-xs font-medium">Hardened pragmas</span>
             <Layers className="size-4" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
@@ -266,11 +266,11 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
           </div>
           <div className="mt-2 space-y-1 text-[11px] text-muted-foreground">
             <div className="flex justify-between">
-              <span>Busy Timeout:</span>
+              <span>Busy timeout:</span>
               <span className="font-mono text-foreground">{initialData.businessDb.busyTimeout} ms</span>
             </div>
             <div className="flex justify-between">
-              <span>Foreign Keys / Sync:</span>
+              <span>Foreign keys / sync:</span>
               <span className="font-mono text-foreground">
                 {initialData.businessDb.foreignKeys ? "ON" : "OFF"} /{" "}
                 {initialData.businessDb.synchronous === 2
@@ -286,7 +286,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
         {/* Card 4: System DB & Storage */}
         <div className="data-panel rounded-lg border border-border bg-surface-raised p-4">
           <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">System DB & Logs</span>
+            <span className="text-xs font-medium">System DB & logs</span>
             <HardDrive className="size-4" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
@@ -297,13 +297,13 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
           </div>
           <div className="mt-3 space-y-1 text-[11px] text-muted-foreground">
             <div className="flex justify-between">
-              <span>System WAL Size:</span>
+              <span>System WAL size:</span>
               <span className="font-mono text-foreground">
                 {formatBytes(initialData.systemDb.walSizeBytes)}
               </span>
             </div>
             <div className="flex justify-between">
-              <span>System Tables:</span>
+              <span>System tables:</span>
               <span className="font-mono text-foreground">
                 {initialData.systemDb.tableCount} tables
               </span>
@@ -321,8 +321,8 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-semibold text-foreground">Sentry Telemetry & Correlated Traces</h3>
-                <Badge tone="info">Active Ingest</Badge>
+                <h3 className="text-sm font-semibold text-foreground">Sentry telemetry & correlated traces</h3>
+                <Badge tone="info">Active ingest</Badge>
               </div>
               <p className="text-xs text-muted-foreground">
                 All unhandled RSC, server action, and API route exceptions are correlated with OpenTelemetry trace and span contexts.
@@ -330,8 +330,8 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
             </div>
           </div>
           <div className="text-xs text-muted-foreground sm:text-right">
-            <div>Propagation: <span className="font-mono text-foreground">W3C / Sentry Trace</span></div>
-            <div>Sample Rate: <span className="font-mono text-foreground">100% dev / 10% prod</span></div>
+            <div>Propagation: <span className="font-mono text-foreground">W3C / Sentry trace</span></div>
+            <div>Sample rate: <span className="font-mono text-foreground">100% dev / 10% prod</span></div>
           </div>
         </div>
       </div>
@@ -340,7 +340,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
       <div className="space-y-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="text-base font-bold text-foreground">Recent Structured Logs & Traces</h3>
+            <h3 className="text-base font-bold text-foreground">Recent structured logs & traces</h3>
             <p className="text-xs text-muted-foreground">
               Correlated system events, unhandled errors, and diagnostic traces recorded in SQLite `system_logs`.
             </p>
@@ -431,7 +431,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
                             <button
                               type="button"
                               onClick={() => handleCopyTrace(log.traceId!)}
-                              title="Click to copy Trace ID"
+                              title="Click to copy trace ID"
                               className="group inline-flex items-center gap-1.5 rounded bg-surface-muted px-2 py-1 font-mono text-[11px] text-foreground transition-all hover:bg-accent hover:text-accent-foreground"
                             >
                               <span>{log.traceId.slice(0, 12)}…</span>
@@ -473,7 +473,7 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
       {expandedLogId && (
         <div className="rounded-lg border border-border bg-surface-raised p-4 shadow-sm">
           <div className="flex items-center justify-between pb-2 border-b border-border">
-            <span className="text-xs font-semibold text-foreground">Log Details & Correlated Metadata</span>
+            <span className="text-xs font-semibold text-foreground">Log details & correlated metadata</span>
             <Button press
               variant="ghost"
               size="sm"

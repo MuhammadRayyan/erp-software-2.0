@@ -37,7 +37,7 @@ export function PurchaseOrderViewActions({
       documentId={orderId}
       documentNumber={orderNumber}
       kind="purchase-order"
-      documentType="Purchase Order"
+      documentType="Purchase order"
       basePath="/purchases/orders"
       editable={status === "draft" || status === "issued"}
       emailDefaults={emailDefaults}
@@ -61,7 +61,7 @@ export function PurchaseOrderViewActions({
       } : undefined}
       // Under an approval policy (or without approve rights) a draft is submitted instead of issued.
       issue={status === "draft" && (mustSubmitForApproval ? canEdit : canApprove) ? {
-        label: mustSubmitForApproval ? "Submit for Approval" : "Issue Order",
+        label: mustSubmitForApproval ? "Submit for approval" : "Issue order",
         icon: Send,
         permission: mustSubmitForApproval ? "edit" : "approve",
         run: () => issuePurchaseOrderAction(businessId, orderId, mustSubmitForApproval ? "submit_approval" : "issue"),
@@ -79,7 +79,7 @@ export function PurchaseOrderViewActions({
       extraButtons={showReceive ? (
         <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
           <Link href={`${b}/purchases/goods-receipts/new?orderId=${orderId}`}>
-            <PackagePlus className="size-4" /> Receive Goods
+            <PackagePlus className="size-4" /> Receive goods
           </Link>
         </Button>
       ) : undefined}
@@ -87,7 +87,7 @@ export function PurchaseOrderViewActions({
       // The bill form opens prefilled from the order; the supplier's own invoice
       // number has to be typed in before it can be saved.
       convert={status === "issued" && canCreate ? {
-        label: "Create Invoice",
+        label: "Create invoice",
         run: async () => ({ href: `${b}/purchases/invoices/new?orderId=${orderId}` }),
       } : undefined}
     />

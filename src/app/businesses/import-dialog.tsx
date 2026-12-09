@@ -224,7 +224,7 @@ export function ImportDialog() {
                   {inspection.summary.businessName}
                 </div>
                 {inspection.summary.trn && (
-                  <p>TRN / Tax ID: <span className="font-mono text-foreground font-medium">{inspection.summary.trn}</span></p>
+                  <p>TRN / tax ID: <span className="font-mono text-foreground font-medium">{inspection.summary.trn}</span></p>
                 )}
               </div>
 
@@ -247,14 +247,14 @@ export function ImportDialog() {
                   <FolderKanban className="size-3.5 text-muted-foreground" />
                   <div>
                     <div className="font-bold text-foreground">{inspection.summary.projectsCount}</div>
-                    <div className="text-[10px] text-muted-foreground">Job Cards / Prj</div>
+                    <div className="text-[10px] text-muted-foreground">Job cards / prj</div>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
                   <Package className="size-3.5 text-muted-foreground" />
                   <div>
                     <div className="font-bold text-foreground">{inspection.summary.inventoryItemsCount + inspection.summary.fixedAssetsCount}</div>
-                    <div className="text-[10px] text-muted-foreground">Items & Assets</div>
+                    <div className="text-[10px] text-muted-foreground">Items & assets</div>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
@@ -327,7 +327,7 @@ export function ImportDialog() {
                     onSelect={() => setDocumentStatus("posted")}
                     icon={<FileCheck2 />}
                     title="Active ledger mode"
-                    description="Recommended: Invoices & bills imported as posted with active balances & payment links."
+                    description="Recommended: invoices & bills imported as posted with active balances & payment links."
                     className="p-2.5"
                   />
                   <ChoiceCard

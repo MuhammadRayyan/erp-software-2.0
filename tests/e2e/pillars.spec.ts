@@ -132,14 +132,14 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await page.getByRole("radio", { name: /Line Item Fields/i }).click();
 
   // Create showOnPdf = true line custom field on sales_invoice_line
-  await page.getByRole("button", { name: "New Custom Field", exact: true }).first().click();
+  await page.getByRole("button", { name: "New custom field", exact: true }).first().click();
   await selectComboboxOption(page, page.getByLabel("Applies to"), "sales_invoice_line");
   await page.getByLabel(/^Name\*?$/).fill("Serial E2E");
   await page.getByRole("button", { name: "Create field", exact: true }).click();
   await expect(page.getByText("Serial E2E", { exact: true })).toBeVisible();
 
   // Create showOnPdf = false (internal only) line custom field on sales_invoice_line
-  await page.getByRole("button", { name: "New Custom Field", exact: true }).first().click();
+  await page.getByRole("button", { name: "New custom field", exact: true }).first().click();
   await selectComboboxOption(page, page.getByLabel("Applies to"), "sales_invoice_line");
   await page.getByLabel(/^Name\*?$/).fill("Internal Cost E2E");
   await page.getByLabel(/Show on printed PDFs/i).uncheck();
@@ -194,14 +194,14 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   async function registerCheque(chequeNumber: string, amount: string) {
     await page.goto(`/b/${f.businessId}/banking/pdcs`);
     await expect(page.getByRole("heading", { name: "Cheques", exact: true })).toBeVisible();
-    await page.getByRole("link", { name: "Register Cheque", exact: true }).click();
+    await page.getByRole("link", { name: "Register cheque", exact: true }).click();
     await expect(page).toHaveURL(/\/banking\/pdcs\/new/);
     await selectComboboxByIndex(page, page.getByLabel(/^Bank account/), 1);
     await selectComboboxOption(page, page.getByLabel(/^Customer/), f.customerId);
     await page.getByLabel(/^Amount/).fill(amount);
     await page.getByLabel(/^Cheque number/).fill(chequeNumber);
     await page.getByLabel(/^Drawn on bank/).fill("Emirates NBD");
-    await page.getByRole("button", { name: "Register Cheque", exact: true }).click();
+    await page.getByRole("button", { name: "Register cheque", exact: true }).click();
     await expect(page).toHaveURL(/\/banking\/pdcs\/[0-9a-f-]{36}$/);
     await expect(page.getByText(chequeNumber, { exact: true })).toBeVisible();
   }
@@ -215,7 +215,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
   await page.getByLabel(/^Cheque number/).fill("CHQ-E2E-101");
-  await page.getByRole("button", { name: "Save Cheque", exact: true }).click();
+  await page.getByRole("button", { name: "Save cheque", exact: true }).click();
   await expect(page).toHaveURL(/\/banking\/pdcs\/[0-9a-f-]{36}$/);
 
   // Overview widget reflects the maturing cheque
@@ -234,7 +234,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await expect(pdcRow).toContainText("Deposited");
   await pdcRow.getByRole("button", { name: /Actions for/i }).click();
   await page.getByRole("menuitem", { name: "Clear", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Confirm Clearing", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirm clearing", exact: true }).click();
   await expect(pdcRow).toContainText("Cleared");
 
   // A held cheque is off-ledger; clearing it records a real customer receipt, linked from the cheque.
@@ -252,7 +252,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await page.getByRole("button", { name: "Bounce", exact: true }).click();
   const bounceModal = page.getByRole("dialog");
   await bounceModal.getByLabel(/^Reason\*?$/).fill("Insufficient funds E2E");
-  await bounceModal.getByRole("button", { name: "Confirm Bounce", exact: true }).click();
+  await bounceModal.getByRole("button", { name: "Confirm bounce", exact: true }).click();
   await expect(page.getByText("Insufficient funds E2E")).toBeVisible();
   await expect(page.getByText("Bounced", { exact: true }).first()).toBeVisible();
 
@@ -260,12 +260,12 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   const verifiedTrn = generateUaeTrnWithChecksum("10023456789012");
   await page.goto(`/b/${f.businessId}/settings/tax`);
   await page.getByLabel("TRN (15 digits)").fill(verifiedTrn);
-  await expect(page.getByText("Verified Checksum", { exact: true })).toBeVisible();
+  await expect(page.getByText("Verified checksum", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(page.getByText("VAT registration settings saved.")).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/tax/vat`);
-  await expect(page.getByText("TRN Checksum Verified", { exact: true })).toBeVisible();
+  await expect(page.getByText("TRN checksum verified", { exact: true })).toBeVisible();
   const fafHref = await page.getByRole("link", { name: /Export FTA Audit File/i }).getAttribute("href");
   expect(fafHref).toBeTruthy();
   const fafRes = await page.request.get(fafHref!);
@@ -287,8 +287,8 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await expect(page.getByText(/Business profile and organization branding updated/i)).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/payroll/employees`);
-  await page.getByRole("button", { name: "New Employee", exact: true }).click();
-  await page.getByLabel(/^Full Name/).fill("Tariq WPS E2E");
+  await page.getByRole("button", { name: "New employee", exact: true }).click();
+  await page.getByLabel(/^Full name/).fill("Tariq WPS E2E");
   await page.getByLabel("Basic Salary (AED)").fill("5000");
   await page.getByLabel(/MOL \/ Labour Card ID/i).fill("12345678901234");
   await page.getByLabel(/Bank Routing Code/i).fill("303100001");
@@ -306,7 +306,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await page.getByRole("button", { name: /Export WPS \(\.SIF\)/i }).click();
   const wpsDialog = page.getByRole("dialog");
   await expect(wpsDialog).toBeVisible();
-  await expect(wpsDialog.getByText("Ready to Export", { exact: true })).toBeVisible();
+  await expect(wpsDialog.getByText("Ready to export", { exact: true })).toBeVisible();
   const sifHref = await wpsDialog.getByRole("link", { name: /Download \.SIF File/i }).getAttribute("href");
   expect(sifHref).toBeTruthy();
   const sifRes = await page.request.get(sifHref!);
@@ -340,7 +340,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await expect(approvalSelect).toHaveAttribute("data-value", "rules");
   await selectComboboxOption(page, approvalSelect, "always");
   await page.getByRole("tab", { name: "Permissions", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Purchases & Bills", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Purchases & bills", exact: true }).check();
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(page.getByText(/Saved .* access/i)).toBeVisible();
 
@@ -439,7 +439,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await rejApprovalRow.getByRole("button", { name: "Reject", exact: true }).click();
   const rejectModal = page.getByRole("dialog");
   await rejectModal.getByLabel("Rejection Reason / Feedback").fill("Clarify delivery terms");
-  await rejectModal.getByRole("button", { name: "Reject to Draft", exact: true }).click();
+  await rejectModal.getByRole("button", { name: "Reject to draft", exact: true }).click();
   await expect(page.getByText(/Returned .* to draft/i)).toBeVisible();
 
   await login(page, "standard");
@@ -453,7 +453,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/sales/invoices/${rejInvoiceId}`));
   await expect(page.getByText(/Returned to Draft/i)).toBeVisible();
   await expect(page.getByText(/Clarify delivery terms/i)).toBeVisible();
-  await page.getByRole("button", { name: "Submit for Approval", exact: true }).click();
+  await page.getByRole("button", { name: "Submit for approval", exact: true }).click();
   await expect(page.getByText("Pending Approval").first()).toBeVisible();
 
   // 7. Batch post from list table when Maker requiresApproval=true shows "Submitted ... for approval" toast

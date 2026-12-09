@@ -39,10 +39,10 @@ export type InvoiceRow = {
 
 const filterLabels: Record<string, string> = {
   "document:draft": "Draft",
-  "document:pending_approval": "Pending Approval",
+  "document:pending_approval": "Pending approval",
   "document:posted": "Posted",
   "document:void": "Void",
-  "payment:open": "Open (All Unsettled)",
+  "payment:open": "Open (all unsettled)",
   "payment:unpaid": "Unpaid",
   "payment:partially_paid": "Partially paid",
   "payment:paid": "Paid",
@@ -64,29 +64,29 @@ const CONFIG: InvoiceListTableConfig = {
   columns: {
     number: { id: "invoiceNumber", header: "Invoice" },
     party: { id: "customerName", header: "Customer" },
-    date: { id: "invoiceDate", header: "Invoice Date" },
-    due: { id: "dueDate", header: "Due Date", label: "Due date" },
+    date: { id: "invoiceDate", header: "Invoice date" },
+    due: { id: "dueDate", header: "Due date", label: "Due date" },
     total: { id: "totalMinor", header: "Total" },
     balance: { id: "balanceMinor", header: "Balance", label: "Balance" },
-    payment: { id: "paymentStatus", header: "Payment Status", label: "Payment status" },
-    document: { id: "documentStatus", header: "Document Status", label: "Document status" },
+    payment: { id: "paymentStatus", header: "Payment status", label: "Payment status" },
+    document: { id: "documentStatus", header: "Document status", label: "Document status" },
   },
   renderPaymentStatus: (status) =>
     status ? <PaymentStatusBadge status={status as PaymentStatus} /> : <span className="text-muted-foreground">—</span>,
   renderDocumentStatus: (status) => <DocumentStatusBadge status={status as DocumentStatus} />,
   statusFilterLabel: (token) => filterLabels[token] ?? token,
-  payment: { kind: "receipt", label: "Record Receipt" },
-  totals: { totalLabel: "Total Invoiced", balanceLabel: "Balance Due", overdueValue: (count) => `${count} overdue` },
-  postedToast: (count) => `Posted ${count} draft ${count === 1 ? "invoice" : "invoices"} to the General Ledger.`,
+  payment: { kind: "receipt", label: "Record receipt" },
+  totals: { totalLabel: "Total invoiced", balanceLabel: "Balance due", overdueValue: (count) => `${count} overdue` },
+  postedToast: (count) => `Posted ${count} draft ${count === 1 ? "invoice" : "invoices"} to the general ledger.`,
   voidDialog: {
-    title: "Void Selected Invoices",
+    title: "Void selected invoices",
     description:
-      "Posted invoices among the selection will have their General Ledger entries and tax records reversed. Drafts are not affected (delete them separately). Invoices with payment allocations cannot be voided.",
-    confirmLabel: "Void Invoices",
+      "Posted invoices among the selection will have their general ledger entries and tax records reversed. Drafts are not affected (delete them separately). Invoices with payment allocations cannot be voided.",
+    confirmLabel: "Void invoices",
     itemLabel: "invoices",
   },
   deleteDialog: {
-    title: "Delete Draft Invoices",
+    title: "Delete draft invoices",
     description: "Are you sure you want to permanently delete the selected draft invoices? This action cannot be undone.",
     itemLabel: "draft invoices",
   },
@@ -199,7 +199,7 @@ export function InvoiceTable({
           disabled={isPending}
           className="h-8 gap-1.5 text-xs"
         >
-          <Mail className="size-3.5" /> Email Invoices
+          <Mail className="size-3.5" /> Email invoices
         </Button>
       )}
       renderBatchDialogs={({ selected, clearSelection }) => (

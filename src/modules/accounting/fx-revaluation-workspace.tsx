@@ -57,9 +57,9 @@ function FxRevaluationLinesTable({ lines, baseCurrency }: {
     return <div className="rounded-md border border-border bg-surface px-4 py-5 text-sm text-muted-foreground">No open foreign-currency balances on this date.</div>;
   }
   return <div className="data-panel"><table className="data-table min-w-table-xl"><thead><tr>
-    <th>Type</th><th>Document / Account</th><th>Party</th><th>GL Account</th>
+    <th>Type</th><th>Document / account</th><th>Party</th><th>GL account</th>
     <th className="text-right!">Open (foreign)</th><th className="text-right!">Carrying ({baseCurrency})</th>
-    <th className="text-right!">Rate</th><th className="text-right!">Revalued ({baseCurrency})</th><th className="text-right!">Gain / (Loss)</th>
+    <th className="text-right!">Rate</th><th className="text-right!">Revalued ({baseCurrency})</th><th className="text-right!">Gain / (loss)</th>
   </tr></thead><tbody>{lines.map((line) => <tr key={line.key}>
     <td>{KIND_LABELS[line.kind]}</td>
     <td className="tabular">{line.sourceNumber}</td>
@@ -176,7 +176,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
         <p className="text-sm">Net unrealized {preview.netAdjustmentMinor >= 0 ? "gain" : "loss"}: <span className="money font-semibold"><SignedMoney minor={preview.netAdjustmentMinor} currency={baseCurrency} /></span></p>
       </div>
       {preview.missingRates.length > 0 && <FormError message={`Enter a closing rate for ${preview.missingRates.join(", ")}.`} />}
-      {preview.accounts.length > 0 && <div className="data-panel"><table className="data-table min-w-table-md"><thead><tr><th>GL Account</th><th className="text-right!">Adjustment (Dr / (Cr))</th></tr></thead><tbody>
+      {preview.accounts.length > 0 && <div className="data-panel"><table className="data-table min-w-table-md"><thead><tr><th>GL account</th><th className="text-right!">Adjustment (Dr / (Cr))</th></tr></thead><tbody>
         {preview.accounts.map((account) => <tr key={account.accountId}><td>{account.accountName}</td><td className="money text-right"><SignedMoney minor={account.adjustmentMinor} currency={baseCurrency} /></td></tr>)}
         <tr><td>{preview.unrealizedAccountName}</td><td className="money text-right"><SignedMoney minor={-preview.netAdjustmentMinor} currency={baseCurrency} /></td></tr>
       </tbody></table></div>}

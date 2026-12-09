@@ -43,7 +43,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     const testTermName = `Net 21 Test ${Date.now().toString().slice(-4)}`;
     await page.locator('#termName').fill(testTermName);
     await page.locator('#daysCount').fill('21');
-    await page.getByRole('button', { name: 'Add Term', exact: true }).click();
+    await page.getByRole('button', { name: 'Add term', exact: true }).click();
 
     // Verify created term appears in list
     const termRow = page.locator('div.divide-y > div').filter({ hasText: testTermName }).first();
@@ -150,14 +150,14 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await lockDateInput.fill('2026-06-30');
 
     // Save Lock Date
-    await page.getByRole('button', { name: 'Apply Lock Date', exact: true }).click();
+    await page.getByRole('button', { name: 'Apply lock date', exact: true }).click();
     await expect(page.getByText(/Financial period closed through/i)).toBeVisible();
 
     // Verify active lock status badge
     await expect(page.getByText(/Locked through/i)).toBeVisible();
 
     // Clear lock date
-    await page.getByRole('button', { name: 'Remove Lock Date', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove lock date', exact: true }).click();
     await expect(page.getByText(/Financial lock date cleared/i)).toBeVisible();
     await expect(page.getByText(/Open \(No Lock Date\)/i)).toBeVisible();
   });

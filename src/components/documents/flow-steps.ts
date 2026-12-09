@@ -3,8 +3,8 @@ import type { FlowStep } from "./document-flow-stepper";
 type FulfillmentLine = { itemId: string | null; receivedMicros: number; remainingMicros: number };
 
 const WORDS = {
-  delivery: { done: "Delivered", partial: "Partially Delivered", awaiting: "Awaiting Delivery" },
-  receipt: { done: "Received", partial: "Partially Received", awaiting: "Awaiting Receipt" },
+  delivery: { done: "Delivered", partial: "Partially delivered", awaiting: "Awaiting delivery" },
+  receipt: { done: "Received", partial: "Partially received", awaiting: "Awaiting receipt" },
 } as const;
 
 /**
@@ -89,7 +89,7 @@ export function settlementFlowStep({
   if (documentStatus === "void") return { key, label, documentNumber: "Not required", state: "skipped" };
   const posted = documentStatus === "posted";
   const paid = posted && balanceMinor <= 0;
-  const payment = paid ? "Paid" : posted && balanceMinor < totalMinor ? "Partially Paid" : "Pending";
+  const payment = paid ? "Paid" : posted && balanceMinor < totalMinor ? "Partially paid" : "Pending";
   const goodsDone = goods ? goods.done : true;
   return {
     key,

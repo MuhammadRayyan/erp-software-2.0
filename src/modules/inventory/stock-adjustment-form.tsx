@@ -36,7 +36,7 @@ type Project = { id: string; code: string; name: string };
 const REASON_OPTIONS = [
   { value: "Stock count correction", label: "Stock count correction" },
   { value: "Damaged", label: "Damaged" },
-  { value: "Opening Balance", label: "Opening Balance" },
+  { value: "Opening Balance", label: "Opening balance" },
   { value: "Other", label: "Other" },
 ];
 
@@ -128,7 +128,7 @@ export function StockAdjustmentForm({
             <FieldError name="locationId" message={errors.locationId?.message} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="itemId" required>Inventory Item</Label>
+            <Label htmlFor="itemId" required>Inventory item</Label>
             <Controller
               control={control}
               name="itemId"
@@ -186,7 +186,7 @@ export function StockAdjustmentForm({
               <Input id="unitCost" inputMode="decimal" {...register("unitCost")} {...fieldErrorProps("unitCost", errors.unitCost)} />
               <FieldError name="unitCost" message={errors.unitCost?.message} />
               <p className="text-xs text-muted-foreground">
-                Required for Opening Balance. Normal adjustments use current average cost.
+                Required for opening balance. Normal adjustments use current average cost.
               </p>
             </div>
           )}
@@ -232,7 +232,7 @@ export function StockAdjustmentForm({
             loading={isSubmitting}
             onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}
           >
-            Update Posted Adjustment
+            Update posted adjustment
           </Button>
         ) : (
           <div className="flex gap-2">
@@ -249,7 +249,7 @@ export function StockAdjustmentForm({
               loading={isSubmitting}
               onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}
             >
-              Post Adjustment
+              Post adjustment
             </Button>
           </div>
         )}

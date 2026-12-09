@@ -136,11 +136,11 @@ export function OpeningBalancesForm({
   }, [initialData]);
 
   const typeLabels: Record<string, string> = {
-    asset: "Assets (Bank, Cash, Receivables, Inventory, Fixed Assets)",
-    liability: "Liabilities (Payables, Loans, Taxes)",
-    equity: "Equity (Share Capital, Retained Earnings)",
-    income: "Historical Income",
-    expense: "Historical Expenses",
+    asset: "Assets (bank, cash, receivables, inventory, fixed assets)",
+    liability: "Liabilities (payables, loans, taxes)",
+    equity: "Equity (share capital, retained earnings)",
+    income: "Historical income",
+    expense: "Historical expenses",
   };
 
   return (
@@ -149,7 +149,7 @@ export function OpeningBalancesForm({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-md space-y-1">
             <div className="flex items-center gap-1.5">
-              <Label htmlFor="opening-date" required>Opening Balances Date</Label>
+              <Label htmlFor="opening-date" required>Opening balances date</Label>
               <InfoTip label="About the opening date">All the balances below are recorded in your books on this date, usually the day before you start using this app.</InfoTip>
             </div>
             <Input
@@ -174,7 +174,7 @@ export function OpeningBalancesForm({
               <div className="mt-0.5 flex items-center gap-1.5">
                 {isBalanced ? (
                   <span className="text-success font-medium flex items-center gap-1">
-                    <CheckCircle2 className="size-3" /> Fully Balanced
+                    <CheckCircle2 className="size-3" /> Fully balanced
                   </span>
                 ) : (
                   <span className="text-warning font-medium flex items-center gap-1">
@@ -202,10 +202,10 @@ export function OpeningBalancesForm({
                 <table className="data-table min-w-table-md">
                   <thead>
                     <tr>
-                      <th>Account Name</th>
+                      <th>Account name</th>
                       <th>Subtype</th>
-                      <th className="w-40 text-right!">Opening Debit</th>
-                      <th className="w-40 text-right!">Opening Credit</th>
+                      <th className="w-40 text-right!">Opening debit</th>
+                      <th className="w-40 text-right!">Opening credit</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -254,12 +254,12 @@ export function OpeningBalancesForm({
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           {!isBalanced && (
             <span>
-              Note: Unbalanced differences will automatically offset to <strong>Retained Earnings / Owner Equity</strong> upon saving.
+              Note: unbalanced differences will automatically offset to <strong>Retained earnings / owner equity</strong> upon saving.
             </span>
           )}
         </div>
         <Button permission="edit" onClick={handleSave} disabled={pending}>
-          <Save className="size-4" /> Save Opening Balances
+          <Save className="size-4" /> Save opening balances
         </Button>
       </div>
     </div>

@@ -36,7 +36,7 @@ export function PurchaseQuoteViewActions({
       documentId={quoteId}
       documentNumber={quoteNumber}
       kind="purchase-quote"
-      documentType="Purchase Quote"
+      documentType="Purchase quote"
       basePath="/purchases/quotes"
       editable={status === "draft" || status === "sent"}
       emailDefaults={emailDefaults}
@@ -45,7 +45,7 @@ export function PurchaseQuoteViewActions({
         (status === "sent" || status === "accepted") && canCreate ? (
           <DropdownMenuItem permission="create" asChild>
             <Link href={`${b}/purchases/invoices/new?quoteId=${quoteId}`}>
-              <ReceiptText className="size-4" /> Create Purchase Invoice
+              <ReceiptText className="size-4" /> Create purchase invoice
             </Link>
           </DropdownMenuItem>
         ) : undefined
@@ -71,7 +71,7 @@ export function PurchaseQuoteViewActions({
         success: "Draft purchase quote deleted.",
       } : undefined}
       issue={status === "draft" && canApprove ? {
-        label: "Issue Quote",
+        label: "Issue quote",
         icon: Send,
         permission: "approve",
         run: () => issuePurchaseQuoteAction(businessId, quoteId),
@@ -88,7 +88,7 @@ export function PurchaseQuoteViewActions({
       makeCurrent={status === "superseded" && canEdit && canApprove ? () => makePurchaseQuoteRevisionCurrentAction(businessId, quoteId) : undefined}
       linked={linkedOrder ? { href: `${b}/purchases/orders/${linkedOrder.id}`, label: `Order: ${linkedOrder.order_number}`, icon: ShoppingCart } : undefined}
       convert={status === "sent" && canCreate ? {
-        label: "Convert to Order",
+        label: "Convert to order",
         run: async () => {
           const result = await convertPurchaseQuoteToOrderAction(businessId, quoteId);
           return { error: result.error, href: result.orderId ? `${b}/purchases/orders/${result.orderId}` : undefined };

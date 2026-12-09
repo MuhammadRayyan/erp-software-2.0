@@ -29,7 +29,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
   if (record.invoice.documentStatus === "pending_approval") {
     return (
       <div className="page-container">
-        <PageHeader title="Pending approval" description="This Purchase Invoice is awaiting approval. Withdraw or reject it to draft before editing." />
+        <PageHeader title="Pending approval" description="This purchase invoice is awaiting approval. Withdraw or reject it to draft before editing." />
         <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
       </div>
     );
@@ -37,7 +37,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
   if (record.goodsReceipts && record.goodsReceipts.length > 0) {
     return (
       <div className="page-container">
-        <PageHeader title="Locked bill" description="A Purchase Invoice cannot be edited after a Goods Receipt has been created from it." />
+        <PageHeader title="Locked bill" description="A purchase invoice cannot be edited after a goods receipt has been created from it." />
         <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
       </div>
     );
@@ -45,7 +45,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
   if (record.invoice.documentStatus === "posted" && record.balanceMinor !== record.invoice.totalMinor) {
     return (
       <div className="page-container">
-        <PageHeader title="Locked bill" description="A Purchase Invoice cannot be edited after payments have been allocated to it." />
+        <PageHeader title="Locked bill" description="A purchase invoice cannot be edited after payments have been allocated to it." />
         <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
       </div>
     );

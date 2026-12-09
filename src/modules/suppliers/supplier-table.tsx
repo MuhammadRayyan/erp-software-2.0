@@ -73,7 +73,7 @@ export function SupplierTable({
       extraColumns={extraColumns}
       extraMetrics={[
         {
-          label: "Total Outstanding",
+          label: "Total outstanding",
           value: formatMoney(summary.totalOutstandingMinor, currency),
           tone: summary.totalOutstandingMinor > 0 ? "danger" : "default",
         },

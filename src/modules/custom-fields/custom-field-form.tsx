@@ -27,13 +27,13 @@ import { InfoTip } from "@/components/ui/info-tip";
 const entityTypeLabels: Record<CustomFieldEntityType, string> = {
   customer: "Customers",
   supplier: "Suppliers",
-  sales_invoice: "Sales Invoices (Header)",
-  sales_invoice_line: "Sales Invoice Lines",
-  sales_quote_line: "Sales Quote Lines",
-  sales_order_line: "Sales Order Lines",
-  purchase_quote_line: "Purchase Quote Lines",
-  purchase_order_line: "Purchase Order Lines",
-  purchase_invoice_line: "Purchase Invoice Lines",
+  sales_invoice: "Sales invoices (header)",
+  sales_invoice_line: "Sales invoice lines",
+  sales_quote_line: "Sales quote lines",
+  sales_order_line: "Sales order lines",
+  purchase_quote_line: "Purchase quote lines",
+  purchase_order_line: "Purchase order lines",
+  purchase_invoice_line: "Purchase invoice lines",
 };
 
 const fieldTypeLabels: Record<CustomFieldFieldType, string> = {
@@ -80,8 +80,8 @@ const lineGroups: CustomFieldEntityType[] = [
 ];
 
 const ENTITY_TYPE_OPTIONS = [
-  ...headerGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Parties & Document Headers" })),
-  ...lineGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Document Line Items" })),
+  ...headerGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Parties & document headers" })),
+  ...lineGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Document line items" })),
 ];
 
 const FIELD_TYPE_OPTIONS = [
@@ -182,12 +182,12 @@ export function CustomFieldsManager({
           value={scopeTab}
           onValueChange={setScopeTab}
           options={[
-            { value: "header", label: `Header & Party Fields (${headerCount})` },
-            { value: "line", label: `Line Item Fields (${lineCount})` },
+            { value: "header", label: `Header & party fields (${headerCount})` },
+            { value: "line", label: `Line item fields (${lineCount})` },
           ]}
         />
         <Button permission="edit" onClick={() => open()}>
-          <Plus className="size-4" /> New Custom Field
+          <Plus className="size-4" /> New custom field
         </Button>
       </div>
 

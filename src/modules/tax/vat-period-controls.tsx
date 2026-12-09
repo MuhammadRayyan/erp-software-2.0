@@ -75,18 +75,18 @@ export function VatWorkflowControls({ businessId, periodId, status, isAdmin }: {
     <h2 className="font-semibold">Period workflow</h2>
     <p className="mt-1 text-sm text-muted-foreground">Finalization saves a snapshot and applies the VAT lock. Filing is recorded only as an external event.</p>
     <div className="mt-4 flex flex-wrap gap-2">
-      {(["open", "reopened"].includes(status)) && <Button press type="button" variant="secondary" disabled={pending} onClick={() => run(() => prepareVatPeriodAction(businessId, periodId), "Period marked Prepared.")}>Mark Prepared</Button>}
+      {(["open", "reopened"].includes(status)) && <Button press type="button" variant="secondary" disabled={pending} onClick={() => run(() => prepareVatPeriodAction(businessId, periodId), "Period marked prepared.")}>Mark prepared</Button>}
       {(["open", "prepared", "reopened"].includes(status)) && isAdmin && <Button type="button" disabled={pending} onClick={() => run(() => finalizeVatPeriodAction(businessId, periodId), "VAT period finalized and locked.")}>Finalize period</Button>}
     </div>
     {!isAdmin && <p className="mt-3 text-xs text-muted-foreground">Administrator access is required to finalize, reopen, file externally, or add manual adjustments.</p>}
     {(["finalized", "filed_externally"].includes(status)) && isAdmin && <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto] md:items-end"><div className="space-y-1"><Label htmlFor="vat-reopen-reason" required>Required reopening reason</Label><Input id="vat-reopen-reason" value={reason} onChange={(event) => setReason(event.target.value)} /></div><Button press type="button" variant="secondary" disabled={pending} onClick={() => run(() => reopenVatPeriodAction(businessId, periodId, { reason }), "VAT period reopened.")}>Reopen period</Button></div>}
     {status === "finalized" && isAdmin && <div className="mt-5 border-t border-border pt-4">
-      <h3 className="text-sm font-medium">Mark as Filed Externally</h3>
+      <h3 className="text-sm font-medium">Mark as filed externally</h3>
       <p className="mt-1 text-xs text-muted-foreground">This records filing performed outside this ERP. It does not submit anything to the FTA or EmaraTax.</p>
       <div className="mt-3 grid gap-3 md:grid-cols-[180px_1fr_auto] md:items-end">
         <div className="space-y-1"><Label htmlFor="vat-filed-at" required>External filing date</Label><Input id="vat-filed-at" type="date" value={filedAt} onChange={(event) => setFiledAt(event.target.value)} /></div>
         <div className="space-y-1"><Label htmlFor="vat-filing-reference">External filing reference <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="vat-filing-reference" value={reference} onChange={(event) => setReference(event.target.value)} /></div>
-        <Button type="button" disabled={pending} onClick={() => run(() => fileVatPeriodExternallyAction(businessId, periodId, { filedAt, filingReference: reference }), "External filing record saved.")}>Mark as Filed Externally</Button>
+        <Button type="button" disabled={pending} onClick={() => run(() => fileVatPeriodExternallyAction(businessId, periodId, { filedAt, filingReference: reference }), "External filing record saved.")}>Mark as filed externally</Button>
       </div>
     </div>}
     {error && <p role="alert" className="field-error mt-3">{error}</p>}

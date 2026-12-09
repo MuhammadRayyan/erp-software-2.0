@@ -46,7 +46,7 @@ export function SalesOrderViewActions({
       documentId={orderId}
       documentNumber={orderNumber}
       kind="sales-order"
-      documentType="Sales Order"
+      documentType="Sales order"
       basePath="/sales/orders"
       editable={status === "draft" || status === "active"}
       emailDefaults={emailDefaults}
@@ -55,7 +55,7 @@ export function SalesOrderViewActions({
         (status === "active" || status === "completed") && canCreatePurchase ? (
           <DropdownMenuItem permission="create" permissionModule="purchases" asChild>
             <Link href={`${b}/purchases/orders/new?salesOrderId=${orderId}`}>
-              <ShoppingCart className="size-4" /> Create Back-to-Back PO
+              <ShoppingCart className="size-4" /> Create back-to-back PO
             </Link>
           </DropdownMenuItem>
         ) : undefined
@@ -78,7 +78,7 @@ export function SalesOrderViewActions({
         success: "Draft sales order deleted.",
       } : undefined}
       issue={status === "draft" && canApprove ? {
-        label: "Activate Order",
+        label: "Activate order",
         icon: CheckCircle2,
         permission: "approve",
         run: () => issueSalesOrderAction(businessId, orderId),
@@ -96,13 +96,13 @@ export function SalesOrderViewActions({
       extraButtons={showShip ? (
         <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
           <Link href={`${b}/sales/delivery-notes/new?orderId=${orderId}`}>
-            <Truck className="size-4" /> Ship Goods
+            <Truck className="size-4" /> Ship goods
           </Link>
         </Button>
       ) : undefined}
       linked={linkedInvoice ? { href: `${b}/sales/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.invoice_number}`, icon: ReceiptText } : undefined}
       convert={status === "active" && canCreate ? {
-        label: "Convert to Invoice",
+        label: "Convert to invoice",
         run: async () => {
           const result = await convertSalesOrderToInvoiceAction(businessId, orderId);
           return { error: result.error, href: result.invoiceId ? `${b}/sales/invoices/${result.invoiceId}` : undefined };

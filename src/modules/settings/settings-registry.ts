@@ -53,7 +53,7 @@ export interface SettingGroupDef {
 export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   {
     id: "business",
-    category: "Business & Regional",
+    category: "Business & regional",
     shortLabel: "Business",
     description: "Company details, regional calendars, theme, and synchronized display settings.",
     icon: Building2,
@@ -109,7 +109,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   },
   {
     id: "tax-currency",
-    category: "Tax & Currencies",
+    category: "Tax & currencies",
     shortLabel: "Tax & FX",
     description: "UAE FTA VAT compliance, tax rates, foreign exchange currencies, and lock date.",
     icon: Coins,
@@ -164,7 +164,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   },
   {
     id: "documents",
-    category: "Documents & Forms",
+    category: "Documents & forms",
     shortLabel: "Documents",
     description: "Document numbering sequences, PDF templates, standard terms, and custom attributes.",
     icon: FileText,
@@ -228,7 +228,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   },
   {
     id: "communications",
-    category: "Email & Communications",
+    category: "Email & communications",
     shortLabel: "Email",
     description: "Send documents from your own mailbox and choose what customers receive.",
     icon: Mail,
@@ -256,7 +256,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   },
   {
     id: "accounting",
-    category: "Accounting & Rules",
+    category: "Accounting & rules",
     shortLabel: "Accounting",
     description: "Opening balances, suspense reconciliation, and bank statement categorization.",
     icon: Scale,
@@ -292,8 +292,8 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   },
   {
     id: "system",
-    category: "Users & System",
-    shortLabel: "Team & System",
+    category: "Users & system",
+    shortLabel: "Team & system",
     description: "User accounts, role permissions, activity logs, and system health.",
     icon: ShieldCheck,
     items: [
@@ -390,7 +390,7 @@ export function getVisibleSettingsGroups({
       };
 
       if (item.id === "tax") {
-        resolved.badge = vatRegistered ? "VAT Registered" : "Non-VAT";
+        resolved.badge = vatRegistered ? "VAT registered" : "Non-VAT";
         resolved.tone = vatRegistered ? "success" : "neutral";
       }
 

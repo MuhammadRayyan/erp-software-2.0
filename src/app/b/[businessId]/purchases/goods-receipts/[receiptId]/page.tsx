@@ -34,7 +34,7 @@ export default async function GoodsReceiptViewPage({
     ...(r.purchase_order_id
       ? [{
           key: "order",
-          label: "Purchase Order",
+          label: "Purchase order",
           documentNumber: String(r.order_number),
           href: `/b/${businessId}/purchases/orders/${String(r.purchase_order_id)}`,
           state: "completed" as const,
@@ -42,7 +42,7 @@ export default async function GoodsReceiptViewPage({
       : []),
     {
       key: "goods-receipt",
-      label: "Goods Receipt",
+      label: "Goods receipt",
       documentNumber: String(r.receipt_number),
       statusLabel: status,
       state: "current",
@@ -50,7 +50,7 @@ export default async function GoodsReceiptViewPage({
     ...(r.purchase_invoice_id
       ? [{
           key: "invoice",
-          label: "Purchase Invoice",
+          label: "Purchase invoice",
           documentNumber: String(r.internal_number),
           href: `/b/${businessId}/purchases/invoices/${String(r.purchase_invoice_id)}`,
           state: "completed" as const,
@@ -123,7 +123,7 @@ export default async function GoodsReceiptViewPage({
         <article className="rounded-lg border border-border bg-surface-raised p-5 sm:p-7">
           <dl className="grid gap-3 border-b border-border pb-5 text-sm sm:grid-cols-4">
             <div>
-              <dt className="text-xs text-muted-foreground">Purchase Order</dt>
+              <dt className="text-xs text-muted-foreground">Purchase order</dt>
               <dd className="mt-1">
                 {r.purchase_order_id ? (
                   <Link
@@ -138,7 +138,7 @@ export default async function GoodsReceiptViewPage({
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Purchase Invoice</dt>
+              <dt className="text-xs text-muted-foreground">Purchase invoice</dt>
               <dd className="mt-1">
                 {r.purchase_invoice_id ? (
                   <Link
@@ -168,7 +168,7 @@ export default async function GoodsReceiptViewPage({
                   <th>Item</th>
                   <th>Description</th>
                   <th className="text-right!">Quantity</th>
-                  <th className="text-right!">Unit Cost</th>
+                  <th className="text-right!">Unit cost</th>
                   <th className="text-right!">Value</th>
                 </tr>
               </thead>

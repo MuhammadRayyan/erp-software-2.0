@@ -33,16 +33,16 @@ export function PayslipsClient({ businessId, payslips, employees, currency }: Pa
           <FileSpreadsheet className="size-4 text-primary" /> Export WPS (.SIF)
         </Button>
         <Button press permission="create" variant="secondary" onClick={() => setPayRunOpen(true)}>
-          <Play className="size-4 text-primary" /> Generate Pay Run
+          <Play className="size-4 text-primary" /> Generate pay run
         </Button>
         <Button press permission="post" variant="secondary" asChild>
           <Link href={`/b/${businessId}/payroll/gratuity`}>
-            <BookCheck className="size-4 text-primary" /> Post Gratuity Accrual
+            <BookCheck className="size-4 text-primary" /> Post gratuity accrual
           </Link>
         </Button>
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/payroll/payslips/new`}>
-            <Plus className="size-4" /> New Payslip
+            <Plus className="size-4" /> New payslip
           </Link>
         </Button>
       </PageHeader>

@@ -40,10 +40,10 @@ const DIRECTION_OPTIONS = [
 ];
 const VAT_CATEGORY_OPTIONS = [
   { value: "standard", label: "Standard" },
-  { value: "zero_rated", label: "Zero Rated" },
+  { value: "zero_rated", label: "Zero rated" },
   { value: "exempt", label: "Exempt" },
-  { value: "out_of_scope", label: "Out of Scope" },
-  { value: "reverse_charge", label: "Reverse Charge" },
+  { value: "out_of_scope", label: "Out of scope" },
+  { value: "reverse_charge", label: "Reverse charge" },
   { value: "import", label: "Import" },
 ];
 const EXEMPTION_REASON_OPTIONS = [{ value: "", label: "Not set" }, ...EXEMPTION_REASON_CODES.map((reason) => ({ value: reason.code, label: `${reason.code} — ${reason.name}` }))];
@@ -96,7 +96,7 @@ export function TaxCodeManager({
 
   return (
     <>
-      <div className="mb-4 flex justify-end"><Button permission="edit" onClick={() => open()}><Plus className="size-4" /> New Tax Code</Button></div>
+      <div className="mb-4 flex justify-end"><Button permission="edit" onClick={() => open()}><Plus className="size-4" /> New tax code</Button></div>
       <div className="data-panel overflow-x-auto">
         <table className="data-table min-w-table-2xl">
           <thead><tr><th>Tax code</th><th className="text-right!">Rate</th><th>Direction</th><th>VAT category</th><th>Recoverable</th><th>Sales tax account</th><th>Purchase tax account</th><th>Status</th><th className="w-20"><span className="sr-only">Actions</span></th></tr></thead>
@@ -126,7 +126,7 @@ export function TaxCodeManager({
                   setValues((current) => ({ ...current, isRecoverable: Boolean(checked) }))
                 }
               />
-              <span>Recoverable Input VAT</span>
+              <span>Recoverable input VAT</span>
             </label>
             <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
               <Checkbox
