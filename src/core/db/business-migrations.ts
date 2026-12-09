@@ -17,18 +17,45 @@ import { BUSINESS_BASELINE_HISTORY, BUSINESS_BASELINE_SQL, BUSINESS_BASELINE_VER
  * regenerate the baseline (so new databases start at the latest version) and
  * run `npm run check:schema`.
  */
+/** The last version folded into the squash; later migrations below are real steps. */
+const SQUASHED_THROUGH = 65;
+
 function olderThanBaseline(version: number) {
   return () => {
     throw new Error(
-      `This business database is at schema version ${version - 1}, older than the v${BUSINESS_BASELINE_VERSION} baseline this release starts from. ` +
+      `This business database is at schema version ${version - 1}, older than the v${SQUASHED_THROUGH} baseline this release starts from. ` +
         "Restore a backup made by a newer release.",
     );
   };
 }
 
+const CURRENCY_TRIGGER_TABLES = [
+  ["posted_debit_note_currency_immutable", "debit_notes"],
+  ["posted_receipt_currency_immutable", "receipts"],
+  ["posted_supplier_payment_currency_immutable", "supplier_payments"],
+] as const;
+
 export const businessMigrations = [
-  ...BUSINESS_BASELINE_HISTORY.map(([version, name]) => ({ version, name, up: olderThanBaseline(version) })),
-  // New migrations go here (version > the baseline).
+  ...BUSINESS_BASELINE_HISTORY.filter(([version]) => version <= SQUASHED_THROUGH).map(([version, name]) => ({ version, name, up: olderThanBaseline(version) })),
+  {
+    version: 66,
+    name: "restore_settlement_currency_triggers",
+    // Databases that went through an earlier table rebuild lost these three
+    // guards (production did); new databases already have them.
+    up: (sqlite: Database.Database) => {
+      for (const [name, table] of CURRENCY_TRIGGER_TABLES) {
+        const exists = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?").get(name);
+        if (exists) continue;
+        sqlite.exec(`CREATE TRIGGER ${name}
+    BEFORE UPDATE OF currency_code, exchange_rate_to_base, exchange_rate_date, exchange_rate_source
+    ON ${table} WHEN OLD.document_status = 'posted' AND (
+      NEW.currency_code <> OLD.currency_code OR NEW.exchange_rate_to_base <> OLD.exchange_rate_to_base
+      OR NEW.exchange_rate_date <> OLD.exchange_rate_date OR NEW.exchange_rate_source <> OLD.exchange_rate_source)
+    BEGIN SELECT RAISE(ABORT, 'Posted document currency and exchange rate are immutable'); END`);
+      }
+    },
+  },
+  // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
 function hasUserTables(sqlite: Database.Database) {

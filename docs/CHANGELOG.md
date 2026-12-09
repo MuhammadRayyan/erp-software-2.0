@@ -4,6 +4,10 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-09 (Business schema v66 — environment parity)
+
+- A schema comparison of production against a freshly created business database found three currency-guard triggers missing on all production businesses (lost in an earlier table rebuild). v66 re-creates them where missing; the baseline is regenerated at v66. Local dev databases with an outdated `post_dated_cheques` definition were rebuilt to the current one, so local and production schemas are identical.
+
 ## 2026-12-09 (Business migrations squashed to the v65 baseline)
 
 - Business schema versions 0–65 are now one generated baseline (`src/core/db/business-baseline.generated.ts`, `scripts/generate-business-baseline.ts`), about 5,000 lines of step-by-step migration code removed. New business databases are created in one transaction. Verified: the baseline database has the same 402 schema objects as a step-by-step migrated one and the same seed rows (apart from generated ids and timestamps); `check:schema` in sync.
