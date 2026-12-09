@@ -25,7 +25,7 @@ export default async function JournalPage({ params }: { params: Promise<{ busine
       >
         <Button asChild variant="secondary">
           <Link href={`/b/${businessId}/accounting/find-and-recode`}>
-            <SlidersHorizontal className="size-4" /> Find &amp; Recode
+            <SlidersHorizontal className="size-4" /> Find &amp; recode
           </Link>
         </Button>
         <Button asChild variant="secondary">

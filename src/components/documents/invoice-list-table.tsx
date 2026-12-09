@@ -372,7 +372,7 @@ export function InvoiceListTable({
                 {canEdit && (
                   <DropdownMenuItem permission="edit" asChild>
                     <Link href={`${listHref}/${inv.id}/edit`}>
-                      <FileEdit className="size-4 text-muted-foreground" /> Edit {config.noun.title}
+                      <FileEdit className="size-4 text-muted-foreground" /> Edit {config.noun.one}
                     </Link>
                   </DropdownMenuItem>
                 )}

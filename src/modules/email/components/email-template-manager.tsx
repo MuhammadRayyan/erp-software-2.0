@@ -22,6 +22,11 @@ import {
 } from "../email-template-types";
 import { saveEmailTemplateAction, resetEmailTemplateAction } from "../actions";
 
+
+/** "Sales Invoice" → "Sales invoice" for labels (the name itself also seeds email text). */
+function sentenceCase(name: string) {
+  return name.charAt(0) + name.slice(1).toLowerCase();
+}
 export function EmailTemplateManager({
   businessId,
   initialTemplates,
@@ -174,7 +179,7 @@ export function EmailTemplateManager({
           setSelectedType(type);
           setError("");
         }}
-        options={SUPPORTED_TEMPLATE_TYPES.map((t) => ({ value: t.type, label: t.name }))}
+        options={SUPPORTED_TEMPLATE_TYPES.map((t) => ({ value: t.type, label: sentenceCase(t.name) }))}
       />
 
       {error && <FormError message={error} />}
@@ -184,7 +189,7 @@ export function EmailTemplateManager({
         <div className="space-y-5 lg:col-span-7">
           <div className="rounded-xl border border-border bg-surface p-5 shadow-xs space-y-4">
             <div>
-              <h3 className="text-base font-semibold text-foreground">{currentDef?.name} Email Template</h3>
+              <h3 className="text-base font-semibold text-foreground">{currentDef ? sentenceCase(currentDef.name) : ""} email template</h3>
               <p className="text-xs text-muted-foreground">{currentDef?.description}</p>
             </div>
 
