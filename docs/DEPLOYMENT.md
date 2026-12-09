@@ -81,6 +81,10 @@ Released 2026-11-30 after the owner's dev-server test ([EINVOICING_PLAN.md 6.7](
 - **Rollback**: migrations are one-way; rolling the image back to a release before v53 needs the pre-deploy backup.
 - **Dev-server test data**: e-invoices created in the mock environment can be reset by turning e-invoicing off (sent mock documents return to Ready).
 
+## Template column cleanup (business schema v65)
+
+v65 drops `document_templates.template_json`, which nothing has read since `settings_json` replaced it. Code before v65 still wrote it, so rolling the image back past v65 needs the pre-deploy backup (older code's template save would fail on the missing column).
+
 ## Platform accounts and email (system schema v8–v9)
 
 v8 adds `user.allowed_modules_json` (NULL = every module) and v9 the `platform_settings` table. Both are additive. After deploying, open **Platform admin → Settings → Platform email**, save the platform's no-reply mailbox and send a test; until then platform emails use the server's SMTP environment settings if any, otherwise the admin is shown the link to share. Existing platform admins stay platform admins; existing tenants stay accounts with all modules allowed.

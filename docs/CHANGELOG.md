@@ -4,6 +4,41 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-09 (UI consistency audit — business schema v65)
+
+The full audit, rounds and verification are in `reports/Deep audit 2026-12-08.md` (local).
+
+- **Shared, animated controls**:
+  - `SegmentedControl` replaces every hand-rolled toggle/filter pill group.
+  - `ChoiceCard`, `Switch`, `PasswordInput` and `CheckboxField` replace hand-built option cards, switches, password toggles and checkbox rows.
+  - Date fields open their picker on a click in the empty part of the field.
+- **One UI per document family**:
+  - Sales/purchase quotes and orders, receipts/supplier payments, credit/debit notes, invoice lists and customer/supplier lists render shared form, table and action components from small per-module configs.
+  - `PageHeader` gains `badges`, `meta`, `eyebrow` and `stacked` and now heads every detail page.
+- **Settings**:
+  - Settings forms use `SaveBar` (dirty tracking, Discard).
+  - Business profile is split into Details · Contact & address · Branding · Regional formats.
+  - Activity log has Log · Retention tabs.
+  - Bank rules and units of measure use row menus.
+- **Wording**: sentence case for titles, sidebar, buttons, labels, menus and toasts (CSV headers and printed PDF/email text unchanged). Thrown technical errors (network, JSON, database) show a plain sentence instead.
+- **Code**:
+  - One `ActionResult` shape and `actionErrorMessage` for server actions.
+  - Shared date/money/IP helpers, Zod at action boundaries, consistent admin guards, shared revalidation helpers.
+  - All list tables on the TanStack v9 API.
+  - knip clean (dead code removed).
+  - Unused dependencies dropped; missing ones declared.
+- **Fixes**:
+  - The SaveBar Discard button no longer submits its form.
+  - Debit-note list sorting by Total/Status works.
+  - Invoice-form due dates no longer shift a day in UTC-west time zones.
+  - Parallel processes migrating a fresh database no longer collide (`schema_migrations` race during builds).
+  - Business v65 drops the unused `document_templates.template_json` column.
+- **Docs**:
+  - README command and environment tables.
+  - ARCHITECTURE/DEPLOYMENT schema history up to system v9 / business v65.
+  - DESIGN_SYSTEM primitives and the page-or-dialog rule.
+  - The completed UX plan moved to `docs/history/`.
+
 ## 2026-12-08 (Accounts, platform admin, users & permissions — system schema v8–v9)
 
 - **Account boundaries**: only account owners (and platform admins) create or import businesses; team members can't spin up their own. Suspending an account locks its whole team out of its businesses (pages, API, direct database access). A suspended business refuses rename, archive, delete and team changes. Only the owner archives; only a platform admin restores; archived businesses don't count against the limit.
