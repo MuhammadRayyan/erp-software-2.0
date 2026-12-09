@@ -203,17 +203,10 @@ test("form defaults service handles new form types and fields", () => {
   assert.ok(isFormType("stock-adjustment"));
 
   saveFormDefaults(businessId, adminId, "delivery-note", {
-    showDescription: true,
-    showLineNumber: true,
-    showDiscounts: false,
-    showTaxCode: false,
     defaultNotes: "Goods received in good condition.",
   });
 
   const defaults = getFormDefaults(businessId, adminId, "delivery-note");
-  assert.equal(defaults.showDescription, true);
-  assert.equal(defaults.showLineNumber, true);
-  assert.equal(defaults.showTaxCode, false);
   assert.equal(defaults.defaultNotes, "Goods received in good condition.");
 });
 

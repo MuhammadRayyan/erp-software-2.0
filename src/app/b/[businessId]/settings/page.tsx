@@ -21,7 +21,7 @@ export default async function SettingsPage({
 
   return (
     <div className="page-container max-w-5xl space-y-5">
-      <PageHeader title="Settings" description="Company setup, tax, currencies, numbering, and user access." />
+      <PageHeader title="Settings" />
       <SettingsHubClient
         businessId={businessId}
         vatRegistered={tax.vatRegistered}

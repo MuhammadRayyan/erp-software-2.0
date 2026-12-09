@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useSyncExternalStore, useTransition } from "react";
-import { useTheme } from "next-themes";
 import { Laptop, Moon, Sun, TableProperties, Type, ZoomIn } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
@@ -9,14 +8,15 @@ import { SaveBar } from "@/components/ui/save-bar";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { FormError } from "@/components/form-error";
 import { useTableDensity, type TableDensity } from "@/components/use-table-density";
-import { upsertUserSettings } from "./actions";
+import { useAccountTheme } from "@/core/theme/use-account-theme";
+import { saveAppearanceSettings, type AppearancePatch } from "./actions";
 
 const emptySubscribe = () => () => {};
 
 export function AppearanceForm({ initialFont, initialSize }: { initialFont: string; initialSize: string }) {
   const [isPending, startTransition] = useTransition();
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme } = useAccountTheme();
   const { density, setDensity } = useTableDensity();
   const [selectedFont, setSelectedFont] = useState(initialFont);
   const [selectedSize, setSelectedSize] = useState(initialSize);
@@ -33,13 +33,13 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
     setServerError("");
 
     startTransition(async () => {
-      const result = await upsertUserSettings(font, size);
+      const result = await saveAppearanceSettings({ themeFont: font, themeSize: size } as AppearancePatch);
       if (result?.error) {
         setServerError(result.error);
         toast.error(result.error);
       } else {
         setSaved({ font, size });
-        toast.success("Appearance settings updated successfully.");
+        toast.success("Appearance saved.");
       }
     });
   };
@@ -91,9 +91,9 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
         </div>
         <ChoiceCardGroup ariaLabel="Color theme" className="sm:grid-cols-3">
           {[
-            { id: "light", label: "Light", icon: Sun, desc: "Clean, high-contrast light mode." },
-            { id: "dark", label: "Dark", icon: Moon, desc: "Easy on the eyes in low light." },
-            { id: "system", label: "System", icon: Laptop, desc: "Follows your operating system." },
+            { id: "light", label: "Light", icon: Sun },
+            { id: "dark", label: "Dark", icon: Moon },
+            { id: "system", label: "System", icon: Laptop },
           ].map((item) => (
             <ChoiceCard
               key={item.id}
@@ -101,7 +101,6 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
               onSelect={() => setTheme(item.id)}
               icon={<item.icon />}
               title={item.label}
-              description={item.desc}
             />
           ))}
         </ChoiceCardGroup>
@@ -115,17 +114,16 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
         </div>
         <ChoiceCardGroup ariaLabel="Font family" className="sm:grid-cols-2">
           {[
-            { id: "inter", label: "Inter (default)", description: "The standard system font." },
-            { id: "roboto", label: "Roboto", description: "A geometric, mechanical font." },
-            { id: "opensans", label: "Open Sans", description: "Friendly and highly readable." },
-            { id: "lato", label: "Lato", description: "Warm and balanced proportions." },
+            { id: "inter", label: "Inter (default)" },
+            { id: "roboto", label: "Roboto" },
+            { id: "opensans", label: "Open Sans" },
+            { id: "lato", label: "Lato" },
           ].map((font) => (
             <ChoiceCard
               key={font.id}
               selected={selectedFont === font.id}
               onSelect={() => setSelectedFont(font.id)}
               title={font.label}
-              description={font.description}
             />
           ))}
         </ChoiceCardGroup>
@@ -139,16 +137,15 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
         </div>
         <ChoiceCardGroup ariaLabel="Text scaling" className="sm:grid-cols-3">
           {[
-            { id: "small", label: "Small (92%)", desc: "More data on screen." },
-            { id: "normal", label: "Normal (default)", desc: "Standard text size." },
-            { id: "large", label: "Large (110%)", desc: "Easier reading." },
+            { id: "small", label: "Small (92%)" },
+            { id: "normal", label: "Normal (default)" },
+            { id: "large", label: "Large (110%)" },
           ].map((size) => (
             <ChoiceCard
               key={size.id}
               selected={selectedSize === size.id}
               onSelect={() => setSelectedSize(size.id)}
               title={size.label}
-              description={size.desc}
             />
           ))}
         </ChoiceCardGroup>
@@ -162,16 +159,15 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
         </div>
         <ChoiceCardGroup ariaLabel="Table density" className="sm:grid-cols-3">
           {[
-            { id: "compact" as TableDensity, label: "Compact", desc: "Tight row heights for maximum information per screen." },
-            { id: "default" as TableDensity, label: "Default", desc: "Balanced row padding and readable row heights." },
-            { id: "comfortable" as TableDensity, label: "Comfortable", desc: "Spacious layout with generous touch padding." },
+            { id: "compact" as TableDensity, label: "Compact" },
+            { id: "default" as TableDensity, label: "Default" },
+            { id: "comfortable" as TableDensity, label: "Comfortable" },
           ].map((item) => (
             <ChoiceCard
               key={item.id}
               selected={density === item.id}
               onSelect={() => setDensity(item.id)}
               title={item.label}
-              description={item.desc}
             />
           ))}
         </ChoiceCardGroup>

@@ -40,7 +40,7 @@ export function ProjectTable({
   projects: ProjectListRow[];
   serverSnapshot?: import("@/components/use-column-visibility").ColumnVisibility;
 }) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const canEditProject = useActionPermission("edit", "projects");
   const canCreateSales = useActionPermission("create", "sales");
   const canCreatePurchases = useActionPermission("create", "purchases");
@@ -273,7 +273,7 @@ export function ProjectTable({
             { header: "Profit", accessorFn: (r: any) => minorToDecimalString(Number(r.profitMinor || 0), currency) },
           ]}
         />
-        <DensityToggle businessId={businessId} />
+        <DensityToggle />
         {dropdown}
       </div>
     </ListToolbar>

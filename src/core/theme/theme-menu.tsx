@@ -1,14 +1,14 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { useTheme } from "next-themes";
+import { useAccountTheme } from "./use-account-theme";
 import { DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
 
 const emptySubscribe = () => () => {};
 
 export function ThemeMenu() {
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme } = useAccountTheme();
   return (
     <>
       <DropdownMenuLabel>Appearance</DropdownMenuLabel>

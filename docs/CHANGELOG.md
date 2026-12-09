@@ -4,6 +4,20 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-09 (Settings consolidation — system schema v10)
+
+- **Settings hub**: one card per settings page (14, was 28). Tabs inside a page (Business profile → Details / Contact & address / Branding / Regional formats; Email → Connection / Style & signature / Templates, …) are no longer separate hub cards. Four groups: Business · Accounting & tax · Documents & email · Account & system. No card subtitles, group descriptions or page subtitles; the search box just says "Search settings".
+- **Search** still reaches every tab: results show "Page › Tab" and open that tab (also in the Ctrl+K command palette). Multi-word queries match each word.
+- **Document numbering** is now a tab of Document defaults (`/settings/numbering` redirects).
+- **Removed** the "Jump to setting" dropdown on settings pages (the hub search and Ctrl+K cover it).
+- Page titles match their hub cards (Customize menu, Bank rules, Activity log, System health).
+- **Appearance follows the account (system v10)**: colour theme and table density are saved to the user's account alongside font and text size, so a new browser or computer looks the same. Previously theme and density lived only in the browser, and a stale font/size cookie on a second computer overrode the saved choice. Existing users' current browser choice is adopted on first load.
+- **Error log** (Settings, administrators): errors in this business in plain words — what failed, the likely cause, who hit it, on which page — with technical details behind a click; filter by person, level and text. System health (memory, databases, Sentry) is a tab for platform admins only; `/settings/system-health` redirects. Platform admin → Error log shows every business, searchable by person or business.
+- **Logging everywhere**: unhandled page/route errors now record the signed-in user; server action failures that showed a generic message are logged with user, business and page (they were silent before); browser-side crashes are reported to `/api/client-errors`. Log lines older than 90 days are pruned daily.
+- **Document defaults**: per-document form defaults show only what that document uses — amounts include tax, tax code, sales/expense account, payment term (chosen from Payment terms, end-of-month aware), or notes. Removed four switches no form read (discount/line number/description/tax code columns).
+- **One settings list editor** (`SettingsListManager`): Payment terms, Terms & conditions and Units of measure share Add button → dialog, Default/Inactive badges and a row menu (Edit, Make default, Move, Activate/Deactivate, Delete).
+- Header account name shows up to 12rem before truncating (full name on hover).
+
 ## 2026-12-09 (Business schema v66 — environment parity)
 
 - A schema comparison of production against a freshly created business database found three currency-guard triggers missing on all production businesses (lost in an earlier table rebuild). v66 re-creates them where missing; the baseline is regenerated at v66. Local dev databases with an outdated `post_dated_cheques` definition were rebuilt to the current one, so local and production schemas are identical.

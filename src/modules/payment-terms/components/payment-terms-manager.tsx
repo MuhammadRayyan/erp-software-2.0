@@ -1,284 +1,84 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Trash2, CheckCircle2, Star, Edit2, X } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { toast } from "@/lib/toast";
-import { Button } from "@/components/ui/button";
-import { useActionPermission } from "@/components/permissions-provider";
-import { CheckboxField } from "@/components/ui/checkbox-field";
-import { Combobox } from "@/components/ui/combobox";
-import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SettingsListManager } from "@/components/settings-list-manager";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { FormError } from "@/components/form-error";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { PaymentTerm } from "../payment-terms-service";
-import { createPaymentTermAction, updatePaymentTermAction, deletePaymentTermAction, setDefaultPaymentTermAction } from "../actions";
+import { createPaymentTermAction, deletePaymentTermAction, setDefaultPaymentTermAction, updatePaymentTermAction } from "../actions";
 
-export function PaymentTermsManager({
-  businessId,
-  terms,
-}: {
-  businessId: string;
-  terms: PaymentTerm[];
-}) {
-  const router = useRouter();
-  const canEdit = useActionPermission("edit");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [daysCount, setDaysCount] = useState<number>(30);
-  const [termType, setTermType] = useState<"days_after_invoice" | "end_of_month">("days_after_invoice");
-  const [isDefault, setIsDefault] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const { ask, dialog: confirmDialog } = useConfirmDialog();
+type TermType = "days_after_invoice" | "end_of_month";
+type Draft = { name: string; days: string; termType: TermType; isDefault: boolean };
 
-  function startEdit(term: PaymentTerm) {
-    setEditingId(term.id);
-    setName(term.name);
-    setDaysCount(term.days);
-    setTermType(term.is_eom === 1 ? "end_of_month" : "days_after_invoice");
-    setIsDefault(term.is_default === 1);
-    setError("");
-  }
+const TERM_TYPES: { value: TermType; label: string }[] = [
+  { value: "days_after_invoice", label: "Days after invoice" },
+  { value: "end_of_month", label: "End of month" },
+];
 
-  function resetForm() {
-    setEditingId(null);
-    setName("");
-    setDaysCount(30);
-    setTermType("days_after_invoice");
-    setIsDefault(false);
-    setError("");
-  }
+function describeTerm(term: PaymentTerm): string {
+  return term.is_eom === 1
+    ? `End of month${term.days > 0 ? ` + ${term.days} days` : ""}`
+    : `${term.days} days from invoice date`;
+}
 
-  async function handleSave() {
-    if (!name.trim()) {
-      setError("Please provide a name for the payment term (e.g. 'Net 30').");
-      return;
-    }
-    setPending(true);
-    setError("");
-
-    if (editingId) {
-      const res = await updatePaymentTermAction(businessId, editingId, {
-        name,
-        days_count: Number(daysCount),
-        term_type: termType,
-        is_default: isDefault,
-      });
-      setPending(false);
-      if (res.error) {
-        setError(res.error);
-        return;
-      }
-      toast.success("Payment term updated.");
-    } else {
-      const res = await createPaymentTermAction(businessId, {
-        name,
-        days_count: Number(daysCount),
-        term_type: termType,
-        is_default: isDefault,
-      });
-      setPending(false);
-      if (res.error) {
-        setError(res.error);
-        return;
-      }
-      toast.success("Payment term added.");
-    }
-
-    resetForm();
-    router.refresh();
-  }
-
-  function handleDelete(id: string) {
-    ask({
-      title: "Delete payment term?",
-      description: "Are you sure you want to delete this payment term? Existing customers or documents using it will keep their stored days.",
-      confirmLabel: "Delete term",
-      tone: "danger",
-      onConfirm: async () => {
-        setPending(true);
-        try {
-          const res = await deletePaymentTermAction(businessId, id);
-          if (res.error) {
-            throw new Error(res.error);
-          }
-          toast.success("Payment term deleted.");
-          router.refresh();
-        } finally {
-          setPending(false);
-        }
-      },
-    });
-  }
-
-  async function handleSetDefault(id: string) {
-    setPending(true);
-    const res = await setDefaultPaymentTermAction(businessId, id);
-    setPending(false);
-    if (res.error) {
-      toast.error(res.error);
-      return;
-    }
-    toast.success("Default payment term updated.");
-    router.refresh();
-  }
-
+/** Settings → Document defaults → Payment terms. */
+export function PaymentTermsManager({ businessId, terms }: { businessId: string; terms: PaymentTerm[] }) {
   return (
-    <div className="space-y-6">
-      <div className="rounded-lg border border-border bg-surface p-5 shadow-sm space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold text-foreground">
-            {editingId ? "Edit payment term" : "Add new payment term"}
-          </h3>
-          {editingId && (
-            <Button press variant="ghost" size="sm" onClick={resetForm} className="text-muted-foreground gap-1">
-              <X className="size-4" /> Cancel edit
-            </Button>
-          )}
-        </div>
-
-        {error && <FormError message={error} />}
-
-        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-4 items-end">
-          <div className="space-y-1.5 md:col-span-1">
-            <Label htmlFor="termName" required>Term name</Label>
-            <Input
-              id="termName"
-              placeholder="e.g. Net 30, Due on Receipt"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={!canEdit || pending}
+    <SettingsListManager<PaymentTerm, Draft>
+      items={terms}
+      getId={(term) => term.id}
+      getName={(term) => term.name}
+      noun={{ one: "payment term", many: "payment terms" }}
+      row={(term) => ({ title: term.name, description: describeTerm(term) })}
+      isDefault={(term) => term.is_default === 1}
+      makeDefault={(term) => setDefaultPaymentTermAction(businessId, term.id)}
+      remove={{
+        run: (term) => deletePaymentTermAction(businessId, term.id),
+        description: () => "Customers and documents that use it keep their stored days.",
+      }}
+      editor={{
+        empty: () => ({ name: "", days: "30", termType: "days_after_invoice", isDefault: false }),
+        fromItem: (term) => ({
+          name: term.name,
+          days: String(term.days),
+          termType: term.is_eom === 1 ? "end_of_month" : "days_after_invoice",
+          isDefault: term.is_default === 1,
+        }),
+        validate: (draft) => (draft.name.trim() ? undefined : "Enter a name."),
+        save: (draft, id) => {
+          const input = {
+            name: draft.name,
+            days_count: Math.max(0, Math.round(Number(draft.days)) || 0),
+            term_type: draft.termType,
+            is_default: draft.isDefault,
+          };
+          return id ? updatePaymentTermAction(businessId, id, input) : createPaymentTermAction(businessId, input);
+        },
+        render: (draft, setDraft) => (
+          <>
+            <FormField label="Name" htmlFor="termName" required>
+              <Input id="termName" value={draft.name} maxLength={100} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
+            </FormField>
+            <SegmentedControl
+              options={TERM_TYPES}
+              value={draft.termType}
+              onValueChange={(termType) => setDraft((current) => ({ ...current, termType }))}
+              ariaLabel="Due date"
             />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="termType">Calculation type</Label>
-            <Combobox
-              id="termType"
-              ariaLabel="Calculation type"
-              searchable={false}
-              disabled={!canEdit || pending}
-              value={termType}
-              onValueChange={(value) => setTermType(value as "days_after_invoice" | "end_of_month")}
-              options={[
-                { value: "days_after_invoice", label: "Days after invoice date" },
-                { value: "end_of_month", label: "By end of month" },
-              ]}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="daysCount">
-              {termType === "end_of_month" ? "Additional days" : "Net days"}
-            </Label>
-            <Input
-              id="daysCount"
-              type="number"
-              min="0"
-              placeholder="0"
-              value={daysCount}
-              onChange={(e) => setDaysCount(Math.max(0, parseInt(e.target.value) || 0))}
-              disabled={!canEdit || pending}
-            />
-          </div>
-
-          <div className="flex items-center gap-4">
-            <CheckboxField
-              checked={isDefault}
-              onCheckedChange={(checked) => setIsDefault(Boolean(checked))}
-              disabled={!canEdit || pending}
-              label="Set as default"
-            />
-
-            <Button permission="edit" onClick={handleSave} disabled={pending} className="gap-1.5 ml-auto">
-              {editingId ? <CheckCircle2 className="size-4" /> : <Plus className="size-4" />}
-              {editingId ? "Update" : "Add term"}
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      <div className="rounded-lg border border-border bg-surface shadow-sm overflow-hidden">
-        <div className="px-5 py-4 border-b border-border bg-surface-muted/40">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            Configured payment terms ({terms.length})
-          </h3>
-        </div>
-
-        {terms.length === 0 ? (
-          <div className="p-8 text-center text-muted-foreground text-sm">
-            No payment terms configured yet. Add your first preset above.
-          </div>
-        ) : (
-          <div className="divide-y divide-border">
-            {terms.map((term) => (
-              <div
-                key={term.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between p-4 gap-3 hover:bg-surface-muted/20 transition-colors"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex flex-col">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-foreground">{term.name}</span>
-                      {term.is_default === 1 && (
-                        <Badge tone="info" className="gap-1 text-xs border-primary/30 text-primary">
-                          <Star className="size-3 fill-primary" /> Default
-                        </Badge>
-                      )}
-                    </div>
-                    <span className="text-xs text-muted-foreground">
-                      {term.is_eom === 1
-                        ? `End of month${term.days > 0 ? ` + ${term.days} days` : ""}`
-                        : `${term.days} days from invoice date`}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 self-end sm:self-auto">
-                  {term.is_default !== 1 && (
-                    <Button
-                      permission="edit"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleSetDefault(term.id)}
-                      disabled={pending}
-                      className="text-xs text-muted-foreground hover:text-foreground gap-1"
-                    >
-                      <Star className="size-3.5" /> Make default
-                    </Button>
-                  )}
-                  <Button
-                    permission="edit"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => startEdit(term)}
-                    disabled={pending}
-                    className="size-8 text-muted-foreground hover:text-foreground"
-                    title="Edit term"
-                  >
-                    <Edit2 className="size-4" />
-                  </Button>
-                  <Button
-                    permission="delete"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => handleDelete(term.id)}
-                    disabled={pending}
-                    className="size-8 text-muted-foreground hover:text-danger"
-                    title="Delete term"
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-      {confirmDialog}
-    </div>
+            <FormField label={draft.termType === "end_of_month" ? "Extra days" : "Days"} htmlFor="daysCount">
+              <Input
+                id="daysCount"
+                type="number"
+                min="0"
+                max="365"
+                value={draft.days}
+                onChange={(event) => setDraft((current) => ({ ...current, days: event.target.value }))}
+                className="w-32"
+              />
+            </FormField>
+          </>
+        ),
+      }}
+    />
   );
 }

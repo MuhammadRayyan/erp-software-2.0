@@ -145,14 +145,12 @@ test("Top-Down Verification: Settings Changes Trigger Downstream Business Logic 
   saveFormDefaults(businessId, adminId, "sales-invoice", {
     defaultNotes: "Standard 30-day payment term applies.",
     defaultTerms: "Strictly net 30 days.",
-    showDiscounts: true,
-    showLineNumber: true,
-    showTaxCode: true,
+    defaultPaymentTermId: "term-1",
   });
   const invoiceDefaults = getFormDefaults(businessId, adminId, "sales-invoice");
   assert.equal(invoiceDefaults.defaultNotes, "Standard 30-day payment term applies.");
   assert.equal(invoiceDefaults.defaultTerms, "Strictly net 30 days.");
-  assert.equal(invoiceDefaults.showDiscounts, true);
+  assert.equal(invoiceDefaults.defaultPaymentTermId, "term-1");
 
   // 4. Business Profile & Localization Reactivity
   updateBusinessProfile(businessId, adminId, {

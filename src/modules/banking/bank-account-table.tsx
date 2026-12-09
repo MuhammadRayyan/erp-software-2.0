@@ -54,7 +54,7 @@ export function BankAccountTable({
   accounts: BankAccountRow[];
   serverSnapshot?: ColumnVisibility;
 }) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const {
     query,
     type: kindFilter,
@@ -235,7 +235,7 @@ export function BankAccountTable({
               { header: "Status", accessorFn: (r: BankAccountRow) => (r.is_active ? "Active" : "Inactive") },
             ]}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

@@ -39,7 +39,6 @@ export default async function BooksSetupPage({ params }: { params: Promise<{ bus
     <SettingsShell
       businessId={businessId}
       title="Books setup"
-      description="Starting balances when you move from another system, and closing past periods."
     >
       <SettingsTabs ariaLabel="Books setup sections" tabs={tabs} />
     </SettingsShell>

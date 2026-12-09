@@ -25,7 +25,7 @@ interface EosbClientProps {
 }
 
 export function EosbClient({ businessId, employees, currency = "AED" }: EosbClientProps) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const today = getBusinessTodayIso();
   const minorUnit = getCurrencyMinorUnit(currency);
 

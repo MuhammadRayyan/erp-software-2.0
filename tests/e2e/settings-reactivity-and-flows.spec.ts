@@ -13,7 +13,8 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // ── A. Document Numbering Reactivity ───────────────────────────────────
     await page.goto(`/b/${businessId}/settings/numbering`);
-    await expect(page.getByRole('heading', { name: 'Numbering' })).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/form-defaults\?tab=numbering$/);
+    await expect(page.getByRole('tab', { name: 'Numbering' })).toHaveAttribute('data-state', 'active');
     
     // Fill custom invoice prefix and padding
     await page.locator('#prefix').fill('AUTOINV-');
@@ -37,9 +38,10 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
     await expect(page.getByRole('tab', { name: 'Payment terms' })).toHaveAttribute('data-state', 'active');
 
     const termName = `E2E Net 75 Days ${Date.now()}`;
-    await page.locator('#termName').fill(termName);
-    await page.locator('#daysCount').fill('75');
-    await page.getByRole('button', { name: /add term/i }).click();
+    await page.getByRole('button', { name: 'Add payment term', exact: true }).click();
+    await page.getByRole('dialog').locator('#termName').fill(termName);
+    await page.getByRole('dialog').locator('#daysCount').fill('75');
+    await page.getByRole('dialog').getByRole('button', { name: 'Add payment term', exact: true }).click();
     await expect(page.getByText(termName).first()).toBeVisible({ timeout: 10000 });
 
     // ── D. Units of Measure Catalog CRUD ───────────────────────────────────
@@ -48,44 +50,33 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
     await expect(page.getByRole('tab', { name: 'Units of measure' })).toHaveAttribute('data-state', 'active');
 
     const uomCode = `bx${Date.now().toString().slice(-4)}`;
-    await page.locator('#uom-code').fill(uomCode);
-    await page.locator('#uom-name').fill('Master Carton of 50');
-    await selectComboboxOption(page, page.locator('#uom-unece'), 'XBX — Box');
-    await page.getByRole('button', { name: /add unit/i }).click();
+    await page.getByRole('button', { name: 'Add unit', exact: true }).click();
+    await page.getByRole('dialog').locator('#uom-code').fill(uomCode);
+    await page.getByRole('dialog').locator('#uom-name').fill('Master Carton of 50');
+    await selectComboboxOption(page, page.getByRole('dialog').locator('#uom-unece'), 'XBX — Box');
+    await page.getByRole('dialog').getByRole('button', { name: 'Add unit', exact: true }).click();
     await expect(page.getByText(uomCode).first()).toBeVisible({ timeout: 10000 });
   });
 
-  test('2. System Health Dashboard, Live Metrics & Diagnostic Trace Trigger', async ({ page }) => {
+  test('2. Error log for admins; system health only for platform admins', async ({ page }) => {
     test.setTimeout(60000);
     const businessId = page.url().match(/\/b\/([^/]+)/)?.[1] || 'demo';
 
-    await page.goto(`/b/${businessId}/settings`);
-    const healthCard = page.locator(`a[href*="/settings/system-health"]`);
-    if ((await healthCard.count()) === 0) {
-      // Non-super-admin users must not see or access System Health
-      const res = await page.request.get(`/b/${businessId}/settings/system-health`);
-      expect(res.status()).toBe(404);
-      return;
-    }
-
+    // The old address opens the Error log page
     await page.goto(`/b/${businessId}/settings/system-health`);
-    await expect(page.getByRole('heading', { name: /System Health & Diagnostics/i })).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/logs\?tab=health$/);
+    await expect(page.getByRole('heading', { name: 'Error log', exact: true })).toBeVisible();
 
-    // Verify key telemetry elements are rendered
-    await expect(page.getByText(/Business DB \(SQLite\)/i).first()).toBeVisible();
-    await expect(page.getByText(/System DB & Logs/i).first()).toBeVisible();
-    await expect(page.getByText(/Hardened Pragmas/i).first()).toBeVisible();
-    await expect(page.getByText(/Heap Memory/i).first()).toBeVisible();
+    const healthTab = page.getByRole('tab', { name: 'System health' });
+    if ((await healthTab.count()) === 0) return; // a business admin sees the log only
 
-    // Click "Trigger Sample Sentry Trace"
-    const triggerBtn = page.getByRole('button', { name: /trigger sample sentry trace/i });
-    await expect(triggerBtn).toBeVisible();
-    await triggerBtn.click();
-
-    // Verify confirmation toast
+    await healthTab.click();
+    await expect(page.getByText(/Heap memory/i).first()).toBeVisible();
+    await page.getByRole('button', { name: /trigger sample sentry trace/i }).click();
     await expect(page.getByText(/Sample Sentry trace & error logged successfully/i).first()).toBeVisible({ timeout: 10000 });
 
-    // Verify trace is visible in recent traces table
+    // The diagnostic error shows in the Error log tab
+    await page.goto(`/b/${businessId}/settings/logs`);
     await expect(page.getByText(/Diagnostic test error triggered by admin/i).first()).toBeVisible({ timeout: 10000 });
   });
 

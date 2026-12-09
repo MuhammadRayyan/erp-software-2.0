@@ -6,10 +6,7 @@ export const formTypeSchema = z.enum(FORM_TYPES, "Unsupported form type.");
 /** Mirrors FormDefaultValues; unknown keys are dropped. */
 export const formDefaultValuesSchema = z.object({
   amountsIncludeTax: z.boolean().optional(),
-  showDiscounts: z.boolean().optional(),
-  showLineNumber: z.boolean().optional(),
-  showDescription: z.boolean().optional(),
-  showTaxCode: z.boolean().optional(),
+  defaultPaymentTermId: z.string().max(100).optional(),
   defaultPaymentTermsDays: z.number().int("Payment terms must be a whole number of days.").min(0).max(365).optional(),
   defaultTaxCodeId: z.string().max(100).optional(),
   defaultSalesAccountId: z.string().max(100).optional(),

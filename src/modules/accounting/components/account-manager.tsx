@@ -51,7 +51,7 @@ export function AccountManager({
   currency?: string;
 }) {
   const router = useRouter();
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const canEdit = useActionPermission("edit");
   const canViewReports = useActionPermission("view", "reports");
   const canDelete = useActionPermission("delete");
@@ -100,7 +100,7 @@ export function AccountManager({
   return (
     <>
       <div className="mb-4 flex items-center justify-end gap-2">
-        <DensityToggle businessId={businessId} />
+        <DensityToggle />
         <Button permission="create" onClick={() => openEditor()}><Plus className="size-4" /> New account</Button>
       </div>
       <div className="space-y-5">

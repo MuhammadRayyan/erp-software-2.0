@@ -168,7 +168,7 @@ function getEntityLink(businessId: string, entityType: string, entityId: string 
     case "custom_field":
       return `/b/${businessId}/settings/custom-fields`;
     case "financial_lock":
-      return `/b/${businessId}/settings/lock-date`;
+      return `/b/${businessId}/settings/opening-balances?tab=lock-date`;
     case "user_access":
       return `/b/${businessId}/settings/users`;
     case "activity_log_retention":

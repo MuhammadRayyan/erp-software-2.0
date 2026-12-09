@@ -90,7 +90,7 @@ export function BankAccountTransactionsTable({
   rows: SerializedBankHistoryRow[];
 }) {
   const showBase = Boolean(baseCurrency && baseCurrency !== currency);
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const {
     query,
     fromDate,
@@ -278,7 +278,7 @@ export function BankAccountTransactionsTable({
               { header: "Reconciled", accessorFn: (r) => (r.reconciled ? "Reconciled" : "Outstanding") },
             ]}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>
@@ -336,7 +336,7 @@ export function BankAccountImportedTable({
   isCashAccount: boolean;
   lines: SerializedStatementLine[];
 }) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const {
     query,
     fromDate,
@@ -545,7 +545,7 @@ export function BankAccountImportedTable({
               { header: "Reconciled", accessorFn: (r) => (r.reconciled ? "Yes" : "No") },
             ]}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

@@ -27,7 +27,6 @@ export default async function EInvoicingSettingsPage({ params }: { params: Promi
           <Badge tone={active ? "success" : "neutral"}>{active ? `On · ${environment}` : "Off"}</Badge>
         </div>
       }
-      description="Which provider receives your e-invoices and how they are submitted."
     >
       <EInvoicingSettingsSection businessId={businessId} userId={user.id} />
     </SettingsShell>

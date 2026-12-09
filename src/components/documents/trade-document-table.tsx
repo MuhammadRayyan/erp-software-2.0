@@ -90,7 +90,7 @@ export function TradeDocumentTable({
   config: TradeDocumentTableConfig;
   serverSnapshot?: ColumnVisibility;
 }) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
   const canCreatePerm = useActionPermission("create");
@@ -314,7 +314,7 @@ export function TradeDocumentTable({
         />
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <ExportCsvButton size="sm" filename={`${fileBase}-${getBusinessTodayIso()}.csv`} data={rows} columns={csvColumns} />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

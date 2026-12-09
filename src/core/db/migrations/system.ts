@@ -221,4 +221,20 @@ export const systemMigrations = [
       `);
     },
   },
+  {
+    version: 10,
+    name: "user_settings_theme_and_density",
+    up(sqlite) {
+      // Colour theme and table density were kept only in the browser; store them
+      // with font and text size so they follow the person to any device. NULL
+      // until first set: the app then adopts the browser's current choice.
+      const cols = (sqlite.prepare(`PRAGMA table_info("user_settings")`).all() as { name: string }[]).map((c) => c.name);
+      if (!cols.includes("theme_mode")) {
+        sqlite.exec(`ALTER TABLE "user_settings" ADD COLUMN "theme_mode" TEXT;`);
+      }
+      if (!cols.includes("table_density")) {
+        sqlite.exec(`ALTER TABLE "user_settings" ADD COLUMN "table_density" TEXT;`);
+      }
+    },
+  },
 ] satisfies readonly SqliteMigration[];

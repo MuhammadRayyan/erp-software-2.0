@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
-import { Activity, History, LayoutGrid, Menu, Settings, ShieldCheck, Users } from "lucide-react";
+import { Activity, Bug, History, LayoutGrid, Menu, Settings, ShieldCheck, Users } from "lucide-react";
 import { AccountMenu } from "@/components/account-menu";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ const NAV = [
   { href: "/admin", label: "Accounts", icon: Users, match: (p: string) => p === "/admin" || p.startsWith("/admin/tenants") },
   { href: "/admin/admins", label: "Platform admins", icon: ShieldCheck, match: (p: string) => p.startsWith("/admin/admins") },
   { href: "/admin/audit", label: "Audit log", icon: History, match: (p: string) => p.startsWith("/admin/audit") },
+  { href: "/admin/logs", label: "Error log", icon: Bug, match: (p: string) => p.startsWith("/admin/logs") },
   { href: "/admin/engine-health", label: "System health", icon: Activity, match: (p: string) => p.startsWith("/admin/engine-health") },
   { href: "/admin/settings", label: "Settings", icon: Settings, match: (p: string) => p.startsWith("/admin/settings") },
 ];

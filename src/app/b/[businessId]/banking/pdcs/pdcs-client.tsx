@@ -46,7 +46,7 @@ export function PdcsClient({
   initialPdcs,
   summary,
 }: PdcsClientProps) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const {
     query,
     direction: directionFilter,
@@ -337,7 +337,7 @@ export function PdcsClient({
               { header: "Status", accessorKey: "status" },
             ]}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

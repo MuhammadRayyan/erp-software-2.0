@@ -36,7 +36,6 @@ export default async function ProfilePage({ params }: { params: Promise<{ busine
     <SettingsShell
       businessId={businessId}
       title="My account"
-      description="Your name, password, email signature and how the app looks for you."
     >
       <SettingsTabs
         ariaLabel="My account sections"

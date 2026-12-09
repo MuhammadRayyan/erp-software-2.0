@@ -50,7 +50,7 @@ export function StockAdjustmentTable({
   rows: StockAdjustmentRow[];
   serverSnapshot?: ColumnVisibility;
 }) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const {
     query,
     status,
@@ -205,7 +205,7 @@ export function StockAdjustmentTable({
               { header: "Status", accessorKey: "document_status" },
             ]}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

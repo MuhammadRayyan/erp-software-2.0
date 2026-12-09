@@ -31,6 +31,10 @@ export const userSettings = sqliteTable("user_settings", {
     .references(() => users.id, { onDelete: "cascade" }),
   themeFont: text("theme_font").notNull().default("inter"),
   themeSize: text("theme_size").notNull().default("normal"),
+  /** NULL until first saved; the browser's current theme is then adopted. */
+  themeMode: text("theme_mode"),
+  /** NULL until first saved; the browser's current density is then adopted. */
+  tableDensity: text("table_density"),
 });
 
 export const sessions = sqliteTable(

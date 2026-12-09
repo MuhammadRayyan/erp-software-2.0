@@ -269,15 +269,14 @@ test("Complete Top-Down ERP Architecture, Workflow & Financial Audit", async (su
     // 0.5.5 Form Defaults Configuration
     saveFormDefaults(businessId, userId, "sales-invoice", {
       amountsIncludeTax: false,
-      showDiscounts: true,
-      showTaxCode: true,
+      defaultTaxCodeId: "tax-vat-5",
       defaultPaymentTermsDays: 45,
       defaultNotes: "Standard commercial contract terms apply.",
     });
     const defaults = getFormDefaults(businessId, userId, "sales-invoice");
     assert.equal(defaults.amountsIncludeTax, false);
     assert.equal(defaults.defaultPaymentTermsDays, 45);
-    assert.equal(defaults.showDiscounts, true);
+    assert.equal(defaults.defaultTaxCodeId, "tax-vat-5");
   });
 
   // --------------------------------------------------------------------------
