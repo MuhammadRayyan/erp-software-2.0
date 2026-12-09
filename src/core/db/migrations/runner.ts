@@ -146,6 +146,7 @@ function applyBaseline(sqlite: Database.Database, options: RunnerOptions) {
   if (baseline.at(-1)?.version !== version) {
     throw new Error(`${options.label} cannot adopt unknown baseline version ${version}.`);
   }
+  let adopted = false;
   sqlite.transaction(() => {
     // A parallel process may have adopted it (or migrated) since the check above.
     if (readHistory(sqlite).length > 0) return;
@@ -154,8 +155,9 @@ function applyBaseline(sqlite: Database.Database, options: RunnerOptions) {
     );
     const appliedAt = new Date().toISOString();
     for (const migration of baseline) insert.run(migration.version, migration.name, appliedAt);
+    adopted = true;
   }).immediate();
-  console.info(`[db:migrate] ${options.label}: adopted schema baseline ${version}.`);
+  if (adopted) console.info(`[db:migrate] ${options.label}: adopted schema baseline ${version}.`);
 }
 
 export function readMigrationState(

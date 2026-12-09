@@ -13,7 +13,7 @@ export type ActionResult<T extends object = object> =
 // error Next.js throws for a failed server action in production, database
 // errors and runtime internals.
 const TECHNICAL_MESSAGE =
-  /Failed to fetch|fetch failed|NetworkError|Load failed|Unexpected (token|end of JSON)|Server Components render|NEXT_[A-Z]|SQLITE|constraint failed|is not a function|Cannot read propert|\n\s+at /i;
+  /Failed to fetch|fetch failed|NetworkError|Load failed|Unexpected (token|end of JSON)|Server Components render|NEXT_[A-Z]|SQLITE_[A-Z]|SqliteError|constraint failed|is not a function|Cannot read propert|\n\s+at /i;
 
 /**
  * The message to show for a thrown error. Internal codes

@@ -668,7 +668,7 @@ export function InvoiceListTable({
             className="h-8 gap-1.5 text-xs text-primary font-medium hover:bg-primary/10"
           >
             <CheckCircle2 className="size-3.5" />{" "}
-            {mustSubmitForApproval ? `Submit for Approval (${selectedDrafts.length})` : `Post drafts (${selectedDrafts.length})`}
+            {mustSubmitForApproval ? `Submit for approval (${selectedDrafts.length})` : `Post drafts (${selectedDrafts.length})`}
           </Button>
         )}
 

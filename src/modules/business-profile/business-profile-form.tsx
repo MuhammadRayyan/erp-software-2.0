@@ -95,6 +95,9 @@ export function BusinessProfileTabs({
   const [saved, setSaved] = useState<BusinessProfileInput>(() => snapshot(initial));
   const [values, setValues] = useState<BusinessProfileInput>(() => snapshot(initial));
   const set = (patch: Partial<BusinessProfileInput>) => setValues((current) => ({ ...current, ...patch }));
+  // One save at a time across the tabs: each save sends the whole profile, so a
+  // second save started before the first returns would resend stale values.
+  const [saving, setSaving] = useState(false);
 
   useUnsavedChanges(isAdmin && changed(values, saved, [...DETAILS_KEYS, ...CONTACT_KEYS, ...BRANDING_KEYS]));
 
@@ -105,6 +108,8 @@ export function BusinessProfileTabs({
       keys={keys}
       values={values}
       saved={saved}
+      saving={saving}
+      setSaving={setSaving}
       onSaved={(patch) => setSaved((current) => ({ ...current, ...patch }))}
       onDiscard={() => set(pick(saved, keys))}
     >
@@ -146,6 +151,8 @@ function ProfileSection({
   keys,
   values,
   saved,
+  saving,
+  setSaving,
   onSaved,
   onDiscard,
   children,
@@ -155,30 +162,34 @@ function ProfileSection({
   keys: ProfileKey[];
   values: BusinessProfileInput;
   saved: BusinessProfileInput;
+  saving: boolean;
+  setSaving: (saving: boolean) => void;
   onSaved: (patch: Partial<BusinessProfileInput>) => void;
   onDiscard: () => void;
   children: ReactNode;
 }) {
   const [serverError, setServerError] = useState("");
-  const [pending, setPending] = useState(false);
   const isDirty = changed(values, saved, keys);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!isAdmin) return;
+    if (!isAdmin || saving) return;
 
     const patch = pick(values, keys);
-    setPending(true);
+    setSaving(true);
     setServerError("");
 
     // The action takes the whole profile: send this tab's fields on top of the
     // last-saved values so the other tabs' fields stay as they are.
     const res = await updateBusinessProfileAction(businessId, { ...saved, ...patch });
-    setPending(false);
+    setSaving(false);
 
     if (res.error) {
-      setServerError(res.error);
-      toast.error(res.error);
+      // Name the field when the server says which one is wrong.
+      const fieldMessage = res.fieldErrors ? Object.values(res.fieldErrors).flat().find(Boolean) : undefined;
+      const message = fieldMessage ?? res.error;
+      setServerError(message);
+      toast.error(message);
     } else {
       onSaved(patch);
       toast.success("Business profile updated.");
@@ -199,7 +210,7 @@ function ProfileSection({
       {isAdmin && (
         <SaveBar
           dirty={isDirty}
-          saving={pending}
+          saving={saving}
           onDiscard={() => {
             onDiscard();
             setServerError("");

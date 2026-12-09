@@ -928,7 +928,7 @@ export function TemplateEditor({
                   <div className="mt-2 flex items-center gap-3 rounded-lg border border-border/60 bg-surface-muted/30 p-2.5">
                     {/* eslint-disable-next-line @next/next/no-img-element -- data URLs and arbitrary logo hosts */}
                     <img src={profileLogoUrl} alt="Business profile logo" className="h-10 max-w-[120px] object-contain" />
-                    <a href={`/b/${businessId}/settings/business-profile`} className="text-xs font-medium text-primary hover:underline">
+                    <a href={`/b/${businessId}/settings/business-profile?tab=branding`} className="text-xs font-medium text-primary hover:underline">
                       Change in Business profile
                     </a>
                   </div>

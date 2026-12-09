@@ -94,3 +94,12 @@ test("clientIpFromHeaders prefers the proxy-appended forwarded entry", () => {
   assert.equal(clientIpFromHeaders(new Headers({ "x-forwarded-for": " , ", "x-real-ip": " 3.3.3.3 " })), "3.3.3.3");
   assert.equal(clientIpFromHeaders(new Headers()), "unknown");
 });
+
+test("actionErrorMessage keeps user-facing messages that merely mention SQLite files", () => {
+  assert.equal(
+    actionErrorMessage(new Error("Backup must contain manifest.json and business.sqlite"), "Could not import."),
+    "Backup must contain manifest.json and business.sqlite",
+  );
+  assert.equal(actionErrorMessage(new Error("Invalid database format: missing SQLite header."), "x"), "Invalid database format: missing SQLite header.");
+  assert.equal(actionErrorMessage(new Error("SQLITE_BUSY: database is locked"), "Try again."), "Try again.");
+});

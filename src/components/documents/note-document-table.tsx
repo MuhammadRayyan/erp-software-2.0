@@ -248,7 +248,7 @@ export function NoteDocumentTable({
                   {canEdit && (
                     <DropdownMenuItem permission="edit" asChild>
                       <Link href={`${listHref}/${note.id}/edit`}>
-                        <FileEdit className="size-4 text-muted-foreground" /> Edit {config.documentType}
+                        <FileEdit className="size-4 text-muted-foreground" /> Edit {config.documentType.charAt(0).toLowerCase()}{config.documentType.slice(1)}
                       </Link>
                     </DropdownMenuItem>
                   )}
