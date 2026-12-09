@@ -9,7 +9,7 @@ import { formatRelativeOpened } from "@/core/format";
 import { BusinessList } from "./business-list";
 import { ImportDialog } from "./import-dialog";
 
-export const metadata = { title: "My Businesses" };
+export const metadata = { title: "My businesses" };
 
 export default async function BusinessesPage() {
   const user = await requireUser();
@@ -30,7 +30,7 @@ export default async function BusinessesPage() {
   return (
     <main className="page-container max-w-[960px]">
       <PageHeader
-        title="My Businesses"
+        title="My businesses"
         description={
           usage ? (
             <span className="tabular-nums">
@@ -44,7 +44,7 @@ export default async function BusinessesPage() {
             <ImportDialog />
             <Button asChild>
               <Link href="/businesses/new">
-                <Plus className="size-4" /> New Business
+                <Plus className="size-4" /> New business
               </Link>
             </Button>
           </>

@@ -7,16 +7,9 @@ import { LEGAL_REGISTRATION_TYPE_CODES } from "@/modules/einvoicing/domain/codel
 /** Peppol participant scheme for the UAE (TIN-based endpoint); mirrors the e-invoicing codelists. */
 const UAE_ENDPOINT_SCHEME = "0235";
 
-export const defaultCurrencyCodeSchema = z.union([z.literal(""), z.string().trim().length(3).transform((value) => value.toUpperCase())]).optional().default("");
-
-/** A UAE TRN on its own (business tax settings, quick-create dialogs). */
-export const trnSchema = z.union([
-  z.literal(""),
-  z.string().trim().transform((v) => normalizeTrnInput(v)).pipe(z.string().regex(/^1\d{14}$/, "UAE TRN must be exactly 15 numeric digits starting with 1")),
-]).optional().default("");
-export const legalRegistrationIdentifierSchema = z.string().trim().max(80).optional().default("");
-export const electronicAddressSchema = z.string().trim().max(80).optional().default("");
-export const electronicAddressSchemeSchema = z.string().trim().max(10).optional().default("");
+const legalRegistrationIdentifierSchema = z.string().trim().max(80).optional().default("");
+const electronicAddressSchema = z.string().trim().max(80).optional().default("");
+const electronicAddressSchemeSchema = z.string().trim().max(10).optional().default("");
 
 export const phoneSchema = z.union([
   z.literal(""),

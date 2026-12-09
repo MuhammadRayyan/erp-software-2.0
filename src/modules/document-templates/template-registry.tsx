@@ -11,15 +11,6 @@ import { renderHtmlTemplate } from "./html-templates/render";
 import { getTemplateSettings } from "./template-service";
 import { defaultSettings, templateSettingsSchema, type TemplateSettings } from "./template-settings";
 
-export async function renderInvoicePdf(
-  businessId: string,
-  userId: string,
-  data: DocumentTemplateData,
-): Promise<Buffer> {
-  // Legacy function for invoices
-  return renderDocumentPdf(businessId, userId, "sales-invoice", { ...data, invoiceTitle: "INVOICE", customerLabel: "BILL TO" });
-}
-
 export async function renderDocumentPdf(
   businessId: string,
   userId: string,

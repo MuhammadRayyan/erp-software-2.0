@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useActionPermission } from "@/components/permissions-provider";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Combobox } from "@/components/ui/combobox";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -14,12 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { FormError } from "@/components/form-error";
 import type { PaymentTerm } from "../payment-terms-service";
-import {
-  createPaymentTermAction,
-  updatePaymentTermAction,
-  deletePaymentTermAction,
-  setDefaultPaymentTermAction,
-} from "../actions";
+import { createPaymentTermAction, updatePaymentTermAction, deletePaymentTermAction, setDefaultPaymentTermAction } from "../actions";
 
 export function PaymentTermsManager({
   businessId,
@@ -136,11 +131,11 @@ export function PaymentTermsManager({
       <div className="rounded-lg border border-border bg-surface p-5 shadow-sm space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-semibold text-foreground">
-            {editingId ? "Edit Payment Term" : "Add New Payment Term"}
+            {editingId ? "Edit payment term" : "Add new payment term"}
           </h3>
           {editingId && (
             <Button press variant="ghost" size="sm" onClick={resetForm} className="text-muted-foreground gap-1">
-              <X className="size-4" /> Cancel Edit
+              <X className="size-4" /> Cancel edit
             </Button>
           )}
         </div>
@@ -149,7 +144,7 @@ export function PaymentTermsManager({
 
         <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-4 items-end">
           <div className="space-y-1.5 md:col-span-1">
-            <Label htmlFor="termName" required>Term Name</Label>
+            <Label htmlFor="termName" required>Term name</Label>
             <Input
               id="termName"
               placeholder="e.g. Net 30, Due on Receipt"
@@ -160,10 +155,10 @@ export function PaymentTermsManager({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="termType">Calculation Type</Label>
+            <Label htmlFor="termType">Calculation type</Label>
             <Combobox
               id="termType"
-              ariaLabel="Calculation Type"
+              ariaLabel="Calculation type"
               searchable={false}
               disabled={!canEdit || pending}
               value={termType}
@@ -177,7 +172,7 @@ export function PaymentTermsManager({
 
           <div className="space-y-1.5">
             <Label htmlFor="daysCount">
-              {termType === "end_of_month" ? "Additional Days" : "Net Days"}
+              {termType === "end_of_month" ? "Additional days" : "Net days"}
             </Label>
             <Input
               id="daysCount"
@@ -191,19 +186,16 @@ export function PaymentTermsManager({
           </div>
 
           <div className="flex items-center gap-4">
-            <label className="flex items-center gap-2 cursor-pointer text-sm select-none">
-              <Checkbox
-                checked={isDefault}
-                onCheckedChange={(checked) => setIsDefault(Boolean(checked))}
-                disabled={!canEdit || pending}
-                aria-label="Set as default"
-              />
-              <span>Set as default</span>
-            </label>
+            <CheckboxField
+              checked={isDefault}
+              onCheckedChange={(checked) => setIsDefault(Boolean(checked))}
+              disabled={!canEdit || pending}
+              label="Set as default"
+            />
 
             <Button permission="edit" onClick={handleSave} disabled={pending} className="gap-1.5 ml-auto">
               {editingId ? <CheckCircle2 className="size-4" /> : <Plus className="size-4" />}
-              {editingId ? "Update" : "Add Term"}
+              {editingId ? "Update" : "Add term"}
             </Button>
           </div>
         </div>
@@ -255,7 +247,7 @@ export function PaymentTermsManager({
                       disabled={pending}
                       className="text-xs text-muted-foreground hover:text-foreground gap-1"
                     >
-                      <Star className="size-3.5" /> Make Default
+                      <Star className="size-3.5" /> Make default
                     </Button>
                   )}
                   <Button
@@ -265,7 +257,7 @@ export function PaymentTermsManager({
                     onClick={() => startEdit(term)}
                     disabled={pending}
                     className="size-8 text-muted-foreground hover:text-foreground"
-                    title="Edit Term"
+                    title="Edit term"
                   >
                     <Edit2 className="size-4" />
                   </Button>
@@ -276,7 +268,7 @@ export function PaymentTermsManager({
                     onClick={() => handleDelete(term.id)}
                     disabled={pending}
                     className="size-8 text-muted-foreground hover:text-danger"
-                    title="Delete Term"
+                    title="Delete term"
                   >
                     <Trash2 className="size-4" />
                   </Button>

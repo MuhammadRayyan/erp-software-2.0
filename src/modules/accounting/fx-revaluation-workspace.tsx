@@ -4,7 +4,7 @@ import Link from "@/components/ui/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { Eye, LoaderCircle, Ban, Send } from "lucide-react";
+import { Eye, Ban, Send } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -45,7 +45,7 @@ function SignedMoney({ minor, currency }: { minor: number; currency: string }) {
   return <span className={minor > 0 ? "text-success" : "text-danger"}>{minor > 0 ? "+" : "−"}{formatMoney(Math.abs(minor), currency)}</span>;
 }
 
-export function FxRevaluationLinesTable({ lines, baseCurrency }: {
+function FxRevaluationLinesTable({ lines, baseCurrency }: {
   lines: Array<{
     key: string; kind: FxRevaluationKind; sourceNumber: string; partyName: string | null; accountName: string;
     currencyCode: string; currencyMinorUnit: number; foreignOpenMinor: number; carryingBaseMinor: number;
@@ -57,9 +57,9 @@ export function FxRevaluationLinesTable({ lines, baseCurrency }: {
     return <div className="rounded-md border border-border bg-surface px-4 py-5 text-sm text-muted-foreground">No open foreign-currency balances on this date.</div>;
   }
   return <div className="data-panel"><table className="data-table min-w-table-xl"><thead><tr>
-    <th>Type</th><th>Document / Account</th><th>Party</th><th>GL Account</th>
+    <th>Type</th><th>Document / account</th><th>Party</th><th>GL account</th>
     <th className="text-right!">Open (foreign)</th><th className="text-right!">Carrying ({baseCurrency})</th>
-    <th className="text-right!">Rate</th><th className="text-right!">Revalued ({baseCurrency})</th><th className="text-right!">Gain / (Loss)</th>
+    <th className="text-right!">Rate</th><th className="text-right!">Revalued ({baseCurrency})</th><th className="text-right!">Gain / (loss)</th>
   </tr></thead><tbody>{lines.map((line) => <tr key={line.key}>
     <td>{KIND_LABELS[line.kind]}</td>
     <td className="tabular">{line.sourceNumber}</td>
@@ -165,7 +165,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
         </div>
       </div>
       <div className="mt-5 flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={runPreview} disabled={pending || rateDefaults.length === 0}>{pending && !confirmPost ? <LoaderCircle className="size-4 animate-spin" /> : <Eye className="size-4" />} Preview</Button>
+        <Button type="button" variant="secondary" onClick={runPreview} loading={pending && !confirmPost} disabled={pending || rateDefaults.length === 0}><Eye className="size-4" /> Preview</Button>
         <Button type="button" permission="post" onClick={() => setConfirmPost(true)} disabled={pending || !preview || adjusted === 0 || preview.missingRates.length > 0}><Send className="size-4" /> Post revaluation</Button>
       </div>
     </section>
@@ -176,7 +176,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
         <p className="text-sm">Net unrealized {preview.netAdjustmentMinor >= 0 ? "gain" : "loss"}: <span className="money font-semibold"><SignedMoney minor={preview.netAdjustmentMinor} currency={baseCurrency} /></span></p>
       </div>
       {preview.missingRates.length > 0 && <FormError message={`Enter a closing rate for ${preview.missingRates.join(", ")}.`} />}
-      {preview.accounts.length > 0 && <div className="data-panel"><table className="data-table min-w-table-md"><thead><tr><th>GL Account</th><th className="text-right!">Adjustment (Dr / (Cr))</th></tr></thead><tbody>
+      {preview.accounts.length > 0 && <div className="data-panel"><table className="data-table min-w-table-md"><thead><tr><th>GL account</th><th className="text-right!">Adjustment (Dr / (Cr))</th></tr></thead><tbody>
         {preview.accounts.map((account) => <tr key={account.accountId}><td>{account.accountName}</td><td className="money text-right"><SignedMoney minor={account.adjustmentMinor} currency={baseCurrency} /></td></tr>)}
         <tr><td>{preview.unrealizedAccountName}</td><td className="money text-right"><SignedMoney minor={-preview.netAdjustmentMinor} currency={baseCurrency} /></td></tr>
       </tbody></table></div>}
@@ -186,7 +186,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
     <section className="space-y-3">
       <h2 className="text-base font-semibold">History</h2>
       {runs.length === 0
-        ? <div className="rounded-md border border-border bg-surface px-4 py-5 text-sm text-muted-foreground">No revaluations yet.</div>
+        ? <p className="text-sm text-muted-foreground">No revaluations yet.</p>
         : <div className="data-panel"><table className="data-table min-w-table-xl"><thead><tr><th>Number</th><th>Date</th><th>Reverses</th><th>Rates</th><th className="text-right!">Lines</th><th className="text-right!">Net gain / (loss)</th><th>Status</th><th>Journals</th><th /></tr></thead><tbody>
           {runs.map((run) => <tr key={run.id} className={selectedRun?.id === run.id ? "bg-surface-muted" : undefined}>
             <td><Link href={`/b/${businessId}/accounting/fx-revaluation?date=${revaluationDate}&run=${run.id}`} className="tabular font-medium text-primary hover:underline">{run.revaluation_number}</Link></td>

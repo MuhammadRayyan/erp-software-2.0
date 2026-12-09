@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
-import { getBusinessTodayIso } from "@/core/format";
+import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { postTransaction, reverseTransaction, type JournalLineInput } from "@/modules/accounting/services/posting-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -208,11 +208,6 @@ export function getCreditState(sqlite: Database.Database, side: PartySide, kind:
   return row ? toState(kind, row) : null;
 }
 
-export function getNoteCreditState(sqlite: Database.Database, side: PartySide, noteId: string): NoteCreditState | null {
-  const state = getCreditState(sqlite, side, "note", noteId);
-  return state ? { ...state, noteId } : null;
-}
-
 /** Posted receipts/payments and notes of a party that still carry unallocated credit, oldest first. */
 export function listPartyCredits(
   businessId: string,
@@ -257,12 +252,6 @@ export function noteCreditInUse(sqlite: Database.Database, side: PartySide, note
   return Boolean(applied || refunded);
 }
 
-/** Posted refunds paid out of (or received against) a receipt / supplier payment. */
-export function paymentHasPostedRefunds(sqlite: Database.Database, side: PartySide, paymentId: string) {
-  const t = sideSql[side];
-  return Boolean(sqlite.prepare(`SELECT 1 FROM ${t.refundTable} WHERE ${t.refundPaymentColumn} = ? AND document_status = 'posted' LIMIT 1`).get(paymentId));
-}
-
 function nextRefundNumber(sqlite: Database.Database, table: "customer_refunds" | "supplier_refunds", prefix: string) {
   const row = sqlite.prepare(`
     SELECT MAX(CAST(substr(refund_number, ?) AS INTEGER)) AS last FROM ${table} WHERE substr(refund_number, 1, ?) = ?
@@ -287,7 +276,7 @@ function accountingSettings(sqlite: Database.Database) {
 
 function formatMinor(sqlite: Database.Database, amountMinor: number, currencyCode: string) {
   const minorUnit = getCurrency(sqlite, currencyCode).minor_unit;
-  return `${currencyCode} ${(amountMinor / 10 ** minorUnit).toFixed(minorUnit)}`;
+  return `${currencyCode} ${minorToDecimalString(amountMinor, currencyCode, minorUnit)}`;
 }
 
 /** Applies a note's unallocated credit to another open document of the same party. */
@@ -695,7 +684,6 @@ export type CreditActivity = {
   applications: Array<{ allocationId: string; documentId: string; documentNumber: string; date: string; amountMinor: number; isSource: boolean }>;
   removals: Array<{ id: string; documentId: string; documentNumber: string; amountMinor: number; removedAt: string }>;
 };
-export type NoteCreditActivity = CreditActivity;
 
 /** Applications, refunds and removed applications of one credit source, for its page. */
 export function getCreditActivity(businessId: string, userId: string, side: PartySide, kind: CreditSourceKind, sourceId: string): CreditActivity {
@@ -739,10 +727,6 @@ export function getCreditActivity(businessId: string, userId: string, side: Part
   };
 }
 
-export function getNoteCreditActivity(businessId: string, userId: string, side: PartySide, noteId: string): CreditActivity {
-  return getCreditActivity(businessId, userId, side, "note", noteId);
-}
-
 /** Everything a source document's page needs to show and act on its credit. */
 export function getCreditPanelData(businessId: string, userId: string, side: PartySide, kind: CreditSourceKind, sourceId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -777,7 +761,7 @@ function documentsAppliedBy(sqlite: Database.Database, side: PartySide, kind: Cr
 }
 
 /** Open posted documents of a party in one currency, for the apply-credit picker. */
-export function listOpenDocumentsForCredit(businessId: string, userId: string, side: PartySide, partyId: string, currencyCode: string) {
+function listOpenDocumentsForCredit(businessId: string, userId: string, side: PartySide, partyId: string, currencyCode: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const t = sideSql[side];
   const config = side === "customer" ? receiptConfig : supplierPaymentConfig;

@@ -14,17 +14,11 @@ import { supersedeTaxEntries } from "@/modules/tax/tax-entry-service";
  */
 export type AmendableSourceType = "sales_invoice" | "purchase_invoice" | "sales_credit_note" | "debit_note";
 
-export function revisionSourceId(documentId: string, revision: number) {
+function revisionSourceId(documentId: string, revision: number) {
   return `${documentId}:${revision}`;
 }
 
-/** Strips the `:<revision>` suffix of amendment source ids. */
-export function documentIdFromRevisionSourceId(sourceId: string) {
-  const index = sourceId.lastIndexOf(":");
-  return index > 0 ? sourceId.slice(0, index) : sourceId;
-}
-
-export function countAmendments(sqlite: Database.Database, sourceType: AmendableSourceType, documentId: string) {
+function countAmendments(sqlite: Database.Database, sourceType: AmendableSourceType, documentId: string) {
   const row = sqlite.prepare(`
     SELECT COUNT(*) AS count FROM journal_entries
     WHERE source_type = ? AND substr(source_id, 1, ?) = ?
@@ -209,8 +203,4 @@ export function describeAmendment(before: DocumentSnapshot, after: DocumentSnaps
     lineChangeSummary: parts.length > 0 ? parts.join(", ") : "no line changes",
     currencyChanged: before.currencyCode !== after.currencyCode || before.exchangeRateToBase !== after.exchangeRateToBase,
   };
-}
-
-export function formatMinorAmount(amountMinor: number, minorUnit: number) {
-  return (amountMinor / 10 ** minorUnit).toFixed(minorUnit);
 }

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { FormError } from "@/components/form-error";
 import { FormField } from "@/components/ui/form-field";
@@ -139,10 +139,7 @@ export function CreateTenantDialog() {
             </div>
 
             <div className="space-y-3">
-              <label htmlFor="tenant-send-invite" className="flex w-fit cursor-pointer items-center gap-2.5 text-[13px] text-foreground">
-                <Checkbox id="tenant-send-invite" checked={sendInvite} onCheckedChange={(v) => setSendInvite(v === true)} />
-                Email an invite
-              </label>
+              <CheckboxField id="tenant-send-invite" className="w-fit" checked={sendInvite} onCheckedChange={(v) => setSendInvite(v === true)} label="Email an invite" />
               {!sendInvite && (
                 <PasswordField id="tenant-password" label="Password" value={password} onChange={setPassword} error={errors.password} />
               )}

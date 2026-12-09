@@ -39,7 +39,7 @@ const ALIASES: Record<string, Emirate> = {
 
 export const EMIRATE_OPTIONS = emirates.map((slug) => ({ value: slug, label: emirateLabels[slug], pintCode: EMIRATE_PINT_CODES[slug] }));
 
-export function isEmirateSlug(value: unknown): value is Emirate {
+function isEmirateSlug(value: unknown): value is Emirate {
   return typeof value === "string" && (emirates as readonly string[]).includes(value);
 }
 

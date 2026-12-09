@@ -1,49 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, RotateCcw, Save } from "lucide-react";
+import { Check } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import {
-  getNavGroupOptions,
-  normalizeHiddenNavPaths,
-} from "@/components/app-shell/nav-customization";
+import { CheckboxField } from "@/components/ui/checkbox-field";
+import { SaveBar } from "@/components/ui/save-bar";
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { getNavGroupOptions, normalizeHiddenNavPaths } from "@/components/app-shell/nav-customization";
 import { saveNavCustomizationAction } from "@/modules/preferences/nav-customization-actions";
-
-function TriStateCheckbox({
-  id,
-  checked,
-  indeterminate,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  checked: boolean;
-  indeterminate: boolean;
-  disabled?: boolean;
-  onChange: () => void;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (inputRef.current) {
-      inputRef.current.indeterminate = indeterminate;
-    }
-  }, [indeterminate]);
-
-  return (
-    <input
-      ref={inputRef}
-      id={id}
-      type="checkbox"
-      checked={checked}
-      disabled={disabled}
-      onChange={onChange}
-      className="size-4 rounded border-border-strong accent-primary cursor-pointer disabled:cursor-not-allowed"
-    />
-  );
-}
 
 /** Manager.io-style workspace navigation visibility configurator with tri-state group toggles. */
 export function NavCustomizationForm({
@@ -78,6 +44,7 @@ export function NavCustomizationForm({
   const dirty =
     currentHidden.length !== savedHidden.length ||
     currentHidden.some((p, idx) => p !== savedHidden[idx]);
+  useUnsavedChanges(dirty);
 
   const toggleGroup = (paths: string[], currentlyAnyVisible: boolean) => {
     setHiddenSet((prev) => {
@@ -149,26 +116,6 @@ export function NavCustomizationForm({
               Show all
             </Button>
           )}
-          {dirty && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={saving}
-              onClick={handleResetUnsaved}
-            >
-              <RotateCcw className="size-3.5" /> Revert
-            </Button>
-          )}
-          <Button
-            type="button"
-            permission="edit"
-            size="sm"
-            disabled={!canEdit || saving || !dirty}
-            onClick={handleSave}
-          >
-            <Save className="size-3.5" /> {saving ? "Saving..." : "Save changes"}
-          </Button>
         </div>
       </div>
 
@@ -187,19 +134,13 @@ export function NavCustomizationForm({
               className="rounded-lg border border-border bg-surface-raised p-4"
             >
               <div className="flex items-center justify-between border-b border-border/70 pb-2.5">
-                <label
-                  htmlFor={groupInputId}
-                  className="flex items-center gap-2.5 text-sm font-semibold text-foreground cursor-pointer select-none"
-                >
-                  <TriStateCheckbox
-                    id={groupInputId}
-                    checked={anyChecked}
-                    indeterminate={indeterminate}
-                    disabled={!canEdit}
-                    onChange={() => toggleGroup(paths, anyChecked)}
-                  />
-                  <span>{group.label}</span>
-                </label>
+                <CheckboxField
+                  id={groupInputId}
+                  checked={indeterminate ? "indeterminate" : anyChecked}
+                  disabled={!canEdit}
+                  onCheckedChange={() => toggleGroup(paths, anyChecked)}
+                  label={<span className="font-semibold">{group.label}</span>}
+                />
                 <span className="text-xs tabular-nums text-muted-foreground">
                   {visibleInGroup}/{paths.length}
                 </span>
@@ -211,22 +152,14 @@ export function NavCustomizationForm({
                   const itemId = `customize-item-${item.path}`;
                   return (
                     <li key={item.path}>
-                      <label
-                        htmlFor={itemId}
-                        className="flex items-center gap-2.5 rounded px-1.5 py-1 text-sm text-foreground hover:bg-surface-muted/60 cursor-pointer select-none"
-                      >
-                        <input
-                          id={itemId}
-                          type="checkbox"
-                          checked={isVisible}
-                          disabled={!canEdit}
-                          onChange={() => toggleItem(item.path)}
-                          className="size-4 rounded border-border-strong accent-primary cursor-pointer disabled:cursor-not-allowed"
-                        />
-                        <span className={isVisible ? "" : "text-muted-foreground line-through"}>
-                          {item.label}
-                        </span>
-                      </label>
+                      <CheckboxField
+                        id={itemId}
+                        className="px-1.5 py-1"
+                        checked={isVisible}
+                        disabled={!canEdit}
+                        onCheckedChange={() => toggleItem(item.path)}
+                        label={<span className={isVisible ? "" : "text-muted-foreground line-through"}>{item.label}</span>}
+                      />
                     </li>
                   );
                 })}
@@ -235,6 +168,8 @@ export function NavCustomizationForm({
           );
         })}
       </div>
+
+      {canEdit ? <SaveBar dirty={dirty} saving={saving} onSave={handleSave} onDiscard={handleResetUnsaved} /> : null}
     </div>
   );
 }

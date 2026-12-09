@@ -5,7 +5,7 @@ import { listApprovalRequests } from "@/modules/approvals/approval-service";
 import { ApprovalsClient } from "./approvals-client";
 
 export const metadata = {
-  title: "Approval Queue",
+  title: "Approval queue",
 };
 
 export default async function ApprovalsPage({

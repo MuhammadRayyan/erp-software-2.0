@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { actionErrorMessage } from "@/lib/action-result";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { inspectBackupArchiveInWorker, inspectManagerBackupInWorker } from "@/core/workers/jobs";
 import { isWorkerBusyError } from "@/core/workers/run-in-worker";
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
     } catch (err) {
       if (isWorkerBusyError(err)) return NextResponse.json({ error: err.message }, { status: 503, headers: { "Retry-After": "30" } });
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : "Invalid Manager.io backup file." },
+        { error: actionErrorMessage(err, "This is not a valid Manager.io backup file.") },
         { status: 400 },
       );
     }

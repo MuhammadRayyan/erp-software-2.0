@@ -30,7 +30,7 @@ const SUBMIT_LEASE_MS = 5 * 60_000;
 const POLL_DELAY_MS = 30_000;
 
 /** Retry later without counting against the document (the job backs off). */
-export class EInvoiceRetryLater extends Error {
+class EInvoiceRetryLater extends Error {
   constructor(message: string) {
     super(message);
     this.name = "EInvoiceRetryLater";

@@ -1,11 +1,15 @@
 "use server";
 
+import { z } from "zod";
+import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
+import { zodActionError } from "@/lib/zod-errors";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/core/permissions/require-module";
 import {
   postFxRevaluation,
   previewFxRevaluation,
   voidFxRevaluation,
+  fxRevaluationInputSchema,
   type FxRevaluationInput,
   type FxRevaluationPreview,
 } from "./services/fx-revaluation-service";
@@ -19,39 +23,45 @@ function revalidate(businessId: string) {
 export async function previewFxRevaluationAction(
   businessId: string,
   input: FxRevaluationInput,
-): Promise<{ preview?: FxRevaluationPreview; error?: string }> {
+): Promise<ActionResult<{ preview: FxRevaluationPreview }>> {
   try {
     const { user } = await requirePermission(businessId, "accounting", "view");
-    return { preview: previewFxRevaluation(businessId, user.id, input) };
+    const parsed = fxRevaluationInputSchema.safeParse(input);
+    if (!parsed.success) return zodActionError(parsed.error);
+    return { preview: previewFxRevaluation(businessId, user.id, parsed.data) };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The revaluation could not be previewed." };
+    return { error: actionErrorMessage(error, "The revaluation could not be previewed.") };
   }
 }
 
 export async function postFxRevaluationAction(
   businessId: string,
   input: FxRevaluationInput,
-): Promise<{ id?: string; revaluationNumber?: string; error?: string }> {
+): Promise<ActionResult<{ id: string; revaluationNumber: string }>> {
   try {
     const { user } = await requirePermission(businessId, "accounting", "post");
-    const result = postFxRevaluation(businessId, user.id, input);
+    const parsed = fxRevaluationInputSchema.safeParse(input);
+    if (!parsed.success) return zodActionError(parsed.error);
+    const result = postFxRevaluation(businessId, user.id, parsed.data);
     revalidate(businessId);
     return { id: result.id, revaluationNumber: result.revaluationNumber };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The revaluation could not be posted." };
+    return { error: actionErrorMessage(error, "The revaluation could not be posted.") };
   }
 }
 
 export async function voidFxRevaluationAction(
   businessId: string,
   revaluationId: string,
-): Promise<{ error?: string }> {
+): Promise<ActionResult> {
   try {
     const { user } = await requirePermission(businessId, "accounting", "delete");
-    voidFxRevaluation(businessId, user.id, revaluationId);
+    const id = z.string().trim().min(1, "Choose a revaluation.").safeParse(revaluationId);
+    if (!id.success) return zodActionError(id.error);
+    voidFxRevaluation(businessId, user.id, id.data);
     revalidate(businessId);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The revaluation could not be voided." };
+    return { error: actionErrorMessage(error, "The revaluation could not be voided.") };
   }
 }

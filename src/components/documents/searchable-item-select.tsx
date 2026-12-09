@@ -45,7 +45,7 @@ export function SearchableItemSelect({
       value={value ?? ""}
       onValueChange={onChange}
       placeholder={placeholder}
-      searchPlaceholder="Search SKU or item name..."
+      searchPlaceholder="Search SKU or item name…"
       emptyText="No matching items found."
       clearLabel={placeholder}
       allowClear

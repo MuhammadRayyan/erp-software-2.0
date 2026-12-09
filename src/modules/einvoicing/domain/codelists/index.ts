@@ -3,12 +3,9 @@ import { UNECE_UNITS } from "./generated/units";
 import { PAYMENT_MEANS_CODES } from "./generated/payment-means";
 import { CREDIT_NOTE_REASON_CODES } from "./generated/credit-note-reasons";
 import { EXEMPTION_REASON_CODES } from "./generated/exemption-reasons";
-import { ITEM_TYPE_CODES } from "./generated/item-types";
-import { TAX_CATEGORY_CODES } from "./generated/tax-categories";
 import type { VatCategory } from "@/modules/tax/uae-vat-config";
 
-export { ISO_COUNTRIES, UNECE_UNITS, PAYMENT_MEANS_CODES, CREDIT_NOTE_REASON_CODES, EXEMPTION_REASON_CODES, ITEM_TYPE_CODES, TAX_CATEGORY_CODES };
-export { CODELIST_SOURCE } from "./generated/source";
+export { PAYMENT_MEANS_CODES, CREDIT_NOTE_REASON_CODES, EXEMPTION_REASON_CODES };
 export * from "./emirates";
 export * from "./registration-types";
 
@@ -24,16 +21,11 @@ function lookup(list: Coded) {
 
 export const countries = lookup(ISO_COUNTRIES);
 export const unitCodes = lookup(UNECE_UNITS);
-export const paymentMeans = lookup(PAYMENT_MEANS_CODES);
-export const creditNoteReasons = lookup(CREDIT_NOTE_REASON_CODES);
 export const exemptionReasons = lookup(EXEMPTION_REASON_CODES);
-export const itemTypes = lookup(ITEM_TYPE_CODES);
 
 export const PAYMENT_MEANS_CODE_VALUES = PAYMENT_MEANS_CODES.map((entry) => entry.code) as [string, ...string[]];
 export const CREDIT_NOTE_REASON_CODE_VALUES = CREDIT_NOTE_REASON_CODES.map((entry) => entry.code) as [string, ...string[]];
 export const EXEMPTION_REASON_CODE_VALUES = EXEMPTION_REASON_CODES.map((entry) => entry.code) as [string, ...string[]];
-export const ITEM_TYPE_CODE_VALUES = ["G", "S", "B"] as const;
-export type ItemTypeCode = (typeof ITEM_TYPE_CODE_VALUES)[number];
 
 /** Countries sorted by name for pickers; the UAE first because most parties are local. */
 export const COUNTRY_OPTIONS = [...ISO_COUNTRIES]

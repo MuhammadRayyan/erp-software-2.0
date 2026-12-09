@@ -71,7 +71,7 @@ export default async function ReceiptsPage({
       <PageHeader title="Receipts" description="Posted customer collections and their reversals.">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/receipts/new`}>
-            <Plus className="size-4" /> Record Receipt
+            <Plus className="size-4" /> Record receipt
           </Link>
         </Button>
       </PageHeader>
@@ -97,7 +97,7 @@ export default async function ReceiptsPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/receipts/new`}>
-                <Plus className="size-4" /> Record Receipt
+                <Plus className="size-4" /> Record receipt
               </Link>
             </Button>
           }

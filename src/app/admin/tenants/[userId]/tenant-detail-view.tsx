@@ -7,6 +7,7 @@ import Link from "@/components/ui/link";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/page-header";
 import { ListTableCard } from "@/components/ui/data-table";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -177,16 +178,12 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
         <ChevronLeft className="size-3.5" /> Accounts
       </Link>
 
-      <div className="page-header">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="page-title truncate">{user.name}</h1>
-            <Badge tone={badge[state].tone}>{badge[state].label}</Badge>
-          </div>
-          <p className="page-description">
-            {user.email} · Created {formatDate(new Date(user.createdAt).toISOString().slice(0, 10))}
-          </p>
-        </div>
+      <PageHeader
+        title={user.name}
+        titleClassName="truncate"
+        badges={<Badge tone={badge[state].tone}>{badge[state].label}</Badge>}
+        description={<>{user.email} · Created {formatDate(new Date(user.createdAt).toISOString().slice(0, 10))}</>}
+      >
         <AccountActionsMenu
           account={{ id: user.id, name: user.name, email: user.email, status: user.status, invited: user.invited }}
           trigger={
@@ -195,7 +192,7 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
             </Button>
           }
         />
-      </div>
+      </PageHeader>
 
       <SettingsTabs
         ariaLabel="Account sections"

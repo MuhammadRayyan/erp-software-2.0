@@ -1,0 +1,45 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/core/workers/*.worker.ts",
+    "src/core/workers/register-worker-hooks.mjs",
+    "src/core/workers/server-only-stub.cjs",
+    "scripts/**/*.{ts,mjs,cjs}",
+    "tests/**/*.{test,spec}.ts",
+    "tests/support/**/*.ts"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx,mjs,cjs}",
+    "scripts/**/*.{ts,mjs,cjs}",
+    "tests/**/*.ts"
+  ],
+  "ignore": [
+    "src/modules/einvoicing/domain/codelists/generated/**"
+  ],
+  "ignoreIssues": {
+    // Drizzle schema: every table is passed as `import * as schema` to drizzle({ schema }), so all exports are used.
+    "src/core/db/business-schema.ts": ["exports", "types"],
+    // Migration code is append-only history and is not edited for export hygiene.
+    "src/core/db/business-migrations.ts": ["exports"],
+    "src/core/db/migrations/**": ["exports"],
+    // Shared Playwright helpers: kept as a toolkit for specs.
+    "tests/e2e/helpers/**": ["exports"]
+  },
+  "ignoreDependencies": [
+    "xslt3",
+    "tailwindcss"
+  ],
+  "next": {
+    "entry": [
+      "next.config.ts",
+      "src/proxy.ts",
+      "src/instrumentation.ts",
+      "src/instrumentation-client.ts",
+      "src/app/**/{page,layout,loading,error,global-error,not-found,template,default,route,opengraph-image,icon,sitemap,robots,manifest}.{ts,tsx}"
+    ]
+  },
+  "ignoreBinaries": [
+    "xmllint",
+    "pdftotext"
+  ]
+}

@@ -9,8 +9,8 @@ test("warehouse users see a useful permission state and no financial data", asyn
   await page.goto(`/b/${businessId()}/overview`);
   await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Module access required" })).toBeVisible();
-  await expect(page.getByText("Posted Sales", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Bank & Cash", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Posted sales", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Bank & cash", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Recent Invoices" })).toHaveCount(0);
 });
 
@@ -33,7 +33,7 @@ test("create-only sales users can save a draft but are not offered posting", asy
 test("administrator payroll uses the shared footer and preserves input after validation", async ({ page }) => {
   await login(page, "admin");
   await page.goto(`/b/${businessId()}/payroll/payslips/new`);
-  await expect(page.getByRole("heading", { name: "New Payslip", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New payslip", exact: true })).toBeVisible();
   await page.getByLabel("Period Description").fill("Synthetic monthly payroll");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Please select an employee" })).toBeVisible();

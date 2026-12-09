@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
@@ -28,7 +29,7 @@ export async function createCustomFieldAction(
   try {
     createCustomFieldDefinition(businessId, user.id, parsed.data);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The custom field could not be created." };
+    return { error: actionErrorMessage(error, "The custom field could not be created.") };
   }
   revalidatePath(`/b/${businessId}/settings/custom-fields`);
   return {};
@@ -47,7 +48,7 @@ export async function updateCustomFieldAction(
   try {
     updateCustomFieldDefinition(businessId, user.id, definitionId, parsed.data);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The custom field could not be updated." };
+    return { error: actionErrorMessage(error, "The custom field could not be updated.") };
   }
   revalidatePath(`/b/${businessId}/settings/custom-fields`);
   return {};
@@ -61,7 +62,7 @@ export async function deleteCustomFieldAction(
   try {
     deleteCustomFieldDefinition(businessId, user.id, definitionId);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The custom field could not be deleted." };
+    return { error: actionErrorMessage(error, "The custom field could not be deleted.") };
   }
   revalidatePath(`/b/${businessId}/settings/custom-fields`);
   return {};
@@ -76,7 +77,7 @@ export async function moveCustomFieldAction(
   try {
     moveCustomFieldDefinition(businessId, user.id, definitionId, direction);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The custom field could not be moved." };
+    return { error: actionErrorMessage(error, "The custom field could not be moved.") };
   }
   revalidatePath(`/b/${businessId}/settings/custom-fields`);
   return {};

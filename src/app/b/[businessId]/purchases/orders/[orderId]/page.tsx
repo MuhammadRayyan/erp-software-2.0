@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross, lineDocumentDiscountTax } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -13,7 +14,8 @@ import { getPurchaseOrder, listPurchaseOrderRevisions } from "@/modules/purchase
 import { PurchaseOrderViewActions } from "@/modules/purchase-orders/purchase-order-view-actions";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
 import { DocumentApprovalBanner } from "@/components/approvals/document-approval-banner";
-import { OrderRevisionSwitcher } from "@/modules/purchase-orders/order-revision-switcher";
+import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
+import { toRevisionItems } from "@/components/documents/revision-items";
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
 import { DONE_INVOICE_STATUSES, fulfillmentFlowStep, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -53,7 +55,7 @@ export default async function PurchaseOrderViewPage({
   const flowSteps: FlowStep[] = [
     {
       key: "quote",
-      label: "Purchase Quote",
+      label: "Purchase quote",
       documentNumber: record.linkedQuote?.quote_number,
       href: record.linkedQuote ? `/b/${businessId}/purchases/quotes/${record.linkedQuote.id}` : undefined,
       statusLabel: record.linkedQuote?.document_status,
@@ -61,16 +63,16 @@ export default async function PurchaseOrderViewPage({
     },
     {
       key: "order",
-      label: "Purchase Order",
+      label: "Purchase order",
       documentNumber: order.orderNumber,
       statusLabel: order.status,
       state: "current",
     },
     linkedDocumentsFlowStep(
       record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.document_status })),
-      { key: "invoice", label: "Purchase Invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Bills", doneStatuses: DONE_INVOICE_STATUSES, emptyStatus: "Not billed" }
+      { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Bills", doneStatuses: DONE_INVOICE_STATUSES, emptyStatus: "Not billed" }
     ),
-    fulfillmentFlowStep(lines, { key: "receipt", label: "Goods Receipt", kind: "receipt", inventoryEnabled: access.modules.includes("inventory") }),
+    fulfillmentFlowStep(lines, { key: "receipt", label: "Goods receipt", kind: "receipt", inventoryEnabled: access.modules.includes("inventory") }),
   ];
 
   const emailContext = buildDocumentEmailContext(
@@ -94,18 +96,20 @@ export default async function PurchaseOrderViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Purchase Orders", href: `/b/${businessId}/purchases/orders` },
+          { label: "Purchase orders", href: `/b/${businessId}/purchases/orders` },
           { label: order.orderNumber },
         ]}
       />
       <OlderRevisionBanner viewingId={order.id} revisionNumber={order.revisionNumber} status={order.status} revisions={revisions} numberOf={(r) => r.order_number} baseHref={`/b/${businessId}/purchases/orders`} noun="order" />
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="page-title tabular">{order.orderNumber}</h1>
-            <OrderRevisionSwitcher businessId={businessId} currentOrderId={order.id} revisions={revisions} />
-            <StatusBadge status={order.status} />
-          </div>
+      <PageHeader
+        stacked
+        title={order.orderNumber}
+        titleClassName="tabular"
+        badges={<>
+          <DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/purchases/orders`} revisions={toRevisionItems(revisions)} />
+          <StatusBadge status={order.status} />
+        </>}
+        meta={<>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
               {supplier.name}
@@ -118,7 +122,8 @@ export default async function PurchaseOrderViewPage({
             <span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span>
             <span className="text-sm text-muted-foreground">No ledger impact</span>
           </div>
-        </div>
+        </>}
+      >
         <PurchaseOrderViewActions
           businessId={businessId}
           orderId={order.id}
@@ -129,7 +134,7 @@ export default async function PurchaseOrderViewPage({
           emailDefaults={emailDefaults}
           linkedInvoice={record.relatedInvoices[0] ? { id: record.relatedInvoices[0].id, invoice_number: record.relatedInvoices[0].internal_number } : undefined}
         />
-      </div>
+      </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
           businessId={businessId}
@@ -210,11 +215,11 @@ export default async function PurchaseOrderViewPage({
           <table className="data-table min-w-table-2xl">
             <thead>
               <tr>
-                <th>Item / Description</th>
+                <th>Item / description</th>
                 <th className="text-right!">Ordered</th>
                 <th className="text-right!">Received</th>
                 <th className="text-right!">Remaining</th>
-                <th className="text-right!">Unit Price</th>
+                <th className="text-right!">Unit price</th>
                 <th>Tax code</th>
                 <th className="text-right!">VAT</th>
                 {showLineProjects && <th>Project</th>}
@@ -255,7 +260,7 @@ export default async function PurchaseOrderViewPage({
         </dl>
 
         <section className="mt-8 border-t border-border pt-5">
-          <h2 className="text-sm font-semibold">Related Purchase Invoices</h2>
+          <h2 className="text-sm font-semibold">Related purchase invoices</h2>
           {record.relatedInvoices.length ? (
             <div className="mt-3 overflow-x-auto rounded-md border border-border">
               <table className="data-table min-w-table-sm">
@@ -277,7 +282,7 @@ export default async function PurchaseOrderViewPage({
         </section>
 
         <section className="mt-8 border-t border-border pt-5">
-          <h2 className="text-sm font-semibold">Goods Receipts</h2>
+          <h2 className="text-sm font-semibold">Goods receipts</h2>
           {record.goodsReceipts.length ? (
             <div className="mt-3 overflow-x-auto rounded-md border border-border">
               <table className="data-table min-w-table-sm">

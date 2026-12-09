@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessDb } from "@/core/db/business";
 import { BackLink } from "@/components/back-link";
@@ -9,7 +10,7 @@ import {
 import { FindAndRecodeView } from "@/modules/accounting/find-and-recode-view";
 
 export const metadata = {
-  title: "Find & Recode Transactions",
+  title: "Find & recode transactions",
 };
 
 export default async function FindAndRecodePage({
@@ -58,15 +59,8 @@ export default async function FindAndRecodePage({
 
   return (
     <div className="page-container space-y-6">
-      <BackLink href={`/b/${businessId}/accounting/journal`}>Journal Entries</BackLink>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Find & Recode</h1>
-          <p className="page-description">
-            Search transaction lines across Sales Invoices, Purchase Bills, Bank Entries, and Journals to bulk reclassify GL Accounts, Tax Codes, or Projects.
-          </p>
-        </div>
-      </div>
+      <BackLink href={`/b/${businessId}/accounting/journal`}>Journal entries</BackLink>
+      <PageHeader title="Find & recode" description="Search transaction lines across sales invoices, purchase bills, bank entries, and journals to bulk reclassify GL accounts, tax codes, or projects." />
 
       <FindAndRecodeView
         businessId={businessId}

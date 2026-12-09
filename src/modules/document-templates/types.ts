@@ -1,6 +1,6 @@
 import type { ContentSection, DocumentTermsSection } from "@/modules/document-sections/sections";
 
-export interface DocumentTemplateLine {
+interface DocumentTemplateLine {
   description: string;
   /** A second, smaller line under the description (e.g. the invoice's subject on a receipt). */
   note?: string;

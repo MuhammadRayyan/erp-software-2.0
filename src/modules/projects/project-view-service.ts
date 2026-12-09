@@ -1,4 +1,5 @@
 import { getBusinessDb } from "@/core/db/business";
+import { validIsoDate } from "@/core/dates";
 import type { ProjectStatus } from "./project-input";
 import { convertToBase } from "@/modules/currency/conversion";
 import { listProjectCustomers } from "./project-service";
@@ -257,8 +258,10 @@ export function getProjectProfitability(
   const { sqlite } = getBusinessDb(businessId, userId);
   const conditions = ["je.status = 'posted'", "a.type IN ('income', 'expense')"];
   const values: string[] = [];
-  if (filters.dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(filters.dateFrom)) { conditions.push("je.date >= ?"); values.push(filters.dateFrom); }
-  if (filters.dateTo && /^\d{4}-\d{2}-\d{2}$/.test(filters.dateTo)) { conditions.push("je.date <= ?"); values.push(filters.dateTo); }
+  const dateFrom = validIsoDate(filters.dateFrom);
+  const dateTo = validIsoDate(filters.dateTo);
+  if (dateFrom) { conditions.push("je.date >= ?"); values.push(dateFrom); }
+  if (dateTo) { conditions.push("je.date <= ?"); values.push(dateTo); }
   const outerConditions: string[] = [];
   if (filters.status && ["draft", "active", "on_hold", "completed", "cancelled"].includes(filters.status)) { outerConditions.push("p.status = ?"); values.push(filters.status); }
   if (filters.customerId) {

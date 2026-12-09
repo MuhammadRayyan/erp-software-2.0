@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { addDaysIso } from "@/core/dates";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
@@ -28,7 +29,7 @@ type Sqlite = Database.Database;
 
 export type FxRevaluationKind = "receivable" | "customer_credit" | "payable" | "supplier_credit" | "bank";
 
-export type FxRevaluationLine = {
+type FxRevaluationLine = {
   kind: FxRevaluationKind;
   sourceType: string;
   sourceId: string;
@@ -70,12 +71,6 @@ export const fxRevaluationInputSchema = z.object({
   notes: z.string().trim().max(300).optional().default(""),
 });
 export type FxRevaluationInput = z.input<typeof fxRevaluationInputSchema>;
-
-export function nextDayIso(date: string) {
-  const value = new Date(`${isoDate.parse(date)}T00:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + 1);
-  return value.toISOString().slice(0, 10);
-}
 
 function controlAccounts(sqlite: Sqlite) {
   const settings = sqlite.prepare(`
@@ -254,7 +249,7 @@ function normalizeRates(rates: Record<string, string>) {
   return normalized;
 }
 
-export function computeFxRevaluation(sqlite: Sqlite, date: string, inputRates: Record<string, string>): FxRevaluationPreview {
+function computeFxRevaluation(sqlite: Sqlite, date: string, inputRates: Record<string, string>): FxRevaluationPreview {
   const revaluationDate = isoDate.parse(date);
   const rates = normalizeRates(inputRates);
   const base = getBaseCurrency(sqlite);
@@ -289,7 +284,7 @@ export function computeFxRevaluation(sqlite: Sqlite, date: string, inputRates: R
   }
   return {
     date: revaluationDate,
-    reversalDate: nextDayIso(revaluationDate),
+    reversalDate: addDaysIso(revaluationDate, 1),
     baseCurrencyCode: base.code,
     rates,
     missingRates: [...missing].sort(),
@@ -455,7 +450,7 @@ export function voidFxRevaluation(businessId: string, userId: string, revaluatio
   });
 }
 
-export type FxRevaluationRun = {
+type FxRevaluationRun = {
   id: string; revaluation_number: string; date: string; reversal_date: string; rates_json: string;
   net_adjustment_minor: number; status: "posted" | "void"; notes: string | null;
   created_at: string; voided_at: string | null; line_count: number;

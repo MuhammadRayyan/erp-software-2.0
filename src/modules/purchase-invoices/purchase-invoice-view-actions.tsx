@@ -13,6 +13,7 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
+import { actionErrorMessage } from "@/lib/action-result";
 
 export function PurchaseInvoiceViewActions({
   businessId, invoiceId, internalNumber, documentStatus, balanceMinor, totalMinor, journalEntryId, reversalJournalEntryId, inventoryEnabled, hasInventoryLines, hasGoodsReceipts = false
@@ -55,8 +56,8 @@ export function PurchaseInvoiceViewActions({
           : "Purchase bill posted to ledger.",
       );
       router.refresh();
-    } catch (err: any) {
-      toast.error(err.message);
+    } catch (err) {
+      toast.error(actionErrorMessage(err, "Could not post the purchase bill. Try again."));
     } finally {
       setPosting(false);
     }
@@ -97,19 +98,19 @@ export function PurchaseInvoiceViewActions({
         hasExtraPrimary ? (
           <>
             {documentStatus === "draft" && (
-              <Button permission={mustSubmitForApproval ? "edit" : "post"} onClick={handlePost} disabled={posting} className="gap-1.5">
-                <CheckCircle2 className={`size-4 ${posting ? "animate-spin" : ""}`} />
-                {mustSubmitForApproval ? "Submit for Approval" : "Post Bill"}
+              <Button permission={mustSubmitForApproval ? "edit" : "post"} onClick={handlePost} loading={posting} className="gap-1.5">
+                <CheckCircle2 className="size-4" />
+                {mustSubmitForApproval ? "Submit for approval" : "Post bill"}
               </Button>
             )}
             {inventoryEnabled && hasInventoryLines && documentStatus === "posted" && (
               <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
-                <Link href={`/b/${businessId}/purchases/goods-receipts/new?invoiceId=${invoiceId}`}><PackagePlus className="size-4" /> Receive Goods</Link>
+                <Link href={`/b/${businessId}/purchases/goods-receipts/new?invoiceId=${invoiceId}`}><PackagePlus className="size-4" /> Receive goods</Link>
               </Button>
             )}
             {documentStatus === "posted" && balanceMinor > 0 && (
               <Button press permission="create" variant="secondary" onClick={() => setPaymentOpen(true)}>
-                <CircleDollarSign className="size-4" /> Record Payment
+                <CircleDollarSign className="size-4" /> Record payment
               </Button>
             )}
           </>
@@ -121,18 +122,18 @@ export function PurchaseInvoiceViewActions({
             {showDebitNote && (
               <DropdownMenuItem permission="create" asChild>
                 <Link href={`/b/${businessId}/purchases/debit-notes/new?invoiceId=${invoiceId}`}>
-                  <BookOpenText className="size-4" /> Request Refund / Debit Note
+                  <BookOpenText className="size-4" /> Request refund / debit note
                 </Link>
               </DropdownMenuItem>
             )}
             {canViewAccounting && journalEntryId && (
               <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
-                <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View Journal Entry</Link>
+                <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View journal entry</Link>
               </DropdownMenuItem>
             )}
             {canViewAccounting && reversalJournalEntryId && (
               <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
-                <Link href={`/b/${businessId}/accounting/journal/${reversalJournalEntryId}`}><BookOpenText className="size-4 text-danger" /> View Reversal Journal</Link>
+                <Link href={`/b/${businessId}/accounting/journal/${reversalJournalEntryId}`}><BookOpenText className="size-4 text-danger" /> View reversal journal</Link>
               </DropdownMenuItem>
             )}
           </>

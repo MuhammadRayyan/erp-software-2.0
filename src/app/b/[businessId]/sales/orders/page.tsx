@@ -11,7 +11,7 @@ import { SalesOrderTable } from "@/modules/sales-orders/sales-order-table";
 import { listSalesOrders } from "@/modules/sales-orders/sales-order-service";
 import { LiveRefresh } from "@/components/live-refresh";
 
-export const metadata = { title: "Sales Orders" };
+export const metadata = { title: "Sales orders" };
 export const dynamic = "force-dynamic";
 
 export default async function OrderListPage({
@@ -33,10 +33,10 @@ export default async function OrderListPage({
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Sales Orders">
+      <PageHeader title="Sales orders">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/orders/new`}>
-            <Plus className="size-4" /> New Order
+            <Plus className="size-4" /> New order
           </Link>
         </Button>
       </PageHeader>
@@ -54,7 +54,7 @@ export default async function OrderListPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/orders/new`}>
-                <Plus className="size-4" /> New Order
+                <Plus className="size-4" /> New order
               </Link>
             </Button>
           }

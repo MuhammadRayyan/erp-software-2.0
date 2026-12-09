@@ -11,7 +11,7 @@ import { LiveRefresh } from "@/components/live-refresh";
 import { SalesQuoteTable } from "@/modules/sales-quotes/quote-table";
 import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 
-export const metadata = { title: "Sales Quotes" };
+export const metadata = { title: "Sales quotes" };
 export const dynamic = "force-dynamic";
 
 export default async function QuoteListPage({
@@ -33,10 +33,10 @@ export default async function QuoteListPage({
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Sales Quotes">
+      <PageHeader title="Sales quotes">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/quotes/new`}>
-            <Plus className="size-4" /> New Quote
+            <Plus className="size-4" /> New quote
           </Link>
         </Button>
       </PageHeader>
@@ -54,7 +54,7 @@ export default async function QuoteListPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/quotes/new`}>
-                <Plus className="size-4" /> New Quote
+                <Plus className="size-4" /> New quote
               </Link>
             </Button>
           }

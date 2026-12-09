@@ -84,7 +84,7 @@ const SYSTEM_BROWSER_PATHS = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ];
 
-export function resolveBrowserExecutablePath(): string {
+function resolveBrowserExecutablePath(): string {
   const configured = process.env.PUPPETEER_EXECUTABLE_PATH?.trim();
   if (configured) return configured;
   const found = SYSTEM_BROWSER_PATHS.find((candidate) => existsSync(candidate));

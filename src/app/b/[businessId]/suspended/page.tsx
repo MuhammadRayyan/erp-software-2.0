@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { requireUser } from "@/core/auth/session";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 
-export const metadata = { title: "Business Suspended" };
+export const metadata = { title: "Business suspended" };
 
 export default async function SuspendedBusinessPage({
   params,
@@ -28,7 +28,7 @@ export default async function SuspendedBusinessPage({
           <AlertTriangle className="size-7" />
         </div>
 
-        <h1 className="mt-5 text-xl font-semibold tracking-tight text-foreground">Business suspended</h1>
+        <h1 className="page-title mt-5">Business suspended</h1>
 
         <p className="mt-3 text-sm text-muted-foreground">
           Access to <span className="font-medium text-foreground">{access.business.name}</span> is paused by the platform

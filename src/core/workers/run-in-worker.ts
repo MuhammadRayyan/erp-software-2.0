@@ -87,11 +87,6 @@ function getPool(): PoolState {
   return globalPool[POOL_KEY];
 }
 
-export function getWorkerPoolStats() {
-  const pool = getPool();
-  return { active: pool.active, queued: pool.waiting.length, concurrency: readPositiveInt("ERP_WORKER_CONCURRENCY", 1, 4) };
-}
-
 function acquireSlot(signal?: AbortSignal): Promise<() => void> {
   const pool = getPool();
   const concurrency = readPositiveInt("ERP_WORKER_CONCURRENCY", 1, 4);
@@ -145,7 +140,7 @@ function conditionsFor(entry: WorkerEntryName) {
   return [...new Set([...DEFAULT_ENTRY_CONDITIONS[entry], ...extra])];
 }
 
-export function shouldUseBundledWorkers() {
+function shouldUseBundledWorkers() {
   const mode = process.env.ERP_WORKER_MODE;
   if (mode === "bundle") return true;
   if (mode === "source") return false;

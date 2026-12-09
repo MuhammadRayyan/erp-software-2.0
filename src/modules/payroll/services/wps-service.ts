@@ -1,7 +1,7 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
-import { getBusinessTodayIso } from "@/core/format";
+import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 
 export interface WpsExportOptions {
   /** YYYY-MM e.g. "2026-11" */
@@ -14,7 +14,7 @@ export interface WpsExportOptions {
   employerReference?: string;
 }
 
-export interface WpsValidationIssue {
+interface WpsValidationIssue {
   scope: "employer" | "employee" | "payslips";
   employeeId?: string;
   employeeName?: string;
@@ -22,7 +22,7 @@ export interface WpsValidationIssue {
   message: string;
 }
 
-export interface WpsEdrPreviewRow {
+interface WpsEdrPreviewRow {
   payslipId: string;
   payslipNumber: string;
   employeeId: string;
@@ -83,8 +83,9 @@ function monthBounds(ym: string): { start: string; end: string; mmyyyy: string }
   };
 }
 
+/** The WPS SIF file format fixes salaries at 2 decimals (AED fils), whatever the business currency. */
 function formatMinor2dp(minor: number): string {
-  return (minor / 100).toFixed(2);
+  return minorToDecimalString(minor, "AED", 2);
 }
 
 function padNumericDigits(raw: string | null | undefined, length: number): string {

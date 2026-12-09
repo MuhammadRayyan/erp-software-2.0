@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -17,7 +18,7 @@ export async function createProjectAction(businessId: string, input: unknown): P
   if (!parsed.success) return { error: "Check the project fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
   let projectId: string;
   try { projectId = createProject(businessId, user.id, parsed.data); }
-  catch (error) { return { error: error instanceof Error ? error.message : "The project could not be created. Your entries are still here." }; }
+  catch (error) { return { error: actionErrorMessage(error, "The project could not be created. Your entries are still here.") }; }
   revalidatePath(`/b/${businessId}/projects`);
   revalidatePath(`/b/${businessId}/projects/${projectId}`);
   redirect(`/b/${businessId}/projects/${projectId}?notice=${encodeURIComponent("Project created")}`);
@@ -28,7 +29,7 @@ export async function updateProjectAction(businessId: string, projectId: string,
   const parsed = projectInputSchema.safeParse(input);
   if (!parsed.success) return { error: "Check the project fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
   try { updateProject(businessId, user.id, projectId, parsed.data); }
-  catch (error) { return { error: error instanceof Error ? error.message : "The project could not be updated. Your entries are still here." }; }
+  catch (error) { return { error: actionErrorMessage(error, "The project could not be updated. Your entries are still here.") }; }
   revalidatePath(`/b/${businessId}/projects`);
   revalidatePath(`/b/${businessId}/projects/${projectId}`);
   redirect(`/b/${businessId}/projects/${projectId}?notice=${encodeURIComponent("Project updated")}`);
@@ -41,7 +42,7 @@ export async function deleteProjectAction(businessId: string, projectId: string)
     revalidatePath(`/b/${businessId}/projects`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The project could not be deleted." };
+    return { error: actionErrorMessage(error, "The project could not be deleted.") };
   }
 }
 
@@ -52,7 +53,7 @@ export async function addProjectNoteAction(businessId: string, projectId: string
   try {
     createProjectNote(businessId, user.id, projectId, parsed.data.body);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The note could not be added." };
+    return { error: actionErrorMessage(error, "The note could not be added.") };
   }
   revalidatePath(`/b/${businessId}/projects/${projectId}`);
   return {};
@@ -63,7 +64,7 @@ export async function deleteProjectNoteAction(businessId: string, projectId: str
   try {
     deleteProjectNote(businessId, user.id, projectId, noteId);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The note could not be deleted." };
+    return { error: actionErrorMessage(error, "The note could not be deleted.") };
   }
   revalidatePath(`/b/${businessId}/projects/${projectId}`);
   return {};
@@ -78,7 +79,7 @@ export async function uploadProjectAttachmentAction(businessId: string, projectI
     revalidatePath(`/b/${businessId}/projects/${projectId}`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The attachment could not be uploaded." };
+    return { error: actionErrorMessage(error, "The attachment could not be uploaded.") };
   }
 }
 
@@ -89,7 +90,7 @@ export async function deleteProjectAttachmentAction(businessId: string, projectI
     revalidatePath(`/b/${businessId}/projects/${projectId}`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The attachment could not be deleted." };
+    return { error: actionErrorMessage(error, "The attachment could not be deleted.") };
   }
 }
 
@@ -100,7 +101,7 @@ export async function addProjectCustomerAction(businessId: string, projectId: st
   try {
     addProjectCustomer(businessId, user.id, projectId, parsed.data);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The client could not be added to the project." };
+    return { error: actionErrorMessage(error, "The client could not be added to the project.") };
   }
   revalidatePath(`/b/${businessId}/projects/${projectId}`);
   return {};
@@ -111,7 +112,7 @@ export async function removeProjectCustomerAction(businessId: string, projectId:
   try {
     removeProjectCustomer(businessId, user.id, projectId, customerId);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The client could not be removed." };
+    return { error: actionErrorMessage(error, "The client could not be removed.") };
   }
   revalidatePath(`/b/${businessId}/projects/${projectId}`);
   return {};

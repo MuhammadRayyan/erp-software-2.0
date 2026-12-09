@@ -18,9 +18,9 @@ test("with inventory off the step is skipped", () => {
 });
 
 test("item lines drive awaiting, partial and complete", () => {
-  assert.equal(fulfillmentFlowStep([item(0, 1_000_000), service], opts).documentNumber, "Awaiting Delivery");
+  assert.equal(fulfillmentFlowStep([item(0, 1_000_000), service], opts).documentNumber, "Awaiting delivery");
   const partial = fulfillmentFlowStep([item(500_000, 500_000)], opts);
-  assert.deepEqual([partial.documentNumber, partial.state], ["Partially Delivered", "pending"]);
+  assert.deepEqual([partial.documentNumber, partial.state], ["Partially delivered", "pending"]);
   const done = fulfillmentFlowStep([item(1_000_000, 0), service], opts);
   assert.deepEqual([done.documentNumber, done.state], ["Delivered", "completed"]);
   assert.equal(fulfillmentFlowStep([item(1_000_000, 0)], { ...opts, kind: "receipt" }).documentNumber, "Received");

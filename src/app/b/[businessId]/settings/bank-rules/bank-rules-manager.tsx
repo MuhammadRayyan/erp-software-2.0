@@ -2,37 +2,23 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import {
-  Edit2,
-  Filter,
-  Plus,
-  Power,
-  Search,
-  Sparkles,
-  Trash2,
-  Wand2,
-  X,
-} from "lucide-react";
+import { CircleCheck, CircleSlash, Edit2, Filter, MoreHorizontal, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useActionPermission } from "@/components/permissions-provider";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
-import {
-  DialogRoot,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { DialogRoot, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { CheckboxField } from "@/components/ui/checkbox-field";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { EmptyState } from "@/components/empty-state";
+import { SearchInput } from "@/components/list-toolbar";
+import { StatusBadge } from "@/components/status-badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import type { BankRule, BankRuleDirection, BankRuleMatchField, BankRuleMatchType } from "@/modules/banking/bank-rule-service";
-import {
-  deleteBankRuleAction,
-  saveBankRuleAction,
-  toggleBankRuleActiveAction,
-} from "@/modules/banking/actions";
+import { deleteBankRuleAction, saveBankRuleAction, toggleBankRuleActiveAction } from "@/modules/banking/actions";
 import { Callout } from "@/components/ui/callout";
 
 type AccountOption = { id: string; name: string; type: string };
@@ -40,19 +26,19 @@ type TaxCodeOption = { id: string; name: string; rateBasisPoints: number };
 type BankAccountOption = { id: string; name: string; currency_code: string };
 
 const DIRECTION_OPTIONS = [
-  { value: "money_out", label: "Money Out (Payment)" },
-  { value: "money_in", label: "Money In (Receipt)" },
-  { value: "both", label: "Both (Any)" },
+  { value: "money_out", label: "Money out (payment)" },
+  { value: "money_in", label: "Money in (receipt)" },
+  { value: "both", label: "Both (any)" },
 ];
 const MATCH_FIELD_OPTIONS = [
   { value: "description", label: "Description" },
   { value: "reference", label: "Reference" },
-  { value: "any", label: "Description or Reference" },
+  { value: "any", label: "Description or reference" },
 ];
 const MATCH_TYPE_OPTIONS = [
   { value: "contains", label: "Contains (substring)" },
-  { value: "exact", label: "Exact Match" },
-  { value: "starts_with", label: "Starts With" },
+  { value: "exact", label: "Exact match" },
+  { value: "starts_with", label: "Starts with" },
 ];
 
 export function BankRulesManager({
@@ -192,6 +178,7 @@ export function BankRulesManager({
       if (res.error) {
         toast.error(res.error);
       } else {
+        toast.success(current ? "Bank rule deactivated." : "Bank rule activated.");
         router.refresh();
       }
     });
@@ -213,58 +200,43 @@ export function BankRulesManager({
     <div className="space-y-4">
       {/* Action Header & Filter */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search bank rules…"
-            className="pl-9 h-9 text-xs sm:text-sm"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
-        </div>
+        <SearchInput value={search} onChange={setSearch} placeholder="Search bank rules…" />
 
         <Button permission="edit" size="sm" onClick={openCreateModal} className="shrink-0 shadow-xs">
-          <Plus className="size-4 mr-1.5" /> New Bank Rule
+          <Plus className="size-4" /> New bank rule
         </Button>
       </div>
 
       {/* Rules Table / Cards */}
       {filteredRules.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border bg-surface p-10 text-center">
-          <div className="mx-auto grid size-10 place-items-center rounded-lg bg-primary/10 text-primary mb-3">
-            <Wand2 className="size-5" />
-          </div>
-          <h3 className="text-sm font-semibold text-foreground">No bank rules found</h3>
-          <p className="mt-1 text-xs text-muted-foreground max-w-sm mx-auto">
-            {search
-              ? "No bank rules match your search filter."
-              : "Bank rules automatically categorize recurring bank statement transactions (utility bills, subscriptions, bank charges, revenue)."}
-          </p>
-          <Button permission="edit" size="sm" onClick={openCreateModal} className="mt-4 shadow-xs">
-            <Plus className="size-4 mr-1.5" /> Create First Rule
-          </Button>
-        </div>
+        <EmptyState
+          icon={<Wand2 className="mx-auto mb-3 size-7 text-muted-foreground" />}
+          title={search ? "No bank rules match your search" : "No bank rules yet"}
+          description={
+            search
+              ? undefined
+              : "Bank rules automatically categorize recurring bank statement transactions (utility bills, subscriptions, bank charges, revenue)."
+          }
+          action={
+            search ? undefined : (
+              <Button permission="edit" size="sm" onClick={openCreateModal}>
+                <Plus className="size-4" /> New bank rule
+              </Button>
+            )
+          }
+        />
       ) : (
         <div className="data-panel overflow-hidden border border-border rounded-lg bg-surface-raised">
           <div className="overflow-x-auto">
             <table className="data-table min-w-table-xl w-full text-left text-xs">
               <thead className="bg-surface border-b border-border text-muted-foreground uppercase tracking-wider text-[10px]">
                 <tr>
-                  <th className="py-2.5 px-3 font-semibold">Rule Name</th>
+                  <th className="py-2.5 px-3 font-semibold">Rule name</th>
                   <th className="py-2.5 px-3 font-semibold">Direction</th>
-                  <th className="py-2.5 px-3 font-semibold">Match Criteria</th>
-                  <th className="py-2.5 px-3 font-semibold">Target Account</th>
-                  <th className="py-2.5 px-3 font-semibold">Tax Code</th>
-                  <th className="py-2.5 px-3 font-semibold">Bank Scope</th>
+                  <th className="py-2.5 px-3 font-semibold">Match criteria</th>
+                  <th className="py-2.5 px-3 font-semibold">Target account</th>
+                  <th className="py-2.5 px-3 font-semibold">Tax code</th>
+                  <th className="py-2.5 px-3 font-semibold">Bank scope</th>
                   <th className="py-2.5 px-3 font-semibold">Status</th>
                   <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
                 </tr>
@@ -301,9 +273,9 @@ export function BankRulesManager({
                           }
                         >
                           {rule.direction === "money_in"
-                            ? "Money In"
+                            ? "Money in"
                             : rule.direction === "money_out"
-                            ? "Money Out"
+                            ? "Money out"
                             : "Both"}
                         </Badge>
                       </td>
@@ -335,50 +307,46 @@ export function BankRulesManager({
                           </span>
                         ) : (
                           <span className="italic text-muted-foreground/70">
-                            All Accounts
+                            All accounts
                           </span>
                         )}
                       </td>
 
                       <td className="py-2.5 px-3">
-                        <button
-                          type="button"
-                          disabled={!canEdit || pending}
-                          onClick={() => canEdit && handleToggle(rule.id, rule.is_active)}
-                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold border transition-colors ${!canEdit ? "opacity-60 cursor-not-allowed " : ""}${
-                            rule.is_active
-                              ? "bg-success/10 text-success border-success/30 hover:bg-success/20"
-                              : "bg-surface-muted text-muted-foreground border-border hover:bg-surface-muted/80"
-                          }`}
-                        >
-                          <Power className="size-2.5" />
-                          {rule.is_active ? "Active" : "Disabled"}
-                        </button>
+                        <StatusBadge status={rule.is_active ? "active" : "inactive"} />
                       </td>
 
                       <td className="py-2.5 px-3 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            permission="edit"
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 w-7 p-0"
-                            onClick={() => openEditModal(rule)}
-                            title="Edit rule"
-                          >
-                            <Edit2 className="size-3.5" />
-                          </Button>
-                          <Button
-                            permission="edit"
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 w-7 p-0 text-danger hover:text-danger hover:bg-danger/10"
-                            onClick={() => handleDelete(rule.id)}
-                            title="Delete rule"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </div>
+                        {canEdit ? (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="size-7 text-muted-foreground hover:text-foreground"
+                                aria-label={`Actions for ${rule.name}`}
+                              >
+                                <MoreHorizontal className="size-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-44">
+                              <DropdownMenuItem onSelect={() => openEditModal(rule)}>
+                                <Edit2 className="size-4 text-muted-foreground" /> Edit
+                              </DropdownMenuItem>
+                              <DropdownMenuItem disabled={pending} onSelect={() => handleToggle(rule.id, rule.is_active)}>
+                                {rule.is_active ? (
+                                  <><CircleSlash className="size-4 text-muted-foreground" /> Deactivate</>
+                                ) : (
+                                  <><CircleCheck className="size-4 text-muted-foreground" /> Activate</>
+                                )}
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => handleDelete(rule.id)}>
+                                <Trash2 className="size-4" /> Delete
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ) : null}
                       </td>
                     </tr>
                   );
@@ -396,7 +364,7 @@ export function BankRulesManager({
             <div>
               <DialogTitle className="flex items-center gap-2">
                 <Wand2 className="size-5 text-primary" />
-                {editingRule ? "Edit Bank Rule" : "Create New Bank Rule"}
+                {editingRule ? "Edit bank rule" : "New bank rule"}
               </DialogTitle>
               <DialogDescription>
                 Define criteria to automatically categorize incoming or outgoing statement lines.
@@ -413,7 +381,7 @@ export function BankRulesManager({
               {/* Rule Name */}
               <div className="space-y-1">
                 <Label htmlFor="rule-name" className="text-xs font-semibold" required>
-                  Rule Name
+                  Rule name
                 </Label>
                 <Input
                   id="rule-name"
@@ -443,15 +411,15 @@ export function BankRulesManager({
 
                 <div className="space-y-1">
                   <Label htmlFor="rule-bank-account" className="text-xs font-semibold">
-                    Bank Account Scope
+                    Bank account scope
                   </Label>
                   <Select searchable
                     id="rule-bank-account"
-                    ariaLabel="Bank Account Scope"
+                    ariaLabel="Bank account scope"
                     size="sm"
                     value={bankAccountId}
                     onValueChange={setBankAccountId}
-                    options={[{ value: "all", label: "All Bank Accounts" }, ...bankAccounts.map((ba) => ({ value: ba.id, label: `${ba.name} (${ba.currency_code})` }))]}
+                    options={[{ value: "all", label: "All bank accounts" }, ...bankAccounts.map((ba) => ({ value: ba.id, label: `${ba.name} (${ba.currency_code})` }))]}
                   />
                 </div>
               </div>
@@ -459,15 +427,15 @@ export function BankRulesManager({
               {/* Match Criteria */}
               <div className="rounded-md border border-border/70 bg-surface-muted/30 p-3 space-y-2.5">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                  <Filter className="size-3.5 text-primary" /> Matching Condition
+                  <Filter className="size-3.5 text-primary" /> Matching condition
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div className="space-y-1">
-                    <Label htmlFor="rule-match-field" className="text-[11px] text-muted-foreground">Match In</Label>
+                    <Label htmlFor="rule-match-field" className="text-[11px] text-muted-foreground">Match in</Label>
                     <Select
                       id="rule-match-field"
-                      ariaLabel="Match In"
+                      ariaLabel="Match in"
                       size="sm"
                       value={matchField}
                       onValueChange={(value) => setMatchField(value as BankRuleMatchField)}
@@ -490,7 +458,7 @@ export function BankRulesManager({
 
                 <div className="space-y-1">
                   <Label htmlFor="rule-match-text" className="text-[11px] text-muted-foreground" required>
-                    Pattern Text (case-insensitive)
+                    Pattern text (case-insensitive)
                   </Label>
                   <Input
                     id="rule-match-text"
@@ -507,11 +475,11 @@ export function BankRulesManager({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label htmlFor="rule-target-account" className="text-xs font-semibold" required>
-                    Target GL Account
+                    Target GL account
                   </Label>
                   <Select searchable
                     id="rule-target-account"
-                    ariaLabel="Target GL Account"
+                    ariaLabel="Target GL account"
                     size="sm"
                     value={targetAccountId}
                     onValueChange={setTargetAccountId}
@@ -521,11 +489,11 @@ export function BankRulesManager({
 
                 <div className="space-y-1">
                   <Label htmlFor="rule-target-tax" className="text-xs font-semibold">
-                    Tax Code
+                    Tax code
                   </Label>
                   <Select searchable
                     id="rule-target-tax"
-                    ariaLabel="Tax Code"
+                    ariaLabel="Tax code"
                     size="sm"
                     value={targetTaxCodeId}
                     onValueChange={setTargetTaxCodeId}
@@ -537,7 +505,7 @@ export function BankRulesManager({
               {/* Auto Description */}
               <div className="space-y-1">
                 <Label htmlFor="rule-auto-desc" className="text-xs font-semibold">
-                  Auto-Generated Description (Optional)
+                  Auto-generated description (optional)
                 </Label>
                 <Input
                   id="rule-auto-desc"
@@ -549,18 +517,13 @@ export function BankRulesManager({
               </div>
 
               {/* Active Toggle */}
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="checkbox"
-                  id="rule-active"
-                  checked={isActive}
-                  onChange={(e) => setIsActive(e.target.checked)}
-                  className="rounded border-border text-primary focus:ring-primary size-4"
-                />
-                <Label htmlFor="rule-active" className="text-xs cursor-pointer font-medium">
-                  Rule is active and will evaluate imported statement lines
-                </Label>
-              </div>
+              <CheckboxField
+                id="rule-active"
+                className="pt-1"
+                checked={isActive}
+                onCheckedChange={(checked) => setIsActive(checked === true)}
+                label="Rule is active and will evaluate imported statement lines"
+              />
             </div>
 
             <div className="mt-4 flex justify-end gap-2">
@@ -573,8 +536,8 @@ export function BankRulesManager({
               >
                 Cancel
               </Button>
-              <Button permission="edit" type="submit" size="sm" disabled={pending} className="shadow-xs">
-                {pending ? "Saving..." : editingRule ? "Update Rule" : "Create Rule"}
+              <Button permission="edit" type="submit" size="sm" loading={pending}>
+                {editingRule ? "Save changes" : "Create rule"}
               </Button>
             </div>
           </form>

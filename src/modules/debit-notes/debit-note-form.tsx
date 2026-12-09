@@ -1,35 +1,10 @@
 "use client";
 
-import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
+import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/documents/note-document-form";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { zodResolver } from "@hookform/resolvers/zod";
-
-import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
-import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { saveDebitNoteAction } from "./actions";
-import {
-  debitNoteInputSchema,
-  type DebitNoteInput,
-} from "./debit-note-input";
+import { debitNoteInputSchema, type DebitNoteInput } from "./debit-note-input";
 import type { DebitNoteStatus } from "./debit-note-service";
-import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
-import {
-  DocumentPricingOptions,
-  LineColumnsMenu,
-  DocumentLineTable,
-  DocumentWorkspaceLayout,
-  IsolatedDocumentTotals,
-  useDocumentColumnVisibility,
-} from "@/components/documents";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { FieldError } from "@/components/ui/field-error";
-import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
-import { InfoTip } from "@/components/ui/info-tip";
 
 type Option = { id: string; name: string };
 type AccountOption = { id: string; name: string };
@@ -50,6 +25,36 @@ type ProjectOption = {
   code: string;
   name: string;
   supplierId: string | null;
+};
+
+const CONFIG: NoteDocumentFormConfig = {
+  basePath: "/purchases/debit-notes",
+  headerTitle: "Debit note details",
+  party: {
+    field: "supplierId",
+    label: "Supplier",
+    placeholder: "Choose a supplier…",
+    searchPlaceholder: "Search supplier…",
+  },
+  invoice: {
+    field: "purchaseInvoiceId",
+    label: "Apply to purchase bill",
+    required: false,
+    clearLabel: "Standalone (no bill)",
+    placeholder: "Choose a posted bill…",
+    searchPlaceholder: "Search purchase bill…",
+    emptyText: "No posted open bills for supplier.",
+    noPartyText: "Select a supplier first.",
+    balanceWord: "debitable",
+    maximumLabel: "Maximum debit",
+    maximumInfo: "Any part the bill no longer owes (for example, already paid) becomes supplier credit you can apply or have refunded.",
+  },
+  dateLabel: "Debit note date",
+  showTaxDate: true,
+  referencePlacement: "header",
+  projectMatchesParty: (project, supplierId) => !project.supplierId || project.supplierId === supplierId,
+  linesTitle: "Debited items",
+  account: { field: "expenseAccountId", columnLabel: "Expense account", ariaLabel: "expense account" },
 };
 
 export function DebitNoteForm({
@@ -79,352 +84,22 @@ export function DebitNoteForm({
   currency: string;
   initial: DebitNoteInput;
 }) {
-  const router = useRouter();
-  const [supplierList, setSupplierList] = useState(suppliers);
-  useEffect(() => {
-    setSupplierList(suppliers);
-  }, [suppliers]);
-  const [projectList, setProjectList] = useState(projects);
-  useEffect(() => {
-    setProjectList(projects);
-  }, [projects]);
-  const [serverError, setServerError] = useState("");
-  const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
-    () =>
-      initial.lines[0]?.taxCodeId ||
-      taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id ||
-      taxCodes[0]?.id ||
-      ""
-  );
-  const form = useForm<DebitNoteInput>({
-    resolver: zodResolver(debitNoteInputSchema),
-    defaultValues: initial,
-  });
-  const {
-    register,
-    control,
-    handleSubmit,
-    setError,
-    setValue,
-    getValues,
-    formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
-  } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
-  const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
-  const colVis = useDocumentColumnVisibility({ lineTaxCodes: true, lines: initial.lines });
-
-  function duplicateLine(index: number) {
-    const currentLine = getValues(`lines.${index}`);
-    insert(index + 1, { ...currentLine });
-  }
-  function moveLineUp(index: number) {
-    if (index > 0) move(index, index - 1);
-  }
-  function moveLineDown(index: number) {
-    if (index < fields.length - 1) move(index, index + 1);
-  }
-
-  const supplierId = useWatch({ control, name: "supplierId" });
-  const invoiceId = useWatch({ control, name: "purchaseInvoiceId" });
-  const eligibleInvoices = useMemo(
-    () => invoices.filter((invoice) => invoice.supplierId === supplierId),
-    [supplierId, invoices],
-  );
-  const eligibleProjects = useMemo(
-    () =>
-      projectList.filter(
-        (project) => !project.supplierId || project.supplierId === supplierId,
-      ),
-    [supplierId, projectList],
-  );
-  const selected = invoices.find((invoice) => invoice.id === invoiceId);
-  const currencyCode =
-    useWatch({ control, name: "currencyCode" }) ||
-    selected?.currencyCode ||
-    currency;
-  const exchangeRateToBase =
-    useWatch({ control, name: "exchangeRateToBase" }) ||
-    selected?.exchangeRateToBase ||
-    "1";
-  const exchangeRateSource =
-    useWatch({ control, name: "exchangeRateSource" }) ||
-    selected?.exchangeRateSource ||
-    "Base";
-  const minorUnit = selected?.minorUnit ?? getCurrencyMinorUnit(currencyCode);
-  const resolvedExpenseAccounts = expenseAccounts ?? salesAccounts ?? [];
-  const defaultExpense = resolvedExpenseAccounts[0]?.id ?? "";
-
-  const supplierOptions = useMemo<ComboboxOption[]>(
-    () => supplierList.map((s) => ({ value: s.id, label: s.name })),
-    [supplierList],
-  );
-  const invoiceOptions = useMemo<ComboboxOption[]>(
-    () =>
-      eligibleInvoices.map((invoice) => ({
-        value: invoice.id,
-        label: invoice.invoiceNumber,
-        badge: `${formatMoney(invoice.balanceMinor, invoice.currencyCode, invoice.minorUnit)} debitable`,
-      })),
-    [eligibleInvoices],
-  );
-  const projectOptions = useMemo<ComboboxOption[]>(
-    () => eligibleProjects.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}`, keywords: [p.code, p.name] })),
-    [eligibleProjects],
-  );
-  const taxOptions = useMemo<ComboboxOption[]>(
-    () => taxCodes.map((t) => ({ value: t.id, label: t.name })),
-    [taxCodes],
-  );
-
-  function updateGlobalTax(newTaxId: string) {
-    if (!newTaxId) return;
-    setGlobalTaxCodeId(newTaxId);
-    const currentLines = getValues("lines") ?? [];
-    currentLines.forEach((_, i) => setValue(`lines.${i}.taxCodeId`, newTaxId, { shouldDirty: true, shouldTouch: true }));
-  }
-
-  async function save(values: DebitNoteInput, intent: "draft" | "post") {
-    setServerError("");
-    const result = await saveDebitNoteAction(
-      businessId,
-      noteId ?? null,
-      values,
-      intent,
-    );
-    applyServerFieldErrors(setError, result.fieldErrors);
-    const sectionError = sectionServerError(result.fieldErrors);
-    if (sectionError) setServerError(sectionError);
-    if (result.error) setServerError(result.error);
-  }
-
-  const cancelHref = noteId
-    ? `/b/${businessId}/purchases/debit-notes/${noteId}`
-    : `/b/${businessId}/purchases/debit-notes`;
-
-  // Sections have no inline error slot: say what is wrong above the form.
-  function onInvalid(formErrors: Parameters<typeof focusFirstInvalidField>[0]) {
-    const sectionError = sectionFormError(formErrors as Record<string, unknown>);
-    if (sectionError) setServerError(sectionError);
-    focusFirstInvalidField(formErrors);
-  }
-
   return (
-    <>
-    <DocumentWorkspaceLayout
-      serverError={serverError}
-      headerTitle="Debit note details"
-      header={
-        <div className="grid gap-4 md:grid-cols-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="supplierId" required>Supplier</Label>
-            <Controller
-              control={control}
-              name="supplierId"
-              render={({ field }) => (
-                <Combobox ref={field.ref}
-                  id="supplierId"
-                  ariaLabel="Supplier"
-                  ariaInvalid={!!errors.supplierId} ariaDescribedBy={errors.supplierId ? fieldErrorId("supplierId") : undefined}
-                  options={supplierOptions}
-                  value={field.value ?? ""}
-                  onValueChange={(next) => {
-                    field.onChange(next);
-                    setValue("purchaseInvoiceId", "");
-                    setValue("currencyCode", currency);
-                    setValue("exchangeRateToBase", "1");
-                    setValue("exchangeRateDate", getValues("date"));
-                    setValue("exchangeRateSource", "Base");
-                  }}
-                  placeholder="Choose a supplier…"
-                  searchPlaceholder="Search supplier..."
-                />
-              )}
-            />
-            {errors.supplierId && (
-              <p className="field-error">{errors.supplierId.message}</p>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="purchaseInvoiceId">Apply to purchase bill</Label>
-            <Controller
-              control={control}
-              name="purchaseInvoiceId"
-              render={({ field }) => (
-                <Combobox ref={field.ref}
-                  id="purchaseInvoiceId"
-                  ariaLabel="Apply to purchase bill"
-                  ariaInvalid={!!errors.purchaseInvoiceId} ariaDescribedBy={errors.purchaseInvoiceId ? fieldErrorId("purchaseInvoiceId") : undefined}
-                  options={invoiceOptions}
-                  value={field.value ?? ""}
-                  onValueChange={(next) => {
-                    field.onChange(next);
-                    const invoice = invoices.find((entry) => entry.id === next);
-                    if (!invoice) {
-                      setValue("currencyCode", currency);
-                      setValue("exchangeRateToBase", "1");
-                      setValue("exchangeRateDate", getValues("date"));
-                      setValue("exchangeRateSource", "Base");
-                      return;
-                    }
-                    setValue("currencyCode", invoice.currencyCode);
-                    setValue("exchangeRateToBase", invoice.exchangeRateToBase);
-                    setValue("exchangeRateDate", invoice.exchangeRateDate);
-                    setValue(
-                      "exchangeRateSource",
-                      invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
-                    );
-                  }}
-                  allowClear
-                  clearLabel="Standalone (no bill)"
-                  placeholder="Choose a posted bill…"
-                  searchPlaceholder="Search purchase bill..."
-                  emptyText={supplierId ? "No posted open bills for supplier." : "Select a supplier first."}
-                />
-              )}
-            />
-            {selected && (
-              <p className="text-xs text-muted-foreground">
-                Maximum debit {formatMoney(selected.balanceMinor, selected.currencyCode, selected.minorUnit)}.{" "}
-                <InfoTip label="About the maximum">Any part the bill no longer owes (for example, already paid) becomes supplier credit you can apply or have refunded.</InfoTip>
-              </p>
-            )}
-            {errors.purchaseInvoiceId && (
-              <p className="field-error">{errors.purchaseInvoiceId.message}</p>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="date" required>Debit note date</Label>
-            <Input
-              id="date"
-              type="date"
-              {...register("date")}
-              {...fieldErrorProps("date", errors.date)}
-            />
-            <FieldError name="date" message={errors.date?.message} />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="taxDate">VAT tax date</Label>
-            <Input
-              id="taxDate"
-              type="date"
-              {...register("taxDate")}
-              {...fieldErrorProps("taxDate", errors.taxDate)}
-            />
-            <FieldError name="taxDate" message={errors.taxDate?.message} />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="projectId">
-              Project <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
-            <Controller
-              control={control}
-              name="projectId"
-              render={({ field }) => (
-                <Combobox ref={field.ref}
-                  id="projectId"
-                  ariaLabel="Project"
-                  options={projectOptions}
-                  value={field.value ?? ""}
-                  onValueChange={field.onChange}
-                  allowClear
-                  clearLabel="No project"
-                  placeholder="No project"
-                  searchPlaceholder="Search project..."
-                />
-              )}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="reference">
-              Reference <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
-            <Input id="reference" {...register("reference")} />
-          </div>
-
-          {currencyCode !== currency && (
-            <div className="md:col-span-3">
-              <span className="inline-flex items-center rounded-md border border-border bg-surface-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground">
-                Foreign currency: {currencyCode} (1 {currencyCode} = {exchangeRateToBase} {currency} · {exchangeRateSource})
-              </span>
-            </div>
-          )}
-        </div>
-      }
-      beforeLines={sectionSlots.beforeLines}
-      afterLines={sectionSlots.afterLines}
-      linesTitle="Debited items"
-      linesActions={<LineColumnsMenu {...colVis.togglesProps} />}
-      lines={
-        <DocumentLineTable
-          register={register}
-          control={control}
-          setValue={setValue}
-          errors={errors}
-          fields={fields}
-          onAppend={(custom) =>
-            append({
-              description: "",
-              quantity: "1",
-              unitPrice: "0.00",
-              discountType: "none",
-              discountValue: "0",
-              expenseAccountId: defaultExpense,
-              taxCodeId: globalTaxCodeId,
-              projectId: "",
-              ...custom,
-            })
-          }
-          onRemove={remove}
-          onDuplicate={duplicateLine}
-          onMoveUp={moveLineUp}
-          onMoveDown={moveLineDown}
-          accounts={resolvedExpenseAccounts}
-          accountFieldName="expenseAccountId"
-          accountColumnLabel="Expense account"
-          accountAriaLabel="expense account"
-          accountPlaceholder="Choose an account..."
-          taxCodes={taxCodes}
-          projects={eligibleProjects}
-          currencyCode={currencyCode}
-          minorUnit={minorUnit}
-          {...colVis.tableProps}
-        />
-      }
-      bottomLeft={
-        <DocumentPricingOptions
-            control={control}
-            defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
-            showAmountsIncludeTaxToggle
-            showDocumentDiscount
-          />
-      }
-      bottomRight={
-        <IsolatedDocumentTotals
-          control={control}
-          taxCodes={taxCodes}
-          currencyCode={currencyCode}
-          minorUnit={minorUnit}
-        />
-      }
-      afterBottom={sectionSlots.termsEditor}
-      footer={
-        <DocumentFormFooter onCancel={() => router.push(cancelHref)} status={documentStatus}>
-          <DocumentSaveButton
-            issued={documentStatus === "posted"}
-            issuedPermission="post"
-            isSubmitting={isSubmitting}
-            onSaveDraft={handleSubmit((values) => save(values, "draft"), onInvalid)}
-            onSaveChanges={handleSubmit((values) => save(values, "post"), onInvalid)}
-          />
-        </DocumentFormFooter>
-      }
+    <NoteDocumentForm
+      config={CONFIG}
+      schema={debitNoteInputSchema}
+      businessId={businessId}
+      noteId={noteId}
+      documentStatus={documentStatus}
+      parties={suppliers}
+      invoices={invoices.map(({ supplierId, ...invoice }) => ({ ...invoice, partyId: supplierId }))}
+      accounts={expenseAccounts ?? salesAccounts ?? []}
+      taxCodes={taxCodes}
+      projects={projects}
+      currency={currency}
+      initial={initial}
+      termsOptions={termsOptions}
+      onSave={(values, intent) => saveDebitNoteAction(businessId, noteId ?? null, values, intent)}
     />
-    </>
   );
 }

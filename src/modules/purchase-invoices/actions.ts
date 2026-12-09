@@ -1,8 +1,15 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
+import {
+  APPROVALS_AND_OVERVIEW,
+  actionErrorMessage,
+  businessPath,
+  documentUrl,
+  revalidateBusinessDocument,
+  savedDocumentNotice,
+} from "@/modules/documents/engine/document-action-helpers";
 import { purchaseInvoiceInputSchema } from "./purchase-invoice-input";
 import {
   deletePurchaseInvoice,
@@ -22,6 +29,8 @@ import { formatZodFieldErrors } from "@/lib/zod-errors";
 
 export type PurchaseInvoiceActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
 
+const SECTION = "purchases/invoices";
+
 export async function savePurchaseInvoiceAction(
   businessId: string,
   invoiceId: string | null,
@@ -34,25 +43,18 @@ export async function savePurchaseInvoiceAction(
   if (!parsed.success) return { error: "Check the purchase invoice fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
   let id: string;
   try { id = savePurchaseInvoice(businessId, user.id, parsed.data, intent, invoiceId ?? undefined); }
-  catch (error) { return { error: error instanceof Error ? error.message : "The purchase invoice could not be saved." }; }
+  catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be saved.") }; }
   const saved = getPurchaseInvoice(businessId, user.id, id);
-  const status = saved?.invoice.documentStatus;
-  const notice =
-    status === "pending_approval"
-      ? "Submitted for approval"
-      : status === "posted"
-        ? parsed.data.applyAvailablePrepayment
-          ? "Purchase invoice posted & prepayment applied"
-          : "Purchase invoice posted"
-        : "Draft saved";
-  revalidatePath(`/b/${businessId}/purchases/invoices`);
-  revalidatePath(`/b/${businessId}/purchases/invoices/${id}`);
-  revalidatePath(`/b/${businessId}/approvals`);
-  revalidatePath(`/b/${businessId}/overview`);
+  const notice = savedDocumentNotice(saved?.invoice.documentStatus, {
+    posted: parsed.data.applyAvailablePrepayment ? "Purchase invoice posted & prepayment applied" : "Purchase invoice posted",
+    draft: "Draft saved",
+  });
+  revalidateBusinessDocument(businessId, SECTION, [id], APPROVALS_AND_OVERVIEW);
+  const basePath = businessPath(businessId, SECTION);
   if (!invoiceId && afterSave === "new") {
-    redirect(`/b/${businessId}/purchases/invoices/new?notice=${encodeURIComponent(notice)}&fresh=${Date.now()}`);
+    redirect(documentUrl(`${basePath}/new`, { notice, fresh: Date.now() }));
   }
-  redirect(`/b/${businessId}/purchases/invoices/${id}?notice=${encodeURIComponent(notice)}`);
+  redirect(documentUrl(`${basePath}/${id}`, { notice }));
 }
 
 export async function duplicatePurchaseInvoiceAction(businessId: string, invoiceId: string) {
@@ -61,14 +63,34 @@ export async function duplicatePurchaseInvoiceAction(businessId: string, invoice
   try {
     id = duplicatePurchaseInvoice(businessId, user.id, invoiceId);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The purchase invoice could not be duplicated." };
+    return { error: actionErrorMessage(error, "The purchase invoice could not be duplicated.") };
   }
-  revalidatePath(`/b/${businessId}/purchases/invoices`);
-  revalidatePath(`/b/${businessId}/purchases/invoices/${id}`);
-  redirect(`/b/${businessId}/purchases/invoices/${id}?notice=Purchase invoice duplicated as draft`);
+  revalidateBusinessDocument(businessId, SECTION, [id]);
+  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Purchase invoice duplicated as draft" }));
 }
-export async function deletePurchaseInvoiceAction(businessId: string, invoiceId: string) { const { user } = await requirePermission(businessId, "purchases", "delete"); try { deletePurchaseInvoice(businessId, user.id, invoiceId); revalidatePath(`/b/${businessId}/purchases/invoices`); return {}; } catch (error) { return { error: error instanceof Error ? error.message : "The purchase invoice could not be deleted." }; } }
-export async function voidPurchaseInvoiceAction(businessId: string, invoiceId: string) { const { user } = await requirePermission(businessId, "purchases", "delete"); try { voidPurchaseInvoice(businessId, user.id, invoiceId); revalidatePath(`/b/${businessId}/purchases/invoices/${invoiceId}`); return {}; } catch (error) { return { error: error instanceof Error ? error.message : "The purchase invoice could not be voided." }; } }
+
+export async function deletePurchaseInvoiceAction(businessId: string, invoiceId: string) {
+  const { user } = await requirePermission(businessId, "purchases", "delete");
+  try {
+    deletePurchaseInvoice(businessId, user.id, invoiceId);
+    revalidateBusinessDocument(businessId, SECTION);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The purchase invoice could not be deleted.") };
+  }
+}
+
+export async function voidPurchaseInvoiceAction(businessId: string, invoiceId: string) {
+  const { user } = await requirePermission(businessId, "purchases", "delete");
+  try {
+    voidPurchaseInvoice(businessId, user.id, invoiceId);
+    // The list is revalidated too (it shows the voided status).
+    revalidateBusinessDocument(businessId, SECTION, [invoiceId]);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The purchase invoice could not be voided.") };
+  }
+}
 
 export async function postPurchaseInvoiceAction(
   businessId: string,
@@ -81,13 +103,10 @@ export async function postPurchaseInvoiceAction(
   }
   try {
     const documentStatus = postPurchaseInvoiceDoc(businessId, user.id, invoiceId, intent);
-    revalidatePath(`/b/${businessId}/purchases/invoices`);
-    revalidatePath(`/b/${businessId}/purchases/invoices/${invoiceId}`);
-    revalidatePath(`/b/${businessId}/approvals`);
-    revalidatePath(`/b/${businessId}/overview`);
+    revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
     return { documentStatus };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The purchase bill could not be posted." };
+    return { error: actionErrorMessage(error, "The purchase bill could not be posted.") };
   }
 }
 
@@ -101,22 +120,20 @@ export async function batchPostPurchaseInvoicesAction(
     await requirePermission(businessId, "purchases", "post");
   }
   const result = batchPostPurchaseInvoices(businessId, user.id, invoiceIds, intent);
-  revalidatePath(`/b/${businessId}/purchases/invoices`);
-  revalidatePath(`/b/${businessId}/approvals`);
-  revalidatePath(`/b/${businessId}/overview`);
+  revalidateBusinessDocument(businessId, SECTION, [], APPROVALS_AND_OVERVIEW);
   return result;
 }
 
 export async function batchVoidPurchaseInvoicesAction(businessId: string, invoiceIds: string[]): Promise<BatchPurchaseActionResult> {
   const { user } = await requirePermission(businessId, "purchases", "delete");
   const result = batchVoidPurchaseInvoices(businessId, user.id, invoiceIds);
-  revalidatePath(`/b/${businessId}/purchases/invoices`);
+  revalidateBusinessDocument(businessId, SECTION);
   return result;
 }
 
 export async function batchDeletePurchaseInvoicesAction(businessId: string, invoiceIds: string[]): Promise<BatchPurchaseActionResult> {
   const { user } = await requirePermission(businessId, "purchases", "delete");
   const result = batchDeletePurchaseInvoices(businessId, user.id, invoiceIds);
-  revalidatePath(`/b/${businessId}/purchases/invoices`);
+  revalidateBusinessDocument(businessId, SECTION);
   return result;
 }

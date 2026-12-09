@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import type { WpsSifResult } from "@/modules/payroll/services/wps-service";
 import { Callout } from "@/components/ui/callout";
+import { actionErrorMessage } from "@/lib/action-result";
 
 interface WpsExportDialogProps {
   businessId: string;
@@ -47,11 +48,11 @@ export function WpsExportDialog({
     fetch(`/api/businesses/${businessId}/payroll/wps?${params.toString()}`)
       .then(async (res) => {
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to validate WPS data.");
+        if (!res.ok) throw new Error(data.error || "Could not check the WPS data. Try again.");
         if (active) setPreview(data as WpsSifResult);
       })
       .catch((err) => {
-        if (active) setFetchError(err instanceof Error ? err.message : "Validation failed");
+        if (active) setFetchError(actionErrorMessage(err, "Could not check the WPS data. Try again."));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -73,7 +74,7 @@ export function WpsExportDialog({
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogTitle className="flex items-center gap-2">
           <FileSpreadsheet className="size-4 text-primary" />
-          Export UAE WPS (.SIF) Salary File
+          Export UAE WPS (.SIF) salary file
         </DialogTitle>
         <DialogDescription>
           Generates a CBUAE / MOHRE Wage Protection System Salary Information File (.SIF) from posted payslips.
@@ -82,7 +83,7 @@ export function WpsExportDialog({
         <div className="mt-4 space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="wps-month" required>Salary Month</Label>
+              <Label htmlFor="wps-month" required>Salary month</Label>
               <Input
                 id="wps-month"
                 type="month"
@@ -91,7 +92,7 @@ export function WpsExportDialog({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="wps-ref">Employer Batch Reference (optional)</Label>
+              <Label htmlFor="wps-ref">Employer batch reference (optional)</Label>
               <Input
                 id="wps-ref"
                 placeholder={`PAY-${month}`}
@@ -122,54 +123,49 @@ export function WpsExportDialog({
                   <p className="mt-1 text-lg font-semibold tabular-nums">{preview.summary.edrCount}</p>
                 </div>
                 <div className="rounded-lg border border-border bg-surface-raised p-3">
-                  <p className="text-xs text-muted-foreground">Total Salary</p>
+                  <p className="text-xs text-muted-foreground">Total salary</p>
                   <p className="money mt-1 text-lg font-semibold">
                     {formatMoney(preview.summary.totalSalaryMinor, currency)}
                   </p>
                 </div>
                 <div className="rounded-lg border border-border bg-surface-raised p-3">
-                  <p className="text-xs text-muted-foreground">WPS Readiness</p>
+                  <p className="text-xs text-muted-foreground">WPS readiness</p>
                   <div className="mt-1">
                     <Badge tone={preview.valid ? "success" : "danger"}>
-                      {preview.valid ? "Ready to Export" : `${preview.errors.length} Blocking Issue(s)`}
+                      {preview.valid ? "Ready to export" : `${preview.errors.length} blocking issue(s)`}
                     </Badge>
                   </div>
                 </div>
               </div>
 
               {preview.errors.length > 0 && (
-                <div className="rounded-lg border border-danger/30 bg-danger/10 p-3 space-y-1.5">
-                  <p className="text-xs font-semibold text-danger flex items-center gap-1.5">
-                    <AlertTriangle className="size-3.5" /> Fix before bank submission:
-                  </p>
-                  <ul className="list-disc pl-5 text-xs text-danger space-y-1">
+                <Callout tone="danger" icon={AlertTriangle}>
+                  <p className="font-medium">Fix before bank submission:</p>
+                  <ul className="mt-1 list-disc space-y-1 pl-5 text-xs">
                     {preview.errors.map((err, i) => (
                       <li key={i}>{err.message}</li>
                     ))}
                   </ul>
-                </div>
+                </Callout>
               )}
 
               {preview.warnings.length > 0 && (
-                <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 space-y-1.5">
-                  <p className="text-xs font-semibold text-warning-foreground">Warnings</p>
-                  <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-1">
+                <Callout tone="warning" icon={AlertTriangle}>
+                  <p className="font-medium">Warnings</p>
+                  <ul className="mt-1 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
                     {preview.warnings.map((w, i) => (
                       <li key={i}>{w.message}</li>
                     ))}
                   </ul>
-                </div>
+                </Callout>
               )}
 
               {preview.valid && preview.rows.length > 0 && (
-                <div className="rounded-md border border-success/30 bg-success/10 p-3 text-xs text-foreground flex items-center gap-2">
-                  <CheckCircle2 className="size-4 text-success shrink-0" />
-                  <span>
-                    All {preview.rows.length} posted payslip(s) validated against MOHRE Establishment{" "}
-                    <span className="font-mono font-semibold">{preview.summary.employerMolId}</span>. File:{" "}
-                    <span className="font-mono">{preview.filename}</span>
-                  </span>
-                </div>
+                <Callout tone="success" icon={CheckCircle2}>
+                  All {preview.rows.length} posted payslip(s) validated against MOHRE Establishment{" "}
+                  <span className="font-mono font-semibold">{preview.summary.employerMolId}</span>. File:{" "}
+                  <span className="font-mono">{preview.filename}</span>
+                </Callout>
               )}
             </div>
           )}
@@ -181,12 +177,12 @@ export function WpsExportDialog({
             {preview?.valid ? (
               <Button permission="export" asChild>
                 <a href={downloadHref} download={preview.filename}>
-                  <Download className="size-4" /> Download .SIF File
+                  <Download className="size-4" /> Download .SIF file
                 </a>
               </Button>
             ) : (
               <Button permission="export" disabled>
-                <Download className="size-4" /> Download .SIF File
+                <Download className="size-4" /> Download .SIF file
               </Button>
             )}
           </div>

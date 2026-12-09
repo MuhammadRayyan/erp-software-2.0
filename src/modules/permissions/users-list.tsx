@@ -7,7 +7,7 @@ import { Check, Copy, Plus, Send } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { ListTableCard } from "@/components/ui/data-table";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { FormError } from "@/components/form-error";
@@ -205,18 +205,19 @@ function AddUserDialog({
                   {accountBusinesses.map((b) => {
                     const current = b.id === businessId;
                     return (
-                      <label key={b.id} htmlFor={`add-biz-${b.id}`} className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[13px]">
-                        <Checkbox
+                      <div key={b.id} className="flex items-center gap-2 px-3 py-2">
+                        <CheckboxField
                           id={`add-biz-${b.id}`}
+                          className="min-w-0 flex-1"
                           checked={current || extraBusinessIds.includes(b.id)}
                           disabled={current}
                           onCheckedChange={(v) =>
                             setExtraBusinessIds((curr) => (v ? [...curr, b.id] : curr.filter((id) => id !== b.id)))
                           }
+                          label={<span className="block truncate">{b.name}</span>}
                         />
-                        <span className="min-w-0 flex-1 truncate">{b.name}</span>
                         {current && <span className="text-xs text-muted-foreground">This business</span>}
-                      </label>
+                      </div>
                     );
                   })}
                 </div>
@@ -237,10 +238,7 @@ function AddUserDialog({
                   <SelectAllClear modules={modules} onChange={setCapabilities} />
                 </div>
                 <PermissionEditor value={capabilities} onChange={setCapabilities} modules={modules} />
-                <label htmlFor="add-user-approval" className="flex w-fit cursor-pointer items-center gap-2.5 text-[13px] text-foreground">
-                  <Checkbox id="add-user-approval" checked={alwaysApproval} onCheckedChange={(v) => setAlwaysApproval(v === true)} />
-                  Always needs approval before posting
-                </label>
+                <CheckboxField id="add-user-approval" className="w-fit" checked={alwaysApproval} onCheckedChange={(v) => setAlwaysApproval(v === true)} label="Always needs approval before posting" />
               </div>
             )}
 

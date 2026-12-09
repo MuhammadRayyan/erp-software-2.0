@@ -12,7 +12,7 @@ import { listAccounts } from "@/modules/accounting/services/account-service";
 import { PayslipForm } from "../../payslip-form";
 
 export const metadata = {
-  title: "Edit Payslip - Payroll",
+  title: "Edit payslip - Payroll",
 };
 
 export default async function EditPayslipPage({
@@ -38,7 +38,7 @@ export default async function EditPayslipPage({
   return (
     <div className="page-container space-y-6">
       <PageHeader
-        title={`Edit Payslip: ${record.payslip.payslipNumber}`}
+        title={`Edit payslip ${record.payslip.payslipNumber}`}
         description={`Modify draft payslip for ${record.employee.name}.`}
       />
       <PayslipForm

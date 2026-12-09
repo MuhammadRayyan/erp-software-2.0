@@ -7,11 +7,12 @@ import { toast } from "@/lib/toast";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/core/format";
 import { batchSendDocumentEmailsAction } from "@/modules/email/actions";
+import { Label } from "@/components/ui/label";
 
 export interface BatchEmailInvoiceItem {
   id: string;
@@ -57,20 +58,20 @@ export function BatchEmailModal({
     const toastId = toast.loading(`Sending ${count} ${plural(count)}…`);
     batchSendDocumentEmailsAction(businessId, "sales-invoice", ids, { customNote: note, attachPdf })
       .then((result) => {
-        const sentEmails = { label: "Sent Emails", onClick: () => router.push(`/b/${businessId}/emails`) };
+        const sentEmails = { label: "Sent emails", onClick: () => router.push(`/b/${businessId}/emails`) };
         if (result.failedCount === 0 && result.skippedCount === 0) {
           toast.success(`${result.sentCount} ${plural(result.sentCount)} sent`, { id: toastId, action: sentEmails });
         } else if (result.sentCount > 0) {
           toast.warning(`${result.sentCount} sent, ${result.failedCount + result.skippedCount} not sent`, {
             id: toastId,
-            description: "Open Sent Emails to see which ones failed and why.",
+            description: "Open Sent emails to see which ones failed and why.",
             duration: 15_000,
             action: sentEmails,
           });
         } else {
           toast.error(`No invoices were sent`, {
             id: toastId,
-            description: result.errors[0]?.error ?? "Open Sent Emails to see why.",
+            description: result.errors[0]?.error ?? "Open Sent emails to see why.",
             duration: 15_000,
             action: sentEmails,
           });
@@ -83,7 +84,7 @@ export function BatchEmailModal({
       .catch(() => {
         toast.error("Sending was interrupted", {
           id: toastId,
-          description: "Some invoices may have been sent. Check Sent Emails before trying again.",
+          description: "Some invoices may have been sent. Check Sent emails before trying again.",
           duration: 15_000,
         });
       });
@@ -127,9 +128,9 @@ export function BatchEmailModal({
 
           <div className="space-y-1.5">
             <div className="flex items-center gap-1.5">
-              <label htmlFor="batch-note" className="text-[13px] font-medium text-foreground">
+              <Label htmlFor="batch-note">
                 Note to customers
-              </label>
+              </Label>
               <InfoTip label="About the note">Added to every email, between the message and your signature.</InfoTip>
             </div>
             <Textarea
@@ -141,12 +142,7 @@ export function BatchEmailModal({
             />
           </div>
 
-          <div className="flex items-center gap-2.5 text-sm">
-            <Checkbox id="batch-attach-pdf" checked={attachPdf} onCheckedChange={(value) => setAttachPdf(value === true)} />
-            <label htmlFor="batch-attach-pdf" className="cursor-pointer">
-              Attach each invoice as a PDF
-            </label>
-          </div>
+          <CheckboxField id="batch-attach-pdf" checked={attachPdf} onCheckedChange={(value) => setAttachPdf(value === true)} label="Attach each invoice as a PDF" />
 
           <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
             <Button press type="button" variant="secondary" onClick={() => onOpenChange(false)}>

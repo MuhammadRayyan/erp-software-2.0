@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import Link from "@/components/ui/link";
 import { Truck } from "lucide-react";
@@ -65,8 +66,7 @@ export default async function NewDebitNotePage({
     currencySettings.currencies.find((c) => c.code === documentCurrency)?.minor_unit ?? 2;
 
   // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
-  const today = new Date(`${getBusinessTodayIso()}T00:00:00Z`);
-  const iso = (date: Date) => date.toISOString().slice(0, 10);
+  const today = getBusinessTodayIso();
   const defaultTaxCode =
     (formDefaults.defaultTaxCodeId ? taxCodes.find((tc) => tc.id === formDefaults.defaultTaxCodeId) : undefined) ??
     taxCodes.find((tc) => tc.vatCategory === "standard" && tc.rateBasisPoints === 500) ??
@@ -106,13 +106,11 @@ export default async function NewDebitNotePage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Debit Notes", href: `/b/${businessId}/purchases/debit-notes` },
-          { label: "New Debit Note" },
+          { label: "Debit notes", href: `/b/${businessId}/purchases/debit-notes` },
+          { label: "New debit note" },
         ]}
       />
-      <div className="mb-7">
-        <h1 className="page-title">New Debit Note</h1>
-      </div>
+      <PageHeader title="New debit note" />
       {ready ? (
         <DebitNoteForm termsOptions={termsOptions}
           businessId={businessId}
@@ -144,7 +142,7 @@ export default async function NewDebitNotePage({
               (documentCurrency === access.business.currency ? "1" : ""),
             exchangeRateDate:
               sourceInvoice?.invoice.exchangeRateDate ??
-              (documentCurrency === access.business.currency ? iso(today) : ""),
+              (documentCurrency === access.business.currency ? today : ""),
             exchangeRateSource:
               ((sourceInvoice?.invoice.exchangeRateSource as any) ??
               (documentCurrency === access.business.currency ? "Base" : "")),
@@ -153,8 +151,8 @@ export default async function NewDebitNotePage({
             purchaseInvoiceId: query.invoiceId ?? "",
             amountsIncludeTax: sourceInvoice ? Boolean(sourceInvoice.invoice.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
             ...documentDiscountInputOf(sourceInvoice?.invoice),
-            date: iso(today),
-            taxDate: iso(today),
+            date: today,
+            taxDate: today,
             reference:
               sourceInvoice?.invoice.supplierInvoiceNumber ||
               sourceInvoice?.invoice.internalNumber ||
@@ -165,12 +163,12 @@ export default async function NewDebitNotePage({
       ) : (
         <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
           <Truck className="size-6 text-primary" />
-          <h2 className="mt-4 text-base font-semibold">Debit Note setup needs attention</h2>
+          <h2 className="mt-4 text-base font-semibold">Debit note setup needs attention</h2>
           <p className="mt-1.5 text-sm text-muted-foreground">
             Add a supplier and ensure at least one active expense account and tax code exist.
           </p>
           <Button permission="create" asChild className="mt-5">
-            <Link href={`/b/${businessId}/suppliers/new`}>New Supplier</Link>
+            <Link href={`/b/${businessId}/suppliers/new`}>New supplier</Link>
           </Button>
         </div>
       )}

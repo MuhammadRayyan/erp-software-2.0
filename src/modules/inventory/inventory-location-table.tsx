@@ -2,12 +2,8 @@
 
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel,
-} from "@tanstack/react-table/legacy";
+import { useTable } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
 import { DensityToggle } from "@/components/density-toggle";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -35,7 +31,7 @@ export type InventoryLocationRow = {
 };
 
 const COLUMN_LABELS: Record<string, string> = {
-  quantity_micros: "Total Quantity",
+  quantity_micros: "Total quantity",
   value_minor: "Value",
   is_active: "Status",
 };
@@ -109,7 +105,7 @@ export function InventoryLocationTable({
       },
       {
         accessorKey: "quantity_micros",
-        header: "Total Quantity",
+        header: "Total quantity",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
           <span className="money">{formatQuantityMicros(Number(row.original.quantity_micros))}</span>
@@ -147,13 +143,11 @@ export function InventoryLocationTable({
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: rows,
     columns,
     state: { sorting, pagination, columnVisibility: colVisibility },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const clearFilters = resetFilters;
@@ -213,7 +207,7 @@ export function InventoryLocationTable({
             filteredCount={rows.length}
             totalCount={locations.length}
             itemLabel="locations"
-            metrics={[{ label: "Total Valuation", value: formatMoney(totalValue, currency), tone: "primary" }]}
+            metrics={[{ label: "Total valuation", value: formatMoney(totalValue, currency), tone: "primary" }]}
           />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />

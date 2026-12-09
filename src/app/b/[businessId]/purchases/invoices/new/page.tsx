@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { defaultPaymentTermDays } from "@/modules/payment-terms/payment-terms-service";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -20,6 +21,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getBusinessTodayIso } from "@/core/format";
+import { addDaysIso } from "@/core/dates";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
@@ -56,7 +58,7 @@ export default async function NewPurchaseInvoicePage({
     (suppliers.some((supplier) => supplier.id === query.supplierId) ? query.supplierId! : "");
 
   // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
-  const today = new Date(`${getBusinessTodayIso()}T00:00:00Z`);
+  const today = getBusinessTodayIso();
   const selectedSupplier = suppliers.find((supplier) => supplier.id === supplierId);
   const rawSuppTerms = selectedSupplier?.paymentTermsDays ?? (selectedSupplier as any)?.payment_terms_days;
   const rawDefTerms = formDefaults.defaultPaymentTermsDays;
@@ -64,10 +66,8 @@ export default async function NewPurchaseInvoicePage({
     ? Number(rawSuppTerms)
     : (rawDefTerms !== null && rawDefTerms !== undefined)
       ? Number(rawDefTerms)
-      : (defaultPaymentTermDays(businessId, getBusinessTodayIso()) ?? 30);
-  const due = new Date(today);
-  due.setUTCDate(due.getUTCDate() + termDays);
-  const iso = (date: Date) => date.toISOString().slice(0, 10);
+      : (defaultPaymentTermDays(businessId, today) ?? 30);
+  const due = addDaysIso(today, termDays);
   const defaultTax =
     (formDefaults.defaultTaxCodeId ? taxes.find((t) => t.id === formDefaults.defaultTaxCodeId)?.id : undefined) ??
     taxes.find((tax) => tax.vatCategory === "standard" && tax.rateBasisPoints === 500)?.id ??
@@ -117,19 +117,17 @@ export default async function NewPurchaseInvoicePage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Purchase Invoices", href: `/b/${businessId}/purchases/invoices` },
+          { label: "Purchase invoices", href: `/b/${businessId}/purchases/invoices` },
           ...(sourceOrder
             ? [{ label: sourceOrder.order.orderNumber, href: `/b/${businessId}/purchases/orders/${sourceOrder.order.id}` }]
             : sourceQuote
             ? [{ label: sourceQuote.quote.quoteNumber, href: `/b/${businessId}/purchases/quotes/${sourceQuote.quote.id}` }]
             : []),
-          { label: "New Purchase Invoice" },
+          { label: "New purchase invoice" },
         ]}
       />
-      <div className="mb-7">
-        <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
-        <h1 className="page-title">New Purchase Invoice</h1>
-      </div>
+      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
+      <PageHeader title="New purchase invoice" />
       <PurchaseInvoiceForm termsOptions={termsOptions}
         key={query.fresh ?? "new"}
         businessId={businessId}
@@ -172,16 +170,16 @@ export default async function NewPurchaseInvoicePage({
           exchangeRateDate:
             sourceOrder?.order.exchangeRateDate ??
             sourceQuote?.quote.exchangeRateDate ??
-            (documentCurrency === access.business.currency ? iso(today) : ""),
+            (documentCurrency === access.business.currency ? today : ""),
           exchangeRateSource:
             ((sourceOrder?.order.exchangeRateSource ?? sourceQuote?.quote.exchangeRateSource) as any) ??
             (documentCurrency === access.business.currency ? "Base" : ""),
           supplierId,
           projectId,
           supplierInvoiceNumber: "",
-          invoiceDate: iso(today),
-          taxDate: iso(today),
-          dueDate: iso(due),
+          invoiceDate: today,
+          taxDate: today,
+          dueDate: due,
           reference:
             sourceOrder?.order.orderNumber ??
             (sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber) ??

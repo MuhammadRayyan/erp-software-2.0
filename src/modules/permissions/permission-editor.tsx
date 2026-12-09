@@ -1,17 +1,9 @@
 "use client";
 
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import {
-  getActionDefinition,
-  getAvailableActionsForModule,
-  getEmptyCapabilities,
-  getModuleDefinition,
-  type ActionKey,
-  type ModuleCapabilities,
-  type ModuleKey,
-} from "@/core/permissions/module-access";
+import { getActionDefinition, getAvailableActionsForModule, getEmptyCapabilities, getModuleDefinition, type ActionKey, type ModuleCapabilities, type ModuleKey } from "@/core/permissions/module-access";
 import { PERMISSION_PRESETS, capabilitiesForPreset, type PermissionPresetId } from "@/core/permissions/permission-presets";
 import { cn } from "@/lib/cn";
 
@@ -98,15 +90,14 @@ export function PermissionEditor({
         const id = `perm-${mod}`;
         return (
           <div key={mod} className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-4">
-            <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5 sm:w-52 sm:shrink-0">
-              <Checkbox
-                id={id}
-                checked={full ? true : enabled ? "indeterminate" : false}
-                disabled={disabled}
-                onCheckedChange={() => setModule(mod, full ? [] : [...available])}
-              />
-              <span className="text-[13px] font-medium text-foreground">{getModuleDefinition(mod)?.label ?? mod}</span>
-            </label>
+            <CheckboxField
+              id={id}
+              className="sm:w-52 sm:shrink-0"
+              checked={full ? true : enabled ? "indeterminate" : false}
+              disabled={disabled}
+              onCheckedChange={() => setModule(mod, full ? [] : [...available])}
+              label={getModuleDefinition(mod)?.label ?? mod}
+            />
             <div className="flex flex-1 flex-wrap gap-1.5 pl-6.5 sm:justify-end sm:pl-0">
               {available.map((action) => {
                 const on = actions.includes(action);

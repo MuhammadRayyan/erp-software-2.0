@@ -42,7 +42,6 @@ const {
 } = await import("../../src/core/permissions/permissions");
 const {
   requirePermission,
-  assertBusinessPermission,
 } = await import("../../src/core/permissions/require-module");
 const {
   inviteBusinessUser,
@@ -364,7 +363,7 @@ test("Granular Capabilities, Sub-Permissions & Extensibility Suite", async (t) =
 
     await assert.rejects(
       async () => {
-        await assertBusinessPermission(businessId, repUserId, "sales", "delete");
+        await requirePermission(businessId, repUserId, "sales", "delete");
       },
       /PERMISSION_DENIED: Action 'delete' on module 'sales' is not permitted/
     );

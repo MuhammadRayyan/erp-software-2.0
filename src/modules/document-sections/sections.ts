@@ -87,12 +87,12 @@ const textSectionSchema = z.object({
   showOnPdf: z.boolean().default(true),
 });
 
-export const contentSectionsSchema = z
+const contentSectionsSchema = z
   .array(z.discriminatedUnion("kind", [tableSectionSchema, textSectionSchema]))
   .max(SECTION_LIMITS.sections, `A document can have up to ${SECTION_LIMITS.sections} sections`)
   .default([]);
 
-export const documentTermsSectionsSchema = z
+const documentTermsSectionsSchema = z
   .array(z.object({ id: idSchema, sourceId: z.string().max(64).nullable().default(null), title: titleSchema, body: richDocSchema }))
   .max(SECTION_LIMITS.terms)
   .default([]);
@@ -118,7 +118,7 @@ export function parseDocumentTermsSections(value: unknown): DocumentTermsSection
 }
 
 /** What is stored: null when there is nothing. */
-export function serializeSections(sections: unknown[] | null | undefined): string | null {
+function serializeSections(sections: unknown[] | null | undefined): string | null {
   return sections && sections.length ? JSON.stringify(sections) : null;
 }
 
@@ -158,7 +158,7 @@ export const documentSectionsShape = {
  * The stored `terms` text: the terms sections as plain text (for e-invoices,
  * emails and custom templates). Input without sections keeps its own text.
  */
-export function documentTermsText(data: { termsSections?: unknown; terms?: string | null }): string | null {
+function documentTermsText(data: { termsSections?: unknown; terms?: string | null }): string | null {
   const fromSections = termsSectionsToPlainText(parseDocumentTermsSections(data.termsSections ?? [])).slice(0, DOCUMENT_TERMS_MAX);
   return fromSections || data.terms?.trim() || null;
 }
@@ -188,7 +188,7 @@ export function documentSectionsInputOf(header?: { contentSections?: unknown; te
 
 const NUMBER = /^[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?$/;
 
-export function parseCellNumber(value: string): number | null {
+function parseCellNumber(value: string): number | null {
   const text = value.trim();
   if (!text || !/\d/.test(text) || !NUMBER.test(text)) return null;
   const number = Number(text.replace(/,/g, ""));
@@ -196,7 +196,7 @@ export function parseCellNumber(value: string): number | null {
 }
 
 /** A column is numeric when it has values and every value is a number. */
-export function isNumericColumn(table: Pick<TableSection, "rows">, index: number): boolean {
+function isNumericColumn(table: Pick<TableSection, "rows">, index: number): boolean {
   const values = table.rows.map((row) => (row.cells[index] ?? "").trim()).filter(Boolean);
   return values.length > 0 && values.every((value) => parseCellNumber(value) !== null);
 }

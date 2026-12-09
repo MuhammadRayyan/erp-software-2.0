@@ -25,9 +25,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-export type SettingBadgeTone = "info" | "success" | "neutral" | "warning";
+type SettingBadgeTone = "info" | "success" | "neutral" | "warning";
 
-export interface SettingEntry {
+interface SettingEntry {
   id: string;
   title: string;
   subtitle: string;
@@ -53,7 +53,7 @@ export interface SettingGroupDef {
 export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   {
     id: "business",
-    category: "Business & Regional",
+    category: "Business & regional",
     shortLabel: "Business",
     description: "Company details, regional calendars, theme, and synchronized display settings.",
     icon: Building2,
@@ -70,10 +70,28 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
       {
         id: "business-profile",
         title: "Business profile",
-        subtitle: "Legal name, address, tax number and logo",
+        subtitle: "Legal name, tax number and registration",
         path: "/settings/business-profile",
         icon: Building2,
-        keywords: "profile company name trading address phone email website logo branding registration trn business profile & branding",
+        keywords: "profile company name trading legal registration trn tax mol wps business profile",
+        hint: "Business",
+      },
+      {
+        id: "business-contact",
+        title: "Contact & address",
+        subtitle: "Email, phone, website and registered address",
+        path: "/settings/business-profile?tab=contact",
+        icon: Building2,
+        keywords: "contact address phone email website emirate city country registered address",
+        hint: "Business",
+      },
+      {
+        id: "business-branding",
+        title: "Branding",
+        subtitle: "Logo and letterhead preview",
+        path: "/settings/business-profile?tab=branding",
+        icon: Building2,
+        keywords: "logo branding letterhead brand image",
         hint: "Business",
       },
       {
@@ -109,7 +127,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   },
   {
     id: "tax-currency",
-    category: "Tax & Currencies",
+    category: "Tax & currencies",
     shortLabel: "Tax & FX",
     description: "UAE FTA VAT compliance, tax rates, foreign exchange currencies, and lock date.",
     icon: Coins,
@@ -164,7 +182,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   },
   {
     id: "documents",
-    category: "Documents & Forms",
+    category: "Documents & forms",
     shortLabel: "Documents",
     description: "Document numbering sequences, PDF templates, standard terms, and custom attributes.",
     icon: FileText,
@@ -228,7 +246,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   },
   {
     id: "communications",
-    category: "Email & Communications",
+    category: "Email & communications",
     shortLabel: "Email",
     description: "Send documents from your own mailbox and choose what customers receive.",
     icon: Mail,
@@ -256,7 +274,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   },
   {
     id: "accounting",
-    category: "Accounting & Rules",
+    category: "Accounting & rules",
     shortLabel: "Accounting",
     description: "Opening balances, suspense reconciliation, and bank statement categorization.",
     icon: Scale,
@@ -292,8 +310,8 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   },
   {
     id: "system",
-    category: "Users & System",
-    shortLabel: "Team & System",
+    category: "Users & system",
+    shortLabel: "Team & system",
     description: "User accounts, role permissions, activity logs, and system health.",
     icon: ShieldCheck,
     items: [
@@ -326,6 +344,17 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         keywords: "activity audit log history user trail tracking actions operations inspection activity & audit log",
         hint: "Audit",
         isPersonal: true,
+      },
+      {
+        id: "activity-log-retention",
+        title: "Activity log retention",
+        subtitle: "How long activity is kept",
+        path: "/settings/activity-log?tab=retention",
+        icon: History,
+        keywords: "activity log retention cleanup prune purge delete old audit history keep days",
+        hint: "Audit",
+        isPersonal: true,
+        requiresAdmin: true,
       },
       {
         id: "system-health",
@@ -390,7 +419,7 @@ export function getVisibleSettingsGroups({
       };
 
       if (item.id === "tax") {
-        resolved.badge = vatRegistered ? "VAT Registered" : "Non-VAT";
+        resolved.badge = vatRegistered ? "VAT registered" : "Non-VAT";
         resolved.tone = vatRegistered ? "success" : "neutral";
       }
 

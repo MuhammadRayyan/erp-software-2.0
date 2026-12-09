@@ -37,7 +37,7 @@ type Values = {
 const COPY = {
   receipt: {
     title: "Record receipt",
-    action: "Record Receipt",
+    action: "Record receipt",
     dateLabel: "Receipt date",
     bankLabel: "Deposit to",
     party: "Customer",
@@ -48,7 +48,7 @@ const COPY = {
   },
   payment: {
     title: "Record payment",
-    action: "Record Payment",
+    action: "Record payment",
     dateLabel: "Payment date",
     bankLabel: "Pay from",
     party: "Supplier",
@@ -284,8 +284,8 @@ export function RecordPaymentSheet({
             </Link>
             <div className="flex gap-2">
               <Button press type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={submitting}>Cancel</Button>
-              <Button type="submit" disabled={!context || submitting} className="gap-1.5">
-                {submitting ? <LoaderCircle className="size-4 animate-spin" /> : <CircleDollarSign className="size-4" />}
+              <Button type="submit" disabled={!context} loading={submitting} className="gap-1.5">
+                <CircleDollarSign className="size-4" />
                 {copy.action}
               </Button>
             </div>

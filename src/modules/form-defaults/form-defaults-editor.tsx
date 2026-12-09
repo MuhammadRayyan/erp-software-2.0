@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { Button } from "@/components/ui/button";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { SaveBar } from "@/components/ui/save-bar";
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { saveFormDefaultsAction } from "@/modules/form-defaults/actions";
 import type { FormDefaultValues } from "@/modules/form-defaults/form-defaults-service";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -32,17 +35,7 @@ function Toggle({
         <Label htmlFor={id} className="text-sm font-medium">{label}</Label>
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
-      <button
-        type="button"
-        id={id}
-        role="switch"
-        aria-checked={checked}
-        disabled={disabled}
-        onClick={() => !disabled && onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-transparent transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${checked ? "bg-primary" : "bg-muted"}`}
-      >
-        <span className={`inline-block size-4 transform rounded-full bg-white shadow transition-transform ${checked ? "translate-x-4" : "translate-x-0.5"}`} />
-      </button>
+      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </div>
   );
 }
@@ -61,17 +54,25 @@ export function FormDefaultsEditor({
 }) {
   const router = useRouter();
   const canEdit = useActionPermission("edit");
-  const [amountsIncludeTax, setAmountsIncludeTax] = useState(initial.amountsIncludeTax ?? true);
-  const [showDiscounts, setShowDiscounts] = useState(initial.showDiscounts ?? false);
-  const [showLineNumber, setShowLineNumber] = useState(initial.showLineNumber ?? false);
-  const [showDescription, setShowDescription] = useState(initial.showDescription ?? true);
-  const [showTaxCode, setShowTaxCode] = useState(initial.showTaxCode ?? true);
-  // Empty = no default (the business's default payment term applies); 0 = due immediately.
-  const [defaultPaymentTermsDays, setDefaultPaymentTermsDays] = useState(
-    initial.defaultPaymentTermsDays === undefined || initial.defaultPaymentTermsDays === null ? "" : String(initial.defaultPaymentTermsDays),
-  );
-  const [defaultNotes, setDefaultNotes] = useState(initial.defaultNotes ?? "");
-  const [defaultTerms, setDefaultTerms] = useState(initial.defaultTerms ?? "");
+  const initialValues = {
+    amountsIncludeTax: initial.amountsIncludeTax ?? true,
+    showDiscounts: initial.showDiscounts ?? false,
+    showLineNumber: initial.showLineNumber ?? false,
+    showDescription: initial.showDescription ?? true,
+    showTaxCode: initial.showTaxCode ?? true,
+    // Empty = no default (the business's default payment term applies); 0 = due immediately.
+    defaultPaymentTermsDays:
+      initial.defaultPaymentTermsDays === undefined || initial.defaultPaymentTermsDays === null ? "" : String(initial.defaultPaymentTermsDays),
+    defaultNotes: initial.defaultNotes ?? "",
+    defaultTerms: initial.defaultTerms ?? "",
+  };
+  const [saved, setSaved] = useState(initialValues);
+  const [values, setValues] = useState(initialValues);
+  const dirty = JSON.stringify(values) !== JSON.stringify(saved);
+  useUnsavedChanges(dirty);
+  const set = <K extends keyof typeof initialValues>(key: K) => (value: (typeof initialValues)[K]) =>
+    setValues((current) => ({ ...current, [key]: value }));
+  const { amountsIncludeTax, showDiscounts, showLineNumber, showDescription, showTaxCode, defaultPaymentTermsDays, defaultNotes, defaultTerms } = values;
   const [saving, setSaving] = useState(false);
 
   const onSave = async () => {
@@ -91,10 +92,11 @@ export function FormDefaultsEditor({
         toast.error(res.error);
         return;
       }
+      setSaved(values);
       toast.success("Form defaults saved.");
       router.refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to save form defaults.");
+    } catch {
+      toast.error("Could not save form defaults. Try again.");
     } finally {
       setSaving(false);
     }
@@ -115,7 +117,7 @@ export function FormDefaultsEditor({
             description="Line prices are entered VAT-inclusive (tax is backed out)."
             checked={amountsIncludeTax}
             disabled={!canEdit}
-            onChange={setAmountsIncludeTax}
+            onChange={set("amountsIncludeTax")}
           />
           <Toggle
             id="showDiscounts"
@@ -123,7 +125,7 @@ export function FormDefaultsEditor({
             description="Display a per-line discount input on the form."
             checked={showDiscounts}
             disabled={!canEdit}
-            onChange={setShowDiscounts}
+            onChange={set("showDiscounts")}
           />
           <Toggle
             id="showLineNumber"
@@ -131,7 +133,7 @@ export function FormDefaultsEditor({
             description="Display a sequential line-number column."
             checked={showLineNumber}
             disabled={!canEdit}
-            onChange={setShowLineNumber}
+            onChange={set("showLineNumber")}
           />
           <Toggle
             id="showDescription"
@@ -139,7 +141,7 @@ export function FormDefaultsEditor({
             description="Display a per-line description input."
             checked={showDescription}
             disabled={!canEdit}
-            onChange={setShowDescription}
+            onChange={set("showDescription")}
           />
           <Toggle
             id="showTaxCode"
@@ -147,29 +149,29 @@ export function FormDefaultsEditor({
             description="Display a per-line tax code selector on the document form."
             checked={showTaxCode}
             disabled={!canEdit}
-            onChange={setShowTaxCode}
+            onChange={set("showTaxCode")}
           />
         </div>
       </div>
 
       {!["stock-adjustment", "delivery-note", "goods-receipt"].includes(formType) && (
         <div className="rounded-lg border border-border bg-surface p-5">
-          <h2 className="text-sm font-semibold">Terms & Timing</h2>
+          <h2 className="text-sm font-semibold">Terms & timing</h2>
           <div className="mt-4 space-y-4">
             <div>
               <div className="flex items-center gap-1.5">
                 <Label htmlFor="defaultPaymentTermsDays" className="text-sm font-medium">Default payment terms (days)</Label>
                 <InfoTip label="About payment terms">How many days after the document date payment is due, e.g. 30 for Net 30, or 0 for due immediately.</InfoTip>
               </div>
-              <input
+              <Input
                 id="defaultPaymentTermsDays"
                 type="number"
                 min="0"
                 max="365"
                 value={defaultPaymentTermsDays}
                 disabled={!canEdit}
-                onChange={(e) => setDefaultPaymentTermsDays(e.target.value)}
-                className="mt-1.5 h-9 w-32 rounded-md border border-border bg-surface px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                onChange={(e) => set("defaultPaymentTermsDays")(e.target.value)}
+                className="mt-1.5 w-32"
               />
             </div>
           </div>
@@ -182,39 +184,32 @@ export function FormDefaultsEditor({
         <div className="mt-4 space-y-4">
           <div>
             <Label htmlFor="defaultNotes" className="text-sm font-medium">Default notes</Label>
-            <textarea
+            <Textarea
               id="defaultNotes"
               value={defaultNotes}
               disabled={!canEdit}
-              onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setDefaultNotes(e.target.value)}
+              onChange={(e) => set("defaultNotes")(e.target.value)}
               rows={3}
-              className="mt-1.5 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              className="mt-1.5"
               placeholder="e.g. Thank you for your business."
             />
           </div>
           <div>
             <Label htmlFor="defaultTerms" className="text-sm font-medium">Default terms</Label>
-            <textarea
+            <Textarea
               id="defaultTerms"
               value={defaultTerms}
               disabled={!canEdit}
-              onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setDefaultTerms(e.target.value)}
+              onChange={(e) => set("defaultTerms")(e.target.value)}
               rows={3}
-              className="mt-1.5 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              className="mt-1.5"
               placeholder="e.g. Payment due within 30 days."
             />
           </div>
         </div>
       </div>}
 
-      <div className="flex justify-end gap-2">
-        <Button press asChild variant="ghost">
-          <Link href={`/b/${businessId}/settings/form-defaults`}>Cancel</Link>
-        </Button>
-        <Button permission="edit" onClick={onSave} disabled={saving}>
-          {saving ? "Saving…" : "Save defaults"}
-        </Button>
-      </div>
+      {canEdit ? <SaveBar dirty={dirty} saving={saving} onSave={onSave} onDiscard={() => setValues(saved)} /> : null}
     </div>
   );
 }

@@ -58,7 +58,6 @@ export function saveTemplateSettings(businessId: string, userId: string, documen
         id: randomUUID(),
         documentType,
         name: documentType,
-        templateJson: JSON.stringify(parsed),  // keep for backward compat until full migration
         settingsJson: JSON.stringify(parsed),
         customHtml: parsed.customHtml,
         updatedAt: now,

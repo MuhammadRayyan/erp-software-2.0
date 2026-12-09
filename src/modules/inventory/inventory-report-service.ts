@@ -1,9 +1,6 @@
 import { getBusinessDb } from "@/core/db/business";
 import { averageUnitCostMicros } from "./inventory-valuation";
-
-function validDate(value?: string) {
-  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
-}
+import { validIsoDate } from "@/core/dates";
 
 export type StockOnHandFilters = { itemId?: string; locationId?: string; activeOnly?: boolean };
 
@@ -36,13 +33,13 @@ export function getInventoryMovementReport(businessId: string, userId: string, f
   const { sqlite } = getBusinessDb(businessId, userId);
   const innerConditions: string[] = [];
   const innerValues: string[] = [];
-  const dateTo = validDate(filters.dateTo);
+  const dateTo = validIsoDate(filters.dateTo);
   if (dateTo) { innerConditions.push("m.date <= ?"); innerValues.push(dateTo); }
   if (filters.itemId) { innerConditions.push("m.item_id = ?"); innerValues.push(filters.itemId); }
   if (filters.locationId) { innerConditions.push("m.location_id = ?"); innerValues.push(filters.locationId); }
   const outerConditions = ["1 = 1"];
   const outerValues: string[] = [];
-  const dateFrom = validDate(filters.dateFrom);
+  const dateFrom = validIsoDate(filters.dateFrom);
   if (dateFrom) { outerConditions.push("movement.date >= ?"); outerValues.push(dateFrom); }
   if (filters.movementType) { outerConditions.push("movement.movement_type = ?"); outerValues.push(filters.movementType); }
   if (filters.projectId) { outerConditions.push("movement.project_id = ?"); outerValues.push(filters.projectId); }

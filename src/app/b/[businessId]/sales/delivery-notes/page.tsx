@@ -10,7 +10,7 @@ import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { LiveRefresh } from "@/components/live-refresh";
 
-export const metadata = { title: "Delivery Notes" };
+export const metadata = { title: "Delivery notes" };
 
 export default async function DeliveryNotesPage({
   params,
@@ -26,10 +26,10 @@ export default async function DeliveryNotesPage({
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Delivery Notes" description="Customer deliveries and moving-average Cost of Sales.">
+      <PageHeader title="Delivery notes" description="Customer deliveries and moving-average cost of sales.">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/delivery-notes/new`}>
-            <Plus className="size-4" /> New Delivery Note
+            <Plus className="size-4" /> New delivery note
           </Link>
         </Button>
       </PageHeader>
@@ -43,10 +43,10 @@ export default async function DeliveryNotesPage({
       ) : (
         <EmptyState
           title="No delivery notes yet"
-          description="Create a delivery from a posted Sales Invoice or directly."
+          description="Create a delivery from a posted sales invoice or directly."
           action={
             <Button permission="create" asChild>
-              <Link href={`/b/${businessId}/sales/delivery-notes/new`}>Create Delivery Note</Link>
+              <Link href={`/b/${businessId}/sales/delivery-notes/new`}>Create delivery note</Link>
             </Button>
           }
         />

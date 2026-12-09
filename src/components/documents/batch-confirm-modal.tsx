@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle, LoaderCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle } from "lucide-react";
 import {
   DialogContent,
   DialogDescription,
@@ -66,10 +66,9 @@ export function BatchConfirmModal({
             type="button"
             variant={confirmTone === "danger" ? "danger" : "primary"}
             onClick={onConfirm}
-            disabled={isPending}
+            loading={isPending}
             className="gap-1.5"
           >
-            {isPending && <LoaderCircle className="size-4 animate-spin" />}
             {confirmLabel}
           </Button>
         </div>

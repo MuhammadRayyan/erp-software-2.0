@@ -1,38 +1,15 @@
 "use client";
 
-import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
-import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { zodResolver } from "@hookform/resolvers/zod";
-
-import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
-import { CustomerEInvoiceNotice } from "@/modules/einvoicing/ui/customer-readiness-notice";
-import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { formatMoney, getCurrencyMinorUnit } from "@/core/format";
-import { saveCreditNoteAction } from "./actions";
-import {
-  creditNoteInputSchema,
-  type CreditNoteInput,
-} from "./credit-note-input";
-import type { CreditNoteStatus } from "./credit-note-service";
-import { CREDIT_NOTE_REASON_CODES } from "@/modules/einvoicing/domain/codelists";
-import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
+import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/documents/note-document-form";
 import { FormSelect } from "@/components/ui/select";
-import {
-  DocumentPricingOptions,
-  LineColumnsMenu,
-  DocumentLineTable,
-  DocumentWorkspaceLayout,
-  IsolatedDocumentTotals,
-  useDocumentColumnVisibility,
-} from "@/components/documents";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import { FieldError } from "@/components/ui/field-error";
-import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
-import { InfoTip } from "@/components/ui/info-tip";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
+import { CREDIT_NOTE_REASON_CODES } from "@/modules/einvoicing/domain/codelists";
+import { CustomerEInvoiceNotice } from "@/modules/einvoicing/ui/customer-readiness-notice";
+import { saveCreditNoteAction } from "./actions";
+import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input";
+import type { CreditNoteStatus } from "./credit-note-service";
 
 type Option = { id: string; name: string };
 type AccountOption = { id: string; name: string };
@@ -60,6 +37,40 @@ const EINVOICE_REASON_OPTIONS = [
   ...CREDIT_NOTE_REASON_CODES.map((reason) => ({ value: reason.code, label: `${reason.code} — ${reason.name}` })),
 ];
 
+const CONFIG: NoteDocumentFormConfig = {
+  basePath: "/sales/credit-notes",
+  headerTitle: "Credit details",
+  party: {
+    field: "customerId",
+    label: "Customer",
+    placeholder: "Choose a customer…",
+    searchPlaceholder: "Search customer…",
+  },
+  invoice: {
+    field: "sourceInvoiceId",
+    label: "Apply to invoice",
+    required: true,
+    placeholder: "Choose a posted invoice…",
+    searchPlaceholder: "Search invoice number…",
+    emptyText: "No creditable posted invoices for customer.",
+    noPartyText: "Select a customer first.",
+    balanceWord: "creditable",
+    maximumLabel: "Maximum credit",
+    maximumInfo: "Any part the invoice no longer owes (for example, already paid) becomes customer credit you can apply or refund.",
+  },
+  dateLabel: "Credit note date",
+  showTaxDate: false,
+  referencePlacement: "bottom",
+  projectMatchesParty: (project, customerId) => {
+    if (!customerId) return true;
+    const cids = project.customerIds;
+    if (cids && cids.length > 0) return cids.includes(customerId);
+    return !project.customerId || project.customerId === customerId;
+  },
+  linesTitle: "Credited items",
+  account: { field: "salesAccountId", ariaLabel: "sales account" },
+};
+
 export function CreditNoteForm({
   businessId,
   noteId,
@@ -85,356 +96,39 @@ export function CreditNoteForm({
   currency: string;
   initial: CreditNoteInput;
 }) {
-  const router = useRouter();
-  const [customerList, setCustomerList] = useState(customers);
-  useEffect(() => {
-    setCustomerList(customers);
-  }, [customers]);
-  const [projectList, setProjectList] = useState(projects);
-  useEffect(() => {
-    setProjectList(projects);
-  }, [projects]);
-  const [serverError, setServerError] = useState("");
-  const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
-    () =>
-      initial.lines[0]?.taxCodeId ||
-      taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id ||
-      taxCodes[0]?.id ||
-      ""
-  );
-  const form = useForm<CreditNoteInput>({
-    resolver: zodResolver(creditNoteInputSchema),
-    defaultValues: initial,
-  });
-  const {
-    register,
-    control,
-    handleSubmit,
-    setError,
-    setValue,
-    getValues,
-    formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
-  } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
-  const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
-  const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
-  const colVis = useDocumentColumnVisibility({ lineTaxCodes: true, lines: initial.lines });
-
-  function duplicateLine(index: number) {
-    const currentLine = getValues(`lines.${index}`);
-    insert(index + 1, { ...currentLine });
-  }
-  function moveLineUp(index: number) {
-    if (index > 0) move(index, index - 1);
-  }
-  function moveLineDown(index: number) {
-    if (index < fields.length - 1) move(index, index + 1);
-  }
-
-  const customerId = useWatch({ control, name: "customerId" });
-  const invoiceId = useWatch({ control, name: "sourceInvoiceId" });
-  const eligibleInvoices = useMemo(
-    () => invoices.filter((invoice) => invoice.customerId === customerId),
-    [customerId, invoices],
-  );
-  const eligibleProjects = useMemo(
-    () =>
-      projectList.filter((project) => {
-        if (!customerId) return true;
-        const cids = (project as any).customerIds as string[] | undefined;
-        if (cids && cids.length > 0) return cids.includes(customerId);
-        return !project.customerId || project.customerId === customerId;
-      }),
-    [customerId, projectList],
-  );
-  const selected = invoices.find((invoice) => invoice.id === invoiceId);
-  const currencyCode =
-    useWatch({ control, name: "currencyCode" }) ||
-    selected?.currencyCode ||
-    currency;
-  const exchangeRateToBase =
-    useWatch({ control, name: "exchangeRateToBase" }) ||
-    selected?.exchangeRateToBase ||
-    "1";
-  const exchangeRateSource =
-    useWatch({ control, name: "exchangeRateSource" }) ||
-    selected?.exchangeRateSource ||
-    "Base";
-  const minorUnit = selected?.minorUnit ?? getCurrencyMinorUnit(currencyCode);
-  const defaultSales = salesAccounts[0]?.id ?? "";
-
-  const customerOptions = useMemo<ComboboxOption[]>(
-    () => customerList.map((c) => ({ value: c.id, label: c.name })),
-    [customerList],
-  );
-  const invoiceOptions = useMemo<ComboboxOption[]>(
-    () =>
-      eligibleInvoices.map((invoice) => ({
-        value: invoice.id,
-        label: invoice.invoiceNumber,
-        badge: `${formatMoney(invoice.balanceMinor, invoice.currencyCode, invoice.minorUnit)} creditable`,
-      })),
-    [eligibleInvoices],
-  );
-  const projectOptions = useMemo<ComboboxOption[]>(
-    () => eligibleProjects.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}`, keywords: [p.code, p.name] })),
-    [eligibleProjects],
-  );
-  const taxOptions = useMemo<ComboboxOption[]>(
-    () => taxCodes.map((t) => ({ value: t.id, label: t.name })),
-    [taxCodes],
-  );
-
-  function updateGlobalTax(newTaxId: string) {
-    if (!newTaxId) return;
-    setGlobalTaxCodeId(newTaxId);
-    const currentLines = getValues("lines") ?? [];
-    currentLines.forEach((_, i) => setValue(`lines.${i}.taxCodeId`, newTaxId, { shouldDirty: true, shouldTouch: true }));
-  }
-
-  async function save(values: CreditNoteInput, intent: "draft" | "post") {
-    setServerError("");
-    const result = await saveCreditNoteAction(
-      businessId,
-      noteId ?? null,
-      values,
-      intent,
-    );
-    applyServerFieldErrors(setError, result.fieldErrors);
-    const sectionError = sectionServerError(result.fieldErrors);
-    if (sectionError) setServerError(sectionError);
-    if (result.error) setServerError(result.error);
-  }
-
-  const cancelHref = noteId
-    ? `/b/${businessId}/sales/credit-notes/${noteId}`
-    : `/b/${businessId}/sales/credit-notes`;
-
-  // Sections have no inline error slot: say what is wrong above the form.
-  function onInvalid(formErrors: Parameters<typeof focusFirstInvalidField>[0]) {
-    const sectionError = sectionFormError(formErrors as Record<string, unknown>);
-    if (sectionError) setServerError(sectionError);
-    focusFirstInvalidField(formErrors);
-  }
-
   return (
-    <>
-    <DocumentWorkspaceLayout
-      serverError={serverError}
-      headerTitle="Credit details"
-      header={
-        <div className="grid gap-4 md:grid-cols-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="customerId" required>Customer</Label>
-            <Controller
-              control={control}
-              name="customerId"
-              render={({ field }) => (
-                <Combobox ref={field.ref}
-                  id="customerId"
-                  ariaLabel="Customer"
-                  ariaInvalid={!!errors.customerId} ariaDescribedBy={errors.customerId ? fieldErrorId("customerId") : undefined}
-                  options={customerOptions}
-                  value={field.value ?? ""}
-                  onValueChange={(next) => {
-                    field.onChange(next);
-                    setValue("sourceInvoiceId", "");
-                    setValue("currencyCode", currency);
-                    setValue("exchangeRateToBase", "1");
-                    setValue("exchangeRateDate", getValues("date"));
-                    setValue("exchangeRateSource", "Base");
-                  }}
-                  placeholder="Choose a customer…"
-                  searchPlaceholder="Search customer..."
-                />
-              )}
-            />
-            {errors.customerId && (
-              <p className="field-error">{errors.customerId.message}</p>
-            )}
-            <CustomerEInvoiceNotice businessId={businessId} customerId={customerId} />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="sourceInvoiceId" required>Apply to invoice</Label>
-            <Controller
-              control={control}
-              name="sourceInvoiceId"
-              render={({ field }) => (
-                <Combobox ref={field.ref}
-                  id="sourceInvoiceId"
-                  ariaLabel="Apply to invoice"
-                  ariaInvalid={!!errors.sourceInvoiceId} ariaDescribedBy={errors.sourceInvoiceId ? fieldErrorId("sourceInvoiceId") : undefined}
-                  options={invoiceOptions}
-                  value={field.value ?? ""}
-                  onValueChange={(next) => {
-                    field.onChange(next);
-                    const invoice = invoices.find((entry) => entry.id === next);
-                    if (!invoice) {
-                      setValue("currencyCode", currency);
-                      setValue("exchangeRateToBase", "1");
-                      setValue("exchangeRateDate", getValues("date"));
-                      setValue("exchangeRateSource", "Base");
-                      return;
-                    }
-                    setValue("currencyCode", invoice.currencyCode);
-                    setValue("exchangeRateToBase", invoice.exchangeRateToBase);
-                    setValue("exchangeRateDate", invoice.exchangeRateDate);
-                    setValue(
-                      "exchangeRateSource",
-                      invoice.exchangeRateSource as "Base" | "Manual" | "CBUAE",
-                    );
-                  }}
-                  placeholder="Choose a posted invoice…"
-                  searchPlaceholder="Search invoice number..."
-                  emptyText={customerId ? "No creditable posted invoices for customer." : "Select a customer first."}
-                />
-              )}
-            />
-            {selected && (
-              <p className="text-xs text-muted-foreground">
-                Maximum credit {formatMoney(selected.balanceMinor, selected.currencyCode, selected.minorUnit)}.{" "}
-                <InfoTip label="About the maximum">Any part the invoice no longer owes (for example, already paid) becomes customer credit you can apply or refund.</InfoTip>
-              </p>
-            )}
-            {errors.sourceInvoiceId && (
-              <p className="field-error">{errors.sourceInvoiceId.message}</p>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="date" required>Credit note date</Label>
-            <Input
-              id="date"
-              type="date"
-              {...register("date")}
-              {...fieldErrorProps("date", errors.date)}
-            />
-            <FieldError name="date" message={errors.date?.message} />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="projectId">
-              Project <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
-            <Controller
-              control={control}
-              name="projectId"
-              render={({ field }) => (
-                <Combobox ref={field.ref}
-                  id="projectId"
-                  ariaLabel="Project"
-                  options={projectOptions}
-                  value={field.value ?? ""}
-                  onValueChange={field.onChange}
-                  allowClear
-                  clearLabel="No project"
-                  placeholder="No project"
-                  searchPlaceholder="Search project..."
-                />
-              )}
-            />
-          </div>
-
-          {currencyCode !== currency && (
-            <div className="md:col-span-3">
-              <span className="inline-flex items-center rounded-md border border-border bg-surface-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground">
-                Foreign currency: {currencyCode} (1 {currencyCode} = {exchangeRateToBase} {currency} · {exchangeRateSource})
-              </span>
-            </div>
-          )}
-        </div>
-      }
-      beforeLines={sectionSlots.beforeLines}
-      afterLines={sectionSlots.afterLines}
-      linesTitle="Credited items"
-      linesActions={<LineColumnsMenu {...colVis.togglesProps} />}
-      lines={
-        <DocumentLineTable
-          register={register}
-          control={control}
-          setValue={setValue}
-          errors={errors}
-          fields={fields}
-          onAppend={(custom) =>
-            append({
-              description: "",
-              quantity: "1",
-              unitPrice: "0.00",
-              discountType: "none",
-              discountValue: "0",
-              salesAccountId: defaultSales,
-              taxCodeId: globalTaxCodeId,
-              projectId: "",
-              ...custom,
-            })
-          }
-          onRemove={remove}
-          onDuplicate={duplicateLine}
-          onMoveUp={moveLineUp}
-          onMoveDown={moveLineDown}
-          accounts={salesAccounts}
-          accountFieldName="salesAccountId"
-          accountAriaLabel="sales account"
-          accountPlaceholder="Choose an account..."
-          taxCodes={taxCodes}
-          projects={eligibleProjects}
-          currencyCode={currencyCode}
-          minorUnit={minorUnit}
-          {...colVis.tableProps}
-        />
-      }
-      bottomLeft={
+    <NoteDocumentForm
+      config={CONFIG}
+      schema={creditNoteInputSchema}
+      businessId={businessId}
+      noteId={noteId}
+      documentStatus={documentStatus}
+      parties={customers}
+      invoices={invoices.map(({ customerId, ...invoice }) => ({ ...invoice, partyId: customerId }))}
+      accounts={salesAccounts}
+      taxCodes={taxCodes}
+      projects={projects}
+      currency={currency}
+      initial={initial}
+      termsOptions={termsOptions}
+      partyNotice={(customerId) => <CustomerEInvoiceNotice businessId={businessId} customerId={customerId} />}
+      extraBottomFields={({ register, control }) => (
         <>
-          <DocumentPricingOptions
-            control={control}
-            defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
-            showAmountsIncludeTaxToggle
-            showDocumentDiscount
-          />
-          <div className="form-section grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="reference">
-                Reference <span className="font-normal text-muted-foreground">(optional)</span>
-              </Label>
-              <Input id="reference" {...register("reference")} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="reason">
-                Reason <span className="font-normal text-muted-foreground">(optional)</span>
-              </Label>
-              <Input id="reason" {...register("reason")} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="einvoiceReasonCode">
-                Credit reason code <span className="font-normal text-muted-foreground">(for e-invoices)</span>
-              </Label>
-              <FormSelect control={control} name="einvoiceReasonCode" id="einvoiceReasonCode" ariaLabel="Credit reason code (for e-invoices)" options={EINVOICE_REASON_OPTIONS} />
-            </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="reason">
+              Reason <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <Input id="reason" {...register("reason")} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="einvoiceReasonCode">
+              Credit reason code <span className="font-normal text-muted-foreground">(for e-invoices)</span>
+            </Label>
+            <FormSelect control={control} name="einvoiceReasonCode" id="einvoiceReasonCode" ariaLabel="Credit reason code (for e-invoices)" options={EINVOICE_REASON_OPTIONS} />
           </div>
         </>
-      }
-      bottomRight={
-        <IsolatedDocumentTotals
-          control={control}
-          taxCodes={taxCodes}
-          currencyCode={currencyCode}
-          minorUnit={minorUnit}
-        />
-      }
-      afterBottom={sectionSlots.termsEditor}
-      footer={
-        <DocumentFormFooter onCancel={() => router.push(cancelHref)} status={documentStatus}>
-          <DocumentSaveButton
-            issued={documentStatus === "posted"}
-            issuedPermission="post"
-            isSubmitting={isSubmitting}
-            onSaveDraft={handleSubmit((values) => save(values, "draft"), onInvalid)}
-            onSaveChanges={handleSubmit((values) => save(values, "post"), onInvalid)}
-          />
-        </DocumentFormFooter>
-      }
+      )}
+      onSave={(values, intent) => saveCreditNoteAction(businessId, noteId ?? null, values, intent)}
     />
-    </>
   );
 }

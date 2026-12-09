@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
@@ -22,9 +23,6 @@ import {
 
 export type TaxActionResult = { error?: string; fieldErrors?: Record<string, string[]>; id?: string };
 
-function message(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
 
 async function requireTaxAdmin(businessId: string) {
   const context = await requirePermission(businessId, "settings", "edit");
@@ -43,7 +41,7 @@ export async function saveTaxSettingsAction(businessId: string, input: unknown):
     revalidatePath(`/b/${businessId}/settings/tax`);
     revalidatePath(`/b/${businessId}/tax/vat`);
     return {};
-  } catch (error) { return { error: message(error, "VAT settings could not be saved.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "VAT settings could not be saved.") }; }
 }
 
 export async function createVatPeriodAction(businessId: string, input: unknown): Promise<TaxActionResult> {
@@ -54,7 +52,7 @@ export async function createVatPeriodAction(businessId: string, input: unknown):
     const id = createVatPeriod(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/tax/vat`);
     return { id };
-  } catch (error) { return { error: message(error, "The VAT period could not be created.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The VAT period could not be created.") }; }
 }
 
 export async function prepareVatPeriodAction(businessId: string, periodId: string): Promise<TaxActionResult> {
@@ -64,7 +62,7 @@ export async function prepareVatPeriodAction(businessId: string, periodId: strin
     revalidatePath(`/b/${businessId}/tax/vat/periods/${periodId}`);
     return {};
   }
-  catch (error) { return { error: message(error, "The VAT period could not be prepared.") }; }
+  catch (error) { return { error: actionErrorMessage(error, "The VAT period could not be prepared.") }; }
 }
 
 export async function addVatAdjustmentAction(businessId: string, periodId: string, input: unknown): Promise<TaxActionResult> {
@@ -75,12 +73,12 @@ export async function addVatAdjustmentAction(businessId: string, periodId: strin
     addVatAdjustment(businessId, user.id, periodId, parsed.data);
     revalidatePath(`/b/${businessId}/tax/vat/periods/${periodId}`);
     return {};
-  } catch (error) { return { error: message(error, "The VAT adjustment could not be added.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The VAT adjustment could not be added.") }; }
 }
 
 export async function finalizeVatPeriodAction(businessId: string, periodId: string): Promise<TaxActionResult> {
   try { const { user } = await requireTaxAdmin(businessId); finalizeVatPeriod(businessId, user.id, periodId); revalidatePath(`/b/${businessId}/tax/vat`); return {}; }
-  catch (error) { return { error: message(error, "The VAT period could not be finalized.") }; }
+  catch (error) { return { error: actionErrorMessage(error, "The VAT period could not be finalized.") }; }
 }
 
 export async function reopenVatPeriodAction(businessId: string, periodId: string, input: unknown): Promise<TaxActionResult> {
@@ -91,7 +89,7 @@ export async function reopenVatPeriodAction(businessId: string, periodId: string
     reopenVatPeriod(businessId, user.id, periodId, parsed.data);
     revalidatePath(`/b/${businessId}/tax/vat`);
     return {};
-  } catch (error) { return { error: message(error, "The VAT period could not be reopened.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The VAT period could not be reopened.") }; }
 }
 
 export async function fileVatPeriodExternallyAction(businessId: string, periodId: string, input: unknown): Promise<TaxActionResult> {
@@ -102,6 +100,6 @@ export async function fileVatPeriodExternallyAction(businessId: string, periodId
     markVatPeriodFiledExternally(businessId, user.id, periodId, parsed.data);
     revalidatePath(`/b/${businessId}/tax/vat`);
     return {};
-  } catch (error) { return { error: message(error, "The external filing record could not be saved.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The external filing record could not be saved.") }; }
 }
 

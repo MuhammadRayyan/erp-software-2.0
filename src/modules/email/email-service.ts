@@ -2,10 +2,8 @@ import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { getBusinessAccess, hasActionPermission } from "@/core/permissions/permissions";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
-import { desc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { sentEmails } from "@/core/db/business-schema";
 import { getEmailDriver, joinMailboxes } from "./email-driver";
 import { openSecret } from "@/core/security/secret-box";
 import type {
@@ -322,7 +320,3 @@ export function parseRecipientList(raw: string): EmailRecipient[] {
   }
   return out;
 }
-
-// Re-export for callers that want the drizzle handle directly (e.g. for
-// ad-hoc queries by other modules).
-export { sentEmails, eq, desc };

@@ -5,7 +5,7 @@ import { getBusinessTodayIso } from "@/core/format";
 
 export type { StatementOptions, AgingBuckets };
 
-export type SupplierStatementRow = {
+type SupplierStatementRow = {
   date: string;
   entry_number: string;
   source_type: string;

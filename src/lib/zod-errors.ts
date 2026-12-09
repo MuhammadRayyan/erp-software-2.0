@@ -16,3 +16,11 @@ export function formatZodFieldErrors(error: z.ZodError): Record<string, string[]
   }
   return fieldErrors;
 }
+
+/**
+ * The failure result for an action whose input did not parse: the first issue
+ * as the message (small forms show only that), every issue in `fieldErrors`.
+ */
+export function zodActionError(error: z.ZodError, fallback = "Check the highlighted fields."): { error: string; fieldErrors: Record<string, string[]> } {
+  return { error: error.issues[0]?.message ?? fallback, fieldErrors: formatZodFieldErrors(error) };
+}

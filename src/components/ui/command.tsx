@@ -24,7 +24,7 @@ Command.displayName = CommandPrimitive.displayName;
 export function CommandDialog({
   open,
   onOpenChange,
-  title = "Command Palette",
+  title = "Command palette",
   shouldFilter = true,
   loop = true,
   children,

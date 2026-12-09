@@ -6,7 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/cn";
 
 /** The query parameter that holds the open settings tab. */
-export const SETTINGS_TAB_PARAM = "tab";
+const SETTINGS_TAB_PARAM = "tab";
 
 export interface SettingsTab {
   value: string;

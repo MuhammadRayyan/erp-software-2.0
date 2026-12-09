@@ -1,12 +1,9 @@
 import { formatDate, formatMoney } from "@/core/format";
-import type { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { defaultDocumentSubject, type DocumentEmailContext } from "./email-template";
 import { DEFAULT_TEMPLATES, getEmailTemplate, interpolateEmailTemplate } from "./email-template-service";
 import { textToEmailHtml } from "./email-layout";
 import { defaultSignatureHtml, getEmailStyle, resolveEmailSignature } from "./email-signature-service";
 import type { EmailStyle } from "./email-layout";
-
-export type InvoiceRecord = NonNullable<Awaited<ReturnType<typeof getInvoice>>>;
 
 export type DocumentEmailSourceData = {
   currencyCode: string;

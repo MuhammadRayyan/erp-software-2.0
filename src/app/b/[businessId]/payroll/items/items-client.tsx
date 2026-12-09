@@ -2,12 +2,8 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel,
-} from "@tanstack/react-table/legacy";
+import { useTable } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { Plus, MoreHorizontal, FileEdit, CheckCircle2, Ban } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
@@ -37,7 +33,7 @@ interface ItemsClientProps {
 
 const ITEM_COLUMN_LABELS: Record<string, string> = {
   type: "Type",
-  accountName: "GL Account",
+  accountName: "GL account",
   description: "Description",
   isActive: "Status",
 };
@@ -121,7 +117,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
     () => [
       {
         accessorKey: "name",
-        header: "Item Name",
+        header: "Item name",
         cell: ({ row }: { row: { original: PayslipItemRecord } }) => (
           <button
             type="button"
@@ -147,14 +143,14 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
       },
       {
         accessorKey: "accountName",
-        header: "GL Account",
+        header: "GL account",
         cell: ({ row }: { row: { original: PayslipItemRecord } }) => (
           <span className="font-medium text-foreground">{row.original.accountName || row.original.accountId}</span>
         ),
       },
       {
         accessorKey: "description",
-        header: "Default Description",
+        header: "Default description",
         cell: ({ row }: { row: { original: PayslipItemRecord } }) => (
           <span className="text-xs text-muted-foreground">{row.original.description || "—"}</span>
         ),
@@ -195,19 +191,19 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
                       setDialogOpen(true);
                     }}
                   >
-                    <FileEdit className="size-4 text-muted-foreground" /> Edit Item
+                    <FileEdit className="size-4 text-muted-foreground" /> Edit item
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem permission="edit" onClick={() => handleToggleItemActive(item)}>
                     {item.isActive ? (
                       <>
                         <Ban className="size-4 text-danger" />
-                        <span className="text-danger">Mark Inactive</span>
+                        <span className="text-danger">Mark inactive</span>
                       </>
                     ) : (
                       <>
                         <CheckCircle2 className="size-4 text-success" />
-                        <span className="text-success">Mark Active</span>
+                        <span className="text-success">Mark active</span>
                       </>
                     )}
                   </DropdownMenuItem>
@@ -224,13 +220,11 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
   const { pagination, paginationInfo } = buildPagination(filteredItems.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: filteredItems,
     columns,
     state: { sorting, pagination, columnVisibility: colVisibility },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const earningsCount = useMemo(() => filteredItems.filter((i) => i.type === "earnings").length, [filteredItems]);
@@ -243,7 +237,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
   return (
     <>
       <PageHeader
-        title="Payslip Items"
+        title="Payslip items"
         description="Earnings and deductions used on payslips, and the accounts they post to."
       >
         <Button
@@ -253,7 +247,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
             setDialogOpen(true);
           }}
         >
-          <Plus className="size-4" /> New Item
+          <Plus className="size-4" /> New item
         </Button>
       </PageHeader>
 
@@ -261,7 +255,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
         <SearchInput
           value={query}
           onChange={(v) => setFilter("q", v)}
-          placeholder="Search item name, GL account..."
+          placeholder="Search item name, GL account…"
           ariaLabel="Search compensation items"
         />
         <ToolbarSelect

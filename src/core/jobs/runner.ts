@@ -22,7 +22,7 @@ import { claimDueJobs, completeJob, failJob, nextDueAt, type ClaimedJob } from "
  * - Several Node processes may run it: claims use a lease in an IMMEDIATE
  *   transaction, so a job runs once; an expired lease is picked up again.
  */
-export type JobContext = { sqlite: Database.Database; businessId: string; job: ClaimedJob };
+type JobContext = { sqlite: Database.Database; businessId: string; job: ClaimedJob };
 export type JobHandler = (context: JobContext) => Promise<void> | void;
 
 // Next.js may load this module once per route bundle (instrumentation, server
@@ -143,10 +143,4 @@ export function startBackgroundRunner() {
   if (current.timer || process.env.ERP_BACKGROUND_JOBS === "off") return;
   current.timer = setInterval(() => void runBackgroundTick(), TICK_MS);
   current.timer.unref?.();
-}
-
-export function stopBackgroundRunner() {
-  const current = state();
-  if (current.timer) clearInterval(current.timer);
-  current.timer = null;
 }

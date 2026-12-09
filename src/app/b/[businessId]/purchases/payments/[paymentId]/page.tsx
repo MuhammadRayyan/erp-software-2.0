@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { findChequeForSettlement } from "@/modules/banking/pdc-service";
 import { notFound } from "next/navigation";
@@ -43,7 +44,7 @@ export default async function SupplierPaymentViewPage({
     ...(record.allocations.length > 0
       ? [{
           key: "invoices",
-          label: record.allocations.length === 1 ? "Purchase Invoice" : "Purchase Invoices",
+          label: record.allocations.length === 1 ? "Purchase invoice" : "Purchase invoices",
           documentNumber:
             record.allocations.length === 1
               ? record.allocations[0].internal_number
@@ -57,7 +58,7 @@ export default async function SupplierPaymentViewPage({
       : []),
     {
       key: "payment",
-      label: "Supplier Payment",
+      label: "Supplier payment",
       documentNumber: number,
       statusLabel: status,
       state: "current",
@@ -90,16 +91,18 @@ export default async function SupplierPaymentViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Supplier Payments", href: `/b/${businessId}/purchases/payments` },
+          { label: "Supplier payments", href: `/b/${businessId}/purchases/payments` },
           { label: number },
         ]}
       />
-      <div className="mb-6 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="page-title tabular">{number}</h1>
-            <StatusBadge status={status} />
-          </div>
+      <PageHeader
+        stacked
+        title={number}
+        titleClassName="tabular"
+        badges={<>
+          <StatusBadge status={status} />
+        </>}
+        meta={<>
           <p className="mt-2 font-medium">
             <Link href={`/b/${businessId}/suppliers/${String(payment.supplier_id)}`} className="hover:text-primary hover:underline transition-colors">
               {String(payment.supplier_name)}
@@ -114,9 +117,10 @@ export default async function SupplierPaymentViewPage({
               Bank {formatMoney(Number(payment.base_amount_minor), access.business.currency)} at 1 {String(payment.currency_code)} = {String(payment.exchange_rate_to_base)} {access.business.currency} · Realized FX {formatMoney(Number(payment.realized_fx_amount_minor), access.business.currency)}
             </p>
           )}
-        </div>
+        </>}
+      >
         <SupplierPaymentViewActions businessId={businessId} paymentId={paymentId} paymentNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.internal_number)} />
-      </div>
+      </PageHeader>
       {(record.allocations.length > 0 || Boolean(primaryJournal)) && (
         <DocumentFlowStepper steps={flowSteps} className="no-print" />
       )}
@@ -152,7 +156,7 @@ export default async function SupplierPaymentViewPage({
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Bank / Cash account</dt>
+            <dt className="text-xs text-muted-foreground">Bank / cash account</dt>
             <dd className="mt-1">
               {String(payment.bank_account_name)}
             </dd>
@@ -183,7 +187,7 @@ export default async function SupplierPaymentViewPage({
               <table className="data-table min-w-table-md">
                 <thead>
                   <tr>
-                    <th>Purchase Invoice</th>
+                    <th>Purchase invoice</th>
                     <th className="text-right!">Foreign allocated</th>
                     <th className="text-right!">Base carrying released</th>
                     <th>Status</th>
@@ -225,7 +229,7 @@ export default async function SupplierPaymentViewPage({
           <h2 className="text-sm font-semibold">Banking</h2>
           <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-3">
             <div>
-              <dt className="text-xs text-muted-foreground">Bank Account</dt>
+              <dt className="text-xs text-muted-foreground">Bank account</dt>
               <dd className="mt-1">
                 {banking?.bank_account_id && access.modules.includes("banking") ? (
                   <Link href={`/b/${businessId}/banking/accounts/${banking.bank_account_id}`} className="font-medium text-primary hover:underline">

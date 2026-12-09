@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
 import { eq } from "drizzle-orm";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
@@ -7,7 +8,7 @@ import { users } from "@/core/db/system-schema";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { listBusinessUsers } from "@/core/permissions/membership-service";
 
-export type ActivityAction =
+type ActivityAction =
   | "created"
   | "updated"
   | "posted"
@@ -61,7 +62,7 @@ export interface ActivityLogFilters {
   offset?: number;
 }
 
-export interface ActivityLogMetrics {
+interface ActivityLogMetrics {
   totalCount: number;
   createdCount: number;
   postedCount: number;
@@ -446,10 +447,7 @@ export function updateActivityLogSettings(
   requestingUserId: string,
   input: { retentionEnabled: boolean; retentionDays: number },
 ): ActivityLogSettings {
-  const access = getBusinessAccess(businessId, requestingUserId);
-  if (!access || access.membership.role !== "administrator") {
-    throw new Error("ADMIN_REQUIRED");
-  }
+  assertBusinessAdministrator(businessId, requestingUserId);
 
   const days = Math.min(Math.max(Number(input.retentionDays) || 90, 7), 3650);
   const enabled = Boolean(input.retentionEnabled);
@@ -503,10 +501,7 @@ export function runActivityLogCleanup(
   requestingUserId: string,
   overrideDays?: number,
 ): { deletedCount: number; cutoffDate: string; lastCleanupAt: string } {
-  const access = getBusinessAccess(businessId, requestingUserId);
-  if (!access || access.membership.role !== "administrator") {
-    throw new Error("ADMIN_REQUIRED");
-  }
+  assertBusinessAdministrator(businessId, requestingUserId);
 
   const sqlite = getBusinessDb(businessId, requestingUserId).sqlite;
   const currentSettings = getActivityLogSettings(businessId, requestingUserId);

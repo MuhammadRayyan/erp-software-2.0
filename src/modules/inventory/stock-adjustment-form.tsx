@@ -5,7 +5,6 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LoaderCircle } from "lucide-react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
@@ -37,7 +36,7 @@ type Project = { id: string; code: string; name: string };
 const REASON_OPTIONS = [
   { value: "Stock count correction", label: "Stock count correction" },
   { value: "Damaged", label: "Damaged" },
-  { value: "Opening Balance", label: "Opening Balance" },
+  { value: "Opening Balance", label: "Opening balance" },
   { value: "Other", label: "Other" },
 ];
 
@@ -129,7 +128,7 @@ export function StockAdjustmentForm({
             <FieldError name="locationId" message={errors.locationId?.message} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="itemId" required>Inventory Item</Label>
+            <Label htmlFor="itemId" required>Inventory item</Label>
             <Controller
               control={control}
               name="itemId"
@@ -187,7 +186,7 @@ export function StockAdjustmentForm({
               <Input id="unitCost" inputMode="decimal" {...register("unitCost")} {...fieldErrorProps("unitCost", errors.unitCost)} />
               <FieldError name="unitCost" message={errors.unitCost?.message} />
               <p className="text-xs text-muted-foreground">
-                Required for Opening Balance. Normal adjustments use current average cost.
+                Required for opening balance. Normal adjustments use current average cost.
               </p>
             </div>
           )}
@@ -220,7 +219,7 @@ export function StockAdjustmentForm({
             <Label htmlFor="notes">
               Notes
             </Label>
-            <Textarea id="notes" rows={2} placeholder="Reason for inventory adjustment / discrepancy notes..." {...register("notes")} {...fieldErrorProps("notes", errors.notes)} />
+            <Textarea id="notes" rows={2} placeholder="Reason for inventory adjustment / discrepancy notes…" {...register("notes")} {...fieldErrorProps("notes", errors.notes)} />
             <FieldError name="notes" message={errors.notes?.message} />
           </div>
         </div>
@@ -230,11 +229,10 @@ export function StockAdjustmentForm({
         {status === "posted" ? (
           <Button permission={["save", "post"]}
             type="button"
-            disabled={isSubmitting}
+            loading={isSubmitting}
             onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}
           >
-            {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}
-            Update Posted Adjustment
+            Update posted adjustment
           </Button>
         ) : (
           <div className="flex gap-2">
@@ -248,11 +246,10 @@ export function StockAdjustmentForm({
             </Button>
             <Button permission={["save", "post"]}
               type="button"
-              disabled={isSubmitting}
+              loading={isSubmitting}
               onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}
             >
-              {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}
-              Post Adjustment
+              Post adjustment
             </Button>
           </div>
         )}

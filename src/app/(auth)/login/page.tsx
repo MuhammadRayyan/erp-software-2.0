@@ -1,28 +1,12 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
 import { redirect } from "next/navigation";
-import { AlertTriangle, CheckCircle2, Download } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
+import { Callout } from "@/components/ui/callout";
 import { getCurrentSession } from "@/core/auth/session";
 import { isSetupComplete } from "@/core/auth/setup-service";
 import { LoginForm } from "./login-form";
 
 export const metadata = { title: "Sign in" };
-
-/** Served from public/downloads when a source archive is present (delivery convenience; auto-hides otherwise). */
-function getSourceArchiveUrl(): string | null {
-  try {
-    if (existsSync(path.join(process.cwd(), "public", "downloads", "uae-manager-source.zip"))) {
-      return "/downloads/uae-manager-source.zip";
-    }
-    if (existsSync(path.join(process.cwd(), "public", "downloads", "ledgerly-erp-v2.1.1-source.zip"))) {
-      return "/downloads/ledgerly-erp-v2.1.1-source.zip";
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 /** Same-origin paths only: rejects //host, /\host, control characters and anything that resolves elsewhere. */
 function safeRedirect(url?: string): string {
@@ -53,7 +37,6 @@ export default async function LoginPage({
   const showSuspendedNotice = params.suspended === "1";
   const showResetSuccess = params.reset === "1";
   const showRegisteredSuccess = params.registered === "1";
-  const sourceArchiveUrl = getSourceArchiveUrl();
   return (
     <main className="grid min-h-dvh place-items-center p-4 sm:p-8">
       <div className="grid w-full max-w-[980px] overflow-hidden rounded-xl border border-border bg-surface-raised shadow-2xl dark:shadow-none md:grid-cols-[1.05fr_0.95fr]">
@@ -78,63 +61,33 @@ export default async function LoginPage({
           <div className="mx-auto w-full max-w-sm">
             <BrandMark className="mb-10 md:hidden" />
             {showSetupSuccess && (
-              <div className="mb-6 flex items-start gap-3 rounded-lg border border-success/20 bg-success/10 p-3.5 text-xs text-success">
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
-                <div>
-                  <strong className="font-semibold">Super-Admin Setup Complete</strong>
-                  <p className="mt-0.5 text-muted-foreground">
-                    Your platform root account is active. Sign in below using your master credentials.
-                  </p>
-                </div>
-              </div>
+              <Callout tone="success" icon={CheckCircle2} className="mb-6">
+                <strong className="font-semibold">Super admin setup complete</strong>
+                <p className="mt-0.5 text-muted-foreground">Your platform root account is active. Sign in below using your master credentials.</p>
+              </Callout>
             )}
             {showResetSuccess && (
-              <div className="mb-6 flex items-start gap-3 rounded-lg border border-success/20 bg-success/10 p-3.5 text-xs text-success">
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
-                <div>
-                  <strong className="font-semibold">Password Reset Successful</strong>
-                  <p className="mt-0.5 text-muted-foreground">
-                    Your new password has been set. Please sign in with your updated credentials.
-                  </p>
-                </div>
-              </div>
+              <Callout tone="success" icon={CheckCircle2} className="mb-6">
+                <strong className="font-semibold">Password reset successful</strong>
+                <p className="mt-0.5 text-muted-foreground">Your new password has been set. Please sign in with your updated credentials.</p>
+              </Callout>
             )}
             {showRegisteredSuccess && (
-              <div className="mb-6 flex items-start gap-3 rounded-lg border border-success/20 bg-success/10 p-3.5 text-xs text-success">
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
-                <div>
-                  <strong className="font-semibold">Account Setup Complete</strong>
-                  <p className="mt-0.5 text-muted-foreground">
-                    Your account registration is verified. Sign in below to enter your workspace.
-                  </p>
-                </div>
-              </div>
+              <Callout tone="success" icon={CheckCircle2} className="mb-6">
+                <strong className="font-semibold">Account setup complete</strong>
+                <p className="mt-0.5 text-muted-foreground">Your account registration is verified. Sign in below to enter your workspace.</p>
+              </Callout>
             )}
             {showSuspendedNotice && (
-              <div className="mb-6 flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/10 p-3.5 text-xs text-warning">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-                <div>
-                  <strong className="font-semibold">Account Suspended</strong>
-                  <p className="mt-0.5 text-muted-foreground">
-                    This account has been suspended by the platform administrator. Access has been temporarily restricted.
-                  </p>
-                </div>
-              </div>
+              <Callout tone="warning" icon={AlertTriangle} className="mb-6">
+                <strong className="font-semibold">Account suspended</strong>
+                <p className="mt-0.5 text-muted-foreground">This account has been suspended by the platform administrator. Access has been temporarily restricted.</p>
+              </Callout>
             )}
             <LoginForm redirectTo={redirectTo} initialEmail={params.email || ""} />
             <p className="mt-7 text-center text-xs leading-5 text-muted-foreground">
               UAE Manager · Your business data stays private.
             </p>
-            {sourceArchiveUrl ? (
-              <a
-                href={sourceArchiveUrl}
-                download
-                className="group mx-auto mt-3 flex min-h-11 w-fit items-center gap-2 rounded-md border border-border bg-surface-raised px-4 py-2 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              >
-                <Download className="size-3.5 text-muted-foreground transition-colors group-hover:text-foreground" aria-hidden="true" />
-                Download source archive (.zip)
-              </a>
-            ) : null}
           </div>
         </section>
       </div>

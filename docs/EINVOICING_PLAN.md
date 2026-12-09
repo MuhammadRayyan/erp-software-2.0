@@ -1,6 +1,6 @@
 # E-Invoicing (UAE PINT AE) — Phase 0 and Phase 1 Plan
 
-Status: Phase 0 complete (2026-11-28), including D3 (category-level VAT) and the quality changes applied across modules; verified by the owner and released to production. Release-check fixes (schema v51–v52) released 2026-11-29; production is at business schema v52. **Phase 1 (mock provider, schema v53)**: built 2026-11-29, UI rework 2026-11-30; tested by the owner on the dev server and released to production 2026-11-30. What was built and where it departs from this plan: section 6.6; verification checklist: 6.7. Written 2026-11-27.
+Status: Phase 0 complete (2026-11-28), including D3 (category-level VAT) and the quality changes applied across modules; verified by the owner and released to production. Release-check fixes (schema v51–v52) released 2026-11-29. **Phase 1 (mock provider, schema v53)**: built 2026-11-29, UI rework 2026-11-30; tested by the owner on the dev server and released to production 2026-11-30. The code has since moved on (business schema v64 as of 2026-12-08); Phase 2–4 in section 7 are not started. What was built and where it departs from this plan: section 6.6; verification checklist: 6.7. Written 2026-11-27.
 Sources: OpenPeppol PINT AE 1.0.4 spec pages and `resources.zip`, MoF E-Invoicing Guidelines v1.0 (23 Feb 2026), Ministerial Decision 243/2025, a code trace of this repo, and the removed module at `git show 5cf329e^:src/modules/einvoicing/`.
 
 **How to use this plan.** This is a direction, not a set of hard rules. Before implementing any step, re-check the current code and the current spec, research how the step is best done for this app and its future, and choose the better approach if one is found. Where the implementation departs from this plan, update the plan and note why. The parts that are fixed are the recorded owner decisions in section 8 and the legal requirements of the spec; column names, file layout, step order and technical choices are proposals.
@@ -292,7 +292,7 @@ Phase 0 shows no e-invoicing feature yet, but it changes everyday screens. Check
 - [ ] *Units of Measure*: each unit has an e-invoice (UN/ECE) code picker and a "Needs code" badge when missing; one unit is the default (`ea`); a unit without a code cannot be activated; a used or default unit cannot be deleted.
 - [ ] *Tax codes*: exempt codes offer an exemption reason (DL8.46.x).
 - [ ] *Bank accounts*: IBAN field, validated (UAE: AE + 21 digits).
-- [ ] *Users & access*: the new module "E-Invoicing" with View / Submit / Configure appears in permission editing.
+- [ ] *Users & permissions*: the new module "E-Invoicing" with View / Submit / Configure appears in permission editing.
 
 **Customers and suppliers**
 - [ ] Forms: TRN (validated for the UAE, free text for foreign tax ids), legal name, structured address (lines, city, country, emirate, postal code), delivery address shown only when different, collapsible *E-invoicing* section (registration number/type/authority, electronic address with "auto from TRN" and quick choices, buyer reference and customer type for customers).
@@ -455,7 +455,7 @@ Built on `feat/einvoicing-phase-1`; one migration, **v53** (`einvoicing_phase1_o
 **Setup**
 - [ ] Business profile has a registration (trade licence) number and a UAE address with emirate; VAT settings mark the business VAT registered with a valid TRN (15 digits, starts 1, ends 03).
 - [ ] *Settings › E-invoicing*: enable, environment **Mock**, registration type and authority, default payment method (and a bank account with IBAN for credit transfer). The "Your business on e-invoices" card shows **Ready**; the validator shows "installed" on a server where the artefacts were fetched.
-- [ ] *Users & access*: a user without E-Invoicing "Submit" sees the E-invoice tab but no send buttons; without "View" the tab, header badge, list column and register are hidden.
+- [ ] *Users & permissions*: a user without E-Invoicing "Submit" sees the E-invoice tab but no send buttons; without "View" the tab, header badge, list column and register are hidden.
 
 **Documents**
 - [ ] Post an invoice for a complete UAE customer: the header shows "E-invoice: Ready"; the **E-invoice** tab shows *Ready to send*, type "Tax invoice", "Report by" date with "in N days"; *Technical details* shows the official check **Passed**; **Download XML** works. A reload keeps the tab open (`?tab=einvoice`).

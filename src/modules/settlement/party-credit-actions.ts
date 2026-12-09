@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/core/permissions/require-module";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
@@ -30,7 +31,7 @@ function revalidateCredit(businessId: string, side: PartySide) {
 }
 
 function failure(error: unknown, fallback: string): PartyCreditActionResult {
-  return { error: error instanceof Error ? error.message : fallback };
+  return { error: actionErrorMessage(error, fallback) };
 }
 
 function sideOf(value: unknown): PartySide {

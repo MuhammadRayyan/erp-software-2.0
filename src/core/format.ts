@@ -55,6 +55,11 @@ export function formatMajorMoney(major?: string | number | null, currency = "AED
   }
 }
 
+/**
+ * The canonical minor-units → plain decimal string conversion ("-12.50",
+ * "1000", "3.250"): exact Decimal arithmetic, always `minorUnit` fraction
+ * digits, no grouping or currency code. `minorUnit` wins over `currency`.
+ */
 export function minorToDecimalString(minor: number = 0, currency = "AED", minorUnit?: number): string {
   const resolvedMinorUnit = minorUnit ?? knownMinorUnits[currency.toUpperCase()] ?? 2;
   return new Decimal(minor).div(new Decimal(10).pow(resolvedMinorUnit)).toFixed(resolvedMinorUnit);
@@ -147,11 +152,6 @@ export function formatRelativeOpened(value: string | null) {
   if (days <= 0) return "Last opened today";
   if (days === 1) return "Last opened yesterday";
   return `Last opened ${days} days ago`;
-}
-
-export const EMPTY_CELL = "—";
-export function formatOptional(value?: string | null): string {
-  return value ?? EMPTY_CELL;
 }
 
 export function formatBytes(bytes?: number | null): string {

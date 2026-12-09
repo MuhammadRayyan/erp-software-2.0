@@ -10,7 +10,7 @@ type PostedPurchaseInvoiceLine = { expenseAccountId: string; taxCodeId: string; 
 
 
 
-export function buildJournalForPurchaseInvoice(sqlite: Database.Database, invoice: PostedPurchaseInvoice, invoiceLines: PostedPurchaseInvoiceLine[]) {
+function buildJournalForPurchaseInvoice(sqlite: Database.Database, invoice: PostedPurchaseInvoice, invoiceLines: PostedPurchaseInvoiceLine[]) {
   const convertedLines = convertDocumentLinesToBase(invoiceLines, invoice.rate).lines;
   const settings = sqlite.prepare(`SELECT accounts_payable_account_id, input_vat_account_id, vat_output_account_id FROM business_accounting_settings WHERE id = 'default'`).get() as { accounts_payable_account_id: string; input_vat_account_id: string; vat_output_account_id: string | null } | undefined;
   if (!settings?.accounts_payable_account_id) throw new Error("Accounts Payable account is not configured.");

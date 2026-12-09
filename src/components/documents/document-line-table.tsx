@@ -41,12 +41,12 @@ export interface DocumentLineItemOption {
   inventoryAssetAccountId?: string;
 }
 
-export interface DocumentLineAccountOption {
+interface DocumentLineAccountOption {
   id: string;
   name: string;
 }
 
-export interface DocumentLineProjectOption {
+interface DocumentLineProjectOption {
   id: string;
   name: string;
   code?: string;
@@ -543,7 +543,7 @@ export function DocumentLineTable({
                 "w-full min-w-0 text-xs h-8 px-2",
                 lineError?.description && "border-destructive focus-visible:ring-destructive"
               )}
-              placeholder="Description..."
+              placeholder="Description…"
               {...register(`lines.${index}.description`)}
               onKeyDown={(e) => handleKeyDown(e, "description")}
             />
@@ -593,7 +593,7 @@ export function DocumentLineTable({
     // 5. Rate / Unit Price
     cols.push({
       id: "unitPrice",
-      header: "Unit Price",
+      header: "Unit price",
       width: "116px",
       minWidth: "108px",
       align: "right",
@@ -699,7 +699,7 @@ export function DocumentLineTable({
                     value={String(field.value ?? "")}
                     onValueChange={(nextValue) => field.onChange(nextValue)}
                     placeholder={accountPlaceholder ?? "Select account"}
-                    searchPlaceholder="Search account..."
+                    searchPlaceholder="Search account…"
                     emptyText="No accounts found."
                     size="sm"
                     ariaLabel={`Line ${index + 1} ${resolvedAccountAria}`}
@@ -718,7 +718,7 @@ export function DocumentLineTable({
                   setValue?.(`lines.${index}.${accountField}`, nextValue, { shouldDirty: true })
                 }
                 placeholder={accountPlaceholder ?? "Select account"}
-                searchPlaceholder="Search account..."
+                searchPlaceholder="Search account…"
                 emptyText="No accounts found."
                 size="sm"
                 ariaLabel={`Line ${index + 1} ${resolvedAccountAria}`}
@@ -761,7 +761,7 @@ export function DocumentLineTable({
                     value={String(field.value ?? "")}
                     onValueChange={(nextValue) => field.onChange(nextValue)}
                     placeholder="Tax code"
-                    searchPlaceholder="Search VAT code..."
+                    searchPlaceholder="Search VAT code…"
                     emptyText="No tax codes found."
                     size="sm"
                     ariaLabel={`Line ${index + 1} tax code`}
@@ -780,7 +780,7 @@ export function DocumentLineTable({
                   setValue?.(`lines.${index}.taxCodeId`, nextValue, { shouldDirty: true })
                 }
                 placeholder="Tax code"
-                searchPlaceholder="Search VAT code..."
+                searchPlaceholder="Search VAT code…"
                 emptyText="No tax codes found."
                 size="sm"
                 ariaLabel={`Line ${index + 1} tax code`}
@@ -820,7 +820,7 @@ export function DocumentLineTable({
                   placeholder="Default"
                   clearLabel="Default"
                   allowClear
-                  searchPlaceholder="Search project..."
+                  searchPlaceholder="Search project…"
                   emptyText="No projects found."
                   size="sm"
                   ariaLabel={`Line ${index + 1} project`}
@@ -840,7 +840,7 @@ export function DocumentLineTable({
               placeholder="Default"
               clearLabel="Default"
               allowClear
-              searchPlaceholder="Search project..."
+              searchPlaceholder="Search project…"
               emptyText="No projects found."
               size="sm"
               ariaLabel={`Line ${index + 1} project`}

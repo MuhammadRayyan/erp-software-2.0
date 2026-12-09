@@ -2,11 +2,8 @@
 
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { debounce, useQueryStates } from "nuqs";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-} from "@tanstack/react-table/legacy";
-import type { RowSelectionState } from "@tanstack/react-table";
+import { useTable, type RowSelectionState } from "@tanstack/react-table";
+import { serverListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
 import { DensityToggle } from "@/components/density-toggle";
 import { ExportCsvButton } from "@/components/export-csv-button";
@@ -46,7 +43,7 @@ export type CashDocumentBatchConfig<TRow> = {
 
 const CASH_DOC_STATUS_LABELS: Record<string, string> = {
   posted: "Posted",
-  pending_approval: "Pending Approval",
+  pending_approval: "Pending approval",
   draft: "Draft",
   void: "Void",
 };
@@ -54,7 +51,7 @@ const CASH_DOC_STATUS_LABELS: Record<string, string> = {
 const CASH_DOC_STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
   { value: "posted", label: "Posted" },
-  { value: "pending_approval", label: "Pending Approval" },
+  { value: "pending_approval", label: "Pending approval" },
   { value: "draft", label: "Draft" },
   { value: "void", label: "Void" },
 ];
@@ -147,6 +144,7 @@ export function CashDocumentTable<TRow extends { id: string }>({
   });
 
   const table = useTable({
+    features: serverListTableFeatures,
     data: rows,
     columns: tableColumns,
     manualSorting: true,
@@ -162,7 +160,6 @@ export function CashDocumentTable<TRow extends { id: string }>({
       const next = resolveNextSortFromUpdater(updater, urlState.sort, urlState.dir, "desc");
       void setUrlState({ sort: next.sort, dir: next.dir, page: 1 });
     },
-    getCoreRowModel: createCoreRowModel(),
   });
 
   const clearFilters = () => {
@@ -266,9 +263,9 @@ export function CashDocumentTable<TRow extends { id: string }>({
             totalCount={summary.unfilteredTotal}
             itemLabel={itemLabel}
             metrics={[
-              { label: "Total Amount", value: totalAmountStr, tone: "primary" },
+              { label: "Total amount", value: totalAmountStr, tone: "primary" },
               {
-                label: "Base Equivalent",
+                label: "Base equivalent",
                 value: formatMoney(summary.totalBaseAmountMinor, baseCurrency),
                 tone: "default",
               },

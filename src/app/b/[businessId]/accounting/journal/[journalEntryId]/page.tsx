@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -23,10 +24,14 @@ export default async function JournalEntryPage({ params }: { params: Promise<{ b
         { label: record.entry.entry_number },
       ]}
     />
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
-      <div><div className="flex items-center gap-3"><h1 className="page-title tabular">{record.entry.entry_number}</h1><StatusBadge status="posted" /></div><p className="mt-2 text-sm text-muted-foreground">{formatDate(record.entry.date)} · {record.entry.description}</p></div>
+    <PageHeader
+      title={record.entry.entry_number}
+      titleClassName="tabular"
+      badges={<StatusBadge status="posted" />}
+      meta={<p className="mt-2 text-sm text-muted-foreground">{formatDate(record.entry.date)} · {record.entry.description}</p>}
+    >
       <div className="text-right text-sm"><p className="text-muted-foreground">Source</p>{sourceHref ? <Link href={sourceHref} className="font-medium text-primary hover:underline">{journalSourceLabel(record.entry.source_type)} {sourceReference}</Link> : <p className="font-medium">{journalSourceLabel(record.entry.source_type)} {sourceReference}</p>}</div>
-    </div>
+    </PageHeader>
     <section className="data-panel overflow-x-auto">
       <table className="data-table min-w-table-lg">
         <thead><tr><th>Account</th><th>Description</th><th>Project</th><th className="text-right!">Debit</th><th className="text-right!">Credit</th></tr></thead>

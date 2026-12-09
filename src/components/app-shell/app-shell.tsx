@@ -135,8 +135,8 @@ function buildCommands(
   if (isSuperAdmin) {
     settings.push({
       group: "Settings",
-      label: "Platform Admin Console",
-      hint: "Super Admin",
+      label: "Platform admin console",
+      hint: "Super admin",
       icon: Activity,
       keywords: "admin tenants engine health",
       onSelect: () => push("/admin"),
@@ -151,73 +151,73 @@ function buildCommands(
   const actions: CommandItem[] = [];
   if (canCreate("sales")) {
     if (isNavPathVisible("/sales/invoices", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Invoice", hint: "Create", icon: ReceiptText, keywords: "new create add sales invoice", onSelect: go("/sales/invoices/new") });
+      actions.push({ group: "Create", label: "New invoice", hint: "Create", icon: ReceiptText, keywords: "new create add sales invoice", onSelect: go("/sales/invoices/new") });
     }
     if (isNavPathVisible("/sales/receipts", hiddenNavPaths) && (requiresApproval || canPost("sales"))) {
-      actions.push({ group: "Create", label: "Record Receipt", hint: "Create", icon: Receipt, keywords: "new create add record customer receipt payment collection", onSelect: go("/sales/receipts/new") });
+      actions.push({ group: "Create", label: "Record receipt", hint: "Create", icon: Receipt, keywords: "new create add record customer receipt payment collection", onSelect: go("/sales/receipts/new") });
     }
     if (isNavPathVisible("/sales/quotes", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Sales Quote", hint: "Create", icon: ReceiptText, keywords: "new create add quote quotation sales", onSelect: go("/sales/quotes/new") });
+      actions.push({ group: "Create", label: "New sales quote", hint: "Create", icon: ReceiptText, keywords: "new create add quote quotation sales", onSelect: go("/sales/quotes/new") });
     }
     if (isNavPathVisible("/sales/orders", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Sales Order", hint: "Create", icon: ShoppingCart, keywords: "new create add sales order", onSelect: go("/sales/orders/new") });
+      actions.push({ group: "Create", label: "New sales order", hint: "Create", icon: ShoppingCart, keywords: "new create add sales order", onSelect: go("/sales/orders/new") });
     }
     if (isNavPathVisible("/sales/credit-notes", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Credit Note", hint: "Create", icon: FileMinus2, keywords: "new create add sales credit note refund", onSelect: go("/sales/credit-notes/new") });
+      actions.push({ group: "Create", label: "New credit note", hint: "Create", icon: FileMinus2, keywords: "new create add sales credit note refund", onSelect: go("/sales/credit-notes/new") });
     }
     if (isNavPathVisible("/customers", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Customer", hint: "Create", icon: ContactRound, keywords: "new create add customer sales", onSelect: go("/customers/new") });
+      actions.push({ group: "Create", label: "New customer", hint: "Create", icon: ContactRound, keywords: "new create add customer sales", onSelect: go("/customers/new") });
     }
   }
   if (canCreate("purchases")) {
     if (isNavPathVisible("/purchases/invoices", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Purchase Invoice", hint: "Create", icon: FileInput, keywords: "new create add purchase invoice bill purchases", onSelect: go("/purchases/invoices/new") });
+      actions.push({ group: "Create", label: "New purchase invoice", hint: "Create", icon: FileInput, keywords: "new create add purchase invoice bill purchases", onSelect: go("/purchases/invoices/new") });
     }
     if (isNavPathVisible("/purchases/payments", hiddenNavPaths) && (requiresApproval || canPost("purchases"))) {
-      actions.push({ group: "Create", label: "Record Supplier Payment", hint: "Create", icon: HandCoins, keywords: "new create add record supplier vendor payment disbursement", onSelect: go("/purchases/payments/new") });
+      actions.push({ group: "Create", label: "Record supplier payment", hint: "Create", icon: HandCoins, keywords: "new create add record supplier vendor payment disbursement", onSelect: go("/purchases/payments/new") });
     }
     if (isNavPathVisible("/purchases/quotes", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Purchase Quote", hint: "Create", icon: FileText, keywords: "new create add purchase quote rfq", onSelect: go("/purchases/quotes/new") });
+      actions.push({ group: "Create", label: "New purchase quote", hint: "Create", icon: FileText, keywords: "new create add purchase quote rfq", onSelect: go("/purchases/quotes/new") });
     }
     if (isNavPathVisible("/purchases/orders", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Purchase Order", hint: "Create", icon: ShoppingCart, keywords: "new create add purchase order", onSelect: go("/purchases/orders/new") });
+      actions.push({ group: "Create", label: "New purchase order", hint: "Create", icon: ShoppingCart, keywords: "new create add purchase order", onSelect: go("/purchases/orders/new") });
     }
     if (isNavPathVisible("/purchases/debit-notes", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Debit Note", hint: "Create", icon: FilePlus2, keywords: "new create add purchase debit note supplier refund", onSelect: go("/purchases/debit-notes/new") });
+      actions.push({ group: "Create", label: "New debit note", hint: "Create", icon: FilePlus2, keywords: "new create add purchase debit note supplier refund", onSelect: go("/purchases/debit-notes/new") });
     }
     if (isNavPathVisible("/suppliers", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Supplier", hint: "Create", icon: Truck, keywords: "new create add supplier vendor purchases", onSelect: go("/suppliers/new") });
+      actions.push({ group: "Create", label: "New supplier", hint: "Create", icon: Truck, keywords: "new create add supplier vendor purchases", onSelect: go("/suppliers/new") });
     }
   }
   if (canCreate("inventory")) {
     if (isNavPathVisible("/sales/delivery-notes", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Delivery Note", hint: "Create", icon: Truck, keywords: "new create add delivery note dispatch fulfillment", onSelect: go("/sales/delivery-notes/new") });
+      actions.push({ group: "Create", label: "New delivery note", hint: "Create", icon: Truck, keywords: "new create add delivery note dispatch fulfillment", onSelect: go("/sales/delivery-notes/new") });
     }
     if (isNavPathVisible("/purchases/goods-receipts", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Goods Receipt", hint: "Create", icon: PackageCheck, keywords: "new create add goods receipt grn receiving", onSelect: go("/purchases/goods-receipts/new") });
+      actions.push({ group: "Create", label: "New goods receipt", hint: "Create", icon: PackageCheck, keywords: "new create add goods receipt grn receiving", onSelect: go("/purchases/goods-receipts/new") });
     }
     if (isNavPathVisible("/inventory/items", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Inventory Item", hint: "Create", icon: Package, keywords: "new create add item product sku inventory", onSelect: go("/inventory/items/new") });
+      actions.push({ group: "Create", label: "New inventory item", hint: "Create", icon: Package, keywords: "new create add item product sku inventory", onSelect: go("/inventory/items/new") });
     }
     if (isNavPathVisible("/inventory/adjustments", hiddenNavPaths)) {
-      actions.push({ group: "Create", label: "New Stock Adjustment", hint: "Create", icon: SlidersHorizontal, keywords: "new create add stock adjustment inventory writeoff", onSelect: go("/inventory/adjustments/new") });
+      actions.push({ group: "Create", label: "New stock adjustment", hint: "Create", icon: SlidersHorizontal, keywords: "new create add stock adjustment inventory writeoff", onSelect: go("/inventory/adjustments/new") });
     }
   }
   if (canCreate("banking") && isNavPathVisible("/banking/accounts", hiddenNavPaths)) {
     actions.push(
-      { group: "Create", label: "New Bank Account", hint: "Create", icon: Banknote, keywords: "new create add bank account", onSelect: go("/banking/accounts/new?type=bank") },
-      { group: "Create", label: "New Cash Account", hint: "Create", icon: Banknote, keywords: "new create add cash account petty", onSelect: go("/banking/accounts/new?type=cash") },
-      { group: "Create", label: "New Bank Transaction", hint: "Create", icon: Banknote, keywords: "new create add bank transaction money in out", onSelect: go("/banking/transactions/new") },
+      { group: "Create", label: "New bank account", hint: "Create", icon: Banknote, keywords: "new create add bank account", onSelect: go("/banking/accounts/new?type=bank") },
+      { group: "Create", label: "New cash account", hint: "Create", icon: Banknote, keywords: "new create add cash account petty", onSelect: go("/banking/accounts/new?type=cash") },
+      { group: "Create", label: "New bank transaction", hint: "Create", icon: Banknote, keywords: "new create add bank transaction money in out", onSelect: go("/banking/transactions/new") },
     );
     if (canPost("banking")) {
-      actions.push({ group: "Create", label: "New Transfer", hint: "Create", icon: ArrowRightLeft, keywords: "new create add bank transfer inter account", onSelect: go("/banking/transfers/new") });
+      actions.push({ group: "Create", label: "New transfer", hint: "Create", icon: ArrowRightLeft, keywords: "new create add bank transfer inter account", onSelect: go("/banking/transfers/new") });
     }
   }
   if (canCreate("projects") && isNavPathVisible("/projects", hiddenNavPaths)) {
-    actions.push({ group: "Create", label: "New Project", hint: "Create", icon: FolderKanban, keywords: "new create add project", onSelect: go("/projects/new") });
+    actions.push({ group: "Create", label: "New project", hint: "Create", icon: FolderKanban, keywords: "new create add project", onSelect: go("/projects/new") });
   }
   if (canCreate("payroll") && isNavPathVisible("/payroll/payslips", hiddenNavPaths)) {
-    actions.push({ group: "Create", label: "New Payslip", hint: "Create", icon: ReceiptText, keywords: "new create add payroll payslip salary", onSelect: go("/payroll/payslips/new") });
+    actions.push({ group: "Create", label: "New payslip", hint: "Create", icon: ReceiptText, keywords: "new create add payroll payslip salary", onSelect: go("/payroll/payslips/new") });
   }
 
   return [...actions, ...navigation, ...settings];
@@ -403,7 +403,7 @@ export function AppShell({
               <Button asChild variant="ghost" size="sm" className="inline-flex h-8 gap-1 px-2 text-xs">
                 <Link
                   href={`/b/${business.id}/approvals`}
-                  title="Pending Maker-Checker approvals"
+                  title="Pending maker-checker approvals"
                   aria-label={`${pendingApprovalsCount} pending approvals`}
                 >
                   <ShieldCheck className="size-4 text-warning" />
@@ -514,7 +514,7 @@ export function AppShell({
                   </li>
                   <li>In the palette: move with ↑ ↓, run with Enter, dismiss with Esc.</li>
                   <li>In document grids: use Tab, Enter, or paste spreadsheet TSV rows directly.</li>
-                  <li>On mobile: tap the Search icon in the top header bar to open the palette.</li>
+                  <li>On mobile: tap the search icon in the top header bar to open the palette.</li>
                 </ul>
               </section>
             </div>

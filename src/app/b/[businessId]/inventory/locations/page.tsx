@@ -10,7 +10,7 @@ import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
 export const metadata = {
-  title: "Inventory Locations",
+  title: "Inventory locations",
 };
 
 export default async function InventoryLocationsPage({ params }: { params: Promise<{ businessId: string }> }) {
@@ -22,12 +22,12 @@ export default async function InventoryLocationsPage({ params }: { params: Promi
   return (
     <div className="page-container">
       <PageHeader
-        title="Inventory Locations"
+        title="Inventory locations"
         description="Warehouses, stores, and stock locations."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/inventory/locations/new`}>
-            <Plus className="size-4" /> New Location
+            <Plus className="size-4" /> New location
           </Link>
         </Button>
       </PageHeader>
@@ -46,7 +46,7 @@ export default async function InventoryLocationsPage({ params }: { params: Promi
           description="Create your first location to track inventory."
           action={
             <Button permission="create" asChild>
-              <Link href={`/b/${businessId}/inventory/locations/new`}>Create first Location</Link>
+              <Link href={`/b/${businessId}/inventory/locations/new`}>Create first location</Link>
             </Button>
           }
         />

@@ -24,7 +24,7 @@ import {
   toggleTenantSuspensionAction,
 } from "./actions";
 
-export function generatePassword(): string {
+function generatePassword(): string {
   const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*";
   const maxValid = Math.floor(0x100000000 / chars.length) * chars.length;
   const buf = new Uint32Array(1);

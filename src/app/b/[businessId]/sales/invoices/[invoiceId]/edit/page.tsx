@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 
 import Link from "@/components/ui/link";
@@ -28,13 +29,13 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
   const record = getInvoice(businessId, user.id, invoiceId);
   if (!record) notFound();
   if (record.invoice.documentStatus === "void") {
-    return <div className="page-container"><h1 className="page-title">Void invoice</h1><p className="page-description">Void invoices are retained for history and cannot be edited.</p><Button asChild className="mt-5"><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
+    return <div className="page-container"><PageHeader title="Void invoice" description="Void invoices are retained for history and cannot be edited." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
   if (record.invoice.documentStatus === "pending_approval") {
-    return <div className="page-container"><h1 className="page-title">Pending approval</h1><p className="page-description">This Sales Invoice is awaiting approval. Withdraw or reject it to draft before editing.</p><Button asChild className="mt-5"><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
+    return <div className="page-container"><PageHeader title="Pending approval" description="This sales invoice is awaiting approval. Withdraw or reject it to draft before editing." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
   if (record.deliveryNotes.length > 0) {
-    return <div className="page-container"><h1 className="page-title">Locked invoice</h1><p className="page-description">A Sales Invoice cannot be edited after a Delivery Note has been created from it.</p><Button asChild className="mt-5"><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
+    return <div className="page-container"><PageHeader title="Locked invoice" description="A sales invoice cannot be edited after a delivery note has been created from it." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
   const customers = listCustomers(businessId, user.id);
   const salesAccounts = getSalesAccountOptions(businessId, user.id);
@@ -54,12 +55,12 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
     <Breadcrumbs
       businessId={businessId}
       items={[
-        { label: "Sales Invoices", href: `/b/${businessId}/sales/invoices` },
+        { label: "Sales invoices", href: `/b/${businessId}/sales/invoices` },
         { label: record.invoice.invoiceNumber, href: `/b/${businessId}/sales/invoices/${invoiceId}` },
         { label: "Edit" },
       ]}
     />
-    <div className="mb-7"><h1 className="page-title">Edit Sales Invoice</h1></div>
+    <PageHeader title="Edit sales invoice" />
     <InvoiceForm termsOptions={termsOptions}
       businessId={businessId}
       invoiceId={invoiceId}

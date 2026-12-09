@@ -14,7 +14,7 @@ Object.assign(process.env, {
 });
 
 const { getBusinessTodayIso } = await import("../../src/core/format");
-const { addDaysIso } = await import("../../src/modules/tax/uae-vat-config");
+const { addDaysIso } = await import("../../src/core/dates");
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { createCustomer, updateCustomer } = await import("../../src/modules/customers/customer-service");

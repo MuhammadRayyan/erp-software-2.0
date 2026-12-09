@@ -10,7 +10,7 @@ import { listCreditNotes } from "@/modules/sales-credit-notes/credit-note-servic
 import { eInvoiceStatusesForList } from "@/modules/einvoicing/einvoice-service";
 import { LiveRefresh } from "@/components/live-refresh";
 
-export const metadata = { title: "Sales Credit Notes" };
+export const metadata = { title: "Sales credit notes" };
 
 export default async function CreditNotesPage({
   params,
@@ -30,10 +30,10 @@ export default async function CreditNotesPage({
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Sales Credit Notes" description="Customer credits applied to posted Sales Invoices.">
+      <PageHeader title="Sales credit notes" description="Customer credits applied to posted sales invoices.">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/credit-notes/new`}>
-            <Plus className="size-4" /> New Credit Note
+            <Plus className="size-4" /> New credit note
           </Link>
         </Button>
       </PageHeader>

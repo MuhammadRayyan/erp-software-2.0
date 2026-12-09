@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { getBusinessDb } from "@/core/db/business";
@@ -12,11 +13,11 @@ export default async function EditBankAccountPage({ params }: { params: Promise<
   const account = getBankAccount(businessId, user.id, accountId);
   if (!account) notFound();
   const currencies = listCurrencies(getBusinessDb(businessId, user.id).sqlite, true).map((currency) => ({ code: currency.code, name: currency.name }));
-  const title = account.is_cash_account ? "Edit Cash Account" : "Edit Bank Account";
+  const title = account.is_cash_account ? "Edit cash account" : "Edit bank account";
   return (
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: "Accounts", href: `/b/${businessId}/banking/accounts` }, { label: account.name, href: `/b/${businessId}/banking/accounts/${accountId}` }, { label: "Edit" }]} />
-      <div className="page-header"><div><h1 className="page-title">{title}</h1></div></div>
+      <PageHeader title={title} />
       <BankAccountForm
         businessId={businessId}
         accountId={accountId}

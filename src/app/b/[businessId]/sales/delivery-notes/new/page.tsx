@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { ArrowLeft } from "lucide-react";
 import { requireModule } from "@/core/permissions/require-module";
@@ -95,10 +96,7 @@ export default async function NewDeliveryNotePage({
       >
         <ArrowLeft className="size-4" /> Back
       </Link>
-      <div className="mb-7">
-        <h1 className="page-title">New Delivery Note</h1>
-        <p className="page-description">Post physical delivery and Cost of Sales together.</p>
-      </div>
+      <PageHeader title="New delivery note" description="Post physical delivery and cost of sales together." />
       <DeliveryNoteForm
         businessId={businessId}
         customers={customers.map(({ id, name }) => ({ id, name }))}

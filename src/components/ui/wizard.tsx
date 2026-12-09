@@ -14,7 +14,7 @@ export interface WizardStep {
  * Step indicator for a multi-step flow shown inside a page (not a pop-up).
  * Completed steps show a check; the current step is highlighted.
  */
-export function WizardProgress({
+function WizardProgress({
   steps,
   current,
   ariaLabel = "Setup progress",

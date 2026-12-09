@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -63,7 +64,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
   const flowSteps: FlowStep[] = [
     {
       key: "quote",
-      label: "Sales Quote",
+      label: "Sales quote",
       documentNumber: record.linkedQuote?.quote_number,
       href: record.linkedQuote ? `/b/${businessId}/sales/quotes/${record.linkedQuote.id}` : undefined,
       statusLabel: record.linkedQuote?.document_status,
@@ -71,7 +72,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
     },
     {
       key: "order",
-      label: "Sales Order",
+      label: "Sales order",
       documentNumber: record.linkedOrder?.order_number,
       href: record.linkedOrder ? `/b/${businessId}/sales/orders/${record.linkedOrder.id}` : undefined,
       statusLabel: record.linkedOrder?.document_status,
@@ -79,14 +80,14 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
     },
     {
       key: "invoice",
-      label: "Sales Invoice",
+      label: "Sales invoice",
       documentNumber: invoice.invoiceNumber,
       statusLabel: invoice.documentStatus,
       state: "current",
     },
     settlementFlowStep({
       key: "settlement",
-      label: "Payment & Delivery",
+      label: "Payment & delivery",
       documentStatus: invoice.documentStatus,
       paymentStatus: record.paymentStatus,
       totalMinor: invoice.totalMinor,
@@ -127,19 +128,21 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Sales Invoices", href: `/b/${businessId}/sales/invoices` },
+          { label: "Sales invoices", href: `/b/${businessId}/sales/invoices` },
           { label: invoice.invoiceNumber },
         ]}
       />
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="page-title tabular">{invoice.invoiceNumber}</h1>
-            <DocumentStatusBadge status={invoice.documentStatus} />
-            {record.paymentStatus && <PaymentStatusBadge status={record.paymentStatus} />}
-            <AmendedBadge journals={record.amendmentJournals} />
-            <EInvoiceHeaderBadge panel={eInvoice} />
-          </div>
+      <PageHeader
+        stacked
+        title={invoice.invoiceNumber}
+        titleClassName="tabular"
+        badges={<>
+          <DocumentStatusBadge status={invoice.documentStatus} />
+          {record.paymentStatus && <PaymentStatusBadge status={record.paymentStatus} />}
+          <AmendedBadge journals={record.amendmentJournals} />
+          <EInvoiceHeaderBadge panel={eInvoice} />
+        </>}
+        meta={<>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
               {customer.name}
@@ -151,11 +154,11 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
               <>
                 <span className="money text-xl font-semibold line-through text-muted-foreground">{formatMoney(invoice.totalMinor, currency)}</span>
                 <span className="text-sm font-semibold text-danger">
-                  Voided · 0.00 Balance
+                  Voided · 0.00 balance
                   {record.reversalJournal ? (
                     <> (Reversal: <Link href={`/b/${businessId}/accounting/journal/${record.reversalJournal.id}`} className="underline hover:text-danger/80">{record.reversalJournal.entryNumber}</Link>)</>
                   ) : (
-                    " (GL Reversal Posted)"
+                    " (GL reversal posted)"
                   )}
                 </span>
               </>
@@ -170,9 +173,10 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
               </>
             )}
           </div>
-        </div>
+        </>}
+      >
         <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} totalMinor={invoice.totalMinor} hasDeliveryNotes={record.deliveryNotes.length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} inventoryEnabled={access.modules.includes("inventory")} hasDeliverableItems={lines.some((line) => Boolean(line.itemId) && line.remainingToDeliverMicros > 0)} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} hasCredits={record.creditNotes.some((note) => note.documentStatus === "posted")} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id)} />
-      </div>
+      </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
           businessId={businessId}
@@ -214,8 +218,8 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
         <PostingHistory businessId={businessId} journals={record.amendmentJournals} />
       {currency !== access.business.currency && <section aria-label="Currency snapshot" className="mb-5 rounded-lg border border-border bg-surface-raised p-4"><dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4"><div><dt className="text-xs text-muted-foreground">Stored rate</dt><dd className="money mt-1">1 {currency} = {invoice.exchangeRateToBase} {access.business.currency}</dd></div><div><dt className="text-xs text-muted-foreground">Rate date</dt><dd className="mt-1">{formatDate(invoice.exchangeRateDate)}</dd></div><div><dt className="text-xs text-muted-foreground">Rate source</dt><dd className="mt-1">{invoice.exchangeRateSource}</dd></div><div><dt className="text-xs text-muted-foreground">Base equivalent</dt><dd className="money mt-1 font-semibold">{formatMoney(invoice.baseTotalMinor, access.business.currency)}</dd></div></dl><p className="mt-3 text-xs text-muted-foreground">Base VAT {formatMoney(invoice.baseTaxMinor, access.business.currency)} · Posted snapshots never follow later rate-table changes.</p></section>}
       <article className="rounded-xl border border-border bg-surface-raised shadow-sm p-5 sm:p-7 dark:shadow-none">
-        <div className="grid gap-6 border-b border-border pb-6 sm:grid-cols-2 -mx-5 -mt-5 bg-surface-muted/30 p-5 sm:-mx-7 sm:-mt-7 sm:p-7 rounded-t-xl"><div><p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">Bill to</p><p className="mt-2 font-semibold"><Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</Link></p>{customer.email && <p className="mt-1 text-sm text-muted-foreground">{customer.email}</p>}{customer.phone && <p className="text-sm text-muted-foreground">{customer.phone}</p>}</div><dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm sm:justify-self-end"><dt className="text-muted-foreground">Invoice date</dt><dd className="text-right">{formatDate(invoice.invoiceDate)}</dd><dt className="text-muted-foreground">VAT tax date</dt><dd className="text-right">{formatDate(invoice.taxDate)}</dd><dt className="text-muted-foreground">Supply Emirate</dt><dd className="text-right">{invoice.supplyEmirate ? emirateLabels[invoice.supplyEmirate as Emirate] : "Business default"}</dd>{invoice.dueDate && <><dt className="text-muted-foreground">Due date</dt><dd className="text-right">{formatDate(invoice.dueDate)}</dd></>}{record.linkedOrder && <><dt className="text-muted-foreground">Sales order</dt><dd className="text-right"><Link href={`/b/${businessId}/sales/orders/${record.linkedOrder.id}`} className="font-medium text-primary hover:underline">{record.linkedOrder.order_number}</Link></dd></>}{record.linkedQuote && <><dt className="text-muted-foreground">Sales quote</dt><dd className="text-right"><Link href={`/b/${businessId}/sales/quotes/${record.linkedQuote.id}`} className="font-medium text-primary hover:underline">{record.linkedQuote.quote_number}</Link></dd></>}<dt className="text-muted-foreground">Reference</dt><dd className="text-right">{invoice.reference || "—"}</dd>{invoice.subject && <><dt className="text-muted-foreground">Subject</dt><dd className="max-w-xs text-right">{invoice.subject}</dd></>}<dt className="text-muted-foreground">Project</dt><dd className="text-right"><ProjectLinks businessId={businessId} projects={linkedProjects} /></dd></dl></div>
-        <div className="mt-6 overflow-x-auto"><table className={`data-table ${showLineProjects ? "min-w-table-2xl" : "min-w-table-xl"}`}><thead><tr><th>Item / Description</th><th className="text-right!">Qty</th><th className="text-right!">Delivered</th><th className="text-right!">Remaining</th><th className="text-right!">Unit Price</th><th>VAT</th>{showLineProjects && <th>Project</th>}<th className="text-right!">Amount</th></tr></thead><tbody>{lines.map((line) => <tr key={line.id}><td><span className="font-medium">{line.item ? `${line.item.sku ? `${line.item.sku} · ` : ""}${line.item.name}` : line.description}</span>{line.item && <span className="mt-0.5 block text-xs text-muted-foreground">{line.description}</span>}<span className="mt-0.5 block text-xs text-muted-foreground">{line.salesAccount ? line.salesAccount.name : "Sales account unavailable"}</span></td><td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td><td className="money text-right">{line.item ? quantityMicrosToInput(line.deliveredMicros) : "—"}</td><td className="money text-right">{line.item ? quantityMicrosToInput(line.remainingToDeliverMicros) : "—"}</td><td className="money text-right">{formatMoney(line.unitPriceMinor, currency)}</td><td>{line.taxCode ? `${line.taxCode.name} (${rateBasisPointsToPercent(line.taxCode.rate_basis_points)}%)` : "—"}</td>{showLineProjects && <td><ProjectLinks businessId={businessId} projects={line.project ? [line.project] : []} empty="—" /></td>}<td className="money text-right">{formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency)}</td></tr>)}</tbody></table></div>
+        <div className="grid gap-6 border-b border-border pb-6 sm:grid-cols-2 -mx-5 -mt-5 bg-surface-muted/30 p-5 sm:-mx-7 sm:-mt-7 sm:p-7 rounded-t-xl"><div><p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">Bill to</p><p className="mt-2 font-semibold"><Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</Link></p>{customer.email && <p className="mt-1 text-sm text-muted-foreground">{customer.email}</p>}{customer.phone && <p className="text-sm text-muted-foreground">{customer.phone}</p>}</div><dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm sm:justify-self-end"><dt className="text-muted-foreground">Invoice date</dt><dd className="text-right">{formatDate(invoice.invoiceDate)}</dd><dt className="text-muted-foreground">VAT tax date</dt><dd className="text-right">{formatDate(invoice.taxDate)}</dd><dt className="text-muted-foreground">Supply emirate</dt><dd className="text-right">{invoice.supplyEmirate ? emirateLabels[invoice.supplyEmirate as Emirate] : "Business default"}</dd>{invoice.dueDate && <><dt className="text-muted-foreground">Due date</dt><dd className="text-right">{formatDate(invoice.dueDate)}</dd></>}{record.linkedOrder && <><dt className="text-muted-foreground">Sales order</dt><dd className="text-right"><Link href={`/b/${businessId}/sales/orders/${record.linkedOrder.id}`} className="font-medium text-primary hover:underline">{record.linkedOrder.order_number}</Link></dd></>}{record.linkedQuote && <><dt className="text-muted-foreground">Sales quote</dt><dd className="text-right"><Link href={`/b/${businessId}/sales/quotes/${record.linkedQuote.id}`} className="font-medium text-primary hover:underline">{record.linkedQuote.quote_number}</Link></dd></>}<dt className="text-muted-foreground">Reference</dt><dd className="text-right">{invoice.reference || "—"}</dd>{invoice.subject && <><dt className="text-muted-foreground">Subject</dt><dd className="max-w-xs text-right">{invoice.subject}</dd></>}<dt className="text-muted-foreground">Project</dt><dd className="text-right"><ProjectLinks businessId={businessId} projects={linkedProjects} /></dd></dl></div>
+        <div className="mt-6 overflow-x-auto"><table className={`data-table ${showLineProjects ? "min-w-table-2xl" : "min-w-table-xl"}`}><thead><tr><th>Item / description</th><th className="text-right!">Qty</th><th className="text-right!">Delivered</th><th className="text-right!">Remaining</th><th className="text-right!">Unit price</th><th>VAT</th>{showLineProjects && <th>Project</th>}<th className="text-right!">Amount</th></tr></thead><tbody>{lines.map((line) => <tr key={line.id}><td><span className="font-medium">{line.item ? `${line.item.sku ? `${line.item.sku} · ` : ""}${line.item.name}` : line.description}</span>{line.item && <span className="mt-0.5 block text-xs text-muted-foreground">{line.description}</span>}<span className="mt-0.5 block text-xs text-muted-foreground">{line.salesAccount ? line.salesAccount.name : "Sales account unavailable"}</span></td><td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td><td className="money text-right">{line.item ? quantityMicrosToInput(line.deliveredMicros) : "—"}</td><td className="money text-right">{line.item ? quantityMicrosToInput(line.remainingToDeliverMicros) : "—"}</td><td className="money text-right">{formatMoney(line.unitPriceMinor, currency)}</td><td>{line.taxCode ? `${line.taxCode.name} (${rateBasisPointsToPercent(line.taxCode.rate_basis_points)}%)` : "—"}</td>{showLineProjects && <td><ProjectLinks businessId={businessId} projects={line.project ? [line.project] : []} empty="—" /></td>}<td className="money text-right">{formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency)}</td></tr>)}</tbody></table></div>
         <dl className="mt-6 ml-auto w-full max-w-xs space-y-2 text-sm">
           <SubtotalRows subtotalMinor={invoice.subtotalMinor} discount={documentDiscountSummary(invoice, lines)} currency={currency} />
           <div className="flex justify-between">
@@ -236,7 +240,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
           )}
           {invoice.documentStatus === "void" && (
             <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold text-danger">
-              <dt>Voided Balance</dt>
+              <dt>Voided balance</dt>
               <dd className="money">0.00 {currency}</dd>
             </div>
           )}
@@ -245,7 +249,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
   <section aria-label="Custom fields" className="mt-8 border-t border-border pt-5">
     <div className="flex items-center gap-2">
       <Tag className="size-4 text-muted-foreground" aria-hidden />
-      <h2 className="text-sm font-semibold">Custom Fields</h2>
+      <h2 className="text-sm font-semibold">Custom fields</h2>
     </div>
     <dl className="mt-3 grid gap-x-8 gap-y-3 rounded-md border border-border bg-surface-muted/40 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
       {customFieldDefinitions.map((definition) => (
@@ -261,8 +265,8 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
     </dl>
   </section>
 )}
-        <section className="mt-8 border-t border-border pt-5"><h2 className="text-sm font-semibold">Related Credit Notes</h2>{record.creditNotes.length ? <div className="mt-3 overflow-x-auto rounded-md border border-border"><table className="data-table min-w-table-sm"><thead><tr><th>Credit note</th><th>Date</th><th>Status</th><th className="text-right!">Allocated</th></tr></thead><tbody>{record.creditNotes.map((note) => <tr key={note.id}><td><Link href={`/b/${businessId}/sales/credit-notes/${note.id}`} className="tabular font-medium text-primary hover:underline">{note.creditNoteNumber}</Link></td><td>{formatDate(note.date)}</td><td><StatusBadge status={note.documentStatus} /></td><td className="money text-right">{formatMoney(note.allocatedMinor, currency)}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-muted-foreground">No credit notes linked.</p>}</section>
-        <section className="mt-8 border-t border-border pt-5"><h2 className="text-sm font-semibold">Delivery Notes</h2>{record.deliveryNotes.length ? <div className="mt-3 overflow-x-auto rounded-md border border-border"><table className="data-table min-w-table-sm"><thead><tr><th>Delivery</th><th>Date</th><th>Status</th></tr></thead><tbody>{record.deliveryNotes.map((delivery) => <tr key={delivery.id}><td><Link href={`/b/${businessId}/sales/delivery-notes/${delivery.id}`} className="tabular font-medium text-primary hover:underline">{delivery.delivery_number}</Link></td><td>{formatDate(delivery.date)}</td><td><StatusBadge status={delivery.document_status} /></td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-muted-foreground">No delivery notes linked yet.</p>}</section>
+        <section className="mt-8 border-t border-border pt-5"><h2 className="text-sm font-semibold">Related credit notes</h2>{record.creditNotes.length ? <div className="mt-3 overflow-x-auto rounded-md border border-border"><table className="data-table min-w-table-sm"><thead><tr><th>Credit note</th><th>Date</th><th>Status</th><th className="text-right!">Allocated</th></tr></thead><tbody>{record.creditNotes.map((note) => <tr key={note.id}><td><Link href={`/b/${businessId}/sales/credit-notes/${note.id}`} className="tabular font-medium text-primary hover:underline">{note.creditNoteNumber}</Link></td><td>{formatDate(note.date)}</td><td><StatusBadge status={note.documentStatus} /></td><td className="money text-right">{formatMoney(note.allocatedMinor, currency)}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-muted-foreground">No credit notes linked.</p>}</section>
+        <section className="mt-8 border-t border-border pt-5"><h2 className="text-sm font-semibold">Delivery notes</h2>{record.deliveryNotes.length ? <div className="mt-3 overflow-x-auto rounded-md border border-border"><table className="data-table min-w-table-sm"><thead><tr><th>Delivery</th><th>Date</th><th>Status</th></tr></thead><tbody>{record.deliveryNotes.map((delivery) => <tr key={delivery.id}><td><Link href={`/b/${businessId}/sales/delivery-notes/${delivery.id}`} className="tabular font-medium text-primary hover:underline">{delivery.delivery_number}</Link></td><td>{formatDate(delivery.date)}</td><td><StatusBadge status={delivery.document_status} /></td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-muted-foreground">No delivery notes linked yet.</p>}</section>
         <section className="mt-8 border-t border-border pt-5"><h2 className="text-sm font-semibold">Receipts</h2>{record.receipts.length ? <div className="mt-3 overflow-x-auto rounded-md border border-border"><table className="data-table min-w-table-sm"><thead><tr><th>Receipt</th><th>Date</th><th>Reference</th><th className="text-right!">Allocated</th></tr></thead><tbody>{record.receipts.map((receipt) => <tr key={receipt.id}><td><Link href={`/b/${businessId}/sales/receipts/${receipt.id}`} className="tabular font-medium text-primary hover:underline">{receipt.receiptNumber}</Link></td><td>{formatDate(receipt.date)}</td><td className="text-muted-foreground">{receipt.reference || "—"}</td><td className="money text-right">{formatMoney(receipt.allocatedMinor, currency)}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-muted-foreground">{invoice.documentStatus === "posted" ? "No receipts recorded." : "Receipts become available after posting."}</p>}</section>
       </article>
       </DocumentViewLayout>

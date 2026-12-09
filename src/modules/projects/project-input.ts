@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-export const projectStatuses = ["draft", "active", "on_hold", "completed", "cancelled"] as const;
+const projectStatuses = ["draft", "active", "on_hold", "completed", "cancelled"] as const;
 
-export const projectCustomerRoles = [
+const projectCustomerRoles = [
   "primary_client",
   "co_client",
   "joint_venture",
@@ -53,5 +53,4 @@ export const projectNoteInputSchema = z.object({
 });
 
 export type ProjectInput = z.input<typeof projectInputSchema>;
-export type ProjectData = z.output<typeof projectInputSchema>;
 export type ProjectStatus = (typeof projectStatuses)[number];

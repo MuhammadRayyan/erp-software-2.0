@@ -4,11 +4,12 @@ import { FormError } from "@/components/form-error";
 import Link from "@/components/ui/link";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ChevronDown, LoaderCircle } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { newBusinessInputSchema, type NewBusinessInput } from "./new-business-input";
 import { emirateLabels, emirates } from "@/modules/tax/uae-vat-config";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -28,6 +29,11 @@ const CURRENCY_OPTIONS = [
   { value: "EUR", label: "EUR — Euro" },
 ];
 const MONTH_OPTIONS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((month, index) => ({ value: String(index + 1), label: month }));
+const VAT_STATUS_OPTIONS = [
+  { value: "yes", label: "Yes" },
+  { value: "no", label: "No" },
+  { value: "later", label: "Decide later" },
+] as const;
 const EMIRATE_OPTIONS = [{ value: "", label: "Choose…" }, ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] }))];
 
 export function BusinessForm() {
@@ -96,20 +102,25 @@ export function BusinessForm() {
             <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="addressLine1">Address</Label><Input id="addressLine1" placeholder="Building, street" {...register("addressLine1")} /></div>
             <div className="space-y-1.5"><Label htmlFor="city">City</Label><Input id="city" {...register("city")} /></div>
             <div className="space-y-1.5"><Label htmlFor="emirate" required={vatStatus === "yes"}>Emirate</Label><FormSelect control={control} name="emirate" id="emirate" ariaLabel="Emirate" options={EMIRATE_OPTIONS} ariaDescribedBy={errors.emirate ? fieldErrorId("emirate") : undefined} /><FieldError name="emirate" message={errors.emirate?.message} /></div>
-            <fieldset className="space-y-2 sm:col-span-2">
-              <legend className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-                Is the business VAT registered?
+            <div className="space-y-2 sm:col-span-2">
+              <div className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+                <span>Is the business VAT registered?</span>
                 <InfoTip label="About VAT registration">Decides whether invoices show VAT and a TRN. You can change it later under Settings → Tax.</InfoTip>
-              </legend>
-              <div className="flex flex-wrap gap-2">
-                {([["yes", "Yes"], ["no", "No"], ["later", "Decide later"]] as const).map(([value, label]) => (
-                  <label key={value} className={cn("cursor-pointer rounded-md border px-3 py-1.5 text-sm transition-colors", vatStatus === value ? "border-primary bg-accent text-accent-foreground" : "border-border bg-surface hover:bg-surface-muted")}>
-                    <input type="radio" value={value} className="sr-only" {...register("vatStatus")} />
-                    {label}
-                  </label>
-                ))}
               </div>
-            </fieldset>
+              <Controller
+                control={control}
+                name="vatStatus"
+                render={({ field }) => (
+                  <SegmentedControl
+                    ariaLabel="Is the business VAT registered?"
+                    size="md"
+                    value={field.value ?? "later"}
+                    onValueChange={field.onChange}
+                    options={VAT_STATUS_OPTIONS}
+                  />
+                )}
+              />
+            </div>
             {vatStatus === "yes" ? (
               <>
                 <div className="space-y-1.5"><Label htmlFor="trn" required>TRN (15 digits)</Label><Input id="trn" inputMode="numeric" {...register("trn")} {...fieldErrorProps("trn", errors.trn)} /><FieldError name="trn" message={errors.trn?.message} /></div>
@@ -119,7 +130,7 @@ export function BusinessForm() {
           </div>
         ) : null}
       </section>
-      <div className="flex justify-end gap-2"><Button press asChild variant="ghost"><Link href="/businesses">Cancel</Link></Button><Button type="submit" disabled={isSubmitting}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Create business</Button></div>
+      <div className="flex justify-end gap-2"><Button press asChild variant="ghost"><Link href="/businesses">Cancel</Link></Button><Button type="submit" loading={isSubmitting}>Create business</Button></div>
     </form>
   );
 }

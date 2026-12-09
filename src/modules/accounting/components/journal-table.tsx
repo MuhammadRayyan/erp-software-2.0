@@ -2,12 +2,8 @@
 
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel,
-} from "@tanstack/react-table/legacy";
+import { useTable } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
 import { DensityToggle } from "@/components/density-toggle";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -145,13 +141,11 @@ export function JournalTable({
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: rows,
     columns,
     state: { sorting, pagination, columnVisibility: colVisibility },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const clearFilters = resetFilters;
@@ -221,8 +215,8 @@ export function JournalTable({
             totalCount={entries.length}
             itemLabel="entries"
             metrics={[
-              { label: "Total Debit", value: formatMoney(totalDebit, currency) },
-              { label: "Total Credit", value: formatMoney(totalCredit, currency), tone: "primary" },
+              { label: "Total debit", value: formatMoney(totalDebit, currency) },
+              { label: "Total credit", value: formatMoney(totalCredit, currency), tone: "primary" },
             ]}
           />
         )}

@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Link from "@/components/ui/link";
 import { cn } from "@/lib/cn";
@@ -66,8 +65,8 @@ export function DocumentSaveButton({
   onSaveChanges: () => void;
 }) {
   return (
-    <Button press permission={issued ? ["save", issuedPermission] : "save"} type="button" disabled={isSubmitting} onClick={issued ? onSaveChanges : onSaveDraft}>
-      {isSubmitting && <LoaderCircle className="size-4 animate-spin" />} {issued ? "Save changes" : "Save draft"}
+    <Button press permission={issued ? ["save", issuedPermission] : "save"} type="button" loading={isSubmitting} onClick={issued ? onSaveChanges : onSaveDraft}>
+      {issued ? "Save changes" : "Save draft"}
     </Button>
   );
 }

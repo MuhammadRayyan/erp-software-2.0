@@ -1,3 +1,5 @@
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,6 +14,7 @@ import { listSavedReports } from "@/modules/reports/saved-report-service";
 import { Select } from "@/components/ui/select";
 import { BackLink } from "@/components/back-link";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
+import { Label } from "@/components/ui/label";
 
 export default async function GeneralLedgerPage({
   params,
@@ -37,13 +40,7 @@ export default async function GeneralLedgerPage({
   return (
     <div className="page-container">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
-      <div className="page-header flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="page-title">General Ledger</h1>
-          <p className="page-description">
-            Posted journal lines with natural running balances and direct source voucher links.
-          </p>
-        </div>
+      <PageHeader title="General ledger" description="Posted journal lines with natural running balances and direct source voucher links.">
         <SavedReportToolbar
           businessId={businessId}
           reportType="general_ledger"
@@ -57,17 +54,17 @@ export default async function GeneralLedgerPage({
           activeViewId={filters.viewId}
           basePath={`/b/${businessId}/reports/general-ledger`}
         />
-      </div>
+      </PageHeader>
       <form className="mb-3 flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-xs text-muted-foreground">
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Date from
           <Input name="dateFrom" type="date" defaultValue={filters.dateFrom} className="mt-1 w-40 text-foreground" />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Date to
           <Input name="dateTo" type="date" defaultValue={filters.dateTo} className="mt-1 w-40 text-foreground" />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Account
           <Select searchable
             key={filters.accountId ?? ""}
@@ -77,8 +74,8 @@ export default async function GeneralLedgerPage({
             options={[{ value: "", label: "All accounts" }, ...accounts.map((account) => ({ value: account.id, label: account.name }))]}
             className="mt-1 min-w-52 text-foreground"
           />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Customer
           <Select searchable
             key={filters.customerId ?? ""}
@@ -88,7 +85,7 @@ export default async function GeneralLedgerPage({
             options={[{ value: "", label: "All customers" }, ...customers.map((customer) => ({ value: customer.id, label: customer.name }))]}
             className="mt-1 min-w-48 text-foreground"
           />
-        </label>
+        </Label>
         <Button type="submit" variant="secondary">Apply</Button>
       </form>
       {rows.length ? (
@@ -99,7 +96,7 @@ export default async function GeneralLedgerPage({
                 <th>Account</th>
                 <th>Date</th>
                 <th>Entry</th>
-                <th>Source Voucher</th>
+                <th>Source voucher</th>
                 <th>Description</th>
                 <th className="text-right!">Debit</th>
                 <th className="text-right!">Credit</th>
@@ -151,10 +148,7 @@ export default async function GeneralLedgerPage({
           </table>
         </div>
       ) : (
-        <div className="rounded-lg border border-border bg-surface py-10 text-center">
-          <p className="font-medium">No ledger activity for these filters</p>
-          <p className="mt-1 text-sm text-muted-foreground">Adjust the date, account, or customer selection.</p>
-        </div>
+        <EmptyState title="No ledger activity for these filters" description="Adjust the date, account, or customer selection." />
       )}
     </div>
   );

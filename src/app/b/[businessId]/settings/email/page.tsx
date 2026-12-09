@@ -65,7 +65,7 @@ export default async function EmailSettingsPage({ params }: { params: Promise<{ 
           businessId={businessId}
           kind="business"
           title="Business signature"
-          description="Added under every new email. Team members can set their own signature in My Profile, which is used instead."
+          description="Added under every new email. Team members can set their own signature in My profile, which is used instead."
           initialHtml={signatures.business}
           logoUrl={getBusinessProfile(businessId, user.id).logoUrl}
           readOnly={!canEditSettings}

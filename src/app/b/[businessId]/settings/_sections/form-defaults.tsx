@@ -3,81 +3,81 @@ import { ChevronRight, FileText, ShoppingCart, ReceiptText, Truck, FileInput } f
 
 const FORM_GROUPS = [
   {
-    category: "Sales Documents",
+    category: "Sales documents",
     forms: [
       {
         id: "sales-quote",
-        label: "Sales Quote",
+        label: "Sales quote",
         description: "Default fields for new customer quotations.",
         icon: FileText,
       },
       {
         id: "sales-order",
-        label: "Sales Order",
+        label: "Sales order",
         description: "Default fields for new confirmed sales orders.",
         icon: ShoppingCart,
       },
       {
         id: "sales-invoice",
-        label: "Sales Invoice",
+        label: "Sales invoice",
         description: "Default fields for new sales invoices and tax billing.",
         icon: ReceiptText,
       },
       {
         id: "sales-credit-note",
-        label: "Sales Credit Note",
+        label: "Sales credit note",
         description: "Default fields for new customer credit notes.",
         icon: ReceiptText,
       },
       {
         id: "delivery-note",
-        label: "Delivery Note",
+        label: "Delivery note",
         description: "Default fields for goods dispatch and delivery notes.",
         icon: Truck,
       },
     ],
   },
   {
-    category: "Purchase Documents",
+    category: "Purchase documents",
     forms: [
       {
         id: "purchase-quote",
-        label: "Purchase Quote / RFQ",
+        label: "Purchase quote / RFQ",
         description: "Default fields for vendor quotes and requests for quotation.",
         icon: FileText,
       },
       {
         id: "purchase-order",
-        label: "Purchase Order",
+        label: "Purchase order",
         description: "Default fields for official vendor purchase orders.",
         icon: ShoppingCart,
       },
       {
         id: "purchase-invoice",
-        label: "Purchase Invoice",
+        label: "Purchase invoice",
         description: "Default fields for incoming supplier bills and invoices.",
         icon: FileInput,
       },
       {
         id: "debit-note",
-        label: "Debit Note",
+        label: "Debit note",
         description: "Default fields for supplier debit notes and returns.",
         icon: ReceiptText,
       },
       {
         id: "goods-receipt",
-        label: "Goods Receipt",
+        label: "Goods receipt",
         description: "Default fields for incoming goods receipts at the warehouse.",
         icon: Truck,
       },
     ],
   },
   {
-    category: "Inventory & Stock",
+    category: "Inventory & stock",
     forms: [
       {
         id: "stock-adjustment",
-        label: "Stock Adjustment",
+        label: "Stock adjustment",
         description: "Default fields for write-offs, damages, and inventory counts.",
         icon: FileText,
       },

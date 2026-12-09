@@ -20,7 +20,7 @@ const EMIRATE_TITLE_TO_SLUG: Record<string, Emirate> = Object.fromEntries(
   Object.entries(emirateLabels).map(([slug, label]) => [label.toLowerCase(), slug as Emirate]),
 );
 
-export function normalizeEmirateToTitle(val?: string | null): string {
+function normalizeEmirateToTitle(val?: string | null): string {
   if (!val) return "";
   const trimmed = val.trim();
   const lower = trimmed.toLowerCase();
@@ -29,7 +29,7 @@ export function normalizeEmirateToTitle(val?: string | null): string {
   return trimmed;
 }
 
-export function normalizeEmirateToSlug(val?: string | null): Emirate | null {
+function normalizeEmirateToSlug(val?: string | null): Emirate | null {
   if (!val) return null;
   const lower = val.trim().toLowerCase();
   if (lower in emirateLabels) return lower as Emirate;

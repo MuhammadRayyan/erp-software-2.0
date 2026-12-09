@@ -1,9 +1,11 @@
+import { EmptyState } from "@/components/empty-state";
 import Link from "@/components/ui/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate, formatMoney } from "@/core/format";
 import { agingBucketOrder, type AgingReport, type AgingRow } from "./aging-service";
+import { Label } from "@/components/ui/label";
 
 const documentPaths: Record<AgingRow["document_kind"], string> = {
   invoice: "",
@@ -44,10 +46,10 @@ export function AgingReportView({
   return (
     <>
       <form className="mb-3 flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-xs text-muted-foreground">
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           As of
           <Input name="asOf" type="date" defaultValue={report.asOfDate} className="mt-1 w-44 text-foreground" />
-        </label>
+        </Label>
         <Button type="submit" variant="secondary">Apply</Button>
       </form>
 
@@ -105,16 +107,14 @@ export function AgingReportView({
           </table>
         </div>
       ) : (
-        <div className="rounded-lg border border-border bg-surface py-10 text-center">
-          <p className="font-medium">{side === "receivable" ? "No outstanding receivables" : "No outstanding payables"}</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Posted {side === "receivable" ? "invoices" : "purchase invoices"} dated on or before {formatDate(report.asOfDate)} with a remaining balance appear here.
-          </p>
-        </div>
+        <EmptyState
+          title={side === "receivable" ? "No outstanding receivables" : "No outstanding payables"}
+          description={`Posted ${side === "receivable" ? "invoices" : "purchase invoices"} dated on or before ${formatDate(report.asOfDate)} with a remaining balance appear here.`}
+        />
       )}
 
       <section className="mt-4" aria-label="General ledger tie-out">
-        <div className={`data-panel overflow-x-auto ${tiedOut ? "" : "border-danger/30"}`}>
+        <div className={`data-panel overflow-x-auto ${tiedOut ? "" : "shadow-[inset_3px_0_0_var(--danger)]"}`}>
           <table className="data-table min-w-table-md">
             <thead>
               <tr>

@@ -312,24 +312,6 @@ export function toggleBankRuleActive(
   ).run(isActive ? 1 : 0, now, ruleId);
 }
 
-export function reorderBankRules(
-  businessId: string,
-  userId: string,
-  ruleIds: string[],
-): void {
-  assertMutationPermission(businessId, userId, "settings", "edit");
-  const context = getBusinessDb(businessId, userId);
-  const now = new Date().toISOString();
-  context.sqlite.transaction(() => {
-    const stmt = context.sqlite.prepare(
-      "UPDATE bank_rules SET rule_order = ?, updated_at = ? WHERE id = ?"
-    );
-    ruleIds.forEach((id, index) => {
-      stmt.run((index + 1) * 10, now, id);
-    });
-  }).immediate();
-}
-
 export function matchRuleAgainstLine(
   rule: BankRule,
   line: {

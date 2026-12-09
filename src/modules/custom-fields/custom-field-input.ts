@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const customFieldEntityTypes = [
+const customFieldEntityTypes = [
   "customer",
   "supplier",
   "sales_invoice",
@@ -11,14 +11,10 @@ export const customFieldEntityTypes = [
   "purchase_order_line",
   "purchase_invoice_line",
 ] as const;
-export const customFieldFieldTypes = ["text", "number", "date", "select", "checkbox"] as const;
+const customFieldFieldTypes = ["text", "number", "date", "select", "checkbox"] as const;
 
 export type CustomFieldEntityType = (typeof customFieldEntityTypes)[number];
 export type CustomFieldFieldType = (typeof customFieldFieldTypes)[number];
-
-export function isLineCustomFieldEntityType(entityType: CustomFieldEntityType): boolean {
-  return entityType.endsWith("_line");
-}
 
 const selectOptionSchema = z
   .string()
@@ -66,11 +62,4 @@ export const customFieldDefinitionSchema = z
     }
   });
 
-export type CustomFieldDefinitionInput = z.input<typeof customFieldDefinitionSchema>;
 export type CustomFieldDefinitionData = z.output<typeof customFieldDefinitionSchema>;
-
-// Values are stored as strings: checkbox serializes "true"/"false", numbers as
-// decimal strings, dates as YYYY-MM-DD, selects as the chosen option ("" = none).
-export const customFieldValueSchema = z.string();
-
-export type CustomFieldValue = string;

@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { SettlementAllocationForm } from "@/components/documents/settlement-allocation-form";
-import type { SettlementOpenDocument } from "@/components/documents/settlement-allocation-math";
+import { settlementFormInitial, settlementPayloadFields } from "@/components/documents/settlement-form-initial";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { createReceiptAction } from "./actions";
 import type { ReceiptInput } from "./receipt-input";
@@ -40,35 +40,14 @@ export function ReceiptForm({
   rates: DocumentRateOption[];
   initial: ReceiptInput;
 }) {
-  const documents = useMemo<SettlementOpenDocument[]>(
-    () =>
-      invoices.map((inv) => ({
-        id: inv.id,
-        documentNumber: inv.invoiceNumber,
-        counterpartyId: inv.customerId,
-        invoiceDate: inv.invoiceDate,
-        dueDate: inv.dueDate,
-        totalMinor: inv.totalMinor,
-        balanceMinor: inv.balanceMinor,
-        currencyCode: inv.currencyCode,
-        minorUnit: inv.minorUnit,
-      })),
+  const documents = useMemo(
+    () => invoices.map((invoice) => ({ ...invoice, documentNumber: invoice.invoiceNumber, counterpartyId: invoice.customerId })),
     [invoices],
   );
-
-  const initialAllocations = useMemo(() => {
-    const map: Record<string, string> = {};
-    if (initial.allocations?.length) {
-      for (const alloc of initial.allocations) {
-        if (alloc.invoiceId && alloc.amount) {
-          map[alloc.invoiceId] = alloc.amount;
-        }
-      }
-    } else if (initial.invoiceId && initial.amount) {
-      map[initial.invoiceId] = initial.amount;
-    }
-    return map;
-  }, [initial]);
+  const formInitial = useMemo(
+    () => settlementFormInitial(initial, { partyId: initial.customerId, singleDocumentId: initial.invoiceId, currency }),
+    [initial, currency],
+  );
 
   return (
     <SettlementAllocationForm
@@ -81,34 +60,10 @@ export function ReceiptForm({
       currencies={currencies}
       rates={rates}
       cancelHref={`/b/${businessId}/sales/receipts`}
-      initial={{
-        counterpartyId: initial.customerId ?? "",
-        bankAccountId: initial.bankAccountId ?? "",
-        date: initial.date ?? "",
-        amount: initial.amount ?? "",
-        reference: initial.reference ?? "",
-        description: initial.description ?? "",
-        currencyCode: initial.currencyCode ?? currency,
-        exchangeRateToBase: initial.exchangeRateToBase ?? "1",
-        exchangeRateDate: initial.exchangeRateDate ?? "",
-        exchangeRateSource: initial.exchangeRateSource ?? "",
-        allocations: initialAllocations,
-      }}
+      initial={formInitial}
       onSubmitAction={async (payload, afterSave = "view") => {
-        const result = await createReceiptAction(businessId, {
-          customerId: payload.counterpartyId,
-          bankAccountId: payload.bankAccountId,
-          date: payload.date,
-          amount: payload.amount,
-          reference: payload.reference,
-          description: payload.description,
-          currencyCode: payload.currencyCode,
-          exchangeRateToBase: payload.exchangeRateToBase,
-          exchangeRateDate: payload.exchangeRateDate,
-          exchangeRateSource: payload.exchangeRateSource,
-          allocations: payload.allocations,
-          invoiceId: payload.allocations.length === 1 ? payload.allocations[0]?.invoiceId : undefined,
-        }, afterSave);
+        const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
+        const result = await createReceiptAction(businessId, { ...fields, customerId: payload.counterpartyId, invoiceId: singleDocumentId }, afterSave);
         return result ?? {};
       }}
     />

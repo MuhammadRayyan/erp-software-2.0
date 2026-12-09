@@ -37,7 +37,7 @@ const STATUS_TONES: Record<string, StatusTone> = {
 
 const LABELS: Record<string, string> = {
   draft: "Draft",
-  pending_approval: "Pending Approval",
+  pending_approval: "Pending approval",
   held: "Held",
   deposited: "Deposited",
   cleared: "Cleared",
@@ -47,7 +47,7 @@ const LABELS: Record<string, string> = {
   open: "Open",
   issued: "Issued",
   unpaid: "Unpaid",
-  partially_paid: "Partially Paid",
+  partially_paid: "Partially paid",
   partial: "Partial",
   paid: "Paid",
   settled: "Settled",

@@ -59,8 +59,8 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
       if (result.error) return toast.error(result.error);
       setRenameOpen(false);
       toast.success("Business renamed.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not rename business.");
+    } catch {
+      toast.error("Could not rename the business. Try again.");
     } finally {
       setPendingAction(null);
     }
@@ -74,8 +74,8 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
       if (result.error) return toast.error(result.error);
       setArchiveOpen(false);
       toast.success("Business archived.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not archive business.");
+    } catch {
+      toast.error("Could not archive the business. Try again.");
     } finally {
       setPendingAction(null);
     }
@@ -89,8 +89,8 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
       if (result.error) return toast.error(result.error);
       setDeleteOpen(false);
       toast.success("Business and its local files were deleted.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not delete business.");
+    } catch {
+      toast.error("Could not delete the business. Try again.");
     } finally {
       setPendingAction(null);
     }

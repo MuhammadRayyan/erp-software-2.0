@@ -9,7 +9,7 @@ import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-ser
 import { PurchaseOrderTable } from "@/modules/purchase-orders/purchase-order-table";
 import { LiveRefresh } from "@/components/live-refresh";
 
-export const metadata = { title: "Purchase Orders" };
+export const metadata = { title: "Purchase orders" };
 export const dynamic = "force-dynamic";
 
 export default async function PurchaseOrdersPage({
@@ -31,11 +31,11 @@ export default async function PurchaseOrdersPage({
     <div className="page-container">
       <LiveRefresh />
       <PageHeader
-        title="Purchase Orders"
+        title="Purchase orders"
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/orders/new`}>
-            <Plus className="size-4" /> New Purchase Order
+            <Plus className="size-4" /> New purchase order
           </Link>
         </Button>
       </PageHeader>
@@ -50,7 +50,7 @@ export default async function PurchaseOrdersPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/orders/new`}>
-                <Plus className="size-4" /> New Purchase Order
+                <Plus className="size-4" /> New purchase order
               </Link>
             </Button>
           }

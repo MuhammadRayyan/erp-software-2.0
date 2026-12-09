@@ -13,7 +13,7 @@ Object.assign(process.env, {
 
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { seedDemoData } = await import("../../src/core/db/seed");
-const { renderDocumentPdf, renderInvoicePdf } = await import("../../src/modules/document-templates/template-registry");
+const { renderDocumentPdf } = await import("../../src/modules/document-templates/template-registry");
 const { getInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { getPurchaseOrder } = await import("../../src/modules/purchase-orders/purchase-order-service");
 const { formatMoney } = await import("../../src/core/format");
@@ -51,7 +51,7 @@ test("PDF Generation Test - Document Layouts and Visibility", async () => {
     })),
   };
 
-  const salesPdfBuffer = await renderInvoicePdf(businessId, adminId, invoiceData as any);
+  const salesPdfBuffer = await renderDocumentPdf(businessId, adminId, "sales-invoice", invoiceData as any);
   assert.ok(salesPdfBuffer.length > 1000, "Sales invoice PDF generated and non-empty");
   assert.equal(salesPdfBuffer.slice(0, 4).toString(), "%PDF", "Output is a valid PDF file");
   const invoicePdfPath = path.join(tempDir, "invoice.pdf");

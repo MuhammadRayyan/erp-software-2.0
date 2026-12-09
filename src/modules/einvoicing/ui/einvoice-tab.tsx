@@ -24,10 +24,10 @@ import { EInvoiceActions } from "./einvoice-actions";
 type SourceType = "sales_invoice" | "sales_credit_note";
 type PanelDocument = NonNullable<EInvoicePanelData["document"]>;
 
-export const EINVOICE_TAB = "einvoice";
+const EINVOICE_TAB = "einvoice";
 
 /** The tab is shown to users who may view e-invoices, once there is (or could be) an e-invoice. */
-export function eInvoiceVisible(panel: EInvoicePanelData) {
+function eInvoiceVisible(panel: EInvoicePanelData) {
   return panel.can.view && Boolean(panel.document || (panel.active && panel.sourcePosted));
 }
 

@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { minorToDecimalString } from "@/core/format";
 
 const MoneyDecimal = Decimal.clone({ precision: 60, rounding: Decimal.ROUND_HALF_UP });
 const MONEY_SCALE = 100n;
@@ -59,15 +60,7 @@ export function minorToInput(minor: number, minorUnit = 2) {
   if (!Number.isInteger(minorUnit) || minorUnit < 0 || minorUnit > 6) {
     throw new Error("Currency minor unit must be between 0 and 6.");
   }
-  const sign = minor < 0 ? "-" : "";
-  const absolute = Math.abs(minor);
-  if (minorUnit === 0) {
-    return `${sign}${absolute}`;
-  }
-  const scale = 10 ** minorUnit;
-  const whole = Math.floor(absolute / scale);
-  const fraction = String(absolute % scale).padStart(minorUnit, "0");
-  return `${sign}${whole}.${fraction}`;
+  return minorToDecimalString(minor, undefined, minorUnit);
 }
 
 export function parseQuantityToMicros(value: string) {

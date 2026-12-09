@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { findChequeForSettlement } from "@/modules/banking/pdc-service";
 import { notFound } from "next/navigation";
@@ -43,7 +44,7 @@ export default async function ReceiptViewPage({
     ...(record.allocations.length > 0
       ? [{
           key: "invoices",
-          label: record.allocations.length === 1 ? "Sales Invoice" : "Sales Invoices",
+          label: record.allocations.length === 1 ? "Sales invoice" : "Sales invoices",
           documentNumber:
             record.allocations.length === 1
               ? record.allocations[0].invoice_number
@@ -94,12 +95,14 @@ export default async function ReceiptViewPage({
           { label: number },
         ]}
       />
-      <div className="mb-6 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="page-title tabular">{number}</h1>
-            <StatusBadge status={status} />
-          </div>
+      <PageHeader
+        stacked
+        title={number}
+        titleClassName="tabular"
+        badges={<>
+          <StatusBadge status={status} />
+        </>}
+        meta={<>
           <p className="mt-2 font-medium">
             <Link href={`/b/${businessId}/customers/${String(receipt.customer_id)}`} className="hover:text-primary hover:underline transition-colors">
               {String(receipt.customer_name)}
@@ -114,9 +117,10 @@ export default async function ReceiptViewPage({
               Bank {formatMoney(Number(receipt.base_amount_minor), access.business.currency)} at 1 {String(receipt.currency_code)} = {String(receipt.exchange_rate_to_base)} {access.business.currency} · Realized FX {formatMoney(Number(receipt.realized_fx_amount_minor), access.business.currency)}
             </p>
           )}
-        </div>
+        </>}
+      >
         <ReceiptViewActions businessId={businessId} receiptId={receiptId} receiptNumber={number} status={status} journalEntryId={primaryJournal?.id ?? null} reopensInvoices={record.allocations.map((allocation) => allocation.invoice_number)} />
-      </div>
+      </PageHeader>
       {(record.allocations.length > 0 || Boolean(primaryJournal)) && (
         <DocumentFlowStepper steps={flowSteps} className="no-print" />
       )}
@@ -144,7 +148,7 @@ export default async function ReceiptViewPage({
         <article className="rounded-lg border border-border bg-surface-raised p-5 sm:p-7">
           <dl className="grid gap-4 border-b border-border pb-6 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div><dt className="text-xs text-muted-foreground">Customer</dt><dd className="mt-1"><Link href={`/b/${businessId}/customers/${String(receipt.customer_id)}`} className="font-medium text-primary hover:underline">{String(receipt.customer_name)}</Link></dd></div>
-            <div><dt className="text-xs text-muted-foreground">Bank / Cash account</dt><dd className="mt-1">{receipt.bank_account_code ? `${receipt.bank_account_code} · ` : ""}{String(receipt.bank_account_name)}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Bank / cash account</dt><dd className="mt-1">{receipt.bank_account_code ? `${receipt.bank_account_code} · ` : ""}{String(receipt.bank_account_name)}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Reference</dt><dd className="mt-1">{String(receipt.reference ?? "—")}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Description</dt><dd className="mt-1">{String(receipt.description ?? "—")}</dd></div>
           </dl>
@@ -163,7 +167,7 @@ export default async function ReceiptViewPage({
                 <table className="data-table min-w-table-md">
                   <thead>
                     <tr>
-                      <th>Sales Invoice</th>
+                      <th>Sales invoice</th>
                       <th className="text-right!">Foreign allocated</th>
                       <th className="text-right!">Base carrying released</th>
                       <th>Status</th>
@@ -200,7 +204,7 @@ export default async function ReceiptViewPage({
             )}
           </section>
           )}
-          <section className="mt-6 border-t border-border pt-5"><h2 className="text-sm font-semibold">Banking</h2><dl className="mt-3 grid gap-4 text-sm sm:grid-cols-3"><div><dt className="text-xs text-muted-foreground">Bank Account</dt><dd className="mt-1">{banking?.bank_account_id && access.modules.includes("banking") ? <Link href={`/b/${businessId}/banking/accounts/${banking.bank_account_id}`} className="font-medium text-primary hover:underline">{banking.bank_account_name}</Link> : banking?.bank_account_name || "GL account not mapped"}</dd></div><div><dt className="text-xs text-muted-foreground">Statement match</dt><dd className="mt-1">{banking?.statement_line_id ? `Matched ${banking.statement_date ? formatDate(banking.statement_date) : ""}` : "Not matched"}</dd></div><div><dt className="text-xs text-muted-foreground">Reconciliation</dt><dd className="mt-1">{banking?.reconciled ? "Reconciled" : "Outstanding"}</dd></div></dl></section>
+          <section className="mt-6 border-t border-border pt-5"><h2 className="text-sm font-semibold">Banking</h2><dl className="mt-3 grid gap-4 text-sm sm:grid-cols-3"><div><dt className="text-xs text-muted-foreground">Bank account</dt><dd className="mt-1">{banking?.bank_account_id && access.modules.includes("banking") ? <Link href={`/b/${businessId}/banking/accounts/${banking.bank_account_id}`} className="font-medium text-primary hover:underline">{banking.bank_account_name}</Link> : banking?.bank_account_name || "GL account not mapped"}</dd></div><div><dt className="text-xs text-muted-foreground">Statement match</dt><dd className="mt-1">{banking?.statement_line_id ? `Matched ${banking.statement_date ? formatDate(banking.statement_date) : ""}` : "Not matched"}</dd></div><div><dt className="text-xs text-muted-foreground">Reconciliation</dt><dd className="mt-1">{banking?.reconciled ? "Reconciled" : "Outstanding"}</dd></div></dl></section>
           <section className="mt-6 border-t border-border pt-5"><h2 className="text-sm font-semibold">Generated journal</h2><div className="mt-3 flex flex-wrap gap-3">{record.journals.map((journal) => <Link key={journal.id} href={`/b/${businessId}/accounting/journal/${journal.id}`} className="rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-primary hover:underline">{journal.source_type === "receipt" ? "Original" : "Reversal"}: {journal.entry_number}</Link>)}</div></section>
         </article>
       </DocumentViewLayout>

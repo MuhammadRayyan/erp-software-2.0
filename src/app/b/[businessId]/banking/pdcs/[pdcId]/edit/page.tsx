@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { ArrowLeft } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
@@ -7,7 +8,7 @@ import { getPdc } from "@/modules/banking/pdc-service";
 import { ChequeForm } from "@/modules/banking/cheque-form";
 import { loadChequeFormOptions } from "@/modules/banking/cheque-form-options";
 
-export const metadata = { title: "Edit Cheque" };
+export const metadata = { title: "Edit cheque" };
 
 export default async function EditChequePage({ params }: { params: Promise<{ businessId: string; pdcId: string }> }) {
   const { businessId, pdcId } = await params;
@@ -34,9 +35,7 @@ export default async function EditChequePage({ params }: { params: Promise<{ bus
       <Link href={`/b/${businessId}/banking/pdcs/${pdcId}`} className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" /> {pdc.pdcNumber}
       </Link>
-      <div className="mb-7">
-        <h1 className="page-title">Edit {pdc.pdcNumber}</h1>
-      </div>
+      <PageHeader title={<>Edit {pdc.pdcNumber}</>} />
       <ChequeForm
         businessId={businessId}
         pdcId={pdcId}

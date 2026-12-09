@@ -53,7 +53,7 @@ export function EmployeesClient({ businessId, employees, currency }: EmployeesCl
             setDialogOpen(true);
           }}
         >
-          <Plus className="size-4" /> New Employee
+          <Plus className="size-4" /> New employee
         </Button>
       </PageHeader>
       <EmployeeTable

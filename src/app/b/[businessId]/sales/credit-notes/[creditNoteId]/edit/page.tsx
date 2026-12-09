@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
@@ -35,12 +36,12 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
     <Breadcrumbs
       businessId={businessId}
       items={[
-        { label: "Sales Credit Notes", href: `/b/${businessId}/sales/credit-notes` },
+        { label: "Sales credit notes", href: `/b/${businessId}/sales/credit-notes` },
         { label: record.note.creditNoteNumber, href: `/b/${businessId}/sales/credit-notes/${creditNoteId}` },
         { label: "Edit" },
       ]}
     />
-    <div className="mb-7"><h1 className="page-title">Edit Sales Credit Note</h1></div>
+    <PageHeader title="Edit sales credit note" />
     <CreditNoteForm termsOptions={termsOptions}
       businessId={businessId}
       noteId={creditNoteId}

@@ -2,27 +2,11 @@
 
 import * as React from "react";
 import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, MoreHorizontal, Plus, Trash2 } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { CheckboxField } from "@/components/ui/checkbox-field";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
-import {
-  SECTION_LIMITS,
-  TOTAL_LABEL,
-  parsePastedGrid,
-  resolveColumnWidths,
-  tableTotalRow,
-  type ColumnAlign,
-  type TableColumn,
-  type TableRow,
-  type TableSection,
-} from "../sections";
+import { SECTION_LIMITS, TOTAL_LABEL, parsePastedGrid, resolveColumnWidths, tableTotalRow, type ColumnAlign, type TableColumn, type TableRow, type TableSection } from "../sections";
 import { newSectionId } from "../section-ids";
 
 const alignClass = (align: ColumnAlign) => (align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left");
@@ -430,14 +414,8 @@ export function SectionTableEditor({ table, onChange }: { table: TableSection; o
         >
           <Plus className="size-4" /> Add row
         </button>
-        <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] text-muted-foreground">
-          <Checkbox checked={table.numberRows} onCheckedChange={(checked) => update({ numberRows: checked === true })} aria-label="Number rows" />
-          Number rows
-        </label>
-        <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] text-muted-foreground">
-          <Checkbox checked={table.totalRow} onCheckedChange={(checked) => update({ totalRow: checked === true })} aria-label="Total row" />
-          Total row
-        </label>
+        <CheckboxField className="text-[13px]" checked={table.numberRows} onCheckedChange={(checked) => update({ numberRows: checked === true })} label="Number rows" />
+        <CheckboxField className="text-[13px]" checked={table.totalRow} onCheckedChange={(checked) => update({ totalRow: checked === true })} label="Total row" />
       </div>
     </div>
   );

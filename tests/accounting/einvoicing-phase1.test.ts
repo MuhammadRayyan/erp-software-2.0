@@ -1,3 +1,4 @@
+import { getBusinessTodayIso } from "../../src/core/format";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -486,8 +487,9 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.ok(register.counts.Accepted >= 1);
     const needsData = listEInvoiceRegister(businessId, adminId, "NeedsData");
     assert.ok(needsData.rows.every((row) => row.status === "NeedsData" && row.issue));
-    // Documents dated 2026-11-20 are due 2026-12-10; overdue is relative to today.
-    const today = new Date().toISOString().slice(0, 10);
+    // Documents dated 2026-11-20 are due 2026-12-10; overdue is relative to the
+    // business's (UAE) today, which is a day ahead of UTC after 20:00 UTC.
+    const today = getBusinessTodayIso();
     const overdue = listEInvoiceRegister(businessId, adminId, "overdue");
     assert.ok(overdue.rows.every((row) => row.reportDueDate! < today));
     const any = register.rows.find((row) => row.status === "Accepted")!;

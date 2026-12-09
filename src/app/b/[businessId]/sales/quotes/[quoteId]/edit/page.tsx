@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -25,15 +26,8 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
   if (record.quote.documentStatus === "cancelled" || record.quote.documentStatus === "superseded" || record.quote.documentStatus === "rejected") {
     return (
       <div className="page-container">
-        <h1 className="page-title">{record.quote.documentStatus === "superseded" ? "Superseded quote" : record.quote.documentStatus === "rejected" ? "Rejected quote" : "Cancelled quote"}</h1>
-        <p className="page-description">
-          {record.quote.documentStatus === "superseded"
-            ? "This quote has been superseded by a newer revision and cannot be edited directly."
-            : record.quote.documentStatus === "rejected"
-            ? "This quote was rejected and cannot be modified."
-            : "Cancelled quotes are retained for history and cannot be edited."}
-        </p>
-        <Button asChild className="mt-5"><Link href={`/b/${businessId}/sales/quotes/${quoteId}`}>Return to quote</Link></Button>
+        <PageHeader title={record.quote.documentStatus === "superseded" ? "Superseded quote" : record.quote.documentStatus === "rejected" ? "Rejected quote" : "Cancelled quote"} description={record.quote.documentStatus === "superseded" ? "This quote has been superseded by a newer revision and cannot be edited directly." : record.quote.documentStatus === "rejected" ? "This quote was rejected and cannot be modified." : "Cancelled quotes are retained for history and cannot be edited."} />
+        <Button asChild><Link href={`/b/${businessId}/sales/quotes/${quoteId}`}>Return to quote</Link></Button>
       </div>
     );
   }
@@ -50,12 +44,12 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
     <Breadcrumbs
       businessId={businessId}
       items={[
-        { label: "Sales Quotes", href: `/b/${businessId}/sales/quotes` },
+        { label: "Sales quotes", href: `/b/${businessId}/sales/quotes` },
         { label: record.quote.quoteNumber, href: `/b/${businessId}/sales/quotes/${quoteId}` },
         { label: "Edit" },
       ]}
     />
-    <div className="mb-7"><h1 className="page-title">Edit Sales Quote</h1>{["sent", "accepted"].includes(record.quote.documentStatus) && <p className="page-description">Changes will be saved as a new revision.</p>}</div>
+    <PageHeader title="Edit sales quote" description={["sent", "accepted"].includes(record.quote.documentStatus) ? "Changes will be saved as a new revision." : undefined} />
     <SalesQuoteForm
       businessId={businessId}
       quoteId={quoteId}

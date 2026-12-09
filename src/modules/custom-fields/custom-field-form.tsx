@@ -6,19 +6,15 @@ import { toast } from "@/lib/toast";
 import { ArrowDown, ArrowUp, EyeOff, Pencil, Plus, Printer, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 import type { CustomFieldDefinitionRow } from "./custom-field-service";
-import {
-  createCustomFieldAction,
-  deleteCustomFieldAction,
-  moveCustomFieldAction,
-  updateCustomFieldAction,
-} from "./actions";
+import { createCustomFieldAction, deleteCustomFieldAction, moveCustomFieldAction, updateCustomFieldAction } from "./actions";
 import type { CustomFieldEntityType, CustomFieldFieldType } from "./custom-field-input";
 import { fieldErrorProps } from "@/lib/form-errors";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -26,13 +22,13 @@ import { InfoTip } from "@/components/ui/info-tip";
 const entityTypeLabels: Record<CustomFieldEntityType, string> = {
   customer: "Customers",
   supplier: "Suppliers",
-  sales_invoice: "Sales Invoices (Header)",
-  sales_invoice_line: "Sales Invoice Lines",
-  sales_quote_line: "Sales Quote Lines",
-  sales_order_line: "Sales Order Lines",
-  purchase_quote_line: "Purchase Quote Lines",
-  purchase_order_line: "Purchase Order Lines",
-  purchase_invoice_line: "Purchase Invoice Lines",
+  sales_invoice: "Sales invoices (header)",
+  sales_invoice_line: "Sales invoice lines",
+  sales_quote_line: "Sales quote lines",
+  sales_order_line: "Sales order lines",
+  purchase_quote_line: "Purchase quote lines",
+  purchase_order_line: "Purchase order lines",
+  purchase_invoice_line: "Purchase invoice lines",
 };
 
 const fieldTypeLabels: Record<CustomFieldFieldType, string> = {
@@ -79,8 +75,8 @@ const lineGroups: CustomFieldEntityType[] = [
 ];
 
 const ENTITY_TYPE_OPTIONS = [
-  ...headerGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Parties & Document Headers" })),
-  ...lineGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Document Line Items" })),
+  ...headerGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Parties & document headers" })),
+  ...lineGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Document line items" })),
 ];
 
 const FIELD_TYPE_OPTIONS = [
@@ -175,32 +171,18 @@ export function CustomFieldsManager({
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-border bg-surface-raised p-1">
-          <button
-            type="button"
-            onClick={() => setScopeTab("header")}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-              scopeTab === "header"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Header &amp; Party Fields ({headerCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setScopeTab("line")}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-              scopeTab === "line"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Line Item Fields ({lineCount})
-          </button>
-        </div>
+        <SegmentedControl
+          ariaLabel="Field scope"
+          size="md"
+          value={scopeTab}
+          onValueChange={setScopeTab}
+          options={[
+            { value: "header", label: `Header & party fields (${headerCount})` },
+            { value: "line", label: `Line item fields (${lineCount})` },
+          ]}
+        />
         <Button permission="edit" onClick={() => open()}>
-          <Plus className="size-4" /> New Custom Field
+          <Plus className="size-4" /> New custom field
         </Button>
       </div>
 
@@ -340,20 +322,11 @@ export function CustomFieldsManager({
                 {errors.selectOptions && <p className="field-error">{errors.selectOptions[0]}</p>}
               </div>
             )}
-            <label className="flex min-h-9 items-center gap-2 text-sm cursor-pointer select-none">
-              <Checkbox checked={values.isRequired} onCheckedChange={(checked) => setValues((current) => ({ ...current, isRequired: Boolean(checked) }))} aria-label="Required" />
-              Required
-            </label>
+            <CheckboxField className="min-h-9 items-center" checked={values.isRequired} onCheckedChange={(checked) => setValues((current) => ({ ...current, isRequired: Boolean(checked) }))} label="Required" />
             {!values.entityType.endsWith("_line") && (
-              <label className="flex min-h-9 items-center gap-2 text-sm cursor-pointer select-none">
-                <Checkbox checked={values.showInList} onCheckedChange={(checked) => setValues((current) => ({ ...current, showInList: Boolean(checked) }))} aria-label="Shows in list" />
-                Shows in list
-              </label>
+              <CheckboxField className="min-h-9 items-center" checked={values.showInList} onCheckedChange={(checked) => setValues((current) => ({ ...current, showInList: Boolean(checked) }))} label="Shows in list" />
             )}
-            <label className="flex min-h-9 items-center gap-2 text-sm cursor-pointer select-none">
-              <Checkbox checked={values.showOnPdf} onCheckedChange={(checked) => setValues((current) => ({ ...current, showOnPdf: Boolean(checked) }))} aria-label="Show on printed PDFs" />
-              Show on printed PDFs &amp; document previews
-            </label>
+            <CheckboxField className="min-h-9 items-center" checked={values.showOnPdf} onCheckedChange={(checked) => setValues((current) => ({ ...current, showOnPdf: Boolean(checked) }))} aria-label="Show on printed PDFs" label="Show on printed PDFs & document previews" />
           </div>
           {serverError && <FormError message={serverError} />}
           <div className="mt-5 flex justify-end gap-2">

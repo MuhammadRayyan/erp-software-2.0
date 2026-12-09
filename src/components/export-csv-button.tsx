@@ -29,7 +29,7 @@ export function ExportCsvButton<T extends Record<string, any> = Record<string, a
   size = "default",
 }: ExportCsvButtonProps<T>) {
   const isTruncated = totalCount != null && totalCount > data.length;
-  const buttonLabel = label ?? (isTruncated ? `Export Page (${data.length})` : "Export CSV");
+  const buttonLabel = label ?? (isTruncated ? `Export page (${data.length})` : "Export CSV");
   const title = isTruncated
     ? `Exports the ${data.length} visible rows on this page out of ${totalCount} matching records`
     : "Export to CSV";

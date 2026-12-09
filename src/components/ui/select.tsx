@@ -21,7 +21,7 @@ import { COMBOBOX_SEARCH_THRESHOLD, Combobox, type ComboboxOption, type Combobox
 export type SelectOption = ComboboxOption;
 
 /** Lists longer than this get a search box (the Combobox rule). */
-export const SELECT_SEARCH_THRESHOLD = COMBOBOX_SEARCH_THRESHOLD;
+const SELECT_SEARCH_THRESHOLD = COMBOBOX_SEARCH_THRESHOLD;
 
 export type SelectProps = Omit<ComboboxProps, "value" | "onValueChange" | "searchable" | "options"> & {
   options: SelectOption[];

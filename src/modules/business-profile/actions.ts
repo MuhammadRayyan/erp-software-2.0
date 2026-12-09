@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/core/auth/session";
-import { getBusinessForUser } from "@/core/businesses/business-service";
+import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
+import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import {
   businessProfileInputSchema,
   localizationInputSchema,
@@ -11,11 +12,15 @@ import {
 } from "./business-profile-input";
 import { updateBusinessProfile, updateLocalization } from "./business-profile-service";
 
-export async function updateBusinessProfileAction(businessId: string, input: BusinessProfileInput) {
+export async function updateBusinessProfileAction(
+  businessId: string,
+  input: BusinessProfileInput,
+): Promise<ActionResult<{ profile: ReturnType<typeof updateBusinessProfile> }>> {
   const user = await requireUser();
-  const access = getBusinessForUser(businessId, user.id);
-  if (!access || access.membership.role !== "administrator") {
-    return { error: "Administrator access is required to update organization settings." };
+  try {
+    assertBusinessAdministrator(businessId, user.id);
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Administrator access is required to update organization settings.") };
   }
 
   const parsed = businessProfileInputSchema.safeParse(input);
@@ -33,17 +38,21 @@ export async function updateBusinessProfileAction(businessId: string, input: Bus
     revalidatePath(`/b/${businessId}/settings/tax`);
     revalidatePath(`/b/${businessId}/tax/vat`);
     revalidatePath(`/b/${businessId}/overview`);
-    return { ok: true, profile };
+    return { profile };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Failed to update business profile." };
+    return { error: actionErrorMessage(error, "Failed to update business profile.") };
   }
 }
 
-export async function updateLocalizationAction(businessId: string, input: LocalizationInput) {
+export async function updateLocalizationAction(
+  businessId: string,
+  input: LocalizationInput,
+): Promise<ActionResult<{ profile: ReturnType<typeof updateLocalization> }>> {
   const user = await requireUser();
-  const access = getBusinessForUser(businessId, user.id);
-  if (!access || access.membership.role !== "administrator") {
-    return { error: "Administrator access is required to update localization settings." };
+  try {
+    assertBusinessAdministrator(businessId, user.id);
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Administrator access is required to update localization settings.") };
   }
 
   const parsed = localizationInputSchema.safeParse(input);
@@ -59,8 +68,8 @@ export async function updateLocalizationAction(businessId: string, input: Locali
     revalidatePath(`/b/${businessId}/settings`);
     revalidatePath(`/b/${businessId}/settings/business-profile`);
     revalidatePath(`/b/${businessId}/overview`);
-    return { ok: true, profile };
+    return { profile };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Failed to update localization settings." };
+    return { error: actionErrorMessage(error, "Failed to update localization settings.") };
   }
 }

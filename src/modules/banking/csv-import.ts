@@ -3,8 +3,8 @@ import { z } from "zod";
 import { parseMoneyToMinor } from "@/modules/accounting/calculations/money";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 
-export const MAX_STATEMENT_FILE_BYTES = 2 * 1024 * 1024;
-export const MAX_STATEMENT_ROWS = 5_000;
+const MAX_STATEMENT_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_STATEMENT_ROWS = 5_000;
 
 export const csvMappingSchema = z.object({
   date: z.string().min(1),

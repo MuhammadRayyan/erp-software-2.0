@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { SettlementAllocationForm } from "@/components/documents/settlement-allocation-form";
-import type { SettlementOpenDocument } from "@/components/documents/settlement-allocation-math";
+import { settlementFormInitial, settlementPayloadFields } from "@/components/documents/settlement-form-initial";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { createSupplierPaymentAction } from "./actions";
 import type { SupplierPaymentInput } from "./supplier-payment-input";
@@ -40,36 +40,14 @@ export function SupplierPaymentForm({
   rates: DocumentRateOption[];
   initial: SupplierPaymentInput;
 }) {
-  const documents = useMemo<SettlementOpenDocument[]>(
-    () =>
-      invoices.map((inv) => ({
-        id: inv.id,
-        documentNumber: inv.internalNumber,
-        counterpartyId: inv.supplierId,
-        invoiceDate: inv.invoiceDate,
-        dueDate: inv.dueDate,
-        totalMinor: inv.totalMinor,
-        balanceMinor: inv.balanceMinor,
-        currencyCode: inv.currencyCode,
-        minorUnit: inv.minorUnit,
-      })),
+  const documents = useMemo(
+    () => invoices.map((invoice) => ({ ...invoice, documentNumber: invoice.internalNumber, counterpartyId: invoice.supplierId })),
     [invoices],
   );
-
-  const initialAllocations = useMemo(() => {
-    const map: Record<string, string> = {};
-    const initialInvId = initial.purchaseInvoiceId || initial.invoiceId;
-    if (initial.allocations?.length) {
-      for (const alloc of initial.allocations) {
-        if (alloc.invoiceId && alloc.amount) {
-          map[alloc.invoiceId] = alloc.amount;
-        }
-      }
-    } else if (initialInvId && initial.amount) {
-      map[initialInvId] = initial.amount;
-    }
-    return map;
-  }, [initial]);
+  const formInitial = useMemo(
+    () => settlementFormInitial(initial, { partyId: initial.supplierId, singleDocumentId: initial.purchaseInvoiceId || initial.invoiceId, currency }),
+    [initial, currency],
+  );
 
   return (
     <SettlementAllocationForm
@@ -82,37 +60,14 @@ export function SupplierPaymentForm({
       currencies={currencies}
       rates={rates}
       cancelHref={`/b/${businessId}/purchases/payments`}
-      initial={{
-        counterpartyId: initial.supplierId ?? "",
-        bankAccountId: initial.bankAccountId ?? "",
-        date: initial.date ?? "",
-        amount: initial.amount ?? "",
-        reference: initial.reference ?? "",
-        description: initial.description ?? "",
-        currencyCode: initial.currencyCode ?? currency,
-        exchangeRateToBase: initial.exchangeRateToBase ?? "1",
-        exchangeRateDate: initial.exchangeRateDate ?? "",
-        exchangeRateSource: initial.exchangeRateSource ?? "",
-        allocations: initialAllocations,
-      }}
+      initial={formInitial}
       onSubmitAction={async (payload, afterSave = "view") => {
-        const singleInvoiceId =
-          payload.allocations.length === 1 ? payload.allocations[0]?.invoiceId : undefined;
-        const result = await createSupplierPaymentAction(businessId, {
-          supplierId: payload.counterpartyId,
-          bankAccountId: payload.bankAccountId,
-          date: payload.date,
-          amount: payload.amount,
-          reference: payload.reference,
-          description: payload.description,
-          currencyCode: payload.currencyCode,
-          exchangeRateToBase: payload.exchangeRateToBase,
-          exchangeRateDate: payload.exchangeRateDate,
-          exchangeRateSource: payload.exchangeRateSource,
-          allocations: payload.allocations,
-          purchaseInvoiceId: singleInvoiceId,
-          invoiceId: singleInvoiceId,
-        }, afterSave);
+        const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
+        const result = await createSupplierPaymentAction(
+          businessId,
+          { ...fields, supplierId: payload.counterpartyId, purchaseInvoiceId: singleDocumentId, invoiceId: singleDocumentId },
+          afterSave,
+        );
         return result ?? {};
       }}
     />

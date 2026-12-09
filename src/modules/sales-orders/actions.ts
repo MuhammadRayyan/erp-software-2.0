@@ -10,7 +10,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
-import { addDaysIso } from "@/modules/tax/uae-vat-config";
+import { addDaysIso } from "@/core/dates";
 import {
   actionErrorMessage,
   documentCurrencyMinorUnit,

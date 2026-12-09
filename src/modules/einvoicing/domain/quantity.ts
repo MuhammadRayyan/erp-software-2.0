@@ -5,7 +5,7 @@ import Decimal from "decimal.js";
  * 10^4 (see QUANTITY_SCALE in accounting/calculations/money.ts), despite the
  * name. This is the only conversion the e-invoice mapper may use (IBT-129).
  */
-export const STORED_QUANTITY_SCALE = 10_000;
+const STORED_QUANTITY_SCALE = 10_000;
 
 /** Exact decimal string for a stored quantity, without trailing zeros ("2", "0.0001"). */
 export function storedQuantityToDecimal(quantityMicros: number): string {

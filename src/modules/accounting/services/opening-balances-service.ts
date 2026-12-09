@@ -5,7 +5,7 @@ import { listAccounts } from "./account-service";
 import { assertDateNotLocked } from "./financial-lock-service";
 import { foreignBankLedgers } from "./posting-service";
 
-export type OpeningBalanceLine = {
+type OpeningBalanceLine = {
   accountId: string;
   name: string;
   type: string;

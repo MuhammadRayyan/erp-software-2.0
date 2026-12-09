@@ -4,7 +4,7 @@ Multi-tenant ERP & UAE VAT/Payroll accounting monolith built with Next.js 16 (Ap
 
 ## Documentation Map
 
-Active living documentation follows a streamlined hierarchy (five core documents plus the e-invoicing plan):
+Active living documentation: five core documents plus the e-invoicing plan.
 
 | Document | Scope |
 | :--- | :--- |
@@ -13,9 +13,9 @@ Active living documentation follows a streamlined hierarchy (five core documents
 | **Design System** ([docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)) | CSS tokens, App Shell, `Ctrl/Cmd+K` Command Palette, Radix primitives, 3 table paradigms, and document/settlement UX |
 | **Deployment** ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)) | CI release gates, ARM64 Docker image, Caddy, OCI/Sentry read-only diagnostics, backups, recovery, and closed-UAT scope |
 | **Changelog** ([docs/CHANGELOG.md](docs/CHANGELOG.md)) | Chronological log across modernization sprints and feature waves |
-| **E-invoicing plan** ([docs/EINVOICING_PLAN.md](docs/EINVOICING_PLAN.md)) | UAE PINT AE design, owner decisions, Phase 0 record and the Phase 1 plan |
+| **E-invoicing plan** ([docs/EINVOICING_PLAN.md](docs/EINVOICING_PLAN.md)) | UAE PINT AE design, owner decisions, Phase 0 and Phase 1 implementation records, later phases |
 
-Superseded point-in-time reviews, specs, and sprint planning artifacts are preserved in [docs/history/](docs/history/README.md).
+Superseded point-in-time reviews, specs, and plans (including the completed UX improvement plan) are preserved in [docs/history/](docs/history/README.md).
 
 ## Requirements & Local Setup
 
@@ -37,23 +37,51 @@ Automated service/unit tests run in isolated temporary directories via [scripts/
 
 | Command | Purpose |
 | :--- | :--- |
+| `npm run dev` | Development server on :3000 (compiles each page on first visit) |
+| `npm run build` / `npm start` | Build workers then the production app / serve it |
+| `npm run preview:build` / `npm run preview:start` | Production build into `.next-preview` and serve it on :3000 — the fast build used for manual testing on the dev machine |
+| `npm run build:workers` / `npm run build:ops` | Bundle the background workers / the ops CLI only |
+| `npm run db:migrate` (alias `db:push`) | Migrate the system and every business database under `ERP_DATA_DIR` |
+| `npm run db:bootstrap` / `npm run db:seed` / `npm run db:check` | First admin and demo business / demo data / database health check |
 | `npm test` | Full Node domain suite (`tests/{unit,accounting,platform,integration}/**/*.test.ts`) |
 | `npm run test:unit` | Pure math, FIFO allocation, grid layout, UI helpers, and CSP/config checks |
 | `npm run test:accounting` | Double-entry GL, FX, VAT/FAF, payroll/WPS, PDC, banking rules, and reports |
 | `npm run test:platform` | Auth, RBAC, multi-tenant quotas, approvals, activity logs, backups, and PDF pool |
 | `npm run test:integration` | Multi-module commercial lifecycles, audits, and Manager.io migration |
 | `npm run test:hardening` | Targeted production hardening & recovery suite |
-| `npm run test:e2e` | Every Playwright browser spec in `tests/e2e/` against an isolated production server (`test:e2e:gate` runs only the release-gate checks) |
+| `npm run test:e2e` | Every Playwright browser spec in `tests/e2e/` against an isolated production server (`test:e2e:gate` runs only the release-gate checks; `test:e2e:parallel` shards them). Needs `NEXT_DIST_DIR=.next-validate npm run build` first, or point `ERP_BROWSER_DIST_DIR` at another build (e.g. `.next`) |
 | `npm run typecheck` | Generate `.next` route types and check `tsconfig.json` |
 | `npm run typecheck:validate` | Isolated validation typecheck (`tsconfig.validate.json` against `.next-validate`) |
 | `npm run lint` | ESLint across source and test trees |
-| `npm run check:permissions` | Static verification that all 185 business command functions enforce RBAC guards, and that every writer of sales invoices/credit notes calls `assertSourceMutable()` |
+| `npm run check:permissions` | Static verification that all 202 business command functions enforce RBAC guards, and that every writer of sales invoices/credit notes calls `assertSourceMutable()` |
 | `npm run check:schema` | Migrate a fresh temporary data directory, seed a business, and fail on any drift between the Drizzle schema and SQLite (tables, columns, indexes, UNIQUE constraints, foreign keys); runs in CI |
 | `npm run db:verify-schema` | The same comparison against the databases under `ERP_DATA_DIR` |
 | `node scripts/einvoicing/fetch-pint-artefacts.mjs` | Download, hash-check and compile the official PINT AE 1.0.4 Schematron (not committed); enables the validator test |
 | `npx tsx --import ./scripts/server-only-node.mjs scripts/einvoicing/migration-report.ts <db>` | Before/after report of migrating a copy of a business database (identity, units, discarded values) |
 | `npx tsx --import ./scripts/server-only-node.mjs scripts/einvoicing/spike-calculation.ts [count]` | Validate generated invoices from the app's calculator against the official Schematron |
 | `NEXT_DIST_DIR=.next-validate npm run build` | Production validation build without overwriting `.next` or mutating `tsconfig.json` |
+
+## Environment Variables
+
+`.env.example` lists the ones a new checkout needs. The rest are optional:
+
+| Variable | Purpose |
+| :--- | :--- |
+| `BETTER_AUTH_SECRET` | Session signing secret; required outside development |
+| `APP_DOMAIN` / `APP_URL` / `APP_PROTOCOL` / `BETTER_AUTH_URL` | Public address of the app (`APP_DOMAIN` is enough; the others override parts of it) |
+| `BETTER_AUTH_TRUSTED_ORIGINS` | Extra comma-separated origins allowed to call auth endpoints |
+| `ERP_DATA_DIR` | Where system and business SQLite databases live (default `./data`) |
+| `SETUP_KEY` | Guards first-run setup in production (≥ 32 characters) |
+| `PUPPETEER_EXECUTABLE_PATH` | Chromium used for HTML-to-PDF |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` | Fallback sender when neither the business nor the platform has email set up (business SMTP wins) |
+| `ERP_SMTP_ALLOW_PRIVATE_HOSTS` | `true` lets SMTP connect to private network addresses (off by default) |
+| `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` | Server / browser error reporting |
+| `ERP_BACKGROUND_JOBS` | `off` stops the background job runner |
+| `ERP_EINVOICE_VALIDATION` | `inline` validates e-invoices in-process instead of in a worker |
+| `ERP_PINT_ARTEFACTS_DIR` | Location of the compiled PINT AE Schematron |
+| `ERP_SQLITE_SYNCHRONOUS` | `FULL` for SQLite `synchronous=FULL` (default NORMAL) |
+| `ERP_MIGRATION_MODE` | `external` when migrations run outside the app (deploy script) |
+| `NEXT_ALLOWED_DEV_ORIGINS` | Extra origins `next dev` accepts (e.g. a Tailscale URL) |
 
 ## Repository Rules
 

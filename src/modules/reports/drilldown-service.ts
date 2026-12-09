@@ -4,8 +4,9 @@ import { sumMinorRatios } from "@/modules/accounting/calculations/money";
 import { getGeneralLedger } from "./report-service";
 import { getVatTransactionDetail } from "@/modules/tax/vat-report-service";
 import { emirateLabels, type Emirate } from "@/modules/tax/uae-vat-config";
+import { validIsoDate } from "@/core/dates";
 
-export type DrilldownRow = {
+type DrilldownRow = {
   id: string;
   date: string;
   documentNumber: string;
@@ -31,10 +32,6 @@ export type DrilldownResult = {
   rows: DrilldownRow[];
 };
 
-function validDate(value?: string | null) {
-  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
-}
-
 export function getReportDrilldown(
   businessId: string,
   userId: string,
@@ -49,8 +46,8 @@ export function getReportDrilldown(
   },
 ): DrilldownResult {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const dateFrom = validDate(params.dateFrom);
-  const dateTo = validDate(params.dateTo);
+  const dateFrom = validIsoDate(params.dateFrom);
+  const dateTo = validIsoDate(params.dateTo);
 
   if (params.kind === "account" && params.accountId) {
     const account = sqlite

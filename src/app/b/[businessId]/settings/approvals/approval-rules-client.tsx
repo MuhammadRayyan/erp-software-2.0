@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { Button } from "@/components/ui/button";
+import { CheckboxField } from "@/components/ui/checkbox-field";
+import { SaveBar } from "@/components/ui/save-bar";
 import { Input } from "@/components/ui/input";
 import { getCurrencyMinorUnit } from "@/core/format";
 import { minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -127,11 +128,11 @@ export function ApprovalRulesClient({
     <div className="space-y-6 max-w-4xl">
       {!isAdmin && (
         <Callout tone="info">
-          Only a business Administrator can modify approval rules and thresholds.
+          Only a business administrator can modify approval rules and thresholds.
         </Callout>
       )}
       <p className="text-sm text-muted-foreground">
-        These rules apply to every Standard user. Someone set to always need approval goes through the queue whatever the amount.
+        These rules apply to every standard user. Someone set to always need approval goes through the queue whatever the amount.
       </p>
 
       <div className="data-panel divide-y divide-border">
@@ -146,32 +147,20 @@ export function ApprovalRulesClient({
                   <span className="font-semibold text-sm">{cfg?.label ?? rule.entityType}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={!isAdmin}
-                      checked={rule.isEnabled}
-                      onChange={(e) =>
-                        updateLocal(rule.entityType, { isEnabled: e.target.checked })
-                      }
-                      className="size-4 accent-[var(--primary)]"
-                    />
-                    Enable spend threshold ({currency})
-                  </label>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={!isAdmin}
-                      checked={rule.requireCheckerSeparation}
-                      onChange={(e) =>
-                        updateLocal(rule.entityType, {
-                          requireCheckerSeparation: e.target.checked,
-                        })
-                      }
-                      className="size-4 accent-[var(--primary)]"
-                    />
-                    Require different user as checker
-                  </label>
+                  <CheckboxField
+                    disabled={!isAdmin}
+                    checked={rule.isEnabled}
+                    onCheckedChange={(checked) => updateLocal(rule.entityType, { isEnabled: checked === true })}
+                    label={`Enable spend threshold (${currency})`}
+                  />
+                  <CheckboxField
+                    disabled={!isAdmin}
+                    checked={rule.requireCheckerSeparation}
+                    onCheckedChange={(checked) =>
+                      updateLocal(rule.entityType, { requireCheckerSeparation: checked === true })
+                    }
+                    label="Require different user as checker"
+                  />
                 </div>
               </div>
 
@@ -215,15 +204,19 @@ export function ApprovalRulesClient({
       </div>
 
       {isAdmin && (
-        <div className="flex justify-end">
-          <Button
-            permission="edit"
-            disabled={savingAll}
-            onClick={saveAllRules}
-          >
-            {savingAll ? "Saving…" : "Save Approval Settings"}
-          </Button>
-        </div>
+        <SaveBar
+          dirty={isDirty}
+          saving={savingAll}
+          onSave={saveAllRules}
+          onDiscard={() => {
+            setRules(baselineRules);
+            setThresholdInputs(
+              Object.fromEntries(
+                baselineRules.map((r) => [r.entityType, minorToCurrencyInput(r.thresholdMinor, minorUnit)]),
+              ),
+            );
+          }}
+        />
       )}
     </div>
   );

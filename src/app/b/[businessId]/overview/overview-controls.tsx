@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 
 const RANGE_STORAGE_KEY = "uaemanager.overview.range";
 const LEGACY_RANGE_STORAGE_KEY = "ledgerly.overview.range";
@@ -55,6 +55,8 @@ const presets: { label: string; range: () => DateRange }[] = [
   },
   { label: "All time", range: () => ({ from: "", to: "" }) },
 ];
+
+const presetOptions = presets.map((preset) => ({ value: preset.label, label: preset.label }));
 
 function readStoredRange(): DateRange | null {
   if (typeof window === "undefined") return null;
@@ -171,23 +173,37 @@ export function OverviewControls({
     apply(bound === "from" ? { from: value, to: toValue } : { from: fromValue, to: value });
   };
 
+  const activePreset = presets.find((preset) => {
+    const range = preset.range();
+    return range.from === fromValue && range.to === toValue;
+  });
+  // The pill moves on click; the URL (and so `from`/`to`) follows once the
+  // server answers, which then clears the optimistic choice.
+  const [pendingPreset, setPendingPreset] = useState<string | null>(null);
+  const urlKey = `${fromValue}|${toValue}`;
+  const [lastUrlKey, setLastUrlKey] = useState(urlKey);
+  if (urlKey !== lastUrlKey) {
+    setLastUrlKey(urlKey);
+    setPendingPreset(null);
+  }
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-xs font-medium text-muted-foreground">Period</span>
       <Input type="date" value={fromValue} onChange={handleDateInput("from")} aria-label="Period from" className="w-38" />
       <Input type="date" value={toValue} onChange={handleDateInput("to")} aria-label="Period to" className="w-38" />
       <span aria-hidden="true" className="h-5 w-px bg-border" />
-      <div className="flex flex-wrap items-center gap-1">
-        {presets.map((preset) => {
-          const presetRange = preset.range();
-          const isActive = presetRange.from === fromValue && presetRange.to === toValue;
-          return (
-            <Button key={preset.label} variant={isActive ? "secondary" : "ghost"} size="sm" className={isActive ? "" : "text-muted-foreground"} onClick={() => apply(presetRange)}>
-              {preset.label}
-            </Button>
-          );
-        })}
-      </div>
+      <SegmentedControl
+        ariaLabel="Quick period"
+        options={presetOptions}
+        value={pendingPreset ?? activePreset?.label ?? null}
+        onValueChange={(label) => {
+          const preset = presets.find((item) => item.label === label);
+          if (!preset) return;
+          setPendingPreset(label);
+          apply(preset.range());
+        }}
+      />
     </div>
   );
 }

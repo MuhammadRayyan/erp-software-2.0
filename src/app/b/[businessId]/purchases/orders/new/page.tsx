@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { randomUUID } from "node:crypto";
 import { plainTextToRichDoc } from "@/modules/document-sections/rich-text";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
@@ -118,13 +119,11 @@ export default async function NewPurchaseOrderPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Purchase Orders", href: `/b/${businessId}/purchases/orders` },
-          { label: "New Purchase Order" },
+          { label: "Purchase orders", href: `/b/${businessId}/purchases/orders` },
+          { label: "New purchase order" },
         ]}
       />
-      <div className="mb-7">
-        <h1 className="page-title">New Purchase Order</h1>
-      </div>
+      <PageHeader title="New purchase order" />
       <PurchaseOrderForm termsOptions={termsOptions}
         businessId={businessId}
         isPrefilled={Boolean(query.quoteId || query.salesOrderId || query.supplierId || query.projectId)}
