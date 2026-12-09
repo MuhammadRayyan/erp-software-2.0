@@ -9,7 +9,6 @@ import JSZip from "jszip";
 import { z } from "zod";
 import { collectStreamToBuffer, createStreamingZipStream } from "@/lib/streaming-zip";
 import { closeBusinessConnection, getBusinessDb, openBusinessDatabase } from "@/core/db/business";
-import { detectAndValidateBusinessBaseline } from "@/core/db/migrations/business-baseline";
 import { sqliteTableExists, validateSqliteSchema } from "@/core/db/migrations/schema-validation";
 import { getBusinessPaths, makeScratchDirectory } from "@/core/db/paths";
 import { enforceReferenceSchemaObjects } from "@/core/db/schema-objects";
@@ -263,8 +262,9 @@ export async function importBusinessBackup(buffer: ArrayBuffer | Buffer, userId:
       if (issues.length > 0) {
         throw new Error(`Invalid business backup schema: ${issues.join("; ")}`);
       }
+      // Backups from before migration history existed predate the v65 baseline.
       if (!sqliteTableExists(tempSqlite, "schema_migrations")) {
-        detectAndValidateBusinessBaseline(tempSqlite);
+        throw new Error("This backup is from an old release and can no longer be restored. Use a backup made by a newer release.");
       }
     } finally {
       tempSqlite.close();

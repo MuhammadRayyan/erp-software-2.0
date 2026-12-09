@@ -21,7 +21,6 @@ const termsSettings = await import("../../src/modules/document-sections/terms-se
 const { defaultTermsSections } = await import("../../src/modules/document-sections/terms-options");
 const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { renderDocumentPdf } = await import("../../src/modules/document-templates/template-registry");
-const { migrateQuoteContentAndTermsSections } = await import("../../src/core/db/business-migrations");
 
 type TableSection = import("../../src/modules/document-sections/sections").TableSection;
 
@@ -187,27 +186,6 @@ test("a quote saves its sections and terms, revisions copy them, and the PDF and
       assert.ok(!text.includes("not printed"), "hidden section stays off the PDF");
     }
   }
-});
-
-test("migration: a quote's notes and terms become sections; quote form defaults become default sections", () => {
-  const quoteId = quotes.saveSalesQuote(businessId, userId, { customerId, date: "2026-12-01", lines: [line] } as never, "draft");
-  sqlite.prepare("UPDATE sales_quotes SET notes = ?, terms = ?, terms_sections = NULL WHERE id = ?").run("Thank you", "- 30 days validity\n- Prices in AED", quoteId);
-  sqlite.prepare("INSERT OR REPLACE INTO form_defaults (id, form_type, payload_json, updated_at) VALUES ('fd-q', 'sales-quote', ?, ?)").run(JSON.stringify({ defaultTerms: "Valid 30 days" }), new Date().toISOString());
-
-  migrateQuoteContentAndTermsSections(sqlite);
-
-  const stored = quotes.getSalesQuote(businessId, userId, quoteId)!.quote;
-  const terms = sections.parseDocumentTermsSections(stored.termsSections);
-  assert.deepEqual(terms.map((section) => [section.title, richText.richDocToPlainText(section.body)]), [
-    ["Terms & Conditions", "• 30 days validity\n• Prices in AED"],
-    ["Notes", "Thank you"],
-  ]);
-  assert.equal(stored.notes, null);
-  assert.equal(stored.terms, null);
-
-  const fromDefaults = termsSettings.listTermsSectionSettings(businessId, userId).find((section) => section.name === "Terms & Conditions");
-  assert.ok(fromDefaults?.defaultOn, "the old default terms are ticked on new quotes");
-  assert.equal(richText.richDocToPlainText(fromDefaults?.defaultBody), "Valid 30 days");
 });
 
 test("invalid sections are rejected with a clear message", () => {

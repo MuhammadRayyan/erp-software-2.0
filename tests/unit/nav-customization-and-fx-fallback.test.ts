@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import Database from "better-sqlite3";
-import { businessMigrations } from "../../src/core/db/business-migrations";
-import { runMigrations } from "../../src/core/db/migrations/runner";
+import { migrateBusinessDatabase } from "../../src/core/db/business-migrations";
 import { primaryNav } from "../../src/components/app-shell/nav-items";
 import {
   filterNavGroups,
@@ -76,7 +75,7 @@ test("pickAutoExchangeRate selects exact/latest rate on or before relevantDate a
 
 test("resolveRateSnapshot auto-resolves backend rates when rate inputs are omitted while enforcing VAT CBUAE rules", () => {
   const sqlite = new Database(":memory:");
-  runMigrations(sqlite, { label: "fx-auto-test", migrations: businessMigrations });
+  migrateBusinessDatabase(sqlite, "fx-auto-test");
   const now = new Date().toISOString();
 
   // Seed VAT settings (vat_registered = 1), standard VAT tax code, and exchange rates

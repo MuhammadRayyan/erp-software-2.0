@@ -4,6 +4,11 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-09 (Business migrations squashed to the v65 baseline)
+
+- Business schema versions 0–65 are now one generated baseline (`src/core/db/business-baseline.generated.ts`, `scripts/generate-business-baseline.ts`), about 5,000 lines of step-by-step migration code removed. New business databases are created in one transaction. Verified: the baseline database has the same 402 schema objects as a step-by-step migrated one and the same seed rows (apart from generated ids and timestamps); `check:schema` in sync.
+- Databases and backups older than v65 are refused with a clear message (restore them with an earlier release first). Tests that exercised individual historical migration steps were retired with those steps.
+
 ## 2026-12-09 (UI consistency audit — business schema v65)
 
 The full audit, rounds and verification are in `reports/Deep audit 2026-12-08.md` (local).
