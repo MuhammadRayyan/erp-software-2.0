@@ -2,12 +2,8 @@
 
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel,
-} from "@tanstack/react-table/legacy";
+import { useTable } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
 import { DensityToggle } from "@/components/density-toggle";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -38,11 +34,11 @@ export type InventoryItemRow = {
 
 const COLUMN_LABELS: Record<string, string> = {
   sku: "SKU",
-  quantity_micros: "On Hand",
-  average_unit_cost_micros: "Avg Cost",
+  quantity_micros: "On hand",
+  average_unit_cost_micros: "Avg cost",
   value_minor: "Value",
-  to_receive_micros: "To Receive",
-  to_deliver_micros: "To Deliver",
+  to_receive_micros: "To receive",
+  to_deliver_micros: "To deliver",
   is_active: "Status",
 };
 
@@ -124,7 +120,7 @@ export function InventoryItemTable({
       },
       {
         accessorKey: "quantity_micros",
-        header: "On Hand",
+        header: "On hand",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: InventoryItemRow } }) => (
           <span className="money">
@@ -134,7 +130,7 @@ export function InventoryItemTable({
       },
       {
         accessorKey: "average_unit_cost_micros",
-        header: "Avg Cost",
+        header: "Avg cost",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: InventoryItemRow } }) => (
           <span className="money">{formatUnitCostMicros(Number(row.original.average_unit_cost_micros), currency)}</span>
@@ -150,7 +146,7 @@ export function InventoryItemTable({
       },
       {
         accessorKey: "to_receive_micros",
-        header: "To Receive",
+        header: "To receive",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: InventoryItemRow } }) => (
           <span className="money">{formatQuantityMicros(Number(row.original.to_receive_micros))}</span>
@@ -158,7 +154,7 @@ export function InventoryItemTable({
       },
       {
         accessorKey: "to_deliver_micros",
-        header: "To Deliver",
+        header: "To deliver",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: InventoryItemRow } }) => (
           <span className="money">{formatQuantityMicros(Number(row.original.to_deliver_micros))}</span>
@@ -188,13 +184,11 @@ export function InventoryItemTable({
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: rows,
     columns,
     state: { sorting, pagination, columnVisibility: colVisibility },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const clearFilters = resetFilters;
@@ -258,7 +252,7 @@ export function InventoryItemTable({
             itemLabel="items"
             metrics={[
               { label: "Active", value: String(activeCount), tone: "success" },
-              { label: "Total Valuation", value: formatMoney(totalValue, currency), tone: "primary" },
+              { label: "Total valuation", value: formatMoney(totalValue, currency), tone: "primary" },
             ]}
           />
         )}

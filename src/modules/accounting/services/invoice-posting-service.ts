@@ -44,7 +44,7 @@ function requiredSettings(sqlite: Database.Database) {
   return settings;
 }
 
-export function buildJournalForSalesInvoice(
+function buildJournalForSalesInvoice(
   sqlite: Database.Database,
   invoice: PostedInvoice,
   invoiceLines: PostedInvoiceLine[],

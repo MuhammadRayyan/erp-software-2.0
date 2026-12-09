@@ -82,7 +82,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.locator("#einv-reg-authority").fill("Dubai Department of Economy and Tourism");
     await selectComboboxOption(page, page.locator("#einv-payment"), "10");
     await selectComboboxOption(page, page.locator("#einv-scenario"), "provider_rejected");
-    await page.getByRole("button", { name: "Save e-invoicing settings" }).click();
+    await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect(page.getByRole("tab", { name: /E-invoicing/ }).getByLabel("On")).toBeVisible();
     await shot(page, "01-settings");
 
@@ -142,9 +142,9 @@ test.describe("E-invoicing (mock provider)", () => {
     await shot(page, "06-accepted");
 
     // The paper and ledger tabs are unchanged.
-    await page.getByRole("tab", { name: /Operational & Ledger/ }).click();
+    await page.getByRole("tab", { name: /Operational & ledger/ }).click();
     await expect(page).toHaveURL(/tab=operations/);
-    await page.getByRole("tab", { name: /Document View/ }).click();
+    await page.getByRole("tab", { name: /Document view/ }).click();
     await expect(page).not.toHaveURL(/tab=/);
 
     // Lists show the e-invoice status and link to the tab.
@@ -225,11 +225,11 @@ test.describe("E-invoicing (mock provider)", () => {
 
     // A junk or stale ?tab= falls back to the paper view instead of breaking the page.
     await page.goto(`/b/${businessId}/sales/invoices/${acceptedId}?tab=nonsense`);
-    await expect(page.getByRole("tab", { name: /Document View/ })).toHaveAttribute("data-state", "active");
+    await expect(page.getByRole("tab", { name: /Document view/ })).toHaveAttribute("data-state", "active");
     // A purchase invoice has no e-invoice tab, so ?tab=einvoice also falls back.
     const purchaseId = withDb((db) => (db.prepare("SELECT id FROM purchase_invoices WHERE document_status = 'posted' LIMIT 1").get() as { id: string }).id);
     await page.goto(`/b/${businessId}/purchases/invoices/${purchaseId}?tab=einvoice`);
-    await expect(page.getByRole("tab", { name: /Document View/ })).toHaveAttribute("data-state", "active");
+    await expect(page.getByRole("tab", { name: /Document view/ })).toHaveAttribute("data-state", "active");
     await expect(tab(page)).toHaveCount(0);
 
     // Amend a posted invoice through the form: the header gets an "Amended" badge that opens the posting history.
@@ -268,7 +268,7 @@ test.describe("E-invoicing (mock provider)", () => {
     await page.context().clearCookies();
     await login(page, "salesviewer");
     await page.goto(`/b/${businessId}/sales/invoices/${acceptedId}?tab=einvoice`);
-    await expect(page.getByRole("tab", { name: /Document View/ })).toHaveAttribute("data-state", "active");
+    await expect(page.getByRole("tab", { name: /Document view/ })).toHaveAttribute("data-state", "active");
     await expect(tab(page)).toHaveCount(0);
     await expect(page.getByRole("link", { name: /E-invoice:/ })).toHaveCount(0);
     await page.goto(`/b/${businessId}/sales/invoices`);

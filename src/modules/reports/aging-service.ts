@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { validIsoDate } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 
@@ -40,7 +41,7 @@ export type AgingRow = {
   total_minor: number;
 };
 
-export type AgingTieOut = {
+type AgingTieOut = {
   controlAccountId: string | null;
   controlAccountName: string | null;
   subledgerMinor: number;
@@ -64,11 +65,8 @@ export type AgingOptions = {
   includeFutureDated?: boolean;
 };
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-export function resolveAsOfDate(value?: string | null) {
-  if (value && ISO_DATE.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))) return value;
-  return getBusinessTodayIso();
+function resolveAsOfDate(value?: string | null) {
+  return validIsoDate(value) ?? getBusinessTodayIso();
 }
 
 /** SQL predicate: `alias` was live (posted, or not yet voided) at @asOf. Constant inputs only. */

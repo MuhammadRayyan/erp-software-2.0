@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { FileText, Paperclip } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -11,7 +12,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getRelatedDocumentPath } from "@/modules/email/email-links";
 import { sentAttachmentNames } from "@/modules/email/attachment-rules";
 
-export const metadata = { title: "Sent Email" };
+export const metadata = { title: "Sent email" };
 
 function displayMailbox(mailboxes: ReturnType<typeof parseMailboxes>): string {
   if (mailboxes.length === 0) return "—";
@@ -36,16 +37,17 @@ export default async function SentEmailViewPage({ params }: { params: Promise<{ 
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Sent Emails", href: `/b/${businessId}/emails` },
+          { label: "Sent emails", href: `/b/${businessId}/emails` },
           { label: email.subject },
         ]}
       />
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="page-title">{email.subject}</h1>
-            <StatusBadge status={email.status} />
-          </div>
+      <PageHeader
+        stacked
+        title={email.subject}
+        badges={<>
+          <StatusBadge status={email.status} />
+        </>}
+        meta={<>
           <p className="mt-2 text-sm text-muted-foreground">
             {email.status === "failed" ? "Attempted" : "Sent"} {formatDateTime(email.createdAt)}
           </p>
@@ -55,7 +57,8 @@ export default async function SentEmailViewPage({ params }: { params: Promise<{ 
           {email.errorMessage && (
             <p className="mt-2 text-sm text-danger">Error: {email.errorMessage}</p>
           )}
-        </div>
+        </>}
+      >
         {documentPath && email.relatedDocumentNumber && (
           <Button asChild variant="secondary">
             <Link href={documentPath}>
@@ -63,7 +66,7 @@ export default async function SentEmailViewPage({ params }: { params: Promise<{ 
             </Link>
           </Button>
         )}
-      </div>
+      </PageHeader>
 
       <section className="mb-5 rounded-lg border border-border bg-surface-raised p-5">
         <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-3">
@@ -94,7 +97,7 @@ export default async function SentEmailViewPage({ params }: { params: Promise<{ 
 
       <section aria-label="Email body preview" className="rounded-lg border border-border bg-surface-raised overflow-hidden">
         <header className="border-b border-border bg-surface-muted/40 px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Body Preview
+          Body preview
         </header>
         <iframe
           title="Email body preview"

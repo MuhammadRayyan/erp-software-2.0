@@ -1,10 +1,11 @@
 import { getBusinessDb } from "@/core/db/business";
+import { validIsoDate } from "@/core/dates";
 import { getBaseCurrency } from "@/modules/currency/currency";
 import { getBusinessTodayIso } from "@/core/format";
 
 export type CashFlowHorizon = 30 | 60 | 90;
 
-export type ForecastLiquidAccount = {
+type ForecastLiquidAccount = {
   id: string;
   name: string;
   subtype: "bank" | "cash";
@@ -14,7 +15,7 @@ export type ForecastLiquidAccount = {
   balance_minor: number;
 };
 
-export type ForecastInflowItem = {
+type ForecastInflowItem = {
   documentId: string;
   documentNumber: string;
   customerId: string;
@@ -29,7 +30,7 @@ export type ForecastInflowItem = {
   ageBucket: "Overdue" | "1–7 Days" | "8–30 Days" | "31–60 Days" | "61–90 Days" | "Beyond 90 Days";
 };
 
-export type ForecastOutflowItem = {
+type ForecastOutflowItem = {
   documentId: string;
   documentNumber: string;
   supplierInvoiceNumber: string;
@@ -45,7 +46,7 @@ export type ForecastOutflowItem = {
   ageBucket: "Overdue" | "1–7 Days" | "8–30 Days" | "31–60 Days" | "61–90 Days" | "Beyond 90 Days";
 };
 
-export type ForecastDayLedger = {
+type ForecastDayLedger = {
   date: string;
   dayOffset: number;
   isToday: boolean;
@@ -59,7 +60,7 @@ export type ForecastDayLedger = {
   outflowCount: number;
 };
 
-export type CashFlowForecastSummary = {
+type CashFlowForecastSummary = {
   asOfDate: string;
   horizonDays: CashFlowHorizon;
   baseCurrency: string;
@@ -106,10 +107,7 @@ export function getCashFlowForecast(
   const baseCurrency = getBaseCurrency(sqlite);
   const horizonDays: CashFlowHorizon =
     options.horizonDays === 60 ? 60 : options.horizonDays === 90 ? 90 : 30;
-  const asOfDate =
-    options.asOfDate && /^\d{4}-\d{2}-\d{2}$/.test(options.asOfDate)
-      ? options.asOfDate
-      : getBusinessTodayIso();
+  const asOfDate = validIsoDate(options.asOfDate) ?? getBusinessTodayIso();
 
   // 1. Fetch liquid accounts (cash and bank) with balances as of asOfDate
   const rawAccounts = sqlite

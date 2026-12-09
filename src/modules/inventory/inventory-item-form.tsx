@@ -5,10 +5,9 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LoaderCircle } from "lucide-react";
 import { useForm, Controller } from "react-hook-form";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -86,7 +85,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
         <FieldError name="salesAccountId" message={errors.salesAccountId?.message} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="inventoryAssetAccountId" required>Inventory Asset</Label>
+        <Label htmlFor="inventoryAssetAccountId" required>Inventory asset</Label>
         <Controller
           control={control}
           name="inventoryAssetAccountId"
@@ -105,7 +104,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
         <FieldError name="inventoryAssetAccountId" message={errors.inventoryAssetAccountId?.message} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="costOfSalesAccountId" required>Cost of Sales</Label>
+        <Label htmlFor="costOfSalesAccountId" required>Cost of sales</Label>
         <Controller
           control={control}
           name="costOfSalesAccountId"
@@ -128,15 +127,13 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
       control={control}
       name="isActive"
       render={({ field }) => (
-        <label className="flex cursor-pointer items-center gap-2 text-sm">
-          <Checkbox
-            checked={Boolean(field.value)}
-            onCheckedChange={(checked) => field.onChange(Boolean(checked))}
-          />
-          <span>Active item</span>
-        </label>
+        <CheckboxField
+          checked={Boolean(field.value)}
+          onCheckedChange={(checked) => field.onChange(Boolean(checked))}
+          label="Active item"
+        />
       )}
     />
-    <DocumentFormFooter cancelHref={itemId ? `/b/${businessId}/inventory/items/${itemId}` : `/b/${businessId}/inventory/items`}><Button permission={"save"} type="submit" disabled={isSubmitting}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />} {itemId ? "Save changes" : "Create item"}</Button></DocumentFormFooter>
+    <DocumentFormFooter cancelHref={itemId ? `/b/${businessId}/inventory/items/${itemId}` : `/b/${businessId}/inventory/items`}><Button permission={"save"} type="submit" loading={isSubmitting}>{itemId ? "Save changes" : "Create item"}</Button></DocumentFormFooter>
   </form>;
 }

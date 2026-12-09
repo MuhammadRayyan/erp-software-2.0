@@ -69,7 +69,7 @@ test.describe('Evaluation Suite B: Tax & VAT Calculations', () => {
     
     // Attempt to clear default supply emirate while VAT is registered
     await selectComboboxOption(page, page.getByLabel(/default supply emirate/i), "Choose Emirate"); // none
-    await page.locator('button', { hasText: 'Save VAT settings' }).click();
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
 
     // Assert that the settings page itself prevents this
     await expect(page.getByText(/Check the VAT registration settings/i)).toBeVisible();

@@ -3,6 +3,7 @@ import { getPayablesAging, getReceivablesAging } from "./aging-service";
 import { getBusinessDb } from "@/core/db/business";
 import { SALES_ALLOCATED_BASE_EXPR, SALES_ALLOCATED_CTE } from "@/modules/shared/list-query-helpers";
 import { getBusinessTodayIso } from "@/core/format";
+import { validIsoDate } from "@/core/dates";
 
 export type LedgerFilters = {
   dateFrom?: string;
@@ -10,10 +11,6 @@ export type LedgerFilters = {
   accountId?: string;
   customerId?: string;
 };
-
-function validDate(value?: string) {
-  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
-}
 
 export function getGeneralLedger(
   businessId: string,
@@ -23,8 +20,8 @@ export function getGeneralLedger(
   const { sqlite } = getBusinessDb(businessId, userId);
   const conditions = ["je.status = 'posted'"];
   const values: string[] = [];
-  const dateFrom = validDate(filters.dateFrom);
-  const dateTo = validDate(filters.dateTo);
+  const dateFrom = validIsoDate(filters.dateFrom);
+  const dateTo = validIsoDate(filters.dateTo);
   if (dateFrom) {
     conditions.push("je.date >= ?");
     values.push(dateFrom);
@@ -123,7 +120,7 @@ export function getGeneralLedger(
 
 export function getTrialBalance(businessId: string, userId: string, throughDate?: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const date = validDate(throughDate) ?? "9999-12-31";
+  const date = validIsoDate(throughDate) ?? "9999-12-31";
   const rows = sqlite
     .prepare(`
       SELECT a.id, a.name, a.type, a.subtype,
@@ -450,8 +447,8 @@ export function getProfitAndLoss(
   basis: "accrual" | "cash" = "accrual",
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const from = validDate(fromDate) ?? "0000-01-01";
-  const to = validDate(toDate) ?? "9999-12-31";
+  const from = validIsoDate(fromDate) ?? "0000-01-01";
+  const to = validIsoDate(toDate) ?? "9999-12-31";
 
   if (basis === "cash") {
     // 1. Direct cash receipts/payments & manual entries touching bank/cash
@@ -613,8 +610,8 @@ export function resolveComparativePnlPeriods(params: {
   compareDateTo?: string;
 }): ComparativePeriodSpec[] {
   const today = getBusinessTodayIso();
-  const currentFrom = validDate(params.dateFrom);
-  const currentTo = validDate(params.dateTo);
+  const currentFrom = validIsoDate(params.dateFrom);
+  const currentTo = validIsoDate(params.dateTo);
   const currentLabel =
     currentFrom || currentTo ? `${currentFrom ?? "Start"} – ${currentTo ?? "Today"}` : "Current Period";
   const periods: ComparativePeriodSpec[] = [
@@ -625,8 +622,8 @@ export function resolveComparativePnlPeriods(params: {
   if (!mode || mode === "none") return periods;
 
   if (mode === "custom") {
-    const cmpFrom = validDate(params.compareDateFrom);
-    const cmpTo = validDate(params.compareDateTo);
+    const cmpFrom = validIsoDate(params.compareDateFrom);
+    const cmpTo = validIsoDate(params.compareDateTo);
     if (cmpFrom || cmpTo) {
       periods.push({
         label: `${cmpFrom ?? "Start"} – ${cmpTo ?? "Today"}`,
@@ -749,7 +746,7 @@ export function resolveComparativeBalanceDates(params: {
   compareThroughDate?: string;
 }): Array<{ label: string; throughDate?: string }> {
   const today = getBusinessTodayIso();
-  const baseDate = validDate(params.throughDate) ?? today;
+  const baseDate = validIsoDate(params.throughDate) ?? today;
   const dates: Array<{ label: string; throughDate?: string }> = [
     { label: `As of ${baseDate}`, throughDate: baseDate },
   ];
@@ -757,7 +754,7 @@ export function resolveComparativeBalanceDates(params: {
   if (!mode || mode === "none") return dates;
 
   if (mode === "custom") {
-    const cmp = validDate(params.compareThroughDate);
+    const cmp = validIsoDate(params.compareThroughDate);
     if (cmp) dates.push({ label: `As of ${cmp}`, throughDate: cmp });
     return dates;
   }
@@ -800,7 +797,7 @@ function partyBalancesAgainstControl(
       WHERE jl.account_id = ? AND jl.${column} IS NOT NULL
       GROUP BY jl.${column}
     ) WHERE balance > 0
-  `).get(validDate(throughDate) ?? "9999-12-31", controlAccountId) as { total: number };
+  `).get(validIsoDate(throughDate) ?? "9999-12-31", controlAccountId) as { total: number };
   return row.total;
 }
 

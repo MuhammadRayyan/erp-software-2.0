@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check, CircleDashed, LoaderCircle, X } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { Callout } from "@/components/ui/callout";
 import { SMTP_TEST_STAGES, type SmtpTestStage } from "@/modules/email/smtp-errors";
 
 export type EmailTestResult =
@@ -73,7 +74,7 @@ export function EmailTestChecklist({ result }: { result: EmailTestResult }) {
       ) : null}
 
       {result.status === "failed" ? (
-        <div role="alert" className="rounded-md border border-danger/25 bg-danger/8 px-3.5 py-3 text-sm">
+        <Callout tone="danger" role="alert">
           <p className="text-foreground">{result.message}</p>
           {result.detail ? (
             <div className="mt-2">
@@ -92,7 +93,7 @@ export function EmailTestChecklist({ result }: { result: EmailTestResult }) {
               ) : null}
             </div>
           ) : null}
-        </div>
+        </Callout>
       ) : null}
     </div>
   );

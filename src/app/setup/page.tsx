@@ -4,7 +4,7 @@ import { BrandMark } from "@/components/brand-mark";
 import { isSetupComplete } from "@/core/auth/setup-service";
 import { SetupForm } from "./setup-form";
 
-export const metadata = { title: "Platform Setup | UAE Manager" };
+export const metadata = { title: "Platform setup | UAE Manager" };
 
 export default async function SetupPage({
   searchParams,
@@ -25,13 +25,13 @@ export default async function SetupPage({
           <BrandMark />
           <div className="my-auto max-w-sm">
             <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-              <Sparkles className="size-3.5" /> Initial Platform Setup
+              <Sparkles className="size-3.5" /> Initial platform setup
             </div>
             <h2 className="mt-4 text-[34px] leading-[1.1] font-semibold tracking-[-0.04em]">
               Initialize your root workspace.
             </h2>
             <p className="mt-4 text-[14px] leading-6 text-muted-foreground">
-              Welcome to UAE Manager. Before entering the application, you must establish the permanent Super-Admin
+              Welcome to UAE Manager. Before entering the application, you must establish the permanent super-admin
               account.
             </p>
             <div className="mt-6 space-y-3 rounded-lg border border-border bg-surface/60 p-4 text-xs text-muted-foreground">
@@ -47,7 +47,7 @@ export default async function SetupPage({
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            UAE Manager · Self-Hosted Accounting & Workspace Infrastructure
+            UAE Manager · Self-hosted accounting & workspace infrastructure
           </p>
         </section>
 
@@ -55,9 +55,9 @@ export default async function SetupPage({
           <div className="mx-auto w-full max-w-sm">
             <div className="mb-6">
               <BrandMark className="mb-6 md:hidden" />
-              <h1 className="text-2xl font-semibold tracking-[-0.025em]">First-Time Setup</h1>
+              <h1 className="page-title">First-time setup</h1>
               <p className="mt-1 text-xs text-muted-foreground">
-                Enter your server Setup Key to authorize super-admin creation.
+                Enter your server setup key to authorize super-admin creation.
               </p>
             </div>
 

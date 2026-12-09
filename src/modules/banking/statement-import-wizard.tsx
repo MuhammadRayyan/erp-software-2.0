@@ -2,7 +2,7 @@
 
 import Link from "@/components/ui/link";
 import { useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, CheckCircle2, FileUp, LoaderCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, FileUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { importStatementAction } from "./actions";
@@ -58,7 +58,7 @@ export function StatementImportWizard({ businessId, accountId, accountName }: { 
   function continueToPreview() {
     setError("");
     if (!mapping.date || !mapping.description || (!mapping.amount && !(mapping.debit && mapping.credit))) {
-      return setError("Map Date, Description, and either signed Amount or both Debit and Credit.");
+      return setError("Map date, description, and either signed amount or both debit and credit.");
     }
     if (new Set(mappedHeaders).size !== mappedHeaders.length) return setError("Each CSV column can only be mapped once.");
     setStep(3);
@@ -69,7 +69,7 @@ export function StatementImportWizard({ businessId, accountId, accountName }: { 
     setPending(false); if (response.error) return setError(response.error);
     setResult({ importedCount: response.importedCount ?? 0, duplicateCount: response.duplicateCount ?? 0 }); setStep(4);
   }
-  const labels = ["Upload", "Map Columns", "Preview", "Import"];
+  const labels = ["Upload", "Map columns", "Preview", "Import"];
   return <div>
     <ol className="mb-7 grid grid-cols-4 gap-2" aria-label="Import progress">{labels.map((label, index) => <li key={label} className={`border-t-2 pt-2 text-xs font-medium ${index + 1 <= step ? "border-primary text-foreground" : "border-border text-muted-foreground"}`}><span className="tabular">{index + 1}.</span> {label}</li>)}</ol>
     {error && <FormError message={error} />}
@@ -77,7 +77,7 @@ export function StatementImportWizard({ businessId, accountId, accountName }: { 
     {step === 2 && parsed && <section><div className="mb-5"><h2 className="text-base font-semibold">Map CSV columns</h2><p className="mt-1 text-sm text-muted-foreground">{fileName} · {parsed.rows.length} rows. Debit is treated as money out; Credit as money in.</p></div><div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{([
       ["date", "Transaction date", true], ["valueDate", "Value date", false], ["description", "Description", true], ["reference", "Reference", false], ["amount", "Signed amount", false], ["debit", "Debit", false], ["credit", "Credit", false], ["externalId", "External ID", false],
     ] as const).map(([key, label, required]) => <div key={key} className="space-y-1.5"><Label htmlFor={key} required={required}>{label}{!required && <span className="font-normal text-muted-foreground"> (optional)</span>}</Label><Select searchable id={key} ariaLabel={required ? label : `${label} (optional)`} value={mapping[key]} onValueChange={(value) => setMapping((current) => ({ ...current, [key]: value }))} options={[{ value: "", label: "Not mapped" }, ...parsed.headers.map((header) => ({ value: header, label: header }))]} /></div>)}</div><div className="mt-7 flex justify-between"><Button press variant="ghost" onClick={() => setStep(1)}><ArrowLeft className="size-4" /> Back</Button><Button onClick={continueToPreview}>Preview <ArrowRight className="size-4" /></Button></div></section>}
-    {step === 3 && parsed && <section><div className="mb-4"><h2 className="text-base font-semibold">Preview import</h2><p className="mt-1 text-sm text-muted-foreground">First {Math.min(20, parsed.rows.length)} rows for {accountName}. Server validation runs again before import.</p></div><div className="data-panel"><table className="data-table min-w-table-xl"><thead><tr>{parsed.headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{parsed.rows.slice(0, 20).map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column} className="max-w-64 truncate">{value || "—"}</td>)}</tr>)}</tbody></table></div><div className="mt-7 flex justify-between"><Button press variant="ghost" onClick={() => setStep(2)}><ArrowLeft className="size-4" /> Back</Button><Button onClick={runImport} disabled={pending}>{pending && <LoaderCircle className="size-4 animate-spin" />} Import {parsed.rows.length} lines</Button></div></section>}
+    {step === 3 && parsed && <section><div className="mb-4"><h2 className="text-base font-semibold">Preview import</h2><p className="mt-1 text-sm text-muted-foreground">First {Math.min(20, parsed.rows.length)} rows for {accountName}. Server validation runs again before import.</p></div><div className="data-panel"><table className="data-table min-w-table-xl"><thead><tr>{parsed.headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{parsed.rows.slice(0, 20).map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column} className="max-w-64 truncate">{value || "—"}</td>)}</tr>)}</tbody></table></div><div className="mt-7 flex justify-between"><Button press variant="ghost" onClick={() => setStep(2)}><ArrowLeft className="size-4" /> Back</Button><Button onClick={runImport} loading={pending}>Import {parsed.rows.length} lines</Button></div></section>}
     {step === 4 && result && <div className="rounded-lg border border-border bg-surface-raised p-7 text-center"><CheckCircle2 className="mx-auto size-9 text-success" /><h2 className="mt-3 text-lg font-semibold">Statement imported</h2><p className="mt-1 text-sm text-muted-foreground">{result.importedCount} new lines imported. {result.duplicateCount} likely duplicate{result.duplicateCount === 1 ? " was" : "s were"} skipped. No journals were created.</p><Button asChild className="mt-5"><Link href={`/b/${businessId}/banking/accounts/${accountId}?section=imported`}>Review imported lines</Link></Button></div>}
   </div>;
 }

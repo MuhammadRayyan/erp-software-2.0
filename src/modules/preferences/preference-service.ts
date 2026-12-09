@@ -1,6 +1,6 @@
 import { and, eq, ne } from "drizzle-orm";
 import { getSystemDb } from "@/core/db/system";
-import { businesses, memberships, userBusinessPreferences } from "@/core/db/system-schema";
+import { userBusinessPreferences } from "@/core/db/system-schema";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 
 /**
@@ -116,4 +116,3 @@ export function clearPreferences(businessId: string, userId: string): number {
   return result.changes;
 }
 
-export { businesses, memberships };

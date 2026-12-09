@@ -32,11 +32,11 @@ import {
 } from "./inventory-valuation";
 import { getBusinessTodayIso } from "@/core/format";
 
-export type { InventoryDocumentIntent, InventoryDocumentStatus } from "./inventory-document";
+export type { InventoryDocumentIntent } from "./inventory-document";
 
 type Sqlite = ReturnType<typeof getBusinessDb>["sqlite"];
 
-export type StoredLine = BaseStoredLine & {
+type StoredLine = BaseStoredLine & {
   id: string;
   itemId: string;
   description: string;
@@ -154,7 +154,7 @@ function postDelivery(
   });
 }
 
-export const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = {
+const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = {
   sourceType: "delivery_note",
   label: "Delivery Note",
   pluralLabel: "Delivery Notes",

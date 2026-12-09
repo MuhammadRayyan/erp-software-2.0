@@ -246,7 +246,7 @@ test("Activity & Audit Logging Suite", async (suite) => {
           retentionDays: 180,
         });
       },
-      { message: "ADMIN_REQUIRED" },
+      /PERMISSION_DENIED/,
     );
 
     // Admin updates retention settings
@@ -276,7 +276,7 @@ test("Activity & Audit Logging Suite", async (suite) => {
       () => {
         runActivityLogCleanup(businessId, standardUserId, 90);
       },
-      { message: "ADMIN_REQUIRED" },
+      /PERMISSION_DENIED/,
     );
 
     // Seed an old activity log from 250 days ago directly into SQLite

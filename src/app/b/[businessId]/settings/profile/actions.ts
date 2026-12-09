@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { eq } from "drizzle-orm";
@@ -29,9 +30,9 @@ export async function updateDisplayNameAction(name: string) {
       .run();
 
     revalidatePath("/", "layout");
-    return { success: true, name: validation.name };
+    return { name: validation.name };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to update display name.";
+    const message = actionErrorMessage(err, "Failed to update display name.");
     return { error: message };
   }
 }
@@ -59,7 +60,7 @@ export async function changePasswordAction(
       headers: reqHeaders,
     });
 
-    return { success: true };
+    return {};
   } catch (err: unknown) {
     let message = "Failed to change password. Please verify your current password.";
     const apiErr = err as { message?: string; body?: { message?: string; code?: string } };

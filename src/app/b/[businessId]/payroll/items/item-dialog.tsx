@@ -2,23 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "@/lib/toast";
-import {
-  DialogRoot,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { DialogRoot, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 import { type PayslipItemRecord } from "@/modules/payroll/services/payroll-service";
 import { savePayslipItemAction } from "@/modules/payroll/actions/payroll-actions";
 
 const ITEM_TYPE_OPTIONS = [
-  { value: "earnings", label: "Earnings (Addition)" },
-  { value: "deduction", label: "Deduction (Subtraction)" },
+  { value: "earnings", label: "Earnings (addition)" },
+  { value: "deduction", label: "Deduction (subtraction)" },
 ];
 
 interface ItemDialogProps {
@@ -104,9 +100,9 @@ export function ItemDialog({
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
-        <DialogTitle>{isEdit ? "Edit Payslip Item" : "New Payslip Item"}</DialogTitle>
+        <DialogTitle>{isEdit ? "Edit payslip item" : "New payslip item"}</DialogTitle>
         <DialogDescription>
-          Predefined earnings or deductions linked to your General Ledger Chart of Accounts.
+          Predefined earnings or deductions linked to your general ledger chart of accounts.
         </DialogDescription>
 
         {error && (
@@ -117,7 +113,7 @@ export function ItemDialog({
 
         <form key={`${item?.id ?? "new"}-${open}`} onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
           <div className="space-y-1.5">
-            <Label htmlFor="name" required>Item Name</Label>
+            <Label htmlFor="name" required>Item name</Label>
             <Input
               id="name"
               name="name"
@@ -132,22 +128,22 @@ export function ItemDialog({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="type" required>Item Type</Label>
+              <Label htmlFor="type" required>Item type</Label>
               <Select
                 id="type"
                 name="type"
-                ariaLabel="Item Type"
+                ariaLabel="Item type"
                 defaultValue={item?.type || "earnings"}
                 options={ITEM_TYPE_OPTIONS}
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="accountId" required>GL Account</Label>
+              <Label htmlFor="accountId" required>GL account</Label>
               <Select searchable
                 id="accountId"
                 name="accountId"
-                ariaLabel="GL Account"
+                ariaLabel="GL account"
                 defaultValue={
                   // Like a native select: an id missing from the list falls back to the first account.
                   [item?.accountId || "acct-salaries-expense-6100"].find((id) => accounts.some((acct) => acct.id === id)) ?? accounts[0]?.id ?? ""
@@ -160,7 +156,7 @@ export function ItemDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="description">Default Description / Note</Label>
+            <Label htmlFor="description">Default description / note</Label>
             <Input
               id="description"
               name="description"
@@ -169,18 +165,13 @@ export function ItemDialog({
             />
           </div>
 
-          <div className="flex items-center gap-2 pt-2">
-            <input
-              type="checkbox"
-              id="isActive"
-              name="isActive"
-              defaultChecked={item ? item.isActive : true}
-              className="rounded border-border text-primary focus:ring-primary size-4"
-            />
-            <Label htmlFor="isActive" className="cursor-pointer text-sm">
-              Active item (visible when generating payslips)
-            </Label>
-          </div>
+          <CheckboxField
+            id="isActive"
+            name="isActive"
+            className="pt-2"
+            defaultChecked={item ? item.isActive : true}
+            label="Active item (visible when generating payslips)"
+          />
 
           <div className="flex justify-end gap-2 pt-4 border-t border-border">
             <Button press
@@ -191,8 +182,8 @@ export function ItemDialog({
             >
               Cancel
             </Button>
-            <Button permission={isEdit ? "edit" : "create"} type="submit" disabled={loading}>
-              {loading ? "Saving..." : isEdit ? "Save changes" : "Create item"}
+            <Button permission={isEdit ? "edit" : "create"} type="submit" loading={loading}>
+              {isEdit ? "Save changes" : "Create item"}
             </Button>
           </div>
         </form>

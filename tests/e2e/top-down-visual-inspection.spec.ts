@@ -62,9 +62,9 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await page.screenshot({ path: 'test-results/visual/01-sales-invoice-paper-view.png', fullPage: true });
 
     // 6. Test Zoom controls
-    const zoom75 = page.getByRole('button', { name: '75%' });
-    const zoomFit = page.getByRole('button', { name: 'Fit' });
-    const zoom100 = page.getByRole('button', { name: '100%' });
+    const zoom75 = page.getByRole('radio', { name: '75%' });
+    const zoomFit = page.getByRole('radio', { name: 'Fit' });
+    const zoom100 = page.getByRole('radio', { name: '100%' });
     await expect(zoom75).toBeVisible();
     await zoom75.click();
     await page.waitForTimeout(300);
@@ -147,7 +147,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await expect(page.getByRole('heading', { name: customerName, exact: true })).toBeVisible();
 
     // 2. Create an Item
-    await page.getByRole('link', { name: 'Inventory Items', exact: true }).click();
+    await page.getByRole('link', { name: 'Inventory items', exact: true }).click();
     await page.getByRole('link', { name: 'New Item' }).first().click();
     await page.getByLabel(/item name/i).first().fill(itemName);
     await page.getByLabel(/sales price/i).first().fill('100.00');
@@ -155,7 +155,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await expect(page.getByRole('heading', { name: itemName })).toBeVisible();
 
     // 3. Create Sales Quote
-    await page.getByRole('link', { name: 'Sales Quotes', exact: true }).click();
+    await page.getByRole('link', { name: 'Sales quotes', exact: true }).click();
     await page.getByRole('link', { name: 'New Quote' }).first().click();
     await enterPricesExcludingVat(page);
 

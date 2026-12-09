@@ -18,7 +18,7 @@ function assertPlatformAdmin(userId: string) {
   return user;
 }
 
-export const platformEmailInputSchema = z.object({
+const platformEmailInputSchema = z.object({
   providerId: z.string().trim().max(40).optional(),
   smtpHost: z.string().trim().min(3, "Enter the mail server.").max(255),
   smtpPort: z.coerce.number().int().min(1, "Enter the port.").max(65535),

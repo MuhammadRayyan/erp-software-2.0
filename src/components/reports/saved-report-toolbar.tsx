@@ -5,19 +5,12 @@ import { useRouter } from "next/navigation";
 import { Bookmark, BookmarkCheck, Plus, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import {
-  DialogContent,
-  DialogDescription,
-  DialogRoot,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { CheckboxField } from "@/components/ui/checkbox-field";
+import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import {
-  deleteCustomReportViewAction,
-  saveCustomReportViewAction,
-} from "@/modules/reports/actions";
+import { deleteCustomReportViewAction, saveCustomReportViewAction } from "@/modules/reports/actions";
 import type {
   SavedReportRecord,
   SavedReportType,
@@ -143,18 +136,18 @@ export function SavedReportToolbar({
       )}
 
       <Button press type="button" variant="secondary" size="sm" onClick={() => setSaveOpen(true)}>
-        <Bookmark className="size-3.5" /> Save View
+        <Bookmark className="size-3.5" /> Save view
       </Button>
 
       <DialogRoot open={saveOpen} onOpenChange={setSaveOpen}>
         <DialogContent className="max-w-md">
-          <DialogTitle>Save Custom Report View</DialogTitle>
+          <DialogTitle>Save custom report view</DialogTitle>
           <DialogDescription>
             Save the current date range, basis, comparison periods, and filters so your team can reopen this view in one click.
           </DialogDescription>
           <div className="mt-4 space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="saved-report-name" required>View Name</Label>
+              <Label htmlFor="saved-report-name" required>View name</Label>
               <Input
                 id="saved-report-name"
                 value={name}
@@ -171,22 +164,14 @@ export function SavedReportToolbar({
                 placeholder="Notes on filters or audience"
               />
             </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={isShared}
-                onChange={(e) => setIsShared(e.target.checked)}
-                className="size-4 accent-[var(--primary)]"
-              />
-              Share this view with other users in this business
-            </label>
+            <CheckboxField checked={isShared} onCheckedChange={(checked) => setIsShared(checked === true)} label="Share this view with other users in this business" />
           </div>
           <div className="mt-5 flex justify-end gap-2">
             <Button press type="button" variant="ghost" onClick={() => setSaveOpen(false)}>
               Cancel
             </Button>
-            <Button type="button" onClick={handleSave} disabled={saving}>
-              <Plus className="size-3.5" /> {saving ? "Saving…" : "Save View"}
+            <Button type="button" onClick={handleSave} loading={saving}>
+              <Plus className="size-3.5" /> Save view
             </Button>
           </div>
         </DialogContent>

@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate } from "@/core/format";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
@@ -20,7 +21,7 @@ export default async function AccountsReceivablePage({
   const minorUnits = new Map(settings.currencies.map((currency) => [currency.code, currency.minor_unit]));
   return <div className="page-container">
     <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
-    <div className="page-header"><div><h1 className="page-title">Accounts Receivable</h1><p className="page-description">Aged as of {formatDate(report.asOfDate)}. Foreign open amounts stay in document currency; carrying amounts and totals are shown in {access.business.currency}.</p></div></div>
+    <PageHeader title="Accounts receivable" description={<>Aged as of {formatDate(report.asOfDate)}. Foreign open amounts stay in document currency; carrying amounts and totals are shown in {access.business.currency}.</>} />
     <AgingReportView businessId={businessId} side="receivable" report={report} baseCurrency={access.business.currency} minorUnits={minorUnits} />
   </div>;
 }

@@ -6,8 +6,6 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 export const SheetRoot = Dialog.Root;
-export const SheetTrigger = Dialog.Trigger;
-export const SheetClose = Dialog.Close;
 
 /**
  * Right-hand side panel for focused tasks that should keep the current page

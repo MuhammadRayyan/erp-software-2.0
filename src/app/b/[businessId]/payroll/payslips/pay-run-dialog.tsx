@@ -12,6 +12,8 @@ import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { FormError } from "@/components/form-error";
 import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import { useTableDensity } from "@/components/use-table-density";
@@ -109,7 +111,7 @@ export function PayRunDialog({
         toast.error(res.error);
       } else {
         toast.success(
-          `Generated ${res.data?.createdCount ?? 0} payslips${shouldPost ? " and posted to General Ledger" : " as drafts"}.`
+          `Generated ${res.createdCount ?? 0} payslips${shouldPost ? " and posted to general ledger" : " as drafts"}.`
         );
         onOpenChange(false);
         onGenerated?.();
@@ -125,7 +127,7 @@ export function PayRunDialog({
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogTitle>Generate Monthly Pay Run</DialogTitle>
+        <DialogTitle>Generate monthly pay run</DialogTitle>
         <DialogDescription>
           Generate regular monthly payslips for active employees from their predefined compensation structures in one click.
         </DialogDescription>
@@ -139,7 +141,7 @@ export function PayRunDialog({
         <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="periodDate" required>Pay Date</Label>
+              <Label htmlFor="periodDate" required>Pay date</Label>
               <Input
                 id="periodDate"
                 name="periodDate"
@@ -153,7 +155,7 @@ export function PayRunDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="periodDescription" required>Period Description</Label>
+              <Label htmlFor="periodDescription" required>Period description</Label>
               <Input
                 id="periodDescription"
                 name="periodDescription"
@@ -172,7 +174,7 @@ export function PayRunDialog({
 
           <div className="space-y-2 pt-2 border-t border-border">
             <div className="flex justify-between items-center">
-              <Label className="text-sm font-medium">Select Employees ({selectedIds.length} of {activeEmployees.length})</Label>
+              <Label className="text-sm font-medium">Select employees ({selectedIds.length} of {activeEmployees.length})</Label>
             </div>
 
             <div className="data-panel max-h-56 overflow-y-auto">
@@ -185,17 +187,15 @@ export function PayRunDialog({
                   <thead>
                     <tr>
                       <th className="w-10 text-center">
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.length === activeEmployees.length && activeEmployees.length > 0}
-                          onChange={toggleAll}
+                        <Checkbox
+                          checked={activeEmployees.length > 0 && selectedIds.length === activeEmployees.length ? true : selectedIds.length > 0 ? "indeterminate" : false}
+                          onCheckedChange={toggleAll}
                           aria-label="Select all active employees"
-                          className="rounded border-border text-primary focus:ring-primary size-4"
                         />
                       </th>
                       <th>Employee</th>
-                      <th>Designation & Dept</th>
-                      <th className="col-numeric text-right!">Monthly Pay</th>
+                      <th>Designation & dept</th>
+                      <th className="col-numeric text-right!">Monthly pay</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -217,12 +217,10 @@ export function PayRunDialog({
                           onClick={() => toggleEmployee(emp.id)}
                         >
                           <td className="text-center" onClick={(e) => e.stopPropagation()}>
-                            <input
-                              type="checkbox"
+                            <Checkbox
                               checked={isChecked}
-                              onChange={() => toggleEmployee(emp.id)}
+                              onCheckedChange={() => toggleEmployee(emp.id)}
                               aria-label={`Select ${emp.name}`}
-                              className="rounded border-border text-primary focus:ring-primary size-4"
                             />
                           </td>
                           <td>
@@ -246,20 +244,15 @@ export function PayRunDialog({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 pt-2">
-            <input
-              type="checkbox"
-              id="autoPost"
-              name="autoPost"
-              checked={canPost && autoPost}
-              disabled={!canPost}
-              onChange={(e) => setAutoPost(e.target.checked)}
-              className="rounded border-border text-primary focus:ring-primary size-4 disabled:opacity-50"
-            />
-            <Label htmlFor="autoPost" className={cn("cursor-pointer text-sm", !canPost && "text-muted-foreground")}>
-              Automatically post to General Ledger (Credits 2200 Payroll Payable, Debits 6100 Salaries Expense)
-            </Label>
-          </div>
+          <CheckboxField
+            id="autoPost"
+            name="autoPost"
+            className="pt-2"
+            checked={canPost && autoPost}
+            disabled={!canPost}
+            onCheckedChange={(checked) => setAutoPost(checked === true)}
+            label="Automatically post to general ledger (credits 2200 Payroll Payable, debits 6100 Salaries Expense)"
+          />
 
           <div className="flex justify-end gap-2 pt-4 border-t border-border">
             <Button press
@@ -270,8 +263,8 @@ export function PayRunDialog({
             >
               Cancel
             </Button>
-            <Button permission={canPost && autoPost ? ["create", "post"] : "create"} type="submit" disabled={loading || selectedIds.length === 0}>
-              {loading ? "Generating..." : `Generate ${selectedIds.length} Payslips`}
+            <Button permission={canPost && autoPost ? ["create", "post"] : "create"} type="submit" loading={loading} disabled={selectedIds.length === 0}>
+              {`Generate ${selectedIds.length} Payslips`}
             </Button>
           </div>
         </form>

@@ -101,7 +101,7 @@ export function renderEmailLayout(input: EmailLayoutInput): string {
  * signature in a readable font. No frame, header, footer or attachment note
  * (the mail client shows attachments itself).
  */
-export function renderPlainEmail(messageHtml: string): string {
+function renderPlainEmail(messageHtml: string): string {
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>

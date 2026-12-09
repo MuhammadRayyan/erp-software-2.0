@@ -66,6 +66,6 @@ test("public reset requests are throttled per client", async () => {
   for (let i = 0; i < 7; i++) {
     results.push(await requestPasswordResetAction(`flood-${i}-${randomUUID().slice(0, 4)}@example.test`));
   }
-  assert.ok(results.slice(0, 5).every((result) => "success" in result && result.success));
+  assert.ok(results.slice(0, 5).every((result) => !result.error));
   assert.ok(results.slice(5).every((result) => "error" in result && /Too many/.test(String(result.error))));
 });

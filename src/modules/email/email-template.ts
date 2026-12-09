@@ -1,4 +1,3 @@
-import { formatMoney } from "@/core/format";
 import type { EmailRecipient } from "./email-types";
 
 /**
@@ -31,17 +30,4 @@ export interface DocumentEmailContext {
  */
 export function defaultDocumentSubject(ctx: DocumentEmailContext): string {
   return `${ctx.documentName} ${ctx.documentNumber} from ${ctx.businessName}`;
-}
-
-export function defaultInvoiceSubject(ctx: DocumentEmailContext): string {
-  return `${ctx.documentName} ${ctx.documentNumber} from ${ctx.businessName}`;
-}
-
-/**
- * Format money for an email body. Wraps `formatMoney` so the email body uses
- * the same currency rendering as the rest of the app — keeps the demo
- * consistent and avoids drift if formatMoney ever changes.
- */
-export function emailMoney(minor: number, currency: string): string {
-  return formatMoney(minor, currency);
 }

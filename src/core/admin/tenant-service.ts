@@ -387,20 +387,6 @@ export function getAdminOverviewStats(): AdminOverviewStats {
   return buildAdminOverviewStats(snapshot, new Map<string, number>(), countSystemAuditLogs());
 }
 
-/**
- * Fetch compact counts for the shared `/admin` sub-navigation bar (`tenants`,
- * `businesses`, `audit`) using the Drizzle directory snapshot without hitting
- * per-business filesystem storage stats.
- */
-export function getAdminNavCounts(): { tenants: number; businesses: number; audit: number } {
-  const snapshot = loadAdminDirectorySnapshot();
-  return {
-    tenants: snapshot.accountHolders.length,
-    businesses: snapshot.allBusinesses.length,
-    audit: countSystemAuditLogs(),
-  };
-}
-
 export function getAdminPageData(tab: AdminControlTab): {
   stats: AdminOverviewStats;
   tenantRows: TenantSummaryRow[];
@@ -629,7 +615,7 @@ export async function createTenantAccount(
 }
 
 /** Email (or re-email) the set-your-password link to an account that hasn't signed in yet. */
-export async function sendAccountInvite(userId: string) {
+async function sendAccountInvite(userId: string) {
   const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
   if (!user) throw new Error("Account not found.");
   if (user.status === "suspended") throw new Error("Reactivate the account before sending an invite.");

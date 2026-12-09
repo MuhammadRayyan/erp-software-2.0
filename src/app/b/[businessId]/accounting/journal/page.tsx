@@ -30,7 +30,7 @@ export default async function JournalPage({ params }: { params: Promise<{ busine
         </Button>
         <Button asChild variant="secondary">
           <Link href={`/b/${businessId}/accounting/fx-revaluation`}>
-            <Coins className="size-4" /> FX Revaluation
+            <Coins className="size-4" /> FX revaluation
           </Link>
         </Button>
       </PageHeader>

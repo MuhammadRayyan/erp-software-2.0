@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { BackLink } from "@/components/back-link";
 import Link from "@/components/ui/link";
 import { Download, Search, X } from "lucide-react";
@@ -23,10 +24,10 @@ import { Select } from "@/components/ui/select";
 
 const VAT_SOURCE_OPTIONS = [
   { value: "", label: "All sources" },
-  { value: "sales_invoice", label: "Sales Invoice" },
-  { value: "sales_credit_note", label: "Sales Credit Note" },
-  { value: "purchase_invoice", label: "Purchase Invoice" },
-  { value: "bank_transaction", label: "Bank Transaction" },
+  { value: "sales_invoice", label: "Sales invoice" },
+  { value: "sales_credit_note", label: "Sales credit note" },
+  { value: "purchase_invoice", label: "Purchase invoice" },
+  { value: "bank_transaction", label: "Bank transaction" },
 ];
 
 function sourceHref(businessId: string, type: string, id: string) {
@@ -55,11 +56,7 @@ export default async function VatTransactionsPage({
 
   return <div className="page-container">
     <BackLink href={backHref}>Back</BackLink>
-    <div className="page-header flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 className="page-title">VAT Transaction Detail</h1>
-        <p className="page-description">Posted source tax detail with preserved classifications and drill-down totals.</p>
-      </div>
+    <PageHeader title="VAT transaction detail" description="Posted source tax detail with preserved classifications and drill-down totals.">
       <div className="flex flex-wrap items-center gap-2">
         <SavedReportToolbar
           businessId={businessId}
@@ -75,7 +72,7 @@ export default async function VatTransactionsPage({
           </a>
         </Button>
       </div>
-    </div>
+    </PageHeader>
 
     <form method="get" className="mb-5 rounded-lg border border-border bg-surface-raised p-4">
       {query.bucket && <input type="hidden" name="bucket" value={query.bucket} />}
@@ -85,10 +82,10 @@ export default async function VatTransactionsPage({
         <div className="space-y-1"><Label htmlFor="dateTo">Tax date to</Label><Input id="dateTo" name="dateTo" type="date" defaultValue={query.dateTo ?? ""} /></div>
         <div className="space-y-1"><Label htmlFor="taxCodeId">Tax code</Label><Select searchable key={query.taxCodeId ?? ""} id="taxCodeId" name="taxCodeId" ariaLabel="Tax code" defaultValue={query.taxCodeId ?? ""} options={[{ value: "", label: "All tax codes" }, ...options.taxCodes.map((code) => ({ value: code.id, label: code.name }))]} /></div>
         <div className="space-y-1"><Label htmlFor="category">Category</Label><Select key={query.category ?? ""} id="category" name="category" ariaLabel="Category" defaultValue={query.category ?? ""} options={[{ value: "", label: "All categories" }, ...vatCategories.map((category) => ({ value: category, label: vatCategoryLabels[category] }))]} /></div>
-        <div className="space-y-1"><Label htmlFor="direction">Direction</Label><Select key={query.direction ?? ""} id="direction" name="direction" ariaLabel="Direction" defaultValue={query.direction ?? ""} options={[{ value: "", label: "Sales and Purchases" }, ...(["sales", "purchases"] as const).map((direction) => ({ value: direction, label: taxDirectionLabels[direction] }))]} /></div>
-        <div className="space-y-1"><Label htmlFor="emirate">Supply Emirate</Label><Select key={query.emirate ?? ""} id="emirate" name="emirate" ariaLabel="Supply Emirate" defaultValue={query.emirate ?? ""} options={[{ value: "", label: "All Emirates" }, ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] }))]} /></div>
+        <div className="space-y-1"><Label htmlFor="direction">Direction</Label><Select key={query.direction ?? ""} id="direction" name="direction" ariaLabel="Direction" defaultValue={query.direction ?? ""} options={[{ value: "", label: "Sales and purchases" }, ...(["sales", "purchases"] as const).map((direction) => ({ value: direction, label: taxDirectionLabels[direction] }))]} /></div>
+        <div className="space-y-1"><Label htmlFor="emirate">Supply emirate</Label><Select key={query.emirate ?? ""} id="emirate" name="emirate" ariaLabel="Supply emirate" defaultValue={query.emirate ?? ""} options={[{ value: "", label: "All Emirates" }, ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] }))]} /></div>
         <div className="space-y-1"><Label htmlFor="sourceType">Source type</Label><Select key={query.sourceType ?? ""} id="sourceType" name="sourceType" ariaLabel="Source type" defaultValue={query.sourceType ?? ""} options={VAT_SOURCE_OPTIONS} /></div>
-        <div className="space-y-1 sm:col-span-2 lg:col-span-3"><Label htmlFor="party">Customer / Supplier</Label><Input id="party" name="party" defaultValue={query.party ?? ""} placeholder="Search party name" /></div>
+        <div className="space-y-1 sm:col-span-2 lg:col-span-3"><Label htmlFor="party">Customer / supplier</Label><Input id="party" name="party" defaultValue={query.party ?? ""} placeholder="Search party name" /></div>
         <div className="flex items-end gap-2"><Button press={false} type="submit" className="flex-1"><Search className="size-4" /> Apply filters</Button><Button asChild type="button" variant="ghost"><Link href={`/b/${businessId}/reports/vat-transactions`}><X className="size-4" /> Clear</Link></Button></div>
       </div>
     </form>

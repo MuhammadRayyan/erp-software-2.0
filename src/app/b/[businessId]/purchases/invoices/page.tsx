@@ -18,7 +18,7 @@ import { listPurchaseInvoiceFilterOptions, listPurchaseInvoicesPaginated } from 
 import { PurchaseInvoiceTable } from "@/modules/purchase-invoices/purchase-invoice-table";
 import { LiveRefresh } from "@/components/live-refresh";
 
-export const metadata = { title: "Purchase Invoices" };
+export const metadata = { title: "Purchase invoices" };
 export const dynamic = "force-dynamic";
 
 export default async function PurchaseInvoicesPage({
@@ -75,11 +75,11 @@ export default async function PurchaseInvoicesPage({
     <div className="page-container">
       <LiveRefresh />
       <PageHeader
-        title="Purchase Invoices"
+        title="Purchase invoices"
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/invoices/new`}>
-            <Plus className="size-4" /> New Purchase Invoice
+            <Plus className="size-4" /> New purchase invoice
           </Link>
         </Button>
       </PageHeader>
@@ -107,7 +107,7 @@ export default async function PurchaseInvoicesPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/invoices/new`}>
-                <Plus className="size-4" /> New Purchase Invoice
+                <Plus className="size-4" /> New purchase invoice
               </Link>
             </Button>
           }

@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { minorToDecimalString } from "@/core/format";
 import type { RateSnapshot } from "./validation";
 import { addMinor } from "@/modules/accounting/calculations/money";
 
@@ -45,7 +46,7 @@ export function parseCurrencyAmountToMinor(value: string, minorUnit: number, lab
 export function minorToCurrencyInput(amountMinor: number, minorUnit: number) {
   validateMinorUnit(minorUnit);
   if (!Number.isSafeInteger(amountMinor)) throw new Error("Amount is invalid.");
-  return new Decimal(amountMinor).div(powerOfTen(minorUnit)).toFixed(minorUnit);
+  return minorToDecimalString(amountMinor, undefined, minorUnit);
 }
 
 // Used by unit tests only.

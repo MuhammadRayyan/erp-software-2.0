@@ -15,6 +15,7 @@ import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
+import { actionErrorMessage } from "@/lib/action-result";
 
 export function InvoiceViewActions({
   businessId,
@@ -94,8 +95,8 @@ export function InvoiceViewActions({
           : "Invoice posted to ledger.",
       );
       router.refresh();
-    } catch (err: any) {
-      toast.error(err.message);
+    } catch (err) {
+      toast.error(actionErrorMessage(err, "Could not post the invoice. Try again."));
     } finally {
       setPosting(false);
     }
@@ -138,19 +139,19 @@ export function InvoiceViewActions({
           hasExtraPrimary ? (
             <>
               {documentStatus === "draft" && (
-                <Button permission={mustSubmitForApproval ? "edit" : "post"} onClick={handlePost} disabled={posting} className="gap-1.5">
-                  <CheckCircle2 className={`size-4 ${posting ? "animate-spin" : ""}`} />
-                  {mustSubmitForApproval ? "Submit for Approval" : "Post Invoice"}
+                <Button permission={mustSubmitForApproval ? "edit" : "post"} onClick={handlePost} loading={posting} className="gap-1.5">
+                  <CheckCircle2 className="size-4" />
+                  {mustSubmitForApproval ? "Submit for approval" : "Post invoice"}
                 </Button>
               )}
               {inventoryEnabled && hasDeliverableItems && documentStatus === "posted" && (
                 <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
-                  <Link href={`/b/${businessId}/sales/delivery-notes/new?invoiceId=${invoiceId}`}><PackageCheck className="mr-1.5 size-3.5" /> Create Delivery Note</Link>
+                  <Link href={`/b/${businessId}/sales/delivery-notes/new?invoiceId=${invoiceId}`}><PackageCheck className="mr-1.5 size-3.5" /> Create delivery note</Link>
                 </Button>
               )}
               {canReceive && (
                 <Button press permission="create" variant="secondary" onClick={() => setPaymentOpen(true)}>
-                  <CircleDollarSign className="mr-1.5 size-3.5" /> Record Receipt
+                  <CircleDollarSign className="mr-1.5 size-3.5" /> Record receipt
                 </Button>
               )}
             </>
@@ -162,23 +163,23 @@ export function InvoiceViewActions({
               {showCreditNote && (
                 <DropdownMenuItem permission="create" asChild>
                   <Link href={`/b/${businessId}/sales/credit-notes/new?invoiceId=${invoiceId}`}>
-                    <FileMinus2 className="size-4" /> Create Credit Note
+                    <FileMinus2 className="size-4" /> Create credit note
                   </Link>
                 </DropdownMenuItem>
               )}
               {showCancel && (
                 <DropdownMenuItem permission="post" onSelect={() => { setCancelError(""); setCancelOpen(true); }}>
-                  <FileX2 className="size-4" /> Cancel with Credit Note
+                  <FileX2 className="size-4" /> Cancel with credit note
                 </DropdownMenuItem>
               )}
               {canViewAccounting && journalEntryId && (
                 <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
-                  <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View Journal Entry</Link>
+                  <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View journal entry</Link>
                 </DropdownMenuItem>
               )}
               {canViewAccounting && reversalJournalEntryId && (
                 <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
-                  <Link href={`/b/${businessId}/accounting/journal/${reversalJournalEntryId}`}><BookOpenText className="size-4 text-danger" /> View Reversal Journal</Link>
+                  <Link href={`/b/${businessId}/accounting/journal/${reversalJournalEntryId}`}><BookOpenText className="size-4 text-danger" /> View reversal journal</Link>
                 </DropdownMenuItem>
               )}
             </>

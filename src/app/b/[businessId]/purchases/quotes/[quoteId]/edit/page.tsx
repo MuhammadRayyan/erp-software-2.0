@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
@@ -45,14 +46,12 @@ export default async function EditPurchaseQuotePage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Purchase Quotes", href: `/b/${businessId}/purchases/quotes` },
+          { label: "Purchase quotes", href: `/b/${businessId}/purchases/quotes` },
           { label: record.quote.quoteNumber, href: `/b/${businessId}/purchases/quotes/${quoteId}` },
           { label: "Edit" },
         ]}
       />
-      <div className="mb-7">
-        <h1 className="page-title">Edit Purchase Quote</h1>
-      </div>
+      <PageHeader title="Edit purchase quote" />
       <PurchaseQuoteForm termsOptions={termsOptions}
         businessId={businessId}
         quoteId={quoteId}

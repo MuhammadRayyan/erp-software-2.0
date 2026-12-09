@@ -8,7 +8,7 @@ export default async function CustomFieldsPage({ params }: { params: Promise<{ b
   const { user } = await requireModule(businessId, "settings");
   const definitions = listCustomFieldDefinitions(businessId, user.id);
   return (
-    <SettingsShell businessId={businessId} title="Custom Fields" description="Add your own fields to customers, suppliers and documents.">
+    <SettingsShell businessId={businessId} title="Custom fields" description="Add your own fields to customers, suppliers and documents.">
       <CustomFieldsManager businessId={businessId} definitions={definitions} />
     </SettingsShell>
   );

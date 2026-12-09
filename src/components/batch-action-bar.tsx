@@ -23,7 +23,7 @@ export function BatchActionBar({
   onExportSelected,
   onDeleteSelected,
   isDeleting = false,
-  deleteLabel = "Delete Selected",
+  deleteLabel = "Delete selected",
   children,
 }: BatchActionBarProps) {
   if (selectedCount === 0) return null;
@@ -42,7 +42,7 @@ export function BatchActionBar({
               onClick={onSelectAll}
               className="text-xs font-medium text-primary hover:underline"
             >
-              Select All
+              Select all
             </button>
           )}
         </div>

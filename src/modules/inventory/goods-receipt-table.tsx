@@ -27,10 +27,10 @@ const goodsReceiptTable: StockDocumentTableConfig<GoodsReceiptRow> = {
   partyLabel: "Supplier",
   partyParam: "supplierId",
   valueLabel: "Value",
-  totalLabel: "Total Received Value",
+  totalLabel: "Total received value",
   plural: "goods receipts",
   dateLabel: "Receipt",
-  editLabel: "Edit Receipt",
+  editLabel: "Edit receipt",
 };
 
 export function GoodsReceiptTable(props: {

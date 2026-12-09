@@ -1,4 +1,4 @@
-export type TrnValidationStatus = "empty" | "verified" | "format_only" | "invalid";
+type TrnValidationStatus = "empty" | "verified" | "format_only" | "invalid";
 
 export interface TrnValidationResult {
   normalized: string;

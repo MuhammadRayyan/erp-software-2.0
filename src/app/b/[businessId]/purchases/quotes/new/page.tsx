@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
@@ -52,14 +53,12 @@ export default async function NewPurchaseQuotePage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Purchase Quotes", href: `/b/${businessId}/purchases/quotes` },
-          { label: "New Purchase Quote" },
+          { label: "Purchase quotes", href: `/b/${businessId}/purchases/quotes` },
+          { label: "New purchase quote" },
         ]}
       />
-      <div className="mb-7">
-        <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
-        <h1 className="page-title">New Purchase Quote</h1>
-      </div>
+      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
+      <PageHeader title="New purchase quote" />
       <PurchaseQuoteForm termsOptions={termsOptions}
         key={query.fresh ?? "new"}
         businessId={businessId}

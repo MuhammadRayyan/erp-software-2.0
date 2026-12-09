@@ -6,7 +6,7 @@ import type { ValidationIssue, ValidationResult } from "@/modules/einvoicing/pin
  * Runs in the e-invoice worker thread; ERP_EINVOICE_VALIDATION=inline runs it
  * on the calling thread (tests and scripts only).
  */
-export type SchematronStatus = "pending" | "passed" | "failed" | "unavailable" | "error";
+type SchematronStatus = "pending" | "passed" | "failed" | "unavailable" | "error";
 
 export type SchematronRecord = {
   status: SchematronStatus;

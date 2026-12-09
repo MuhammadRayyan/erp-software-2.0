@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { LoaderCircle, RotateCcw, Save, Variable, Eye } from "lucide-react";
+import { RotateCcw, Save, Variable, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatMajorMoney } from "@/core/format";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -11,6 +11,7 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FormError } from "@/components/form-error";
 import {
   type EmailTemplate,
@@ -165,25 +166,16 @@ export function EmailTemplateManager({
   return (
     <div className="space-y-6">
       {/* Template Type Selector */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-        {SUPPORTED_TEMPLATE_TYPES.map((t) => (
-          <button
-            key={t.type}
-            type="button"
-            onClick={() => {
-              setSelectedType(t.type);
-              setError("");
-            }}
-            className={`rounded-md px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors ${
-              selectedType === t.type
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "bg-surface text-muted-foreground hover:bg-surface-muted hover:text-foreground"
-            }`}
-          >
-            {t.name}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        ariaLabel="Email template"
+        size="md"
+        value={selectedType}
+        onValueChange={(type) => {
+          setSelectedType(type);
+          setError("");
+        }}
+        options={SUPPORTED_TEMPLATE_TYPES.map((t) => ({ value: t.type, label: t.name }))}
+      />
 
       {error && <FormError message={error} />}
 
@@ -200,7 +192,7 @@ export function EmailTemplateManager({
             <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <Variable className="size-3.5 text-primary" />
-                <span>Available Dynamic Tokens (click to insert into {activeFocusField}):</span>
+                <span>Available dynamic tokens (click to insert into {activeFocusField}):</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {TEMPLATE_VARIABLES.map((v) => (
@@ -219,7 +211,7 @@ export function EmailTemplateManager({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="subject" required>Email Subject</Label>
+              <Label htmlFor="subject" required>Email subject</Label>
               <Input
                 id="subject"
                 value={currentTemplate.subject}
@@ -231,7 +223,7 @@ export function EmailTemplateManager({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="body">Email Message Body</Label>
+              <Label htmlFor="body">Email message body</Label>
               <Textarea
                 id="body"
                 rows={10}
@@ -239,7 +231,7 @@ export function EmailTemplateManager({
                 disabled={!canEdit}
                 onChange={(e) => handleBodyChange(e.target.value)}
                 onFocus={() => setActiveFocusField("body")}
-                placeholder="Write your email message using dynamic variables..."
+                placeholder="Write your email message using dynamic variables…"
                 className="font-mono text-xs leading-relaxed"
               />
             </div>
@@ -253,12 +245,12 @@ export function EmailTemplateManager({
                 disabled={resetting || saving}
                 className="text-muted-foreground hover:text-danger gap-1 text-xs"
               >
-                <RotateCcw className="size-3.5" /> Reset to Default
+                <RotateCcw className="size-3.5" /> Reset to default
               </Button>
 
-              <Button permission="edit" onClick={handleSave} disabled={saving || resetting} className="gap-1.5">
-                {saving ? <LoaderCircle className="size-4 animate-spin" /> : <Save className="size-4" />}
-                Save Template
+              <Button permission="edit" onClick={handleSave} loading={saving} disabled={resetting}>
+                <Save className="size-4" />
+                Save template
               </Button>
             </div>
           </div>
@@ -270,15 +262,15 @@ export function EmailTemplateManager({
             <div className="flex items-center justify-between border-b border-border bg-surface-muted/30 px-4 py-2.5">
               <div className="flex items-center gap-2">
                 <Eye className="size-3.5 text-primary" />
-                <span className="text-xs font-semibold text-foreground">Live Sample Preview</span>
+                <span className="text-xs font-semibold text-foreground">Live sample preview</span>
               </div>
-              <span className="text-[11px] text-muted-foreground">Sample Data Interpolated</span>
+              <span className="text-[11px] text-muted-foreground">Sample data interpolated</span>
             </div>
 
             <div className="p-4 space-y-4">
               <div>
                 <span className="text-[10px] uppercase font-semibold text-muted-foreground block mb-0.5">
-                  Subject Line:
+                  Subject line:
                 </span>
                 <div className="rounded-md border border-border bg-surface-muted/30 p-2.5 text-xs font-semibold text-foreground">
                   {sampleInterpolation.subject || "(Empty subject)"}
@@ -287,7 +279,7 @@ export function EmailTemplateManager({
 
               <div>
                 <span className="text-[10px] uppercase font-semibold text-muted-foreground block mb-0.5">
-                  Message Body:
+                  Message body:
                 </span>
                 <div className="rounded-md border border-border bg-surface-muted/20 p-3.5 text-xs text-foreground whitespace-pre-wrap leading-relaxed min-h-[220px]">
                   {sampleInterpolation.body || "(Empty body)"}

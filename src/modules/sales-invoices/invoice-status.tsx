@@ -3,14 +3,14 @@ import type { DocumentStatus, PaymentStatus } from "./invoice-service";
 
 const documentStyles = {
   draft: { tone: "neutral", label: "Draft" },
-  pending_approval: { tone: "warning", label: "Pending Approval" },
+  pending_approval: { tone: "warning", label: "Pending approval" },
   posted: { tone: "info", label: "Posted" },
   void: { tone: "danger", label: "Void" },
 } as const;
 
 const paymentStyles = {
   unpaid: { tone: "warning", label: "Unpaid" },
-  partially_paid: { tone: "warning", label: "Partially Paid" },
+  partially_paid: { tone: "warning", label: "Partially paid" },
   paid: { tone: "success", label: "Paid" },
   overdue: { tone: "danger", label: "Overdue" },
 } as const;

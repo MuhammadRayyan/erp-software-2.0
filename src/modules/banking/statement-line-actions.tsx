@@ -99,7 +99,7 @@ export function StatementLineActions({
               run(() => applyBankRuleAction(businessId, accountId, matchedRule.id, lineId))
             }
           >
-            <Wand2 className="size-3.5 mr-1" /> Apply Rule: {matchedRule.name}
+            <Wand2 className="size-3.5 mr-1" /> Apply rule: {matchedRule.name}
           </Button>
         ) : candidates[0] ? (
           <Button
@@ -132,7 +132,7 @@ export function StatementLineActions({
             title="Record customer receipt for this deposit"
           >
             <Link href={receiptHref}>
-              <Plus className="size-3.5" /> Record Receipt
+              <Plus className="size-3.5" /> Record receipt
             </Link>
           </Button>
         )}
@@ -147,7 +147,7 @@ export function StatementLineActions({
             title="Record supplier payment for this withdrawal"
           >
             <Link href={paymentHref}>
-              <Plus className="size-3.5" /> Record Payment
+              <Plus className="size-3.5" /> Record payment
             </Link>
           </Button>
         )}
@@ -179,20 +179,20 @@ export function StatementLineActions({
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onSelect={() => setExpanded((value) => !value)}>
-              <Search className="size-4" /> Find Other{candidates.length ? ` (${candidates.length})` : ""}
+              <Search className="size-4" /> Find other{candidates.length ? ` (${candidates.length})` : ""}
             </DropdownMenuItem>
             <DropdownMenuItem permission="create" asChild>
               <Link
                 href={`/b/${businessId}/banking/transactions/new?accountId=${accountId}&statementLineId=${lineId}`}
               >
-                <Plus className="size-4" /> Bank Transaction
+                <Plus className="size-4" /> Bank transaction
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem permission="edit" permissionModule="settings" asChild>
               <Link
                 href={`/b/${businessId}/settings/bank-rules?create=1&matchText=${encodeURIComponent(description || "")}&direction=${isMoneyIn ? "money_in" : "money_out"}&bankAccountId=${accountId}`}
               >
-                <Sparkles className="size-4 text-primary" /> Create Bank Rule
+                <Sparkles className="size-4 text-primary" /> Create bank rule
               </Link>
             </DropdownMenuItem>
             {canEdit && <DropdownMenuSeparator />}
@@ -201,7 +201,7 @@ export function StatementLineActions({
               disabled={pending}
               onSelect={() => run(() => ignoreStatementLineAction(businessId, accountId, lineId))}
             >
-              <X className="size-4" /> Ignore Line
+              <X className="size-4" /> Ignore line
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -255,7 +255,7 @@ export function StatementLineActions({
             ))
           ) : (
             <p className="px-1 py-2 text-sm text-muted-foreground">
-              No exact unmatched transaction was found. Create a Bank Transaction or review source documents.
+              No exact unmatched transaction was found. Create a bank transaction or review source documents.
             </p>
           )}
         </div>

@@ -12,9 +12,10 @@ import { listEInvoiceRegister, type RegisterFilter } from "@/modules/einvoicing/
 import { EInvoiceListCell, deadlinePhrase } from "@/modules/einvoicing/ui/status";
 import { RegisterBulkActions } from "@/modules/einvoicing/ui/register-actions";
 import { Callout } from "@/components/ui/callout";
+import { TabNav } from "@/components/ui/tab-indicator";
 import { LiveRefresh } from "@/components/live-refresh";
 
-export const metadata = { title: "E-Invoicing" };
+export const metadata = { title: "E-invoicing" };
 
 // Grouped by what the user does next; the single-status filters still work from links (?status=Accepted).
 const FILTERS: { value: RegisterFilter; label: string; urgent?: boolean }[] = [
@@ -51,7 +52,7 @@ export default async function EInvoiceRegisterPage({
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="E-Invoicing" description="Every posted sales invoice and credit note with its e-invoice status and reporting deadline (14 business days).">
+      <PageHeader title="E-invoicing" description="Every posted sales invoice and credit note with its e-invoice status and reporting deadline (14 business days).">
         <RegisterBulkActions businessId={businessId} canSubmit={canSubmit && active} readyCount={counts.Ready ?? 0} needsDataCount={counts.NeedsData ?? 0} />
         <Button asChild variant="secondary">
           <Link href={`/b/${businessId}/settings/einvoicing`}><Settings className="size-4" /> Settings</Link>
@@ -65,18 +66,27 @@ export default async function EInvoiceRegisterPage({
       {active && settings.aspEnvironment === "mock" && (
         <Callout tone="warning" className="mb-4"><strong className="font-medium">Test mode.</strong> E-invoices go to a mock provider: sending is simulated and nothing reaches the FTA.</Callout>
       )}
-      <div className="mb-4 flex flex-wrap items-center gap-1.5">
-        {FILTERS.map((entry) => {
-          const count = counts[entry.value] ?? 0;
-          const selected = entry.value === filter;
-          return (
-            <Link key={entry.value} href={href(entry.value)} aria-current={selected ? "page" : undefined}
-              className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:bg-surface-muted"}`}>
-              {entry.label}{count ? <span className={selected ? "text-primary-foreground/85" : entry.urgent ? "font-semibold text-danger" : "text-muted-foreground"}>{count}</span> : null}
-            </Link>
-          );
-        })}
-        <form className="ml-auto" action={`/b/${businessId}/einvoicing`}>
+      <div className="mb-4 flex flex-wrap items-center gap-3 border-b border-border">
+        <TabNav
+          ariaLabel="E-invoice status"
+          className="border-b-0"
+          innerClassName="gap-5"
+          active={filter}
+          items={FILTERS.map((entry) => {
+            const count = counts[entry.value] ?? 0;
+            return {
+              key: entry.value,
+              href: href(entry.value),
+              label: (
+                <>
+                  {entry.label}
+                  {count ? <span className={entry.urgent ? "font-semibold text-danger" : "text-muted-foreground"}>{count}</span> : null}
+                </>
+              ),
+            };
+          })}
+        />
+        <form className="ml-auto pb-2" action={`/b/${businessId}/einvoicing`}>
           <input type="hidden" name="status" value={filter} />
           <Input name="q" defaultValue={search} placeholder="Search number or customer" className="h-8 w-56" aria-label="Search e-invoices" />
         </form>

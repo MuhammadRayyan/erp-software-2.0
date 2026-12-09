@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
@@ -14,7 +15,7 @@ import { BalanceSheetFilterForm } from "@/components/reports/comparative-report-
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 
-export const metadata = { title: "Balance Sheet Report" };
+export const metadata = { title: "Balance sheet report" };
 
 export default async function BalanceSheetReportPage({
   params,
@@ -156,7 +157,7 @@ export default async function BalanceSheetReportPage({
         {hasRetained && (
           <tr className="hover:bg-surface-muted/40">
             <td className="pl-6 py-2">
-              <span className="text-muted-foreground">Retained Earnings (Current Period)</span>
+              <span className="text-muted-foreground">Retained earnings (current period)</span>
             </td>
             {dates.map((d, idx) => (
               <td key={`re-${idx}`} className="money py-2 text-right">
@@ -169,7 +170,7 @@ export default async function BalanceSheetReportPage({
                       kind: "retained_earnings",
                       dateTo: d.throughDate,
                     }}
-                    title={`Inspect Retained Earnings (${d.label})`}
+                    title={`Inspect retained earnings (${d.label})`}
                   />
                 ) : (
                   <span className="text-muted-foreground">—</span>
@@ -199,13 +200,7 @@ export default async function BalanceSheetReportPage({
     <div className="page-container max-w-6xl">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
 
-      <div className="page-header flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="page-title">Balance Sheet</h1>
-          <p className="page-description">
-            Assets, Liabilities, and Equity with comparative dates and ledger drill-down.
-          </p>
-        </div>
+      <PageHeader title="Balance sheet" description="Assets, liabilities, and equity with comparative dates and ledger drill-down.">
         <div className="flex flex-wrap items-center gap-2">
           <SavedReportToolbar
             businessId={businessId}
@@ -225,7 +220,7 @@ export default async function BalanceSheetReportPage({
             data={csvData}
           />
         </div>
-      </div>
+      </PageHeader>
 
       <BalanceSheetFilterForm
         key={`${filters.throughDate ?? ""}|${compareMode}|${filters.compareThroughDate ?? ""}|${filters.viewId ?? ""}`}
@@ -258,7 +253,7 @@ export default async function BalanceSheetReportPage({
             {renderGroup("Equity", equity, totalEquity)}
 
             <tr>
-              <td className="pt-6 text-lg font-bold">Total Assets</td>
+              <td className="pt-6 text-lg font-bold">Total assets</td>
               {totalAssets.map((val, idx) => (
                 <td key={idx} className="money border-t-2 border-border pt-6 text-right text-lg font-bold">
                   {formatMoney(val, access.business.currency)}

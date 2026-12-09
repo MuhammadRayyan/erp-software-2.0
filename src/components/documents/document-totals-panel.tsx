@@ -7,7 +7,7 @@ import { convertToBase } from "@/modules/currency/conversion";
 import { documentDiscountLabel } from "@/modules/accounting/calculations/document-pricing";
 import { useDocumentTotals, type DocumentLineTaxOption } from "./document-calculations";
 
-export interface DocumentTotalsPanelProps {
+interface DocumentTotalsPanelProps {
   /** Taxable amount: after line discounts and the discount on the total. */
   subtotalMinor: number;
   /** Discount on the total, at its net value; shows Subtotal → Discount → Taxable amount. */
@@ -24,7 +24,7 @@ export interface DocumentTotalsPanelProps {
   className?: string;
 }
 
-export function DocumentTotalsPanel({
+function DocumentTotalsPanel({
   subtotalMinor,
   documentDiscount,
   taxMinor,
@@ -92,7 +92,7 @@ export function DocumentTotalsPanel({
             </dd>
           </div>
           <div className="flex justify-between gap-4 border-t border-border pt-2 text-base font-semibold">
-            <dt>Net Due</dt>
+            <dt>Net due</dt>
             <dd className="money whitespace-nowrap tabular-nums">
               {formatMoney(netDueMinor, currencyCode, minorUnit)}
             </dd>

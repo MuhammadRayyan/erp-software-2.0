@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Eye, EyeOff, KeyRound, LoaderCircle, Shield, UserRound } from "lucide-react";
+import { Check, KeyRound, Shield, UserRound } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { FormError } from "@/components/form-error";
@@ -36,9 +38,6 @@ export function ProfileClient({ user, role }: ProfileProps) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [revokeOthers, setRevokeOthers] = useState(false);
 
-  const [showCurrent, setShowCurrent] = useState(false);
-  const [showNew, setShowNew] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
 
   const [passwordPending, setPasswordPending] = useState(false);
   const [passwordError, setPasswordError] = useState("");
@@ -108,9 +107,6 @@ export function ProfileClient({ user, role }: ProfileProps) {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      setShowCurrent(false);
-      setShowNew(false);
-      setShowConfirm(false);
     }
   }
 
@@ -141,7 +137,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
       <div className="rounded-lg border border-border bg-surface p-6 shadow-xs space-y-4">
         <div>
           <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
-            <UserRound className="size-4 text-primary" /> Display Name
+            <UserRound className="size-4 text-primary" /> Display name
           </h3>
           <p className="text-sm text-muted-foreground">
             Update how your name appears on activity logs, document histories, and notifications.
@@ -152,7 +148,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
 
         <form onSubmit={handleUpdateName} className="space-y-4 max-w-lg">
           <div className="space-y-1.5">
-            <Label htmlFor="displayName" required>Full Name</Label>
+            <Label htmlFor="displayName" required>Full name</Label>
             <Input
               id="displayName"
               value={displayName}
@@ -167,7 +163,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="emailReadonly">Email Address</Label>
+            <Label htmlFor="emailReadonly">Email address</Label>
             <Input
               id="emailReadonly"
               value={user.email}
@@ -181,8 +177,8 @@ export function ProfileClient({ user, role }: ProfileProps) {
           </div>
 
           <div className="flex items-center gap-3 pt-1">
-            <Button type="submit" disabled={namePending || displayName.trim() === savedName || displayName.trim().length < 2}>
-              {namePending ? <LoaderCircle className="size-4 animate-spin" /> : "Save Name"}
+            <Button type="submit" loading={namePending} disabled={displayName.trim() === savedName || displayName.trim().length < 2}>
+              Save name
             </Button>
             {nameSuccess && (
               <span className="flex items-center gap-1.5 text-xs text-success font-medium">
@@ -197,7 +193,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
       <div className="rounded-lg border border-border bg-surface p-6 shadow-xs space-y-4">
         <div>
           <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
-            <KeyRound className="size-4 text-primary" /> Change Password
+            <KeyRound className="size-4 text-primary" /> Change password
           </h3>
           <p className="text-sm text-muted-foreground">
             Ensure your account is protected with a secure password of at least 8 characters.
@@ -208,58 +204,34 @@ export function ProfileClient({ user, role }: ProfileProps) {
 
         <form onSubmit={handleChangePassword} className="space-y-4 max-w-lg">
           <div className="space-y-1.5">
-            <Label htmlFor="currentPassword" required>Current Password</Label>
-            <div className="relative">
-              <Input
-                id="currentPassword"
-                type={showCurrent ? "text" : "password"}
-                value={currentPassword}
-                onChange={(e) => {
-                  setCurrentPassword(e.target.value);
-                  if (passwordError) setPasswordError("");
-                }}
-                placeholder="Enter current password"
-                className="pr-10"
-                maxLength={128}
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setShowCurrent((p) => !p)}
-                aria-label={showCurrent ? "Hide current password" : "Show current password"}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-              >
-                {showCurrent ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-              </button>
-            </div>
+            <Label htmlFor="currentPassword" required>Current password</Label>
+            <PasswordInput
+              id="currentPassword"
+              value={currentPassword}
+              onChange={(e) => {
+              setCurrentPassword(e.target.value);
+              if (passwordError) setPasswordError("");
+              }}
+              placeholder="Enter current password"
+              maxLength={128}
+              required
+            />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="newPassword" required>New Password</Label>
-            <div className="relative">
-              <Input
-                id="newPassword"
-                type={showNew ? "text" : "password"}
-                value={newPassword}
-                onChange={(e) => {
-                  setNewPassword(e.target.value);
-                  if (passwordError) setPasswordError("");
-                }}
-                placeholder="At least 8 characters"
-                className="pr-10"
-                minLength={8}
-                maxLength={128}
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setShowNew((p) => !p)}
-                aria-label={showNew ? "Hide new password" : "Show new password"}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-              >
-                {showNew ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-              </button>
-            </div>
+            <Label htmlFor="newPassword" required>New password</Label>
+            <PasswordInput
+              id="newPassword"
+              value={newPassword}
+              onChange={(e) => {
+              setNewPassword(e.target.value);
+              if (passwordError) setPasswordError("");
+              }}
+              placeholder="At least 8 characters"
+              minLength={8}
+              maxLength={128}
+              required
+            />
             {newPassword.length > 0 && newPassword.length < 8 && (
               <p className="text-[12px] text-warning">
                 Password must be at least 8 characters long (currently {newPassword.length}).
@@ -278,30 +250,18 @@ export function ProfileClient({ user, role }: ProfileProps) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="confirmPassword" required>Confirm New Password</Label>
-            <div className="relative">
-              <Input
-                id="confirmPassword"
-                type={showConfirm ? "text" : "password"}
-                value={confirmPassword}
-                onChange={(e) => {
-                  setConfirmPassword(e.target.value);
-                  if (passwordError) setPasswordError("");
-                }}
-                placeholder="Re-enter new password"
-                className="pr-10"
-                maxLength={128}
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setShowConfirm((p) => !p)}
-                aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-              >
-                {showConfirm ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-              </button>
-            </div>
+            <Label htmlFor="confirmPassword" required>Confirm new password</Label>
+            <PasswordInput
+              id="confirmPassword"
+              value={confirmPassword}
+              onChange={(e) => {
+              setConfirmPassword(e.target.value);
+              if (passwordError) setPasswordError("");
+              }}
+              placeholder="Re-enter new password"
+              maxLength={128}
+              required
+            />
             {confirmPassword.length > 0 && newPassword !== confirmPassword && (
               <p className="text-[12px] text-destructive">
                 Passwords do not match.
@@ -310,23 +270,19 @@ export function ProfileClient({ user, role }: ProfileProps) {
           </div>
 
           <div className="pt-1">
-            <label htmlFor="revokeOthers" className="flex items-center gap-2 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground">
-              <input
-                id="revokeOthers"
-                type="checkbox"
-                checked={revokeOthers}
-                onChange={(e) => setRevokeOthers(e.target.checked)}
-                className="size-4 rounded border-border text-primary focus:ring-primary/20 accent-primary"
-              />
-              <span>Sign out of all other active devices and sessions</span>
-            </label>
+            <CheckboxField
+              id="revokeOthers"
+              checked={revokeOthers}
+              onCheckedChange={(checked) => setRevokeOthers(checked === true)}
+              label="Sign out of all other active devices and sessions"
+            />
           </div>
 
           <div className="pt-2">
             <Button
               type="submit"
+              loading={passwordPending}
               disabled={
-                passwordPending ||
                 !currentPassword ||
                 newPassword.length < 8 ||
                 newPassword.length > 128 ||
@@ -334,7 +290,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
                 newPassword !== confirmPassword
               }
             >
-              {passwordPending ? <LoaderCircle className="size-4 animate-spin" /> : "Update Password"}
+              Update password
             </Button>
           </div>
         </form>

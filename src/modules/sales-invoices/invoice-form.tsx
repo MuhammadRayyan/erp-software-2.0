@@ -39,6 +39,7 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { addDaysIso, isDateOnly } from "@/core/dates";
 
 type CustomerOption = { id: string; name: string; defaultCurrencyCode: string | null; paymentTermsDays: number; creditLimitMinor: number | null };
 type AccountOption = { id: string; name: string };
@@ -208,11 +209,7 @@ export function InvoiceForm({
       // 0 days ("Immediate") is a real term: due on the invoice date.
       if (typeof customer?.paymentTermsDays === "number") {
         const baseDate = invoiceDate || getBusinessTodayIso();
-        const d = new Date(baseDate);
-        if (!Number.isNaN(d.valueOf())) {
-          d.setDate(d.getDate() + customer.paymentTermsDays);
-          setValue("dueDate", d.toISOString().slice(0, 10));
-        }
+        if (isDateOnly(baseDate)) setValue("dueDate", addDaysIso(baseDate, customer.paymentTermsDays));
       }
     }
   }
@@ -318,7 +315,7 @@ export function InvoiceForm({
                     handleCustomerChange(next);
                   }}
                   placeholder="Choose a customer…"
-                  searchPlaceholder="Search customer..."
+                  searchPlaceholder="Search customer…"
                 />
               )}
             />
@@ -348,7 +345,7 @@ export function InvoiceForm({
                   allowClear
                   clearLabel="No linked sales order"
                   placeholder="No linked sales order"
-                  searchPlaceholder="Search order..."
+                  searchPlaceholder="Search order…"
                 />
               )}
             />
@@ -376,7 +373,7 @@ export function InvoiceForm({
                   allowClear
                   clearLabel="No linked quote"
                   placeholder="No linked quote"
-                  searchPlaceholder="Search quote..."
+                  searchPlaceholder="Search quote…"
                 />
               )}
             />
@@ -392,11 +389,7 @@ export function InvoiceForm({
                   if (documentStatus === "draft") {
                     const customer = customerList.find((c) => c.id === customerId);
                     if (typeof customer?.paymentTermsDays === "number" && event.target.value) {
-                      const d = new Date(event.target.value);
-                      if (!Number.isNaN(d.valueOf())) {
-                        d.setDate(d.getDate() + customer.paymentTermsDays);
-                        setValue("dueDate", d.toISOString().slice(0, 10));
-                      }
+                      if (isDateOnly(event.target.value)) setValue("dueDate", addDaysIso(event.target.value, customer.paymentTermsDays));
                     }
                   }
                 },
@@ -428,7 +421,7 @@ export function InvoiceForm({
                   allowClear
                   clearLabel="No project"
                   placeholder="No project"
-                  searchPlaceholder="Search project..."
+                  searchPlaceholder="Search project…"
                 />
               )}
             />
@@ -514,8 +507,8 @@ export function InvoiceForm({
 
           {customFields.length > 0 && (
             <div className="form-section">
-              <h3 className="text-sm font-semibold">Custom Fields</h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">Fields defined in Settings → Custom Fields.</p>
+              <h3 className="text-sm font-semibold">Custom fields</h3>
+              <p className="mt-0.5 text-xs text-muted-foreground">Fields defined in Settings → Custom fields.</p>
               <CustomFieldInputs
                 definitions={customFields}
                 values={customValues}

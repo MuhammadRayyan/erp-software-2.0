@@ -1,13 +1,10 @@
 "use client";
 
+import { EmptyState } from "@/components/empty-state";
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel,
-} from "@tanstack/react-table/legacy";
+import { useTable } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
@@ -65,10 +62,10 @@ const TRANSACTION_COLUMN_LABELS: Record<string, string> = {
   sourceLabel: "Type",
   reference: "Reference",
   description: "Description",
-  money_in_minor: "Money In",
-  money_out_minor: "Money Out",
+  money_in_minor: "Money in",
+  money_out_minor: "Money out",
   balance_minor: "Balance",
-  base_amount_minor: "Base Amount",
+  base_amount_minor: "Base amount",
   reconciled: "Reconciled",
 };
 
@@ -179,14 +176,14 @@ export function BankAccountTransactionsTable({
       },
       {
         accessorKey: "money_in_minor",
-        header: "Money In",
+        header: "Money in",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: SerializedBankHistoryRow } }) =>
           row.original.money_in_minor ? formatMoney(row.original.money_in_minor, currency) : "—",
       },
       {
         accessorKey: "money_out_minor",
-        header: "Money Out",
+        header: "Money out",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: SerializedBankHistoryRow } }) =>
           row.original.money_out_minor ? formatMoney(row.original.money_out_minor, currency) : "—",
@@ -221,13 +218,11 @@ export function BankAccountTransactionsTable({
   const { pagination, paginationInfo } = buildPagination(filtered.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: filtered,
     columns,
     state: { sorting, pagination, columnVisibility: colVisibility },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const totalInMinor = useMemo(() => filtered.reduce((sum, r) => sum + r.money_in_minor, 0), [filtered]);
@@ -236,12 +231,7 @@ export function BankAccountTransactionsTable({
 
   if (rows.length === 0) {
     return (
-      <div className="rounded-lg border border-border bg-surface py-10 text-center">
-        <p className="font-medium">No GL activity for this account</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Post a Receipt, Supplier Payment, Bank Transaction, or Transfer.
-        </p>
-      </div>
+      <EmptyState title="No GL activity for this account" description="Post a receipt, supplier payment, bank transaction, or transfer." />
     );
   }
 
@@ -322,8 +312,8 @@ export function BankAccountTransactionsTable({
             totalCount={rows.length}
             itemLabel="transactions"
             metrics={[
-              { label: "Money In", value: formatMoney(totalInMinor, currency), tone: "success" },
-              { label: "Money Out", value: formatMoney(totalOutMinor, currency), tone: "default" },
+              { label: "Money in", value: formatMoney(totalInMinor, currency), tone: "success" },
+              { label: "Money out", value: formatMoney(totalOutMinor, currency), tone: "default" },
             ]}
           />
         )}
@@ -484,13 +474,11 @@ export function BankAccountImportedTable({
   const { pagination, paginationInfo } = buildPagination(filtered.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: filtered,
     columns,
     state: { sorting, pagination, columnVisibility: colVisibility },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const hasActiveFilter = Boolean(query || statusFilter || fromDate || toDate);
@@ -501,15 +489,15 @@ export function BankAccountImportedTable({
 
   if (lines.length === 0) {
     return (
-      <div className="rounded-lg border border-border bg-surface py-10 text-center">
-        <p className="font-medium">No statement lines yet</p>
-        <p className="mt-1 text-sm text-muted-foreground">Import a CSV statement to begin matching.</p>
-        {!isCashAccount && (
-          <Button permission="create" asChild className="mt-4">
-            <Link href={`/b/${businessId}/banking/accounts/${accountId}/import`}>Import Statement</Link>
+      <EmptyState
+        title="No statement lines yet"
+        description="Import a CSV statement to begin matching."
+        action={!isCashAccount ? (
+          <Button permission="create" asChild>
+            <Link href={`/b/${businessId}/banking/accounts/${accountId}/import`}>Import statement</Link>
           </Button>
-        )}
-      </div>
+        ) : undefined}
+      />
     );
   }
 

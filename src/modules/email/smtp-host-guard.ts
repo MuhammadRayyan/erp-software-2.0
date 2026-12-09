@@ -36,7 +36,7 @@ for (const [network, prefix] of [
   blocked.addSubnet(network, prefix, "ipv6");
 }
 
-export class SmtpHostNotAllowedError extends Error {}
+class SmtpHostNotAllowedError extends Error {}
 
 export function isPrivateAddress(address: string) {
   const family = isIP(address);

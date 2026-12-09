@@ -4,7 +4,9 @@ import { useState, useSyncExternalStore, useTransition } from "react";
 import { useTheme } from "next-themes";
 import { Laptop, Moon, Sun, TableProperties, Type, ZoomIn } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { Button } from "@/components/ui/button";
+import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
+import { SaveBar } from "@/components/ui/save-bar";
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { FormError } from "@/components/form-error";
 import { useTableDensity, type TableDensity } from "@/components/use-table-density";
 import { upsertUserSettings } from "./actions";
@@ -21,9 +23,13 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
   const [serverError, setServerError] = useState("");
   const displayTheme = mounted ? (theme ?? "system") : "system";
 
-  const handleSave = (formData: FormData) => {
-    const font = (formData.get("themeFont") as string) || selectedFont;
-    const size = (formData.get("themeSize") as string) || selectedSize;
+  const [saved, setSaved] = useState({ font: initialFont, size: initialSize });
+  const dirty = selectedFont !== saved.font || selectedSize !== saved.size;
+  useUnsavedChanges(dirty);
+
+  const handleSave = () => {
+    const font = selectedFont;
+    const size = selectedSize;
     setServerError("");
 
     startTransition(async () => {
@@ -32,17 +38,18 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
         setServerError(result.error);
         toast.error(result.error);
       } else {
+        setSaved({ font, size });
         toast.success("Appearance settings updated successfully.");
       }
     });
   };
 
   return (
-    <form action={handleSave} className="space-y-8 max-w-4xl">
+    <div className="space-y-8 max-w-4xl">
       {/* Live Preview Card */}
       <div className="rounded-lg border border-border bg-surface-raised p-5 shadow-xs">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Live Interface Preview
+          Live interface preview
         </span>
         <div
           className="mt-3 rounded-md border border-border bg-surface p-4 transition-all"
@@ -80,147 +87,107 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
       <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <Sun className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Color Theme</h2>
+          <h2 className="text-base font-semibold text-foreground">Color theme</h2>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <ChoiceCardGroup ariaLabel="Color theme" className="sm:grid-cols-3">
           {[
             { id: "light", label: "Light", icon: Sun, desc: "Clean, high-contrast light mode." },
             { id: "dark", label: "Dark", icon: Moon, desc: "Easy on the eyes in low light." },
             { id: "system", label: "System", icon: Laptop, desc: "Follows your operating system." },
           ].map((item) => (
-            <button
+            <ChoiceCard
               key={item.id}
-              type="button"
-              onClick={() => setTheme(item.id)}
-              className={`flex flex-col items-start gap-2 rounded-lg border p-4 text-left transition-colors ${
-                mounted && theme === item.id
-                  ? "border-primary bg-primary/5 ring-1 ring-primary"
-                  : "border-border bg-surface hover:bg-surface-muted"
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <item.icon className="size-4 text-primary" />
-                <span className="font-semibold text-sm text-foreground">{item.label}</span>
-              </div>
-              <span className="text-xs text-muted-foreground">{item.desc}</span>
-            </button>
+              selected={mounted && theme === item.id}
+              onSelect={() => setTheme(item.id)}
+              icon={<item.icon />}
+              title={item.label}
+              description={item.desc}
+            />
           ))}
-        </div>
+        </ChoiceCardGroup>
       </section>
 
       {/* Font Family */}
       <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <Type className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Font Family</h2>
+          <h2 className="text-base font-semibold text-foreground">Font family</h2>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <ChoiceCardGroup ariaLabel="Font family" className="sm:grid-cols-2">
           {[
-            { id: "inter", label: "Inter (Default)", description: "The standard system font." },
+            { id: "inter", label: "Inter (default)", description: "The standard system font." },
             { id: "roboto", label: "Roboto", description: "A geometric, mechanical font." },
             { id: "opensans", label: "Open Sans", description: "Friendly and highly readable." },
             { id: "lato", label: "Lato", description: "Warm and balanced proportions." },
           ].map((font) => (
-            <label
+            <ChoiceCard
               key={font.id}
-              onClick={() => setSelectedFont(font.id)}
-              className={`flex items-start gap-3 rounded-lg border p-4 cursor-pointer transition-colors ${
-                selectedFont === font.id
-                  ? "border-primary bg-primary/5 ring-1 ring-primary"
-                  : "border-border bg-surface hover:bg-surface-muted"
-              }`}
-            >
-              <input
-                type="radio"
-                name="themeFont"
-                value={font.id}
-                checked={selectedFont === font.id}
-                onChange={() => setSelectedFont(font.id)}
-                className="mt-0.5 size-4 accent-[var(--primary)]"
-              />
-              <span>
-                <span className="block font-medium text-foreground text-sm">{font.label}</span>
-                <span className="block text-xs text-muted-foreground">{font.description}</span>
-              </span>
-            </label>
+              selected={selectedFont === font.id}
+              onSelect={() => setSelectedFont(font.id)}
+              title={font.label}
+              description={font.description}
+            />
           ))}
-        </div>
+        </ChoiceCardGroup>
       </section>
 
       {/* Text Scaling */}
       <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <ZoomIn className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Text Scaling</h2>
+          <h2 className="text-base font-semibold text-foreground">Text scaling</h2>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <ChoiceCardGroup ariaLabel="Text scaling" className="sm:grid-cols-3">
           {[
             { id: "small", label: "Small (92%)", desc: "More data on screen." },
-            { id: "normal", label: "Normal (Default)", desc: "Standard text size." },
+            { id: "normal", label: "Normal (default)", desc: "Standard text size." },
             { id: "large", label: "Large (110%)", desc: "Easier reading." },
           ].map((size) => (
-            <label
+            <ChoiceCard
               key={size.id}
-              onClick={() => setSelectedSize(size.id)}
-              className={`flex items-start gap-3 rounded-lg border p-4 cursor-pointer transition-colors ${
-                selectedSize === size.id
-                  ? "border-primary bg-primary/5 ring-1 ring-primary"
-                  : "border-border bg-surface hover:bg-surface-muted"
-              }`}
-            >
-              <input
-                type="radio"
-                name="themeSize"
-                value={size.id}
-                checked={selectedSize === size.id}
-                onChange={() => setSelectedSize(size.id)}
-                className="mt-0.5 size-4 accent-[var(--primary)]"
-              />
-              <div>
-                <span className="block font-medium text-foreground text-sm">{size.label}</span>
-                <span className="block text-xs text-muted-foreground">{size.desc}</span>
-              </div>
-            </label>
+              selected={selectedSize === size.id}
+              onSelect={() => setSelectedSize(size.id)}
+              title={size.label}
+              description={size.desc}
+            />
           ))}
-        </div>
+        </ChoiceCardGroup>
       </section>
 
       {/* Table & Interface Density */}
       <section className="rounded-lg border border-border bg-surface-raised p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <TableProperties className="size-4 text-primary" />
-          <h2 className="text-base font-semibold text-foreground">Table & Grid Density</h2>
+          <h2 className="text-base font-semibold text-foreground">Table & grid density</h2>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <ChoiceCardGroup ariaLabel="Table density" className="sm:grid-cols-3">
           {[
             { id: "compact" as TableDensity, label: "Compact", desc: "Tight row heights for maximum information per screen." },
             { id: "default" as TableDensity, label: "Default", desc: "Balanced row padding and readable row heights." },
             { id: "comfortable" as TableDensity, label: "Comfortable", desc: "Spacious layout with generous touch padding." },
           ].map((item) => (
-            <button
+            <ChoiceCard
               key={item.id}
-              type="button"
-              onClick={() => setDensity(item.id)}
-              className={`flex flex-col items-start gap-1.5 rounded-lg border p-4 text-left transition-colors ${
-                density === item.id
-                  ? "border-primary bg-primary/5 ring-1 ring-primary"
-                  : "border-border bg-surface hover:bg-surface-muted"
-              }`}
-            >
-              <span className="font-semibold text-sm text-foreground">{item.label}</span>
-              <span className="text-xs text-muted-foreground">{item.desc}</span>
-            </button>
+              selected={density === item.id}
+              onSelect={() => setDensity(item.id)}
+              title={item.label}
+              description={item.desc}
+            />
           ))}
-        </div>
+        </ChoiceCardGroup>
       </section>
 
       {serverError && <FormError message={serverError} />}
 
-      <div className="flex justify-end pt-2">
-        <Button type="submit" disabled={isPending}>
-          {isPending ? "Saving…" : "Save Appearance Settings"}
-        </Button>
-      </div>
-    </form>
+      <SaveBar
+        dirty={dirty}
+        saving={isPending}
+        onSave={handleSave}
+        onDiscard={() => {
+          setSelectedFont(saved.font);
+          setSelectedSize(saved.size);
+        }}
+      />
+    </div>
   );
 }

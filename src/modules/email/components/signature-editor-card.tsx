@@ -2,7 +2,6 @@
 
 import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "@/lib/toast";
-import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
@@ -43,7 +42,7 @@ export function SignatureEditorCard({
     startTransition(async () => {
       const action = kind === "business" ? saveBusinessSignatureAction : savePersonalSignatureAction;
       const res = await action(businessId, value);
-      if (!res.ok) {
+      if (res.error) {
         toast.error("Signature not saved.", { description: res.error });
         return;
       }
@@ -91,8 +90,7 @@ export function SignatureEditorCard({
                 Discard
               </Button>
             ) : null}
-            <Button onClick={() => save(html)} disabled={!dirty || pending}>
-              {pending ? <LoaderCircle className="size-4 animate-spin" /> : null}
+            <Button onClick={() => save(html)} loading={pending} disabled={!dirty}>
               Save signature
             </Button>
           </div>

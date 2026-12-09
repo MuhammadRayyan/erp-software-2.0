@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Clock, RotateCcw, XCircle } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { FormError } from "@/components/form-error";
 import { formatDateTime } from "@/core/format";
@@ -38,15 +39,12 @@ export function DocumentApprovalBanner({
 
   if (approval.status === "rejected") {
     return (
-      <div className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm">
-        <div className="flex items-center gap-2 font-semibold text-danger">
-          <XCircle className="size-4" />
-          Returned to Draft by {approval.decidedByName || "Approver"}
-        </div>
+      <Callout tone="danger" icon={XCircle}>
+        <p className="font-semibold text-danger">Returned to draft by {approval.decidedByName || "Approver"}</p>
         {approval.decisionNote && (
           <p className="mt-1 text-xs text-foreground">Reason: {approval.decisionNote}</p>
         )}
-      </div>
+      </Callout>
     );
   }
 
@@ -64,8 +62,8 @@ export function DocumentApprovalBanner({
       broadcastLiveRefresh();
       toast.success("Approved and finalized. Submitter notified.");
       router.refresh();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to approve request.";
+    } catch {
+      const msg = "Could not approve the request. Try again.";
       setActionError(msg);
       toast.error(msg);
     } finally {
@@ -92,8 +90,8 @@ export function DocumentApprovalBanner({
       setShowReject(false);
       setRejectNote("");
       router.refresh();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to reject request.";
+    } catch {
+      const msg = "Could not return the document to draft. Try again.";
       setRejectError(msg);
       toast.error(msg);
     } finally {
@@ -117,8 +115,8 @@ export function DocumentApprovalBanner({
       broadcastLiveRefresh();
       toast.success("Withdrawn back to draft.");
       router.refresh();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to withdraw request.";
+    } catch {
+      const msg = "Could not withdraw the request. Try again.";
       setActionError(msg);
       toast.error(msg);
     } finally {
@@ -127,13 +125,11 @@ export function DocumentApprovalBanner({
   }
 
   return (
-    <div className="rounded-lg border border-warning/40 bg-warning/10 p-4 space-y-3">
+    <Callout tone="warning" icon={Clock}>
+      <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
-          <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <Clock className="size-4 text-warning" />
-            Pending Maker-Checker Approval
-          </p>
+          <p className="text-sm font-semibold text-foreground">Pending maker-checker approval</p>
           <p className="text-xs text-muted-foreground">
             Submitted by <strong>{approval.requestedByName}</strong> on{" "}
             {formatDateTime(approval.requestedAt)}. Ledger posting is deferred until approved.
@@ -144,7 +140,7 @@ export function DocumentApprovalBanner({
           {approval.canApprove ? (
             <>
               <Button size="sm" disabled={busy} onClick={onApprove}>
-                <CheckCircle2 className="size-4" /> Approve &amp; Finalize
+                <CheckCircle2 className="size-4" /> Approve &amp; finalize
               </Button>
               <Button press
                 size="sm"
@@ -152,7 +148,7 @@ export function DocumentApprovalBanner({
                 disabled={busy}
                 onClick={() => setShowReject((v) => !v)}
               >
-                <XCircle className="size-4 text-danger" /> Reject to Draft
+                <XCircle className="size-4 text-danger" /> Reject to draft
               </Button>
             </>
           ) : (
@@ -162,7 +158,7 @@ export function DocumentApprovalBanner({
           )}
           {(approval.requestedBy === currentUserId || isAdmin) && (
             <Button press size="sm" variant="ghost" disabled={busy} onClick={onWithdraw}>
-              <RotateCcw className="size-3.5" /> Withdraw to Draft
+              <RotateCcw className="size-3.5" /> Withdraw to draft
             </Button>
           )}
         </div>
@@ -184,7 +180,7 @@ export function DocumentApprovalBanner({
             aria-invalid={!!rejectError}
           />
           <Button size="sm" type="submit" variant="danger" disabled={busy}>
-            Confirm Rejection
+            Confirm rejection
           </Button>
           <Button press
             size="sm"
@@ -204,6 +200,7 @@ export function DocumentApprovalBanner({
           )}
         </form>
       )}
-    </div>
+      </div>
+    </Callout>
   );
 }

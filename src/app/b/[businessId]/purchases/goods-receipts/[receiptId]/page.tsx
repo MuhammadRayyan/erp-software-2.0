@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -33,7 +34,7 @@ export default async function GoodsReceiptViewPage({
     ...(r.purchase_order_id
       ? [{
           key: "order",
-          label: "Purchase Order",
+          label: "Purchase order",
           documentNumber: String(r.order_number),
           href: `/b/${businessId}/purchases/orders/${String(r.purchase_order_id)}`,
           state: "completed" as const,
@@ -41,7 +42,7 @@ export default async function GoodsReceiptViewPage({
       : []),
     {
       key: "goods-receipt",
-      label: "Goods Receipt",
+      label: "Goods receipt",
       documentNumber: String(r.receipt_number),
       statusLabel: status,
       state: "current",
@@ -49,7 +50,7 @@ export default async function GoodsReceiptViewPage({
     ...(r.purchase_invoice_id
       ? [{
           key: "invoice",
-          label: "Purchase Invoice",
+          label: "Purchase invoice",
           documentNumber: String(r.internal_number),
           href: `/b/${businessId}/purchases/invoices/${String(r.purchase_invoice_id)}`,
           state: "completed" as const,
@@ -72,16 +73,18 @@ export default async function GoodsReceiptViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Goods Receipts", href: `/b/${businessId}/purchases/goods-receipts` },
+          { label: "Goods receipts", href: `/b/${businessId}/purchases/goods-receipts` },
           { label: String(r.receipt_number) },
         ]}
       />
-      <div className="mb-6 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="page-title tabular">{String(r.receipt_number)}</h1>
-            <StatusBadge status={status} />
-          </div>
+      <PageHeader
+        stacked
+        title={String(r.receipt_number)}
+        titleClassName="tabular"
+        badges={<>
+          <StatusBadge status={status} />
+        </>}
+        meta={<>
           <p className="mt-2 font-medium">
             {(r as any).supplier_id ? (
               <Link href={`/b/${businessId}/suppliers/${String((r as any).supplier_id)}`} className="hover:text-primary hover:underline transition-colors">
@@ -97,14 +100,15 @@ export default async function GoodsReceiptViewPage({
           <p className="money mt-3 text-xl font-semibold">
             {formatMoney(total, access.business.currency)}
           </p>
-        </div>
+        </>}
+      >
         <GoodsReceiptViewActions
           businessId={businessId}
           receiptId={receiptId}
           number={String(r.receipt_number)}
           status={status}
         />
-      </div>
+      </PageHeader>
       {Boolean(r.purchase_order_id || r.purchase_invoice_id) && (
         <DocumentFlowStepper steps={flowSteps} className="no-print" />
       )}
@@ -119,7 +123,7 @@ export default async function GoodsReceiptViewPage({
         <article className="rounded-lg border border-border bg-surface-raised p-5 sm:p-7">
           <dl className="grid gap-3 border-b border-border pb-5 text-sm sm:grid-cols-4">
             <div>
-              <dt className="text-xs text-muted-foreground">Purchase Order</dt>
+              <dt className="text-xs text-muted-foreground">Purchase order</dt>
               <dd className="mt-1">
                 {r.purchase_order_id ? (
                   <Link
@@ -134,7 +138,7 @@ export default async function GoodsReceiptViewPage({
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Purchase Invoice</dt>
+              <dt className="text-xs text-muted-foreground">Purchase invoice</dt>
               <dd className="mt-1">
                 {r.purchase_invoice_id ? (
                   <Link
@@ -164,7 +168,7 @@ export default async function GoodsReceiptViewPage({
                   <th>Item</th>
                   <th>Description</th>
                   <th className="text-right!">Quantity</th>
-                  <th className="text-right!">Unit Cost</th>
+                  <th className="text-right!">Unit cost</th>
                   <th className="text-right!">Value</th>
                 </tr>
               </thead>

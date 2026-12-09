@@ -33,6 +33,4 @@ export function decodeColumnSnapshots(
   return out;
 }
 
-export type ServerColumnSnapshots = Record<string, ColumnVisibility>;
-
 export type { ColumnVisibility };

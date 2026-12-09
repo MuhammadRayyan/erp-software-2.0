@@ -4,12 +4,8 @@ import { useCallback, useMemo, useState } from "react";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Clock, RotateCcw, Settings, ShieldCheck, XCircle } from "lucide-react";
-import {
-  useLegacyTable as useTable,
-  getCoreRowModel as createCoreRowModel,
-  getPaginationRowModel as createPaginationRowModel,
-  getSortedRowModel as createSortedRowModel,
-} from "@tanstack/react-table/legacy";
+import { useTable } from "@tanstack/react-table";
+import { clientListTableFeatures } from "@/components/ui/table-features";
 import { toast } from "@/lib/toast";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
@@ -44,8 +40,8 @@ import {
 
 const APPROVAL_COLUMN_LABELS: Record<string, string> = {
   entityLabel: "Type",
-  requestedByName: "Submitted By",
-  requestedAt: "Submitted At",
+  requestedByName: "Submitted by",
+  requestedAt: "Submitted at",
   amountMinor: "Amount",
   status: "Status",
 };
@@ -124,8 +120,8 @@ export function ApprovalsClient({
       broadcastLiveRefresh();
       toast.success(`Approved ${req.entityLabel} ${req.entityNumber}. Submitter notified.`);
       router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to approve request.");
+    } catch {
+      toast.error("Could not approve the request. Try again.");
     } finally {
       setActingId(null);
     }
@@ -151,8 +147,8 @@ export function ApprovalsClient({
       setRejectTarget(null);
       setRejectNote("");
       router.refresh();
-    } catch (err) {
-      setRejectError(err instanceof Error ? err.message : "Failed to reject request.");
+    } catch {
+      setRejectError("Could not return the document to draft. Try again.");
     } finally {
       setActingId(null);
     }
@@ -166,8 +162,8 @@ export function ApprovalsClient({
       broadcastLiveRefresh();
       toast.success(`Withdrew ${req.entityNumber} back to draft.`);
       router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to withdraw request.");
+    } catch {
+      toast.error("Could not withdraw the request. Try again.");
     } finally {
       setActingId(null);
     }
@@ -185,10 +181,10 @@ export function ApprovalsClient({
         ),
       },
       { accessorKey: "entityLabel", header: "Type" },
-      { accessorKey: "requestedByName", header: "Submitted By" },
+      { accessorKey: "requestedByName", header: "Submitted by" },
       {
         accessorKey: "requestedAt",
-        header: "Submitted At",
+        header: "Submitted at",
         meta: { className: "text-xs text-muted-foreground" },
         cell: ({ row }: { row: { original: ApprovalRequestRecord } }) => formatDateTime(row.original.requestedAt),
       },
@@ -209,7 +205,7 @@ export function ApprovalsClient({
             <div>
               {req.status === "pending" && (
                 <Badge tone="warning" className="gap-1">
-                  <Clock className="size-3" /> Pending Approval
+                  <Clock className="size-3" /> Pending approval
                 </Badge>
               )}
               {req.status === "approved" && (
@@ -291,13 +287,11 @@ export function ApprovalsClient({
   const { pagination, paginationInfo } = buildPagination(visible.length);
 
   const table = useTable({
+    features: clientListTableFeatures,
     data: visible,
     columns,
     state: { sorting, pagination, columnVisibility: colVisibility },
     onSortingChange,
-    getCoreRowModel: createCoreRowModel(),
-    getSortedRowModel: createSortedRowModel(),
-    getPaginationRowModel: createPaginationRowModel(),
   });
 
   const clearFilters = resetFilters;
@@ -306,13 +300,13 @@ export function ApprovalsClient({
   return (
     <div className="page-container space-y-6">
       <PageHeader
-        title="Approval Queue"
+        title="Approval queue"
         description="Documents waiting for someone to approve them before they are issued or posted."
       >
         {isAdmin && (
           <Button asChild variant="secondary">
             <Link href={`/b/${businessId}/settings/users?tab=approvals`}>
-              <Settings className="size-4" /> Approval Rules & Thresholds
+              <Settings className="size-4" /> Approval rules & thresholds
             </Link>
           </Button>
         )}
@@ -328,15 +322,15 @@ export function ApprovalsClient({
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="rounded-lg border border-border bg-surface-raised p-4">
-              <p className="text-xs text-muted-foreground">Pending Requests</p>
+              <p className="text-xs text-muted-foreground">Pending requests</p>
               <p className="mt-1 text-lg font-semibold tabular-nums">{pendingCount}</p>
             </div>
             <div className="rounded-lg border border-border bg-surface-raised p-4">
-              <p className="text-xs text-muted-foreground">Ready for Your Decision</p>
+              <p className="text-xs text-muted-foreground">Ready for your decision</p>
               <p className="mt-1 text-lg font-semibold tabular-nums text-primary">{actionableCount}</p>
             </div>
             <div className="rounded-lg border border-border bg-surface-raised p-4">
-              <p className="text-xs text-muted-foreground">Processed History</p>
+              <p className="text-xs text-muted-foreground">Processed history</p>
               <p className="mt-1 text-lg font-semibold tabular-nums">
                 {requests.length - pendingCount}
               </p>
@@ -355,11 +349,11 @@ export function ApprovalsClient({
               onChange={(v) => setFilter("status", v)}
               ariaLabel="Filter approval requests"
               options={[
-                { value: "pending", label: "Pending Approval" },
+                { value: "pending", label: "Pending approval" },
                 { value: "approved", label: "Approved" },
                 { value: "rejected", label: "Rejected" },
                 { value: "withdrawn", label: "Withdrawn" },
-                { value: "all", label: "All History" },
+                { value: "all", label: "All history" },
               ]}
             />
             <div className="ml-auto flex items-center gap-1.5 shrink-0">
@@ -402,7 +396,7 @@ export function ApprovalsClient({
               noResultsSubtext={
                 hasActiveFilter
                   ? "Adjust your search or status filter."
-                  : "Historical processed requests can be viewed under All History."
+                  : "Historical processed requests can be viewed under All history."
               }
               onClearFilters={() => {
                 if (hasActiveFilter) {
@@ -440,7 +434,7 @@ export function ApprovalsClient({
           </DialogDescription>
           <form onSubmit={handleRejectSubmit} className="mt-4 space-y-4" noValidate>
             <div className="space-y-1.5">
-              <Label htmlFor="reject-reason" required>Rejection Reason / Feedback</Label>
+              <Label htmlFor="reject-reason" required>Rejection reason / feedback</Label>
               <Input
                 id="reject-reason"
                 placeholder="e.g. Attach supplier quote or verify cost center"
@@ -467,7 +461,7 @@ export function ApprovalsClient({
                 Cancel
               </Button>
               <Button type="submit" variant="danger" loading={actingId === rejectTarget?.id}>
-                Reject to Draft
+                Reject to draft
               </Button>
             </div>
           </form>

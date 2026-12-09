@@ -8,7 +8,7 @@ import { AccountMenu } from "@/components/account-menu";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { cn } from "@/lib/cn";
+import { navItemClassName, navItemIconClassName } from "@/components/app-shell/nav-link-styles";
 
 const NAV = [
   { href: "/admin", label: "Accounts", icon: Users, match: (p: string) => p === "/admin" || p.startsWith("/admin/tenants") },
@@ -32,12 +32,9 @@ function AdminNav({ onNavigate }: { onNavigate?: () => void }) {
               href={item.href}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex h-8.5 items-center gap-2.5 rounded-[6px] px-2.5 text-[13px] text-muted-foreground outline-none transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-                active && "bg-accent font-medium text-accent-foreground",
-              )}
+              className={navItemClassName({ active })}
             >
-              <Icon className="size-[16px] shrink-0" />
+              <Icon className={navItemIconClassName} />
               <span className="truncate">{item.label}</span>
             </Link>
           );
@@ -47,9 +44,9 @@ function AdminNav({ onNavigate }: { onNavigate?: () => void }) {
         <Link
           href="/businesses"
           onClick={onNavigate}
-          className="flex h-8.5 items-center gap-2.5 rounded-[6px] px-2.5 text-[13px] text-muted-foreground outline-none transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className={navItemClassName()}
         >
-          <LayoutGrid className="size-[16px] shrink-0" />
+          <LayoutGrid className={navItemIconClassName} />
           <span className="truncate">My businesses</span>
         </Link>
       </div>

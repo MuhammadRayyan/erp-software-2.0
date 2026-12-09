@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { isDateOnly } from "@/core/dates";
 import { z } from "zod";
+import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
 import { accountInputSchema } from "./account-input";
 import { invoiceNumberingInputSchema } from "./numbering-input";
@@ -14,16 +16,12 @@ import { updateInvoiceNumbering } from "./services/accounting-settings-service";
 import { createTaxCode, updateTaxCode } from "./services/tax-code-service";
 import { taxCodeInputSchema } from "./tax-code-input";
 
-export type AccountingActionResult = {
-  error?: string;
-  fieldErrors?: Record<string, string[]>;
-};
 
 export async function saveAccountAction(
   businessId: string,
   accountId: string | null,
   input: unknown,
-): Promise<AccountingActionResult> {
+): Promise<ActionResult> {
   try {
     const { user } = await requireSavePermission(businessId, "accounting", accountId, "draft");
     const parsed = accountInputSchema.safeParse(input);
@@ -35,18 +33,18 @@ export async function saveAccountAction(
     revalidatePath(`/b/${businessId}/accounting/chart-of-accounts`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The account could not be saved." };
+    return { error: actionErrorMessage(error, "The account could not be saved.") };
   }
 }
 
-export async function deleteAccountAction(businessId: string, accountId: string) {
+export async function deleteAccountAction(businessId: string, accountId: string): Promise<ActionResult> {
   try {
     const { user } = await requirePermission(businessId, "accounting", "delete");
     deleteAccount(businessId, user.id, accountId);
     revalidatePath(`/b/${businessId}/accounting/chart-of-accounts`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The account could not be deleted." };
+    return { error: actionErrorMessage(error, "The account could not be deleted.") };
   }
 }
 
@@ -54,7 +52,7 @@ export async function saveTaxCodeAction(
   businessId: string,
   taxCodeId: string | null,
   input: unknown,
-): Promise<AccountingActionResult> {
+): Promise<ActionResult> {
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
     const parsed = taxCodeInputSchema.safeParse(input);
@@ -66,14 +64,14 @@ export async function saveTaxCodeAction(
     revalidatePath(`/b/${businessId}/settings/tax`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "The tax code could not be saved." };
+    return { error: actionErrorMessage(error, "The tax code could not be saved.") };
   }
 }
 
 export async function updateInvoiceNumberingAction(
   businessId: string,
   input: unknown,
-): Promise<AccountingActionResult> {
+): Promise<ActionResult> {
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
     const parsed = invoiceNumberingInputSchema.safeParse(input);
@@ -84,26 +82,24 @@ export async function updateInvoiceNumberingAction(
     revalidatePath(`/b/${businessId}/settings/numbering`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Numbering could not be updated." };
+    return { error: actionErrorMessage(error, "Numbering could not be updated.") };
   }
 }
 
 export async function updateFinancialLockDateAction(
   businessId: string,
   lockDate: string | null,
-): Promise<AccountingActionResult> {
+): Promise<ActionResult> {
   try {
-    const { user, access } = await requirePermission(businessId, "accounting", "post");
-    if (access.membership.role !== "administrator") {
-      return { error: "Administrator access is required." };
-    }
+    const { user } = await requirePermission(businessId, "accounting", "post");
+    // setFinancialLockDate asserts the caller is a business Administrator.
     const { setFinancialLockDate } = await import("./services/financial-lock-service");
     setFinancialLockDate(businessId, user.id, lockDate);
     revalidatePath(`/b/${businessId}/settings/opening-balances`);
     revalidatePath(`/b/${businessId}/settings`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Financial lock date could not be updated." };
+    return { error: actionErrorMessage(error, "Financial lock date could not be updated.") };
   }
 }
 
@@ -111,10 +107,10 @@ export async function saveOpeningBalancesAction(
   businessId: string,
   date: string,
   balances: { accountId: string; debitMinor: number; creditMinor: number }[],
-): Promise<AccountingActionResult> {
+): Promise<ActionResult> {
   try {
     const { user } = await requirePermission(businessId, "settings", "edit");
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (!date || !isDateOnly(date)) {
       return { error: "Please choose a valid opening balance date (YYYY-MM-DD)." };
     }
     const { saveOpeningBalances } = await import("./services/opening-balances-service");
@@ -124,7 +120,7 @@ export async function saveOpeningBalancesAction(
     revalidatePath(`/b/${businessId}/reports`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Opening balances could not be saved." };
+    return { error: actionErrorMessage(error, "Opening balances could not be saved.") };
   }
 }
 
@@ -141,7 +137,7 @@ export async function recodeLinesAction(
       | { type: "project"; targetProjectId: string | null }
       | { type: "taxCode"; targetTaxCodeId: string };
   },
-): Promise<{ success?: boolean; message?: string; error?: string }> {
+): Promise<ActionResult<{ message: string }>> {
   try {
     const { user } = await requirePermission(businessId, "accounting", "post");
     const { recodeSelectedLines } = await import("./services/find-and-recode-service");
@@ -149,8 +145,8 @@ export async function recodeLinesAction(
     revalidatePath(`/b/${businessId}/accounting/find-and-recode`);
     revalidatePath(`/b/${businessId}/accounting/journal`);
     revalidatePath(`/b/${businessId}/reports`);
-    return { success: true, message: result.message };
+    return { message: result.message };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Lines could not be recoded." };
+    return { error: actionErrorMessage(error, "Lines could not be recoded.") };
   }
 }

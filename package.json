@@ -42,9 +42,11 @@
     "@radix-ui/react-tabs": "^1.2.1",
     "@radix-ui/react-tooltip": "^1.4.1",
     "@react-pdf/renderer": "^4.6.1",
+    "@sentry/core": "10.75.2",
     "@sentry/nextjs": "10.75.2",
     "@tanstack/react-table": "^9.2.4",
     "@tanstack/react-virtual": "^3.14.26",
+    "@tiptap/extension-bullet-list": "3.34.0",
     "@tiptap/extension-image": "3.34.0",
     "@tiptap/extension-placeholder": "3.34.0",
     "@tiptap/pm": "3.34.0",
@@ -79,9 +81,9 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.62.1",
+    "@react-pdf/types": "^2.11.3",
     "@tailwindcss/postcss": "4.3.3",
     "@types/better-sqlite3": "9.6.0",
-    "@types/handlebars": "^4.0.40",
     "@types/node": "^24.10.15",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.4",
@@ -90,6 +92,7 @@
     "esbuild": "0.28.2",
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.6",
+    "postcss": "8.5.34",
     "tailwindcss": "4.3.3",
     "tsx": "4.23.11",
     "typescript": "6.0.3",
@@ -99,5 +102,5 @@
   "engines": {
     "node": "24.x"
   },
-  "packageManager": "npm@10.9.4"
+  "packageManager": "npm@11.19.1"
 }

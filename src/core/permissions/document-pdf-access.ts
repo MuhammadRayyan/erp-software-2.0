@@ -20,7 +20,7 @@ const documentModules = {
   "payslip": "payroll",
 } as const satisfies Record<string, ModuleKey>;
 
-export type PdfDocumentType = keyof typeof documentModules;
+type PdfDocumentType = keyof typeof documentModules;
 
 export function getDocumentPdfModule(documentType: string): ModuleKey | null {
   return documentModules[documentType as PdfDocumentType] ?? null;

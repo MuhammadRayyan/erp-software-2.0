@@ -1,4 +1,5 @@
 import "server-only";
+import type { ActionResult } from "@/lib/action-result";
 import { z } from "zod";
 import { parseRecipientList, sendEmail } from "./email-service";
 import { defaultSender } from "./email-template";
@@ -13,9 +14,13 @@ import { describeSendFailure } from "./smtp-errors";
 import { getEmailAttachmentLimit } from "./attachment-limit-service";
 import { formatFileSize } from "./attachment-rules";
 
-export type SendDocumentEmailResult =
-  | { ok: true; emailId: string; status: "sent" | "failed"; errorMessage?: string; failureReason?: string }
-  | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
+/** No `error` means the message was handed to the mail server; `status` says whether it accepted it. */
+export type SendDocumentEmailResult = ActionResult<{
+  emailId: string;
+  status: "sent" | "failed";
+  errorMessage?: string;
+  failureReason?: string;
+}>;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -74,7 +79,6 @@ export async function sendDocumentEmail(
   const parsed = sendDocumentEmailSchema.safeParse(input);
   if (!parsed.success) {
     return {
-      ok: false,
       error: "Check the highlighted fields.",
       fieldErrors: z.flattenError(parsed.error).fieldErrors,
     };
@@ -94,12 +98,12 @@ export async function sendDocumentEmail(
     messageHtml = sanitizeEmailHtml(parsed.data.messageHtml, { embeddedImages: EMBEDDED_IMAGE_LIMITS });
   } catch (error) {
     if (error instanceof EmailImageLimitError) {
-      return { ok: false, error: error.message, fieldErrors: { messageHtml: [error.message] } };
+      return { error: error.message, fieldErrors: { messageHtml: [error.message] } };
     }
     throw error;
   }
   if (isEmptyEmailHtml(messageHtml)) {
-    return { ok: false, error: "Write a message before sending.", fieldErrors: { messageHtml: ["Write a message before sending."] } };
+    return { error: "Write a message before sending.", fieldErrors: { messageHtml: ["Write a message before sending."] } };
   }
 
   let attachment:
@@ -123,7 +127,6 @@ export async function sendDocumentEmail(
       };
     } catch (error) {
       return {
-        ok: false,
         error:
           error instanceof Error
             ? `PDF generation failed: ${error.message}`
@@ -136,7 +139,7 @@ export async function sendDocumentEmail(
     const total = extraAttachments.reduce((sum, file) => sum + file.data.byteLength, attachment?.data.byteLength ?? 0);
     const limit = await getEmailAttachmentLimit(businessId);
     if (total > limit.maxBytes) {
-      return { ok: false, error: `The attachments come to ${formatFileSize(total)}; your mail server accepts up to ${formatFileSize(limit.maxBytes)}. Remove some files and send again.` };
+      return { error: `The attachments come to ${formatFileSize(total)}; your mail server accepts up to ${formatFileSize(limit.maxBytes)}. Remove some files and send again.` };
     }
   }
 
@@ -180,7 +183,6 @@ export async function sendDocumentEmail(
       });
     }
     return {
-      ok: true,
       emailId: result.id,
       status,
       errorMessage: result.errorMessage,
@@ -188,7 +190,6 @@ export async function sendDocumentEmail(
     };
   } catch (error) {
     return {
-      ok: false,
       error: error instanceof Error ? error.message : "Failed to send email.",
     };
   }

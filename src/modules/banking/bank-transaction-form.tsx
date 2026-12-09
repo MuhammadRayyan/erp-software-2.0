@@ -5,7 +5,7 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LoaderCircle, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
@@ -23,8 +23,8 @@ import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvali
 import { Callout } from "@/components/ui/callout";
 
 const DIRECTION_OPTIONS = [
-  { value: "money_out", label: "Money Out" },
-  { value: "money_in", label: "Money In" },
+  { value: "money_out", label: "Money out" },
+  { value: "money_in", label: "Money in" },
 ];
 const SUPPLY_EMIRATE_OPTIONS = [
   { value: "", label: "Use business default" },
@@ -78,7 +78,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
     <input type="hidden" {...register("statementLineId")} />
     <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Transaction details</h2><div className="mt-5 grid gap-5 md:grid-cols-3">
       <div className="space-y-1.5">
-        <Label htmlFor="bankAccountId" required>Bank Account</Label>
+        <Label htmlFor="bankAccountId" required>Bank account</Label>
         <Controller
           control={control}
           name="bankAccountId"
@@ -100,7 +100,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       <div className="space-y-1.5"><Label htmlFor="type" required>Direction</Label><FormSelect control={control} name="type" id="type" ariaLabel="Direction" options={DIRECTION_OPTIONS} /></div>
       <div className="space-y-1.5"><Label htmlFor="date" required>Date</Label><Input id="date" type="date" {...register("date")} {...fieldErrorProps("date", errors.date)} /><FieldError name="date" message={errors.date?.message} /></div>
       <div className="space-y-1.5"><Label htmlFor="taxDate">VAT tax date</Label><Input id="taxDate" type="date" {...register("taxDate")} {...fieldErrorProps("taxDate", errors.taxDate)} /><FieldError name="taxDate" message={errors.taxDate?.message} /></div>
-      {type === "money_in" && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Supply Emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Supply Emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
+      {type === "money_in" && <div className="space-y-1.5"><Label htmlFor="supplyEmirate">Supply emirate</Label><FormSelect control={control} name="supplyEmirate" id="supplyEmirate" ariaLabel="Supply emirate" options={SUPPLY_EMIRATE_OPTIONS} /></div>}
       <div className="space-y-1.5"><Label htmlFor="reference">Reference <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="reference" {...register("reference")} /></div>
       <div className="space-y-1.5 md:col-span-2"><Label htmlFor="description" required>Description</Label><Input id="description" {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} /></div>
     </div></section>
@@ -160,8 +160,8 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
                 value={lineField.value ?? ""}
                 onValueChange={lineField.onChange}
                 allowClear
-                clearLabel="No Project"
-                placeholder="No Project"
+                clearLabel="No project"
+                placeholder="No project"
                 searchPlaceholder="Search projects…"
                 emptyText="No projects found."
               />
@@ -173,6 +173,6 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
       {errors.lines?.root?.message && <p className="field-error">{errors.lines.root.message}</p>}
       <div className="mt-4 flex justify-end"><div className="min-w-64 border-t border-border pt-3 text-sm"><div className="flex justify-between gap-6"><span className="text-muted-foreground">Transaction total{currency !== baseCurrency ? ` (${currency}, converted to ${baseCurrency} at the stored rate)` : ""}</span><span className="money font-semibold">{formatMoney(totalMinor, currency)}</span></div></div></div>
     </section>
-    <DocumentFormFooter cancelHref={transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}><div className="flex gap-2"><Button press permission={"save"} type="submit" variant="secondary" disabled={isSubmitting || !!initial.statementLineId} onClick={() => setIntent("draft")}>Save draft</Button><Button permission={["save", "post"]} type="submit" disabled={isSubmitting} onClick={() => setIntent("post")}>{isSubmitting && <LoaderCircle className="size-4 animate-spin" />} Post Transaction</Button></div></DocumentFormFooter>
+    <DocumentFormFooter cancelHref={transactionId ? `/b/${businessId}/banking/transactions/${transactionId}` : `/b/${businessId}/banking/accounts/${initial.bankAccountId}`}><div className="flex gap-2"><Button press permission={"save"} type="submit" variant="secondary" disabled={isSubmitting || !!initial.statementLineId} onClick={() => setIntent("draft")}>Save draft</Button><Button permission={["save", "post"]} type="submit" loading={isSubmitting} onClick={() => setIntent("post")}>Post transaction</Button></div></DocumentFormFooter>
   </form>;
 }

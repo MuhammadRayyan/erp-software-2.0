@@ -48,7 +48,7 @@ export function BankAccountRowActions({
         <DropdownMenuContent align="end" className="w-48">
           <DropdownMenuItem permission="edit" asChild>
             <Link href={`/b/${businessId}/banking/accounts/${accountId}/edit`}>
-              <FileEdit className="size-4 text-muted-foreground" /> Edit Account
+              <FileEdit className="size-4 text-muted-foreground" /> Edit account
             </Link>
           </DropdownMenuItem>
           {showBankTools && (
@@ -61,7 +61,7 @@ export function BankAccountRowActions({
               </DropdownMenuItem>
               <DropdownMenuItem permission="create" asChild>
                 <Link href={`/b/${businessId}/banking/accounts/${accountId}/import`}>
-                  <Upload className="size-4 text-muted-foreground" /> Import Statement
+                  <Upload className="size-4 text-muted-foreground" /> Import statement
                 </Link>
               </DropdownMenuItem>
             </>

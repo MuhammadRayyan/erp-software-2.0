@@ -4,13 +4,13 @@ import Link from "@/components/ui/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { FormError } from "@/components/form-error";
+import { SaveBar } from "@/components/ui/save-bar";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { PAYMENT_MEANS_CODES } from "@/modules/einvoicing/domain/codelists";
 import { LEGAL_REGISTRATION_TYPES } from "@/modules/einvoicing/domain/codelists/registration-types";
@@ -36,8 +36,8 @@ const SELLER_TYPES = LEGAL_REGISTRATION_TYPES.filter((type) => (type.parties as 
 
 const ENVIRONMENT_OPTIONS = [
   { value: "mock", label: "Mock provider (testing, nothing leaves the server)" },
-  { value: "sandbox", label: "Provider sandbox — available with a real provider (Phase 2)", disabled: true },
-  { value: "production", label: "Production — available with a real provider (Phase 2)", disabled: true },
+  { value: "sandbox", label: "Provider sandbox — available with a real provider (phase 2)", disabled: true },
+  { value: "production", label: "Production — available with a real provider (phase 2)", disabled: true },
 ];
 const SUBMISSION_OPTIONS = [
   { value: "manual", label: "Manual — submit from the document or the register" },
@@ -86,17 +86,17 @@ export function EInvoiceSettingsForm({
 
   return (
     <div className="max-w-4xl space-y-6">
-      {!canConfigure && <Callout tone="info">You can view these settings. Changing them needs the E-Invoicing “Configure” permission.</Callout>}
+      {!canConfigure && <Callout tone="info">You can view these settings. Changing them needs the e-invoicing “Configure” permission.</Callout>}
 
       <section className="rounded-lg border border-border bg-surface-raised p-4 space-y-4">
         <h2 className="text-sm font-semibold">Provider</h2>
-        <label className="flex cursor-pointer select-none items-center gap-3">
-          <Checkbox disabled={!canConfigure} checked={values.enabled} onCheckedChange={(checked) => setValues((current) => ({ ...current, enabled: Boolean(checked), aspEnvironment: checked ? (current.aspEnvironment === "disabled" ? "mock" : current.aspEnvironment) : current.aspEnvironment }))} aria-label="Enable e-invoicing" />
-          <span>
-            <span className="block font-medium">Enable e-invoicing</span>
-            <span className="block text-sm text-muted-foreground">Posted sales invoices and credit notes get an e-invoice snapshot and can be submitted.</span>
-          </span>
-        </label>
+        <CheckboxField
+          disabled={!canConfigure}
+          checked={values.enabled}
+          onCheckedChange={(checked) => setValues((current) => ({ ...current, enabled: Boolean(checked), aspEnvironment: checked ? (current.aspEnvironment === "disabled" ? "mock" : current.aspEnvironment) : current.aspEnvironment }))}
+          label="Enable e-invoicing"
+          description="Posted sales invoices and credit notes get an e-invoice snapshot and can be submitted."
+        />
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="einv-environment">Environment</Label>
@@ -115,7 +115,7 @@ export function EInvoiceSettingsForm({
             </div>
           )}
         </div>
-        {leavingTest && <Callout tone="warning">Leaving the mock environment resets its test e-invoices to Ready (the attempt log is kept).</Callout>}
+        {leavingTest && <Callout tone="warning">Leaving the mock environment resets its test e-invoices to ready (the attempt log is kept).</Callout>}
         <p className="text-xs text-muted-foreground">
           Official validator: {validatorInstalled ? <Badge tone="success">installed (PINT AE 1.0.4)</Badge> : <Badge tone="warning">not installed — documents are not validated before sending to the mock</Badge>}
         </p>
@@ -187,9 +187,7 @@ export function EInvoiceSettingsForm({
 
       {error && <FormError message={error} />}
       {canConfigure && (
-        <div className="flex justify-end">
-          <Button permission="configure" permissionModule="einvoicing" onClick={save} disabled={pending || !isDirty}>{pending ? "Saving…" : "Save e-invoicing settings"}</Button>
-        </div>
+        <SaveBar dirty={isDirty} saving={pending} onSave={save} onDiscard={() => { setValues(initial); setError(""); setFieldErrors({}); }} />
       )}
     </div>
   );

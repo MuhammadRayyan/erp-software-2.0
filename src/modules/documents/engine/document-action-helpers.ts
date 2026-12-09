@@ -10,21 +10,95 @@ import type { InventoryDocumentIntent } from "@/modules/inventory/inventory-docu
 import { inventoryErrorMessage } from "@/modules/inventory/inventory-error";
 
 /**
- * Helpers shared by the server actions of the trade and stock documents
- * (quotes, orders, delivery notes, goods receipts): error results, path
- * revalidation, and turning a stored document back into form input for
- * duplicate / convert flows.
+ * Helpers shared by the server actions of the trade, stock and settlement
+ * documents (quotes, orders, invoices, credit / debit notes, receipts,
+ * supplier payments, delivery notes, goods receipts): error results, path
+ * revalidation, redirect URLs with notices, and turning a stored document
+ * back into form input for duplicate / convert flows.
  */
 
-export function actionErrorMessage(error: unknown, fallback: string) {
-  // Internal codes ("PERMISSION_DENIED: …") stay in logs and tests, not on screen.
-  return error instanceof Error ? error.message.replace(/^[A-Z][A-Z_]+:\s*/, "") : fallback;
-}
+export { actionErrorMessage } from "@/lib/action-result";
 
 /** Revalidates a document list (`basePath`) and the detail pages of `ids`. */
 export function revalidateDocumentPaths(basePath: string, ...ids: (string | null | undefined)[]) {
   revalidatePath(basePath);
   for (const id of ids) if (id) revalidatePath(`${basePath}/${id}`);
+}
+
+/** A business page: `/b/<businessId>/<section>` (e.g. `sales/invoices`). */
+export function businessPath(businessId: string, section: string) {
+  return `/b/${businessId}/${section}`;
+}
+
+/**
+ * A page related to a document, relative to the business root: a section
+ * (`"overview"`) revalidates that page; `{ layout }` revalidates the layout,
+ * i.e. every page under it.
+ */
+export type RelatedDocumentPath = string | { layout: string };
+
+/** Pages that show document status counts: the approvals inbox and the overview. */
+export const APPROVALS_AND_OVERVIEW: readonly RelatedDocumentPath[] = ["approvals", "overview"];
+
+/**
+ * Every path `revalidateBusinessDocument` revalidates, in order: the document
+ * list, the detail page of each non-empty id, then the related pages.
+ */
+export function businessDocumentPaths(
+  businessId: string,
+  section: string,
+  ids: readonly (string | null | undefined)[] = [],
+  related: readonly RelatedDocumentPath[] = [],
+): { path: string; type?: "layout" }[] {
+  const basePath = businessPath(businessId, section);
+  return [
+    { path: basePath },
+    ...ids.filter((id): id is string => Boolean(id)).map((id) => ({ path: `${basePath}/${id}` })),
+    ...related.map((entry) =>
+      typeof entry === "string"
+        ? { path: businessPath(businessId, entry) }
+        : { path: businessPath(businessId, entry.layout), type: "layout" as const },
+    ),
+  ];
+}
+
+/**
+ * Revalidates a business document's list (`/b/<businessId>/<section>`), the
+ * detail pages of `ids` and `related` pages such as the overview, approvals,
+ * or the invoice list a payment settles.
+ */
+export function revalidateBusinessDocument(
+  businessId: string,
+  section: string,
+  ids: readonly (string | null | undefined)[] = [],
+  related: readonly RelatedDocumentPath[] = [],
+) {
+  for (const { path, type } of businessDocumentPaths(businessId, section, ids, related)) {
+    if (type) revalidatePath(path, type);
+    else revalidatePath(path);
+  }
+}
+
+/**
+ * A page URL with query parameters in the given order, each value
+ * URI-encoded; undefined values are left out.
+ * `documentUrl(path, { notice: "Draft saved" })` → `path?notice=Draft%20saved`.
+ */
+export function documentUrl(path: string, params: Record<string, string | number | undefined> = {}) {
+  const query = Object.entries(params)
+    .filter((entry): entry is [string, string | number] => entry[1] !== undefined)
+    .map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`)
+    .join("&");
+  return query ? `${path}?${query}` : path;
+}
+
+/**
+ * The notice after saving a document that can go through approval:
+ * pending approval → "Submitted for approval"; posted → `posted`; otherwise `draft`.
+ */
+export function savedDocumentNotice(status: string | null | undefined, notices: { posted: string; draft: string }) {
+  if (status === "pending_approval") return "Submitted for approval";
+  return status === "posted" ? notices.posted : notices.draft;
 }
 
 /** The currency's configured minor unit, falling back to the built-in table. */

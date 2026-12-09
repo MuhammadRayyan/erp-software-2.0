@@ -2,11 +2,12 @@ import Link from "@/components/ui/link";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { verifyInvitationToken } from "@/core/permissions/invitation-service";
 import { AcceptInviteForm } from "./accept-invite-form";
 
 export const metadata = {
-  title: "Accept Invitation · UAE Manager",
+  title: "Accept invitation · UAE Manager",
 };
 
 export default async function AcceptInvitePage({
@@ -26,7 +27,7 @@ export default async function AcceptInvitePage({
           <BrandMark />
           <div className="my-auto max-w-sm">
             <p className="mb-4 text-xs font-semibold tracking-[0.15em] text-primary uppercase">
-              Team Collaboration
+              Team collaboration
             </p>
             <h2 className="text-[38px] leading-[1.08] font-semibold tracking-[-0.045em]">
               Join your company books in one click.
@@ -53,19 +54,16 @@ export default async function AcceptInvitePage({
 
             {!verification.valid || !verification.data ? (
               <div className="space-y-5">
-                <div className="rounded-lg border border-warning/30 bg-warning/10 p-4 text-xs text-warning space-y-2">
-                  <div className="flex items-center gap-2 font-semibold text-sm">
-                    <AlertCircle className="size-4 shrink-0 text-warning" />
-                    Invitation Link Expired or Invalid
-                  </div>
-                  <p className="leading-relaxed">
+                <Callout tone="warning" icon={AlertCircle}>
+                  <p className="font-semibold">Invitation link expired or invalid</p>
+                  <p className="mt-0.5 text-muted-foreground">
                     {verification.error ||
                       "This invitation link has expired or has already been used. Please contact your workspace administrator to send you a fresh invitation."}
                   </p>
-                </div>
+                </Callout>
                 <Button asChild variant="secondary" className="w-full gap-2">
                   <Link href="/login">
-                    <ArrowLeft className="size-4" /> Return to Sign In
+                    <ArrowLeft className="size-4" /> Return to sign in
                   </Link>
                 </Button>
               </div>

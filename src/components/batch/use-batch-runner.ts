@@ -41,8 +41,8 @@ export function useBatchRunner() {
         } else if (result.successCount > 0) {
           toast.success(`${done} ${label(result.successCount)}.`);
         }
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : `Could not ${verb} the selected ${noun.many}.`);
+      } catch {
+        toast.error(`Could not ${verb} the selected ${noun.many}. Try again.`);
       }
     });
   }

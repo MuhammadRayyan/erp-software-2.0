@@ -1,4 +1,5 @@
 import { listPreferences } from "@/modules/preferences/preference-service";
+import { EmptyState } from "@/components/empty-state";
 import { PreferencesResetCard } from "@/modules/preferences/preferences-reset-card";
 
 /** Display preferences (column visibility, KPI cards) stored for this user in this business. */
@@ -27,12 +28,10 @@ export function DisplayPreferencesSection({ businessId, userId }: { businessId: 
       <section aria-label="Stored preference keys" className="mt-6">
         <h2 className="mb-3 text-sm font-medium">Stored preference keys</h2>
         {decoded.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border bg-surface p-8 text-center">
-            <p className="text-sm font-medium">No preferences stored yet</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Toggle columns or KPI cards on list/overview pages — your choices will be synced here automatically.
-            </p>
-          </div>
+          <EmptyState
+            title="No preferences stored yet"
+            description="Toggle columns or KPI cards on list/overview pages — your choices will be synced here automatically."
+          />
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border bg-surface-raised">
             {decoded.map((entry) => (

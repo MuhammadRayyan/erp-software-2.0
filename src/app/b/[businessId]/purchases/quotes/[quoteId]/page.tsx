@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross, lineDocumentDiscountTax } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -9,7 +10,8 @@ import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getPurchaseQuote, listPurchaseQuoteRevisions } from "@/modules/purchase-quotes/purchase-quote-service";
 import { StatusBadge } from "@/components/status-badge";
 import { PurchaseQuoteViewActions } from "@/modules/purchase-quotes/purchase-quote-view-actions";
-import { PurchaseQuoteRevisionSwitcher } from "@/modules/purchase-quotes/purchase-quote-revision-switcher";
+import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
+import { toRevisionItems } from "@/components/documents/revision-items";
 import { ProjectLinks } from "@/modules/projects/project-links";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -67,25 +69,25 @@ export default async function PurchaseQuoteViewPage({
   const flowSteps: FlowStep[] = [
     {
       key: "quote",
-      label: "Purchase Quote",
+      label: "Purchase quote",
       documentNumber: quote.quoteNumber,
       statusLabel: quote.documentStatus,
       state: "current",
     },
     // Invoiced straight from the quote: there is no order step to take.
     record.linkedOrders.length === 0 && record.linkedInvoices.length > 0
-      ? { key: "order", label: "Purchase Order", documentNumber: "Not required", state: "skipped" }
+      ? { key: "order", label: "Purchase order", documentNumber: "Not required", state: "skipped" }
       : linkedDocumentsFlowStep(
           record.linkedOrders.map((order) => ({ id: order.id, number: order.order_number, status: order.status })),
-          { key: "order", label: "Purchase Order", href: (id) => `/b/${businessId}/purchases/orders/${id}`, listHref: `/b/${businessId}/purchases/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined }
+          { key: "order", label: "Purchase order", href: (id) => `/b/${businessId}/purchases/orders/${id}`, listHref: `/b/${businessId}/purchases/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined }
         ),
     linkedDocumentsFlowStep(
       record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.document_status })),
-      { key: "invoice", label: "Purchase Invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Bills", doneStatuses: DONE_INVOICE_STATUSES }
+      { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Bills", doneStatuses: DONE_INVOICE_STATUSES }
     ),
     {
       key: "receipt",
-      label: "Goods Receipt",
+      label: "Goods receipt",
       state: "pending",
     },
   ];
@@ -96,24 +98,22 @@ export default async function PurchaseQuoteViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Purchase Quotes", href: `/b/${businessId}/purchases/quotes` },
+          { label: "Purchase quotes", href: `/b/${businessId}/purchases/quotes` },
           { label: quote.quoteNumber },
         ]}
       />
 
       <OlderRevisionBanner viewingId={quote.id} revisionNumber={quote.revisionNumber} status={quote.documentStatus} revisions={revisions} numberOf={(r) => r.quote_number} baseHref={`/b/${businessId}/purchases/quotes`} noun="quote" />
 
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="page-title tabular">{quote.quoteNumber}</h1>
-            <PurchaseQuoteRevisionSwitcher
-              businessId={businessId}
-              currentQuoteId={quote.id}
-              revisions={revisions}
-            />
-            <StatusBadge status={quote.documentStatus} />
-          </div>
+      <PageHeader
+        stacked
+        title={quote.quoteNumber}
+        titleClassName="tabular"
+        badges={<>
+          <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/purchases/quotes`} revisions={toRevisionItems(revisions)} />
+          <StatusBadge status={quote.documentStatus} />
+        </>}
+        meta={<>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/suppliers/${supplier.id}`} className="hover:text-primary hover:underline transition-colors">
               {supplier.name}
@@ -126,7 +126,8 @@ export default async function PurchaseQuoteViewPage({
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
           </div>
-        </div>
+        </>}
+      >
         <PurchaseQuoteViewActions
           businessId={businessId}
           quoteId={quote.id}
@@ -135,7 +136,7 @@ export default async function PurchaseQuoteViewPage({
           emailDefaults={emailDefaults}
           linkedOrder={linkedOrder ? { id: linkedOrder.id, order_number: linkedOrder.order_number } : undefined}
         />
-      </div>
+      </PageHeader>
 
       <DocumentViewLayout
         data={viewBundle.data}
@@ -204,9 +205,9 @@ export default async function PurchaseQuoteViewPage({
           <table className={`data-table ${showLineProjects ? "min-w-table-2xl" : "min-w-table-xl"}`}>
             <thead>
               <tr>
-                <th>Item / Description</th>
+                <th>Item / description</th>
                 <th className="text-right!">Qty</th>
-                <th className="text-right!">Unit Price</th>
+                <th className="text-right!">Unit price</th>
                 <th className="text-right!">Discount</th>
                 <th>Tax code</th>
                 <th className="text-right!">VAT</th>

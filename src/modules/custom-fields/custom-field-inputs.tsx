@@ -1,6 +1,6 @@
 "use client";
 
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -36,16 +36,15 @@ export function CustomFieldInputs({
         if (definition.fieldType === "checkbox") {
           return (
             <div className="space-y-1.5" key={definition.id}>
-              <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium leading-none">
-                <Checkbox
-                  id={`custom-field-${definition.id}`}
-                  checked={value === "true"}
-                  onCheckedChange={(checked) =>
-                    onChange(definition.id, Boolean(checked) ? "true" : "false")
-                  }
-                />
-                <span>{definition.name}</span>
-              </label>
+              <CheckboxField
+                id={`custom-field-${definition.id}`}
+                className="min-h-9 items-center"
+                checked={value === "true"}
+                onCheckedChange={(checked) =>
+                  onChange(definition.id, Boolean(checked) ? "true" : "false")
+                }
+                label={definition.name}
+              />
             </div>
           );
         }

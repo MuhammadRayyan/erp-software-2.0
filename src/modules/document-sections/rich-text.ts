@@ -5,12 +5,12 @@
  * PDF and on screen without any markup being trusted.
  */
 
-export type RichMark = { type: "bold" | "underline" | "accent" };
-export type RichText = { type: "text"; text: string; marks?: RichMark[] };
-export type RichHardBreak = { type: "hardBreak" };
+type RichMark = { type: "bold" | "underline" | "accent" };
+type RichText = { type: "text"; text: string; marks?: RichMark[] };
+type RichHardBreak = { type: "hardBreak" };
 export type RichInline = RichText | RichHardBreak;
-export type RichParagraph = { type: "paragraph"; content?: RichInline[] };
-export type RichListItem = { type: "listItem"; content: RichBlock[] };
+type RichParagraph = { type: "paragraph"; content?: RichInline[] };
+type RichListItem = { type: "listItem"; content: RichBlock[] };
 /** Bullet shapes: round (the default), arrow (➢), square (▪) and dash (–). */
 export const BULLET_STYLES = ["disc", "arrow", "square", "dash"] as const;
 export type BulletStyle = (typeof BULLET_STYLES)[number];

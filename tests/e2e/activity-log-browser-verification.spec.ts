@@ -42,14 +42,11 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     test.setTimeout(60000);
     await page.goto(`/b/${businessId}/settings/activity-log`);
 
-    // Check retention policy card
-    const retentionCard = page.locator('text=Automated Log Retention & Cleanup Policy');
-    await expect(retentionCard).toBeVisible();
-
-    // Click Configure Retention button
-    const configureBtn = page.getByRole('button', { name: /Configure Retention|Hide Policy Controls/i });
-    await expect(configureBtn).toBeVisible();
-    await configureBtn.click();
+    // Open the Retention tab (administrators only)
+    const retentionTab = page.getByRole('tab', { name: 'Retention' });
+    await expect(retentionTab).toBeVisible();
+    await retentionTab.click();
+    await expect(page).toHaveURL(/[?&]tab=retention/);
 
     // Check configuration inputs
     const enableCheckbox = page.locator('#retentionEnabled');
@@ -62,36 +59,45 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     await retentionDaysSelect.click();
     const options = await page.locator('[cmdk-item]').allTextContents();
     await page.keyboard.press('Escape');
-    expect(options.some((o) => o.includes('90 Days'))).toBeTruthy();
-    expect(options.some((o) => o.includes('365 Days'))).toBeTruthy();
-    expect(options.some((o) => o.includes('7 Years'))).toBeTruthy();
+    expect(options.some((o) => o.includes('90 days'))).toBeTruthy();
+    expect(options.some((o) => o.includes('365 days'))).toBeTruthy();
+    expect(options.some((o) => o.includes('7 years'))).toBeTruthy();
 
-    // Check enable checkbox
-    await enableCheckbox.check();
+    // Make the form dirty: toggle the checkbox and pick a different window
+    const saveBtn = page.getByRole('button', { name: 'Save changes' });
+    const discardBtn = page.getByRole('button', { name: 'Discard' });
+    await expect(saveBtn).toBeDisabled();
+    const wasEnabled = await enableCheckbox.isChecked();
+    await enableCheckbox.click();
+    await expect(saveBtn).toBeEnabled();
 
-    // Select 180 Days
+    // Discard puts the form back
+    await discardBtn.click();
+    await expect(saveBtn).toBeDisabled();
+    expect(await enableCheckbox.isChecked()).toBe(wasEnabled);
+
+    // Enable, pick 180 days and save
+    if (!wasEnabled) await enableCheckbox.click();
     await selectComboboxOption(page, retentionDaysSelect, '180');
-
-    // Click Save Retention Policy
-    const saveBtn = page.getByRole('button', { name: /Save Retention Policy/i });
-    await expect(saveBtn).toBeVisible();
+    if (wasEnabled && !(await saveBtn.isEnabled())) {
+      await selectComboboxOption(page, retentionDaysSelect, '365');
+    }
+    await expect(saveBtn).toBeEnabled();
     await saveBtn.click();
 
     // Verify toast or feedback
     await expect(page.getByText(/Automated retention cleanup/i).first()).toBeVisible({ timeout: 10000 });
 
-    // Test Prune Expired Logs Now with dialog confirmation handler
-    page.once('dialog', async (dialog) => {
-      expect(dialog.message()).toContain('Permanently purge');
-      await dialog.accept();
-    });
-
-    const pruneBtn = page.getByRole('button', { name: /Prune Expired Logs Now/i });
+    // Prune expired logs now, through the confirm dialog
+    const pruneBtn = page.getByRole('button', { name: /Prune expired logs now/i });
     await expect(pruneBtn).toBeVisible();
     await pruneBtn.click();
+    const confirm = page.getByRole('alertdialog').filter({ hasText: 'Permanently purge' });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: 'Purge logs' }).click();
 
     // Verify toast notification appears after pruning
-    await expect(page.getByText(/activity logs/i).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/activity logs older than/i).first()).toBeVisible({ timeout: 10000 });
   });
 
   test('3. Verify Document Type and Action Filtering with Event Cards', async ({ page }) => {
@@ -107,17 +113,19 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     }
     await page.keyboard.press('Escape');
 
-    // Filter by Posted actions
-    const postedActionBtn = page.getByRole('button', { name: 'Posted', exact: true });
-    if (await postedActionBtn.isVisible()) {
-      await postedActionBtn.click();
-      await page.waitForTimeout(500);
-    }
-
-    // Filter by All
-    const allActionBtn = page.getByRole('button', { name: 'All', exact: true }).first();
-    await allActionBtn.click();
+    // Filter by Posted actions, then back to all
+    const actionSelect = page.getByRole('combobox', { name: 'Action' });
+    await actionSelect.click();
+    await page.locator('[cmdk-item][data-option-value="posted"]').click();
     await page.waitForTimeout(500);
+    await actionSelect.click();
+    await page.locator('[cmdk-item][data-option-value="all"]').click();
+    await page.waitForTimeout(500);
+
+    // Date range toggle
+    await page.getByRole('radio', { name: '7 days' }).click();
+    await expect(page.getByRole('radio', { name: '7 days' })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('radio', { name: 'All time' }).click();
 
     // Verify compact card layout without View audit details button per user preference
     await expect(page.getByRole('button', { name: /View audit details/i })).toHaveCount(0);

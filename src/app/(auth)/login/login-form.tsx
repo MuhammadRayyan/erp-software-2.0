@@ -2,11 +2,13 @@
 import { FormError } from "@/components/form-error";
 
 import { useEffect, useState } from "react";
-import { ArrowRight, Eye, EyeOff, LoaderCircle } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { authClient } from "@/core/auth/auth-client";
 import { Button } from "@/components/ui/button";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 
 import Link from "@/components/ui/link";
 
@@ -19,12 +21,11 @@ export function LoginForm({
 }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("uae_manager_remember_me") ?? localStorage.getItem("ledgerly_remember_me");
+      const saved = localStorage.getItem("uae_manager_remember_me");
       if (saved !== null) {
         setRememberMe(saved === "true");
       }
@@ -74,8 +75,8 @@ export function LoginForm({
       // Full page load on purpose: the new session cookie must reach the server render.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.href = safeRedirect;
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Sign in failed. Check your network or credentials.");
+    } catch {
+      setError("Could not sign in. Check your connection and try again.");
       setPending(false);
     }
   }
@@ -115,41 +116,25 @@ export function LoginForm({
             )}
           </div>
         </div>
-        <div className="relative">
-          <Input
-            id="password"
-            name="password"
-            type={showPassword ? "text" : "password"}
-            autoComplete="current-password"
-            defaultValue={process.env.NODE_ENV === "development" ? "demo12345" : ""}
-            className="pr-10"
-            required
-          />
-          <button
-            type="button"
-            onClick={() => setShowPassword((prev) => !prev)}
-            aria-label={showPassword ? "Hide password" : "Show password"}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-          >
-            {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-          </button>
-        </div>
+        <PasswordInput
+          id="password"
+          name="password"
+          autoComplete="current-password"
+          defaultValue={process.env.NODE_ENV === "development" ? "demo12345" : ""}
+          required
+        />
       </div>
       <div className="flex items-center justify-between">
-        <label htmlFor="rememberMe" className="flex items-center gap-2 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground">
-          <input
-            id="rememberMe"
-            name="rememberMe"
-            type="checkbox"
-            checked={rememberMe}
-            onChange={(e) => setRememberMe(e.target.checked)}
-            className="size-4 rounded border-border text-primary focus:ring-primary/20 accent-primary"
-          />
-          <span>Remember me on this device</span>
-        </label>
+        <CheckboxField
+          id="rememberMe"
+          name="rememberMe"
+          checked={rememberMe}
+          onCheckedChange={(checked) => setRememberMe(checked === true)}
+          label="Remember me on this device"
+        />
       </div>
-      <Button type="submit" size="lg" className="w-full" disabled={pending}>
-        {pending ? <LoaderCircle className="size-4 animate-spin" /> : <>Sign in <ArrowRight className="size-4" /></>}
+      <Button type="submit" size="lg" className="w-full" loading={pending}>
+        Sign in <ArrowRight className="size-4" />
       </Button>
     </form>
   );

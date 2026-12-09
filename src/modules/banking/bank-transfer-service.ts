@@ -38,7 +38,7 @@ function impliedRate(baseMinor: number, baseMinorUnit: number, foreignMinor: num
  * rate. Any difference between the two base values is realized FX on the
  * conversion (e.g. the bank's spread).
  */
-export function valueTransferLegs(sqlite: Sqlite, date: string, from: TransferSide, to: TransferSide) {
+function valueTransferLegs(sqlite: Sqlite, date: string, from: TransferSide, to: TransferSide) {
   const value = (side: TransferSide, rate: string | null) => rate === null
     ? null
     : convertToBase(side.amountMinor, side.currency.minorUnit, side.currency.baseMinorUnit, rate);

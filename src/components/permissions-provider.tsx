@@ -49,7 +49,7 @@ export function useApprovalPolicy() {
   };
 }
 
-export function usePermissionChecker() {
+function usePermissionChecker() {
   const context = useContext(PermissionsContext);
   const workflow = useContext(DocumentWorkflowContext);
   const pathname = usePathname() ?? "";

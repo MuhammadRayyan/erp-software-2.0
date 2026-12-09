@@ -12,7 +12,7 @@ import type { CanonicalDocument, CanonicalLine, CanonicalParty, CanonicalVat } f
  *   BTAE-08 its VAT; exempt (E) lines carry no line VAT (ibr-163-ae);
  * - discounts are line allowances with reason code 95.
  */
-export const PINT_AE_104 = {
+const PINT_AE_104 = {
   version: "1.0.4",
   customizationId: "urn:peppol:pint:billing-1@ae-1",
   profileId: "urn:peppol:bis:billing",

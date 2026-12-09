@@ -2,11 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/core/auth/session";
-import { saveApprovalRule, saveApprovalRules } from "./approval-policy";
-
-function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
+import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
+import { saveApprovalRules } from "./approval-policy";
 import {
   approveDocumentRequest,
   rejectDocumentRequest,
@@ -17,7 +14,7 @@ export async function approveDocumentRequestAction(
   businessId: string,
   requestId: string,
   note?: string,
-) {
+): Promise<ActionResult<{ request: ReturnType<typeof approveDocumentRequest> }>> {
   try {
     const user = await requireUser();
     const updated = approveDocumentRequest(businessId, user.id, requestId, note);
@@ -26,7 +23,7 @@ export async function approveDocumentRequestAction(
     revalidatePath(updated.entityUrl);
     return { request: updated };
   } catch (error) {
-    return { error: getErrorMessage(error, "Failed to approve request.") };
+    return { error: actionErrorMessage(error, "Failed to approve request.") };
   }
 }
 
@@ -34,7 +31,7 @@ export async function rejectDocumentRequestAction(
   businessId: string,
   requestId: string,
   note: string,
-) {
+): Promise<ActionResult<{ request: ReturnType<typeof rejectDocumentRequest> }>> {
   try {
     const user = await requireUser();
     const updated = rejectDocumentRequest(businessId, user.id, requestId, note);
@@ -43,7 +40,7 @@ export async function rejectDocumentRequestAction(
     revalidatePath(updated.entityUrl);
     return { request: updated };
   } catch (error) {
-    return { error: getErrorMessage(error, "Failed to reject request.") };
+    return { error: actionErrorMessage(error, "Failed to reject request.") };
   }
 }
 
@@ -51,36 +48,16 @@ export async function withdrawApprovalRequestAction(
   businessId: string,
   requestId: string,
   entityUrl?: string,
-) {
+): Promise<ActionResult> {
   try {
     const user = await requireUser();
     withdrawApprovalRequest(businessId, user.id, requestId);
     revalidatePath(`/b/${businessId}/approvals`);
     revalidatePath(`/b/${businessId}/overview`);
     if (entityUrl) revalidatePath(entityUrl);
-    return { ok: true };
+    return {};
   } catch (error) {
-    return { error: getErrorMessage(error, "Failed to withdraw request.") };
-  }
-}
-
-export async function saveApprovalRuleAction(
-  businessId: string,
-  input: {
-    entityType: string;
-    isEnabled: boolean;
-    thresholdMinor: number;
-    requireCheckerSeparation: boolean;
-  },
-) {
-  try {
-    const user = await requireUser();
-    const rule = saveApprovalRule(businessId, user.id, input);
-    revalidatePath(`/b/${businessId}/settings/users`);
-    revalidatePath(`/b/${businessId}/approvals`);
-    return { rule };
-  } catch (error) {
-    return { error: getErrorMessage(error, "Failed to update approval rule.") };
+    return { error: actionErrorMessage(error, "Failed to withdraw request.") };
   }
 }
 
@@ -92,7 +69,7 @@ export async function saveApprovalRulesAction(
     thresholdMinor: number;
     requireCheckerSeparation: boolean;
   }>,
-) {
+): Promise<ActionResult<{ rules: ReturnType<typeof saveApprovalRules> }>> {
   try {
     const user = await requireUser();
     const updated = saveApprovalRules(businessId, user.id, rules);
@@ -100,6 +77,6 @@ export async function saveApprovalRulesAction(
     revalidatePath(`/b/${businessId}/approvals`);
     return { rules: updated };
   } catch (error) {
-    return { error: getErrorMessage(error, "Failed to save approval settings.") };
+    return { error: actionErrorMessage(error, "Failed to save approval settings.") };
   }
 }

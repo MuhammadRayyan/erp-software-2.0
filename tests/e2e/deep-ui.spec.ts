@@ -33,7 +33,7 @@ test.describe('Deep UI Testing', () => {
   });
 
   test('can fill out and save a new item', async ({ page }) => {
-    await page.getByRole('link', { name: 'Inventory Items', exact: true }).click();
+    await page.getByRole('link', { name: 'Inventory items', exact: true }).click();
     await page.getByRole('link', { name: 'New Item' }).first().click();
     
     // Use timestamp-unique values to avoid collisions with previous test runs

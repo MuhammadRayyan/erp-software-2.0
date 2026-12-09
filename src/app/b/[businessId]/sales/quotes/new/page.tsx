@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listCustomers } from "@/modules/customers/customer-service";
@@ -53,14 +54,12 @@ export default async function NewQuotePage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Sales Quotes", href: `/b/${businessId}/sales/quotes` },
-          { label: "New Sales Quote" },
+          { label: "Sales quotes", href: `/b/${businessId}/sales/quotes` },
+          { label: "New sales quote" },
         ]}
       />
-      <div className="mb-7">
-        <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
-        <h1 className="page-title">New Sales Quote</h1>
-      </div>
+      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
+      <PageHeader title="New sales quote" />
       <SalesQuoteForm
         key={query.fresh ?? "new"}
         businessId={businessId}

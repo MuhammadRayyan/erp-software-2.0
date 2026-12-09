@@ -12,7 +12,6 @@ import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/a
 import { postPurchaseInvoice } from "@/modules/accounting/services/purchase-invoice-posting-service";
 import {
   describeAmendment,
-  formatMinorAmount,
   listAmendmentJournals,
   postingFingerprint,
   supersedePosting,
@@ -32,18 +31,18 @@ import {
   MAX_LIST_PAGE_SIZE,
   pushInvoiceStatusConditions,
   resolveSortSql,
-  validIsoDate,
   type InvoiceListSummary,
 } from "@/modules/shared/list-query-helpers";
 import { convertDocumentLinesToBase, minorToCurrencyInput, parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { getBaseCurrency, getCurrency } from "@/modules/currency/currency";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
-import { getSupplierUnallocatedPrepayments, supplierPaymentConfig, type SupplierUnallocatedPrepayment } from "@/modules/supplier-payments/supplier-payment-service";
+import { getSupplierUnallocatedCredit, supplierPaymentConfig, type SupplierUnallocatedPrepayment } from "@/modules/supplier-payments/supplier-payment-service";
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getCustomFieldValuesForEntities, saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
+import { addDaysIso, validIsoDate } from "@/core/dates";
 
 export type PurchaseInvoiceStatus = "draft" | "pending_approval" | "posted" | "void";
 export type PurchasePaymentStatus = "unpaid" | "partially_paid" | "paid" | "overdue";
@@ -85,8 +84,7 @@ function assertSupplierInvoiceNumberAvailable(
 
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as businessSchema from "@/core/db/business-schema";
-import { getBusinessTodayIso } from "@/core/format";
-import { addDaysIso } from "@/modules/tax/uae-vat-config";
+import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
@@ -144,7 +142,7 @@ const PURCHASE_PAYMENTS_FOREIGN_EXPR = "COALESCE(pa.foreign_minor, 0)";
 export type PurchaseInvoiceListFilters = {
   status?: string;
   q?: string;
-  /** Filter to one supplier (matches the legacy `supplierId` positional arg). */
+  /** Filter to one supplier. */
   supplierId?: string;
   projectId?: string;
   /** Inclusive lower bound on invoice_date (YYYY-MM-DD). Invalid values are ignored. */
@@ -176,13 +174,12 @@ export type PaginatedPurchaseInvoices = {
 };
 
 function buildPurchaseInvoiceWhere(
-  supplierId: string | undefined,
   filters: PurchaseInvoiceListFilters | undefined,
   businessToday: string,
 ) {
   const conditions: string[] = [];
   const values: Array<string | number> = [];
-  const scopedSupplierId = supplierId ?? (filters?.supplierId?.trim() || undefined);
+  const scopedSupplierId = filters?.supplierId?.trim() || undefined;
   if (scopedSupplierId) {
     conditions.push("pi.supplier_id = ?");
     values.push(scopedSupplierId);
@@ -261,7 +258,7 @@ export function listPurchaseInvoicesPaginated(
   const page = clampPositiveInt(filters.page, 1, Number.MAX_SAFE_INTEGER);
   const pageSize = clampPositiveInt(filters.pageSize, DEFAULT_LIST_PAGE_SIZE, MAX_LIST_PAGE_SIZE);
   const businessToday = getBusinessTodayIso();
-  const { where, values, isVoidFilter } = buildPurchaseInvoiceWhere(undefined, filters, businessToday);
+  const { where, values, isVoidFilter } = buildPurchaseInvoiceWhere(filters, businessToday);
 
   const unfilteredRow = sqlite.prepare("SELECT COUNT(*) AS total FROM purchase_invoices").get() as { total: number };
   const summaryRows = sqlite
@@ -312,24 +309,19 @@ export function listPurchaseInvoicesPaginated(
   const maxPage = Math.max(1, Math.ceil(filteredTotal / pageSize));
   const effectivePage = Math.min(page, maxPage);
   const offset = (effectivePage - 1) * pageSize;
-  const rows = listPurchaseInvoices(businessId, userId, undefined, { ...filters, take: pageSize, skip: offset });
+  const rows = listPurchaseInvoices(businessId, userId, { ...filters, take: pageSize, skip: offset });
   return { rows, total: filteredTotal, summary, page: effectivePage, pageSize, totalPages: maxPage };
 }
 
-/**
- * List purchase invoices. The legacy 3rd positional arg is `supplierId`
- * (used by the supplier detail page); a `filters` object is also accepted
- * for the paginated list path.
- */
+/** List purchase invoices, optionally filtered (one supplier, status, dates, a page). */
 export function listPurchaseInvoices(
   businessId: string,
   userId: string,
-  supplierId?: string,
   filters?: PurchaseInvoiceListFilters,
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const businessToday = getBusinessTodayIso();
-  const { where, values } = buildPurchaseInvoiceWhere(supplierId, filters, businessToday);
+  const { where, values } = buildPurchaseInvoiceWhere(filters, businessToday);
   const sortColumns: Record<string, string> = {
     internal_number: "pi.internal_number",
     supplier_name: "s.name",
@@ -641,7 +633,7 @@ export function savePurchaseInvoice(
       if (paidMinor > 0 && current.supplierId !== data.supplierId) throw new Error("Cannot change the supplier after payments have been allocated.");
       if (amounts.totalMinor < paidMinor) {
         throw new Error(
-          `Cannot reduce purchase invoice ${current.internalNumber} to ${rate.currencyCode} ${formatMinorAmount(amounts.totalMinor, rate.currencyMinorUnit)}: ${rate.currencyCode} ${formatMinorAmount(paidMinor, rate.currencyMinorUnit)} is already settled by payments or debit notes. Remove those allocations first or issue a debit note instead.`,
+          `Cannot reduce purchase invoice ${current.internalNumber} to ${rate.currencyCode} ${minorToDecimalString(amounts.totalMinor, undefined, rate.currencyMinorUnit)}: ${rate.currencyCode} ${minorToDecimalString(paidMinor, undefined, rate.currencyMinorUnit)} is already settled by payments or debit notes. Remove those allocations first or issue a debit note instead.`,
         );
       }
       internalNumber = current.internalNumber;
@@ -745,7 +737,7 @@ export function savePurchaseInvoice(
       context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
 
       if (!invoiceId && data.applyAvailablePrepayment) {
-        const availablePrepayments: SupplierUnallocatedPrepayment[] = getSupplierUnallocatedPrepayments(businessId, userId, data.supplierId)
+        const availablePrepayments: SupplierUnallocatedPrepayment[] = getSupplierUnallocatedCredit(businessId, userId, data.supplierId)
           .filter((p: SupplierUnallocatedPrepayment) => p.currencyCode === rate.currencyCode && p.unallocatedAmountMinor > 0);
 
         if (availablePrepayments.length > 0) {
@@ -822,7 +814,7 @@ export function savePurchaseInvoice(
       entityType: "purchase_invoice",
       entityId: id,
       entityNumber: recordedNumber || data.supplierInvoiceNumber,
-      summary: `Amended posted purchase invoice ${recordedNumber}: total ${beforeSnapshot.currencyCode} ${formatMinorAmount(beforeSnapshot.totalMinor, minorUnit)} → ${rate.currencyCode} ${formatMinorAmount(amounts.totalMinor, minorUnit)} (${change.lineChangeSummary})${journalNote}`,
+      summary: `Amended posted purchase invoice ${recordedNumber}: total ${beforeSnapshot.currencyCode} ${minorToDecimalString(beforeSnapshot.totalMinor, undefined, minorUnit)} → ${rate.currencyCode} ${minorToDecimalString(amounts.totalMinor, undefined, minorUnit)} (${change.lineChangeSummary})${journalNote}`,
       details: {
         supplierId: data.supplierId,
         totalMinor: amounts.totalMinor,
@@ -1200,7 +1192,7 @@ export type PayablesDueSummary = {
  */
 export function getPayablesDueSummary(businessId: string, userId: string, today: string, horizonDays = 7): PayablesDueSummary {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const horizon = new Date(Date.parse(`${today}T00:00:00Z`) + horizonDays * 86_400_000).toISOString().slice(0, 10);
+  const horizon = addDaysIso(today, horizonDays);
   return sqlite.prepare(`
     WITH ${PURCHASE_SETTLEMENT_CTE},
     open_bills AS (

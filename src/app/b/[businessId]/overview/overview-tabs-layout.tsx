@@ -50,12 +50,12 @@ export function OverviewTabsLayout({
       credentials: "same-origin",
     })
       .then(async (res) => {
-        if (!res.ok) throw new Error("Failed to load overview charts.");
+        if (!res.ok) throw new Error("Could not load the charts.");
         const json = (await res.json()) as OverviewChartsPayload;
         setChartsData(json);
       })
-      .catch((err) => {
-        setChartsError(err instanceof Error ? err.message : "Failed to load overview charts.");
+      .catch(() => {
+        setChartsError("Could not load the charts. Try again.");
       })
       .finally(() => {
         inFlightRef.current = null;
@@ -125,7 +125,7 @@ export function OverviewTabsLayout({
         <TabsList aria-label="Overview views">
           <TabsTrigger id="tab-financial" value="financial" className="gap-2 px-3.5">
             <TrendingUp className="size-3.5 text-primary" />
-            <span>Financial Insight View</span>
+            <span>Financial insight view</span>
           </TabsTrigger>
           <TabsTrigger
             id="tab-charts"
@@ -135,7 +135,7 @@ export function OverviewTabsLayout({
             className="gap-2 px-3.5"
           >
             <BarChart3 className="size-3.5 text-primary" />
-            <span>Chart Views</span>
+            <span>Chart views</span>
           </TabsTrigger>
         </TabsList>
       </div>

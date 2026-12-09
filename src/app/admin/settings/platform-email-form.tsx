@@ -6,7 +6,7 @@ import { CheckCircle2, ChevronDown, Send, XCircle } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -110,7 +110,7 @@ export function PlatformEmailForm({
     setTestResult(null);
     const result = await testPlatformEmailAction(payload(), recipient.trim());
     setTesting(false);
-    setTestResult(result.success ? { ok: true, message: result.message } : { ok: false, message: result.error });
+    setTestResult(result.error ? { ok: false, message: result.error } : { ok: true, message: result.message ?? "" });
   }
 
   return (
@@ -200,10 +200,7 @@ export function PlatformEmailForm({
           )}
         </div>
 
-        <label htmlFor="pe-active" className="flex cursor-pointer items-center gap-2.5 text-[13px] text-foreground">
-          <Checkbox id="pe-active" checked={isActive} onCheckedChange={(v) => setIsActive(v === true)} />
-          Send platform emails from this mailbox
-        </label>
+        <CheckboxField id="pe-active" checked={isActive} onCheckedChange={(v) => setIsActive(v === true)} label="Send platform emails from this mailbox" />
 
         <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex items-end gap-2">

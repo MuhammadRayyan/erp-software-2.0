@@ -1,22 +1,26 @@
 "use client";
 
+import { CheckCircle2, ReceiptText, ShoppingCart, Truck } from "lucide-react";
 import Link from "@/components/ui/link";
-import { CheckCircle2, Truck, RefreshCw, GitBranch, ReceiptText, ShoppingCart } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { MakeRevisionCurrentButton } from "@/components/documents/make-revision-current-button";
-import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
-import { cancelSalesOrderAction, closeSalesOrderAction, deleteSalesOrderAction, convertSalesOrderToInvoiceAction, makeSalesOrderRevisionCurrentAction, createSalesOrderRevisionAction, duplicateSalesOrderAction, issueSalesOrderAction } from "./actions";
+import { TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
+import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
+import {
+  cancelSalesOrderAction,
+  closeSalesOrderAction,
+  convertSalesOrderToInvoiceAction,
+  createSalesOrderRevisionAction,
+  deleteSalesOrderAction,
+  duplicateSalesOrderAction,
+  issueSalesOrderAction,
+  makeSalesOrderRevisionCurrentAction,
+} from "./actions";
 import type { SalesOrderStatus } from "./sales-order-service";
-import { DocumentViewActions } from "@/components/document-view-actions";
-import { useState } from "react";
-import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 
 export function SalesOrderViewActions({
-  businessId, orderId, orderNumber, documentStatus, inventoryEnabled, hasDeliverableItems, emailDefaults, linkedInvoice
+  businessId, orderId, orderNumber, documentStatus, inventoryEnabled, hasDeliverableItems, emailDefaults, linkedInvoice,
 }: {
   businessId: string;
   orderId: string;
@@ -27,169 +31,84 @@ export function SalesOrderViewActions({
   emailDefaults: DocumentEmailDefaults;
   linkedInvoice?: { id: string; invoice_number: string };
 }) {
-  const router = useRouter();
   const canCreate = useActionPermission("create");
   const canEdit = useActionPermission("edit");
   const canApprove = useActionPermission("approve");
   const canCreatePurchase = useActionPermission("create", "purchases");
   const canCreateInventory = useActionPermission("create", "inventory");
-  const editable = documentStatus === "draft" || documentStatus === "active";
-  const showActivate = documentStatus === "draft" && canApprove;
-  // Only the current, issued revision can be revised, and only while nothing is made from it yet.
-  const showRevise = (documentStatus === "active" || documentStatus === "completed") && !linkedInvoice && canCreate;
-  const showMakeCurrent = documentStatus === "superseded" && canEdit && canApprove;
-  const showShip = inventoryEnabled && hasDeliverableItems && documentStatus === "active" && canCreateInventory;
-  const showInvoiceOrConvert = Boolean(linkedInvoice) || (documentStatus === "active" && canCreate);
-  const hasExtraPrimary = showActivate || showRevise || showMakeCurrent || showShip || showInvoiceOrConvert;
-  const [issuing, setIssuing] = useState(false);
-  const [converting, setConverting] = useState(false);
-  const [revising, setRevising] = useState(false);
-  const [emailOpen, setEmailOpen] = useState(false);
-
-  const handleIssue = async () => {
-    setIssuing(true);
-    try {
-      const result = await issueSalesOrderAction(businessId, orderId);
-      if (result.error) throw new Error(result.error);
-      broadcastLiveRefresh();
-      toast.success("Sales order activated.");
-      router.refresh();
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setIssuing(false);
-    }
-  };
-
-  const handleRevise = async () => {
-    setRevising(true);
-    try {
-      const result = await createSalesOrderRevisionAction(businessId, orderId);
-      if (result.error) throw new Error(result.error);
-      toast.success("New order revision created.");
-      router.push(`/b/${businessId}/sales/orders/${result.orderId}`);
-    } catch (err: any) {
-      toast.error(err.message);
-      setRevising(false);
-    }
-  };
-
-  const handleConvert = async () => {
-    setConverting(true);
-    try {
-      const result = await convertSalesOrderToInvoiceAction(businessId, orderId);
-      if (result.error) throw new Error(result.error);
-      toast.success("Sales invoice created.");
-      router.push(`/b/${businessId}/sales/invoices/${result.invoiceId}`);
-    } catch (err: any) {
-      toast.error(err.message);
-      setConverting(false);
-    }
-  };
+  const status = documentStatus;
+  const b = `/b/${businessId}`;
+  const showShip = inventoryEnabled && hasDeliverableItems && status === "active" && canCreateInventory;
 
   return (
-    <>
-      <DocumentViewActions
-        documentNumber={orderNumber}
-        documentType="Sales Order"
-        editHref={editable ? `/b/${businessId}/sales/orders/${orderId}/edit` : undefined}
-        pdfHref={`/api/businesses/${businessId}/documents/sales-order/${orderId}/pdf`}
-        onEmail={() => setEmailOpen(true)}
-        onDuplicate={async () => {
-          const result = await duplicateSalesOrderAction(businessId, orderId);
-          if (result?.error) throw new Error(result.error);
-        }}
-        extraActions={
-          (documentStatus === "active" || documentStatus === "completed") && canCreatePurchase ? (
-            <DropdownMenuItem permission="create" permissionModule="purchases" asChild>
-              <Link href={`/b/${businessId}/purchases/orders/new?salesOrderId=${orderId}`}>
-                <ShoppingCart className="size-4" /> Create Back-to-Back PO
-              </Link>
-            </DropdownMenuItem>
-          ) : undefined
-        }
-        onClose={documentStatus === "active" ? {
-          label: "Close order",
-          description: "The order remains available for history.",
-          action: async () => {
-            const result = await closeSalesOrderAction(businessId, orderId);
-            if (result.error) throw new Error(result.error);
-            toast.success("Sales order closed.");
-            router.refresh();
-          }
-        } : undefined}
-        onVoid={editable ? {
-          label: "Cancel order",
-          description: "The order will be retained as cancelled.",
-          action: async () => {
-            const result = await cancelSalesOrderAction(businessId, orderId);
-            if (result.error) throw new Error(result.error);
-            toast.success("Sales order cancelled.");
-            router.refresh();
-          }
-        } : undefined}
-        onDelete={documentStatus === "draft" ? {
-          label: "Delete draft",
-          description: "This permanently removes the draft sales order.",
-          action: async () => {
-            const result = await deleteSalesOrderAction(businessId, orderId);
-            if (result.error) throw new Error(result.error);
-            toast.success("Draft sales order deleted.");
-            router.push(`/b/${businessId}/sales/orders`);
-          }
-        } : undefined}
-        extraPrimaryActions={
-          hasExtraPrimary ? (
-            <>
-              {documentStatus === "draft" && (
-                <Button permission={"approve"} onClick={handleIssue} disabled={issuing} className="gap-1.5">
-                  <CheckCircle2 className={`size-4 ${issuing ? "animate-spin" : ""}`} />
-                  Activate Order
-                </Button>
-              )}
-              {showRevise && (
-                <Button press permission="create" variant="secondary" onClick={handleRevise} disabled={revising}>
-                  <GitBranch className={`size-4 ${revising ? "animate-spin" : ""}`} />
-                  New Revision
-                </Button>
-              )}
-              {showMakeCurrent && (
-                <MakeRevisionCurrentButton documentNumber={orderNumber} action={() => makeSalesOrderRevisionCurrentAction(businessId, orderId)} />
-              )}
-              {inventoryEnabled && hasDeliverableItems && documentStatus === "active" && (
-                <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
-                  <Link href={`/b/${businessId}/sales/delivery-notes/new?orderId=${orderId}`}>
-                    <Truck className="size-4 mr-2" /> Ship Goods
-                  </Link>
-                </Button>
-              )}
-              {linkedInvoice ? (
-                <Button asChild variant="secondary" className="gap-1.5 border-primary/30 text-primary hover:bg-primary/5">
-                  <Link href={linkedInvoice ? `/b/${businessId}/sales/invoices/${linkedInvoice.id}` : `/b/${businessId}/sales/invoices`}>
-                    <ReceiptText className="size-4 text-primary" />
-                    {linkedInvoice ? `Invoice: ${linkedInvoice.invoice_number}` : "View Linked Invoice"}
-                  </Link>
-                </Button>
-              ) : documentStatus === "active" ? (
-                <Button press permission="create" variant="secondary" onClick={handleConvert} disabled={converting}>
-                  <RefreshCw className={`size-4 ${converting ? "animate-spin" : ""}`} />
-                  Convert to Invoice
-                </Button>
-              ) : null}
-            </>
-          ) : undefined
-        }
-      />
-      <DocumentEmailDialog
-        open={emailOpen}
-        onOpenChange={setEmailOpen}
-        businessId={businessId}
-        documentType="sales-order"
-        documentId={orderId}
-        documentNumber={orderNumber}
-        defaults={emailDefaults}
-        pdfAvailable
-      />
-    </>
+    <TradeDocumentViewActions
+      businessId={businessId}
+      documentId={orderId}
+      documentNumber={orderNumber}
+      kind="sales-order"
+      documentType="Sales order"
+      basePath="/sales/orders"
+      editable={status === "draft" || status === "active"}
+      emailDefaults={emailDefaults}
+      duplicate={() => duplicateSalesOrderAction(businessId, orderId)}
+      menuItems={
+        (status === "active" || status === "completed") && canCreatePurchase ? (
+          <DropdownMenuItem permission="create" permissionModule="purchases" asChild>
+            <Link href={`${b}/purchases/orders/new?salesOrderId=${orderId}`}>
+              <ShoppingCart className="size-4" /> Create back-to-back PO
+            </Link>
+          </DropdownMenuItem>
+        ) : undefined
+      }
+      close={status === "active" ? {
+        label: "Close order",
+        description: "The order remains available for history.",
+        run: () => closeSalesOrderAction(businessId, orderId),
+        success: "Sales order closed.",
+      } : undefined}
+      cancel={status === "draft" || status === "active" ? {
+        label: "Cancel order",
+        description: "The order will be retained as cancelled.",
+        run: () => cancelSalesOrderAction(businessId, orderId),
+        success: "Sales order cancelled.",
+      } : undefined}
+      deleteDraft={status === "draft" ? {
+        description: "This permanently removes the draft sales order.",
+        run: () => deleteSalesOrderAction(businessId, orderId),
+        success: "Draft sales order deleted.",
+      } : undefined}
+      issue={status === "draft" && canApprove ? {
+        label: "Activate order",
+        icon: CheckCircle2,
+        permission: "approve",
+        run: () => issueSalesOrderAction(businessId, orderId),
+        success: () => "Sales order activated.",
+      } : undefined}
+      // Only the current, issued revision can be revised, and only while nothing is made from it yet.
+      revise={(status === "active" || status === "completed") && !linkedInvoice && canCreate ? {
+        run: async () => {
+          const result = await createSalesOrderRevisionAction(businessId, orderId);
+          return { error: result.error, id: result.orderId };
+        },
+        success: "New order revision created.",
+      } : undefined}
+      makeCurrent={status === "superseded" && canEdit && canApprove ? () => makeSalesOrderRevisionCurrentAction(businessId, orderId) : undefined}
+      extraButtons={showShip ? (
+        <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
+          <Link href={`${b}/sales/delivery-notes/new?orderId=${orderId}`}>
+            <Truck className="size-4" /> Ship goods
+          </Link>
+        </Button>
+      ) : undefined}
+      linked={linkedInvoice ? { href: `${b}/sales/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.invoice_number}`, icon: ReceiptText } : undefined}
+      convert={status === "active" && canCreate ? {
+        label: "Convert to invoice",
+        run: async () => {
+          const result = await convertSalesOrderToInvoiceAction(businessId, orderId);
+          return { error: result.error, href: result.invoiceId ? `${b}/sales/invoices/${result.invoiceId}` : undefined };
+        },
+        success: "Sales invoice created.",
+      } : undefined}
+    />
   );
 }

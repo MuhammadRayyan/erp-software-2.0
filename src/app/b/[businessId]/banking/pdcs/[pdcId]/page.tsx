@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -56,19 +57,22 @@ export default async function ChequePage({ params }: { params: Promise<{ busines
   return (
     <div className="page-container">
       <Breadcrumbs businessId={businessId} items={[{ label: "Cheques", href: `/b/${businessId}/banking/pdcs` }, { label: pdc.pdcNumber }]} />
-      <div className="mb-6 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="page-title tabular">{pdc.pdcNumber}</h1>
-            <StatusBadge status={pdc.status} />
-          </div>
+      <PageHeader
+        stacked
+        title={pdc.pdcNumber}
+        titleClassName="tabular"
+        badges={<>
+          <StatusBadge status={pdc.status} />
+        </>}
+        meta={<>
           <p className="mt-2 text-sm text-muted-foreground">
             {CHEQUE_TYPE_LABELS[pdc.chequeType]} · {isReceivable ? "Received" : "Issued"}
           </p>
           <p className="money mt-3 text-xl font-semibold">{formatMoney(pdc.amountMinor, pdc.currencyCode)}</p>
-        </div>
+        </>}
+      >
         <ChequeActions businessId={businessId} pdc={pdc} variant="buttons" />
-      </div>
+      </PageHeader>
 
       {invoiceOpenMinor !== null && invoiceOpenMinor < pdc.amountMinor && (
         <Callout tone="warning" className="mb-5">

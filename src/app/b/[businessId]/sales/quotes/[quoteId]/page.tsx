@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross, lineDocumentDiscountTax } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -9,7 +10,8 @@ import { quantityMicrosToInput, rateBasisPointsToPercent } from "@/modules/accou
 import { getSalesQuote, listSalesQuoteRevisions } from "@/modules/sales-quotes/quote-service";
 import { StatusBadge } from "@/components/status-badge";
 import { SalesQuoteViewActions } from "@/modules/sales-quotes/quote-view-actions";
-import { QuoteRevisionSwitcher } from "@/modules/sales-quotes/quote-revision-switcher";
+import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
+import { toRevisionItems } from "@/components/documents/revision-items";
 import { ProjectLinks } from "@/modules/projects/project-links";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import { DocumentFlowStepper, type FlowStep } from "@/components/documents/document-flow-stepper";
@@ -45,25 +47,25 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
   const flowSteps: FlowStep[] = [
     {
       key: "quote",
-      label: "Sales Quote",
+      label: "Sales quote",
       documentNumber: quote.quoteNumber,
       statusLabel: quote.documentStatus,
       state: "current",
     },
     // Invoiced straight from the quote: there is no order step to take.
     record.linkedOrders.length === 0 && record.linkedInvoices.length > 0
-      ? { key: "order", label: "Sales Order", documentNumber: "Not required", state: "skipped" }
+      ? { key: "order", label: "Sales order", documentNumber: "Not required", state: "skipped" }
       : linkedDocumentsFlowStep(
           record.linkedOrders.map((order) => ({ id: order.id, number: order.order_number, status: order.document_status })),
-          { key: "order", label: "Sales Order", href: (id) => `/b/${businessId}/sales/orders/${id}`, listHref: `/b/${businessId}/sales/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined }
+          { key: "order", label: "Sales order", href: (id) => `/b/${businessId}/sales/orders/${id}`, listHref: `/b/${businessId}/sales/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined }
         ),
     linkedDocumentsFlowStep(
       record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.invoice_number, status: invoice.document_status })),
-      { key: "invoice", label: "Sales Invoice", href: (id) => `/b/${businessId}/sales/invoices/${id}`, listHref: `/b/${businessId}/sales/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES }
+      { key: "invoice", label: "Sales invoice", href: (id) => `/b/${businessId}/sales/invoices/${id}`, listHref: `/b/${businessId}/sales/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES }
     ),
     {
       key: "settlement",
-      label: "Fulfillment & Settlement",
+      label: "Fulfillment & settlement",
       state: "pending",
     },
   ];
@@ -88,24 +90,22 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Sales Quotes", href: `/b/${businessId}/sales/quotes` },
+          { label: "Sales quotes", href: `/b/${businessId}/sales/quotes` },
           { label: quote.quoteNumber },
         ]}
       />
       
       <OlderRevisionBanner viewingId={quote.id} revisionNumber={quote.revisionNumber} status={quote.documentStatus} revisions={revisions} numberOf={(r) => r.quote_number} baseHref={`/b/${businessId}/sales/quotes`} noun="quote" />
 
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="page-title tabular">{quote.quoteNumber}</h1>
-            <QuoteRevisionSwitcher
-              businessId={businessId}
-              currentQuoteId={quote.id}
-              revisions={revisions}
-            />
-            <StatusBadge status={quote.documentStatus} />
-          </div>
+      <PageHeader
+        stacked
+        title={quote.quoteNumber}
+        titleClassName="tabular"
+        badges={<>
+          <DocumentRevisionSwitcher currentId={quote.id} baseHref={`/b/${businessId}/sales/quotes`} revisions={toRevisionItems(revisions)} />
+          <StatusBadge status={quote.documentStatus} />
+        </>}
+        meta={<>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
               {customer.name}
@@ -115,9 +115,10 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(quote.totalMinor, currency)}</span>
           </div>
-        </div>
+        </>}
+      >
         <SalesQuoteViewActions businessId={businessId} quoteId={quote.id} quoteNumber={quote.quoteNumber} documentStatus={quote.documentStatus} emailDefaults={emailDefaults} linkedOrder={linkedOrder ? { id: linkedOrder.id, order_number: linkedOrder.order_number } : undefined} linkedInvoice={!linkedOrder && record.linkedInvoices[0] ? { id: record.linkedInvoices[0].id, invoice_number: record.linkedInvoices[0].invoice_number } : undefined} autoOpenEmail={composeEmail === "1"} />
-      </div>
+      </PageHeader>
 
       <DocumentViewLayout
         data={viewBundle.data}
@@ -130,7 +131,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
         {currency !== access.business.currency && <section aria-label="Currency snapshot" className="mb-5 rounded-lg border border-border bg-surface-raised p-4"><dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4"><div><dt className="text-xs text-muted-foreground">Stored rate</dt><dd className="money mt-1">1 {currency} = {quote.exchangeRateToBase} {access.business.currency}</dd></div><div><dt className="text-xs text-muted-foreground">Rate date</dt><dd className="mt-1">{formatDate(quote.exchangeRateDate)}</dd></div><div><dt className="text-xs text-muted-foreground">Rate source</dt><dd className="mt-1">{quote.exchangeRateSource}</dd></div><div><dt className="text-xs text-muted-foreground">Base equivalent</dt><dd className="money mt-1 font-semibold">{formatMoney(quote.baseTotalMinor, access.business.currency)}</dd></div></dl><p className="mt-3 text-xs text-muted-foreground">Base VAT {formatMoney(quote.baseTaxMinor, access.business.currency)} · Posted snapshots never follow later rate-table changes.</p></section>}
         <article className="rounded-xl border border-border bg-surface-raised shadow-sm p-5 sm:p-7 dark:shadow-none">
           <div className="grid gap-6 border-b border-border pb-6 sm:grid-cols-2 -mx-5 -mt-5 bg-surface-muted/30 p-5 sm:-mx-7 sm:-mt-7 sm:p-7 rounded-t-xl"><div><p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">Bill to</p><p className="mt-2 font-semibold"><Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</Link></p>{customer.email && <p className="mt-1 text-sm text-muted-foreground">{customer.email}</p>}{customer.phone && <p className="text-sm text-muted-foreground">{customer.phone}</p>}</div><dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm sm:justify-self-end"><dt className="text-muted-foreground">Quote date</dt><dd className="text-right">{formatDate(quote.quoteDate)}</dd>{quote.expiryDate && <><dt className="text-muted-foreground">Valid until</dt><dd className="text-right">{formatDate(quote.expiryDate)}</dd></>}<dt className="text-muted-foreground">Reference</dt><dd className="text-right">{quote.reference || "—"}</dd>{quote.subject && <><dt className="text-muted-foreground">Subject</dt><dd className="max-w-xs text-right">{quote.subject}</dd></>}<dt className="text-muted-foreground">Project</dt><dd className="text-right"><ProjectLinks businessId={businessId} projects={linkedProjects} /></dd></dl></div>
-          <div className="mt-6 overflow-x-auto"><table className="data-table min-w-table-lg"><thead><tr><th>Item / Description</th><th className="text-right!">Qty</th><th className="text-right!">Unit Price</th><th>Tax code</th><th className="text-right!">VAT</th>{showLineProjects && <th>Project</th>}<th className="text-right!">Amount</th></tr></thead><tbody>{lines.map((line) => <tr key={line.id}><td><span className="font-medium">{line.item ? `${line.item.sku ? `${line.item.sku} · ` : ""}${line.item.name}` : line.description}</span>{line.item && <span className="mt-0.5 block text-xs text-muted-foreground">{line.description}</span>}</td><td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td><td className="money text-right">{formatMoney(line.unitPriceMinor, currency)}</td><td>{line.taxCode ? `${line.taxCode.name} (${rateBasisPointsToPercent(line.taxCode.rate_basis_points)}%)` : "—"}</td><td className="money text-right">{formatMoney(line.taxAmountMinor + lineDocumentDiscountTax(line), currency)}</td>{showLineProjects && <td><ProjectLinks businessId={businessId} projects={line.project ? [line.project] : []} empty="—" /></td>}<td className="money text-right">{formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency)}</td></tr>)}</tbody></table></div>
+          <div className="mt-6 overflow-x-auto"><table className="data-table min-w-table-lg"><thead><tr><th>Item / description</th><th className="text-right!">Qty</th><th className="text-right!">Unit price</th><th>Tax code</th><th className="text-right!">VAT</th>{showLineProjects && <th>Project</th>}<th className="text-right!">Amount</th></tr></thead><tbody>{lines.map((line) => <tr key={line.id}><td><span className="font-medium">{line.item ? `${line.item.sku ? `${line.item.sku} · ` : ""}${line.item.name}` : line.description}</span>{line.item && <span className="mt-0.5 block text-xs text-muted-foreground">{line.description}</span>}</td><td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td><td className="money text-right">{formatMoney(line.unitPriceMinor, currency)}</td><td>{line.taxCode ? `${line.taxCode.name} (${rateBasisPointsToPercent(line.taxCode.rate_basis_points)}%)` : "—"}</td><td className="money text-right">{formatMoney(line.taxAmountMinor + lineDocumentDiscountTax(line), currency)}</td>{showLineProjects && <td><ProjectLinks businessId={businessId} projects={line.project ? [line.project] : []} empty="—" /></td>}<td className="money text-right">{formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency)}</td></tr>)}</tbody></table></div>
           <dl className="mt-6 ml-auto w-full max-w-xs space-y-2 text-sm"><SubtotalRows subtotalMinor={quote.subtotalMinor} discount={documentDiscountSummary(quote, lines)} currency={currency} /><div className="flex justify-between"><dt className="text-muted-foreground">VAT</dt><dd className="money">{formatMoney(quote.taxMinor, currency)}</dd></div><div className="flex justify-between border-t border-border pt-2 text-base font-semibold"><dt>Total</dt><dd className="money">{formatMoney(quote.totalMinor, currency)}</dd></div></dl>
         </article>
       </DocumentViewLayout>

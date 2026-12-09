@@ -4,16 +4,10 @@ import * as React from "react";
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Columns3, Copy, Eye, EyeOff, MoreHorizontal, Plus, Table2, Text, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Badge } from "@/components/ui/badge";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { isRichDocEmpty } from "../rich-text";
@@ -21,6 +15,7 @@ import { SECTION_LIMITS, type ContentSection, type SectionPlacement, type TableS
 import { RichDocField } from "./rich-doc-field";
 import { SectionTableEditor, newTableColumn, newTableRow } from "./section-table-editor";
 import { newSectionId } from "../section-ids";
+import { Label } from "@/components/ui/label";
 
 export function newTableSection(placement: SectionPlacement): TableSection {
   const columns = [newTableColumn(), newTableColumn()];
@@ -98,9 +93,9 @@ function SectionCard({
     <section className={cn("form-section space-y-3", !section.showOnPdf && "border-dashed")} aria-label={section.title.trim() || `${label} section`} data-section-kind={section.kind}>
       <div className="flex flex-wrap items-center gap-2">
         <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <label htmlFor={titleId} className="sr-only">
+        <Label htmlFor={titleId} className="sr-only">
           Section title
-        </label>
+        </Label>
         <Input
           id={titleId}
           autoFocus={autoFocus}
@@ -112,23 +107,19 @@ function SectionCard({
         <span className="flex-1" />
         {section.kind === "text" ? (
           <div className="flex items-center gap-4">
-            <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] text-muted-foreground">
-              <Checkbox
-                checked={section.showAsTable}
-                onCheckedChange={(checked) => onChange({ ...section, showAsTable: checked === true, numberRows: checked === true ? section.numberRows : false })}
-                aria-label="Show as table"
-              />
-              Show as table
-            </label>
-            <label className={cn("flex select-none items-center gap-2 text-[13px] text-muted-foreground", section.showAsTable ? "cursor-pointer" : "cursor-not-allowed opacity-50")}>
-              <Checkbox
-                checked={section.numberRows}
-                disabled={!section.showAsTable}
-                onCheckedChange={(checked) => onChange({ ...section, numberRows: checked === true })}
-                aria-label="Number rows"
-              />
-              Number rows
-            </label>
+            <CheckboxField
+              className="text-[13px]"
+              checked={section.showAsTable}
+              onCheckedChange={(checked) => onChange({ ...section, showAsTable: checked === true, numberRows: checked === true ? section.numberRows : false })}
+              label="Show as table"
+            />
+            <CheckboxField
+              className="text-[13px]"
+              checked={section.numberRows}
+              disabled={!section.showAsTable}
+              onCheckedChange={(checked) => onChange({ ...section, numberRows: checked === true })}
+              label="Number rows"
+            />
           </div>
         ) : null}
         {!section.showOnPdf ? (

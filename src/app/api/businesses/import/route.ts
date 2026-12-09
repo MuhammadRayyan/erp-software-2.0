@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { actionErrorMessage } from "@/lib/action-result";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { assertBusinessQuota } from "@/core/businesses/business-service";
 import { importBusinessBackupInWorker, importManagerBackupInWorker } from "@/core/workers/jobs";
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 503, headers: { "Retry-After": "30" } });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Could not import this backup" },
+      { error: actionErrorMessage(error, "Could not import this backup. Try again.") },
       { status: 400 },
     );
   }

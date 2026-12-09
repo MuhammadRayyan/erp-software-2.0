@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { ArrowLeft } from "lucide-react";
 import { requireModule } from "@/core/permissions/require-module";
@@ -47,11 +48,8 @@ export default async function NewReceiptPage({
       <Link href={invoiceId ? `/b/${businessId}/sales/invoices/${invoiceId}` : `/b/${businessId}/sales/receipts`} className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" /> {selected?.invoiceNumber ?? "Receipts"}
       </Link>
-      <div className="mb-7">
-        <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
-        <h1 className="page-title">Record Receipt</h1>
-        <p className="page-description">Allocate a payment to open invoices; anything left stays as customer credit.</p>
-      </div>
+      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
+      <PageHeader title="Record receipt" description="Allocate a payment to open invoices; anything left stays as customer credit." />
       <ReceiptForm
         key={query.fresh ?? "new"}
         businessId={businessId}

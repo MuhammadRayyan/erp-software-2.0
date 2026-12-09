@@ -4,20 +4,15 @@ import { FormError } from "@/components/form-error";
 import Link from "@/components/ui/link";
 import { useState, useMemo } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { LoaderCircle } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
-import {
-  buildInitialCustomFieldValues,
-  firstMissingRequiredCustomField,
-  haveCustomFieldValuesChanged,
-} from "@/modules/custom-fields/custom-field-display";
+import { buildInitialCustomFieldValues, firstMissingRequiredCustomField, haveCustomFieldValuesChanged } from "@/modules/custom-fields/custom-field-display";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { createCustomerAction, updateCustomerAction } from "./actions";
 import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicingError } from "@/modules/shared/party-identity-fields";
@@ -165,17 +160,14 @@ export function CustomerForm({
         <h2 className="text-base font-semibold">Address</h2>
         <div className="mt-5 space-y-5">
           <PartyAddressFields form={form} />
-          <label className="flex items-center gap-2 text-sm font-medium leading-none cursor-pointer select-none">
-            <Checkbox
-              checked={!separateDelivery}
-              onCheckedChange={(checked) => {
-                setSeparateDelivery(!checked);
-                if (checked) form.setValue("deliveryAddress", "", { shouldDirty: true });
-              }}
-              aria-label="Deliver to the address above"
-            />
-            Deliver to the address above
-          </label>
+          <CheckboxField
+            checked={!separateDelivery}
+            onCheckedChange={(checked) => {
+              setSeparateDelivery(!checked);
+              if (checked) form.setValue("deliveryAddress", "", { shouldDirty: true });
+            }}
+            label="Deliver to the address above"
+          />
           {separateDelivery && (
             <div className="space-y-1.5 erp-reveal">
               <Label htmlFor="deliveryAddress">Delivery address</Label>
@@ -221,20 +213,17 @@ export function CustomerForm({
           </div>
 
           <div className="space-y-1.5 sm:col-span-2 pt-2">
-            <label className="flex items-center gap-2 text-sm font-medium leading-none cursor-pointer select-none">
-              <Controller
-                control={control}
-                name="isActive"
-                render={({ field }) => (
-                  <Checkbox
-                    checked={Boolean(field.value)}
-                    onCheckedChange={(checked) => field.onChange(Boolean(checked))}
-                    aria-label="Active customer"
-                  />
-                )}
-              />
-              Active customer
-            </label>
+            <Controller
+              control={control}
+              name="isActive"
+              render={({ field }) => (
+                <CheckboxField
+                  checked={Boolean(field.value)}
+                  onCheckedChange={(checked) => field.onChange(Boolean(checked))}
+                  label="Active customer"
+                />
+              )}
+            />
           </div>
         </div>
       </section>
@@ -267,7 +256,7 @@ export function CustomerForm({
       {/* Custom Fields Section */}
       {customFields.length > 0 && (
         <section className="border-b border-border pb-7">
-          <h2 className="text-base font-semibold">Custom Fields</h2>
+          <h2 className="text-base font-semibold">Custom fields</h2>
           <CustomFieldInputs
             definitions={customFields}
             values={customValues}
@@ -280,8 +269,7 @@ export function CustomerForm({
 
       <div className="flex justify-end gap-2">
         <Button press asChild variant="ghost"><Link href={cancelHref}>Cancel</Link></Button>
-        <Button permission={"save"} type="submit" disabled={isSubmitting}>
-          {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}
+        <Button permission={"save"} type="submit" loading={isSubmitting}>
           {customerId ? "Save changes" : "Save customer"}
         </Button>
       </div>

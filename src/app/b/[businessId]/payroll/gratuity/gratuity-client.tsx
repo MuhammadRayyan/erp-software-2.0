@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyState } from "@/components/empty-state";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
@@ -50,7 +51,7 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
       onConfirm: async () => {
         const result = await postGratuityAccrualAction(businessId, preview.period);
         if (result.error) throw new Error(result.error);
-        toast.success(`Gratuity accrual for ${preview.period} ${result.data?.replaced ? "re-posted" : "posted"}.`);
+        toast.success(`Gratuity accrual for ${preview.period} ${result.replaced ? "re-posted" : "posted"}.`);
         router.refresh();
       },
     });
@@ -74,7 +75,7 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
   return (
     <>
       <PageHeader
-        title="Gratuity Accruals"
+        title="Gratuity accruals"
         description="Each month, brings every employee's end-of-service provision up to date in the books."
       >
         {preview.existing && (
@@ -144,12 +145,10 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
           </table>
         </div>
       ) : (
-        <div className="rounded-lg border border-border bg-surface py-10 text-center">
-          <p className="font-medium">Nothing to accrue for {preview.period}</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Employees need a joining date and basic salary; under the EOSB rules gratuity accrues from one year of service.
-          </p>
-        </div>
+        <EmptyState
+          title={`Nothing to accrue for ${preview.period}`}
+          description="Employees need a joining date and basic salary; under the EOSB rules gratuity accrues from one year of service."
+        />
       )}
 
       <p className="mt-2 text-xs text-muted-foreground">

@@ -7,8 +7,9 @@ import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { actionErrorMessage } from "@/lib/action-result";
 
-export type CopyToAction = {
+type CopyToAction = {
   label: string;
   href?: string;
   action?: () => Promise<void | { error?: string }>;
@@ -99,7 +100,7 @@ export function DocumentViewActions({
       }
       setConfirm(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "An unexpected error occurred.");
+      setError(actionErrorMessage(err, "Something went wrong. Try again."));
     } finally {
       setPending(false);
     }
@@ -152,8 +153,8 @@ export function DocumentViewActions({
                             setError(res.error);
                             toast.error(res.error);
                           }
-                        } catch (err: any) {
-                          const msg = err?.message || "Action failed";
+                        } catch (err) {
+                          const msg = actionErrorMessage(err, "Something went wrong. Try again.");
                           setError(msg);
                           toast.error(msg);
                         } finally {
@@ -255,7 +256,7 @@ export function DocumentViewActions({
         }}
         title={
           confirm === "duplicate"
-            ? `Duplicate ${documentType}?`
+            ? `Duplicate ${documentType.charAt(0).toLowerCase()}${documentType.slice(1)}?`
             : confirm === "void"
               ? `${onVoid?.label} ${documentNumber}?`
               : confirm === "delete"

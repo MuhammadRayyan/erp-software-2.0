@@ -10,7 +10,7 @@ import {
   quantitySchema,
 amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema } from "@/core/validation/document-schemas";
 
-export const creditNoteLineSchema = z.object({
+const creditNoteLineSchema = z.object({
   description: z.string().trim().min(1, "Enter a description").max(300),
   quantity: quantitySchema,
   discountType: discountTypeSchema,

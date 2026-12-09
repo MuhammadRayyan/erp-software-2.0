@@ -1,4 +1,5 @@
 import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
+import { isDateOnly } from "@/core/dates";
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate } from "@/core/format";
 import type Database from "better-sqlite3";
@@ -16,12 +17,8 @@ export function setFinancialLockDate(businessId: string, userId: string, lockDat
   assertBusinessAdministrator(businessId, userId);
   const normalized = lockDate?.trim() || null;
   if (normalized) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
-      throw new Error("Financial lock date must be in YYYY-MM-DD format.");
-    }
-    const parsed = new Date(`${normalized}T00:00:00Z`);
-    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== normalized) {
-      throw new Error("Financial lock date is not a valid calendar date.");
+    if (!isDateOnly(normalized)) {
+      throw new Error("Financial lock date must be a valid calendar date in YYYY-MM-DD format.");
     }
   }
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -41,7 +38,7 @@ export function setFinancialLockDate(businessId: string, userId: string, lockDat
   });
 }
 
-export function assertFinancialLock(sqlite: Database.Database, date: string, actionDesc = "Transactions"): void {
+export function assertDateNotLocked(sqlite: Database.Database, date: string, actionDesc = "Transactions"): void {
   try {
     const row = sqlite
       .prepare("SELECT financial_lock_date FROM business_accounting_settings WHERE id = 'default'")
@@ -62,6 +59,4 @@ export function assertFinancialLock(sqlite: Database.Database, date: string, act
     throw err;
   }
 }
-
-export const assertDateNotLocked = assertFinancialLock;
 

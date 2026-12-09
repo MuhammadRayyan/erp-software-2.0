@@ -7,6 +7,7 @@ import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-servi
 import { isNavPathVisible } from "@/components/app-shell/nav-customization";
 import { FileText, ShoppingCart, ReceiptText, Truck, FileInput, Package, Banknote, Scale, ContactRound } from "lucide-react";
 import Link from "@/components/ui/link";
+import { PageHeader } from "@/components/page-header";
 
 export default async function ModulesPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
@@ -29,38 +30,38 @@ export default async function ModulesPage({ params }: { params: Promise<{ busine
     }>;
   }> = [
     {
-      title: "Sales & Receivables",
+      title: "Sales & receivables",
       items: [
         { label: "Customers", path: "customers", icon: ContactRound, count: counts.customers, requiredModules: ["sales"] },
-        { label: "Sales Quotes", path: "sales/quotes", icon: FileText, count: counts.salesQuotes, requiredModules: ["sales"] },
-        { label: "Sales Orders", path: "sales/orders", icon: ShoppingCart, count: counts.salesOrders, requiredModules: ["sales"] },
-        { label: "Sales Invoices", path: "sales/invoices", icon: ReceiptText, count: counts.salesInvoices, requiredModules: ["sales"] },
-        { label: "Credit Notes", path: "sales/credit-notes", icon: ReceiptText, count: counts.salesCreditNotes, requiredModules: ["sales"] },
+        { label: "Sales quotes", path: "sales/quotes", icon: FileText, count: counts.salesQuotes, requiredModules: ["sales"] },
+        { label: "Sales orders", path: "sales/orders", icon: ShoppingCart, count: counts.salesOrders, requiredModules: ["sales"] },
+        { label: "Sales invoices", path: "sales/invoices", icon: ReceiptText, count: counts.salesInvoices, requiredModules: ["sales"] },
+        { label: "Credit notes", path: "sales/credit-notes", icon: ReceiptText, count: counts.salesCreditNotes, requiredModules: ["sales"] },
       ],
     },
     {
-      title: "Purchases & Payables",
+      title: "Purchases & payables",
       items: [
         { label: "Suppliers", path: "suppliers", icon: Truck, count: counts.suppliers, requiredModules: ["purchases"] },
-        { label: "Purchase Orders", path: "purchases/orders", icon: ShoppingCart, count: counts.purchaseOrders, requiredModules: ["purchases"] },
-        { label: "Purchase Invoices", path: "purchases/invoices", icon: FileInput, count: counts.purchaseInvoices, requiredModules: ["purchases"] },
+        { label: "Purchase orders", path: "purchases/orders", icon: ShoppingCart, count: counts.purchaseOrders, requiredModules: ["purchases"] },
+        { label: "Purchase invoices", path: "purchases/invoices", icon: FileInput, count: counts.purchaseInvoices, requiredModules: ["purchases"] },
       ],
     },
     {
-      title: "Inventory & Logistics",
+      title: "Inventory & logistics",
       items: [
-        { label: "Inventory Items", path: "inventory/items", icon: Package, count: counts.inventoryItems, requiredModules: ["inventory"] },
-        { label: "Goods Receipts", path: "purchases/goods-receipts", icon: Package, count: counts.goodsReceipts, requiredModules: ["inventory", "purchases"] },
-        { label: "Delivery Notes", path: "sales/delivery-notes", icon: Truck, count: counts.deliveryNotes, requiredModules: ["inventory", "sales"] },
+        { label: "Inventory items", path: "inventory/items", icon: Package, count: counts.inventoryItems, requiredModules: ["inventory"] },
+        { label: "Goods receipts", path: "purchases/goods-receipts", icon: Package, count: counts.goodsReceipts, requiredModules: ["inventory", "purchases"] },
+        { label: "Delivery notes", path: "sales/delivery-notes", icon: Truck, count: counts.deliveryNotes, requiredModules: ["inventory", "sales"] },
       ],
     },
     {
-      title: "Cash & Accounting",
+      title: "Cash & accounting",
       items: [
         { label: "Accounts", path: "banking/accounts", icon: Banknote, count: counts.bankAccounts, requiredModules: ["banking"] },
         { label: "Receipts", path: "sales/receipts", icon: ReceiptText, count: counts.receipts, requiredModules: ["banking", "sales"] },
-        { label: "Supplier Payments", path: "purchases/payments", icon: Banknote, count: counts.payments, requiredModules: ["banking", "purchases"] },
-        { label: "Journal Entries", path: "accounting/journal", icon: Scale, count: counts.journals, requiredModules: ["accounting"] },
+        { label: "Supplier payments", path: "purchases/payments", icon: Banknote, count: counts.payments, requiredModules: ["banking", "purchases"] },
+        { label: "Journal entries", path: "accounting/journal", icon: Scale, count: counts.journals, requiredModules: ["accounting"] },
       ],
     },
   ];
@@ -78,12 +79,7 @@ export default async function ModulesPage({ params }: { params: Promise<{ busine
 
   return (
     <div className="page-container">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Modules Directory</h1>
-          <p className="page-description">Quick access and record counts for all functional areas.</p>
-        </div>
-      </div>
+      <PageHeader title="Modules directory" description="Quick access and record counts for all functional areas." />
       <div className="mt-5 grid gap-6 md:grid-cols-2 xl:grid-cols-4">
         {sections.map(section => (
           <section key={section.title} className="rounded-xl border border-border bg-surface shadow-sm overflow-hidden flex flex-col">

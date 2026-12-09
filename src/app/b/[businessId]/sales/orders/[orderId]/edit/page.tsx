@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
@@ -27,15 +28,8 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
   if (["completed", "cancelled", "superseded"].includes(record.order.documentStatus)) {
     return (
       <div className="page-container">
-        <h1 className="page-title">{record.order.documentStatus === "completed" ? "Completed order" : record.order.documentStatus === "superseded" ? "Superseded order" : "Cancelled order"}</h1>
-        <p className="page-description">
-          {record.order.documentStatus === "completed"
-            ? "Completed orders are fulfilled and cannot be edited directly. Create a new revision if changes are required."
-            : record.order.documentStatus === "superseded"
-            ? "This order has been superseded by a newer revision and cannot be edited."
-            : "Cancelled orders are retained for history and cannot be edited."}
-        </p>
-        <Button asChild className="mt-5"><Link href={`/b/${businessId}/sales/orders/${orderId}`}>Return to order</Link></Button>
+        <PageHeader title={record.order.documentStatus === "completed" ? "Completed order" : record.order.documentStatus === "superseded" ? "Superseded order" : "Cancelled order"} description={record.order.documentStatus === "completed" ? "Completed orders are fulfilled and cannot be edited directly. Create a new revision if changes are required." : record.order.documentStatus === "superseded" ? "This order has been superseded by a newer revision and cannot be edited." : "Cancelled orders are retained for history and cannot be edited."} />
+        <Button asChild><Link href={`/b/${businessId}/sales/orders/${orderId}`}>Return to order</Link></Button>
       </div>
     );
   }
@@ -54,12 +48,12 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
     <Breadcrumbs
       businessId={businessId}
       items={[
-        { label: "Sales Orders", href: `/b/${businessId}/sales/orders` },
+        { label: "Sales orders", href: `/b/${businessId}/sales/orders` },
         { label: record.order.orderNumber, href: `/b/${businessId}/sales/orders/${orderId}` },
         { label: "Edit" },
       ]}
     />
-    <div className="mb-7"><h1 className="page-title">Edit Sales Order</h1></div>
+    <PageHeader title="Edit sales order" />
     <SalesOrderForm termsOptions={termsOptions}
       businessId={businessId}
       orderId={orderId}

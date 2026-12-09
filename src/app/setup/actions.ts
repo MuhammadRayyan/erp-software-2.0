@@ -1,12 +1,10 @@
 "use server";
 
+import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { redirect } from "next/navigation";
 import { createRootSuperAdmin, isSetupComplete } from "@/core/auth/setup-service";
 
-export type SetupActionResult = {
-  success?: boolean;
-  error?: string;
-};
+export type SetupActionResult = ActionResult;
 
 export async function setupSuperAdminAction(
   _prevState: SetupActionResult | null,
@@ -34,8 +32,7 @@ export async function setupSuperAdminAction(
       setupKey,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to initialize super-admin.";
-    return { error: message.replace(/^[A-Z_]+:\s*/, "") };
+    return { error: actionErrorMessage(error, "Failed to initialize super-admin.") };
   }
 
   redirect("/login?setup=success");

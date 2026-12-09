@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
@@ -20,9 +21,6 @@ import { eInvoiceSettingsInputSchema, saveEInvoiceSettings } from "./settings-se
 /** `warning`: the action ran but the outcome still needs the user (e.g. data still missing). */
 export type EInvoiceActionResult = { error?: string; fieldErrors?: Record<string, string[]>; message?: string; warning?: string };
 
-function message(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message.replace(/^PERMISSION_DENIED:\s*/, "") : fallback;
-}
 
 function revalidate(businessId: string) {
   revalidatePath(`/b/${businessId}/einvoicing`);
@@ -41,7 +39,7 @@ export async function saveEInvoiceSettingsAction(businessId: string, input: unkn
     revalidate(businessId);
     return { message: result.reset ? `${result.reset} test e-invoice(s) were reset to Ready.` : undefined };
   } catch (error) {
-    return { error: message(error, "E-invoicing settings could not be saved.") };
+    return { error: actionErrorMessage(error, "E-invoicing settings could not be saved.") };
   }
 }
 
@@ -54,7 +52,7 @@ const documentAction = (run: (businessId: string, userId: string, documentId: st
       revalidate(businessId);
       return { message: done };
     } catch (error) {
-      return { error: message(error, "The e-invoice action failed.") };
+      return { error: actionErrorMessage(error, "The e-invoice action failed.") };
     }
   };
 
@@ -73,7 +71,7 @@ export async function recheckEInvoiceAction(businessId: string, sourceType: "sal
     if (result.status === "NeedsData") return { warning: "Some information is still missing." };
     return { message: result.status === "NotApplicable" ? "This document does not need an e-invoice." : `E-invoice ${result.status === "Queued" ? "built and queued" : "ready to send"}.` };
   } catch (error) {
-    return { error: message(error, "The e-invoice could not be re-checked.") };
+    return { error: actionErrorMessage(error, "The e-invoice could not be re-checked.") };
   }
 }
 
@@ -85,7 +83,7 @@ export async function submitAllReadyAction(businessId: string): Promise<EInvoice
     revalidate(businessId);
     return { message: count ? `${count} e-invoice(s) queued.` : "No e-invoices are ready." };
   } catch (error) {
-    return { error: message(error, "The e-invoices could not be queued.") };
+    return { error: actionErrorMessage(error, "The e-invoices could not be queued.") };
   }
 }
 
@@ -97,7 +95,7 @@ export async function recheckAllNeedsDataAction(businessId: string): Promise<EIn
     revalidate(businessId);
     return { message: `${result.checked} re-checked, ${result.ready} now ready.` };
   } catch (error) {
-    return { error: message(error, "The e-invoices could not be re-checked.") };
+    return { error: actionErrorMessage(error, "The e-invoices could not be re-checked.") };
   }
 }
 

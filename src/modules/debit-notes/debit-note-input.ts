@@ -1,5 +1,5 @@
 import { documentSectionsShape } from "@/modules/document-sections/sections";
-﻿import { z } from "zod";
+import { z } from "zod";
 import { exchangeRateInputShape } from "@/modules/currency/currency-input";
 import {
   moneySchema,
@@ -10,7 +10,7 @@ import {
   discountValueSchema 
 } from "@/core/validation/document-schemas";
 
-export const debitNoteLineSchema = z.object({
+const debitNoteLineSchema = z.object({
   description: z.string().trim().min(1, "Enter a description").max(300),
   quantity: quantitySchema,
   discountType: discountTypeSchema,

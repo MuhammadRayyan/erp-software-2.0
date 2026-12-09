@@ -11,7 +11,7 @@ import { listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-ser
 import { PurchaseQuoteTable } from "@/modules/purchase-quotes/purchase-quote-table";
 import { LiveRefresh } from "@/components/live-refresh";
 
-export const metadata = { title: "Purchase Quotes" };
+export const metadata = { title: "Purchase quotes" };
 export const dynamic = "force-dynamic";
 
 export default async function PurchaseQuotesPage({
@@ -34,11 +34,11 @@ export default async function PurchaseQuotesPage({
     <div className="page-container">
       <LiveRefresh />
       <PageHeader
-        title="Purchase Quotes"
+        title="Purchase quotes"
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/quotes/new`}>
-            <Plus className="size-4" /> New Purchase Quote
+            <Plus className="size-4" /> New purchase quote
           </Link>
         </Button>
       </PageHeader>
@@ -56,7 +56,7 @@ export default async function PurchaseQuotesPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/quotes/new`}>
-                <Plus className="size-4" /> New Purchase Quote
+                <Plus className="size-4" /> New purchase quote
               </Link>
             </Button>
           }

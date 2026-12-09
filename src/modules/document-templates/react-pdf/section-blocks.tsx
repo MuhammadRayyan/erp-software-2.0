@@ -75,7 +75,7 @@ function Blocks({ blocks, size }: { blocks: RichBlock[]; size: number }) {
   );
 }
 
-export function PdfRichText({ doc, size }: { doc: RichDoc | null; size: number }) {
+function PdfRichText({ doc, size }: { doc: RichDoc | null; size: number }) {
   if (!doc) return null;
   return <Blocks blocks={doc.content} size={size} />;
 }

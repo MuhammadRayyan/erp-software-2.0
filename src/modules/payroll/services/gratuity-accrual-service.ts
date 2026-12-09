@@ -24,7 +24,7 @@ import { calculateUaeEosb } from "./eosb-calculator";
 
 export const GRATUITY_EXPENSE_ACCOUNT_ID = "acct-gratuity-expense-6150";
 export const GRATUITY_PROVISION_ACCOUNT_ID = "acct-eosb-provision-2250";
-export const GRATUITY_PAYSLIP_ITEM_ID = "item-eosb-gratuity";
+const GRATUITY_PAYSLIP_ITEM_ID = "item-eosb-gratuity";
 const SOURCE_TYPE = "gratuity_accrual";
 const REVERSAL_SOURCE_TYPE = "gratuity_accrual_reversal";
 const PERIOD = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -70,7 +70,7 @@ export type GratuityAccrualRun = {
   reversedAt: string | null;
 };
 
-export function monthEndOf(period: string) {
+function monthEndOf(period: string) {
   const match = PERIOD.exec(period);
   if (!match) throw new Error("Choose a month in YYYY-MM format.");
   const lastDay = new Date(Date.UTC(Number(match[1]), Number(match[2]), 0)).getUTCDate();
@@ -102,7 +102,7 @@ function ensureAccount(
   return id;
 }
 
-export function resolveGratuityAccounts(sqlite: Database.Database) {
+function resolveGratuityAccounts(sqlite: Database.Database) {
   return {
     expenseAccountId: ensureAccount(
       sqlite, GRATUITY_EXPENSE_ACCOUNT_ID, /gratuity|end[\s-]of[\s-]service|eosb/i,

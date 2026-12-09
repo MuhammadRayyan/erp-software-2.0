@@ -8,7 +8,7 @@ import {
 import { GratuityAccrualClient } from "./gratuity-client";
 
 export const metadata = {
-  title: "Gratuity Accruals - Payroll",
+  title: "Gratuity accruals - Payroll",
 };
 
 /** The last completed month: the accrual is normally run after month end. */

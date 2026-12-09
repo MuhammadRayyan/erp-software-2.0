@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { ArrowLeft } from "lucide-react";
 import { requireModule } from "@/core/permissions/require-module";
@@ -5,7 +6,7 @@ import { ChequeForm } from "@/modules/banking/cheque-form";
 import { loadChequeFormOptions } from "@/modules/banking/cheque-form-options";
 import { chequeTypes, type ChequeType } from "@/modules/banking/pdc-input";
 
-export const metadata = { title: "Register Cheque" };
+export const metadata = { title: "Register cheque" };
 
 export default async function NewChequePage({
   params,
@@ -28,9 +29,7 @@ export default async function NewChequePage({
       <Link href={`/b/${businessId}/banking/pdcs`} className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" /> Cheques
       </Link>
-      <div className="mb-7">
-        <h1 className="page-title">Register Cheque</h1>
-      </div>
+      <PageHeader title="Register cheque" />
       <ChequeForm
         businessId={businessId}
         {...options}

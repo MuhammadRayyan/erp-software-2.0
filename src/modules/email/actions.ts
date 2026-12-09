@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { textToEmailHtml } from "./email-layout";
@@ -18,10 +19,10 @@ export async function sendDocumentEmailAction(
   input: unknown,
 ): Promise<SendDocumentEmailResult> {
   const requiredModule = getDocumentPdfModule(documentType);
-  if (!requiredModule) return { ok: false, error: "Unsupported document type" };
+  if (!requiredModule) return { error: "Unsupported document type" };
   const req = new Request("http://localhost/api/dummy", { method: "POST" });
   const { session, access, error: authError } = await requireApiAuth(req, { businessId, module: requiredModule });
-  if (authError || !session || !access) return { ok: false, error: "Unauthorized" };
+  if (authError || !session || !access) return { error: "Unauthorized" };
   return sendDocumentEmail(
     { userId: session.user.id, userEmail: session.user.email, businessName: access.business.name, businessCurrency: access.business.currency },
     businessId, documentType, documentId, documentNumber, input,
@@ -52,7 +53,7 @@ export async function saveEmailTemplateAction(
     revalidatePath(`/b/${businessId}/settings/email`);
     return { data: template };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Failed to save email template." };
+    return { error: actionErrorMessage(error, "Failed to save email template.") };
   }
 }
 
@@ -67,7 +68,7 @@ export async function resetEmailTemplateAction(businessId: string, templateType:
     revalidatePath(`/b/${businessId}/settings/email`);
     return { data: template };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Failed to reset email template." };
+    return { error: actionErrorMessage(error, "Failed to reset email template.") };
   }
 }
 
@@ -155,21 +156,21 @@ export async function batchSendDocumentEmailsAction(
         }
       );
 
-      if (res.ok && res.status === "sent") {
+      if (!res.error && res.status === "sent") {
         result.sentCount++;
       } else {
         result.failedCount++;
         result.errors.push({
           id: documentId,
           number: record.invoice.invoiceNumber,
-          error: res.ok ? (res.errorMessage || "Send failed") : res.error,
+          error: res.error ?? (res.errorMessage || "Send failed"),
         });
       }
     } catch (err) {
       result.failedCount++;
       result.errors.push({
         id: documentId,
-        error: err instanceof Error ? err.message : "Failed to send email",
+        error: actionErrorMessage(err, "Failed to send email"),
       });
     }
   }

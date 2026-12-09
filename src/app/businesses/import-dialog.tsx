@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -174,7 +176,7 @@ export function ImportDialog() {
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-xl">
-        <DialogTitle>Import Business Backup</DialogTitle>
+        <DialogTitle>Import business backup</DialogTitle>
         <DialogDescription>
           Restore an existing UAE Manager (<code className="text-xs">.erpbackup</code>) or migrate a Manager.io (<code className="text-xs">.manager</code>) backup into a fresh workspace.
         </DialogDescription>
@@ -182,7 +184,7 @@ export function ImportDialog() {
           <div className="rounded-lg border border-dashed border-border-strong bg-surface p-4">
             <div className="flex items-center gap-2 mb-2 text-primary font-medium text-sm">
               <FileArchive className="size-5" />
-              <span>Select Backup Archive</span>
+              <span>Select backup archive</span>
             </div>
             <Label htmlFor="backup" className="sr-only">Backup file</Label>
             <Input
@@ -207,12 +209,10 @@ export function ImportDialog() {
           )}
 
           {inspection?.type === "manager" && inspection.summary && (
-            <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-3">
+            <Callout tone="info" icon={Database}>
+              <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Database className="size-4 text-primary" />
-                  <span className="font-semibold text-sm text-foreground">Manager.io Backup Verified</span>
-                </div>
+                <span className="font-semibold text-sm text-foreground">Manager.io backup verified</span>
                 <span className="text-xs font-mono bg-primary/10 text-primary px-2 py-0.5 rounded-full font-medium">
                   {inspection.summary.currency} · {inspection.summary.country}
                 </span>
@@ -220,45 +220,45 @@ export function ImportDialog() {
 
               <div className="text-xs space-y-1 text-muted-foreground">
                 <div className="font-medium text-foreground text-sm flex items-center gap-1.5">
-                  <Building2 className="size-3.5 text-primary" />
+                  <Building2 className="size-3.5 text-muted-foreground" />
                   {inspection.summary.businessName}
                 </div>
                 {inspection.summary.trn && (
-                  <p>TRN / Tax ID: <span className="font-mono text-foreground font-medium">{inspection.summary.trn}</span></p>
+                  <p>TRN / tax ID: <span className="font-mono text-foreground font-medium">{inspection.summary.trn}</span></p>
                 )}
               </div>
 
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border/50 text-xs">
-                <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                  <Users className="size-3.5 text-info" />
+                <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
+                  <Users className="size-3.5 text-muted-foreground" />
                   <div>
                     <div className="font-bold text-foreground">{inspection.summary.customersCount}</div>
                     <div className="text-[10px] text-muted-foreground">Customers</div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                  <Users className="size-3.5 text-indigo-500" />
+                <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
+                  <Users className="size-3.5 text-muted-foreground" />
                   <div>
                     <div className="font-bold text-foreground">{inspection.summary.suppliersCount}</div>
                     <div className="text-[10px] text-muted-foreground">Suppliers</div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                  <FolderKanban className="size-3.5 text-success" />
+                <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
+                  <FolderKanban className="size-3.5 text-muted-foreground" />
                   <div>
                     <div className="font-bold text-foreground">{inspection.summary.projectsCount}</div>
-                    <div className="text-[10px] text-muted-foreground">Job Cards / Prj</div>
+                    <div className="text-[10px] text-muted-foreground">Job cards / prj</div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                  <Package className="size-3.5 text-warning" />
+                <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
+                  <Package className="size-3.5 text-muted-foreground" />
                   <div>
                     <div className="font-bold text-foreground">{inspection.summary.inventoryItemsCount + inspection.summary.fixedAssetsCount}</div>
-                    <div className="text-[10px] text-muted-foreground">Items & Assets</div>
+                    <div className="text-[10px] text-muted-foreground">Items & assets</div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                  <Receipt className="size-3.5 text-violet-500" />
+                <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
+                  <Receipt className="size-3.5 text-muted-foreground" />
                   <div>
                     <div className="font-bold text-foreground">
                       {inspection.summary.salesInvoicesCount + inspection.summary.purchaseInvoicesCount}
@@ -268,8 +268,8 @@ export function ImportDialog() {
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                  <CheckCircle2 className="size-3.5 text-teal-500" />
+                <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
+                  <CheckCircle2 className="size-3.5 text-muted-foreground" />
                   <div>
                     <div className="font-bold text-foreground">{inspection.summary.bankAccountsCount} Banks</div>
                     <div className="text-[10px] text-muted-foreground">{inspection.summary.bankTransfersCount} Transfers</div>
@@ -277,8 +277,8 @@ export function ImportDialog() {
                 </div>
 
                 {((inspection.summary.receiptsCount ?? 0) > 0 || (inspection.summary.paymentsCount ?? 0) > 0) && (
-                  <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                    <WalletCards className="size-3.5 text-info" />
+                  <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
+                    <WalletCards className="size-3.5 text-muted-foreground" />
                     <div>
                       <div className="font-bold text-foreground">
                         {(inspection.summary.receiptsCount ?? 0) + (inspection.summary.paymentsCount ?? 0)}
@@ -291,8 +291,8 @@ export function ImportDialog() {
                 )}
 
                 {((inspection.summary.salesOrdersCount ?? 0) > 0 || (inspection.summary.salesQuotesCount ?? 0) > 0) && (
-                  <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                    <ShoppingCart className="size-3.5 text-orange-500" />
+                  <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
+                    <ShoppingCart className="size-3.5 text-muted-foreground" />
                     <div>
                       <div className="font-bold text-foreground">
                         {(inspection.summary.salesOrdersCount ?? 0) + (inspection.summary.salesQuotesCount ?? 0)}
@@ -305,8 +305,8 @@ export function ImportDialog() {
                 )}
 
                 {((inspection.summary.employeesCount ?? 0) > 0 || (inspection.summary.payslipsCount ?? 0) > 0) && (
-                  <div className="flex items-center gap-1.5 bg-background/80 p-2 rounded border">
-                    <HardHat className="size-3.5 text-danger" />
+                  <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
+                    <HardHat className="size-3.5 text-muted-foreground" />
                     <div>
                       <div className="font-bold text-foreground">
                         {inspection.summary.employeesCount ?? 0} Staff
@@ -319,72 +319,52 @@ export function ImportDialog() {
                 )}
               </div>
 
-              {/* Posting Mode Toggle */}
               <div className="pt-2 border-t border-border/50">
-                <Label className="text-xs font-medium text-foreground">Document Status on Import</Label>
-                <div className="mt-1.5 grid grid-cols-2 gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setDocumentStatus("posted")}
-                    className={`flex flex-col text-left p-2.5 rounded-lg border transition-all ${
-                      documentStatus === "posted"
-                        ? "border-primary bg-primary/10 text-foreground font-medium ring-1 ring-primary"
-                        : "border-border bg-background/60 text-muted-foreground hover:bg-background"
-                    }`}
-                  >
-                    <span className="flex items-center gap-1 text-foreground font-semibold">
-                      <FileCheck2 className="size-3.5 text-primary" /> Active Ledger Mode
-                    </span>
-                    <span className="text-[11px] text-muted-foreground mt-0.5">
-                      Recommended: Invoices & bills imported as posted with active balances & payment links.
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setDocumentStatus("draft")}
-                    className={`flex flex-col text-left p-2.5 rounded-lg border transition-all ${
-                      documentStatus === "draft"
-                        ? "border-primary bg-primary/10 text-foreground font-medium ring-1 ring-primary"
-                        : "border-border bg-background/60 text-muted-foreground hover:bg-background"
-                    }`}
-                  >
-                    <span className="flex items-center gap-1 text-foreground font-semibold">
-                      <Receipt className="size-3.5 text-warning" /> Draft Review Mode
-                    </span>
-                    <span className="text-[11px] text-muted-foreground mt-0.5">
-                      All documents imported as drafts for manual review before posting.
-                    </span>
-                  </button>
-                </div>
+                <p className="text-xs font-medium text-foreground">Document status on import</p>
+                <ChoiceCardGroup ariaLabel="Document status on import" className="mt-1.5 grid-cols-2 gap-2">
+                  <ChoiceCard
+                    selected={documentStatus === "posted"}
+                    onSelect={() => setDocumentStatus("posted")}
+                    icon={<FileCheck2 />}
+                    title="Active ledger mode"
+                    description="Recommended: invoices & bills imported as posted with active balances & payment links."
+                    className="p-2.5"
+                  />
+                  <ChoiceCard
+                    selected={documentStatus === "draft"}
+                    onSelect={() => setDocumentStatus("draft")}
+                    icon={<Receipt />}
+                    title="Draft review mode"
+                    description="All documents imported as drafts for manual review before posting."
+                    className="p-2.5"
+                  />
+                </ChoiceCardGroup>
               </div>
 
               <div className="pt-2">
-                <Label htmlFor="businessNameOverride" className="text-xs font-medium">New Workspace Name</Label>
+                <Label htmlFor="businessNameOverride" className="text-xs font-medium">New workspace name</Label>
                 <Input
                   id="businessNameOverride"
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
                   placeholder="Enter workspace name"
-                  className="mt-1 text-sm bg-background"
+                  className="mt-1 text-sm"
                 />
               </div>
-            </div>
+              </div>
+            </Callout>
           )}
 
           {(inspection?.type === "uaemanager" || inspection?.type === "ledgerly") && inspection.manifest && (
-            <div className="rounded-lg border border-success/30 bg-success/5 p-4 space-y-2">
-              <div className="flex items-center gap-2 text-success font-medium text-sm">
-                <CheckCircle2 className="size-4" />
-                <span>UAE Manager Native Backup Verified</span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Original Workspace: <span className="font-semibold text-foreground">{inspection.manifest.originalBusinessName}</span>
+            <Callout tone="success" icon={CheckCircle2}>
+              <p className="font-medium text-success">UAE Manager backup verified</p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Original workspace: <span className="font-semibold text-foreground">{inspection.manifest.originalBusinessName}</span>
               </p>
-              <p className="text-xs text-muted-foreground">
+              <p className="mt-1 text-xs text-muted-foreground">
                 Exported: {formatDate(inspection.manifest.exportedAt)}
               </p>
-            </div>
+            </Callout>
           )}
 
           {error && <FormError message={error} />}
@@ -393,9 +373,8 @@ export function ImportDialog() {
             <Button press type="button" variant="ghost" onClick={() => handleOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending || inspecting}>
-              {pending && <LoaderCircle className="size-4 animate-spin mr-1.5" />}
-              {inspection?.type === "manager" ? "Migrate Manager.io Data" : "Import Copy"}
+            <Button type="submit" disabled={inspecting} loading={pending}>
+              {inspection?.type === "manager" ? "Migrate Manager.io data" : "Import copy"}
             </Button>
           </div>
         </form>

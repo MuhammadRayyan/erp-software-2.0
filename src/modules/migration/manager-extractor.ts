@@ -270,7 +270,7 @@ export const MANAGER_CONTENT_TYPES = {
   JOURNAL_ENTRIES: "5ea52bc4-90ae-4e4a-aec4-ef1224b279ad",
 };
 
-export function extractGuid(sub: any): string | null {
+function extractGuid(sub: any): string | null {
   if (!sub) return null;
   if (typeof sub === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sub)) {
     return sub.toLowerCase();

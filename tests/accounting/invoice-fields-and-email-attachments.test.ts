@@ -66,7 +66,7 @@ test("files added to a document email are sent with it, logged by name only, and
   const input = { to: "buyer@example.com", subject: `Invoice ${number}`, messageHtml: "<p>Please find attached.</p>", attachPdf: true };
   const small = [{ filename: "drawing.zip", data: Buffer.alloc(300_000, 1), contentType: "application/zip" }];
   const sent = await sendDocumentEmail(context, businessId, "sales-invoice", invoiceId, number, input, small);
-  assert.equal(sent.ok, true);
+  assert.equal(sent.error, undefined);
   const logged = row("sent_emails", (sent as { emailId: string }).emailId);
   assert.equal(logged.attachment_filename, `${number}.pdf\ndrawing.zip`);
   assert.ok(logged.attachment_size_bytes > 300_000);
@@ -75,6 +75,6 @@ test("files added to a document email are sent with it, logged by name only, and
 
   const big = [{ filename: "survey.zip", data: Buffer.alloc(21 * 1024 * 1024, 1), contentType: "application/zip" }];
   const refused = await sendDocumentEmail(context, businessId, "sales-invoice", invoiceId, number, input, big);
-  assert.equal(refused.ok, false);
+  assert.ok(refused.error);
   assert.match((refused as { error: string }).error, /mail server accepts up to 20 MB/);
 });

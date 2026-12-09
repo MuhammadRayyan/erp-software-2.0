@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -28,7 +29,7 @@ export async function createSupplierAction(
   if (!parsedCustomFields.success) return { error: "Check the supplier fields." };
   let supplierId: string;
   try { supplierId = createSupplier(businessId, user.id, parsed.data, parsedCustomFields.data); }
-  catch (error) { return { error: error instanceof Error ? error.message : "The supplier could not be created." }; }
+  catch (error) { return { error: actionErrorMessage(error, "The supplier could not be created.") }; }
   revalidatePath(`/b/${businessId}/suppliers`);
   revalidatePath(`/b/${businessId}/suppliers/${supplierId}`);
   redirect(`/b/${businessId}/suppliers/${supplierId}?notice=Supplier created`);
@@ -46,7 +47,7 @@ export async function updateSupplierAction(
   const parsedCustomFields = customFieldValuesSchema.safeParse(customFieldValues);
   if (!parsedCustomFields.success) return { error: "Check the supplier fields." };
   try { updateSupplier(businessId, user.id, supplierId, parsed.data, parsedCustomFields.data); }
-  catch (error) { return { error: error instanceof Error ? error.message : "The supplier could not be updated." }; }
+  catch (error) { return { error: actionErrorMessage(error, "The supplier could not be updated.") }; }
   revalidatePath(`/b/${businessId}/suppliers`);
   revalidatePath(`/b/${businessId}/suppliers/${supplierId}`);
   redirect(`/b/${businessId}/suppliers/${supplierId}?notice=Supplier updated`);

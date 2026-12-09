@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -35,14 +36,14 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
   const flowSteps: FlowStep[] = [
     {
       key: "invoice",
-      label: "Sales Invoice",
+      label: "Sales invoice",
       documentNumber: invoice.invoiceNumber,
       href: `/b/${businessId}/sales/invoices/${invoice.id}`,
       state: "completed",
     },
     {
       key: "credit-note",
-      label: "Credit Note",
+      label: "Credit note",
       documentNumber: note.creditNoteNumber,
       statusLabel: note.documentStatus,
       state: "current",
@@ -92,13 +93,16 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Sales Credit Notes", href: `/b/${businessId}/sales/credit-notes` },
+          { label: "Sales credit notes", href: `/b/${businessId}/sales/credit-notes` },
           { label: note.creditNoteNumber },
         ]}
       />
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2"><h1 className="page-title tabular">{note.creditNoteNumber}</h1><StatusBadge status={note.documentStatus} /><EInvoiceHeaderBadge panel={eInvoice} /></div>
+      <PageHeader
+        stacked
+        title={note.creditNoteNumber}
+        titleClassName="tabular"
+        badges={<><StatusBadge status={note.documentStatus} /><EInvoiceHeaderBadge panel={eInvoice} /></>}
+        meta={<>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">
               {customer.name}
@@ -106,10 +110,11 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
           </p>
           <p className="mt-1 text-sm text-muted-foreground">Credit date: {formatDate(note.date)} · Applied to <Link className="tabular text-primary hover:underline" href={`/b/${businessId}/sales/invoices/${invoice.id}`}>{invoice.invoiceNumber}</Link></p>
           {linkedProjects.length > 0 && <p className="mt-1 text-sm text-muted-foreground">Project: {linkedProjects.map((project, index) => <span key={project.id}>{index > 0 && ", "}<Link className="font-medium text-primary hover:underline" href={`/b/${businessId}/projects/${project.id}`}>{project.name}</Link></span>)}</p>}
-          <div className="mt-3 flex items-baseline gap-4"><span className="money text-xl font-semibold">{formatMoney(note.totalMinor, currency)}</span><span className="text-sm text-muted-foreground">{note.documentStatus === "posted" ? (creditPanel && creditPanel.unallocatedMinor > 0 ? `Reduces Accounts Receivable · ${formatMoney(creditPanel.unallocatedMinor, currency)} unallocated customer credit` : "Reduces Accounts Receivable") : "No ledger impact"}</span></div>
-        </div>
+          <div className="mt-3 flex items-baseline gap-4"><span className="money text-xl font-semibold">{formatMoney(note.totalMinor, currency)}</span><span className="text-sm text-muted-foreground">{note.documentStatus === "posted" ? (creditPanel && creditPanel.unallocatedMinor > 0 ? `Reduces accounts receivable · ${formatMoney(creditPanel.unallocatedMinor, currency)} unallocated customer credit` : "Reduces accounts receivable") : "No ledger impact"}</span></div>
+        </>}
+      >
         <CreditNoteViewActions businessId={businessId} noteId={note.id} creditNoteNumber={note.creditNoteNumber} documentStatus={note.documentStatus} journalEntryId={record.journal?.id ?? null} emailDefaults={emailDefaults} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_credit_note", note.id)} />
-      </div>
+      </PageHeader>
       <DocumentFlowStepper steps={flowSteps} className="no-print" />
       <EInvoiceAttentionNotice panel={eInvoice} />
       {creditPanel && (
@@ -130,9 +135,9 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
         <article className="rounded-xl border border-border bg-surface-raised shadow-sm p-5 sm:p-7 dark:shadow-none">
           <div className="grid gap-6 border-b border-border pb-6 sm:grid-cols-2 -mx-5 -mt-5 bg-surface-muted/30 p-5 sm:-mx-7 sm:-mt-7 sm:p-7 rounded-t-xl">
             <div><p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">Credit to</p><p className="mt-2 font-semibold"><Link href={`/b/${businessId}/customers/${customer.id}`} className="hover:text-primary hover:underline transition-colors">{customer.name}</Link></p>{customer.email && <p className="mt-1 text-sm text-muted-foreground">{customer.email}</p>}</div>
-            <dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm sm:justify-self-end"><dt className="text-muted-foreground">Credit date</dt><dd className="text-right">{formatDate(note.date)}</dd><dt className="text-muted-foreground">VAT tax date</dt><dd className="text-right">{formatDate(note.taxDate)}</dd><dt className="text-muted-foreground">Supply Emirate</dt><dd className="text-right">{note.supplyEmirate ? emirateLabels[note.supplyEmirate as Emirate] : "Business default"}</dd><dt className="text-muted-foreground">Source invoice</dt><dd className="text-right"><Link href={`/b/${businessId}/sales/invoices/${invoice.id}`} className="tabular text-primary hover:underline">{invoice.invoiceNumber}</Link></dd><dt className="text-muted-foreground">Reference</dt><dd className="text-right">{note.reference || "—"}</dd><dt className="text-muted-foreground">Reason</dt><dd className="max-w-72 text-right">{note.reason || "—"}</dd></dl>
+            <dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm sm:justify-self-end"><dt className="text-muted-foreground">Credit date</dt><dd className="text-right">{formatDate(note.date)}</dd><dt className="text-muted-foreground">VAT tax date</dt><dd className="text-right">{formatDate(note.taxDate)}</dd><dt className="text-muted-foreground">Supply emirate</dt><dd className="text-right">{note.supplyEmirate ? emirateLabels[note.supplyEmirate as Emirate] : "Business default"}</dd><dt className="text-muted-foreground">Source invoice</dt><dd className="text-right"><Link href={`/b/${businessId}/sales/invoices/${invoice.id}`} className="tabular text-primary hover:underline">{invoice.invoiceNumber}</Link></dd><dt className="text-muted-foreground">Reference</dt><dd className="text-right">{note.reference || "—"}</dd><dt className="text-muted-foreground">Reason</dt><dd className="max-w-72 text-right">{note.reason || "—"}</dd></dl>
           </div>
-          <div className="mt-6 overflow-x-auto"><table className="data-table min-w-table-xl"><thead><tr><th>Description</th><th>Project</th><th className="text-right!">Qty</th><th className="text-right!">Unit Price</th><th>VAT</th><th className="text-right!">Amount</th></tr></thead><tbody>{lines.map((line) => <tr key={line.id}>
+          <div className="mt-6 overflow-x-auto"><table className="data-table min-w-table-xl"><thead><tr><th>Description</th><th>Project</th><th className="text-right!">Qty</th><th className="text-right!">Unit price</th><th>VAT</th><th className="text-right!">Amount</th></tr></thead><tbody>{lines.map((line) => <tr key={line.id}>
             <td><span className="font-medium">{line.description}</span><span className="mt-0.5 block text-xs text-muted-foreground">{line.salesAccount ? line.salesAccount.name : "Sales account unavailable"}</span></td>
             <td>{line.project ? <Link href={`/b/${businessId}/projects/${line.project.id}`} className="text-primary hover:underline">{line.project.name}</Link> : <span className="text-muted-foreground">—</span>}</td>
             <td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td><td className="money text-right">{formatMoney(line.unitPriceMinor, currency)}</td><td>{line.taxCode ? `${line.taxCode.name} (${rateBasisPointsToPercent(line.taxCode.rate_basis_points)}%)` : "—"}</td><td className="money text-right">{formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency)}</td>

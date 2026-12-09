@@ -4,10 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireMutationPermission } from "@/core/permissions/require-module";
 import { z } from "zod";
 import { pdcInputSchema, type PdcInput } from "./pdc-input";
-
-function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
+import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { bouncePdc, cancelPdc, clearPdc, createPdc, deletePdc, depositPdc, updatePdc } from "./pdc-service";
 
 function revalidateCheque(businessId: string, pdcId?: string) {
@@ -19,31 +16,31 @@ function revalidateCheque(businessId: string, pdcId?: string) {
 export async function createPdcAction(
   businessId: string,
   input: PdcInput,
-): Promise<{ id?: string; error?: string; fieldErrors?: Record<string, string[] | undefined> }> {
+): Promise<ActionResult<{ id: string }>> {
   const parsed = pdcInputSchema.safeParse(input);
-  if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
+  if (!parsed.success) return { error: "Check the cheque fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
   try {
     const { user } = await requireMutationPermission(businessId, "banking", "create");
     const id = createPdc(businessId, user.id, input);
     revalidateCheque(businessId);
     return { id };
   } catch (error) {
-    return { error: getErrorMessage(error, "Failed to register cheque.") };
+    return { error: actionErrorMessage(error, "Failed to register cheque.") };
   }
 }
 
-export async function depositPdcAction(businessId: string, pdcId: string, depositDate?: string) {
+export async function depositPdcAction(businessId: string, pdcId: string, depositDate?: string): Promise<ActionResult> {
   try {
     const { user } = await requireMutationPermission(businessId, "banking", "edit");
     depositPdc(businessId, user.id, pdcId, depositDate);
     revalidateCheque(businessId, pdcId);
-    return { ok: true };
+    return {};
   } catch (error) {
-    return { error: getErrorMessage(error, "Failed to mark cheque as deposited.") };
+    return { error: actionErrorMessage(error, "Failed to mark cheque as deposited.") };
   }
 }
 
-export async function clearPdcAction(businessId: string, pdcId: string, clearingDate?: string) {
+export async function clearPdcAction(businessId: string, pdcId: string, clearingDate?: string): Promise<ActionResult> {
   try {
     const { user } = await requireMutationPermission(businessId, "banking", "approve");
     clearPdc(businessId, user.id, pdcId, clearingDate);
@@ -52,9 +49,9 @@ export async function clearPdcAction(businessId: string, pdcId: string, clearing
     for (const path of ["banking/accounts", "sales/receipts", "sales/invoices", "purchases/payments", "purchases/invoices", "customers", "suppliers"]) {
       revalidatePath(`/b/${businessId}/${path}`, "layout");
     }
-    return { ok: true };
+    return {};
   } catch (error) {
-    return { error: getErrorMessage(error, "Failed to clear cheque.") };
+    return { error: actionErrorMessage(error, "Failed to clear cheque.") };
   }
 }
 
@@ -63,25 +60,25 @@ export async function bouncePdcAction(
   pdcId: string,
   bounceReason: string,
   bounceDate?: string,
-) {
+): Promise<ActionResult> {
   try {
     const { user } = await requireMutationPermission(businessId, "banking", "approve");
     bouncePdc(businessId, user.id, pdcId, bounceReason, bounceDate);
     revalidateCheque(businessId, pdcId);
-    return { ok: true };
+    return {};
   } catch (error) {
-    return { error: getErrorMessage(error, "Failed to record bounced cheque.") };
+    return { error: actionErrorMessage(error, "Failed to record bounced cheque.") };
   }
 }
 
-export async function cancelPdcAction(businessId: string, pdcId: string) {
+export async function cancelPdcAction(businessId: string, pdcId: string): Promise<ActionResult> {
   try {
     const { user } = await requireMutationPermission(businessId, "banking", "edit");
     cancelPdc(businessId, user.id, pdcId);
     revalidateCheque(businessId, pdcId);
-    return { ok: true };
+    return {};
   } catch (error) {
-    return { error: getErrorMessage(error, "Failed to cancel cheque.") };
+    return { error: actionErrorMessage(error, "Failed to cancel cheque.") };
   }
 }
 
@@ -89,26 +86,26 @@ export async function updatePdcAction(
   businessId: string,
   pdcId: string,
   input: PdcInput,
-): Promise<{ id?: string; error?: string; fieldErrors?: Record<string, string[] | undefined> }> {
+): Promise<ActionResult<{ id: string }>> {
   const parsed = pdcInputSchema.safeParse(input);
-  if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
+  if (!parsed.success) return { error: "Check the cheque fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
   try {
     const { user } = await requireMutationPermission(businessId, "banking", "edit");
     updatePdc(businessId, user.id, pdcId, input);
     revalidateCheque(businessId, pdcId);
     return { id: pdcId };
   } catch (error) {
-    return { error: getErrorMessage(error, "Failed to save cheque.") };
+    return { error: actionErrorMessage(error, "Failed to save cheque.") };
   }
 }
 
-export async function deletePdcAction(businessId: string, pdcId: string) {
+export async function deletePdcAction(businessId: string, pdcId: string): Promise<ActionResult> {
   try {
     const { user } = await requireMutationPermission(businessId, "banking", "delete");
     deletePdc(businessId, user.id, pdcId);
     revalidateCheque(businessId);
-    return { ok: true };
+    return {};
   } catch (error) {
-    return { error: getErrorMessage(error, "Failed to delete cheque.") };
+    return { error: actionErrorMessage(error, "Failed to delete cheque.") };
   }
 }

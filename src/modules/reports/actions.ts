@@ -1,5 +1,6 @@
 "use server";
 
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/core/permissions/require-module";
 import {
@@ -20,7 +21,7 @@ export async function saveCustomReportViewAction(
     revalidatePath(`/b/${businessId}/reports`);
     return { data: saved };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not save report view." };
+    return { error: actionErrorMessage(error, "Could not save report view.") };
   }
 }
 
@@ -34,6 +35,6 @@ export async function deleteCustomReportViewAction(
     revalidatePath(`/b/${businessId}/reports`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not delete report view." };
+    return { error: actionErrorMessage(error, "Could not delete report view.") };
   }
 }

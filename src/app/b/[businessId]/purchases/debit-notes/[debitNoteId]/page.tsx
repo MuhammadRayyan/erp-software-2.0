@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -39,7 +40,7 @@ export default async function DebitNoteViewPage({
     ...(note.purchaseInvoiceId
       ? [{
           key: "invoice",
-          label: "Purchase Invoice",
+          label: "Purchase invoice",
           documentNumber: note.purchaseInvoiceNumber ?? undefined,
           href: `/b/${businessId}/purchases/invoices/${note.purchaseInvoiceId}`,
           state: "completed" as const,
@@ -47,7 +48,7 @@ export default async function DebitNoteViewPage({
       : []),
     {
       key: "debit-note",
-      label: "Debit Note",
+      label: "Debit note",
       documentNumber: note.debitNoteNumber,
       statusLabel: note.documentStatus,
       state: "current" as const,
@@ -95,16 +96,18 @@ export default async function DebitNoteViewPage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Debit Notes", href: `/b/${businessId}/purchases/debit-notes` },
+          { label: "Debit notes", href: `/b/${businessId}/purchases/debit-notes` },
           { label: note.debitNoteNumber },
         ]}
       />
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="page-title tabular">{note.debitNoteNumber}</h1>
-            <StatusBadge status={note.documentStatus} />
-          </div>
+      <PageHeader
+        stacked
+        title={note.debitNoteNumber}
+        titleClassName="tabular"
+        badges={<>
+          <StatusBadge status={note.documentStatus} />
+        </>}
+        meta={<>
           <p className="mt-2 text-base font-medium">
             <Link href={`/b/${businessId}/suppliers/${note.supplierId}`} className="hover:text-primary hover:underline transition-colors">
               {note.supplierName}
@@ -119,7 +122,8 @@ export default async function DebitNoteViewPage({
               <span className="text-sm text-muted-foreground">No ledger impact</span>
             )}
           </div>
-        </div>
+        </>}
+      >
         <DebitNoteViewActions
           businessId={businessId}
           noteId={note.id}
@@ -128,7 +132,7 @@ export default async function DebitNoteViewPage({
           journalEntryId={note.journalEntryId ?? null}
           emailDefaults={emailDefaults}
         />
-      </div>
+      </PageHeader>
       {(Boolean(note.purchaseInvoiceId) || Boolean(journal)) && (
         <DocumentFlowStepper steps={flowSteps} className="no-print" />
       )}
@@ -193,7 +197,7 @@ export default async function DebitNoteViewPage({
                 <tr>
                   <th>Description</th>
                   <th className="text-right!">Qty</th>
-                  <th className="text-right!">Unit Price</th>
+                  <th className="text-right!">Unit price</th>
                   <th>VAT</th>
                   <th className="text-right!">Amount</th>
                 </tr>

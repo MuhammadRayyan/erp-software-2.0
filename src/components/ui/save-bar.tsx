@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 
@@ -37,13 +36,12 @@ export function SaveBar({
         {dirty ? "You have unsaved changes." : ""}
       </span>
       {onDiscard ? (
-        <Button press variant="ghost" onClick={onDiscard} disabled={!dirty || saving}>
+        <Button type="button" press variant="ghost" onClick={onDiscard} disabled={!dirty || saving}>
           Discard
         </Button>
       ) : null}
-      <Button type={onSave ? "button" : "submit"} onClick={onSave} disabled={!dirty || saving}>
-        {saving ? <LoaderCircle className="size-4 animate-spin" /> : null}
-        {saving ? "Saving…" : saveLabel}
+      <Button type={onSave ? "button" : "submit"} onClick={onSave} disabled={!dirty} loading={saving}>
+        {saveLabel}
       </Button>
     </div>
   );

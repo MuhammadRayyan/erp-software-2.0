@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { BackLink } from "@/components/back-link";
 import { getBusinessTodayIso } from "@/core/format";
 import { requireModule } from "@/core/permissions/require-module";
@@ -9,7 +10,7 @@ import {
 import { FxRevaluationWorkspace, type FxRunSummary } from "@/modules/accounting/fx-revaluation-workspace";
 
 export const metadata = {
-  title: "FX Revaluation",
+  title: "FX revaluation",
 };
 
 function parseRates(json: string): Record<string, string> {
@@ -48,15 +49,8 @@ export default async function FxRevaluationPage({
 
   return (
     <div className="page-container space-y-6">
-      <BackLink href={`/b/${businessId}/accounting/journal`}>Journal Entries</BackLink>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">FX Revaluation</h1>
-          <p className="page-description">
-            Revalue open foreign-currency receivables, payables and bank balances at closing rates and post the unrealized gain or loss.
-          </p>
-        </div>
-      </div>
+      <BackLink href={`/b/${businessId}/accounting/journal`}>Journal entries</BackLink>
+      <PageHeader title="FX revaluation" description="Revalue open foreign-currency receivables, payables and bank balances at closing rates and post the unrealized gain or loss." />
       <FxRevaluationWorkspace
         key={date}
         businessId={businessId}

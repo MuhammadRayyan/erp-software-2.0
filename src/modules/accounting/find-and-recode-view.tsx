@@ -10,7 +10,6 @@ import {
   Layers,
   Lock,
   Percent,
-  RefreshCw,
   Search,
   SlidersHorizontal,
   X,
@@ -34,6 +33,10 @@ import type {
   RecodableSourceType,
 } from "./services/find-and-recode-service";
 import { InfoTip } from "@/components/ui/info-tip";
+import { Badge } from "@/components/ui/badge";
+import { Callout } from "@/components/ui/callout";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 type OptionItem = { id: string; name: string };
 type AccountOption = OptionItem & { type: string; subtype: string };
@@ -210,13 +213,13 @@ export function FindAndRecodeView({
   const getSourceBadge = (type: RecodableSourceType) => {
     switch (type) {
       case "sales_invoice":
-        return <span className="rounded-md bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success">Sales Invoice</span>;
+        return <Badge tone="success">Sales invoice</Badge>;
       case "purchase_invoice":
-        return <span className="rounded-md bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-danger">Purchase Bill</span>;
+        return <Badge tone="danger">Purchase bill</Badge>;
       case "bank_transaction":
-        return <span className="rounded-md bg-info/10 px-2 py-0.5 text-[11px] font-medium text-info">Bank Entry</span>;
+        return <Badge tone="info">Bank entry</Badge>;
       case "manual_journal":
-        return <span className="rounded-md bg-purple-100 px-2 py-0.5 text-[11px] font-medium text-purple-800 dark:bg-purple-950/60 dark:text-purple-300">Manual Journal</span>;
+        return <Badge>Manual journal</Badge>;
     }
   };
 
@@ -237,18 +240,19 @@ export function FindAndRecodeView({
     <div className="space-y-6">
       {/* Top Banner Alert / Success */}
       {actionSuccess && (
-        <div className="flex items-center justify-between rounded-lg border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-4 shrink-0 text-success" />
+        <Callout tone="success" icon={CheckCircle2} role="status">
+          <div className="flex items-start justify-between gap-3">
             <span className="font-medium">{actionSuccess}</span>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setActionSuccess(null)}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
           </div>
-          <button
-            onClick={() => setActionSuccess(null)}
-            className="text-success hover:text-success"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
+        </Callout>
       )}
 
       {/* Filter / Search Bar Panel */}
@@ -259,7 +263,7 @@ export function FindAndRecodeView({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="size-4 text-muted-foreground" />
-            <h2 className="text-sm font-semibold text-foreground">Find Transactions to Recode</h2>
+            <h2 className="text-sm font-semibold text-foreground">Find transactions to recode</h2>
           </div>
           <span className="text-xs text-muted-foreground">
             Search lines across invoices, bills, bank transactions, and journals
@@ -269,29 +273,31 @@ export function FindAndRecodeView({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {/* Source Type Filter */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Source Type</label>
+            <Label htmlFor="recode-source-type" className="text-xs text-muted-foreground">Source type</Label>
             <Combobox
               size="sm"
-              ariaLabel="Source Type"
+              id="recode-source-type"
+              ariaLabel="Source type"
               searchable={false}
               value={sourceType}
               onValueChange={setSourceType}
               options={[
-                { value: "all", label: "All Sources" },
-                { value: "sales_invoice", label: "Sales Invoices" },
-                { value: "purchase_invoice", label: "Purchase Invoices" },
-                { value: "bank_transaction", label: "Bank Transactions" },
-                { value: "manual_journal", label: "Manual Journals" },
+                { value: "all", label: "All sources" },
+                { value: "sales_invoice", label: "Sales invoices" },
+                { value: "purchase_invoice", label: "Purchase invoices" },
+                { value: "bank_transaction", label: "Bank transactions" },
+                { value: "manual_journal", label: "Manual journals" },
               ]}
             />
           </div>
 
           {/* Account Filter */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Current Account</label>
+            <Label htmlFor="recode-current-account" className="text-xs text-muted-foreground">Current account</Label>
             <Combobox
               size="sm"
-              ariaLabel="Current Account"
+              id="recode-current-account"
+              ariaLabel="Current account"
               options={accounts.map((acc) => ({
                 value: acc.id,
                 label: `${acc.name} (${acc.type})`,
@@ -299,8 +305,8 @@ export function FindAndRecodeView({
               value={accountId}
               onValueChange={setAccountId}
               allowClear
-              clearLabel="Any Account"
-              placeholder="Any Account"
+              clearLabel="Any account"
+              placeholder="Any account"
               searchPlaceholder="Search accounts…"
               emptyText="No accounts found."
             />
@@ -308,10 +314,11 @@ export function FindAndRecodeView({
 
           {/* Tax Code Filter */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Current Tax Code</label>
+            <Label htmlFor="recode-current-tax-code" className="text-xs text-muted-foreground">Current tax code</Label>
             <Combobox
               size="sm"
-              ariaLabel="Current Tax Code"
+              id="recode-current-tax-code"
+              ariaLabel="Current tax code"
               options={taxCodes.map((tc) => ({
                 value: tc.id,
                 label: `${tc.name} (${tc.rate_basis_points / 100}%)`,
@@ -319,8 +326,8 @@ export function FindAndRecodeView({
               value={taxCodeId}
               onValueChange={setTaxCodeId}
               allowClear
-              clearLabel="Any Tax Code"
-              placeholder="Any Tax Code"
+              clearLabel="Any tax code"
+              placeholder="Any tax code"
               searchPlaceholder="Search tax codes…"
               emptyText="No tax codes found."
             />
@@ -328,12 +335,13 @@ export function FindAndRecodeView({
 
           {/* Project Filter */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Current Project</label>
+            <Label htmlFor="recode-current-project" className="text-xs text-muted-foreground">Current project</Label>
             <Combobox
               size="sm"
-              ariaLabel="Current Project"
+              id="recode-current-project"
+              ariaLabel="Current project"
               options={[
-                { value: "none", label: "No Project Assigned" },
+                { value: "none", label: "No project assigned" },
                 ...projects.map((p) => ({
                   value: p.id,
                   label: `${p.code} - ${p.name}`,
@@ -342,8 +350,8 @@ export function FindAndRecodeView({
               value={projectId}
               onValueChange={setProjectId}
               allowClear
-              clearLabel="Any Project"
-              placeholder="Any Project"
+              clearLabel="Any project"
+              placeholder="Any project"
               searchPlaceholder="Search projects…"
               emptyText="No projects found."
             />
@@ -351,39 +359,28 @@ export function FindAndRecodeView({
 
           {/* Date From */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Date From</label>
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              className="h-9 w-full rounded-md border border-border-strong bg-surface-raised px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
-            >
-            </input>
+            <Label htmlFor="recode-from" className="text-xs text-muted-foreground">Date from</Label>
+            <Input id="recode-from" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="text-xs" />
           </div>
 
           {/* Date To */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Date To</label>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              className="h-9 w-full rounded-md border border-border-strong bg-surface-raised px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
-            >
-            </input>
+            <Label htmlFor="recode-to" className="text-xs text-muted-foreground">Date to</Label>
+            <Input id="recode-to" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="text-xs" />
           </div>
 
           {/* Search Query */}
           <div className="space-y-1 sm:col-span-2">
-            <label className="text-xs font-medium text-muted-foreground">Search Query</label>
+            <Label htmlFor="recode-search" className="text-xs text-muted-foreground">Search</Label>
             <div className="relative">
-              <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder="Search description, document number, or contact name..."
+              <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+              <Input
+                id="recode-search"
+                type="search"
+                placeholder="Description, document number or contact"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="h-9 w-full rounded-md border border-border-strong bg-surface-raised pr-3 pl-8 text-xs text-foreground focus:border-primary focus:outline-none"
+                className="pl-8 text-xs"
               />
             </div>
           </div>
@@ -391,11 +388,11 @@ export function FindAndRecodeView({
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
           <Button type="button" variant="secondary" onClick={handleReset} size="sm">
-            Reset Filters
+            Reset filters
           </Button>
           <Button press={false} type="submit" size="sm">
             <Search className="mr-1.5 size-3.5" />
-            Find Matching Lines
+            Find matching lines
           </Button>
         </div>
       </form>
@@ -411,7 +408,7 @@ export function FindAndRecodeView({
               {selectedLines.length} line{selectedLines.length === 1 ? "" : "s"} selected
             </span>
             <span className="text-xs text-muted-foreground">
-              Total Net: <span className="font-mono font-bold text-foreground">{selectedNetSummary}</span>
+              Total net: <span className="font-mono font-bold text-foreground">{selectedNetSummary}</span>
             </span>
           </div>
 
@@ -426,7 +423,7 @@ export function FindAndRecodeView({
               }}
             >
               <Layers className="mr-1.5 size-3.5" />
-              Recode Account
+              Recode account
             </Button>
 
             <Button
@@ -439,7 +436,7 @@ export function FindAndRecodeView({
               }}
             >
               <Percent className="mr-1.5 size-3.5" />
-              Recode Tax Code
+              Recode tax code
             </Button>
 
             <Button
@@ -452,7 +449,7 @@ export function FindAndRecodeView({
               }}
             >
               <FolderKanban className="mr-1.5 size-3.5" />
-              Assign Project
+              Assign project
             </Button>
 
             <Button
@@ -469,9 +466,9 @@ export function FindAndRecodeView({
       {/* Results Table */}
       <div className="data-panel overflow-x-auto">
         {initialLines.length === 0 ? (
-          <div className="py-12 text-center">
-            <p className="font-medium text-foreground">No matching transaction lines found</p>
-            <p className="mt-1 text-xs text-muted-foreground">
+          <div className="px-4 py-8 text-center">
+            <p className="text-sm font-medium">No matching transaction lines found</p>
+            <p className="mt-1 text-sm text-muted-foreground">
               Adjust your search filters above to query across posted transactions.
             </p>
           </div>
@@ -498,12 +495,12 @@ export function FindAndRecodeView({
                 <th>Date</th>
                 <th>Source</th>
                 <th>Doc #</th>
-                <th>Contact / Payee</th>
+                <th>Contact / payee</th>
                 <th>Description</th>
                 <th>Account</th>
-                <th>Tax Code</th>
+                <th>Tax code</th>
                 <th>Project</th>
-                <th className="text-right!">Net Amount</th>
+                <th className="text-right!">Net amount</th>
                 <th className="text-right!">Gross</th>
               </tr>
             </thead>
@@ -572,7 +569,7 @@ export function FindAndRecodeView({
                   Showing {initialLines.length} line{initialLines.length === 1 ? "" : "s"}
                 </td>
                 <td className="text-right pr-2">
-                  Total Gross:
+                  Total gross:
                 </td>
                 <td className="money text-right font-bold pr-3">
                   {formatCurrencyTotals(initialLines, (l) => l.grossAmountMinor, currency)}
@@ -587,9 +584,9 @@ export function FindAndRecodeView({
       <DialogRoot open={modalType !== null} onOpenChange={(open) => !open && setModalType(null)}>
         <DialogContent className="max-w-md">
           <DialogTitle>
-            {modalType === "account" && "Recode General Ledger Account"}
-            {modalType === "project" && "Assign Project Tag"}
-            {modalType === "taxCode" && "Recode Tax Code"}
+            {modalType === "account" && "Recode general ledger account"}
+            {modalType === "project" && "Assign project tag"}
+            {modalType === "taxCode" && "Recode tax code"}
           </DialogTitle>
           <DialogDescription>
             Reclassify {selectedLines.length} selected transaction line{selectedLines.length === 1 ? "" : "s"}. Underlying double-entry journal entries will be cleanly synchronized.
@@ -606,18 +603,19 @@ export function FindAndRecodeView({
             {modalType === "account" && (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
-                  <label className="text-xs font-semibold text-foreground">Target GL Account</label>
+                  <Label htmlFor="recode-target-account" className="text-xs font-semibold">Target GL account</Label>
                   <InfoTip label="About the target account">Replaces the income or expense account on every selected line.</InfoTip>
                 </div>
                 <Combobox
-                  ariaLabel="Target GL Account"
+                  id="recode-target-account"
+                  ariaLabel="Target GL account"
                   options={accounts.map((acc) => ({
                     value: acc.id,
                     label: `${acc.name} — ${acc.type} (${acc.subtype})`,
                   }))}
                   value={targetAccount}
                   onValueChange={setTargetAccount}
-                  placeholder="Select target account..."
+                  placeholder="Select target account…"
                   searchPlaceholder="Search GL accounts…"
                   emptyText="No accounts found."
                 />
@@ -627,11 +625,12 @@ export function FindAndRecodeView({
             {modalType === "project" && (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
-                  <label className="text-xs font-semibold text-foreground">Target Project</label>
+                  <Label htmlFor="recode-target-project" className="text-xs font-semibold">Target project</Label>
                   <InfoTip label="About the target project">Moves the selected lines to this project, so they count in its profitability and job-costing reports.</InfoTip>
                 </div>
                 <Combobox
-                  ariaLabel="Target Project"
+                  id="recode-target-project"
+                  ariaLabel="Target project"
                   options={projects.map((p) => ({
                     value: p.id,
                     label: `${p.code} - ${p.name}`,
@@ -639,8 +638,8 @@ export function FindAndRecodeView({
                   value={targetProject}
                   onValueChange={setTargetProject}
                   allowClear
-                  clearLabel="Clear Project (Untagged)"
-                  placeholder="Clear Project (Untagged)"
+                  clearLabel="Clear project (untagged)"
+                  placeholder="Clear project (untagged)"
                   searchPlaceholder="Search projects…"
                   emptyText="No projects found."
                 />
@@ -649,16 +648,17 @@ export function FindAndRecodeView({
 
             {modalType === "taxCode" && (
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">Target Tax Code</label>
+                <Label htmlFor="recode-target-tax-code" className="text-xs font-semibold">Target tax code</Label>
                 <Combobox
-                  ariaLabel="Target Tax Code"
+                  id="recode-target-tax-code"
+                  ariaLabel="Target tax code"
                   options={taxCodes.map((tc) => ({
                     value: tc.id,
                     label: `${tc.name} (${tc.rate_basis_points / 100}%)`,
                   }))}
                   value={targetTaxCode}
                   onValueChange={setTargetTaxCode}
-                  placeholder="Select tax code..."
+                  placeholder="Select tax code…"
                   searchPlaceholder="Search tax codes…"
                   emptyText="No tax codes found."
                 />
@@ -668,9 +668,9 @@ export function FindAndRecodeView({
               </div>
             )}
 
-            <div className="rounded-md border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning">
-              <span className="font-semibold">Note:</span> This bulk operation runs atomically. If any document is in a locked period or fails validation, no changes will be made.
-            </div>
+            <Callout tone="warning">
+              This bulk operation runs atomically. If any document is in a locked period or fails validation, no changes will be made.
+            </Callout>
           </div>
 
           <div className="mt-6 flex justify-end gap-2">
@@ -679,15 +679,8 @@ export function FindAndRecodeView({
                 Cancel
               </Button>
             </DialogClose>
-            <Button permission="post" onClick={handleExecuteRecode} disabled={isPending}>
-              {isPending ? (
-                <>
-                  <RefreshCw className="mr-1.5 size-3.5 animate-spin" />
-                  Recoding...
-                </>
-              ) : (
-                "Apply Recode"
-              )}
+            <Button permission="post" onClick={handleExecuteRecode} loading={isPending}>
+              Apply recode
             </Button>
           </div>
         </DialogContent>

@@ -72,7 +72,7 @@ function updateBaseCurrencyFacts(sqlite: Database.Database, fromCode: string, to
   }
 }
 
-export function dropPostedCurrencyImmutabilityTriggers(sqlite: Database.Database) {
+function dropPostedCurrencyImmutabilityTriggers(sqlite: Database.Database) {
   sqlite.exec(`
     DROP TRIGGER IF EXISTS posted_sales_invoice_currency_immutable;
     DROP TRIGGER IF EXISTS posted_purchase_invoice_currency_immutable;

@@ -58,6 +58,11 @@ jobs:
         run: npm run check:schema
       - name: Production dependency security check
         run: node --import tsx scripts/check-prod-audit.ts
+      # Report-only: lists unused files, exports and dependencies (see knip.json).
+      # Existing findings are known; this never fails the job.
+      - name: Unused code report (knip)
+        continue-on-error: true
+        run: npx --yes knip@6.53.0 --no-progress --reporter compact || echo "::notice::knip reported unused code (report-only)"
 
   # The browser suite is split across parallel shards; each builds the app and
   # runs its share of the spec files against its own disposable server.

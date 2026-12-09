@@ -75,7 +75,7 @@ export interface PayslipItemRecord {
   updatedAt: string;
 }
 
-export interface PayslipLineInput {
+interface PayslipLineInput {
   id?: string;
   itemId?: string | null;
   type: "earnings" | "deduction";
@@ -397,40 +397,6 @@ export function listPayslipItems(
     createdAt: String(r.createdAt),
     updatedAt: String(r.updatedAt),
   }));
-}
-
-export function getPayslipItem(
-  businessId: string,
-  userId: string,
-  itemId: string
-): PayslipItemRecord | null {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const row = sqlite
-    .prepare(`
-      SELECT
-        pi.id, pi.name, pi.type, pi.account_id AS accountId,
-        a.name AS accountName, pi.description, pi.is_active AS isActive,
-        pi.position, pi.created_at AS createdAt, pi.updated_at AS updatedAt
-      FROM payslip_items pi
-      LEFT JOIN accounts a ON a.id = pi.account_id
-      WHERE pi.id = ?
-    `)
-    .get(itemId) as Record<string, unknown> | undefined;
-
-  if (!row) return null;
-
-  return {
-    id: String(row.id),
-    name: String(row.name),
-    type: row.type as "earnings" | "deduction",
-    accountId: String(row.accountId),
-    accountName: row.accountName ? String(row.accountName) : undefined,
-    description: row.description ? String(row.description) : null,
-    isActive: Boolean(row.isActive),
-    position: Number(row.position),
-    createdAt: String(row.createdAt),
-    updatedAt: String(row.updatedAt),
-  };
 }
 
 export function savePayslipItem(

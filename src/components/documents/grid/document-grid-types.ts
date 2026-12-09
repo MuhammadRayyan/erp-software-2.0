@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import type { UseFormRegister } from "react-hook-form";
 import type { DocumentLinePreview } from "../document-calculations";
 
-export type ColumnPinnedPosition = "left" | "right";
-export type ColumnAlignment = "left" | "center" | "right";
+type ColumnPinnedPosition = "left" | "right";
+type ColumnAlignment = "left" | "center" | "right";
 
 export interface DocumentGridCellContext<TLine = any> {
   index: number;
@@ -39,14 +39,4 @@ export interface DocumentGridColumnDef<TLine = any> {
   isVisible?: boolean;
   isEditable?: boolean;
   renderCell: (context: DocumentGridCellContext<TLine>) => ReactNode;
-}
-
-export interface ParsedTSVRow {
-  itemSkuOrName?: string;
-  description?: string;
-  quantity?: string;
-  unitPrice?: string;
-  discountType?: "none" | "percentage" | "fixed";
-  discountValue?: string;
-  rawCells: string[];
 }

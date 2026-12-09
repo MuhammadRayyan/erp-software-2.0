@@ -9,10 +9,10 @@ import { listPreferences, upsertPreferences } from "@/modules/preferences/prefer
  * week or skipped, and brought back from Help.
  */
 
-export const SETUP_CHECKLIST_PREF = "setup.checklist";
+const SETUP_CHECKLIST_PREF = "setup.checklist";
 const LATER_DAYS = 7;
 
-export interface SetupStep {
+interface SetupStep {
   key: string;
   title: string;
   description: string;
@@ -22,7 +22,7 @@ export interface SetupStep {
   optional?: boolean;
 }
 
-export type ChecklistVisibility = "visible" | "later" | "skipped";
+type ChecklistVisibility = "visible" | "later" | "skipped";
 
 export interface SetupChecklist {
   steps: SetupStep[];
@@ -63,14 +63,14 @@ export function getSetupChecklist(businessId: string, userId: string, now = new 
       key: "company",
       title: "Add your company details",
       description: "Legal name and address, shown on invoices and PDFs.",
-      path: "/settings/business-profile",
+      path: "/settings/business-profile?tab=contact",
       done: Boolean(profile?.address_line_1?.trim() && profile?.city?.trim()),
     },
     {
       key: "logo",
       title: "Upload your logo",
       description: "Used on PDFs and in email signatures.",
-      path: "/settings/business-profile",
+      path: "/settings/business-profile?tab=branding",
       done: Boolean(profile?.logo_url?.trim()),
     },
     {

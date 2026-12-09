@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 
 /** Shared by invoice detail, aging and reconciliation. Aliases are code constants, never user input. */
-export function purchaseSettlementSql(alias = "pi") {
+function purchaseSettlementSql(alias = "pi") {
   if (!/^[a-z_]+$/i.test(alias)) throw new Error("Invalid invoice alias.");
   return {
     foreign: `COALESCE((SELECT SUM(COALESCE(spa.foreign_amount_allocated, spa.amount_minor))

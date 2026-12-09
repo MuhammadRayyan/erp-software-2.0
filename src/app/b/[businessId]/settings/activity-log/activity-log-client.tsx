@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "@/components/ui/link";
-import { toast } from "@/lib/toast";
 import {
   History,
   Search,
@@ -19,29 +18,28 @@ import {
   ExternalLink,
   Users,
   Layers,
-  Clock,
   Mail,
   CheckCheck,
   Upload,
-  Sliders,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Callout } from "@/components/ui/callout";
+import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
-import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { formatDate, formatDateTime, getBusinessDateIso, getBusinessTodayIso } from "@/core/format";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { formatDate, getBusinessDateIso, getBusinessTodayIso } from "@/core/format";
 import {
   type ActivityLogItem,
   type ListActivityLogsResult,
   type ActivityLogFilters,
   type ActivityLogSettings,
 } from "@/modules/activity-log/activity-log-service";
-import {
-  getActivityLogsAction,
-  updateActivityLogSettingsAction,
-  runActivityLogCleanupAction,
-} from "@/modules/activity-log/actions";
+import { getActivityLogsAction } from "@/modules/activity-log/actions";
+import { RetentionSettingsForm } from "./retention-settings-form";
 
 interface ActivityLogClientProps {
   businessId: string;
@@ -53,104 +51,72 @@ interface ActivityLogClientProps {
   isAdmin: boolean;
 }
 
-const RETENTION_OPTIONS = [
-  { value: "30", label: "30 Days (1 Month)" },
-  { value: "60", label: "60 Days (2 Months)" },
-  { value: "90", label: "90 Days (Recommended)" },
-  { value: "180", label: "180 Days (6 Months)" },
-  { value: "365", label: "365 Days (1 Year)" },
-  { value: "730", label: "730 Days (2 Years)" },
-  { value: "2555", label: "2,555 Days (7 Years · Statutory Tax)" },
+const ACTION_OPTIONS = [
+  { value: "all", label: "All actions" },
+  ...(["posted", "created", "updated", "voided", "deleted", "emailed", "reconciled"] as const).map((action) => ({
+    value: action,
+    label: action[0].toUpperCase() + action.slice(1),
+  })),
+  { value: "settings_changed", label: "Settings changed" },
 ];
+
+const DATE_RANGE_OPTIONS = [
+  { value: "all", label: "All time" },
+  { value: "today", label: "Today" },
+  { value: "7d", label: "7 days" },
+  { value: "30d", label: "30 days" },
+] as const;
 
 const ENTITY_TYPE_OPTIONS = [
-  { value: "all", label: "All Document Types" },
-  { value: "sales_invoice", label: "Sales Invoices", description: "Sales" },
-  { value: "sales_quote", label: "Sales Quotes", description: "Sales" },
-  { value: "sales_order", label: "Sales Orders", description: "Sales" },
-  { value: "sales_credit_note", label: "Credit Notes", description: "Sales" },
+  { value: "all", label: "All document types" },
+  { value: "sales_invoice", label: "Sales invoices", description: "Sales" },
+  { value: "sales_quote", label: "Sales quotes", description: "Sales" },
+  { value: "sales_order", label: "Sales orders", description: "Sales" },
+  { value: "sales_credit_note", label: "Credit notes", description: "Sales" },
   { value: "receipt", label: "Receipts", description: "Sales" },
   { value: "customer", label: "Customers", description: "Sales" },
-  { value: "purchase_invoice", label: "Purchase Invoices", description: "Purchases" },
-  { value: "purchase_quote", label: "Purchase Quotes", description: "Purchases" },
-  { value: "purchase_order", label: "Purchase Orders", description: "Purchases" },
-  { value: "debit_note", label: "Debit Notes", description: "Purchases" },
-  { value: "supplier_payment", label: "Supplier Payments", description: "Purchases" },
+  { value: "purchase_invoice", label: "Purchase invoices", description: "Purchases" },
+  { value: "purchase_quote", label: "Purchase quotes", description: "Purchases" },
+  { value: "purchase_order", label: "Purchase orders", description: "Purchases" },
+  { value: "debit_note", label: "Debit notes", description: "Purchases" },
+  { value: "supplier_payment", label: "Supplier payments", description: "Purchases" },
   { value: "supplier", label: "Suppliers", description: "Purchases" },
-  { value: "inventory_item", label: "Inventory Items", description: "Inventory & Projects" },
-  { value: "stock_adjustment", label: "Stock Adjustments", description: "Inventory & Projects" },
-  { value: "project", label: "Projects", description: "Inventory & Projects" },
-  { value: "account", label: "Chart of Accounts", description: "Accounting & Operations" },
-  { value: "bank_rule", label: "Bank Rules", description: "Accounting & Operations" },
-  { value: "post_dated_cheque", label: "Post-Dated Cheques", description: "Accounting & Operations" },
-  { value: "email", label: "Emails", description: "Accounting & Operations" },
-  { value: "email_dispatch", label: "Email Dispatches", description: "Accounting & Operations" },
-  { value: "financial_lock", label: "Financial Lock", description: "Accounting & Operations" },
-  { value: "user_access", label: "User Access", description: "Accounting & Operations" },
-  { value: "business_profile", label: "Business Profile", description: "Accounting & Operations" },
-  { value: "tax_settings", label: "Tax Settings", description: "Accounting & Operations" },
-  { value: "custom_field", label: "Custom Fields", description: "Accounting & Operations" },
-  { value: "activity_log_retention", label: "Retention Policy", description: "Accounting & Operations" },
+  { value: "inventory_item", label: "Inventory items", description: "Inventory & projects" },
+  { value: "stock_adjustment", label: "Stock adjustments", description: "Inventory & projects" },
+  { value: "project", label: "Projects", description: "Inventory & projects" },
+  { value: "account", label: "Chart of accounts", description: "Accounting & operations" },
+  { value: "bank_rule", label: "Bank rules", description: "Accounting & operations" },
+  { value: "post_dated_cheque", label: "Post-dated cheques", description: "Accounting & operations" },
+  { value: "email", label: "Emails", description: "Accounting & operations" },
+  { value: "email_dispatch", label: "Email dispatches", description: "Accounting & operations" },
+  { value: "financial_lock", label: "Financial lock", description: "Accounting & operations" },
+  { value: "user_access", label: "User access", description: "Accounting & operations" },
+  { value: "business_profile", label: "Business profile", description: "Accounting & operations" },
+  { value: "tax_settings", label: "Tax Settings", description: "Accounting & operations" },
+  { value: "custom_field", label: "Custom fields", description: "Accounting & operations" },
+  { value: "activity_log_retention", label: "Retention policy", description: "Accounting & operations" },
 ];
 
+const ACTION_BADGES: Record<string, { tone: "neutral" | "info" | "warning" | "success" | "danger"; icon: typeof CheckCircle2; label: string }> = {
+  posted: { tone: "success", icon: CheckCircle2, label: "Posted" },
+  created: { tone: "info", icon: PlusCircle, label: "Created" },
+  voided: { tone: "danger", icon: XCircle, label: "Voided" },
+  deleted: { tone: "danger", icon: Trash2, label: "Deleted" },
+  emailed: { tone: "info", icon: Mail, label: "Emailed" },
+  reconciled: { tone: "success", icon: CheckCheck, label: "Reconciled" },
+  imported: { tone: "neutral", icon: Upload, label: "Imported" },
+  settings_changed: { tone: "neutral", icon: Settings, label: "Setting" },
+  updated: { tone: "warning", icon: RefreshCw, label: "Updated" },
+};
+
 function getActionBadge(action: string) {
-  switch (action) {
-    case "posted":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
-          <CheckCircle2 className="size-3" /> Posted
-        </span>
-      );
-    case "created":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-info/10 px-2 py-0.5 text-xs font-medium text-info">
-          <PlusCircle className="size-3" /> Created
-        </span>
-      );
-    case "voided":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger">
-          <XCircle className="size-3" /> Voided
-        </span>
-      );
-    case "deleted":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger">
-          <Trash2 className="size-3" /> Deleted
-        </span>
-      );
-    case "emailed":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-info/10 px-2 py-0.5 text-xs font-medium text-info">
-          <Mail className="size-3" /> Emailed
-        </span>
-      );
-    case "reconciled":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/10 px-2 py-0.5 text-xs font-medium text-teal-700 dark:text-teal-300">
-          <CheckCheck className="size-3" /> Reconciled
-        </span>
-      );
-    case "imported":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:text-indigo-300">
-          <Upload className="size-3" /> Imported
-        </span>
-      );
-    case "settings_changed":
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-2 py-0.5 text-xs font-medium text-purple-700 dark:text-purple-300">
-          <Settings className="size-3" /> Setting
-        </span>
-      );
-    case "updated":
-    default:
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
-          <RefreshCw className="size-3" /> Updated
-        </span>
-      );
-  }
+  const badge = ACTION_BADGES[action] ?? ACTION_BADGES.updated;
+  const Icon = badge.icon;
+  return (
+    <Badge tone={badge.tone} className="gap-1">
+      <Icon className="size-3" aria-hidden="true" /> {badge.label}
+    </Badge>
+  );
 }
 
 function getEntityLink(businessId: string, entityType: string, entityId: string | null) {
@@ -215,57 +181,57 @@ function getEntityLink(businessId: string, entityType: string, entityId: string 
 function getEntityDisplayName(entityType: string) {
   switch (entityType) {
     case "sales_invoice":
-      return "Sales Invoice";
+      return "Sales invoice";
     case "receipt":
       return "Receipt";
     case "sales_quote":
-      return "Sales Quote";
+      return "Sales quote";
     case "sales_order":
-      return "Sales Order";
+      return "Sales order";
     case "sales_credit_note":
-      return "Credit Note";
+      return "Credit note";
     case "purchase_invoice":
-      return "Purchase Invoice";
+      return "Purchase invoice";
     case "purchase_quote":
-      return "Purchase Quote";
+      return "Purchase quote";
     case "purchase_order":
-      return "Purchase Order";
+      return "Purchase order";
     case "supplier_payment":
-      return "Supplier Payment";
+      return "Supplier payment";
     case "debit_note":
-      return "Debit Note";
+      return "Debit note";
     case "customer":
       return "Customer";
     case "supplier":
       return "Supplier";
     case "inventory_item":
-      return "Inventory Item";
+      return "Inventory item";
     case "stock_adjustment":
-      return "Stock Adjustment";
+      return "Stock adjustment";
     case "bank_rule":
-      return "Bank Rule";
+      return "Bank rule";
     case "project":
       return "Project";
     case "account":
-      return "Chart of Accounts";
+      return "Chart of accounts";
     case "email":
       return "Email";
     case "email_dispatch":
-      return "Email Dispatch";
+      return "Email dispatch";
     case "post_dated_cheque":
-      return "Post-Dated Cheque";
+      return "Post-dated cheque";
     case "financial_lock":
-      return "Financial Lock";
+      return "Financial lock";
     case "user_access":
-      return "User Access";
+      return "User access";
     case "business_profile":
-      return "Business Profile";
+      return "Business profile";
     case "tax_settings":
       return "Tax Settings";
     case "custom_field":
-      return "Custom Field";
+      return "Custom field";
     case "activity_log_retention":
-      return "Retention Policy";
+      return "Retention policy";
     default:
       return entityType
         .split("_")
@@ -316,15 +282,6 @@ export function ActivityLogClient({
 }: ActivityLogClientProps) {
   const [data, setData] = useState<ListActivityLogsResult>(initialData);
   const [isPending, startTransition] = useTransition();
-  const { ask, dialog: confirmDialog } = useConfirmDialog();
-
-  // Retention policy state (Admin only)
-  const [retentionSettings, setRetentionSettings] = useState<ActivityLogSettings | null>(initialRetentionSettings);
-  const [retentionEnabled, setRetentionEnabled] = useState(initialRetentionSettings?.retentionEnabled ?? false);
-  const [retentionDays, setRetentionDays] = useState(initialRetentionSettings?.retentionDays ?? 90);
-  const [isSavingRetention, setIsSavingRetention] = useState(false);
-  const [isPruningLogs, setIsPruningLogs] = useState(false);
-  const [showRetentionPanel, setShowRetentionPanel] = useState(false);
 
   // Filters state
   const [search, setSearch] = useState(initialFilters?.search ?? "");
@@ -356,64 +313,17 @@ export function ActivityLogClient({
     };
   }, []);
 
-  async function handleSaveRetention() {
-    try {
-      setIsSavingRetention(true);
-      const updated = await updateActivityLogSettingsAction(businessId, {
-        retentionEnabled,
-        retentionDays,
-      });
-      setRetentionSettings(updated);
-      toast.success(
-        updated.retentionEnabled
-          ? `Automated retention cleanup active (${updated.retentionDays} days).`
-          : "Automated retention cleanup disabled. Audit logs will be preserved indefinitely.",
-      );
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update retention policy.");
-    } finally {
-      setIsSavingRetention(false);
-    }
-  }
-
-  function handlePruneLogs() {
-    ask({
-      title: "Purge old activity logs?",
-      description: `Permanently purge all activity logs older than ${retentionDays} days? This action cannot be undone.`,
-      confirmLabel: "Purge logs",
-      tone: "danger",
-      onConfirm: async () => {
-        setIsPruningLogs(true);
-        try {
-          const result = await runActivityLogCleanupAction(businessId, retentionDays);
-          toast.success(
-            result.deletedCount > 0
-              ? `Pruned ${result.deletedCount} activity logs older than ${retentionDays} days (${result.cutoffDate.slice(0, 10)}).`
-              : `No activity logs found older than ${retentionDays} days to prune.`,
-          );
-          setRetentionSettings((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  lastCleanupAt: result.lastCleanupAt,
-                  lastCleanupCount: result.deletedCount,
-                }
-              : prev,
-          );
-          const cur = filtersRef.current;
-          const refreshed = await getActivityLogsAction(businessId, {
-            search: cur.search || undefined,
-            userId: cur.userId === "all" ? undefined : cur.userId,
-            action: cur.action === "all" ? undefined : cur.action,
-            entityType: cur.entityType === "all" ? undefined : cur.entityType,
-            dateRange: cur.dateRange,
-          });
-          setData(refreshed);
-        } finally {
-          setIsPruningLogs(false);
-        }
-      },
+  async function refreshLogs() {
+    const cur = filtersRef.current;
+    const seq = ++requestSeqRef.current;
+    const refreshed = await getActivityLogsAction(businessId, {
+      search: cur.search || undefined,
+      userId: cur.userId === "all" ? undefined : cur.userId,
+      action: cur.action === "all" ? undefined : cur.action,
+      entityType: cur.entityType === "all" ? undefined : cur.entityType,
+      dateRange: cur.dateRange,
     });
+    if (seq === requestSeqRef.current) setData(refreshed);
   }
 
   function handleFilterChange(newFilters: Partial<ActivityLogFilters>) {
@@ -477,6 +387,9 @@ export function ActivityLogClient({
     });
   }
 
+  const hasActiveFilters =
+    Boolean(search) || selectedAction !== "all" || selectedEntityType !== "all" || dateRange !== "all" || (isAdmin && selectedUser !== "all");
+
   // Group logs by date
   const groupedLogs = useMemo(() => {
     const groups: { dateGroup: string; items: ActivityLogItem[] }[] = [];
@@ -497,14 +410,14 @@ export function ActivityLogClient({
     return groups;
   }, [data.logs]);
 
-  return (
+  const logContent = (
     <div className="space-y-6">
       {/* Metrics Header */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <div className="rounded-lg border border-border bg-surface-raised p-4 transition-all">
           <div className="flex items-center gap-2 text-muted-foreground">
             <History className="size-4 text-primary" />
-            <span className="text-xs font-medium uppercase tracking-wider">Total Events</span>
+            <span className="text-xs font-medium uppercase tracking-wider">Total events</span>
           </div>
           <p className="mt-2 text-2xl font-bold tracking-tight text-foreground">
             {data.metrics.totalCount.toLocaleString()}
@@ -551,12 +464,12 @@ export function ActivityLogClient({
           <div className="flex items-center gap-2 text-muted-foreground">
             {isAdmin ? (
               <>
-                <Users className="size-4 text-indigo-600 dark:text-indigo-400" />
-                <span className="text-xs font-medium uppercase tracking-wider">Active Users</span>
+                <Users className="size-4 text-primary" />
+                <span className="text-xs font-medium uppercase tracking-wider">Active users</span>
               </>
             ) : (
               <>
-                <Settings className="size-4 text-purple-600 dark:text-purple-400" />
+                <Settings className="size-4 text-muted-foreground" />
                 <span className="text-xs font-medium uppercase tracking-wider">Settings</span>
               </>
             )}
@@ -572,141 +485,14 @@ export function ActivityLogClient({
 
       {/* Role notice banner if standard user */}
       {!isAdmin && (
-        <div className="flex items-start gap-3 rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm">
-          <Shield className="mt-0.5 size-4 shrink-0 text-primary" />
-          <div>
-            <p className="font-medium text-foreground">
-              Personal Audit View ({usersList.find((u) => u.id === currentUserId)?.name || "Your Account"})
-            </p>
-            <p className="text-xs text-muted-foreground">
-              You are viewing your personal activity history. Administrator accounts can inspect organization-wide activity across all users.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Admin Automated Log Retention & Cleanup Policy */}
-      {isAdmin && retentionSettings && (
-        <div className="rounded-lg border border-border bg-surface-raised p-4 transition-all">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <div className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
-                <Clock className="size-4" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    Automated Log Retention & Cleanup Policy
-                  </h3>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                      retentionSettings.retentionEnabled
-                        ? "bg-success/10 text-success"
-                        : "bg-surface-muted text-muted-foreground"
-                    }`}
-                  >
-                    {retentionSettings.retentionEnabled
-                      ? `Active · ${retentionSettings.retentionDays} Days`
-                      : "Disabled · Indefinite"}
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Delete old activity automatically to keep the log small.
-                </p>
-              </div>
-            </div>
-
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowRetentionPanel(!showRetentionPanel)}
-              className="gap-1.5 self-start sm:self-auto text-xs"
-            >
-              <Sliders className="size-3.5" />
-              <span>{showRetentionPanel ? "Hide Policy Controls" : "Configure Retention"}</span>
-            </Button>
-          </div>
-
-          {showRetentionPanel && (
-            <div className="mt-4 pt-4 border-t border-border/60 space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {/* Enable toggle */}
-                <div className="flex items-start gap-3 rounded-lg border border-border/60 bg-surface p-3">
-                  <input
-                    type="checkbox"
-                    id="retentionEnabled"
-                    checked={retentionEnabled}
-                    onChange={(e) => setRetentionEnabled(e.target.checked)}
-                    className="mt-0.5 size-4 rounded border-border text-primary focus:ring-primary"
-                  />
-                  <div>
-                    <label htmlFor="retentionEnabled" className="text-xs font-semibold text-foreground cursor-pointer">
-                      Enable Automated Retention
-                    </label>
-                  </div>
-                </div>
-
-                {/* Duration selector */}
-                <div className="rounded-lg border border-border/60 bg-surface p-3 space-y-1">
-                  <label htmlFor="retentionDays" className="text-xs font-semibold text-foreground">
-                    Retention Window
-                  </label>
-                  <Select
-                    id="retentionDays"
-                    ariaLabel="Retention Window"
-                    size="sm"
-                    value={String(retentionDays)}
-                    onValueChange={(value) => setRetentionDays(Number(value))}
-                    options={RETENTION_OPTIONS}
-                  />
-                </div>
-
-                {/* Status info */}
-                <div className="rounded-lg border border-border/60 bg-surface p-3 flex flex-col justify-between">
-                  <div>
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                      Pruning Telemetry
-                    </span>
-                    <p className="text-xs text-foreground mt-1">
-                      {retentionSettings.lastCleanupAt
-                        ? `Last pruned: ${formatDateTime(retentionSettings.lastCleanupAt)}`
-                        : "No manual or automated pruning recorded"}
-                    </p>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    {retentionSettings.lastCleanupCount} records pruned in latest cycle
-                  </p>
-                </div>
-              </div>
-
-              {/* Actions row */}
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border/40">
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={handlePruneLogs}
-                    disabled={isPruningLogs}
-                    className="text-xs gap-1.5 text-danger hover:text-danger hover:bg-danger/10"
-                  >
-                    <Trash2 className="size-3.5" />
-                    <span>{isPruningLogs ? "Pruning..." : "Prune Expired Logs Now"}</span>
-                  </Button>
-                  <Button permission={"save"}
-                    variant="primary"
-                    size="sm"
-                    onClick={handleSaveRetention}
-                    disabled={isSavingRetention}
-                    className="text-xs gap-1.5"
-                  >
-                    <CheckCircle2 className="size-3.5" />
-                    <span>{isSavingRetention ? "Saving..." : "Save Retention Policy"}</span>
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        <Callout tone="info" icon={Shield}>
+          <p className="font-medium text-foreground">
+            Personal audit view ({usersList.find((u) => u.id === currentUserId)?.name || "Your account"})
+          </p>
+          <p className="text-xs text-muted-foreground">
+            You are viewing your personal activity history. Administrator accounts can inspect organization-wide activity across all users.
+          </p>
+        </Callout>
       )}
 
       {/* Filter and Control Toolbar */}
@@ -717,7 +503,7 @@ export function ActivityLogClient({
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="text"
-              placeholder="Search by document #, customer, summary, or user..."
+              placeholder="Search by document #, customer, summary, or user…"
               value={search}
               onChange={(e) => {
                 const val = e.target.value;
@@ -775,7 +561,7 @@ export function ActivityLogClient({
                   handleFilterChange({ userId: value });
                 }}
                 options={[
-                  { value: "all", label: "All Team Members" },
+                  { value: "all", label: "All team members" },
                   ...usersList.map((u) => ({ value: u.id, label: `${u.name} (${u.role === "administrator" ? "Admin" : "Standard"})` })),
                 ]}
               />
@@ -797,49 +583,33 @@ export function ActivityLogClient({
             />
           </div>
 
-          {/* Date Range pills */}
-          <div className="flex items-center gap-1 ml-auto">
-            <Calendar className="size-3.5 text-muted-foreground mr-1" />
-            {(["all", "today", "7d", "30d"] as const).map((range) => (
-              <button
-                key={range}
-                type="button"
-                onClick={() => {
-                  setDateRange(range);
-                  handleFilterChange({ dateRange: range });
-                }}
-                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-                  dateRange === range
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-surface text-muted-foreground hover:bg-surface-muted hover:text-foreground"
-                }`}
-              >
-                {range === "all" ? "All Time" : range === "today" ? "Today" : range === "7d" ? "7 Days" : "30 Days"}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Action badges filter row */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <span className="text-xs text-muted-foreground font-medium mr-1">Action:</span>
-          {(["all", "posted", "created", "updated", "voided", "deleted", "emailed", "reconciled", "settings_changed"] as const).map((act) => (
-            <button
-              key={act}
-              type="button"
-              onClick={() => {
-                setSelectedAction(act);
-                handleFilterChange({ action: act });
+          {/* Action selector */}
+          <div className="flex w-44 items-center gap-1.5">
+            <Select
+              ariaLabel="Action"
+              size="sm"
+              value={selectedAction}
+              onValueChange={(value) => {
+                setSelectedAction(value);
+                handleFilterChange({ action: value });
               }}
-              className={`rounded-full px-2.5 py-0.5 text-xs transition-colors ${
-                selectedAction === act
-                  ? "bg-secondary text-secondary-foreground font-semibold ring-1 ring-border-strong"
-                  : "bg-surface-muted/60 text-muted-foreground hover:bg-surface-muted hover:text-foreground"
-              }`}
-            >
-              {act === "all" ? "All" : act === "settings_changed" ? "Settings" : act[0].toUpperCase() + act.slice(1)}
-            </button>
-          ))}
+              options={ACTION_OPTIONS}
+            />
+          </div>
+
+          {/* Date range */}
+          <div className="ml-auto flex items-center gap-1.5">
+            <Calendar className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <SegmentedControl
+              ariaLabel="Date range"
+              value={dateRange === "custom" ? null : dateRange}
+              onValueChange={(range) => {
+                setDateRange(range);
+                handleFilterChange({ dateRange: range });
+              }}
+              options={DATE_RANGE_OPTIONS}
+            />
+          </div>
         </div>
       </div>
 
@@ -848,23 +618,25 @@ export function ActivityLogClient({
         {isPending ? (
           <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
             <RefreshCw className="mr-2 size-4 animate-spin text-primary" />
-            Loading activity history...
+            Loading activity history…
           </div>
         ) : groupedLogs.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border p-12 text-center">
-            <div className="mx-auto grid size-12 place-items-center rounded-full bg-surface-muted">
-              <History className="size-6 text-muted-foreground" />
-            </div>
-            <h3 className="mt-4 text-base font-semibold">No activity logs found</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {search || selectedAction !== "all" || selectedEntityType !== "all" || dateRange !== "all" || (isAdmin && selectedUser !== "all")
+          <EmptyState
+            icon={<History className="mx-auto mb-3 size-7 text-muted-foreground" />}
+            title="No activity logs found"
+            description={
+              hasActiveFilters
                 ? "Try clearing filters or search terms to inspect more events."
-                : "Actions taken across invoices, receipts, and settings will appear here automatically."}
-            </p>
-            <Button variant="secondary" size="sm" onClick={resetFilters} className="mt-4">
-              Clear all filters
-            </Button>
-          </div>
+                : "Actions taken across invoices, receipts, and settings will appear here automatically."
+            }
+            action={
+              hasActiveFilters ? (
+                <Button variant="secondary" size="sm" onClick={resetFilters}>
+                  Clear all filters
+                </Button>
+              ) : undefined
+            }
+          />
         ) : (
           groupedLogs.map((group) => (
             <div key={group.dateGroup} className="space-y-3">
@@ -952,7 +724,23 @@ export function ActivityLogClient({
           ))
         )}
       </div>
-      {confirmDialog}
     </div>
   );
+
+  const tabs: SettingsTab[] = [{ value: "log", label: "Log", content: logContent }];
+  if (isAdmin && initialRetentionSettings) {
+    tabs.push({
+      value: "retention",
+      label: "Retention",
+      content: (
+        <RetentionSettingsForm
+          businessId={businessId}
+          initialSettings={initialRetentionSettings}
+          onPruned={refreshLogs}
+        />
+      ),
+    });
+  }
+
+  return <SettingsTabs tabs={tabs} ariaLabel="Activity log sections" />;
 }

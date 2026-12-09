@@ -40,61 +40,61 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
       description: "Document sequences for receivables, quotes, and customer orders.",
       items: [
         {
-          label: "Sales Invoices (issued at posting)",
+          label: "Sales invoices (issued at posting)",
           prefixKey: "prefix",
           nextKey: "nextNumber",
           paddingKey: "padding",
         },
         {
-          label: "Sales Invoice drafts",
+          label: "Sales invoice drafts",
           prefixKey: "invoiceDraftPrefix",
           nextKey: "invoiceDraftNextNumber",
           paddingKey: "invoiceDraftPadding",
         },
         {
-          label: "Sales Credit Notes (issued at posting)",
+          label: "Sales credit notes (issued at posting)",
           prefixKey: "creditNotePrefix",
           nextKey: "creditNoteNextNumber",
           paddingKey: "creditNotePadding",
         },
         {
-          label: "Sales Credit Note drafts",
+          label: "Sales credit note drafts",
           prefixKey: "creditNoteDraftPrefix",
           nextKey: "creditNoteDraftNextNumber",
           paddingKey: "creditNoteDraftPadding",
         },
         {
-          label: "Sales Quotes (numbered when issued)",
+          label: "Sales quotes (numbered when issued)",
           prefixKey: "salesQuotePrefix",
           nextKey: "salesQuoteNextNumber",
           paddingKey: "salesQuotePadding",
         },
         {
-          label: "Sales Quote drafts",
+          label: "Sales quote drafts",
           prefixKey: "salesQuoteDraftPrefix",
           nextKey: "salesQuoteDraftNextNumber",
           paddingKey: "salesQuoteDraftPadding",
         },
         {
-          label: "Sales Orders (numbered when issued)",
+          label: "Sales orders (numbered when issued)",
           prefixKey: "salesOrderPrefix",
           nextKey: "salesOrderNextNumber",
           paddingKey: "salesOrderPadding",
         },
         {
-          label: "Sales Order drafts",
+          label: "Sales order drafts",
           prefixKey: "salesOrderDraftPrefix",
           nextKey: "salesOrderDraftNextNumber",
           paddingKey: "salesOrderDraftPadding",
         },
         {
-          label: "Customer Receipts (issued at posting)",
+          label: "Customer receipts (issued at posting)",
           prefixKey: "receiptPrefix",
           nextKey: "receiptNextNumber",
           paddingKey: "receiptPadding",
         },
         {
-          label: "Customer Receipt drafts",
+          label: "Customer receipt drafts",
           prefixKey: "receiptDraftPrefix",
           nextKey: "receiptDraftNextNumber",
           paddingKey: "receiptDraftPadding",
@@ -107,61 +107,61 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
       description: "Document sequences for payables, purchase quotes, and purchase orders.",
       items: [
         {
-          label: "Purchase Invoices (issued at posting)",
+          label: "Purchase invoices (issued at posting)",
           prefixKey: "purchaseInvoicePrefix",
           nextKey: "purchaseInvoiceNextNumber",
           paddingKey: "purchaseInvoicePadding",
         },
         {
-          label: "Purchase Invoice drafts",
+          label: "Purchase invoice drafts",
           prefixKey: "purchaseInvoiceDraftPrefix",
           nextKey: "purchaseInvoiceDraftNextNumber",
           paddingKey: "purchaseInvoiceDraftPadding",
         },
         {
-          label: "Supplier Debit Notes (issued at posting)",
+          label: "Supplier debit notes (issued at posting)",
           prefixKey: "debitNotePrefix",
           nextKey: "debitNoteNextNumber",
           paddingKey: "debitNotePadding",
         },
         {
-          label: "Supplier Debit Note drafts",
+          label: "Supplier debit note drafts",
           prefixKey: "debitNoteDraftPrefix",
           nextKey: "debitNoteDraftNextNumber",
           paddingKey: "debitNoteDraftPadding",
         },
         {
-          label: "Purchase Orders (numbered when issued)",
+          label: "Purchase orders (numbered when issued)",
           prefixKey: "purchaseOrderPrefix",
           nextKey: "purchaseOrderNextNumber",
           paddingKey: "purchaseOrderPadding",
         },
         {
-          label: "Purchase Order drafts",
+          label: "Purchase order drafts",
           prefixKey: "purchaseOrderDraftPrefix",
           nextKey: "purchaseOrderDraftNextNumber",
           paddingKey: "purchaseOrderDraftPadding",
         },
         {
-          label: "Purchase Quotes (numbered when issued)",
+          label: "Purchase quotes (numbered when issued)",
           prefixKey: "purchaseQuotePrefix",
           nextKey: "purchaseQuoteNextNumber",
           paddingKey: "purchaseQuotePadding",
         },
         {
-          label: "Purchase Quote drafts",
+          label: "Purchase quote drafts",
           prefixKey: "purchaseQuoteDraftPrefix",
           nextKey: "purchaseQuoteDraftNextNumber",
           paddingKey: "purchaseQuoteDraftPadding",
         },
         {
-          label: "Supplier Payments (issued at posting)",
+          label: "Supplier payments (issued at posting)",
           prefixKey: "supplierPaymentPrefix",
           nextKey: "supplierPaymentNextNumber",
           paddingKey: "supplierPaymentPadding",
         },
         {
-          label: "Supplier Payment drafts",
+          label: "Supplier payment drafts",
           prefixKey: "supplierPaymentDraftPrefix",
           nextKey: "supplierPaymentDraftNextNumber",
           paddingKey: "supplierPaymentDraftPadding",
@@ -174,19 +174,19 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
       description: "Document sequences for inventory logistics, adjustments, and jobs.",
       items: [
         {
-          label: "Delivery Notes",
+          label: "Delivery notes",
           prefixKey: "deliveryNotePrefix",
           nextKey: "deliveryNoteNextNumber",
           paddingKey: "deliveryNotePadding",
         },
         {
-          label: "Goods Receipts",
+          label: "Goods receipts",
           prefixKey: "goodsReceiptPrefix",
           nextKey: "goodsReceiptNextNumber",
           paddingKey: "goodsReceiptPadding",
         },
         {
-          label: "Stock Adjustments",
+          label: "Stock adjustments",
           prefixKey: "stockAdjustmentPrefix",
           nextKey: "stockAdjustmentNextNumber",
           paddingKey: "stockAdjustmentPadding",
@@ -200,25 +200,25 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
       description: "Sequences for bank movements and general journal postings.",
       items: [
         {
-          label: "Bank Transactions",
+          label: "Bank transactions",
           prefixKey: "bankTransactionPrefix",
           nextKey: "bankTransactionNextNumber",
           paddingKey: "bankTransactionPadding",
         },
         {
-          label: "Bank Transfers",
+          label: "Bank transfers",
           prefixKey: "bankTransferPrefix",
           nextKey: "bankTransferNextNumber",
           paddingKey: "bankTransferPadding",
         },
         {
-          label: "Post-Dated Cheques (PDC)",
+          label: "Post-dated cheques (PDC)",
           prefixKey: "pdcPrefix",
           nextKey: "pdcNextNumber",
           paddingKey: "pdcPadding",
         },
         {
-          label: "Journal Entries",
+          label: "Journal entries",
           prefixKey: "journalPrefix",
           nextKey: "journalNextNumber",
           paddingKey: "journalPadding",
@@ -234,9 +234,9 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="border-b border-border text-muted-foreground">
-              <th className="py-2 pr-4 font-semibold">Document Sequence</th>
+              <th className="py-2 pr-4 font-semibold">Document sequence</th>
               <th className="py-2 px-3 font-semibold w-40">Prefix</th>
-              <th className="py-2 px-3 font-semibold w-28">Next Number</th>
+              <th className="py-2 px-3 font-semibold w-28">Next number</th>
               <th className="py-2 px-3 font-semibold w-24">Padding</th>
               <th className="py-2 pl-3 font-semibold w-36">Preview</th>
             </tr>
@@ -269,7 +269,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
                   <td className="py-2 px-3 align-top">
                     <Input
                       id={sequence.nextKey}
-                      aria-label={`${sequence.label} Next Number`}
+                      aria-label={`${sequence.label} next number`}
                       type="number"
                       min="1"
                       value={next}

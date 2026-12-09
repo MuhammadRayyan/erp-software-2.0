@@ -2,15 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "@/lib/toast";
-import {
-  DialogRoot,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { DialogRoot, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { FormError } from "@/components/form-error";
 import { getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -150,7 +146,7 @@ export function EmployeeDialog({
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogTitle>{isEdit ? "Edit Employee" : "New Employee"}</DialogTitle>
+        <DialogTitle>{isEdit ? "Edit employee" : "New employee"}</DialogTitle>
         <DialogDescription>
           {isEdit
             ? "Update the employee master details and default compensation structure."
@@ -166,7 +162,7 @@ export function EmployeeDialog({
         <form key={`${employee?.id ?? "new"}-${open}`} onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="name" required>Full Name</Label>
+              <Label htmlFor="name" required>Full name</Label>
               <Input
                 id="name"
                 name="name"
@@ -180,7 +176,7 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="code">Employee Code / ID</Label>
+              <Label htmlFor="code">Employee code / ID</Label>
               <Input
                 id="code"
                 name="code"
@@ -190,7 +186,7 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="joiningDate">Joining Date</Label>
+              <Label htmlFor="joiningDate">Joining date</Label>
               <Input
                 id="joiningDate"
                 name="joiningDate"
@@ -200,7 +196,7 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="designation">Designation / Role</Label>
+              <Label htmlFor="designation">Designation / role</Label>
               <Input
                 id="designation"
                 name="designation"
@@ -220,7 +216,7 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="email">Email Address</Label>
+              <Label htmlFor="email">Email address</Label>
               <Input
                 id="email"
                 name="email"
@@ -234,7 +230,7 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="phone">Phone / Mobile</Label>
+              <Label htmlFor="phone">Phone / mobile</Label>
               <Input
                 id="phone"
                 name="phone"
@@ -244,7 +240,7 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="address">Address / UAE Location</Label>
+              <Label htmlFor="address">Address / UAE location</Label>
               <Input
                 id="address"
                 name="address"
@@ -255,14 +251,14 @@ export function EmployeeDialog({
           </div>
 
           <div className="pt-2 border-t border-border">
-            <h4 className="text-sm font-medium text-foreground mb-1">Standard Monthly Salary Structure</h4>
+            <h4 className="text-sm font-medium text-foreground mb-1">Standard monthly salary structure</h4>
             <p className="text-xs text-muted-foreground mb-3">
               Standard monthly amounts in {currency} used for 1-click batch pay runs and EOSB computations.
             </p>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="basicSalary" className="text-xs">Basic Salary ({currency})</Label>
+                <Label htmlFor="basicSalary" className="text-xs">Basic salary ({currency})</Label>
                 <Input
                   id="basicSalary"
                   name="basicSalary"
@@ -332,16 +328,16 @@ export function EmployeeDialog({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="molPersonId" className="text-xs">MOL / Labour Card ID (14 digits)</Label>
+                <Label htmlFor="molPersonId" className="text-xs">MOL / labour card ID (14 digits)</Label>
                 <Input
                   id="molPersonId"
                   name="molPersonId"
                   defaultValue={employee?.molPersonId || ""}
-                  placeholder="14-digit Person ID"
+                  placeholder="14-digit person ID"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="bankRoutingCode" className="text-xs">Bank Routing Code (9 digits)</Label>
+                <Label htmlFor="bankRoutingCode" className="text-xs">Bank routing code (9 digits)</Label>
                 <Input
                   id="bankRoutingCode"
                   name="bankRoutingCode"
@@ -359,32 +355,21 @@ export function EmployeeDialog({
                 />
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="wpsEnabled"
-                name="wpsEnabled"
-                defaultChecked={employee ? employee.wpsEnabled : true}
-                className="rounded border-border text-primary focus:ring-primary size-4"
-              />
-              <Label htmlFor="wpsEnabled" className="cursor-pointer text-xs text-muted-foreground">
-                Include employee in WPS (.SIF) salary transfers
-              </Label>
-            </div>
+            <CheckboxField
+              id="wpsEnabled"
+              name="wpsEnabled"
+              defaultChecked={employee ? employee.wpsEnabled : true}
+              label="Include employee in WPS (.SIF) salary transfers"
+            />
           </div>
 
-          <div className="flex items-center gap-2 pt-2">
-            <input
-              type="checkbox"
-              id="isActive"
-              name="isActive"
-              defaultChecked={employee ? employee.isActive : true}
-              className="rounded border-border text-primary focus:ring-primary size-4"
-            />
-            <Label htmlFor="isActive" className="cursor-pointer text-sm">
-              Active employee (included in regular payroll)
-            </Label>
-          </div>
+          <CheckboxField
+            id="isActive"
+            name="isActive"
+            className="pt-2"
+            defaultChecked={employee ? employee.isActive : true}
+            label="Active employee (included in regular payroll)"
+          />
 
           <div className="flex justify-end gap-2 pt-4 border-t border-border">
             <Button press
@@ -395,8 +380,8 @@ export function EmployeeDialog({
             >
               Cancel
             </Button>
-            <Button permission={isEdit ? "edit" : "create"} type="submit" disabled={loading}>
-              {loading ? "Saving..." : isEdit ? "Save changes" : "Create employee"}
+            <Button permission={isEdit ? "edit" : "create"} type="submit" loading={loading}>
+              {isEdit ? "Save changes" : "Create employee"}
             </Button>
           </div>
         </form>

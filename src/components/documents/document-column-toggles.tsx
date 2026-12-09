@@ -1,17 +1,11 @@
 "use client";
 
-import { Controller, type Control, type FieldValues, type Path, type UseFormRegisterReturn } from "react-hook-form";
+import { Controller, type Control, type FieldValues, type Path } from "react-hook-form";
 import { SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import type { ComboboxOption } from "@/components/ui/combobox";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
 import { DocumentDiscountField } from "./document-discount-field";
 import { Select } from "@/components/ui/select";
@@ -43,10 +37,7 @@ export function LineColumnsMenu({
   onShowLineTaxCodesChange,
 }: LineColumnsMenuProps) {
   const option = (label: string, checked: boolean, onChange: (show: boolean) => void) => (
-    <label className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer select-none transition-colors">
-      <Checkbox checked={checked} onCheckedChange={(value) => onChange(Boolean(value))} aria-label={`Column ${label}`} />
-      <span>Column · {label}</span>
-    </label>
+    <CheckboxField className="text-xs" checked={checked} onCheckedChange={(value) => onChange(Boolean(value))} aria-label={`Column ${label}`} label={`Column · ${label}`} />
   );
   return (
     <DropdownMenu>
@@ -58,7 +49,7 @@ export function LineColumnsMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52 p-2">
         <DropdownMenuLabel className="px-1.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Visible Line Columns
+          Visible line columns
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <div className="space-y-2 px-1.5 py-1.5">
@@ -78,7 +69,6 @@ export interface DocumentPricingOptionsProps<TFieldValues extends FieldValues = 
   /** Default tax for new lines; changing it updates the lines (handled by the form). */
   defaultTax?: { options: ComboboxOption[]; value: string; onChange: (taxCodeId: string) => void };
   showAmountsIncludeTaxToggle?: boolean;
-  registerAmountsIncludeTax?: UseFormRegisterReturn;
   /** "Discount on total" (needs `control`). */
   showDocumentDiscount?: boolean;
   /** The document's currency (a compact DocumentCurrencyFields), first in the box. */
@@ -96,7 +86,6 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
   control,
   defaultTax,
   showAmountsIncludeTaxToggle = false,
-  registerAmountsIncludeTax,
   showDocumentDiscount = false,
   currency,
   className,
@@ -118,17 +107,9 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
           control={formControl}
           name={"amountsIncludeTax" as Path<FieldValues>}
           render={({ field }) => (
-            <label className={optionLabel}>
-              <Checkbox checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} aria-label="Amounts are tax inclusive" />
-              <span>Amounts are tax inclusive</span>
-            </label>
+            <CheckboxField className="text-xs" checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} label="Amounts are tax inclusive" />
           )}
         />
-      ) : registerAmountsIncludeTax ? (
-        <label className={optionLabel}>
-          <input type="checkbox" className="size-4 rounded-[4px] border-border-strong accent-primary cursor-pointer" {...registerAmountsIncludeTax} />
-          <span>Amounts are tax inclusive</span>
-        </label>
       ) : null}
       {showDocumentDiscount && formControl ? <DocumentDiscountField control={formControl} /> : null}
     </div>

@@ -493,12 +493,12 @@ test("User Access Control, Invitation Lifecycle, Password Reset & Email Suite", 
   await t.test("13. Forgot Password Security: never leaks resetUrl and prevents user enumeration", async () => {
     // 1. Registered user
     const resExisting = await requestPasswordResetAction(sarahEmail);
-    assert.equal(resExisting.success, true);
+    assert.equal(resExisting.error, undefined);
     assert.equal((resExisting as any).resetUrl, undefined, "resetUrl must never be returned to unauthenticated caller");
 
     // 2. Non-existent user (identical response to prevent account enumeration)
     const resNonExistent = await requestPasswordResetAction("nonexistent.user.999@testcorp.com");
-    assert.equal(resNonExistent.success, true);
+    assert.equal(resNonExistent.error, undefined);
     assert.equal((resNonExistent as any).resetUrl, undefined);
 
     // 3. Suspended user (does not leak suspension status)
@@ -507,7 +507,7 @@ test("User Access Control, Invitation Lifecycle, Password Reset & Email Suite", 
     toggleUserSuspension(businessId, adminUserId, suspUser.userId, "suspended");
 
     const resSuspended = await requestPasswordResetAction(suspendedEmail);
-    assert.equal(resSuspended.success, true);
+    assert.equal(resSuspended.error, undefined);
     assert.equal((resSuspended as any).resetUrl, undefined);
   });
 

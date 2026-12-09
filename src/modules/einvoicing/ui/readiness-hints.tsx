@@ -9,7 +9,7 @@ import { Callout } from "@/components/ui/callout";
  * Live e-invoice readiness on master-data forms (plan principle 6): the same
  * rules the mapper applies at posting, run on the values being edited.
  */
-export function ReadinessList({ issues, title = "Needed for e-invoices" }: { issues: ReadinessIssue[]; title?: string }) {
+function ReadinessList({ issues, title = "Needed for e-invoices" }: { issues: ReadinessIssue[]; title?: string }) {
   const blocking = issues.filter((issue) => issue.severity === "error");
   if (!blocking.length) return <p className="text-xs text-success">Ready for e-invoices.</p>;
   return (

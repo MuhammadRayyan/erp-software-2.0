@@ -1,4 +1,5 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { isDateOnly } from "@/core/dates";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
@@ -300,12 +301,6 @@ export function getCustomFieldValuesForEntities(
 }
 
 const NUMBER_PATTERN = /^-?\d+(\.\d+)?$/;
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-function isRealDate(value: string) {
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}
 
 // Normalize + validate one value against its definition. Throws with a
 // human-readable message when the value cannot be stored.
@@ -325,7 +320,7 @@ function normalizeValue(definition: CustomFieldDefinitionRow, raw: string): stri
     case "date": {
       const trimmed = value.trim();
       if (trimmed === "") return "";
-      if (!DATE_PATTERN.test(trimmed) || !isRealDate(trimmed)) {
+      if (!isDateOnly(trimmed)) {
         throw new Error(`"${definition.name}" must be a valid date (YYYY-MM-DD).`);
       }
       return trimmed;

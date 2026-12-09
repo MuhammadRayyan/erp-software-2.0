@@ -11,7 +11,7 @@ import {
   saveRealizedFxAccounts,
 } from "./exchange-rate";
 
-type ActionResult = { error?: string };
+import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 
 const currencySchema = z.object({
   code: z.string().trim().length(3),
@@ -29,9 +29,6 @@ const rateSchema = z.object({
   sourceReference: z.string().trim().max(160).optional(),
 });
 
-function errorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
 
 async function administrator(businessId: string) {
   const context = await requirePermission(businessId, "settings", "edit");
@@ -47,7 +44,7 @@ export async function saveCurrencyAction(businessId: string, input: unknown): Pr
     saveCurrency(businessId, user.id, currencySchema.parse(input));
     revalidatePath(`/b/${businessId}/settings/currencies`);
     return {};
-  } catch (error) { return { error: errorMessage(error, "The currency could not be saved.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The currency could not be saved.") }; }
 }
 
 export async function saveExchangeRateAction(businessId: string, input: unknown): Promise<ActionResult> {
@@ -56,7 +53,7 @@ export async function saveExchangeRateAction(businessId: string, input: unknown)
     saveExchangeRate(businessId, user.id, rateSchema.parse(input));
     revalidatePath(`/b/${businessId}/settings/currencies`);
     return {};
-  } catch (error) { return { error: errorMessage(error, "The exchange rate could not be saved.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The exchange rate could not be saved.") }; }
 }
 
 export async function deleteExchangeRateAction(businessId: string, rateId: string): Promise<ActionResult> {
@@ -65,7 +62,7 @@ export async function deleteExchangeRateAction(businessId: string, rateId: strin
     deleteExchangeRate(businessId, user.id, z.string().uuid().parse(rateId));
     revalidatePath(`/b/${businessId}/settings/currencies`);
     return {};
-  } catch (error) { return { error: errorMessage(error, "The exchange rate could not be deleted.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The exchange rate could not be deleted.") }; }
 }
 
 export async function changeBaseCurrencyAction(businessId: string, code: string): Promise<ActionResult> {
@@ -74,7 +71,7 @@ export async function changeBaseCurrencyAction(businessId: string, code: string)
     changeBaseCurrency(businessId, user.id, code);
     revalidatePath(`/b/${businessId}`);
     return {};
-  } catch (error) { return { error: errorMessage(error, "The base currency could not be changed.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The base currency could not be changed.") }; }
 }
 
 export async function saveRealizedFxAccountsAction(
@@ -86,5 +83,5 @@ export async function saveRealizedFxAccountsAction(
     saveRealizedFxAccounts(businessId, user.id, input);
     revalidatePath(`/b/${businessId}/settings/currencies`);
     return {};
-  } catch (error) { return { error: errorMessage(error, "The realized FX accounts could not be saved.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The realized FX accounts could not be saved.") }; }
 }

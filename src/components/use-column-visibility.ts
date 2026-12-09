@@ -6,7 +6,6 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 export type ColumnVisibility = Record<string, boolean>;
 
 const STORAGE_PREFIX = "uaemanager.cols.";
-const LEGACY_STORAGE_PREFIX = "ledgerly.cols.";
 
 type StoreEntry = { initial: ColumnVisibility; value: ColumnVisibility };
 
@@ -26,9 +25,7 @@ export function clearColumnVisibilityCache(): void {
 function readStoredVisibility(storageKey: string, initial: ColumnVisibility): ColumnVisibility {
   if (typeof window === "undefined") return initial;
   try {
-    const raw =
-      window.localStorage.getItem(`${STORAGE_PREFIX}${storageKey}`) ??
-      window.localStorage.getItem(`${LEGACY_STORAGE_PREFIX}${storageKey}`);
+    const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${storageKey}`);
     if (!raw) return initial;
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return initial;

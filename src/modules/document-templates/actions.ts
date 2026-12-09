@@ -1,5 +1,7 @@
 "use server";
 
+import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
+import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/core/permissions/require-module";
 import { applyInvoiceDesignToAll, saveTemplateSettings, revertToSharedTemplate } from "./template-service";
@@ -12,21 +14,19 @@ export async function saveTemplateSettingsAction(
   settings: unknown,
 ): Promise<SettingsResult> {
   try {
-    const { user, access } = await requirePermission(businessId, "settings", "edit");
-    if (access.membership.role !== "administrator") {
-      return { error: "Administrator access is required." };
-    }
+    const { user } = await requirePermission(businessId, "settings", "edit");
+    assertBusinessAdministrator(businessId, user.id);
     saveTemplateSettings(businessId, user.id, documentType, settings);
     revalidatePath(`/b/${businessId}/settings/document-templates`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not save template settings" };
+    return { error: actionErrorMessage(error, "Could not save template settings") };
   }
 }
 
 async function requireTemplateAdmin(businessId: string) {
-  const { user, access } = await requirePermission(businessId, "settings", "edit");
-  if (access.membership.role !== "administrator") throw new Error("Administrator access is required.");
+  const { user } = await requirePermission(businessId, "settings", "edit");
+  assertBusinessAdministrator(businessId, user.id);
   return user;
 }
 
@@ -38,7 +38,7 @@ export async function revertToSharedTemplateAction(businessId: string, documentT
     revalidatePath(`/b/${businessId}/settings/document-templates`);
     return {};
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not change the design." };
+    return { error: actionErrorMessage(error, "Could not change the design.") };
   }
 }
 
@@ -50,6 +50,6 @@ export async function applyInvoiceDesignToAllAction(businessId: string): Promise
     revalidatePath(`/b/${businessId}/settings/document-templates`);
     return { reset };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not apply the design." };
+    return { error: actionErrorMessage(error, "Could not apply the design.") };
   }
 }

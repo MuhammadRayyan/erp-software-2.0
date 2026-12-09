@@ -19,24 +19,19 @@ import { requireSuperAdminForAction } from "@/core/auth/session";
 import { unarchiveBusiness } from "@/core/businesses/business-service";
 import { getSystemDb, getSystemSqlite } from "@/core/db/system";
 import { businesses, systemLogs } from "@/core/db/system-schema";
+import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 
-export type ActionResult<T = unknown> = {
-  success?: boolean;
-  data?: T;
-  error?: string;
-  newStatus?: "active" | "suspended";
-};
 
 export async function createTenantAction(
   rawInput: CreateTenantInput
-): Promise<ActionResult<{ id: string; email: string; name: string; invite?: { link: string; emailSent: boolean; emailError?: string } }>> {
+): Promise<ActionResult<{ data: { id: string; email: string; name: string; invite?: { link: string; emailSent: boolean; emailError?: string } } }>> {
   try {
     const superAdmin = await requireSuperAdminForAction();
     const result = await createTenantAccount(rawInput, superAdmin.id);
     revalidatePath("/admin");
-    return { success: true, data: result };
+    return { data: result };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Failed to create tenant account." };
+    return { error: actionErrorMessage(err, "Failed to create tenant account.") };
   }
 }
 
@@ -49,24 +44,24 @@ export async function updateTenantQuotasAction(
     updateTenantQuotas(tenantUserId, quotas, superAdmin.id);
     revalidatePath("/admin");
     revalidatePath(`/admin/tenants/${tenantUserId}`);
-    return { success: true };
+    return {};
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Failed to update tenant quotas." };
+    return { error: actionErrorMessage(err, "Failed to update tenant quotas.") };
   }
 }
 
 export async function toggleTenantSuspensionAction(
   tenantUserId: string,
   targetStatus: "active" | "suspended"
-): Promise<ActionResult> {
+): Promise<ActionResult<{ newStatus: "active" | "suspended" }>> {
   try {
     const superAdmin = await requireSuperAdminForAction();
     const res = toggleTenantSuspension(tenantUserId, targetStatus, superAdmin.id);
     revalidatePath("/admin");
     revalidatePath(`/admin/tenants/${tenantUserId}`);
-    return { success: true, newStatus: res.newStatus };
+    return { newStatus: res.newStatus };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Failed to toggle tenant suspension." };
+    return { error: actionErrorMessage(err, "Failed to toggle tenant suspension.") };
   }
 }
 
@@ -79,21 +74,21 @@ export async function resetTenantPasswordAction(
     await resetTenantPassword(tenantUserId, newPassword, superAdmin.id);
     revalidatePath("/admin");
     revalidatePath(`/admin/tenants/${tenantUserId}`);
-    return { success: true };
+    return {};
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Failed to reset password." };
+    return { error: actionErrorMessage(err, "Failed to reset password.") };
   }
 }
 
 export async function toggleBusinessSuspensionAction(
   businessId: string,
   targetStatus: "active" | "suspended"
-): Promise<ActionResult> {
+): Promise<ActionResult<{ newStatus: "active" | "suspended" }>> {
   let superAdmin: Awaited<ReturnType<typeof requireSuperAdminForAction>>;
   try {
     superAdmin = await requireSuperAdminForAction();
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Not allowed." };
+    return { error: actionErrorMessage(err, "Not allowed.") };
   }
 
   if (!businessId) {
@@ -130,7 +125,7 @@ export async function toggleBusinessSuspensionAction(
         .run();
     })();
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Failed to update business status." };
+    return { error: actionErrorMessage(err, "Failed to update business status.") };
   }
 
   revalidatePath("/admin");
@@ -138,7 +133,7 @@ export async function toggleBusinessSuspensionAction(
   revalidatePath("/businesses");
   revalidatePath(`/b/${businessId}`);
 
-  return { success: true, newStatus: targetStatus };
+  return { newStatus: targetStatus };
 }
 
 export async function updateTenantModulesAction(tenantUserId: string, modules: string[]): Promise<ActionResult> {
@@ -147,9 +142,9 @@ export async function updateTenantModulesAction(tenantUserId: string, modules: s
     updateTenantModules(tenantUserId, modules, superAdmin.id);
     revalidatePath("/admin");
     revalidatePath(`/admin/tenants/${tenantUserId}`);
-    return { success: true };
+    return {};
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Could not update module access." };
+    return { error: actionErrorMessage(err, "Could not update module access.") };
   }
 }
 
@@ -170,9 +165,9 @@ export async function unarchiveBusinessAction(businessId: string): Promise<Actio
       .run();
     revalidatePath("/admin");
     revalidatePath("/businesses");
-    return { success: true };
+    return {};
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Could not restore business." };
+    return { error: actionErrorMessage(err, "Could not restore business.") };
   }
 }
 
@@ -180,9 +175,9 @@ export async function resendAccountInviteAction(tenantUserId: string) {
   try {
     const superAdmin = await requireSuperAdminForAction();
     const result = await resendAccountInvite(tenantUserId, superAdmin.id);
-    return { success: true, data: result };
+    return { data: result };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Could not send the invite." };
+    return { error: actionErrorMessage(err, "Could not send the invite.") };
   }
 }
 
@@ -190,9 +185,9 @@ export async function sendAccountPasswordResetAction(tenantUserId: string) {
   try {
     const superAdmin = await requireSuperAdminForAction();
     const result = await sendAccountPasswordReset(tenantUserId, superAdmin.id);
-    return { success: true, data: result };
+    return { data: result };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Could not send the reset link." };
+    return { error: actionErrorMessage(err, "Could not send the reset link.") };
   }
 }
 
@@ -201,18 +196,19 @@ export async function savePlatformEmailAction(input: PlatformEmailInput) {
     const superAdmin = await requireSuperAdminForAction();
     const view = savePlatformEmail(input, superAdmin.id);
     revalidatePath("/admin/settings");
-    return { success: true, data: view };
+    return { data: view };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Could not save platform email." };
+    return { error: actionErrorMessage(err, "Could not save platform email.") };
   }
 }
 
 export async function testPlatformEmailAction(input: PlatformEmailInput, recipient: string) {
   try {
     const superAdmin = await requireSuperAdminForAction();
-    return await testPlatformEmail(input, recipient, superAdmin.id);
+    const result = await testPlatformEmail(input, recipient, superAdmin.id);
+    return result.success ? { message: result.message } : { error: result.error, stage: result.stage, detail: result.detail };
   } catch (err) {
-    return { success: false as const, error: err instanceof Error ? err.message : "Test failed.", stage: "server" as const, detail: "" };
+    return { error: actionErrorMessage(err, "Test failed."), stage: "server" as const, detail: "" };
   }
 }
 
@@ -222,9 +218,9 @@ export async function addPlatformAdminAction(input: { name: string; email: strin
     const result = await addPlatformAdmin(input, superAdmin.id);
     revalidatePath("/admin/admins");
     revalidatePath("/admin");
-    return { success: true, data: result };
+    return { data: result };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Could not add the admin." };
+    return { error: actionErrorMessage(err, "Could not add the admin.") };
   }
 }
 
@@ -233,17 +229,17 @@ export async function removePlatformAdminAction(userId: string) {
     const superAdmin = await requireSuperAdminForAction();
     removePlatformAdmin(userId, superAdmin.id);
     revalidatePath("/admin/admins");
-    return { success: true };
+    return {};
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Could not remove the admin." };
+    return { error: actionErrorMessage(err, "Could not remove the admin.") };
   }
 }
 
 export async function resendPlatformAdminInviteAction(userId: string) {
   try {
     const superAdmin = await requireSuperAdminForAction();
-    return { success: true, data: await resendPlatformAdminInvite(userId, superAdmin.id) };
+    return { data: await resendPlatformAdminInvite(userId, superAdmin.id) };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "Could not send the invite." };
+    return { error: actionErrorMessage(err, "Could not send the invite.") };
   }
 }

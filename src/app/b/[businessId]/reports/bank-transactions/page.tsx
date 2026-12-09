@@ -1,3 +1,5 @@
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,8 +13,8 @@ import { Select } from "@/components/ui/select";
 const SOURCE_OPTIONS = [
   { value: "", label: "All sources" },
   { value: "receipt", label: "Receipts" },
-  { value: "supplier_payment", label: "Supplier Payments" },
-  { value: "bank_transaction", label: "Bank Transactions" },
+  { value: "supplier_payment", label: "Supplier payments" },
+  { value: "bank_transaction", label: "Bank transactions" },
   { value: "bank_transfer", label: "Transfers" },
 ];
 
@@ -22,11 +24,13 @@ const RECONCILED_OPTIONS = [
   { value: "no", label: "No" },
 ];
 import { BackLink } from "@/components/back-link";
-import { parsePageParam, parsePageSizeParam } from "@/lib/params";
+import { parsePageParam } from "@/lib/params";
+import { sanitizePageSize } from "@/lib/list-query-params";
 import { ListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
+import { Label } from "@/components/ui/label";
 
-export const metadata = { title: "Bank Transactions Report" };
+export const metadata = { title: "Bank transactions report" };
 
 export default async function BankTransactionsReportPage({
   params,
@@ -52,7 +56,7 @@ export default async function BankTransactionsReportPage({
   const allRows = getAllBankTransactionsReport(businessId, user.id, filters);
 
   const page = parsePageParam(filters.page) ?? 1;
-  const pageSize = parsePageSizeParam(filters.pageSize, 100);
+  const pageSize = sanitizePageSize(Number(filters.pageSize), 100);
   const total = allRows.length;
   const maxPage = Math.max(1, Math.ceil(total / pageSize));
   const effectivePage = Math.min(page, maxPage);
@@ -87,30 +91,24 @@ export default async function BankTransactionsReportPage({
     <div className="page-container">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
       
-      <div className="page-header flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="page-title">Bank Transactions</h1>
-          <p className="page-description">
-            Money in and out of your bank and cash accounts: receipts, payments, transactions and transfers.
-          </p>
-        </div>
+      <PageHeader title="Bank transactions" description="Money in and out of your bank and cash accounts: receipts, payments, transactions and transfers.">
         <ExportCsvButton 
           filename={`bank-transactions-${getBusinessTodayIso()}.csv`} 
           columns={csvColumns} 
           data={csvData} 
         />
-      </div>
+      </PageHeader>
 
       <form className="mb-3 flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-xs text-muted-foreground">
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Date from
           <Input name="dateFrom" type="date" defaultValue={filters.dateFrom} className="mt-1 w-40 text-foreground" />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Date to
           <Input name="dateTo" type="date" defaultValue={filters.dateTo} className="mt-1 w-40 text-foreground" />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Account
           <Select searchable
             key={filters.bankAccountId ?? ""}
@@ -120,8 +118,8 @@ export default async function BankTransactionsReportPage({
             options={[{ value: "", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]}
             className="mt-1 min-w-48 text-foreground"
           />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Source
           <Select
             key={filters.sourceType ?? ""}
@@ -131,8 +129,8 @@ export default async function BankTransactionsReportPage({
             options={SOURCE_OPTIONS}
             className="mt-1 min-w-44 text-foreground"
           />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Reconciled
           <Select
             key={filters.reconciled ?? ""}
@@ -142,7 +140,7 @@ export default async function BankTransactionsReportPage({
             options={RECONCILED_OPTIONS}
             className="mt-1 min-w-36 text-foreground"
           />
-        </label>
+        </Label>
         <Button type="submit" variant="secondary">Apply</Button>
       </form>
 
@@ -157,8 +155,8 @@ export default async function BankTransactionsReportPage({
                   <th>Source</th>
                   <th>Reference</th>
                   <th>Description</th>
-                  <th className="text-right!">Money In</th>
-                  <th className="text-right!">Money Out</th>
+                  <th className="text-right!">Money in</th>
+                  <th className="text-right!">Money out</th>
                   <th className="text-right!">Balance</th>
                   <th>Reconciled</th>
                 </tr>
@@ -198,10 +196,7 @@ export default async function BankTransactionsReportPage({
           )}
         </div>
       ) : (
-        <div className="rounded-lg border border-border bg-surface py-10 text-center">
-          <p className="font-medium">No bank activity for these filters</p>
-          <p className="mt-1 text-sm text-muted-foreground">Adjust the account, date, source, or reconciliation filter.</p>
-        </div>
+        <EmptyState title="No bank activity for these filters" description="Adjust the account, date, source, or reconciliation filter." />
       )}
     </div>
   );

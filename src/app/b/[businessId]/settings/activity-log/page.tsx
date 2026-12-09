@@ -44,7 +44,7 @@ export default async function ActivityLogPage({
   return (
     <SettingsShell
       businessId={businessId}
-      title={isAdmin ? "Activity & Audit Log" : "My Activity Log"}
+      title={isAdmin ? "Activity & audit log" : "My activity log"}
       description={
         isAdmin
           ? "Inspect actions, transactions, postings, and audit trails across all workspace members."

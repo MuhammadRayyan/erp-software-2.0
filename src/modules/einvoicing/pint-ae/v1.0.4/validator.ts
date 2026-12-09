@@ -16,7 +16,7 @@ export type ValidationResult = {
   issues: ValidationIssue[];
 };
 
-export { pintAe104ArtefactsAvailable, pintAe104ArtefactsDir };
+export { pintAe104ArtefactsAvailable };
 
 function decodeXml(value: string) {
   return value

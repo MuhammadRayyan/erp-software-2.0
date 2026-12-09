@@ -40,6 +40,7 @@ import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { addDaysIso, isDateOnly } from "@/core/dates";
 
 type AccountOption = { id: string; name: string };
 type TaxOption = {
@@ -285,16 +286,12 @@ export function PurchaseInvoiceForm({
                       }
                       if (typeof supplier?.paymentTermsDays === "number") {
                         const baseDate = invoiceDate || getBusinessTodayIso();
-                        const d = new Date(baseDate);
-                        if (!Number.isNaN(d.valueOf())) {
-                          d.setDate(d.getDate() + supplier.paymentTermsDays);
-                          setValue("dueDate", d.toISOString().slice(0, 10));
-                        }
+                        if (isDateOnly(baseDate)) setValue("dueDate", addDaysIso(baseDate, supplier.paymentTermsDays));
                       }
                     }
                   }}
                   placeholder="Choose a supplier…"
-                  searchPlaceholder="Search supplier..."
+                  searchPlaceholder="Search supplier…"
                 />
               )}
             />
@@ -339,7 +336,7 @@ export function PurchaseInvoiceForm({
                   allowClear
                   clearLabel="No linked order"
                   placeholder="No linked order"
-                  searchPlaceholder="Search purchase order..."
+                  searchPlaceholder="Search purchase order…"
                 />
               )}
             />
@@ -355,11 +352,7 @@ export function PurchaseInvoiceForm({
                   if (documentStatus === "draft") {
                     const supplier = supplierList.find((s) => s.id === supplierId);
                     if (typeof supplier?.paymentTermsDays === "number" && event.target.value) {
-                      const d = new Date(event.target.value);
-                      if (!Number.isNaN(d.valueOf())) {
-                        d.setDate(d.getDate() + supplier.paymentTermsDays);
-                        setValue("dueDate", d.toISOString().slice(0, 10));
-                      }
+                      if (isDateOnly(event.target.value)) setValue("dueDate", addDaysIso(event.target.value, supplier.paymentTermsDays));
                     }
                   }
                 },
@@ -408,7 +401,7 @@ export function PurchaseInvoiceForm({
                   allowClear
                   clearLabel="No project"
                   placeholder="No project"
-                  searchPlaceholder="Search project..."
+                  searchPlaceholder="Search project…"
                 />
               )}
             />

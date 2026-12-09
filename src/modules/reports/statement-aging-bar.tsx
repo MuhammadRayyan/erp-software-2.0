@@ -17,27 +17,27 @@ export function StatementAgingBar({
 
   const buckets = [
     {
-      label: "Current (Not Due)",
+      label: "Current (not due)",
       amountMinor: aging.currentMinor,
       tone: "neutral",
     },
     {
-      label: "1 – 30 Days",
+      label: "1 – 30 days",
       amountMinor: aging.days30Minor,
       tone: aging.days30Minor > 0 ? "warning" : "neutral",
     },
     {
-      label: "31 – 60 Days",
+      label: "31 – 60 days",
       amountMinor: aging.days60Minor,
       tone: aging.days60Minor > 0 ? "warning" : "neutral",
     },
     {
-      label: "61 – 90 Days",
+      label: "61 – 90 days",
       amountMinor: aging.days90Minor,
       tone: aging.days90Minor > 0 ? "danger" : "neutral",
     },
     {
-      label: "90+ Days",
+      label: "90+ days",
       amountMinor: aging.days90PlusMinor,
       tone: aging.days90PlusMinor > 0 ? "danger" : "neutral",
     },
@@ -48,7 +48,7 @@ export function StatementAgingBar({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
         <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase text-muted-foreground">
           <Clock className="size-3.5 text-primary" aria-hidden />
-          <span>Aging Analysis ({isCustomer ? "Receivables" : "Payables"})</span>
+          <span>Aging analysis ({isCustomer ? "Receivables" : "Payables"})</span>
         </div>
         <span className="text-xs text-muted-foreground">
           As of <span className="font-medium text-foreground">{formatDate(aging.asOfDate)}</span>
@@ -77,7 +77,7 @@ export function StatementAgingBar({
 
         <div className="flex flex-col rounded-md border border-primary/30 bg-primary/5 p-2.5">
           <span className="text-[11px] font-medium text-primary">
-            {isCustomer ? "Total Outstanding" : "Total Payable"}
+            {isCustomer ? "Total outstanding" : "Total payable"}
           </span>
           <span className="mt-1 text-sm font-bold tabular-nums text-primary">
             {formatMoney(aging.totalMinor, currency)}

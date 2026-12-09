@@ -1,7 +1,5 @@
 import { escapeCsvCell } from "./csv-utils";
 
-export { escapeCsvCell, formatCsv } from "./csv-utils";
-
 export type CsvColumn<T = any> = {
   header: string;
   accessorKey?: string;

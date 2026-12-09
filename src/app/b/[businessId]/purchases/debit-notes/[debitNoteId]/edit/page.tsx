@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
@@ -31,10 +32,9 @@ export default async function EditDebitNotePage({
   if (record.note.documentStatus === "void") {
     return (
       <div className="page-container">
-        <h1 className="page-title">Void Debit Note</h1>
-        <p className="page-description">Void debit notes are retained for history and cannot be edited.</p>
-        <Button asChild className="mt-5">
-          <Link href={`/b/${businessId}/purchases/debit-notes/${debitNoteId}`}>Return to Debit Note</Link>
+        <PageHeader title="Void debit note" description="Void debit notes are retained for history and cannot be edited." />
+        <Button asChild>
+          <Link href={`/b/${businessId}/purchases/debit-notes/${debitNoteId}`}>Return to debit note</Link>
         </Button>
       </div>
     );
@@ -57,14 +57,12 @@ export default async function EditDebitNotePage({
       <Breadcrumbs
         businessId={businessId}
         items={[
-          { label: "Debit Notes", href: `/b/${businessId}/purchases/debit-notes` },
+          { label: "Debit notes", href: `/b/${businessId}/purchases/debit-notes` },
           { label: record.note.debitNoteNumber, href: `/b/${businessId}/purchases/debit-notes/${debitNoteId}` },
           { label: "Edit" },
         ]}
       />
-      <div className="mb-7">
-        <h1 className="page-title">Edit Debit Note</h1>
-      </div>
+      <PageHeader title="Edit debit note" />
       <DebitNoteForm termsOptions={termsOptions}
         businessId={businessId}
         noteId={debitNoteId}

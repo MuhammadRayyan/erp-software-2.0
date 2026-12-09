@@ -8,11 +8,13 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
+import { PageHeader } from "@/components/page-header";
 import { postPayslipAction, voidPayslipAction } from "@/modules/payroll/actions/payroll-actions";
 
 interface PayslipActionsBarProps {
   businessId: string;
   payslipId: string;
+  payslipNumber: string;
   status: "draft" | "posted" | "void";
   journalEntryId?: string | null;
 }
@@ -20,6 +22,7 @@ interface PayslipActionsBarProps {
 export function PayslipActionsBar({
   businessId,
   payslipId,
+  payslipNumber,
   status,
   journalEntryId,
 }: PayslipActionsBarProps) {
@@ -34,7 +37,7 @@ export function PayslipActionsBar({
       if (res.error) {
         toast.error(res.error);
       } else {
-        toast.success("Payslip successfully posted to General Ledger.");
+        toast.success("Payslip successfully posted to general ledger.");
         router.refresh();
       }
     } catch {
@@ -48,7 +51,7 @@ export function PayslipActionsBar({
     ask({
       title: "Void payslip?",
       description:
-        "Are you sure you want to void this payslip? This will reverse the General Ledger journal entry.",
+        "Are you sure you want to void this payslip? This will reverse the general ledger journal entry.",
       confirmLabel: "Void payslip",
       tone: "danger",
       onConfirm: async () => {
@@ -71,20 +74,24 @@ export function PayslipActionsBar({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="flex items-center gap-2">
-          <StatusBadge status={status} />
-          {journalEntryId && (
-            <Link
-              href={`/b/${businessId}/accounting/journal/${journalEntryId}`}
-              className="text-xs text-primary hover:underline ml-2"
-            >
-              View General Ledger Entry
-            </Link>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
+      <PageHeader
+        className="print:hidden!"
+        title={payslipNumber}
+        titleClassName="tabular"
+        badges={
+          <>
+            <StatusBadge status={status} />
+            {journalEntryId && (
+              <Link
+                href={`/b/${businessId}/accounting/journal/${journalEntryId}`}
+                className="text-xs text-primary hover:underline ml-2"
+              >
+                View general ledger entry
+              </Link>
+            )}
+          </>
+        }
+      >
           <Button permission={"export"} asChild variant="secondary" size="sm" className="h-8">
             <a href={pdfUrl} target="_blank" rel="noopener noreferrer">
               <Download className="size-3.5" /> Download PDF
@@ -99,7 +106,7 @@ export function PayslipActionsBar({
                 </Link>
               </Button>
               <Button permission={"post"} size="sm" onClick={handlePost} loading={loading} className="h-8">
-                <CheckCircle2 className="size-3.5" /> Post to Ledger
+                <CheckCircle2 className="size-3.5" /> Post to ledger
               </Button>
             </>
           )}
@@ -113,11 +120,10 @@ export function PayslipActionsBar({
               disabled={loading}
               className="h-8 text-danger hover:bg-danger/10 border-danger/30"
             >
-              <Ban className="size-3.5" /> Void / Unpost
+              <Ban className="size-3.5" /> Void / unpost
             </Button>
           )}
-        </div>
-      </div>
+      </PageHeader>
       {dialog}
     </>
   );

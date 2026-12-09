@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 
-export const QUANTITY_SCALE = 10_000n;
+const QUANTITY_SCALE = 10_000n;
 
 function toSafeNumber(value: bigint, label: string) {
   const result = Number(value);
