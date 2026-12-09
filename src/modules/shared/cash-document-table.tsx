@@ -46,7 +46,7 @@ export type CashDocumentBatchConfig<TRow> = {
 
 const CASH_DOC_STATUS_LABELS: Record<string, string> = {
   posted: "Posted",
-  pending_approval: "Pending Approval",
+  pending_approval: "Pending approval",
   draft: "Draft",
   void: "Void",
 };
@@ -54,7 +54,7 @@ const CASH_DOC_STATUS_LABELS: Record<string, string> = {
 const CASH_DOC_STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
   { value: "posted", label: "Posted" },
-  { value: "pending_approval", label: "Pending Approval" },
+  { value: "pending_approval", label: "Pending approval" },
   { value: "draft", label: "Draft" },
   { value: "void", label: "Void" },
 ];
@@ -266,9 +266,9 @@ export function CashDocumentTable<TRow extends { id: string }>({
             totalCount={summary.unfilteredTotal}
             itemLabel={itemLabel}
             metrics={[
-              { label: "Total Amount", value: totalAmountStr, tone: "primary" },
+              { label: "Total amount", value: totalAmountStr, tone: "primary" },
               {
-                label: "Base Equivalent",
+                label: "Base equivalent",
                 value: formatMoney(summary.totalBaseAmountMinor, baseCurrency),
                 tone: "default",
               },

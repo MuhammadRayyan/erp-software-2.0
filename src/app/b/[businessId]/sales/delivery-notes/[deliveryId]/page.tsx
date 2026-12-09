@@ -34,7 +34,7 @@ export default async function DeliveryNoteViewPage({
     ...(d.sales_invoice_id
       ? [{
           key: "invoice",
-          label: "Sales Invoice",
+          label: "Sales invoice",
           documentNumber: String(d.invoice_number),
           href: `/b/${businessId}/sales/invoices/${String(d.sales_invoice_id)}`,
           state: "completed" as const,
@@ -42,7 +42,7 @@ export default async function DeliveryNoteViewPage({
       : []),
     {
       key: "delivery",
-      label: "Delivery Note",
+      label: "Delivery note",
       documentNumber: String(d.delivery_number),
       statusLabel: status,
       state: "current" as const,
@@ -124,7 +124,7 @@ export default async function DeliveryNoteViewPage({
         <article className="rounded-lg border border-border bg-surface-raised p-5 sm:p-7">
           <dl className="grid gap-3 border-b border-border pb-5 text-sm sm:grid-cols-4">
             <div>
-              <dt className="text-xs text-muted-foreground">Sales Invoice</dt>
+              <dt className="text-xs text-muted-foreground">Sales invoice</dt>
               <dd className="mt-1">
                 {d.sales_invoice_id ? (
                   <Link

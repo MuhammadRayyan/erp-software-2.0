@@ -18,8 +18,8 @@ import { type PayslipItemRecord } from "@/modules/payroll/services/payroll-servi
 import { savePayslipItemAction } from "@/modules/payroll/actions/payroll-actions";
 
 const ITEM_TYPE_OPTIONS = [
-  { value: "earnings", label: "Earnings (Addition)" },
-  { value: "deduction", label: "Deduction (Subtraction)" },
+  { value: "earnings", label: "Earnings (addition)" },
+  { value: "deduction", label: "Deduction (subtraction)" },
 ];
 
 interface ItemDialogProps {
@@ -107,7 +107,7 @@ export function ItemDialog({
       <DialogContent className="max-w-lg">
         <DialogTitle>{isEdit ? "Edit payslip item" : "New payslip item"}</DialogTitle>
         <DialogDescription>
-          Predefined earnings or deductions linked to your General Ledger Chart of Accounts.
+          Predefined earnings or deductions linked to your general ledger chart of accounts.
         </DialogDescription>
 
         {error && (
@@ -118,7 +118,7 @@ export function ItemDialog({
 
         <form key={`${item?.id ?? "new"}-${open}`} onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
           <div className="space-y-1.5">
-            <Label htmlFor="name" required>Item Name</Label>
+            <Label htmlFor="name" required>Item name</Label>
             <Input
               id="name"
               name="name"
@@ -133,22 +133,22 @@ export function ItemDialog({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="type" required>Item Type</Label>
+              <Label htmlFor="type" required>Item type</Label>
               <Select
                 id="type"
                 name="type"
-                ariaLabel="Item Type"
+                ariaLabel="Item type"
                 defaultValue={item?.type || "earnings"}
                 options={ITEM_TYPE_OPTIONS}
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="accountId" required>GL Account</Label>
+              <Label htmlFor="accountId" required>GL account</Label>
               <Select searchable
                 id="accountId"
                 name="accountId"
-                ariaLabel="GL Account"
+                ariaLabel="GL account"
                 defaultValue={
                   // Like a native select: an id missing from the list falls back to the first account.
                   [item?.accountId || "acct-salaries-expense-6100"].find((id) => accounts.some((acct) => acct.id === id)) ?? accounts[0]?.id ?? ""
@@ -161,7 +161,7 @@ export function ItemDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="description">Default Description / Note</Label>
+            <Label htmlFor="description">Default description / note</Label>
             <Input
               id="description"
               name="description"

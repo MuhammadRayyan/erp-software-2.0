@@ -57,20 +57,20 @@ export function BatchEmailModal({
     const toastId = toast.loading(`Sending ${count} ${plural(count)}…`);
     batchSendDocumentEmailsAction(businessId, "sales-invoice", ids, { customNote: note, attachPdf })
       .then((result) => {
-        const sentEmails = { label: "Sent Emails", onClick: () => router.push(`/b/${businessId}/emails`) };
+        const sentEmails = { label: "Sent emails", onClick: () => router.push(`/b/${businessId}/emails`) };
         if (result.failedCount === 0 && result.skippedCount === 0) {
           toast.success(`${result.sentCount} ${plural(result.sentCount)} sent`, { id: toastId, action: sentEmails });
         } else if (result.sentCount > 0) {
           toast.warning(`${result.sentCount} sent, ${result.failedCount + result.skippedCount} not sent`, {
             id: toastId,
-            description: "Open Sent Emails to see which ones failed and why.",
+            description: "Open Sent emails to see which ones failed and why.",
             duration: 15_000,
             action: sentEmails,
           });
         } else {
           toast.error(`No invoices were sent`, {
             id: toastId,
-            description: result.errors[0]?.error ?? "Open Sent Emails to see why.",
+            description: result.errors[0]?.error ?? "Open Sent emails to see why.",
             duration: 15_000,
             action: sentEmails,
           });
@@ -83,7 +83,7 @@ export function BatchEmailModal({
       .catch(() => {
         toast.error("Sending was interrupted", {
           id: toastId,
-          description: "Some invoices may have been sent. Check Sent Emails before trying again.",
+          description: "Some invoices may have been sent. Check Sent emails before trying again.",
           duration: 15_000,
         });
       });

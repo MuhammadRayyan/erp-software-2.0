@@ -9,8 +9,8 @@ test("warehouse users see a useful permission state and no financial data", asyn
   await page.goto(`/b/${businessId()}/overview`);
   await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Module access required" })).toBeVisible();
-  await expect(page.getByText("Posted Sales", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Bank & Cash", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Posted sales", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Bank & cash", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Recent Invoices" })).toHaveCount(0);
 });
 

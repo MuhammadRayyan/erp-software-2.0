@@ -107,7 +107,7 @@ export function ProjectTable({
           if (!name && coCount === 0) return <span className="text-muted-foreground">—</span>;
           return (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span>{name ?? "Multiple Clients"}</span>
+              <span>{name ?? "Multiple clients"}</span>
               {coCount > 0 && (
                 <span
                   title={coNames ? `Co-clients: ${coNames}` : `${coCount} co-clients`}
@@ -175,27 +175,27 @@ export function ProjectTable({
                 <DropdownMenuContent align="end" className="w-52">
                   <DropdownMenuItem permission="edit" asChild>
                     <Link href={`/b/${prj.businessId}/projects/${prj.id}/edit`}>
-                      <FileEdit className="size-4 text-muted-foreground" /> Edit Project
+                      <FileEdit className="size-4 text-muted-foreground" /> Edit project
                     </Link>
                   </DropdownMenuItem>
                   {canEditProject && hasSecondaryActions && <DropdownMenuSeparator />}
                   {canCreateSales && (
                     <DropdownMenuItem permission="create" permissionModule="sales" asChild>
                       <Link href={`/b/${prj.businessId}/sales/invoices/new?projectId=${prj.id}`}>
-                        <ReceiptText className="size-4 text-muted-foreground" /> New Invoice
+                        <ReceiptText className="size-4 text-muted-foreground" /> New invoice
                       </Link>
                     </DropdownMenuItem>
                   )}
                   {canCreatePurchases && (
                     <DropdownMenuItem permission="create" permissionModule="purchases" asChild>
                       <Link href={`/b/${prj.businessId}/purchases/invoices/new?projectId=${prj.id}`}>
-                        <FileInput className="size-4 text-muted-foreground" /> New Bill
+                        <FileInput className="size-4 text-muted-foreground" /> New bill
                       </Link>
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem permission="view" permissionModule="reports" asChild>
                     <Link href={`/b/${prj.businessId}/reports/project-profitability?projectId=${prj.id}`}>
-                      <BarChart3 className="size-4 text-muted-foreground" /> Profitability Report
+                      <BarChart3 className="size-4 text-muted-foreground" /> Profitability report
                     </Link>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -226,7 +226,7 @@ export function ProjectTable({
 
   const clearFilters = resetFilters;
   const hasActiveFilter = Boolean(customerId || status || query || fromDate || toDate);
-  const statusLabel = (s: string) => s === "draft" ? "Draft" : s === "active" ? "Active" : s === "on_hold" ? "On Hold" : s === "completed" ? "Completed" : s === "cancelled" ? "Cancelled" : s;
+  const statusLabel = (s: string) => s === "draft" ? "Draft" : s === "active" ? "Active" : s === "on_hold" ? "On hold" : s === "completed" ? "Completed" : s === "cancelled" ? "Cancelled" : s;
 
   const totalRevenue = useMemo(() => rows.reduce((sum, r) => sum + (r.revenueMinor ?? 0), 0), [rows]);
   const totalCost = useMemo(() => rows.reduce((sum, r) => sum + (r.costMinor ?? 0), 0), [rows]);
@@ -259,7 +259,7 @@ export function ProjectTable({
           { value: "", label: "All statuses" },
           { value: "draft", label: "Draft" },
           { value: "active", label: "Active" },
-          { value: "on_hold", label: "On Hold" },
+          { value: "on_hold", label: "On hold" },
           { value: "completed", label: "Completed" },
           { value: "cancelled", label: "Cancelled" },
         ]}
@@ -314,7 +314,7 @@ export function ProjectTable({
           metrics={[
             { label: "Revenue", value: formatMoney(totalRevenue, currency) },
             { label: "Cost", value: formatMoney(totalCost, currency) },
-            { label: "Net Profit", value: formatMoney(totalProfit, currency), tone: totalProfit < 0 ? "danger" : "primary" },
+            { label: "Net profit", value: formatMoney(totalProfit, currency), tone: totalProfit < 0 ? "danger" : "primary" },
           ]}
         />
       )}

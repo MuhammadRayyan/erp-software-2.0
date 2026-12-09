@@ -126,7 +126,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await page.goto(`/b/${f.businessId}/sales/receipts/new`);
     await selectComboboxByIndex(page, page.getByLabel(/^Customer\*?$/), 1);
     await expect(page.getByRole("button", { name: /Auto-Allocate FIFO/i })).toBeVisible();
-    await page.getByLabel(/^Amount Received/).fill("140.00");
+    await page.getByLabel(/^Amount received/).fill("140.00");
     await page.getByRole("button", { name: /Auto-Allocate FIFO/i }).click();
 
     await expect(page.getByText("Allocated to Invoices")).toBeVisible();

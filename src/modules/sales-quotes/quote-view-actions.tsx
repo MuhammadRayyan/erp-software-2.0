@@ -40,7 +40,7 @@ export function SalesQuoteViewActions({
       documentId={quoteId}
       documentNumber={quoteNumber}
       kind="sales-quote"
-      documentType="Sales Quote"
+      documentType="Sales quote"
       basePath="/sales/quotes"
       editable={status === "draft" || status === "sent"}
       emailDefaults={emailDefaults}
@@ -50,7 +50,7 @@ export function SalesQuoteViewActions({
         (status === "sent" || status === "accepted") && !madeInto && canCreate ? (
           <DropdownMenuItem permission="create" asChild>
             <Link href={`${b}/sales/invoices/new?quoteId=${quoteId}`}>
-              <ReceiptText className="size-4" /> Convert to Invoice
+              <ReceiptText className="size-4" /> Convert to invoice
             </Link>
           </DropdownMenuItem>
         ) : undefined
@@ -73,7 +73,7 @@ export function SalesQuoteViewActions({
         success: "Draft sales quote deleted.",
       } : undefined}
       issue={status === "draft" && canApprove ? {
-        label: "Issue Quote",
+        label: "Issue quote",
         icon: Send,
         permission: "approve",
         run: () => issueSalesQuoteAction(businessId, quoteId),
@@ -94,7 +94,7 @@ export function SalesQuoteViewActions({
         : undefined
       }
       convert={status === "sent" && canCreate ? {
-        label: "Convert to Order",
+        label: "Convert to order",
         run: async () => {
           const result = await convertSalesQuoteToOrderAction(businessId, quoteId);
           return { error: result.error, href: result.orderId ? `${b}/sales/orders/${result.orderId}` : undefined };

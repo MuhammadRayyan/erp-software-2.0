@@ -102,7 +102,7 @@ export function DeliveryNoteForm({
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Delivery details</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Posting reduces stock and records Cost of Sales. It does not create Accounts
+          Posting reduces stock and records cost of sales. It does not create accounts
           Receivable.
         </p>
         <div className="mt-5 grid gap-5 md:grid-cols-3">
@@ -153,7 +153,7 @@ export function DeliveryNoteForm({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="salesInvoiceId">
-              Sales Invoice <span className="font-normal text-muted-foreground">(optional)</span>
+              Sales invoice <span className="font-normal text-muted-foreground">(optional)</span>
             </Label>
             <Controller
               control={control}
@@ -231,7 +231,7 @@ export function DeliveryNoteForm({
               onClick={() => setShowProjects((value) => !value)}
             >
               <Columns3 className="size-4" />
-              {showProjects ? "Hide line Projects" : "Show Project per line"}
+              {showProjects ? "Hide line projects" : "Show project per line"}
             </Button>
             <Button press
               type="button"
@@ -255,7 +255,7 @@ export function DeliveryNoteForm({
           <table className="data-table w-full">
             <thead>
               <tr>
-                <th className="w-64">Inventory Item</th>
+                <th className="w-64">Inventory item</th>
                 <th>Description</th>
                 <th className="w-32 text-right!">Quantity</th>
                 {showProjects && <th className="w-52">Project override</th>}
@@ -319,8 +319,8 @@ export function DeliveryNoteForm({
                             value={projField.value ?? ""}
                             onValueChange={projField.onChange}
                             allowClear
-                            clearLabel="Use document Project"
-                            placeholder="Use document Project"
+                            clearLabel="Use document project"
+                            placeholder="Use document project"
                             searchPlaceholder="Search projects…"
                             emptyText="No projects found."
                           />
@@ -350,7 +350,7 @@ export function DeliveryNoteForm({
       <DocumentFormFooter cancelHref={deliveryId ? `/b/${businessId}/sales/delivery-notes/${deliveryId}` : `/b/${businessId}/sales/delivery-notes`}>
         {status === "posted" ? (
           <Button permission={["save", "post"]} type="button" loading={isSubmitting} onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}>
-            Update Posted Delivery
+            Update posted delivery
           </Button>
         ) : (
           <div className="flex gap-2">
@@ -358,7 +358,7 @@ export function DeliveryNoteForm({
               Save draft
             </Button>
             <Button permission={["save", "post"]} type="button" loading={isSubmitting} onClick={handleSubmit((values) => save(values, "post"), focusFirstInvalidField)}>
-              Post Delivery
+              Post delivery
             </Button>
           </div>
         )}

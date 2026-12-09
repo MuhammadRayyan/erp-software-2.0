@@ -32,7 +32,7 @@ export default async function GoodsReceiptsPage({
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/goods-receipts/new`}>
-            <Plus className="size-4" /> New Goods Receipt
+            <Plus className="size-4" /> New goods receipt
           </Link>
         </Button>
       </PageHeader>
@@ -47,10 +47,10 @@ export default async function GoodsReceiptsPage({
       ) : (
         <EmptyState
           title="No goods receipts yet"
-          description="Record a supplier receipt from a Purchase Order or directly."
+          description="Record a supplier receipt from a purchase order or directly."
           action={
             <Button permission="create" asChild>
-              <Link href={`/b/${businessId}/purchases/goods-receipts/new`}>Create Goods Receipt</Link>
+              <Link href={`/b/${businessId}/purchases/goods-receipts/new`}>Create goods receipt</Link>
             </Button>
           }
         />

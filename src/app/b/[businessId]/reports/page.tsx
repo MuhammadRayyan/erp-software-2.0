@@ -6,10 +6,10 @@ import { buildSavedReportHref, listSavedReports } from "@/modules/reports/saved-
 
 const groups = [
   {
-    title: "Financial Statements",
+    title: "Financial statements",
     reports: [
-      { title: "Profit & Loss", description: "Income, Cost of Sales, and Expenses for a given period.", path: "/reports/profit-loss", icon: ScrollText },
-      { title: "Balance sheet", description: "Assets, Liabilities, and Equity as of a specific date.", path: "/reports/balance-sheet", icon: Landmark },
+      { title: "Profit & loss", description: "Income, cost of sales, and expenses for a given period.", path: "/reports/profit-loss", icon: ScrollText },
+      { title: "Balance sheet", description: "Assets, liabilities, and equity as of a specific date.", path: "/reports/balance-sheet", icon: Landmark },
       { title: "Cash flow & liquidity forecast", description: "30, 60, and 90-day cash projection modeled on liquid reserves, receivables, and payables commitments.", path: "/reports/cash-flow-forecast", icon: TrendingUp },
     ],
   },
@@ -56,15 +56,15 @@ const bankingGroup = {
   title: "Banking",
   reports: [
     { title: "Bank transactions", description: "GL-linked bank activity with running and reconciliation status.", path: "/reports/bank-transactions", icon: Landmark },
-    { title: "Reconciliation summary", description: "Latest statement, Book Balance, difference, and unmatched activity by account.", path: "/reports/reconciliation-summary", icon: ListChecks },
+    { title: "Reconciliation summary", description: "Latest statement, book balance, difference, and unmatched activity by account.", path: "/reports/reconciliation-summary", icon: ListChecks },
   ],
 };
 
 const taxGroup = {
   title: "Tax",
   reports: [
-    { title: "VAT Return", description: "Explicit-period UAE VAT working papers, reconciliation, review, locks, and snapshots.", path: "/tax/vat", icon: Percent },
-    { title: "VAT transaction detail", description: "Posted tax-detail ledger by date, category, direction, Emirate, source, and party.", path: "/reports/vat-transactions", icon: ScrollText },
+    { title: "VAT return", description: "Explicit-period UAE VAT working papers, reconciliation, review, locks, and snapshots.", path: "/tax/vat", icon: Percent },
+    { title: "VAT transaction detail", description: "Posted tax-detail ledger by date, category, direction, emirate, source, and party.", path: "/reports/vat-transactions", icon: ScrollText },
   ],
 };
 
@@ -80,11 +80,11 @@ export default async function ReportsPage({ params }: { params: Promise<{ busine
   if (access.modules.includes("inventory")) visibleGroups.push(inventoryGroup);
   return (
     <div className="page-container">
-      <PageHeader title="Reports" description="Focused receivables, payables, accounting, Project, Banking, Inventory, and UAE VAT working papers." />
+      <PageHeader title="Reports" description="Focused receivables, payables, accounting, project, banking, inventory, and UAE VAT working papers." />
       <div className="space-y-6">
         {savedViews.length > 0 && (
           <section>
-            <h2 className="mb-2 text-xs font-semibold tracking-[0.1em] text-muted-foreground uppercase">Saved Custom Views</h2>
+            <h2 className="mb-2 text-xs font-semibold tracking-[0.1em] text-muted-foreground uppercase">Saved custom views</h2>
             <div className="data-panel divide-y divide-border">
               {savedViews.map((view) => (
                 <Link

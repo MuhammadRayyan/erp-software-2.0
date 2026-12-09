@@ -35,7 +35,7 @@ export type InventoryLocationRow = {
 };
 
 const COLUMN_LABELS: Record<string, string> = {
-  quantity_micros: "Total Quantity",
+  quantity_micros: "Total quantity",
   value_minor: "Value",
   is_active: "Status",
 };
@@ -109,7 +109,7 @@ export function InventoryLocationTable({
       },
       {
         accessorKey: "quantity_micros",
-        header: "Total Quantity",
+        header: "Total quantity",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
           <span className="money">{formatQuantityMicros(Number(row.original.quantity_micros))}</span>
@@ -213,7 +213,7 @@ export function InventoryLocationTable({
             filteredCount={rows.length}
             totalCount={locations.length}
             itemLabel="locations"
-            metrics={[{ label: "Total Valuation", value: formatMoney(totalValue, currency), tone: "primary" }]}
+            metrics={[{ label: "Total valuation", value: formatMoney(totalValue, currency), tone: "primary" }]}
           />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />

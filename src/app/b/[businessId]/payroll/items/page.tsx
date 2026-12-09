@@ -4,7 +4,7 @@ import { listAccounts } from "@/modules/accounting/services/account-service";
 import { ItemsClient } from "./items-client";
 
 export const metadata = {
-  title: "Payslip Items - Payroll",
+  title: "Payslip items - Payroll",
 };
 
 export default async function PayslipItemsPage({

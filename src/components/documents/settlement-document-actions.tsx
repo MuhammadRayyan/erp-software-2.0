@@ -75,7 +75,7 @@ export function SettlementDocumentViewActions({
         showSubmitOrPost ? (
           <Button permission={mustSubmitForApproval ? "edit" : "post"} loading={submitting} onClick={handleSubmitOrPost}>
             <CheckCircle2 className="size-4" />
-            {mustSubmitForApproval ? "Submit for Approval" : `Post ${config.shortNoun}`}
+            {mustSubmitForApproval ? "Submit for approval" : `Post ${config.shortNoun}`}
           </Button>
         ) : undefined
       }
@@ -98,7 +98,7 @@ export function SettlementDocumentViewActions({
         journalEntryId && canViewAccounting ? (
           <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
             <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}>
-              <BookOpenText className="size-4" /> View Journal Entry
+              <BookOpenText className="size-4" /> View journal entry
             </Link>
           </DropdownMenuItem>
         ) : undefined

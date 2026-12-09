@@ -12,7 +12,7 @@ import { SettingsShell } from "@/components/settings-shell";
 import { SystemHealthClient, type SystemHealthData } from "./system-health-client";
 
 export const metadata = {
-  title: "System Health & Observability",
+  title: "System health & observability",
 };
 
 export default async function SystemHealthPage({
@@ -103,11 +103,11 @@ export default async function SystemHealthPage({
   return (
     <SettingsShell
       businessId={businessId}
-      title="Workspace System Health & Diagnostics"
+      title="Workspace system health & diagnostics"
       description="Database, memory and error tracking for this workspace."
       actions={
         <Button asChild variant="secondary" size="sm">
-          <Link href="/admin/engine-health">Platform Engine Health →</Link>
+          <Link href="/admin/engine-health">Platform engine health →</Link>
         </Button>
       }
     >

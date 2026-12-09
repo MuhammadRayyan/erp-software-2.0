@@ -112,7 +112,7 @@ export function AccountManager({
     <>
       <div className="mb-4 flex items-center justify-end gap-2">
         <DensityToggle businessId={businessId} />
-        <Button permission="create" onClick={() => openEditor()}><Plus className="size-4" /> New Account</Button>
+        <Button permission="create" onClick={() => openEditor()}><Plus className="size-4" /> New account</Button>
       </div>
       <div className="space-y-5">
         {accountTypes.map((type) => {
@@ -137,7 +137,7 @@ export function AccountManager({
                           <Link
                             href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}
                             className="tabular font-medium text-primary hover:underline"
-                            title={`View General Ledger for ${account.name}`}
+                            title={`View general ledger for ${account.name}`}
                           >
                             {formatMoney(account.balanceMinor ?? 0, currency)}
                           </Link>
@@ -150,7 +150,7 @@ export function AccountManager({
                                 <DropdownMenuItem permission="edit" onSelect={() => openEditor(account)}><Pencil className="size-4" /> Edit</DropdownMenuItem>
                                 <DropdownMenuItem permission="view" permissionModule="reports" asChild>
                                   <Link href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}>
-                                    <BookOpenText className="size-4" /> General Ledger
+                                    <BookOpenText className="size-4" /> General ledger
                                   </Link>
                                 </DropdownMenuItem>
                                 {!account.isSystem && canDelete && (

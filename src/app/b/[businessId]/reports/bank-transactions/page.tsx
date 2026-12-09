@@ -29,7 +29,7 @@ import { sanitizePageSize } from "@/lib/list-query-params";
 import { ListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
 
-export const metadata = { title: "Bank Transactions Report" };
+export const metadata = { title: "Bank transactions report" };
 
 export default async function BankTransactionsReportPage({
   params,
@@ -154,8 +154,8 @@ export default async function BankTransactionsReportPage({
                   <th>Source</th>
                   <th>Reference</th>
                   <th>Description</th>
-                  <th className="text-right!">Money In</th>
-                  <th className="text-right!">Money Out</th>
+                  <th className="text-right!">Money in</th>
+                  <th className="text-right!">Money out</th>
                   <th className="text-right!">Balance</th>
                   <th>Reconciled</th>
                 </tr>

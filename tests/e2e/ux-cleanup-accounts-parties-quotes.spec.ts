@@ -88,9 +88,9 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     await expect(page.getByRole("heading", { name })).toBeVisible();
 
     // Detail page: only Edit and Statement, no "· Base" labels.
-    await expect(page.getByRole("link", { name: /New Invoice/ })).toHaveCount(0);
-    await expect(page.getByRole("link", { name: /Record Receipt/ })).toHaveCount(0);
-    await expect(page.getByRole("link", { name: /New Project/ })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /New invoice/ })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Record receipt/ })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /New project/ })).toHaveCount(0);
     await expect(page.getByText(/· Base/)).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Edit", exact: true }).first()).toBeVisible();
 
@@ -111,7 +111,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
       if (!(await page.getByRole("menu").isVisible())) await firstMenu.click();
       await expect(page.getByRole("menu")).toBeVisible({ timeout: 1_000 });
     }).toPass({ timeout: 15_000 });
-    await expect(page.getByRole("menuitem", { name: /New Invoice|New Quote/ })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: /New invoice|New quote/ })).toHaveCount(0);
     await expect(page.getByRole("menuitem", { name: /^(Deactivate|Activate)$/ })).toHaveCount(1);
     await page.keyboard.press("Escape");
   });

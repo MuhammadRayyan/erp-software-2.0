@@ -167,7 +167,7 @@ export function EmployeeDialog({
         <form key={`${employee?.id ?? "new"}-${open}`} onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="name" required>Full Name</Label>
+              <Label htmlFor="name" required>Full name</Label>
               <Input
                 id="name"
                 name="name"
@@ -181,7 +181,7 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="code">Employee Code / ID</Label>
+              <Label htmlFor="code">Employee code / ID</Label>
               <Input
                 id="code"
                 name="code"
@@ -191,7 +191,7 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="joiningDate">Joining Date</Label>
+              <Label htmlFor="joiningDate">Joining date</Label>
               <Input
                 id="joiningDate"
                 name="joiningDate"
@@ -201,7 +201,7 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="designation">Designation / Role</Label>
+              <Label htmlFor="designation">Designation / role</Label>
               <Input
                 id="designation"
                 name="designation"
@@ -221,7 +221,7 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="email">Email Address</Label>
+              <Label htmlFor="email">Email address</Label>
               <Input
                 id="email"
                 name="email"
@@ -235,7 +235,7 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="phone">Phone / Mobile</Label>
+              <Label htmlFor="phone">Phone / mobile</Label>
               <Input
                 id="phone"
                 name="phone"
@@ -245,7 +245,7 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="address">Address / UAE Location</Label>
+              <Label htmlFor="address">Address / UAE location</Label>
               <Input
                 id="address"
                 name="address"
@@ -256,14 +256,14 @@ export function EmployeeDialog({
           </div>
 
           <div className="pt-2 border-t border-border">
-            <h4 className="text-sm font-medium text-foreground mb-1">Standard Monthly Salary Structure</h4>
+            <h4 className="text-sm font-medium text-foreground mb-1">Standard monthly salary structure</h4>
             <p className="text-xs text-muted-foreground mb-3">
               Standard monthly amounts in {currency} used for 1-click batch pay runs and EOSB computations.
             </p>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="basicSalary" className="text-xs">Basic Salary ({currency})</Label>
+                <Label htmlFor="basicSalary" className="text-xs">Basic salary ({currency})</Label>
                 <Input
                   id="basicSalary"
                   name="basicSalary"
@@ -333,16 +333,16 @@ export function EmployeeDialog({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="molPersonId" className="text-xs">MOL / Labour Card ID (14 digits)</Label>
+                <Label htmlFor="molPersonId" className="text-xs">MOL / labour card ID (14 digits)</Label>
                 <Input
                   id="molPersonId"
                   name="molPersonId"
                   defaultValue={employee?.molPersonId || ""}
-                  placeholder="14-digit Person ID"
+                  placeholder="14-digit person ID"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="bankRoutingCode" className="text-xs">Bank Routing Code (9 digits)</Label>
+                <Label htmlFor="bankRoutingCode" className="text-xs">Bank routing code (9 digits)</Label>
                 <Input
                   id="bankRoutingCode"
                   name="bankRoutingCode"

@@ -62,9 +62,9 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     await retentionDaysSelect.click();
     const options = await page.locator('[cmdk-item]').allTextContents();
     await page.keyboard.press('Escape');
-    expect(options.some((o) => o.includes('90 Days'))).toBeTruthy();
-    expect(options.some((o) => o.includes('365 Days'))).toBeTruthy();
-    expect(options.some((o) => o.includes('7 Years'))).toBeTruthy();
+    expect(options.some((o) => o.includes('90 days'))).toBeTruthy();
+    expect(options.some((o) => o.includes('365 days'))).toBeTruthy();
+    expect(options.some((o) => o.includes('7 years'))).toBeTruthy();
 
     // Check enable checkbox
     await enableCheckbox.check();

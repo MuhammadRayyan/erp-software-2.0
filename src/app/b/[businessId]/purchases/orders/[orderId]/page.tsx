@@ -55,7 +55,7 @@ export default async function PurchaseOrderViewPage({
   const flowSteps: FlowStep[] = [
     {
       key: "quote",
-      label: "Purchase Quote",
+      label: "Purchase quote",
       documentNumber: record.linkedQuote?.quote_number,
       href: record.linkedQuote ? `/b/${businessId}/purchases/quotes/${record.linkedQuote.id}` : undefined,
       statusLabel: record.linkedQuote?.document_status,
@@ -63,16 +63,16 @@ export default async function PurchaseOrderViewPage({
     },
     {
       key: "order",
-      label: "Purchase Order",
+      label: "Purchase order",
       documentNumber: order.orderNumber,
       statusLabel: order.status,
       state: "current",
     },
     linkedDocumentsFlowStep(
       record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.document_status })),
-      { key: "invoice", label: "Purchase Invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Bills", doneStatuses: DONE_INVOICE_STATUSES, emptyStatus: "Not billed" }
+      { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Bills", doneStatuses: DONE_INVOICE_STATUSES, emptyStatus: "Not billed" }
     ),
-    fulfillmentFlowStep(lines, { key: "receipt", label: "Goods Receipt", kind: "receipt", inventoryEnabled: access.modules.includes("inventory") }),
+    fulfillmentFlowStep(lines, { key: "receipt", label: "Goods receipt", kind: "receipt", inventoryEnabled: access.modules.includes("inventory") }),
   ];
 
   const emailContext = buildDocumentEmailContext(
@@ -215,11 +215,11 @@ export default async function PurchaseOrderViewPage({
           <table className="data-table min-w-table-2xl">
             <thead>
               <tr>
-                <th>Item / Description</th>
+                <th>Item / description</th>
                 <th className="text-right!">Ordered</th>
                 <th className="text-right!">Received</th>
                 <th className="text-right!">Remaining</th>
-                <th className="text-right!">Unit Price</th>
+                <th className="text-right!">Unit price</th>
                 <th>Tax code</th>
                 <th className="text-right!">VAT</th>
                 {showLineProjects && <th>Project</th>}
@@ -260,7 +260,7 @@ export default async function PurchaseOrderViewPage({
         </dl>
 
         <section className="mt-8 border-t border-border pt-5">
-          <h2 className="text-sm font-semibold">Related Purchase Invoices</h2>
+          <h2 className="text-sm font-semibold">Related purchase invoices</h2>
           {record.relatedInvoices.length ? (
             <div className="mt-3 overflow-x-auto rounded-md border border-border">
               <table className="data-table min-w-table-sm">
@@ -282,7 +282,7 @@ export default async function PurchaseOrderViewPage({
         </section>
 
         <section className="mt-8 border-t border-border pt-5">
-          <h2 className="text-sm font-semibold">Goods Receipts</h2>
+          <h2 className="text-sm font-semibold">Goods receipts</h2>
           {record.goodsReceipts.length ? (
             <div className="mt-3 overflow-x-auto rounded-md border border-border">
               <table className="data-table min-w-table-sm">

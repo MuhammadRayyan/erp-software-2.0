@@ -78,7 +78,7 @@ export default async function SupplierPaymentsPage({
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/payments/new`}>
-            <Plus className="size-4" /> Record Payment
+            <Plus className="size-4" /> Record payment
           </Link>
         </Button>
       </PageHeader>
@@ -100,11 +100,11 @@ export default async function SupplierPaymentsPage({
       ) : (
         <EmptyState
           title="No supplier payments yet"
-          description="Record a payment from a posted Purchase Invoice."
+          description="Record a payment from a posted purchase invoice."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/payments/new`}>
-                <Plus className="size-4" /> Record Payment
+                <Plus className="size-4" /> Record payment
               </Link>
             </Button>
           }

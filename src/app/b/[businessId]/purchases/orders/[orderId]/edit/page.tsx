@@ -28,7 +28,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
   if (record.order.status === "pending_approval") {
     return (
       <div className="page-container">
-        <PageHeader title="Pending approval" description="This Purchase Order is awaiting approval. Withdraw or reject it to draft before editing." />
+        <PageHeader title="Pending approval" description="This purchase order is awaiting approval. Withdraw or reject it to draft before editing." />
         <Button asChild><Link href={`/b/${businessId}/purchases/orders/${orderId}`}>Return to order</Link></Button>
       </div>
     );

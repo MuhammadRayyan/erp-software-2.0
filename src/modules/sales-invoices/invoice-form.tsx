@@ -507,8 +507,8 @@ export function InvoiceForm({
 
           {customFields.length > 0 && (
             <div className="form-section">
-              <h3 className="text-sm font-semibold">Custom Fields</h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">Fields defined in Settings → Custom Fields.</p>
+              <h3 className="text-sm font-semibold">Custom fields</h3>
+              <p className="mt-0.5 text-xs text-muted-foreground">Fields defined in Settings → Custom fields.</p>
               <CustomFieldInputs
                 definitions={customFields}
                 values={customValues}

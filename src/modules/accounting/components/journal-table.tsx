@@ -221,8 +221,8 @@ export function JournalTable({
             totalCount={entries.length}
             itemLabel="entries"
             metrics={[
-              { label: "Total Debit", value: formatMoney(totalDebit, currency) },
-              { label: "Total Credit", value: formatMoney(totalCredit, currency), tone: "primary" },
+              { label: "Total debit", value: formatMoney(totalDebit, currency) },
+              { label: "Total credit", value: formatMoney(totalCredit, currency), tone: "primary" },
             ]}
           />
         )}

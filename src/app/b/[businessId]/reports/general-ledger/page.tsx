@@ -95,7 +95,7 @@ export default async function GeneralLedgerPage({
                 <th>Account</th>
                 <th>Date</th>
                 <th>Entry</th>
-                <th>Source Voucher</th>
+                <th>Source voucher</th>
                 <th>Description</th>
                 <th className="text-right!">Debit</th>
                 <th className="text-right!">Credit</th>

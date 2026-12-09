@@ -19,13 +19,13 @@ import type { ProjectCustomerSummary } from "./project-service";
 import type { ProjectCustomerRole } from "./project-input";
 
 const PROJECT_ROLE_OPTIONS = [
-  { value: "co_client", label: "Co-Client" },
-  { value: "joint_venture", label: "Joint Venture Partner" },
-  { value: "tenant", label: "Tenant / Fit-Out" },
-  { value: "bill_to", label: "Bill-To Party" },
-  { value: "sponsor", label: "Project Sponsor" },
-  { value: "consultant", label: "Consultant / Rep" },
-  { value: "primary_client", label: "Primary Client" },
+  { value: "co_client", label: "Co-client" },
+  { value: "joint_venture", label: "Joint venture partner" },
+  { value: "tenant", label: "Tenant / fit-out" },
+  { value: "bill_to", label: "Bill-to party" },
+  { value: "sponsor", label: "Project sponsor" },
+  { value: "consultant", label: "Consultant / rep" },
+  { value: "primary_client", label: "Primary client" },
 ];
 
 export function ProjectStakeholders({
@@ -103,9 +103,9 @@ export function ProjectStakeholders({
   return (
     <div className="data-panel">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <h2 className="text-sm font-semibold">Clients & Stakeholders</h2>
+        <h2 className="text-sm font-semibold">Clients & stakeholders</h2>
         <Button permission="edit" size="sm" variant="secondary" onClick={() => { setError(""); setOpenAdd(true); }}>
-          <UserPlus className="size-4" /> Add Client / Stakeholder
+          <UserPlus className="size-4" /> Add client / stakeholder
         </Button>
       </div>
 
@@ -114,8 +114,8 @@ export function ProjectStakeholders({
           <table className="data-table min-w-table-lg">
             <thead>
               <tr>
-                <th>Client / Stakeholder</th>
-                <th>Project Role</th>
+                <th>Client / stakeholder</th>
+                <th>Project role</th>
                 <th className="text-right!">Share %</th>
                 <th className="text-right!">Invoiced</th>
                 <th className="text-right!">Collected</th>
@@ -171,7 +171,7 @@ export function ProjectStakeholders({
                                   setRemovingCustomer(c);
                                 }}
                               >
-                                <Trash2 className="size-4 mr-2" /> Remove from Project
+                                <Trash2 className="size-4 mr-2" /> Remove from project
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -193,7 +193,7 @@ export function ProjectStakeholders({
       {/* Add Client Dialog */}
       <DialogRoot open={openAdd} onOpenChange={setOpenAdd}>
         <DialogContent className="max-w-md">
-          <DialogTitle>Add Client / Stakeholder</DialogTitle>
+          <DialogTitle>Add client / stakeholder</DialogTitle>
           {error && <FormError message={error} />}
           <form onSubmit={handleAdd} className="mt-4 space-y-4">
             <div className="space-y-1.5">
@@ -212,10 +212,10 @@ export function ProjectStakeholders({
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="roleSelect">Project Role</Label>
+                <Label htmlFor="roleSelect">Project role</Label>
                 <Select
                   id="roleSelect"
-                  ariaLabel="Project Role"
+                  ariaLabel="Project role"
                   value={selectedRole}
                   onValueChange={(value) => setSelectedRole(value as ProjectCustomerRole)}
                   options={PROJECT_ROLE_OPTIONS}
@@ -252,7 +252,7 @@ export function ProjectStakeholders({
                 </Button>
               </DialogClose>
               <Button permission="edit" type="submit" loading={pending} disabled={!selectedCustomerId}>
-                Add Client
+                Add client
               </Button>
             </div>
           </form>
@@ -274,7 +274,7 @@ export function ProjectStakeholders({
               </Button>
             </DialogClose>
             <Button permission="delete" variant="danger" loading={pending} onClick={handleRemove}>
-              Remove Client
+              Remove client
             </Button>
           </div>
         </DialogContent>

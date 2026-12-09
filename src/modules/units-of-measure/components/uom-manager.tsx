@@ -114,7 +114,7 @@ export function UomManager({
   return (
     <div className="space-y-6">
       <div className="data-panel p-6">
-        <h2 className="text-sm font-semibold">Add Custom Unit of Measure</h2>
+        <h2 className="text-sm font-semibold">Add custom unit of measure</h2>
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div className="w-32 space-y-1.5">
@@ -129,7 +129,7 @@ export function UomManager({
             />
           </div>
           <div className="w-56 space-y-1.5">
-            <Label htmlFor="uom-name" required>Full Name</Label>
+            <Label htmlFor="uom-name" required>Full name</Label>
             <Input
               id="uom-name"
               placeholder="e.g. Boxes"
@@ -161,7 +161,7 @@ export function UomManager({
 
       <div className="data-panel">
         <div className="border-b border-border bg-surface px-4 py-2.5 flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Available Units of Measure</h2>
+          <h2 className="text-sm font-semibold">Available units of measure</h2>
           <span className="text-xs text-muted-foreground">{units.length} units configured</span>
         </div>
         <div className="overflow-x-auto">
@@ -169,7 +169,7 @@ export function UomManager({
             <thead>
               <tr>
                 <th className="w-24">Code</th>
-                <th>Unit Name</th>
+                <th>Unit name</th>
                 <th className="w-72">E-invoice code</th>
                 <th className="w-28">Default</th>
                 <th className="w-28">Status</th>

@@ -38,7 +38,7 @@ export default async function DocumentTemplatesPage({
     <SettingsShell
       businessId={businessId}
       title="PDF templates"
-      description="Layout, colours, logo and wording of your PDFs. The Sales invoice design is shared by documents without their own."
+      description="Layout, colours, logo and wording of your PDFs. The sales invoice design is shared by documents without their own."
       maxWidth="max-w-7xl"
     >
       <TemplateSelector

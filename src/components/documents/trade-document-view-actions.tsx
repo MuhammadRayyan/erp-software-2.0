@@ -179,7 +179,7 @@ export function TradeDocumentViewActions({
                     })
                   }
                 >
-                  <GitBranch className="size-4" /> New Revision
+                  <GitBranch className="size-4" /> New revision
                 </Button>
               )}
               {makeCurrent && <MakeRevisionCurrentButton documentNumber={documentNumber} action={makeCurrent} />}

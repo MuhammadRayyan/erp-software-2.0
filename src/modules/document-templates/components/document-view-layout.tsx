@@ -83,13 +83,13 @@ export function DocumentViewLayout({
             <TabsTrigger value="document" className="gap-2">
               <FileText className="size-3.5" />
               <span className="sm:hidden">Document</span>
-              <span className="hidden sm:inline">Document View (Paper)</span>
+              <span className="hidden sm:inline">Document view (paper)</span>
             </TabsTrigger>
             {children && (
               <TabsTrigger value="operations" className="gap-2">
                 <Layers className="size-3.5" />
                 <span className="sm:hidden">Ledger</span>
-                <span className="hidden sm:inline">Operational & Ledger</span>
+                <span className="hidden sm:inline">Operational & ledger</span>
               </TabsTrigger>
             )}
             {extraTabs.map((tab) => (

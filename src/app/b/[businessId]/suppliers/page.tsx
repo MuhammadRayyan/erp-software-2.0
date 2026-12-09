@@ -75,7 +75,7 @@ export default async function SuppliersPage({
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/suppliers/new`}>
-            <Plus className="size-4" /> New Supplier
+            <Plus className="size-4" /> New supplier
           </Link>
         </Button>
       </PageHeader>
@@ -99,7 +99,7 @@ export default async function SuppliersPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/suppliers/new`}>
-                <Plus className="size-4" /> New Supplier
+                <Plus className="size-4" /> New supplier
               </Link>
             </Button>
           }

@@ -31,12 +31,12 @@ export default async function InventoryItemsPage({
       >
         <Button press permission="create" asChild variant="secondary">
           <Link href={`/b/${businessId}/inventory/adjustments/new`}>
-            <ClipboardPlus className="size-4" /> Adjust Stock
+            <ClipboardPlus className="size-4" /> Adjust stock
           </Link>
         </Button>
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/inventory/items/new`}>
-            <Plus className="size-4" /> New Item
+            <Plus className="size-4" /> New item
           </Link>
         </Button>
       </PageHeader>

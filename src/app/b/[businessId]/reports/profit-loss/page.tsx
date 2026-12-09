@@ -15,7 +15,7 @@ import { ProfitLossFilterForm } from "@/components/reports/comparative-report-fi
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
 
-export const metadata = { title: "Profit & Loss Report" };
+export const metadata = { title: "Profit & loss report" };
 
 export default async function ProfitAndLossReportPage({
   params,
@@ -245,11 +245,11 @@ export default async function ProfitAndLossReportPage({
           </thead>
           <tbody>
             {renderGroup("Sales", sales, totalSales)}
-            {renderGroup("Other Income", otherIncome, totalOtherIncome)}
+            {renderGroup("Other income", otherIncome, totalOtherIncome)}
 
             {hasIncome && (
               <tr>
-                <td className="pb-4 pt-2 text-base font-semibold">Total Income</td>
+                <td className="pb-4 pt-2 text-base font-semibold">Total income</td>
                 {totalIncome.map((val, idx) => (
                   <td key={idx} className="money border-b-2 border-border pb-4 pt-2 text-right text-base font-semibold">
                     {formatMoney(val, access.business.currency)}
@@ -259,11 +259,11 @@ export default async function ProfitAndLossReportPage({
               </tr>
             )}
 
-            {renderGroup("Cost of Sales", costOfSales, totalCostOfSales)}
+            {renderGroup("Cost of sales", costOfSales, totalCostOfSales)}
 
             {hasCogs && (
               <tr>
-                <td className="pb-4 pt-2 text-base font-semibold">Gross Profit</td>
+                <td className="pb-4 pt-2 text-base font-semibold">Gross profit</td>
                 {grossProfit.map((val, idx) => (
                   <td key={idx} className="money border-b border-border pb-4 pt-2 text-right text-base font-semibold">
                     {formatMoney(val, access.business.currency)}
@@ -273,11 +273,11 @@ export default async function ProfitAndLossReportPage({
               </tr>
             )}
 
-            {renderGroup("Operating Expenses", operatingExpenses, totalOperating)}
-            {renderGroup("Other Expenses", otherExpenses, totalOtherExpenses)}
+            {renderGroup("Operating expenses", operatingExpenses, totalOperating)}
+            {renderGroup("Other expenses", otherExpenses, totalOtherExpenses)}
 
             <tr>
-              <td className="pt-6 text-lg font-bold">Net Profit / (Loss)</td>
+              <td className="pt-6 text-lg font-bold">Net profit / (loss)</td>
               {netProfit.map((val, idx) => (
                 <td key={idx} className="money border-t-2 border-border pt-6 text-right text-lg font-bold">
                   {formatMoney(val, access.business.currency)}

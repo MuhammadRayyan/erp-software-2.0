@@ -34,7 +34,7 @@ export default async function EditDebitNotePage({
       <div className="page-container">
         <PageHeader title="Void debit note" description="Void debit notes are retained for history and cannot be edited." />
         <Button asChild>
-          <Link href={`/b/${businessId}/purchases/debit-notes/${debitNoteId}`}>Return to Debit Note</Link>
+          <Link href={`/b/${businessId}/purchases/debit-notes/${debitNoteId}`}>Return to debit note</Link>
         </Button>
       </div>
     );

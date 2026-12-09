@@ -22,7 +22,7 @@ export default async function ProjectsPage({ params }: { params: Promise<{ busin
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/projects/new`}>
-            <Plus className="size-4" /> New Project
+            <Plus className="size-4" /> New project
           </Link>
         </Button>
       </PageHeader>
@@ -37,7 +37,7 @@ export default async function ProjectsPage({ params }: { params: Promise<{ busin
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/projects/new`}>
-                <Plus className="size-4" /> New Project
+                <Plus className="size-4" /> New project
               </Link>
             </Button>
           }

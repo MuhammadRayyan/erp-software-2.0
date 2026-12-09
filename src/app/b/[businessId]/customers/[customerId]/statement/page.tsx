@@ -76,8 +76,8 @@ export default async function CustomerStatementPage({
           searchParams={searchParamsUrl}
           initialFrom={from ?? ""}
           initialTo={to ?? ""}
-          fromLabel="Period From"
-          toLabel="Period To"
+          fromLabel="Period from"
+          toLabel="Period to"
           presets={STATEMENT_DATE_PRESETS}
         />
 
@@ -92,7 +92,7 @@ export default async function CustomerStatementPage({
                   <th>Description</th>
                   <th className="text-right!">Debit</th>
                   <th className="text-right!">Credit</th>
-                  <th className="text-right!">Running Balance</th>
+                  <th className="text-right!">Running balance</th>
                 </tr>
               </thead>
               <tbody>

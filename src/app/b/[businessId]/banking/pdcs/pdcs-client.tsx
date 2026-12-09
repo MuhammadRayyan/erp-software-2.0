@@ -34,12 +34,12 @@ interface PdcsClientProps {
 }
 
 const PDC_COLUMN_LABELS: Record<string, string> = {
-  chequeType: "Cheque Type",
+  chequeType: "Cheque type",
   direction: "Direction",
   chequeNumber: "Cheque #",
   party: "Party",
-  bankAccountName: "Bank Account",
-  maturityDate: "Cheque Date",
+  bankAccountName: "Bank account",
+  maturityDate: "Cheque date",
   amountMinor: "Amount",
   status: "Status",
 };
@@ -123,7 +123,7 @@ export function PdcsClient({
       },
       {
         accessorKey: "chequeType",
-        header: "Cheque Type",
+        header: "Cheque type",
         cell: ({ row }: { row: { original: PdcRecord } }) => CHEQUE_TYPE_LABELS[row.original.chequeType],
       },
       {
@@ -145,7 +145,7 @@ export function PdcsClient({
       },
       {
         accessorKey: "chequeNumber",
-        header: "Cheque # / Bank",
+        header: "Cheque # / bank",
         cell: ({ row }: { row: { original: PdcRecord } }) => (
           <div>
             <div className="font-medium">{row.original.chequeNumber}</div>
@@ -162,12 +162,12 @@ export function PdcsClient({
       },
       {
         accessorKey: "bankAccountName",
-        header: "Bank Account",
+        header: "Bank account",
         meta: { className: "text-xs text-muted-foreground" },
       },
       {
         accessorKey: "maturityDate",
-        header: "Cheque Date",
+        header: "Cheque date",
         cell: ({ row }: { row: { original: PdcRecord } }) => {
           const pdc = row.original;
           // Same rule as the summary cards: past its date and not yet cleared.
@@ -244,26 +244,26 @@ export function PdcsClient({
       <PageHeader title="Cheques">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/banking/pdcs/new`}>
-            <Plus className="size-4" /> Register Cheque
+            <Plus className="size-4" /> Register cheque
           </Link>
         </Button>
       </PageHeader>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-lg border border-border bg-surface-raised p-4">
-          <p className="text-xs text-muted-foreground">To Receive</p>
+          <p className="text-xs text-muted-foreground">To receive</p>
           <p className="money mt-1 text-lg font-semibold text-foreground">
             {formatMoney(summary.heldReceivableMinor, currency)}
           </p>
         </div>
         <div className="rounded-lg border border-border bg-surface-raised p-4">
-          <p className="text-xs text-muted-foreground">To Pay</p>
+          <p className="text-xs text-muted-foreground">To pay</p>
           <p className="money mt-1 text-lg font-semibold text-foreground">
             {formatMoney(summary.heldPayableMinor, currency)}
           </p>
         </div>
         <div className="rounded-lg border border-border bg-surface-raised p-4">
-          <p className="text-xs text-muted-foreground">Maturing Within 30 Days</p>
+          <p className="text-xs text-muted-foreground">Maturing within 30 days</p>
           <p className="mt-1 text-lg font-semibold tabular-nums">{summary.dueSoonCount}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             Rec: {formatMoney(summary.dueSoonReceivableMinor, currency)} · Pay:{" "}
@@ -271,7 +271,7 @@ export function PdcsClient({
           </p>
         </div>
         <div className="rounded-lg border border-border bg-surface-raised p-4">
-          <p className="text-xs text-muted-foreground">Overdue / Bounced</p>
+          <p className="text-xs text-muted-foreground">Overdue / bounced</p>
           <p className="mt-1 text-lg font-semibold tabular-nums text-danger">
             {summary.overdueCount} overdue · {summary.bouncedCount} bounced
           </p>
@@ -300,8 +300,8 @@ export function PdcsClient({
           ariaLabel="Filter by direction"
           options={[
             { value: "", label: "All directions" },
-            { value: "receivable", label: "Receivable (Customer)" },
-            { value: "payable", label: "Payable (Supplier)" },
+            { value: "receivable", label: "Receivable (customer)" },
+            { value: "payable", label: "Payable (supplier)" },
           ]}
         />
         <DateRangeFilter

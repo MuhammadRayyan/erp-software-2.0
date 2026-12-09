@@ -7,7 +7,7 @@ import { listBankAccounts } from "@/modules/banking/bank-account-service";
 import { BankRulesManager } from "./bank-rules-manager";
 
 export const metadata = {
-  title: "Bank Rules & Auto-Categorization",
+  title: "Bank rules & auto-categorization",
 };
 
 export default async function BankRulesPage({
@@ -29,7 +29,7 @@ export default async function BankRulesPage({
   return (
     <SettingsShell
       businessId={businessId}
-      title="Bank Rules & Auto-Categorization"
+      title="Bank rules & auto-categorization"
       description="Categorize recurring bank statement lines automatically."
       maxWidth="max-w-5xl"
     >

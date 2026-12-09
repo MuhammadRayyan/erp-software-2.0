@@ -43,7 +43,7 @@ export function SectionError({
           <Button onClick={() => reset()}>Try again</Button>
           {params?.businessId ? (
             <Button asChild variant="secondary">
-              <Link href={`/b/${params.businessId}/overview`}>Go to Overview</Link>
+              <Link href={`/b/${params.businessId}/overview`}>Go to overview</Link>
             </Button>
           ) : null}
         </div>

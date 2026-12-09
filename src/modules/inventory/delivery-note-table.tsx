@@ -30,7 +30,7 @@ const deliveryNoteTable: StockDocumentTableConfig<DeliveryNoteRow> = {
   totalLabel: "Total COGS",
   plural: "delivery notes",
   dateLabel: "Delivery",
-  editLabel: "Edit Note",
+  editLabel: "Edit note",
 };
 
 export function DeliveryNoteTable(props: {

@@ -37,7 +37,7 @@ export function PayslipActionsBar({
       if (res.error) {
         toast.error(res.error);
       } else {
-        toast.success("Payslip successfully posted to General Ledger.");
+        toast.success("Payslip successfully posted to general ledger.");
         router.refresh();
       }
     } catch {
@@ -51,7 +51,7 @@ export function PayslipActionsBar({
     ask({
       title: "Void payslip?",
       description:
-        "Are you sure you want to void this payslip? This will reverse the General Ledger journal entry.",
+        "Are you sure you want to void this payslip? This will reverse the general ledger journal entry.",
       confirmLabel: "Void payslip",
       tone: "danger",
       onConfirm: async () => {
@@ -86,7 +86,7 @@ export function PayslipActionsBar({
                 href={`/b/${businessId}/accounting/journal/${journalEntryId}`}
                 className="text-xs text-primary hover:underline ml-2"
               >
-                View General Ledger Entry
+                View general ledger entry
               </Link>
             )}
           </>
@@ -106,7 +106,7 @@ export function PayslipActionsBar({
                 </Link>
               </Button>
               <Button permission={"post"} size="sm" onClick={handlePost} loading={loading} className="h-8">
-                <CheckCircle2 className="size-3.5" /> Post to Ledger
+                <CheckCircle2 className="size-3.5" /> Post to ledger
               </Button>
             </>
           )}
@@ -120,7 +120,7 @@ export function PayslipActionsBar({
               disabled={loading}
               className="h-8 text-danger hover:bg-danger/10 border-danger/30"
             >
-              <Ban className="size-3.5" /> Void / Unpost
+              <Ban className="size-3.5" /> Void / unpost
             </Button>
           )}
       </PageHeader>

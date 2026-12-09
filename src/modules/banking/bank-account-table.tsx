@@ -39,10 +39,10 @@ export type BankAccountRow = {
 
 const COLUMN_LABELS: Record<string, string> = {
   bank_name: "Bank",
-  account_type: "Account Type",
+  account_type: "Account type",
   currency_code: "Currency",
-  book_balance_minor: "Book Balance",
-  statement_balance_minor: "Statement Balance",
+  book_balance_minor: "Book balance",
+  statement_balance_minor: "Statement balance",
   unreconciled_count: "Unmatched",
   is_active: "Status",
 };
@@ -127,12 +127,12 @@ export function BankAccountTable({
       {
         id: "account_type",
         accessorFn: (row: BankAccountRow) => (row.is_cash_account ? "Cash" : "Bank"),
-        header: "Account Type",
+        header: "Account type",
       },
       { accessorKey: "currency_code", header: "Currency", meta: { className: "tabular" } },
       {
         accessorKey: "book_balance_minor",
-        header: "Book Balance",
+        header: "Book balance",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
           <span className="money font-medium">{formatMoney(row.original.book_balance_minor, row.original.currency_code || baseCurrency)}</span>
@@ -140,7 +140,7 @@ export function BankAccountTable({
       },
       {
         accessorKey: "statement_balance_minor",
-        header: "Statement Balance",
+        header: "Statement balance",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
           <span className="money">
@@ -267,7 +267,7 @@ export function BankAccountTable({
             filteredCount={rows.length}
             totalCount={accounts.length}
             itemLabel="accounts"
-            metrics={[{ label: "Total Book Balance", value: formatMoney(totalBookBalance, baseCurrency), tone: "primary" }]}
+            metrics={[{ label: "Total book balance", value: formatMoney(totalBookBalance, baseCurrency), tone: "primary" }]}
           />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />

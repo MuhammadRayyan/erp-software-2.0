@@ -104,7 +104,7 @@ export default async function OverviewPage({
         {
           id: "posted-sales",
           icon: "sales",
-          label: "Posted Sales",
+          label: "Posted sales",
           value: formatMoney(invoiceMetrics?.postedSalesBaseMinor ?? 0, currency),
           note: `${invoiceMetrics?.postedSalesCount ?? 0} posted invoices`,
           caption: periodLabel,
@@ -114,7 +114,7 @@ export default async function OverviewPage({
         {
           id: "outstanding",
           icon: "receivables",
-          label: "Outstanding Receivables",
+          label: "Outstanding receivables",
           value: formatMoney(invoiceMetrics?.outstandingBaseMinor ?? 0, currency),
           note: `${invoiceMetrics?.openCount ?? 0} open invoices`,
           caption: "as of today",
@@ -134,7 +134,7 @@ export default async function OverviewPage({
         {
           id: "bank",
           icon: "bank",
-          label: "Bank & Cash",
+          label: "Bank & cash",
           value: formatMoney(bankBalance ?? 0, currency),
           note: "Bank and cash balance",
           caption: "as of today",
@@ -154,7 +154,7 @@ export default async function OverviewPage({
     ...(payablesDue ? [{
       id: "payables-due",
       icon: "payables" as const,
-      label: "Bills Due (7 days)",
+      label: "Bills due (7 days)",
       value: formatMoney(payablesDue.dueBaseMinor, currency),
       note: payablesDue.overdueCount > 0
         ? `${payablesDue.dueCount} bills · ${payablesDue.overdueCount} overdue`
@@ -167,7 +167,7 @@ export default async function OverviewPage({
     ...(canViewTax ? [nextVat ? {
       id: "vat-due",
       icon: "vat" as const,
-      label: "Next VAT Return",
+      label: "Next VAT return",
       value: formatMoney(nextVat.netVatMinor, currency),
       note: nextVat.daysUntilDue < 0
         ? `${nextVat.periodReference} · overdue by ${-nextVat.daysUntilDue} days`
@@ -179,7 +179,7 @@ export default async function OverviewPage({
     } : {
       id: "vat-due",
       icon: "vat" as const,
-      label: "Next VAT Return",
+      label: "Next VAT return",
       value: "—",
       note: "No open VAT period",
       tooltip: "Create a VAT period to track the next filing deadline.",
@@ -188,7 +188,7 @@ export default async function OverviewPage({
     ...(unreconciled ? [{
       id: "unreconciled",
       icon: "reconcile" as const,
-      label: "Unreconciled Bank Lines",
+      label: "Unreconciled bank lines",
       value: String(unreconciled.count),
       note: unreconciled.count === 1 ? "statement line to match" : "statement lines to match",
       tooltip: "Imported bank statement lines that are not yet matched to a book entry.",
@@ -206,7 +206,7 @@ export default async function OverviewPage({
       value: String(actionableApprovals.length),
       note: actionableApprovals.length === 1 ? "document awaiting you" : "documents awaiting you",
       caption: pendingApprovals.length > actionableApprovals.length ? `${pendingApprovals.length} pending in total` : undefined,
-      tooltip: "Maker-Checker submissions you can approve.",
+      tooltip: "Maker-checker submissions you can approve.",
       href: `/b/${businessId}/approvals`,
       attention: actionableApprovals.length > 0,
     }] : []),
@@ -284,7 +284,7 @@ export default async function OverviewPage({
                         : `${pendingApprovals.length} submitted document(s) pending approval`}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Review Maker-Checker submissions before ledger posting or order issuance.
+                      Review maker-checker submissions before ledger posting or order issuance.
                     </p>
                   </div>
                   <Button asChild size="sm">
@@ -301,7 +301,7 @@ export default async function OverviewPage({
             <div className="flex flex-col gap-5 lg:flex-row">
               {canViewSales && <OverviewSection id="recent-invoices" className="min-w-0 lg:flex-[2]"><section className="data-panel h-full">
                 <div className="flex h-12 items-center justify-between border-b border-border px-4">
-                  <h2 className="font-semibold">Recent Invoices</h2>
+                  <h2 className="font-semibold">Recent invoices</h2>
                   <Link href={`/b/${businessId}/sales/invoices`} className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                     View all <ArrowRight className="size-3.5" />
                   </Link>
@@ -353,7 +353,7 @@ export default async function OverviewPage({
                 <OverviewSection id="recent-emails" className="min-w-0 lg:flex-1"><section className="data-panel h-full">
                   <div className="flex h-12 items-center justify-between border-b border-border px-4">
                     <h2 className="flex items-center gap-2 font-semibold">
-                      <Mail className="size-4 text-muted-foreground" /> Recent Emails
+                      <Mail className="size-4 text-muted-foreground" /> Recent emails
                     </h2>
                     <Link href={`/b/${businessId}/emails`} className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                       View all <ArrowRight className="size-3.5" />
@@ -391,7 +391,7 @@ export default async function OverviewPage({
                 <OverviewSection id="pdc-tracker"><section className="data-panel">
                   <div className="flex h-12 items-center justify-between border-b border-border px-4">
                     <h2 className="flex items-center gap-2 font-semibold">
-                      <Landmark className="size-4 text-primary" /> PDC Maturity Tracker
+                      <Landmark className="size-4 text-primary" /> PDC maturity tracker
                     </h2>
                     <Link href={`/b/${businessId}/banking/pdcs`} className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                       All cheques <ArrowRight className="size-3.5" />
@@ -399,15 +399,15 @@ export default async function OverviewPage({
                   </div>
                   <div className="grid gap-4 p-4 sm:grid-cols-3 border-b border-border">
                     <div>
-                      <p className="text-xs text-muted-foreground">Cheques to Receive</p>
+                      <p className="text-xs text-muted-foreground">Cheques to receive</p>
                       <p className="money mt-0.5 text-base font-semibold">{formatMoney(pdcSummary.heldReceivableMinor, currency)}</p>
                     </div>
                     <div>
-                      <p className="text-xs text-muted-foreground">Cheques to Pay</p>
+                      <p className="text-xs text-muted-foreground">Cheques to pay</p>
                       <p className="money mt-0.5 text-base font-semibold">{formatMoney(pdcSummary.heldPayableMinor, currency)}</p>
                     </div>
                     <div>
-                      <p className="text-xs text-muted-foreground">Maturing ≤ 30d / Overdue</p>
+                      <p className="text-xs text-muted-foreground">Maturing ≤ 30d / overdue</p>
                       <p className="mt-0.5 text-base font-semibold tabular-nums">
                         {pdcSummary.dueSoonCount} maturing · <span className={pdcSummary.overdueCount > 0 ? "text-danger" : ""}>{pdcSummary.overdueCount} overdue</span>
                       </p>
@@ -421,7 +421,7 @@ export default async function OverviewPage({
                             <th>Number</th>
                             <th>Direction</th>
                             <th>Party</th>
-                            <th>Cheque Date</th>
+                            <th>Cheque date</th>
                             <th className="text-right!">Amount</th>
                             <th>Status</th>
                           </tr>

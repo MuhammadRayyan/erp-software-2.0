@@ -35,10 +35,10 @@ interface EmployeeTableProps {
 }
 
 const columnLabels: Record<string, string> = {
-  designation: "Designation & Dept",
-  joiningDate: "Joining Date",
-  basicSalaryMinor: "Basic Salary",
-  totalStandard: "Total Standard Pay",
+  designation: "Designation & dept",
+  joiningDate: "Joining date",
+  basicSalaryMinor: "Basic salary",
+  totalStandard: "Total standard pay",
   isActive: "Status",
 };
 
@@ -126,7 +126,7 @@ export function EmployeeTable({
     },
     {
       accessorKey: "designation",
-      header: "Designation & Dept",
+      header: "Designation & dept",
       meta: { wrap: true },
       cell: ({ row }: any) => {
         const emp = row.original;
@@ -140,14 +140,14 @@ export function EmployeeTable({
     },
     {
       accessorKey: "joiningDate",
-      header: "Joining Date",
+      header: "Joining date",
       cell: ({ row }: any) => (
         <span className="text-muted-foreground tabular">{formatDate(row.original.joiningDate)}</span>
       ),
     },
     {
       accessorKey: "basicSalaryMinor",
-      header: "Basic Salary",
+      header: "Basic salary",
       meta: { numeric: true },
       cell: ({ row }: any) => (
         <span className="money font-medium">{formatMoney(row.original.basicSalaryMinor, currency)}</span>
@@ -155,7 +155,7 @@ export function EmployeeTable({
     },
     {
       id: "totalStandard",
-      header: "Total Standard Pay",
+      header: "Total standard pay",
       accessorFn: (emp: EmployeeRecord) =>
         (emp.basicSalaryMinor ?? 0) +
         (emp.housingAllowanceMinor ?? 0) +
@@ -206,19 +206,19 @@ export function EmployeeTable({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
                 <DropdownMenuItem permission="edit" onClick={() => onEditEmployee(emp)}>
-                  <FileEdit className="size-4 text-muted-foreground" /> Edit Employee
+                  <FileEdit className="size-4 text-muted-foreground" /> Edit employee
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem permission="edit" onClick={() => onToggleActive(emp)}>
                   {emp.isActive ? (
                     <>
                       <Ban className="size-4 text-danger" />
-                      <span className="text-danger">Mark Inactive</span>
+                      <span className="text-danger">Mark inactive</span>
                     </>
                   ) : (
                     <>
                       <CheckCircle2 className="size-4 text-success" />
-                      <span className="text-success">Mark Active</span>
+                      <span className="text-success">Mark active</span>
                     </>
                   )}
                 </DropdownMenuItem>
@@ -326,7 +326,7 @@ export function EmployeeTable({
           framed={false}
           minWidth="min-w-table-xl"
           noResultsMessage={employees.length === 0 ? "No employees yet" : "No employees match these filters"}
-          noResultsSubtext={employees.length === 0 ? "Add your first employee with New Employee." : "Try a different search or status."}
+          noResultsSubtext={employees.length === 0 ? "Add your first employee with New employee." : "Try a different search or status."}
           onClearFilters={employees.length === 0 ? undefined : clearFilters}
           onRowClick={canEdit ? (row: EmployeeRecord) => onEditEmployee(row) : undefined}
         />
@@ -338,8 +338,8 @@ export function EmployeeTable({
             itemLabel="employees"
             metrics={[
               { label: "Active", value: `${activeCount} active`, tone: "success" },
-              { label: "Total Basic", value: formatMoney(totalBasic, currency) },
-              { label: "Total Standard Pay", value: formatMoney(totalPayroll, currency), tone: "primary" },
+              { label: "Total basic", value: formatMoney(totalBasic, currency) },
+              { label: "Total standard pay", value: formatMoney(totalPayroll, currency), tone: "primary" },
             ]}
           />
         )}

@@ -8,7 +8,7 @@ import type { CreditNoteStatus } from "./credit-note-service";
 const CONFIG: NoteDocumentViewConfig = {
   kind: "sales-credit-note",
   basePath: "/sales/credit-notes",
-  documentType: "Credit Note",
+  documentType: "Credit note",
   noun: "Credit note",
   voidDescription: "This retains the credit note and creates a balanced reversing journal entry. A credit note with refund allocations cannot be voided.",
 };

@@ -7,7 +7,7 @@ import { listAccounts } from "@/modules/accounting/services/account-service";
 import { PayslipForm } from "../payslip-form";
 
 export const metadata = {
-  title: "New Payslip - Payroll",
+  title: "New payslip - Payroll",
 };
 
 export default async function NewPayslipPage({

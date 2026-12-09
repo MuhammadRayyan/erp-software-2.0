@@ -44,23 +44,23 @@ import { defaultSettings, templateSettingsSchema, type TemplateSettings } from "
 import type { TemplateSource } from "./template-service";
 
 const TYPE_LABELS: Record<string, string> = {
-  "sales-invoice": "Sales Invoice",
-  "sales-quote": "Sales Quote",
-  "sales-order": "Sales Order",
-  "sales-credit-note": "Credit Note",
-  "purchase-quote": "Purchase Quote",
-  "purchase-order": "Purchase Order",
-  "purchase-invoice": "Purchase Invoice",
-  "debit-note": "Debit Note",
-  "goods-receipt": "Goods Receipt",
-  "delivery-note": "Delivery Note",
+  "sales-invoice": "Sales invoice",
+  "sales-quote": "Sales quote",
+  "sales-order": "Sales order",
+  "sales-credit-note": "Credit note",
+  "purchase-quote": "Purchase quote",
+  "purchase-order": "Purchase order",
+  "purchase-invoice": "Purchase invoice",
+  "debit-note": "Debit note",
+  "goods-receipt": "Goods receipt",
+  "delivery-note": "Delivery note",
 };
 
 const FONT_OPTIONS = [
-  { value: "Inter", label: "Inter (Clean & Modern)" },
-  { value: "Roboto", label: "Roboto (Geometric)" },
-  { value: "Open Sans", label: "Open Sans (Humanist)" },
-  { value: "Lato", label: "Lato (Warm & Elegant)" },
+  { value: "Inter", label: "Inter (clean & modern)" },
+  { value: "Roboto", label: "Roboto (geometric)" },
+  { value: "Open Sans", label: "Open Sans (humanist)" },
+  { value: "Lato", label: "Lato (warm & elegant)" },
 ];
 
 const FONT_SIZE_OPTIONS = [
@@ -498,7 +498,7 @@ export function TemplateEditor({
         <Callout tone="info" className="flex flex-wrap items-center justify-between gap-3">
           <span>{typeLabel} has its own design.</span>
           <Button variant="secondary" size="sm" onClick={revertToShared}>
-            Use the Sales invoice design
+            Use the sales invoice design
           </Button>
         </Callout>
       ) : (
@@ -546,7 +546,7 @@ export function TemplateEditor({
               <Building2 className="size-4" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-foreground">Executive Corporate</p>
+              <p className="text-xs font-semibold text-foreground">Executive corporate</p>
               <p className="text-[11px] text-muted-foreground line-clamp-1">Navy, dual signatures & bank details</p>
             </div>
           </button>
@@ -576,7 +576,7 @@ export function TemplateEditor({
               <Sparkles className="size-4" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-foreground">Clean Modern</p>
+              <p className="text-xs font-semibold text-foreground">Clean modern</p>
               <p className="text-[11px] text-muted-foreground line-clamp-1">Slate accents, balanced borders</p>
             </div>
           </button>
@@ -604,7 +604,7 @@ export function TemplateEditor({
               <Printer className="size-4" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-foreground">Pre-Printed Paper</p>
+              <p className="text-xs font-semibold text-foreground">Pre-printed paper</p>
               <p className="text-[11px] text-muted-foreground line-clamp-1">For paper with your letterhead already printed</p>
             </div>
           </button>
@@ -632,7 +632,7 @@ export function TemplateEditor({
               <Briefcase className="size-4" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-foreground">Service & Consulting</p>
+              <p className="text-xs font-semibold text-foreground">Service & consulting</p>
               <p className="text-[11px] text-muted-foreground line-clamp-1">Columns named Hours and Hourly rate</p>
             </div>
           </button>
@@ -647,7 +647,7 @@ export function TemplateEditor({
           <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as TabKey)}>
             <TabsList aria-label="Design sections" className="flex h-auto w-full flex-wrap justify-start">
               <TabsTrigger value="stationary"><Printer className="size-3.5" />Letterhead & margins</TabsTrigger>
-              <TabsTrigger value="style"><Palette className="size-3.5" />Style & Colors</TabsTrigger>
+              <TabsTrigger value="style"><Palette className="size-3.5" />Style & colors</TabsTrigger>
               <TabsTrigger value="branding"><ImageIcon className="size-3.5" />Logo & images</TabsTrigger>
               <TabsTrigger value="labels"><Type className="size-3.5" />Wording</TabsTrigger>
               <TabsTrigger value="bank"><CreditCard className="size-3.5" />Bank & signatures</TabsTrigger>
@@ -1078,7 +1078,7 @@ export function TemplateEditor({
 
                 <div className="mt-3 space-y-3">
                   <div className="space-y-1">
-                    <Label htmlFor="customDocumentTitle" className="text-xs">Document Title (e.g. TAX INVOICE)</Label>
+                    <Label htmlFor="customDocumentTitle" className="text-xs">Document title (e.g. TAX INVOICE)</Label>
                     <Input
                       id="customDocumentTitle"
                       value={settings.customDocumentTitle ?? ""}
@@ -1089,7 +1089,7 @@ export function TemplateEditor({
                   </div>
 
                   <div className="space-y-1">
-                    <Label htmlFor="customPartyLabel" className="text-xs">Party / Customer Label (e.g. BILL TO, CLIENT)</Label>
+                    <Label htmlFor="customPartyLabel" className="text-xs">Party / customer label (e.g. BILL TO, CLIENT)</Label>
                     <Input
                       id="customPartyLabel"
                       value={settings.customPartyLabel ?? ""}
@@ -1106,7 +1106,7 @@ export function TemplateEditor({
 
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <Label className="text-xs">Description Column</Label>
+                    <Label className="text-xs">Description column</Label>
                     <Input
                       value={settings.customDescriptionLabel ?? ""}
                       onChange={(e) => update("customDescriptionLabel", e.target.value)}
@@ -1116,7 +1116,7 @@ export function TemplateEditor({
                   </div>
 
                   <div className="space-y-1">
-                    <Label className="text-xs">Quantity Column</Label>
+                    <Label className="text-xs">Quantity column</Label>
                     <Input
                       value={settings.customQuantityLabel ?? ""}
                       onChange={(e) => update("customQuantityLabel", e.target.value)}
@@ -1126,7 +1126,7 @@ export function TemplateEditor({
                   </div>
 
                   <div className="space-y-1">
-                    <Label className="text-xs">Unit Price Column</Label>
+                    <Label className="text-xs">Unit price column</Label>
                     <Input
                       value={settings.customUnitPriceLabel ?? ""}
                       onChange={(e) => update("customUnitPriceLabel", e.target.value)}
@@ -1136,7 +1136,7 @@ export function TemplateEditor({
                   </div>
 
                   <div className="space-y-1">
-                    <Label className="text-xs">Tax Column</Label>
+                    <Label className="text-xs">Tax column</Label>
                     <Input
                       value={settings.customTaxLabel ?? ""}
                       onChange={(e) => update("customTaxLabel", e.target.value)}
@@ -1146,7 +1146,7 @@ export function TemplateEditor({
                   </div>
 
                   <div className="space-y-1">
-                    <Label className="text-xs">Discount Column</Label>
+                    <Label className="text-xs">Discount column</Label>
                     <Input
                       value={settings.customDiscountLabel ?? ""}
                       onChange={(e) => update("customDiscountLabel", e.target.value)}
@@ -1156,7 +1156,7 @@ export function TemplateEditor({
                   </div>
 
                   <div className="space-y-1">
-                    <Label className="text-xs">Line Total Column</Label>
+                    <Label className="text-xs">Line total column</Label>
                     <Input
                       value={settings.customAmountLabel ?? ""}
                       onChange={(e) => update("customAmountLabel", e.target.value)}
@@ -1166,7 +1166,7 @@ export function TemplateEditor({
                   </div>
 
                   <div className="space-y-1 col-span-2">
-                    <Label className="text-xs">Final Total Label</Label>
+                    <Label className="text-xs">Final total label</Label>
                     <Input
                       value={settings.customTotalLabel ?? ""}
                       onChange={(e) => update("customTotalLabel", e.target.value)}
@@ -1186,7 +1186,7 @@ export function TemplateEditor({
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                     <CreditCard className="size-4 text-primary" />
-                    Structured Bank Details & Remittance
+                    Structured bank details & remittance
                   </h3>
                   <label htmlFor="tpl-showPaymentInstructions" className="flex items-center gap-2 text-xs cursor-pointer">
                     <Checkbox
@@ -1202,7 +1202,7 @@ export function TemplateEditor({
                   <div className="mt-3 space-y-3 pt-3 border-t border-border">
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <Label className="text-xs">Bank Name</Label>
+                        <Label className="text-xs">Bank name</Label>
                         <Input
                           value={settings.bankName ?? ""}
                           onChange={(e) => update("bankName", e.target.value)}
@@ -1212,7 +1212,7 @@ export function TemplateEditor({
                       </div>
 
                       <div className="space-y-1">
-                        <Label className="text-xs">Account Name</Label>
+                        <Label className="text-xs">Account name</Label>
                         <Input
                           value={settings.bankAccountName ?? ""}
                           onChange={(e) => update("bankAccountName", e.target.value)}
@@ -1222,7 +1222,7 @@ export function TemplateEditor({
                       </div>
 
                       <div className="space-y-1">
-                        <Label className="text-xs">Account Number</Label>
+                        <Label className="text-xs">Account number</Label>
                         <Input
                           value={settings.bankAccountNumber ?? ""}
                           onChange={(e) => update("bankAccountNumber", e.target.value)}
@@ -1232,7 +1232,7 @@ export function TemplateEditor({
                       </div>
 
                       <div className="space-y-1">
-                        <Label className="text-xs">SWIFT / BIC Code</Label>
+                        <Label className="text-xs">SWIFT / BIC code</Label>
                         <Input
                           value={settings.bankSwiftBic ?? ""}
                           onChange={(e) => update("bankSwiftBic", e.target.value)}
@@ -1253,7 +1253,7 @@ export function TemplateEditor({
                     </div>
 
                     <div className="space-y-1">
-                      <Label htmlFor="paymentInstructions" className="text-xs">Additional Remittance Notes / Terms</Label>
+                      <Label htmlFor="paymentInstructions" className="text-xs">Additional remittance notes / terms</Label>
                       <textarea
                         id="paymentInstructions"
                         rows={2}
@@ -1271,7 +1271,7 @@ export function TemplateEditor({
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                     <PenTool className="size-4 text-primary" />
-                    Signature & Company Stamp Block
+                    Signature & company stamp block
                   </h3>
                   <label htmlFor="tpl-showSignatureBlock" className="flex items-center gap-2 text-xs cursor-pointer">
                     <Checkbox
@@ -1291,13 +1291,13 @@ export function TemplateEditor({
                         <ChoiceCard
                           selected={settings.signatureLayout === "single"}
                           onSelect={() => update("signatureLayout", "single")}
-                          title="Single Signatory"
+                          title="Single signatory"
                           className="p-3"
                         />
                         <ChoiceCard
                           selected={settings.signatureLayout === "dual"}
                           onSelect={() => update("signatureLayout", "dual")}
-                          title="Dual Signatories"
+                          title="Dual signatories"
                           description="Prepared By + Authorized By"
                           className="p-3"
                         />
@@ -1306,7 +1306,7 @@ export function TemplateEditor({
 
                     {settings.signatureLayout === "dual" && (
                       <div className="rounded-lg border border-border/80 bg-surface-muted/30 p-3 space-y-2">
-                        <Label className="text-xs font-semibold">Left Signature: Prepared By / Checked By</Label>
+                        <Label className="text-xs font-semibold">Left signature: Prepared By / Checked By</Label>
                         <Input
                           value={settings.secondarySignatureLabel ?? "Prepared By"}
                           onChange={(e) => update("secondarySignatureLabel", e.target.value)}
@@ -1336,7 +1336,7 @@ export function TemplateEditor({
 
                     <div className="rounded-lg border border-border/80 bg-surface-muted/30 p-3 space-y-2">
                       <Label className="text-xs font-semibold">
-                        {settings.signatureLayout === "dual" ? "Right Signature: Authorized Signatory" : "Authorized Signatory"}
+                        {settings.signatureLayout === "dual" ? "Right signature: Authorized Signatory" : "Authorized signatory"}
                       </Label>
                       <Input
                         value={settings.signatureLabel ?? "Authorized Signatory"}
@@ -1383,7 +1383,7 @@ export function TemplateEditor({
                       checked={settings.showTaxColumn ?? true}
                       onCheckedChange={(checked) => update("showTaxColumn", checked === true)}
                     />
-                    Tax / VAT Column
+                    Tax / VAT column
                   </label>
 
                   <label htmlFor="tpl-showDiscountColumn" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1392,7 +1392,7 @@ export function TemplateEditor({
                       checked={settings.showDiscountColumn ?? true}
                       onCheckedChange={(checked) => update("showDiscountColumn", checked === true)}
                     />
-                    Discount Column
+                    Discount column
                   </label>
 
                   <label htmlFor="tpl-showProjectColumn" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1401,7 +1401,7 @@ export function TemplateEditor({
                       checked={settings.showProjectColumn ?? false}
                       onCheckedChange={(checked) => update("showProjectColumn", checked === true)}
                     />
-                    Project Column
+                    Project column
                   </label>
 
                   <label htmlFor="tpl-showCustomerTrn" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1410,7 +1410,7 @@ export function TemplateEditor({
                       checked={settings.showCustomerTrn ?? true}
                       onCheckedChange={(checked) => update("showCustomerTrn", checked === true)}
                     />
-                    Client / Supplier TRN
+                    Client / supplier TRN
                   </label>
 
                   <label htmlFor="tpl-showNotes" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1419,7 +1419,7 @@ export function TemplateEditor({
                       checked={settings.showNotes ?? true}
                       onCheckedChange={(checked) => update("showNotes", checked === true)}
                     />
-                    Document Notes & Remarks
+                    Document notes & remarks
                   </label>
 
                   <label htmlFor="tpl-showPaymentTerms" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1428,7 +1428,7 @@ export function TemplateEditor({
                       checked={settings.showPaymentTerms ?? true}
                       onCheckedChange={(checked) => update("showPaymentTerms", checked === true)}
                     />
-                    Terms & Conditions
+                    Terms & conditions
                   </label>
 
                   <label htmlFor="tpl-showPageNumbers" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1437,7 +1437,7 @@ export function TemplateEditor({
                       checked={settings.showPageNumbers ?? true}
                       onCheckedChange={(checked) => update("showPageNumbers", checked === true)}
                     />
-                    Page Numbers (Page X of Y)
+                    Page numbers (Page X of Y)
                   </label>
 
                   <label htmlFor="tpl-showCompanyAddress" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1446,7 +1446,7 @@ export function TemplateEditor({
                       checked={settings.showCompanyAddress ?? true}
                       onCheckedChange={(checked) => update("showCompanyAddress", checked === true)}
                     />
-                    Company Address
+                    Company address
                   </label>
 
                   <label htmlFor="tpl-showCompanyTrn" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1455,7 +1455,7 @@ export function TemplateEditor({
                       checked={settings.showCompanyTrn ?? true}
                       onCheckedChange={(checked) => update("showCompanyTrn", checked === true)}
                     />
-                    Company TRN / Tax ID
+                    Company TRN / tax ID
                   </label>
 
                   <label htmlFor="tpl-showCustomFields" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1464,7 +1464,7 @@ export function TemplateEditor({
                       checked={settings.showCustomFields ?? true}
                       onCheckedChange={(checked) => update("showCustomFields", checked === true)}
                     />
-                    Custom Entity Fields
+                    Custom entity fields
                   </label>
                 </div>
               </section>

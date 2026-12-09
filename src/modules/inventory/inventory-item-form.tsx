@@ -85,7 +85,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
         <FieldError name="salesAccountId" message={errors.salesAccountId?.message} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="inventoryAssetAccountId" required>Inventory Asset</Label>
+        <Label htmlFor="inventoryAssetAccountId" required>Inventory asset</Label>
         <Controller
           control={control}
           name="inventoryAssetAccountId"
@@ -104,7 +104,7 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
         <FieldError name="inventoryAssetAccountId" message={errors.inventoryAssetAccountId?.message} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="costOfSalesAccountId" required>Cost of Sales</Label>
+        <Label htmlFor="costOfSalesAccountId" required>Cost of sales</Label>
         <Controller
           control={control}
           name="costOfSalesAccountId"

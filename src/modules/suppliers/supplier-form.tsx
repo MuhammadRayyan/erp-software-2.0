@@ -134,7 +134,7 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
 
       {customFields.length > 0 && (
         <section className="border-b border-border pb-7">
-          <h2 className="text-base font-semibold">Custom Fields</h2>
+          <h2 className="text-base font-semibold">Custom fields</h2>
           <CustomFieldInputs
             definitions={customFields}
             values={customValues}

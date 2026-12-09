@@ -192,7 +192,7 @@ export function EmailTemplateManager({
             <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <Variable className="size-3.5 text-primary" />
-                <span>Available Dynamic Tokens (click to insert into {activeFocusField}):</span>
+                <span>Available dynamic tokens (click to insert into {activeFocusField}):</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {TEMPLATE_VARIABLES.map((v) => (
@@ -211,7 +211,7 @@ export function EmailTemplateManager({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="subject" required>Email Subject</Label>
+              <Label htmlFor="subject" required>Email subject</Label>
               <Input
                 id="subject"
                 value={currentTemplate.subject}
@@ -223,7 +223,7 @@ export function EmailTemplateManager({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="body">Email Message Body</Label>
+              <Label htmlFor="body">Email message body</Label>
               <Textarea
                 id="body"
                 rows={10}
@@ -262,15 +262,15 @@ export function EmailTemplateManager({
             <div className="flex items-center justify-between border-b border-border bg-surface-muted/30 px-4 py-2.5">
               <div className="flex items-center gap-2">
                 <Eye className="size-3.5 text-primary" />
-                <span className="text-xs font-semibold text-foreground">Live Sample Preview</span>
+                <span className="text-xs font-semibold text-foreground">Live sample preview</span>
               </div>
-              <span className="text-[11px] text-muted-foreground">Sample Data Interpolated</span>
+              <span className="text-[11px] text-muted-foreground">Sample data interpolated</span>
             </div>
 
             <div className="p-4 space-y-4">
               <div>
                 <span className="text-[10px] uppercase font-semibold text-muted-foreground block mb-0.5">
-                  Subject Line:
+                  Subject line:
                 </span>
                 <div className="rounded-md border border-border bg-surface-muted/30 p-2.5 text-xs font-semibold text-foreground">
                   {sampleInterpolation.subject || "(Empty subject)"}
@@ -279,7 +279,7 @@ export function EmailTemplateManager({
 
               <div>
                 <span className="text-[10px] uppercase font-semibold text-muted-foreground block mb-0.5">
-                  Message Body:
+                  Message body:
                 </span>
                 <div className="rounded-md border border-border bg-surface-muted/20 p-3.5 text-xs text-foreground whitespace-pre-wrap leading-relaxed min-h-[220px]">
                   {sampleInterpolation.body || "(Empty body)"}

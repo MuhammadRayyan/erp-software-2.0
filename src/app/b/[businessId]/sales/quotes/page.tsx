@@ -36,7 +36,7 @@ export default async function QuoteListPage({
       <PageHeader title="Sales quotes">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/quotes/new`}>
-            <Plus className="size-4" /> New Quote
+            <Plus className="size-4" /> New quote
           </Link>
         </Button>
       </PageHeader>
@@ -54,7 +54,7 @@ export default async function QuoteListPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/quotes/new`}>
-                <Plus className="size-4" /> New Quote
+                <Plus className="size-4" /> New quote
               </Link>
             </Button>
           }

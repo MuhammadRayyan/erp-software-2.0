@@ -69,25 +69,25 @@ export default async function PurchaseQuoteViewPage({
   const flowSteps: FlowStep[] = [
     {
       key: "quote",
-      label: "Purchase Quote",
+      label: "Purchase quote",
       documentNumber: quote.quoteNumber,
       statusLabel: quote.documentStatus,
       state: "current",
     },
     // Invoiced straight from the quote: there is no order step to take.
     record.linkedOrders.length === 0 && record.linkedInvoices.length > 0
-      ? { key: "order", label: "Purchase Order", documentNumber: "Not required", state: "skipped" }
+      ? { key: "order", label: "Purchase order", documentNumber: "Not required", state: "skipped" }
       : linkedDocumentsFlowStep(
           record.linkedOrders.map((order) => ({ id: order.id, number: order.order_number, status: order.status })),
-          { key: "order", label: "Purchase Order", href: (id) => `/b/${businessId}/purchases/orders/${id}`, listHref: `/b/${businessId}/purchases/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined }
+          { key: "order", label: "Purchase order", href: (id) => `/b/${businessId}/purchases/orders/${id}`, listHref: `/b/${businessId}/purchases/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined }
         ),
     linkedDocumentsFlowStep(
       record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.document_status })),
-      { key: "invoice", label: "Purchase Invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Bills", doneStatuses: DONE_INVOICE_STATUSES }
+      { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Bills", doneStatuses: DONE_INVOICE_STATUSES }
     ),
     {
       key: "receipt",
-      label: "Goods Receipt",
+      label: "Goods receipt",
       state: "pending",
     },
   ];
@@ -205,9 +205,9 @@ export default async function PurchaseQuoteViewPage({
           <table className={`data-table ${showLineProjects ? "min-w-table-2xl" : "min-w-table-xl"}`}>
             <thead>
               <tr>
-                <th>Item / Description</th>
+                <th>Item / description</th>
                 <th className="text-right!">Qty</th>
-                <th className="text-right!">Unit Price</th>
+                <th className="text-right!">Unit price</th>
                 <th className="text-right!">Discount</th>
                 <th>Tax code</th>
                 <th className="text-right!">VAT</th>

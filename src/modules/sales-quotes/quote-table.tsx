@@ -13,7 +13,7 @@ const CONFIG: TradeDocumentTableConfig = {
   party: "customer",
   noun: "quote",
   listName: "sales quotes",
-  expectedDateLabel: "Valid Until",
+  expectedDateLabel: "Valid until",
   statusColumnId: "documentStatus",
   statusOptions: [
     { value: "draft", label: "Draft" },
@@ -25,11 +25,11 @@ const CONFIG: TradeDocumentTableConfig = {
   lockedStatuses: ["accepted", "rejected", "cancelled", "superseded"],
   rowLinksStatus: "sent",
   rowLinks: [
-    { label: "Convert to Order", icon: ShoppingCart, href: (row) => `/sales/orders/new?quoteId=${row.id}` },
-    { label: "Convert to Invoice", icon: FileText, href: (row) => `/sales/invoices/new?quoteId=${row.id}` },
+    { label: "Convert to order", icon: ShoppingCart, href: (row) => `/sales/orders/new?quoteId=${row.id}` },
+    { label: "Convert to invoice", icon: FileText, href: (row) => `/sales/invoices/new?quoteId=${row.id}` },
   ],
   excludedFromTotal: ["cancelled", "superseded", "rejected"],
-  totalLabel: "Total Quoted Value",
+  totalLabel: "Total quoted value",
   countMetric: { label: "Accepted", statuses: ["accepted"], tone: "success" },
 };
 

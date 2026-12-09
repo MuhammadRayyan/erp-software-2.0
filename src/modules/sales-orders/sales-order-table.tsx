@@ -24,12 +24,12 @@ const CONFIG: TradeDocumentTableConfig = {
   lockedStatuses: ["completed", "cancelled", "superseded"],
   rowLinksStatus: "active",
   rowLinks: [
-    { label: "Create Invoice", icon: FileText, href: (row) => `/sales/invoices/new?orderId=${row.id}` },
-    { label: "Create Delivery Note", icon: PackageCheck, permissionModule: "inventory", href: (row) => `/sales/delivery-notes/new?orderId=${row.id}` },
+    { label: "Create invoice", icon: FileText, href: (row) => `/sales/invoices/new?orderId=${row.id}` },
+    { label: "Create delivery note", icon: PackageCheck, permissionModule: "inventory", href: (row) => `/sales/delivery-notes/new?orderId=${row.id}` },
   ],
   excludedFromTotal: ["cancelled", "superseded"],
-  totalLabel: "Total Order Value",
-  countMetric: { label: "Active Orders", statuses: ["active", "draft"] },
+  totalLabel: "Total order value",
+  countMetric: { label: "Active orders", statuses: ["active", "draft"] },
 };
 
 export function SalesOrderTable({

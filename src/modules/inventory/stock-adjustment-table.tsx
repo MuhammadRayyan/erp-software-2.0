@@ -239,7 +239,7 @@ export function StockAdjustmentTable({
             filteredCount={rows.length}
             totalCount={rawRows.length}
             itemLabel="adjustments"
-            metrics={[{ label: "Net Value Impact", value: formatMoney(netValue, currency), tone: "primary" }]}
+            metrics={[{ label: "Net value impact", value: formatMoney(netValue, currency), tone: "primary" }]}
           />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />

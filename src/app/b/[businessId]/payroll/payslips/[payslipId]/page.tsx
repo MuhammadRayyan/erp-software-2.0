@@ -7,7 +7,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PayslipActionsBar } from "./payslip-actions-bar";
 
 export const metadata = {
-  title: "Payslip Details - Payroll",
+  title: "Payslip details - Payroll",
 };
 
 export default async function PayslipDetailPage({
@@ -54,7 +54,7 @@ export default async function PayslipDetailPage({
         <div className="flex flex-col sm:flex-row justify-between items-start gap-4 border-b border-border pb-6">
           <div>
             <p className="text-xl font-semibold text-foreground">
-              {profile?.tradingName || profile?.legalName || "UAE Manager Business"}
+              {profile?.tradingName || profile?.legalName || "UAE Manager business"}
             </p>
             <div className="text-xs text-muted-foreground mt-1 space-y-0.5">
               {profile?.addressLine1 && <div>{profile.addressLine1}</div>}
@@ -87,7 +87,7 @@ export default async function PayslipDetailPage({
         <div className="rounded-md bg-surface-muted p-4 border border-border/60">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
             <div>
-              <span className="text-muted-foreground block">Employee Name</span>
+              <span className="text-muted-foreground block">Employee name</span>
               <span className="font-semibold text-foreground text-sm">{employee.name}</span>
             </div>
             <div>
@@ -110,7 +110,7 @@ export default async function PayslipDetailPage({
           {/* Earnings Section */}
           <div className="space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              Earnings & Allowances
+              Earnings & allowances
             </h3>
             <div className="data-panel overflow-hidden">
               <table className="data-table w-full">
@@ -132,7 +132,7 @@ export default async function PayslipDetailPage({
                     ))
                   ) : (
                     <tr>
-                      <td className="font-medium text-foreground">Salary / Compensation</td>
+                      <td className="font-medium text-foreground">Salary / compensation</td>
                       <td className="money text-right font-medium text-foreground">
                         {formatMoney(payslip.grossAmountMinor, currency)}
                       </td>
@@ -141,7 +141,7 @@ export default async function PayslipDetailPage({
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-border-strong bg-surface font-bold">
-                    <td className="text-foreground">Total Gross Earnings</td>
+                    <td className="text-foreground">Total gross earnings</td>
                     <td className="money text-right text-foreground">
                       {formatMoney(payslip.grossAmountMinor, currency)}
                     </td>
@@ -155,7 +155,7 @@ export default async function PayslipDetailPage({
           {deductions.length > 0 && (
             <div className="space-y-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Deductions & Recoveries
+                Deductions & recoveries
               </h3>
               <div className="data-panel overflow-hidden">
                 <table className="data-table w-full">
@@ -177,7 +177,7 @@ export default async function PayslipDetailPage({
                   </tbody>
                   <tfoot>
                     <tr className="border-t border-border-strong bg-surface font-bold">
-                      <td className="text-foreground">Total Deductions</td>
+                      <td className="text-foreground">Total deductions</td>
                       <td className="money text-right text-muted-foreground">
                         -{formatMoney(payslip.deductionsMinor, currency)}
                       </td>
@@ -192,9 +192,9 @@ export default async function PayslipDetailPage({
         {/* Net Salary Payable Box */}
         <div className="rounded-md bg-surface-muted border border-border p-4 flex justify-between items-center">
           <div>
-            <div className="text-xs font-semibold uppercase text-muted-foreground">Net Salary Payable</div>
+            <div className="text-xs font-semibold uppercase text-muted-foreground">Net salary payable</div>
             <div className="text-xs text-muted-foreground mt-0.5">
-              Credited to Employee / Payroll Payable
+              Credited to employee / payroll payable
             </div>
           </div>
           <div className="text-2xl font-black text-primary tabular">
@@ -213,11 +213,11 @@ export default async function PayslipDetailPage({
         {/* Signatures / Acknowledgement Block */}
         <div className="grid grid-cols-2 gap-8 pt-8 border-t border-border text-xs">
           <div className="space-y-6">
-            <div className="text-muted-foreground">Employer / Authorized Signature:</div>
+            <div className="text-muted-foreground">Employer / authorized signature:</div>
             <div className="border-b border-dashed border-border-strong w-48"></div>
           </div>
           <div className="space-y-6 text-right sm:text-left">
-            <div className="text-muted-foreground">Employee Signature & Date:</div>
+            <div className="text-muted-foreground">Employee signature & date:</div>
             <div className="border-b border-dashed border-border-strong w-48 ml-auto sm:ml-0"></div>
           </div>
         </div>

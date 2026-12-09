@@ -233,7 +233,7 @@ export function ChequeForm({
       </section>
       <DocumentFormFooter cancelHref={pdcId ? `/b/${businessId}/banking/pdcs/${pdcId}` : `/b/${businessId}/banking/pdcs`}>
         <Button permission={pdcId ? "edit" : "create"} type="submit" loading={submitting}>
-          {pdcId ? "Save Cheque" : "Register Cheque"}
+          {pdcId ? "Save cheque" : "Register cheque"}
         </Button>
       </DocumentFormFooter>
     </form>

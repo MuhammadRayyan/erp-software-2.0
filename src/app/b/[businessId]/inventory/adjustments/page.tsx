@@ -27,7 +27,7 @@ export default async function StockAdjustmentsPage({ params }: { params: Promise
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/inventory/adjustments/new`}>
-            <Plus className="size-4" /> New Adjustment
+            <Plus className="size-4" /> New adjustment
           </Link>
         </Button>
       </PageHeader>
@@ -43,7 +43,7 @@ export default async function StockAdjustmentsPage({ params }: { params: Promise
         <EmptyState
           icon={<ClipboardList className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No stock adjustments yet"
-          description="Use an Opening Balance to establish initial stock."
+          description="Use an opening balance to establish initial stock."
         />
       )}
     </div>

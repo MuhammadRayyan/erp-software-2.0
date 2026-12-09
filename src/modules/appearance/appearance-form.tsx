@@ -115,7 +115,7 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
         </div>
         <ChoiceCardGroup ariaLabel="Font family" className="sm:grid-cols-2">
           {[
-            { id: "inter", label: "Inter (Default)", description: "The standard system font." },
+            { id: "inter", label: "Inter (default)", description: "The standard system font." },
             { id: "roboto", label: "Roboto", description: "A geometric, mechanical font." },
             { id: "opensans", label: "Open Sans", description: "Friendly and highly readable." },
             { id: "lato", label: "Lato", description: "Warm and balanced proportions." },
@@ -140,7 +140,7 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
         <ChoiceCardGroup ariaLabel="Text scaling" className="sm:grid-cols-3">
           {[
             { id: "small", label: "Small (92%)", desc: "More data on screen." },
-            { id: "normal", label: "Normal (Default)", desc: "Standard text size." },
+            { id: "normal", label: "Normal (default)", desc: "Standard text size." },
             { id: "large", label: "Large (110%)", desc: "Easier reading." },
           ].map((size) => (
             <ChoiceCard

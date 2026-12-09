@@ -14,7 +14,7 @@ export function NewAccountMenu({ businessId }: { businessId: string }) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button>
-          <Plus className="size-4" /> New Account <ChevronDown className="size-3.5 opacity-70" />
+          <Plus className="size-4" /> New account <ChevronDown className="size-3.5 opacity-70" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">

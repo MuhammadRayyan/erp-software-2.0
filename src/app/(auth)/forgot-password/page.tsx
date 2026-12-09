@@ -2,7 +2,7 @@ import { BrandMark } from "@/components/brand-mark";
 import { ForgotPasswordForm } from "./forgot-password-form";
 
 export const metadata = {
-  title: "Forgot Password · UAE Manager",
+  title: "Forgot password · UAE Manager",
 };
 
 export default function ForgotPasswordPage() {
@@ -13,7 +13,7 @@ export default function ForgotPasswordPage() {
           <BrandMark />
           <div className="my-auto max-w-sm">
             <p className="mb-4 text-xs font-semibold tracking-[0.15em] text-primary uppercase">
-              Password Recovery
+              Password recovery
             </p>
             <h2 className="text-[38px] leading-[1.08] font-semibold tracking-[-0.045em]">
               Regain access quickly and securely.

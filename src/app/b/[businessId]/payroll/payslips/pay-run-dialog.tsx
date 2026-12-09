@@ -110,7 +110,7 @@ export function PayRunDialog({
         toast.error(res.error);
       } else {
         toast.success(
-          `Generated ${res.createdCount ?? 0} payslips${shouldPost ? " and posted to General Ledger" : " as drafts"}.`
+          `Generated ${res.createdCount ?? 0} payslips${shouldPost ? " and posted to general ledger" : " as drafts"}.`
         );
         onOpenChange(false);
         onGenerated?.();
@@ -140,7 +140,7 @@ export function PayRunDialog({
         <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="periodDate" required>Pay Date</Label>
+              <Label htmlFor="periodDate" required>Pay date</Label>
               <Input
                 id="periodDate"
                 name="periodDate"
@@ -154,7 +154,7 @@ export function PayRunDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="periodDescription" required>Period Description</Label>
+              <Label htmlFor="periodDescription" required>Period description</Label>
               <Input
                 id="periodDescription"
                 name="periodDescription"
@@ -173,7 +173,7 @@ export function PayRunDialog({
 
           <div className="space-y-2 pt-2 border-t border-border">
             <div className="flex justify-between items-center">
-              <Label className="text-sm font-medium">Select Employees ({selectedIds.length} of {activeEmployees.length})</Label>
+              <Label className="text-sm font-medium">Select employees ({selectedIds.length} of {activeEmployees.length})</Label>
             </div>
 
             <div className="data-panel max-h-56 overflow-y-auto">
@@ -193,8 +193,8 @@ export function PayRunDialog({
                         />
                       </th>
                       <th>Employee</th>
-                      <th>Designation & Dept</th>
-                      <th className="col-numeric text-right!">Monthly Pay</th>
+                      <th>Designation & dept</th>
+                      <th className="col-numeric text-right!">Monthly pay</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -252,7 +252,7 @@ export function PayRunDialog({
               onCheckedChange={(checked) => setAutoPost(checked === true)}
             />
             <Label htmlFor="autoPost" className={cn("cursor-pointer text-sm", !canPost && "text-muted-foreground")}>
-              Automatically post to General Ledger (Credits 2200 Payroll Payable, Debits 6100 Salaries Expense)
+              Automatically post to general ledger (credits 2200 Payroll Payable, debits 6100 Salaries Expense)
             </Label>
           </div>
 

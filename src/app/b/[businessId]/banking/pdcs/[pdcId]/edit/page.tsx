@@ -8,7 +8,7 @@ import { getPdc } from "@/modules/banking/pdc-service";
 import { ChequeForm } from "@/modules/banking/cheque-form";
 import { loadChequeFormOptions } from "@/modules/banking/cheque-form-options";
 
-export const metadata = { title: "Edit Cheque" };
+export const metadata = { title: "Edit cheque" };
 
 export default async function EditChequePage({ params }: { params: Promise<{ businessId: string; pdcId: string }> }) {
   const { businessId, pdcId } = await params;

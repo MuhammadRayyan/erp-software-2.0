@@ -163,12 +163,12 @@ export default async function NewDebitNotePage({
       ) : (
         <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
           <Truck className="size-6 text-primary" />
-          <h2 className="mt-4 text-base font-semibold">Debit Note setup needs attention</h2>
+          <h2 className="mt-4 text-base font-semibold">Debit note setup needs attention</h2>
           <p className="mt-1.5 text-sm text-muted-foreground">
             Add a supplier and ensure at least one active expense account and tax code exist.
           </p>
           <Button permission="create" asChild className="mt-5">
-            <Link href={`/b/${businessId}/suppliers/new`}>New Supplier</Link>
+            <Link href={`/b/${businessId}/suppliers/new`}>New supplier</Link>
           </Button>
         </div>
       )}

@@ -470,7 +470,7 @@ export function InvoiceListTable({
         const postedCount = res.postedCount ?? (res.pendingApprovalCount ? 0 : res.successCount);
         const pendingCount = res.pendingApprovalCount ?? 0;
         if (postedCount > 0 && pendingCount > 0) {
-          toast.success(`Posted ${postedCount} draft ${plural(postedCount)} to the General Ledger and submitted ${pendingCount} for approval.`);
+          toast.success(`Posted ${postedCount} draft ${plural(postedCount)} to the general ledger and submitted ${pendingCount} for approval.`);
         } else if (pendingCount > 0) {
           toast.success(`Submitted ${pendingCount} draft ${plural(pendingCount)} for approval.`);
         } else if (postedCount > 0) {
@@ -574,14 +574,14 @@ export function InvoiceListTable({
             { value: "", label: "All statuses" },
             { label: "Document", options: [
               { value: "document:draft", label: "Draft" },
-              { value: "document:pending_approval", label: "Pending Approval" },
+              { value: "document:pending_approval", label: "Pending approval" },
               { value: "document:posted", label: "Posted" },
               { value: "document:void", label: "Void" },
             ]},
             { label: "Payment", options: [
-              { value: "payment:open", label: "Open (All Unsettled)" },
+              { value: "payment:open", label: "Open (all unsettled)" },
               { value: "payment:unpaid", label: "Unpaid" },
-              { value: "payment:partially_paid", label: "Partially Paid" },
+              { value: "payment:partially_paid", label: "Partially paid" },
               { value: "payment:paid", label: "Paid" },
               { value: "payment:overdue", label: "Overdue" },
             ]},
@@ -654,7 +654,7 @@ export function InvoiceListTable({
         onSelectAll={() => table.toggleAllRowsSelected(true)}
         onExportSelected={() => exportCsv(`${config.storageKey}-selected-${getBusinessTodayIso()}.csv`, csvColumns, selected)}
         onDeleteSelected={selectedDrafts.length > 0 && selectedDrafts.length === selectedCount ? () => setConfirmModal({ type: "delete", open: true }) : undefined}
-        deleteLabel={`Delete Drafts (${selectedDrafts.length})`}
+        deleteLabel={`Delete drafts (${selectedDrafts.length})`}
         isDeleting={isPending}
       >
         {selectedDrafts.length > 0 && (
@@ -668,7 +668,7 @@ export function InvoiceListTable({
             className="h-8 gap-1.5 text-xs text-primary font-medium hover:bg-primary/10"
           >
             <CheckCircle2 className="size-3.5" />{" "}
-            {mustSubmitForApproval ? `Submit for Approval (${selectedDrafts.length})` : `Post Drafts (${selectedDrafts.length})`}
+            {mustSubmitForApproval ? `Submit for Approval (${selectedDrafts.length})` : `Post drafts (${selectedDrafts.length})`}
           </Button>
         )}
 
@@ -694,7 +694,7 @@ export function InvoiceListTable({
           disabled={isPending || selectedPosted.length === 0}
           className="h-8 gap-1.5 text-xs text-danger hover:text-danger hover:bg-danger/10"
         >
-          <Ban className="size-3.5" /> Void Selected
+          <Ban className="size-3.5" /> Void selected
         </Button>
       </BatchActionBar>
 
@@ -721,7 +721,7 @@ export function InvoiceListTable({
           onOpenChange={(open) => setConfirmModal(open ? confirmModal : null)}
           title={config.deleteDialog.title}
           description={config.deleteDialog.description}
-          confirmLabel="Delete Drafts"
+          confirmLabel="Delete drafts"
           confirmTone="danger"
           itemCount={selectedDrafts.length}
           itemLabel={config.deleteDialog.itemLabel}

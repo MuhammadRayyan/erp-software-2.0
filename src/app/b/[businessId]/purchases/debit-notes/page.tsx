@@ -34,7 +34,7 @@ export default async function DebitNoteListPage({
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/debit-notes/new`}>
-            <Plus className="size-4" /> New Debit Note
+            <Plus className="size-4" /> New debit note
           </Link>
         </Button>
       </PageHeader>
@@ -48,7 +48,7 @@ export default async function DebitNoteListPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/debit-notes/new`}>
-                <Plus className="size-4" /> New Debit Note
+                <Plus className="size-4" /> New debit note
               </Link>
             </Button>
           }

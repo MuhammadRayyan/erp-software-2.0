@@ -63,7 +63,7 @@ export function DocumentRevisionSwitcher({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-80 p-1.5">
         <DropdownMenuLabel className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-          <span>Revision History</span>
+          <span>Revision history</span>
           <span className="text-[11px] font-normal text-muted-foreground">
             {revisions.length} {revisions.length === 1 ? "version" : "versions"}
           </span>

@@ -531,7 +531,7 @@ export function EmailSettingsClient({
           {fallback.kind === "platform"
             ? `Until then, emails are sent from the shared address${fallback.fromEmail ? ` ${fallback.fromEmail}` : ""}.`
             : fallback.kind === "simulated"
-              ? "Until then, emails are only recorded in Sent Emails, not delivered (development mode)."
+              ? "Until then, emails are only recorded in Sent emails, not delivered (development mode)."
               : "Until then, emails cannot be sent."}
         </p>
       </section>

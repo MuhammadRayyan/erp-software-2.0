@@ -31,7 +31,7 @@ export default async function SetupPage({
               Initialize your root workspace.
             </h2>
             <p className="mt-4 text-[14px] leading-6 text-muted-foreground">
-              Welcome to UAE Manager. Before entering the application, you must establish the permanent Super-Admin
+              Welcome to UAE Manager. Before entering the application, you must establish the permanent super-admin
               account.
             </p>
             <div className="mt-6 space-y-3 rounded-lg border border-border bg-surface/60 p-4 text-xs text-muted-foreground">
@@ -47,7 +47,7 @@ export default async function SetupPage({
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            UAE Manager · Self-Hosted Accounting & Workspace Infrastructure
+            UAE Manager · Self-hosted accounting & workspace infrastructure
           </p>
         </section>
 

@@ -88,7 +88,7 @@ export default async function InvoiceListPage({
       <PageHeader title="Sales invoices">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/invoices/new`}>
-            <Plus className="size-4" /> New Invoice
+            <Plus className="size-4" /> New invoice
           </Link>
         </Button>
       </PageHeader>
@@ -119,7 +119,7 @@ export default async function InvoiceListPage({
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/invoices/new`}>
-                <Plus className="size-4" /> New Invoice
+                <Plus className="size-4" /> New invoice
               </Link>
             </Button>
           }

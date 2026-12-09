@@ -40,7 +40,7 @@ export function FinancialSummary({ businessId, userId, currency }: { businessId:
               key={acc.id}
               href={`/b/${businessId}/reports/general-ledger?accountId=${acc.id}`}
               className="flex justify-between text-[13px] py-1.5 hover:bg-surface-muted/80 px-2 -mx-2 rounded transition-colors group"
-              title={`View General Ledger for ${acc.name}`}
+              title={`View general ledger for ${acc.name}`}
             >
               <span className="text-muted-foreground group-hover:text-primary transition-colors">{acc.name}</span>
               <span className="font-medium tabular-nums group-hover:text-primary transition-colors">{formatMoney(acc.balance, currency)}</span>
@@ -67,7 +67,7 @@ export function FinancialSummary({ businessId, userId, currency }: { businessId:
     <div className="grid gap-5 lg:grid-cols-2 mt-6">
       <section className="rounded-xl border border-border bg-surface p-5 shadow-sm">
         <div className="mb-5 flex items-baseline justify-between gap-2">
-          <h2 className="font-semibold text-lg">Balance Sheet</h2>
+          <h2 className="font-semibold text-lg">Balance sheet</h2>
           <span className="text-xs text-muted-foreground">Cumulative as of today</span>
         </div>
         {renderGroup("Assets", "asset", true)}
@@ -79,7 +79,7 @@ export function FinancialSummary({ businessId, userId, currency }: { businessId:
       </section>
       <section className="rounded-xl border border-border bg-surface p-5 shadow-sm">
         <div className="mb-5 flex items-baseline justify-between gap-2">
-          <h2 className="font-semibold text-lg">Profit & Loss</h2>
+          <h2 className="font-semibold text-lg">Profit & loss</h2>
           <span className="text-xs text-muted-foreground">All-time cumulative</span>
         </div>
         {renderGroup("Income", "income", false)}

@@ -32,10 +32,10 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
     return <div className="page-container"><PageHeader title="Void invoice" description="Void invoices are retained for history and cannot be edited." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
   if (record.invoice.documentStatus === "pending_approval") {
-    return <div className="page-container"><PageHeader title="Pending approval" description="This Sales Invoice is awaiting approval. Withdraw or reject it to draft before editing." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
+    return <div className="page-container"><PageHeader title="Pending approval" description="This sales invoice is awaiting approval. Withdraw or reject it to draft before editing." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
   if (record.deliveryNotes.length > 0) {
-    return <div className="page-container"><PageHeader title="Locked invoice" description="A Sales Invoice cannot be edited after a Delivery Note has been created from it." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
+    return <div className="page-container"><PageHeader title="Locked invoice" description="A sales invoice cannot be edited after a delivery note has been created from it." /><Button asChild><Link href={`/b/${businessId}/sales/invoices/${invoiceId}`}>Return to invoice</Link></Button></div>;
   }
   const customers = listCustomers(businessId, user.id);
   const salesAccounts = getSalesAccountOptions(businessId, user.id);

@@ -37,7 +37,7 @@ interface ItemsClientProps {
 
 const ITEM_COLUMN_LABELS: Record<string, string> = {
   type: "Type",
-  accountName: "GL Account",
+  accountName: "GL account",
   description: "Description",
   isActive: "Status",
 };
@@ -121,7 +121,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
     () => [
       {
         accessorKey: "name",
-        header: "Item Name",
+        header: "Item name",
         cell: ({ row }: { row: { original: PayslipItemRecord } }) => (
           <button
             type="button"
@@ -147,14 +147,14 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
       },
       {
         accessorKey: "accountName",
-        header: "GL Account",
+        header: "GL account",
         cell: ({ row }: { row: { original: PayslipItemRecord } }) => (
           <span className="font-medium text-foreground">{row.original.accountName || row.original.accountId}</span>
         ),
       },
       {
         accessorKey: "description",
-        header: "Default Description",
+        header: "Default description",
         cell: ({ row }: { row: { original: PayslipItemRecord } }) => (
           <span className="text-xs text-muted-foreground">{row.original.description || "—"}</span>
         ),
@@ -195,19 +195,19 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
                       setDialogOpen(true);
                     }}
                   >
-                    <FileEdit className="size-4 text-muted-foreground" /> Edit Item
+                    <FileEdit className="size-4 text-muted-foreground" /> Edit item
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem permission="edit" onClick={() => handleToggleItemActive(item)}>
                     {item.isActive ? (
                       <>
                         <Ban className="size-4 text-danger" />
-                        <span className="text-danger">Mark Inactive</span>
+                        <span className="text-danger">Mark inactive</span>
                       </>
                     ) : (
                       <>
                         <CheckCircle2 className="size-4 text-success" />
-                        <span className="text-success">Mark Active</span>
+                        <span className="text-success">Mark active</span>
                       </>
                     )}
                   </DropdownMenuItem>
@@ -253,7 +253,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
             setDialogOpen(true);
           }}
         >
-          <Plus className="size-4" /> New Item
+          <Plus className="size-4" /> New item
         </Button>
       </PageHeader>
 

@@ -128,11 +128,11 @@ export function ApprovalRulesClient({
     <div className="space-y-6 max-w-4xl">
       {!isAdmin && (
         <Callout tone="info">
-          Only a business Administrator can modify approval rules and thresholds.
+          Only a business administrator can modify approval rules and thresholds.
         </Callout>
       )}
       <p className="text-sm text-muted-foreground">
-        These rules apply to every Standard user. Someone set to always need approval goes through the queue whatever the amount.
+        These rules apply to every standard user. Someone set to always need approval goes through the queue whatever the amount.
       </p>
 
       <div className="data-panel divide-y divide-border">

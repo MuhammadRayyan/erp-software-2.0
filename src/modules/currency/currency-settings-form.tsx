@@ -58,7 +58,7 @@ export function CurrencySettingsForm({
   }
 
   return <div className="space-y-5 max-w-4xl">
-    {!isAdmin && <Callout tone="info">Currency settings are read-only for non-Administrators.</Callout>}
+    {!isAdmin && <Callout tone="info">Currency settings are read-only for non-administrators.</Callout>}
     {error && <FormError message={error} />}
 
     <SettingsTabs ariaLabel="Currency settings sections" tabs={[
