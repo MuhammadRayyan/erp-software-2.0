@@ -153,6 +153,14 @@ All tabular interfaces across the application must use one of three canonical pa
 
 ---
 
+### Page or dialog for create/edit
+
+- **A page with its own URL** (`…/new`, `…/[id]/edit`) when the record is a document or a party, has more than one section or a line table, or takes more than a minute to fill in: quotes, orders, invoices, notes, receipts and payments, cheques, bank accounts and transactions, customers, suppliers, items, locations, projects, payslips. People need to reload, share the link and come back to it, and leaving with unsaved changes asks first.
+- **A dialog** for small reference data edited from its list, with a handful of fields and no sub-lists: employees, payroll items, bank rules, tax codes. Save closes the dialog and the list refreshes.
+- **An inline add row** above the list when an entry is only two or three fields: units of measure, payment terms.
+- **A side sheet or dialog** for a quick action on the record you are looking at that starts from it and returns to it: record payment, apply credit, pay run, WPS export, email.
+- **Never** put a document with a line table in a dialog, and never open a dialog on top of another dialog — open the page instead.
+
 ## 7. Wording
 
 - Sentence case for buttons, titles, tabs and labels ("Save changes", "Test connection").
