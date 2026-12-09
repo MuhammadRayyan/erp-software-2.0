@@ -1,5 +1,5 @@
 import {
-  Activity,
+  Bug,
   Building2,
   Coins,
   FileInput,
@@ -288,12 +288,22 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         ],
       },
       {
-        id: "system-health",
-        title: "System health",
-        path: "/settings/system-health",
-        icon: Activity,
-        keywords: "system health diagnostics logs traces sentry memory database wal uptime",
-        requiresSuperAdmin: true,
+        id: "logs",
+        title: "Error log",
+        path: "/settings/logs",
+        icon: Bug,
+        keywords: "error log errors logs failures problems troubleshooting crash",
+        requiresAdmin: true,
+        tabs: [
+          { id: "error-log", title: "Error log", tab: "log", keywords: "errors" },
+          {
+            id: "system-health",
+            title: "System health",
+            tab: "health",
+            keywords: "system health diagnostics traces sentry memory database wal uptime",
+            requiresSuperAdmin: true,
+          },
+        ],
       },
     ],
   },
@@ -345,7 +355,7 @@ export function getVisibleSettingsGroups({
 }: VisibilityOptions): ResolvedSettingGroup[] {
   const canSee = (entry: SettingAccess) =>
     (hasSettingsModule || entry.isPersonal) &&
-    (!entry.requiresAdmin || isAdmin) &&
+    (!entry.requiresAdmin || isAdmin || isSuperAdmin) &&
     (!entry.requiresSuperAdmin || isSuperAdmin);
 
   const groups: ResolvedSettingGroup[] = [];

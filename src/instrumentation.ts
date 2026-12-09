@@ -12,6 +12,13 @@ export async function register() {
     cleanStaleScratch();
     const { startMemoryMonitor } = await import("@/core/memory-monitor");
     const { logger } = await import("@/core/logger");
+    // Every unexpected server action error (shown to the person as a plain message) goes to the error log
+    // with who and where; old log lines are pruned daily.
+    const { setActionErrorReporter } = await import("@/lib/action-result");
+    const { logActionError, pruneOldLogs } = await import("@/core/logging/server-log");
+    setActionErrorReporter((error) => void logActionError(error));
+    pruneOldLogs();
+    setInterval(pruneOldLogs, 86_400_000).unref();
     startMemoryMonitor((message, metadata) => {
       logger.warn(message, { metadata });
       Sentry.captureMessage(message, { level: "warning", extra: metadata });
@@ -38,17 +45,20 @@ export const onRequestError: typeof Sentry.captureRequestError = async (err, req
   // Capture unhandled error in Sentry
   await Sentry.captureRequestError(err, request, context);
 
-  // Extract businessId from URL path if present (e.g. /b/<businessId>/...)
-  const pathMatch = typeof request.path === "string" ? request.path.match(/\/b\/([^/]+)/) : null;
-  const businessId = pathMatch ? pathMatch[1] : undefined;
-
   // Mirror correlated error to local system_logs and structured console in non-edge runtimes
   if (process.env.NEXT_RUNTIME !== "edge") {
     const { logger } = await import("@/core/logger");
+    const { businessIdFromPath, userIdFromHeaders } = await import("@/core/logging/server-log");
+    const requestHeaders = new Headers();
+    for (const [name, value] of Object.entries(request.headers ?? {})) {
+      if (typeof value === "string") requestHeaders.set(name, value);
+      else if (Array.isArray(value)) requestHeaders.set(name, value.join(", "));
+    }
     logger.error(
       `Unhandled error in ${context.routeType} (${context.routePath}): ${err instanceof Error ? err.message : String(err)}`,
       {
-        businessId,
+        businessId: typeof request.path === "string" ? businessIdFromPath(request.path) : undefined,
+        userId: await userIdFromHeaders(requestHeaders),
         error: err,
         metadata: {
           path: request.path,

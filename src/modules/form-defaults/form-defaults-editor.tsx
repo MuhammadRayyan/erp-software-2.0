@@ -4,90 +4,81 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { useActionPermission } from "@/components/permissions-provider";
-import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
+import { FormField } from "@/components/ui/form-field";
 import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { SaveBar } from "@/components/ui/save-bar";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { saveFormDefaultsAction } from "@/modules/form-defaults/actions";
-import type { FormDefaultValues } from "@/modules/form-defaults/form-defaults-service";
-import { InfoTip } from "@/components/ui/info-tip";
+import type { FormDefaultValues, FormType } from "@/modules/form-defaults/form-defaults-service";
+import { FORM_DEFAULT_FIELDS } from "@/modules/form-defaults/form-default-fields";
 
-function Toggle({
-  id,
-  label,
-  description,
-  checked,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <div>
-        <Label htmlFor={id} className="text-sm font-medium">{label}</Label>
-        <p className="text-xs text-muted-foreground">{description}</p>
-      </div>
-      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
-    </div>
-  );
+export interface FormDefaultsOptions {
+  taxCodes: ComboboxOption[];
+  accounts: ComboboxOption[];
+  paymentTerms: ComboboxOption[];
 }
 
-/** Forms whose notes and terms are terms sections (Settings → Terms & conditions). */
-const SECTION_DOCUMENT_FORMS = ["sales-quote", "sales-order", "sales-invoice", "sales-credit-note", "purchase-quote", "purchase-order", "purchase-invoice", "debit-note"];
+/** Older defaults stored a number of days; shown as its own choice until a payment term is picked. */
+const LEGACY_DAYS = "__days";
 
+/**
+ * What a new document of one type starts with. Shows only the defaults that
+ * document's form reads (see FORM_DEFAULT_FIELDS); everything can still be
+ * changed on the document itself.
+ */
 export function FormDefaultsEditor({
   businessId,
   formType,
   initial,
+  options,
 }: {
   businessId: string;
-  formType: string;
+  formType: FormType;
   initial: FormDefaultValues;
+  options: FormDefaultsOptions;
 }) {
   const router = useRouter();
   const canEdit = useActionPermission("edit");
+  const fields = FORM_DEFAULT_FIELDS[formType];
+  const legacyDays = initial.defaultPaymentTermId ? undefined : initial.defaultPaymentTermsDays;
   const initialValues = {
     amountsIncludeTax: initial.amountsIncludeTax ?? true,
-    showDiscounts: initial.showDiscounts ?? false,
-    showLineNumber: initial.showLineNumber ?? false,
-    showDescription: initial.showDescription ?? true,
-    showTaxCode: initial.showTaxCode ?? true,
-    // Empty = no default (the business's default payment term applies); 0 = due immediately.
-    defaultPaymentTermsDays:
-      initial.defaultPaymentTermsDays === undefined || initial.defaultPaymentTermsDays === null ? "" : String(initial.defaultPaymentTermsDays),
+    defaultTaxCodeId: initial.defaultTaxCodeId ?? "",
+    defaultAccountId: (fields.account === "expense" ? initial.defaultExpenseAccountId : initial.defaultSalesAccountId) ?? "",
+    paymentTerm: initial.defaultPaymentTermId ?? (legacyDays !== undefined ? LEGACY_DAYS : ""),
     defaultNotes: initial.defaultNotes ?? "",
-    defaultTerms: initial.defaultTerms ?? "",
   };
   const [saved, setSaved] = useState(initialValues);
   const [values, setValues] = useState(initialValues);
+  const [saving, setSaving] = useState(false);
   const dirty = JSON.stringify(values) !== JSON.stringify(saved);
   useUnsavedChanges(dirty);
   const set = <K extends keyof typeof initialValues>(key: K) => (value: (typeof initialValues)[K]) =>
     setValues((current) => ({ ...current, [key]: value }));
-  const { amountsIncludeTax, showDiscounts, showLineNumber, showDescription, showTaxCode, defaultPaymentTermsDays, defaultNotes, defaultTerms } = values;
-  const [saving, setSaving] = useState(false);
+
+  const paymentTermOptions: ComboboxOption[] = [
+    ...(legacyDays !== undefined ? [{ value: LEGACY_DAYS, label: `${legacyDays} days` }] : []),
+    ...options.paymentTerms,
+  ];
 
   const onSave = async () => {
     setSaving(true);
     try {
-      const res = await saveFormDefaultsAction(businessId, formType, {
-        amountsIncludeTax,
-        showDiscounts,
-        showLineNumber,
-        showDescription,
-        showTaxCode,
-        defaultPaymentTermsDays: defaultPaymentTermsDays.trim() === "" ? undefined : Math.min(365, Math.max(0, Math.round(Number(defaultPaymentTermsDays)) || 0)),
-        defaultNotes,
-        defaultTerms,
-      });
+      const keepLegacy = values.paymentTerm === LEGACY_DAYS;
+      const payload: FormDefaultValues = {
+        ...initial,
+        amountsIncludeTax: values.amountsIncludeTax,
+        defaultTaxCodeId: values.defaultTaxCodeId || undefined,
+        defaultNotes: values.defaultNotes,
+        defaultPaymentTermId: keepLegacy ? undefined : values.paymentTerm || undefined,
+        defaultPaymentTermsDays: keepLegacy ? legacyDays : undefined,
+      };
+      if (fields.account === "sales") payload.defaultSalesAccountId = values.defaultAccountId || undefined;
+      if (fields.account === "expense") payload.defaultExpenseAccountId = values.defaultAccountId || undefined;
+      const res = await saveFormDefaultsAction(businessId, formType, payload);
       if (res?.error) {
         toast.error(res.error);
         return;
@@ -102,112 +93,64 @@ export function FormDefaultsEditor({
     }
   };
 
-
   return (
     <div className="space-y-6">
-      <div className="rounded-lg border border-border bg-surface p-5">
-        <h2 className="text-sm font-semibold">Line defaults</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          These toggles pre-set the form when creating a new document of this type. They can still be changed per-document.
-        </p>
-        <div className="mt-4 space-y-4">
-          <Toggle
-            id="amountsIncludeTax"
-            label="Amounts include tax"
-            description="Line prices are entered VAT-inclusive (tax is backed out)."
-            checked={amountsIncludeTax}
-            disabled={!canEdit}
-            onChange={set("amountsIncludeTax")}
-          />
-          <Toggle
-            id="showDiscounts"
-            label="Show discount column"
-            description="Display a per-line discount input on the form."
-            checked={showDiscounts}
-            disabled={!canEdit}
-            onChange={set("showDiscounts")}
-          />
-          <Toggle
-            id="showLineNumber"
-            label="Show line numbers"
-            description="Display a sequential line-number column."
-            checked={showLineNumber}
-            disabled={!canEdit}
-            onChange={set("showLineNumber")}
-          />
-          <Toggle
-            id="showDescription"
-            label="Show description column"
-            description="Display a per-line description input."
-            checked={showDescription}
-            disabled={!canEdit}
-            onChange={set("showDescription")}
-          />
-          <Toggle
-            id="showTaxCode"
-            label="Show tax code column"
-            description="Display a per-line tax code selector on the document form."
-            checked={showTaxCode}
-            disabled={!canEdit}
-            onChange={set("showTaxCode")}
-          />
-        </div>
-      </div>
-
-      {!["stock-adjustment", "delivery-note", "goods-receipt"].includes(formType) && (
-        <div className="rounded-lg border border-border bg-surface p-5">
-          <h2 className="text-sm font-semibold">Terms & timing</h2>
-          <div className="mt-4 space-y-4">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <Label htmlFor="defaultPaymentTermsDays" className="text-sm font-medium">Default payment terms (days)</Label>
-                <InfoTip label="About payment terms">How many days after the document date payment is due, e.g. 30 for Net 30, or 0 for due immediately.</InfoTip>
-              </div>
-              <Input
-                id="defaultPaymentTermsDays"
-                type="number"
-                min="0"
-                max="365"
-                value={defaultPaymentTermsDays}
-                disabled={!canEdit}
-                onChange={(e) => set("defaultPaymentTermsDays")(e.target.value)}
-                className="mt-1.5 w-32"
-              />
+      <div className="max-w-xl space-y-5 rounded-lg border border-border bg-surface p-5">
+        {fields.prices ? (
+          <>
+            <div className="flex items-center justify-between gap-4">
+              <Label htmlFor="amountsIncludeTax">Amounts include tax</Label>
+              <Switch id="amountsIncludeTax" checked={values.amountsIncludeTax} disabled={!canEdit} onCheckedChange={set("amountsIncludeTax")} />
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Commercial documents take their terms from Settings → Document defaults → Terms & conditions. */}
-      {!SECTION_DOCUMENT_FORMS.includes(formType) && <div className="rounded-lg border border-border bg-surface p-5">
-        <h2 className="text-sm font-semibold">Document text</h2>
-        <div className="mt-4 space-y-4">
-          <div>
-            <Label htmlFor="defaultNotes" className="text-sm font-medium">Default notes</Label>
-            <Textarea
-              id="defaultNotes"
-              value={defaultNotes}
+            <FormField label="Tax code" htmlFor="defaultTaxCodeId">
+              <Combobox
+                id="defaultTaxCodeId"
+                value={values.defaultTaxCodeId}
+                onValueChange={set("defaultTaxCodeId")}
+                options={options.taxCodes}
+                allowClear
+                clearLabel="Automatic"
+                placeholder="Automatic"
+                disabled={!canEdit}
+              />
+            </FormField>
+          </>
+        ) : null}
+        {fields.account ? (
+          <FormField label={fields.account === "expense" ? "Expense account" : "Sales account"} htmlFor="defaultAccountId">
+            <Combobox
+              id="defaultAccountId"
+              value={values.defaultAccountId}
+              onValueChange={set("defaultAccountId")}
+              options={options.accounts}
+              allowClear
+              clearLabel="Automatic"
+              placeholder="Automatic"
               disabled={!canEdit}
-              onChange={(e) => set("defaultNotes")(e.target.value)}
-              rows={3}
-              className="mt-1.5"
-              placeholder="e.g. Thank you for your business."
             />
-          </div>
-          <div>
-            <Label htmlFor="defaultTerms" className="text-sm font-medium">Default terms</Label>
-            <Textarea
-              id="defaultTerms"
-              value={defaultTerms}
+          </FormField>
+        ) : null}
+        {fields.paymentTerm ? (
+          <FormField label="Payment term" htmlFor="defaultPaymentTerm" info="Used when the customer or supplier has no payment terms of their own.">
+            <Combobox
+              id="defaultPaymentTerm"
+              value={values.paymentTerm}
+              onValueChange={set("paymentTerm")}
+              options={paymentTermOptions}
+              allowClear
+              clearLabel="Business default"
+              placeholder="Business default"
+              searchable={false}
               disabled={!canEdit}
-              onChange={(e) => set("defaultTerms")(e.target.value)}
-              rows={3}
-              className="mt-1.5"
-              placeholder="e.g. Payment due within 30 days."
             />
-          </div>
-        </div>
-      </div>}
+          </FormField>
+        ) : null}
+        {fields.notes ? (
+          <FormField label="Notes" htmlFor="defaultNotes">
+            <Textarea id="defaultNotes" value={values.defaultNotes} disabled={!canEdit} onChange={(e) => set("defaultNotes")(e.target.value)} rows={3} />
+          </FormField>
+        ) : null}
+      </div>
 
       {canEdit ? <SaveBar dirty={dirty} saving={saving} onSave={onSave} onDiscard={() => setValues(saved)} /> : null}
     </div>

@@ -31,7 +31,7 @@ test.describe("Quote custom sections and terms & conditions", () => {
     // Settings: a business-specific section, included on new quotes.
     await page.goto(`/b/${businessId}/settings/form-defaults?tab=terms`);
     await page.getByRole("tab", { name: "Terms & conditions" }).click();
-    await expect(page.locator("[data-terms-setting='Payment Terms']")).toBeVisible();
+    await expect(page.locator("[data-settings-row='Payment Terms']")).toBeVisible();
     await page.getByRole("button", { name: "Add section" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Name").fill("Retention");
@@ -40,7 +40,7 @@ test.describe("Quote custom sections and terms & conditions", () => {
     await dialog.getByText("Include on new sales documents").click();
     await shot(page, "01-settings-dialog");
     await dialog.getByRole("button", { name: "Add section" }).click();
-    await expect(page.locator("[data-terms-setting='Retention']")).toContainText("Default");
+    await expect(page.locator("[data-settings-row='Retention']")).toContainText("Default");
     await shot(page, "02-settings-list");
 
     await page.goto(`/b/${businessId}/sales/quotes/new`);

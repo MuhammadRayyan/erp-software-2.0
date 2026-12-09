@@ -41,31 +41,33 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
 
     // Create a new custom term: Net 21
     const testTermName = `Net 21 Test ${Date.now().toString().slice(-4)}`;
-    await page.locator('#termName').fill(testTermName);
-    await page.locator('#daysCount').fill('21');
-    await page.getByRole('button', { name: 'Add term', exact: true }).click();
+    await page.getByRole('button', { name: 'Add payment term', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('#termName').fill(testTermName);
+    await dialog.locator('#daysCount').fill('21');
+    await dialog.getByRole('button', { name: 'Add payment term', exact: true }).click();
 
     // Verify created term appears in list
-    const termRow = page.locator('div.divide-y > div').filter({ hasText: testTermName }).first();
+    const termRow = page.locator(`[data-settings-row="${testTermName}"]`);
     await expect(termRow).toBeVisible();
     await expect(termRow.getByText(/21 days from invoice date/i)).toBeVisible();
 
     // Edit term
-    await termRow.getByRole('button', { name: 'Edit Term' }).click();
-    await expect(page.getByRole('button', { name: 'Update', exact: true })).toBeVisible();
-    await page.locator('#daysCount').fill('28');
-    await page.getByRole('button', { name: 'Update', exact: true }).click();
+    await termRow.getByRole('button', { name: `Actions for ${testTermName}` }).click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await dialog.locator('#daysCount').fill('28');
+    await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(termRow.getByText(/28 days from invoice date/i)).toBeVisible();
 
     // Clean up - delete term
-    await termRow.getByRole('button', { name: 'Delete Term' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete term' }).click();
+    await termRow.getByRole('button', { name: `Actions for ${testTermName}` }).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete payment term' }).click();
     await expect(page.getByText(testTermName)).not.toBeVisible({ timeout: 5000 });
   });
 
   test('3. Units of Measure (UOM) Catalog CRUD', async ({ page }) => {
-    await page.getByRole('link', { name: 'Settings', exact: true }).click();
-    await page.locator('a[href*="/settings/form-defaults?tab=units"]').first().click();
+    await page.goto(`${page.url().replace(/\/b\/([^/]+).*/, '/b/$1')}/settings/form-defaults?tab=units`);
     await expect(page.getByRole('heading', { name: 'Document defaults', exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Units of measure' })).toHaveAttribute('data-state', 'active');
 
@@ -76,21 +78,23 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     // Add a new custom UOM
     const testCode = `ctn${Date.now().toString().slice(-4)}`;
     const testName = `Carton Container ${Date.now().toString().slice(-4)}`;
-    await page.locator('#uom-code').fill(testCode);
-    await page.locator('#uom-name').fill(testName);
-    await selectComboboxOption(page, page.locator('#uom-unece'), 'XBX — Box');
     await page.getByRole('button', { name: 'Add unit', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('#uom-code').fill(testCode);
+    await dialog.locator('#uom-name').fill(testName);
+    await selectComboboxOption(page, dialog.locator('#uom-unece'), 'XBX — Box');
+    await dialog.getByRole('button', { name: 'Add unit', exact: true }).click();
 
     // Verify added
-    const uomRow = page.locator('tr').filter({ hasText: testCode }).first();
+    const uomRow = page.locator(`[data-settings-row="${testName}"]`);
     await expect(uomRow).toBeVisible();
-    await expect(uomRow.getByText(testName)).toBeVisible();
+    await expect(uomRow.getByText(testCode)).toBeVisible();
 
     // Delete custom UOM
     await uomRow.getByRole('button', { name: `Actions for ${testName}` }).click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete unit' }).click();
-    await expect(page.getByText(testCode)).not.toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(testName)).not.toBeVisible({ timeout: 5000 });
   });
 
   test('4. Email Templates Studio with dynamic token insertion and live preview', async ({ page }) => {

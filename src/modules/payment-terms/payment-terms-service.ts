@@ -183,8 +183,13 @@ export function calculateDueDate(
  * default payment term (end-of-month terms count from the month's end), or
  * null when no default term is set.
  */
-export function defaultPaymentTermDays(businessId: string, fromIso: string): number | null {
-  const term = getDefaultPaymentTerm(businessId);
+/**
+ * Days from `fromIso` to the due date under a payment term: the given term
+ * (a form default) when it is active, else the business's default term.
+ */
+export function defaultPaymentTermDays(businessId: string, fromIso: string, termId?: string): number | null {
+  const chosen = termId ? listPaymentTerms(businessId).find((row) => row.id === termId && row.is_active) : undefined;
+  const term = chosen ?? getDefaultPaymentTerm(businessId);
   if (!term || !term.is_active) return null;
   const days = Number(term.days) || 0;
   if (!term.is_eom) return days;

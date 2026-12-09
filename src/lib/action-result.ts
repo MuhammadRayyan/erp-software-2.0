@@ -15,16 +15,42 @@ export type ActionResult<T extends object = object> =
 const TECHNICAL_MESSAGE =
   /Failed to fetch|fetch failed|NetworkError|Load failed|Unexpected (token|end of JSON)|Server Components render|NEXT_[A-Z]|SQLITE_[A-Z]|SqliteError|constraint failed|is not a function|Cannot read propert|\n\s+at /i;
 
+/** Set on the server (see instrumentation.ts) to record unexpected action errors; absent in the browser. */
+const ACTION_ERROR_REPORTER = Symbol.for("erp.actionErrorReporter");
+type ActionErrorReporter = (error: unknown) => void;
+
+export function setActionErrorReporter(reporter: ActionErrorReporter): void {
+  (globalThis as { [ACTION_ERROR_REPORTER]?: ActionErrorReporter })[ACTION_ERROR_REPORTER] = reporter;
+}
+
+function reportUnexpected(error: unknown): void {
+  // Redirects and not-found are control flow, not failures.
+  const digest = (error as { digest?: unknown } | null)?.digest;
+  if (typeof digest === "string" && /^NEXT_(REDIRECT|NOT_FOUND|HTTP_ERROR)/.test(digest)) return;
+  try {
+    (globalThis as { [ACTION_ERROR_REPORTER]?: ActionErrorReporter })[ACTION_ERROR_REPORTER]?.(error);
+  } catch {
+    // Reporting must never change what the person sees.
+  }
+}
+
 /**
  * The message to show for a thrown error. Internal codes
  * ("PERMISSION_DENIED: …") stay in logs and tests, not on screen; anything
  * that is not an Error, or reads as a technical failure (network, JSON,
- * database, runtime), gets `fallback`.
+ * database, runtime), gets `fallback` and is recorded in the error log.
  */
 export function actionErrorMessage(error: unknown, fallback: string): string {
-  if (!(error instanceof Error)) return fallback;
-  if (error instanceof TypeError || error instanceof SyntaxError || error instanceof RangeError) return fallback;
-  if (TECHNICAL_MESSAGE.test(error.message)) return fallback;
+  if (
+    !(error instanceof Error) ||
+    error instanceof TypeError ||
+    error instanceof SyntaxError ||
+    error instanceof RangeError ||
+    TECHNICAL_MESSAGE.test(error.message)
+  ) {
+    reportUnexpected(error);
+    return fallback;
+  }
   const message = error.message.replace(/^[A-Z][A-Z_]+:\s*/, "").trim();
   return message || fallback;
 }

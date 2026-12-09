@@ -105,9 +105,9 @@ export default async function NewInvoicePage({
   const rawDefTerms = formDefaults.defaultPaymentTermsDays;
   const termDays = (rawCustTerms !== null && rawCustTerms !== undefined)
     ? Number(rawCustTerms)
-    : (rawDefTerms !== null && rawDefTerms !== undefined)
+    : !formDefaults.defaultPaymentTermId && rawDefTerms !== null && rawDefTerms !== undefined
       ? Number(rawDefTerms)
-      : (defaultPaymentTermDays(businessId, today) ?? 30);
+      : (defaultPaymentTermDays(businessId, today, formDefaults.defaultPaymentTermId) ?? 30);
   const due = addDaysIso(today, termDays);
   const defaultTaxCode =
     (formDefaults.defaultTaxCodeId ? taxCodes.find((t) => t.id === formDefaults.defaultTaxCodeId) : undefined) ??

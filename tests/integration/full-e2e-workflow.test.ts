@@ -168,12 +168,10 @@ test("Comprehensive ERP Full In-Depth Functional & Financial Verification", asyn
       defaultNotes: "Standard proposal validity: 30 days.",
       defaultTerms: "Payment within 15 days of invoice.",
       amountsIncludeTax: false,
-      showDiscounts: true,
-      showLineNumber: true,
-      showDescription: true,
+      defaultTaxCodeId: "tax-vat-5",
     });
     const defaults = getFormDefaults(businessId, adminId, "sales-quote");
-    assert.equal(defaults.showDiscounts, true);
+    assert.equal(defaults.defaultTaxCodeId, "tax-vat-5");
     assert.equal(defaults.defaultNotes, "Standard proposal validity: 30 days.");
   });
 

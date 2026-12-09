@@ -1,7 +1,8 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
-import Error from "next/error";
+import { reportClientError } from "@/lib/report-client-error";
+import NextError from "next/error";
 import { useEffect } from "react";
 
 export default function GlobalError({
@@ -11,12 +12,13 @@ export default function GlobalError({
 }) {
   useEffect(() => {
     Sentry.captureException(error);
+    reportClientError(error);
   }, [error]);
 
   return (
     <html>
       <body>
-        <Error statusCode={500} />
+        <NextError statusCode={500} />
       </body>
     </html>
   );
