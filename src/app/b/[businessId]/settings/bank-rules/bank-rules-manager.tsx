@@ -2,36 +2,15 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import {
-  CircleCheck,
-  CircleSlash,
-  Edit2,
-  Filter,
-  MoreHorizontal,
-  Plus,
-  Sparkles,
-  Trash2,
-  Wand2,
-} from "lucide-react";
+import { CircleCheck, CircleSlash, Edit2, Filter, MoreHorizontal, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useActionPermission } from "@/components/permissions-provider";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
-import {
-  DialogRoot,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DialogRoot, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { CheckboxField } from "@/components/ui/checkbox-field";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/empty-state";
 import { SearchInput } from "@/components/list-toolbar";
 import { StatusBadge } from "@/components/status-badge";
@@ -39,11 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import type { BankRule, BankRuleDirection, BankRuleMatchField, BankRuleMatchType } from "@/modules/banking/bank-rule-service";
-import {
-  deleteBankRuleAction,
-  saveBankRuleAction,
-  toggleBankRuleActiveAction,
-} from "@/modules/banking/actions";
+import { deleteBankRuleAction, saveBankRuleAction, toggleBankRuleActiveAction } from "@/modules/banking/actions";
 import { Callout } from "@/components/ui/callout";
 
 type AccountOption = { id: string; name: string; type: string };
@@ -542,16 +517,13 @@ export function BankRulesManager({
               </div>
 
               {/* Active Toggle */}
-              <div className="flex items-center gap-2 pt-1">
-                <Checkbox
-                  id="rule-active"
-                  checked={isActive}
-                  onCheckedChange={(checked) => setIsActive(checked === true)}
-                />
-                <Label htmlFor="rule-active" className="text-xs cursor-pointer font-medium">
-                  Rule is active and will evaluate imported statement lines
-                </Label>
-              </div>
+              <CheckboxField
+                id="rule-active"
+                className="pt-1"
+                checked={isActive}
+                onCheckedChange={(checked) => setIsActive(checked === true)}
+                label="Rule is active and will evaluate imported statement lines"
+              />
             </div>
 
             <div className="mt-4 flex justify-end gap-2">

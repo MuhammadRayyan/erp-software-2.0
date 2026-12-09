@@ -8,6 +8,7 @@ import { ArrowDownLeft, ArrowUpRight, Check, ExternalLink, Plus, RotateCcw, Sear
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/empty-state";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -221,10 +222,7 @@ export function ReconciliationWorkspace({
               </p>
             </div>
             <div className="flex items-center gap-3">
-              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Checkbox checked={sameDirectionOnly} onCheckedChange={(value) => setSameDirectionOnly(value === true)} aria-label="Same direction only" />
-                Same direction
-              </label>
+              <CheckboxField className="text-xs" checked={sameDirectionOnly} onCheckedChange={(value) => setSameDirectionOnly(value === true)} aria-label="Same direction only" label="Same direction" />
               <label className="relative w-40">
                 <span className="sr-only">Search book entries</span>
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />

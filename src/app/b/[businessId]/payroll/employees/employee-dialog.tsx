@@ -2,16 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "@/lib/toast";
-import {
-  DialogRoot,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { DialogRoot, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { FormError } from "@/components/form-error";
 import { getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
@@ -360,28 +355,21 @@ export function EmployeeDialog({
                 />
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="wpsEnabled"
-                name="wpsEnabled"
-                defaultChecked={employee ? employee.wpsEnabled : true}
-              />
-              <Label htmlFor="wpsEnabled" className="cursor-pointer text-xs text-muted-foreground">
-                Include employee in WPS (.SIF) salary transfers
-              </Label>
-            </div>
+            <CheckboxField
+              id="wpsEnabled"
+              name="wpsEnabled"
+              defaultChecked={employee ? employee.wpsEnabled : true}
+              label="Include employee in WPS (.SIF) salary transfers"
+            />
           </div>
 
-          <div className="flex items-center gap-2 pt-2">
-            <Checkbox
-              id="isActive"
-              name="isActive"
-              defaultChecked={employee ? employee.isActive : true}
-            />
-            <Label htmlFor="isActive" className="cursor-pointer text-sm">
-              Active employee (included in regular payroll)
-            </Label>
-          </div>
+          <CheckboxField
+            id="isActive"
+            name="isActive"
+            className="pt-2"
+            defaultChecked={employee ? employee.isActive : true}
+            label="Active employee (included in regular payroll)"
+          />
 
           <div className="flex justify-end gap-2 pt-4 border-t border-border">
             <Button press

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { SaveBar } from "@/components/ui/save-bar";
 import { Input } from "@/components/ui/input";
 import { getCurrencyMinorUnit } from "@/core/format";
@@ -147,24 +147,20 @@ export function ApprovalRulesClient({
                   <span className="font-semibold text-sm">{cfg?.label ?? rule.entityType}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <Checkbox
-                      disabled={!isAdmin}
-                      checked={rule.isEnabled}
-                      onCheckedChange={(checked) => updateLocal(rule.entityType, { isEnabled: checked === true })}
-                    />
-                    Enable spend threshold ({currency})
-                  </label>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <Checkbox
-                      disabled={!isAdmin}
-                      checked={rule.requireCheckerSeparation}
-                      onCheckedChange={(checked) =>
-                        updateLocal(rule.entityType, { requireCheckerSeparation: checked === true })
-                      }
-                    />
-                    Require different user as checker
-                  </label>
+                  <CheckboxField
+                    disabled={!isAdmin}
+                    checked={rule.isEnabled}
+                    onCheckedChange={(checked) => updateLocal(rule.entityType, { isEnabled: checked === true })}
+                    label={`Enable spend threshold (${currency})`}
+                  />
+                  <CheckboxField
+                    disabled={!isAdmin}
+                    checked={rule.requireCheckerSeparation}
+                    onCheckedChange={(checked) =>
+                      updateLocal(rule.entityType, { requireCheckerSeparation: checked === true })
+                    }
+                    label="Require different user as checker"
+                  />
                 </div>
               </div>
 

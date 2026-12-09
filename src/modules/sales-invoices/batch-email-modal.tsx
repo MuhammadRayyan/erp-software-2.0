@@ -7,7 +7,7 @@ import { toast } from "@/lib/toast";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/core/format";
@@ -142,12 +142,7 @@ export function BatchEmailModal({
             />
           </div>
 
-          <div className="flex items-center gap-2.5 text-sm">
-            <Checkbox id="batch-attach-pdf" checked={attachPdf} onCheckedChange={(value) => setAttachPdf(value === true)} />
-            <Label htmlFor="batch-attach-pdf" className="cursor-pointer text-sm font-normal">
-              Attach each invoice as a PDF
-            </Label>
-          </div>
+          <CheckboxField id="batch-attach-pdf" checked={attachPdf} onCheckedChange={(value) => setAttachPdf(value === true)} label="Attach each invoice as a PDF" />
 
           <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
             <Button press type="button" variant="secondary" onClick={() => onOpenChange(false)}>

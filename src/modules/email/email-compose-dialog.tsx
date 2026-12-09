@@ -7,6 +7,7 @@ import { toast } from "@/lib/toast";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -395,12 +396,7 @@ export function DocumentEmailDialog({
             </ul>
           </div>
 
-          <div className="flex items-center gap-2.5 text-sm">
-            <Checkbox id="email-copy-me" checked={sendCopyToMe} onCheckedChange={(value) => setSendCopyToMe(value === true)} />
-            <Label htmlFor="email-copy-me" className="cursor-pointer text-sm font-normal">
-              Send me a copy
-            </Label>
-          </div>
+          <CheckboxField id="email-copy-me" checked={sendCopyToMe} onCheckedChange={(value) => setSendCopyToMe(value === true)} label="Send me a copy" />
 
           {error ? <FormError message={error} /> : null}
 

@@ -6,16 +6,12 @@ import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
-import {
-  buildInitialCustomFieldValues,
-  firstMissingRequiredCustomField,
-  haveCustomFieldValuesChanged,
-} from "@/modules/custom-fields/custom-field-display";
+import { buildInitialCustomFieldValues, firstMissingRequiredCustomField, haveCustomFieldValuesChanged } from "@/modules/custom-fields/custom-field-display";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { createSupplierAction, updateSupplierAction } from "./actions";
 import { PartyAddressFields, PartyEInvoicingFields, PartyTaxFields, hasEInvoicingError } from "@/modules/shared/party-identity-fields";
@@ -113,10 +109,7 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
             <FieldError name="notes" message={errors.notes?.message} />
           </div>
           <div className="space-y-1.5 sm:col-span-2 pt-2">
-            <label className="flex items-center gap-2 text-sm font-medium leading-none cursor-pointer select-none">
-              <Controller control={control} name="isActive" render={({ field }) => <Checkbox checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(Boolean(c))} aria-label="Active supplier" />} />
-              Active supplier
-            </label>
+            <Controller control={control} name="isActive" render={({ field }) => <CheckboxField checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(Boolean(c))} label="Active supplier" />} />
           </div>
         </div>
       </section>

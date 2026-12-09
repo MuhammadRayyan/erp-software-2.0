@@ -5,20 +5,12 @@ import { useRouter } from "next/navigation";
 import { Bookmark, BookmarkCheck, Plus, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DialogContent,
-  DialogDescription,
-  DialogRoot,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { CheckboxField } from "@/components/ui/checkbox-field";
+import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import {
-  deleteCustomReportViewAction,
-  saveCustomReportViewAction,
-} from "@/modules/reports/actions";
+import { deleteCustomReportViewAction, saveCustomReportViewAction } from "@/modules/reports/actions";
 import type {
   SavedReportRecord,
   SavedReportType,
@@ -172,10 +164,7 @@ export function SavedReportToolbar({
                 placeholder="Notes on filters or audience"
               />
             </div>
-            <label className="flex cursor-pointer items-center gap-2 text-sm select-none">
-              <Checkbox checked={isShared} onCheckedChange={(checked) => setIsShared(checked === true)} />
-              Share this view with other users in this business
-            </label>
+            <CheckboxField checked={isShared} onCheckedChange={(checked) => setIsShared(checked === true)} label="Share this view with other users in this business" />
           </div>
           <div className="mt-5 flex justify-end gap-2">
             <Button press type="button" variant="ghost" onClick={() => setSaveOpen(false)}>

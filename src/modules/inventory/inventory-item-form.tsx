@@ -7,7 +7,7 @@ import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, Controller } from "react-hook-form";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -127,13 +127,11 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
       control={control}
       name="isActive"
       render={({ field }) => (
-        <label className="flex cursor-pointer items-center gap-2 text-sm">
-          <Checkbox
-            checked={Boolean(field.value)}
-            onCheckedChange={(checked) => field.onChange(Boolean(checked))}
-          />
-          <span>Active item</span>
-        </label>
+        <CheckboxField
+          checked={Boolean(field.value)}
+          onCheckedChange={(checked) => field.onChange(Boolean(checked))}
+          label="Active item"
+        />
       )}
     />
     <DocumentFormFooter cancelHref={itemId ? `/b/${businessId}/inventory/items/${itemId}` : `/b/${businessId}/inventory/items`}><Button permission={"save"} type="submit" loading={isSubmitting}>{itemId ? "Save changes" : "Create item"}</Button></DocumentFormFooter>

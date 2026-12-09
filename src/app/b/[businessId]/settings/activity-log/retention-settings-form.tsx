@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormField } from "@/components/ui/form-field";
 import { SaveBar } from "@/components/ui/save-bar";
@@ -12,10 +12,7 @@ import { Select } from "@/components/ui/select";
 import { formatDateTime } from "@/core/format";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import type { ActivityLogSettings } from "@/modules/activity-log/activity-log-service";
-import {
-  runActivityLogCleanupAction,
-  updateActivityLogSettingsAction,
-} from "@/modules/activity-log/actions";
+import { runActivityLogCleanupAction, updateActivityLogSettingsAction } from "@/modules/activity-log/actions";
 
 const RETENTION_OPTIONS = [
   { value: "30", label: "30 days (1 month)" },
@@ -100,16 +97,12 @@ export function RetentionSettingsForm({
   return (
     <div className="max-w-3xl space-y-5">
       <section className="space-y-4 rounded-lg border border-border bg-surface-raised p-4">
-        <div className="flex items-center gap-3">
-          <Checkbox
-            id="retentionEnabled"
-            checked={retentionEnabled}
-            onCheckedChange={(checked) => setRetentionEnabled(checked === true)}
-          />
-          <label htmlFor="retentionEnabled" className="cursor-pointer text-sm font-medium text-foreground">
-            Delete old activity automatically
-          </label>
-        </div>
+        <CheckboxField
+          id="retentionEnabled"
+          checked={retentionEnabled}
+          onCheckedChange={(checked) => setRetentionEnabled(checked === true)}
+          label="Delete old activity automatically"
+        />
         <FormField label="Keep activity for" htmlFor="retentionDays" className="max-w-xs">
           <Select
             id="retentionDays"

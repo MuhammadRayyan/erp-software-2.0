@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { FormError } from "@/components/form-error";
 import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import { useTableDensity } from "@/components/use-table-density";
@@ -243,18 +244,15 @@ export function PayRunDialog({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 pt-2">
-            <Checkbox
-              id="autoPost"
-              name="autoPost"
-              checked={canPost && autoPost}
-              disabled={!canPost}
-              onCheckedChange={(checked) => setAutoPost(checked === true)}
-            />
-            <Label htmlFor="autoPost" className={cn("cursor-pointer text-sm", !canPost && "text-muted-foreground")}>
-              Automatically post to general ledger (credits 2200 Payroll Payable, debits 6100 Salaries Expense)
-            </Label>
-          </div>
+          <CheckboxField
+            id="autoPost"
+            name="autoPost"
+            className="pt-2"
+            checked={canPost && autoPost}
+            disabled={!canPost}
+            onCheckedChange={(checked) => setAutoPost(checked === true)}
+            label="Automatically post to general ledger (credits 2200 Payroll Payable, debits 6100 Salaries Expense)"
+          />
 
           <div className="flex justify-end gap-2 pt-4 border-t border-border">
             <Button press

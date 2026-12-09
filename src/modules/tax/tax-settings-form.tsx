@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { SaveBar } from "@/components/ui/save-bar";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
@@ -48,7 +48,7 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
   }
   return <div className="space-y-6 max-w-4xl">
     {!isAdmin && <Callout tone="info">Only a business administrator can change VAT registration settings.</Callout>}
-    <label className="flex items-center gap-3 rounded-lg border border-border bg-surface-raised p-4 cursor-pointer select-none"><Checkbox disabled={!isAdmin} checked={values.vatRegistered} onCheckedChange={(checked) => setValues((current) => ({ ...current, vatRegistered: Boolean(checked) }))} aria-label="VAT registered" /><span><span className="block font-medium">VAT registered</span><span className="block text-sm text-muted-foreground">Enables VAT-period working papers and standard-rated sales validation.</span></span></label>
+    <CheckboxField className="rounded-lg border border-border bg-surface-raised p-4" disabled={!isAdmin} checked={values.vatRegistered} onCheckedChange={(checked) => setValues((current) => ({ ...current, vatRegistered: Boolean(checked) }))} label="VAT registered" description="Enables VAT-period working papers and standard-rated sales validation." />
     <div className="grid gap-5 md:grid-cols-2">
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
