@@ -11,6 +11,7 @@ import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import type { ActionKey } from "@/core/permissions/module-access";
 import { toast } from "@/lib/toast";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
+import { actionErrorMessage } from "@/lib/action-result";
 
 type Result = { error?: string };
 type Icon = ComponentType<{ className?: string }>;
@@ -104,7 +105,7 @@ export function TradeDocumentViewActions({
       }
       router.refresh();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong.");
+      toast.error(actionErrorMessage(error, "Something went wrong. Try again."));
     }
     setPending(null);
   }

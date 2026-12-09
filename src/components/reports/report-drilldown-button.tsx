@@ -65,7 +65,7 @@ export function ReportDrilldownButton({
         setResult(payload.data);
       }
     } catch {
-      setError("Failed to fetch drill-down transactions.");
+      setError("Could not load transactions. Try again.");
     } finally {
       setLoading(false);
     }

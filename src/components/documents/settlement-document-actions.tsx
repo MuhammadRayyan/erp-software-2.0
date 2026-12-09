@@ -11,6 +11,7 @@ import { useActionPermission, useApprovalPolicy } from "@/components/permissions
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { toast } from "@/lib/toast";
 import type { SettlementDocumentConfig } from "./settlement-document-config";
+import { actionErrorMessage } from "@/lib/action-result";
 
 const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 
@@ -60,7 +61,7 @@ export function SettlementDocumentViewActions({
       toast.success(result.documentStatus === "pending_approval" ? `${config.shortNoun} submitted for approval.` : config.postedMessage);
       router.refresh();
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : `Could not submit ${config.longNoun}.`);
+      toast.error(actionErrorMessage(err, `Could not submit the ${config.longNoun}. Try again.`));
     } finally {
       setSubmitting(false);
     }

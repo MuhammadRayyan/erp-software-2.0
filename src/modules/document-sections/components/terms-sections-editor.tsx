@@ -17,6 +17,7 @@ import type { TermsSectionOption } from "../terms-options";
 import { SECTION_LIMITS, type DocumentTermsSection } from "../sections";
 import { RichDocField } from "./rich-doc-field";
 import { newSectionId } from "../section-ids";
+import { Label } from "@/components/ui/label";
 
 /**
  * Terms & conditions as named sections: pick one from the list (kept in
@@ -132,9 +133,9 @@ export function TermsSectionsEditor({
                   >
                     {isCollapsed ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
                   </Button>
-                  <label htmlFor={titleId} className="sr-only">
+                  <Label htmlFor={titleId} className="sr-only">
                     Terms section title
-                  </label>
+                  </Label>
                   <Input
                     id={titleId}
                     value={section.title}

@@ -62,8 +62,8 @@ export function DocumentApprovalBanner({
       broadcastLiveRefresh();
       toast.success("Approved and finalized. Submitter notified.");
       router.refresh();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to approve request.";
+    } catch {
+      const msg = "Could not approve the request. Try again.";
       setActionError(msg);
       toast.error(msg);
     } finally {
@@ -90,8 +90,8 @@ export function DocumentApprovalBanner({
       setShowReject(false);
       setRejectNote("");
       router.refresh();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to reject request.";
+    } catch {
+      const msg = "Could not return the document to draft. Try again.";
       setRejectError(msg);
       toast.error(msg);
     } finally {
@@ -115,8 +115,8 @@ export function DocumentApprovalBanner({
       broadcastLiveRefresh();
       toast.success("Withdrawn back to draft.");
       router.refresh();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to withdraw request.";
+    } catch {
+      const msg = "Could not withdraw the request. Try again.";
       setActionError(msg);
       toast.error(msg);
     } finally {

@@ -119,10 +119,8 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
           });
           router.refresh();
         }
-      } catch (err) {
-        toast.error("Failed to trigger diagnostic trace", {
-          description: err instanceof Error ? err.message : String(err),
-        });
+      } catch {
+        toast.error("Could not send the diagnostic trace. Try again.");
       }
     });
   };

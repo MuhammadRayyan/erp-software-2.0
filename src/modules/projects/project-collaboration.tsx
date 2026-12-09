@@ -11,6 +11,7 @@ import { DialogClose, DialogContent, DialogDescription, DialogRoot, DialogTitle 
 import { formatDate, formatBytes } from "@/core/format";
 import { addProjectNoteAction, deleteProjectAttachmentAction, deleteProjectNoteAction, uploadProjectAttachmentAction } from "./actions";
 import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
 
 type Note = { id: string; body: string; created_at: string };
 type Attachment = { id: string; original_name: string; mime_type: string; size_bytes: number; created_at: string };
@@ -32,7 +33,7 @@ export function ProjectNotes({ businessId, projectId, notes }: { businessId: str
       },
     });
   }
-  return <div className="space-y-4">{confirmDialog}<div><label htmlFor="project-note" className="text-[13px] font-medium">Add a note</label><Textarea id="project-note" rows={3} value={body} onChange={(event) => setBody(event.target.value)} className="mt-1.5" />{error && <p role="alert" className="field-error">{error}</p>}<div className="mt-2 flex justify-end"><Button size="sm" onClick={add} loading={pending} disabled={!body.trim()}>Add note</Button></div></div>{notes.length ? <div className="divide-y divide-border border-y border-border">{notes.map((note) => <article key={note.id} className="group py-3"><div className="flex items-start justify-between gap-3"><div><p className="whitespace-pre-wrap text-sm leading-6">{note.body}</p><p className="mt-1 text-xs text-muted-foreground">{formatDate(note.created_at)}</p></div><Button variant="ghost" size="icon" aria-label="Delete project note" onClick={() => remove(note.id)}><Trash2 className="size-4 text-muted-foreground" /></Button></div></article>)}</div> : <p className="text-sm text-muted-foreground">No project notes yet.</p>}</div>;
+  return <div className="space-y-4">{confirmDialog}<div><Label htmlFor="project-note">Add a note</Label><Textarea id="project-note" rows={3} value={body} onChange={(event) => setBody(event.target.value)} className="mt-1.5" />{error && <p role="alert" className="field-error">{error}</p>}<div className="mt-2 flex justify-end"><Button size="sm" onClick={add} loading={pending} disabled={!body.trim()}>Add note</Button></div></div>{notes.length ? <div className="divide-y divide-border border-y border-border">{notes.map((note) => <article key={note.id} className="group py-3"><div className="flex items-start justify-between gap-3"><div><p className="whitespace-pre-wrap text-sm leading-6">{note.body}</p><p className="mt-1 text-xs text-muted-foreground">{formatDate(note.created_at)}</p></div><Button variant="ghost" size="icon" aria-label="Delete project note" onClick={() => remove(note.id)}><Trash2 className="size-4 text-muted-foreground" /></Button></div></article>)}</div> : <p className="text-sm text-muted-foreground">No project notes yet.</p>}</div>;
 }
 
 export function ProjectFiles({ businessId, projectId, attachments }: { businessId: string; projectId: string; attachments: Attachment[] }) {

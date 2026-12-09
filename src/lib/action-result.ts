@@ -9,11 +9,21 @@ export type ActionResult<T extends object = object> =
   // `if (result.error) …; result.id` without a type guard.
   | ({ error: string; fieldErrors?: Record<string, string[]> } & { [K in keyof T]?: undefined });
 
+// Text that is never meant for people: network and JSON failures, the redacted
+// error Next.js throws for a failed server action in production, database
+// errors and runtime internals.
+const TECHNICAL_MESSAGE =
+  /Failed to fetch|fetch failed|NetworkError|Load failed|Unexpected (token|end of JSON)|Server Components render|NEXT_[A-Z]|SQLITE|constraint failed|is not a function|Cannot read propert|\n\s+at /i;
+
 /**
  * The message to show for a thrown error. Internal codes
  * ("PERMISSION_DENIED: …") stay in logs and tests, not on screen; anything
- * that is not an Error gets `fallback`.
+ * that is not an Error, or reads as a technical failure (network, JSON,
+ * database, runtime), gets `fallback`.
  */
 export function actionErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message.replace(/^[A-Z][A-Z_]+:\s*/, "") : fallback;
+  if (!(error instanceof Error)) return fallback;
+  if (error instanceof TypeError || error instanceof SyntaxError || error instanceof RangeError) return fallback;
+  const message = error.message.replace(/^[A-Z][A-Z_]+:\s*/, "").trim();
+  return message && !TECHNICAL_MESSAGE.test(message) ? message : fallback;
 }

@@ -14,6 +14,7 @@ import { listSavedReports } from "@/modules/reports/saved-report-service";
 import { Select } from "@/components/ui/select";
 import { BackLink } from "@/components/back-link";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
+import { Label } from "@/components/ui/label";
 
 export default async function GeneralLedgerPage({
   params,
@@ -55,15 +56,15 @@ export default async function GeneralLedgerPage({
         />
       </PageHeader>
       <form className="mb-3 flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-xs text-muted-foreground">
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Date from
           <Input name="dateFrom" type="date" defaultValue={filters.dateFrom} className="mt-1 w-40 text-foreground" />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Date to
           <Input name="dateTo" type="date" defaultValue={filters.dateTo} className="mt-1 w-40 text-foreground" />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Account
           <Select searchable
             key={filters.accountId ?? ""}
@@ -73,8 +74,8 @@ export default async function GeneralLedgerPage({
             options={[{ value: "", label: "All accounts" }, ...accounts.map((account) => ({ value: account.id, label: account.name }))]}
             className="mt-1 min-w-52 text-foreground"
           />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Customer
           <Select searchable
             key={filters.customerId ?? ""}
@@ -84,7 +85,7 @@ export default async function GeneralLedgerPage({
             options={[{ value: "", label: "All customers" }, ...customers.map((customer) => ({ value: customer.id, label: customer.name }))]}
             className="mt-1 min-w-48 text-foreground"
           />
-        </label>
+        </Label>
         <Button type="submit" variant="secondary">Apply</Button>
       </form>
       {rows.length ? (

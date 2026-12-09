@@ -28,6 +28,7 @@ import { parsePageParam } from "@/lib/params";
 import { sanitizePageSize } from "@/lib/list-query-params";
 import { ListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
+import { Label } from "@/components/ui/label";
 
 export const metadata = { title: "Bank transactions report" };
 
@@ -99,15 +100,15 @@ export default async function BankTransactionsReportPage({
       </PageHeader>
 
       <form className="mb-3 flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-xs text-muted-foreground">
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Date from
           <Input name="dateFrom" type="date" defaultValue={filters.dateFrom} className="mt-1 w-40 text-foreground" />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Date to
           <Input name="dateTo" type="date" defaultValue={filters.dateTo} className="mt-1 w-40 text-foreground" />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Account
           <Select searchable
             key={filters.bankAccountId ?? ""}
@@ -117,8 +118,8 @@ export default async function BankTransactionsReportPage({
             options={[{ value: "", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]}
             className="mt-1 min-w-48 text-foreground"
           />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Source
           <Select
             key={filters.sourceType ?? ""}
@@ -128,8 +129,8 @@ export default async function BankTransactionsReportPage({
             options={SOURCE_OPTIONS}
             className="mt-1 min-w-44 text-foreground"
           />
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
+        </Label>
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Reconciled
           <Select
             key={filters.reconciled ?? ""}
@@ -139,7 +140,7 @@ export default async function BankTransactionsReportPage({
             options={RECONCILED_OPTIONS}
             className="mt-1 min-w-36 text-foreground"
           />
-        </label>
+        </Label>
         <Button type="submit" variant="secondary">Apply</Button>
       </form>
 

@@ -21,6 +21,7 @@ import {
   type PayslipLineRecord,
 } from "@/modules/payroll/services/payroll-service";
 import { savePayslipAction } from "@/modules/payroll/actions/payroll-actions";
+import { actionErrorMessage } from "@/lib/action-result";
 
 interface LineFormState {
   id?: string;
@@ -341,11 +342,12 @@ export function PayslipForm({
         return;
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to save payslip.";
       // Next.js redirect throws a NEXT_REDIRECT error which is caught as success navigation
-      if (typeof msg === "string" && msg.includes("NEXT_REDIRECT")) {
+      if (err instanceof Error && err.message.includes("NEXT_REDIRECT")) {
         return;
       }
+      // Amount parse errors are worded for people; anything else gets a plain sentence.
+      const msg = actionErrorMessage(err, "Could not save the payslip. Try again.");
       setError(msg);
       toast.error(msg);
       setLoading(false);

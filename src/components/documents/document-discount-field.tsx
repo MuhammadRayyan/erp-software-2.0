@@ -4,8 +4,7 @@ import { useRef } from "react";
 import { useController, type Control, type FieldValues, type Path } from "react-hook-form";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
-import { controlFocus, controlSurface } from "@/components/ui/control-styles";
-import { cn } from "@/lib/cn";
+import { Input } from "@/components/ui/input";
 
 const DISCOUNT_TYPE_OPTIONS = [
   { value: "percentage", label: "%" },
@@ -42,7 +41,7 @@ export function DocumentDiscountField<TFieldValues extends FieldValues = FieldVa
             <div className="w-[5.5rem] shrink-0">
               <Select size="sm" ariaLabel="Discount on total type" value={type.value as string} onValueChange={type.onChange} options={DISCOUNT_TYPE_OPTIONS} />
             </div>
-            <input
+            <Input
               ref={(node) => {
                 inputRef.current = node;
                 value.ref(node);
@@ -53,7 +52,7 @@ export function DocumentDiscountField<TFieldValues extends FieldValues = FieldVa
               value={(value.value as string) ?? ""}
               onChange={(event) => value.onChange(event.target.value)}
               onBlur={value.onBlur}
-              className={cn(controlSurface, controlFocus, "money h-8 w-full min-w-0 px-2 text-right text-xs", error && "border-danger")}
+              className="money h-8 min-w-0 px-2 text-right text-xs"
             />
           </div>
         ) : null}

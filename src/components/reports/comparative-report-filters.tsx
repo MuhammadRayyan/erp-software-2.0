@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
 
 const BASIS_OPTIONS = [
   { value: "accrual", label: "Accrual basis" },
@@ -47,7 +48,7 @@ export function ProfitLossFilterForm({
 
   return (
     <form className="mb-6 flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface-raised p-3.5">
-      <label className="space-y-1 text-xs text-muted-foreground">
+      <Label className="space-y-1 text-xs font-normal text-muted-foreground">
         From
         <Input
           name="dateFrom"
@@ -55,8 +56,8 @@ export function ProfitLossFilterForm({
           defaultValue={dateFrom}
           className="mt-1 w-38 text-foreground"
         />
-      </label>
-      <label className="space-y-1 text-xs text-muted-foreground">
+      </Label>
+      <Label className="space-y-1 text-xs font-normal text-muted-foreground">
         To
         <Input
           name="dateTo"
@@ -64,8 +65,8 @@ export function ProfitLossFilterForm({
           defaultValue={dateTo}
           className="mt-1 w-38 text-foreground"
         />
-      </label>
-      <label className="space-y-1 text-xs text-muted-foreground">
+      </Label>
+      <Label className="space-y-1 text-xs font-normal text-muted-foreground">
         Basis
         <div className="mt-1 w-36">
           <Select
@@ -77,8 +78,8 @@ export function ProfitLossFilterForm({
             className="text-foreground"
           />
         </div>
-      </label>
-      <label className="space-y-1 text-xs text-muted-foreground">
+      </Label>
+      <Label className="space-y-1 text-xs font-normal text-muted-foreground">
         Compare
         <div className="mt-1 w-44">
           <Select
@@ -90,10 +91,10 @@ export function ProfitLossFilterForm({
             className="text-foreground"
           />
         </div>
-      </label>
+      </Label>
       {selectedCompareMode === "custom" && (
         <>
-          <label className="space-y-1 text-xs text-muted-foreground">
+          <Label className="space-y-1 text-xs font-normal text-muted-foreground">
             Compare from
             <Input
               name="compareDateFrom"
@@ -101,8 +102,8 @@ export function ProfitLossFilterForm({
               defaultValue={compareDateFrom}
               className="mt-1 w-38 text-foreground"
             />
-          </label>
-          <label className="space-y-1 text-xs text-muted-foreground">
+          </Label>
+          <Label className="space-y-1 text-xs font-normal text-muted-foreground">
             Compare to
             <Input
               name="compareDateTo"
@@ -110,7 +111,7 @@ export function ProfitLossFilterForm({
               defaultValue={compareDateTo}
               className="mt-1 w-38 text-foreground"
             />
-          </label>
+          </Label>
         </>
       )}
       <Button type="submit" variant="secondary">Update</Button>
@@ -136,7 +137,7 @@ export function BalanceSheetFilterForm({
 
   return (
     <form className="mb-6 flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface-raised p-3.5">
-      <label className="space-y-1 text-xs text-muted-foreground">
+      <Label className="space-y-1 text-xs font-normal text-muted-foreground">
         As of date
         <Input
           name="throughDate"
@@ -144,8 +145,8 @@ export function BalanceSheetFilterForm({
           defaultValue={throughDate}
           className="mt-1 w-40 text-foreground"
         />
-      </label>
-      <label className="space-y-1 text-xs text-muted-foreground">
+      </Label>
+      <Label className="space-y-1 text-xs font-normal text-muted-foreground">
         Compare
         <div className="mt-1 w-44">
           <Select
@@ -157,9 +158,9 @@ export function BalanceSheetFilterForm({
             className="text-foreground"
           />
         </div>
-      </label>
+      </Label>
       {selectedCompareMode === "custom" && (
-        <label className="space-y-1 text-xs text-muted-foreground">
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Compare as of
           <Input
             name="compareThroughDate"
@@ -167,7 +168,7 @@ export function BalanceSheetFilterForm({
             defaultValue={compareThroughDate}
             className="mt-1 w-40 text-foreground"
           />
-        </label>
+        </Label>
       )}
       <Button type="submit" variant="secondary">Update</Button>
     </form>

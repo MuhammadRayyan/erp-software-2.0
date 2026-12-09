@@ -62,8 +62,8 @@ export function AcceptInviteForm({
 
       router.push(`/login?registered=1&email=${encodeURIComponent(res.email || email)}`);
       router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Registration failed.");
+    } catch {
+      setError("Could not create your account. Try again.");
       setPending(false);
     }
   }

@@ -489,8 +489,8 @@ export function InvoiceListTable({
               : `Failed to process ${res.failedCount} ${plural(res.failedCount)}.`,
           );
         }
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Batch post failed.");
+      } catch {
+        toast.error(`Could not process the selected ${many}. Try again.`);
       }
     });
   };
@@ -513,7 +513,7 @@ export function InvoiceListTable({
       URL.revokeObjectURL(url);
       toast.success("Download started.", { id: "batch-pdf" });
     } catch {
-      toast.error("Failed to generate batch PDF archive.", { id: "batch-pdf" });
+      toast.error("Could not create the PDF archive. Try again.", { id: "batch-pdf" });
     }
   };
 

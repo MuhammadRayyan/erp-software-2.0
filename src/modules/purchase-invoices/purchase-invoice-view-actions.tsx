@@ -13,6 +13,7 @@ import { DocumentViewActions } from "@/components/document-view-actions";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
+import { actionErrorMessage } from "@/lib/action-result";
 
 export function PurchaseInvoiceViewActions({
   businessId, invoiceId, internalNumber, documentStatus, balanceMinor, totalMinor, journalEntryId, reversalJournalEntryId, inventoryEnabled, hasInventoryLines, hasGoodsReceipts = false
@@ -55,8 +56,8 @@ export function PurchaseInvoiceViewActions({
           : "Purchase bill posted to ledger.",
       );
       router.refresh();
-    } catch (err: any) {
-      toast.error(err.message);
+    } catch (err) {
+      toast.error(actionErrorMessage(err, "Could not post the purchase bill. Try again."));
     } finally {
       setPosting(false);
     }

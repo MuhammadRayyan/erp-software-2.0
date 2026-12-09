@@ -35,8 +35,8 @@ export function ForgotPasswordForm() {
       }
 
       setSubmitted(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to request password reset.");
+    } catch {
+      setError("Could not send the reset link. Try again.");
     } finally {
       setPending(false);
     }

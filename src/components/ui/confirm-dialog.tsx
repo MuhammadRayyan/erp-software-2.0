@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormError } from "@/components/form-error";
 import { cn } from "@/lib/cn";
+import { actionErrorMessage } from "@/lib/action-result";
 
 type ConfirmDialogTone = "danger" | "warning" | "primary";
 
@@ -156,7 +157,7 @@ export function useConfirmDialog() {
       await request.onConfirm();
       setRequest(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "An unexpected error occurred.");
+      setError(actionErrorMessage(err, "Something went wrong. Try again."));
     } finally {
       pendingRef.current = false;
       setPending(false);

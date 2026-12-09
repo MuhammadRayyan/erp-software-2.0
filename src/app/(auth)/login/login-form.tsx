@@ -75,8 +75,8 @@ export function LoginForm({
       // Full page load on purpose: the new session cookie must reach the server render.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.href = safeRedirect;
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Sign in failed. Check your network or credentials.");
+    } catch {
+      setError("Could not sign in. Check your connection and try again.");
       setPending(false);
     }
   }

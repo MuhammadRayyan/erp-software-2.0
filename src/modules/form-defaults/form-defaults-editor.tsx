@@ -95,8 +95,8 @@ export function FormDefaultsEditor({
       setSaved(values);
       toast.success("Form defaults saved.");
       router.refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to save form defaults.");
+    } catch {
+      toast.error("Could not save form defaults. Try again.");
     } finally {
       setSaving(false);
     }
