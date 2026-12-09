@@ -190,7 +190,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await rail.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings$`));
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
-    await expect(page.getByRole("link", { name: /System health/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Error log/i })).toBeVisible();
     await page.getByRole("link", { name: /^My account/i }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/profile`));
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
@@ -289,10 +289,8 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     // 3. Settings Hub removes legacy tab UI (renders unified grid without tabs) and preserves ?q= search filtering
     await page.goto(`/b/${f.businessId}/settings?tab=security&q=appearance`);
     await expect(page.getByRole("tab")).toHaveCount(0);
-    await expect(page.getByText(/Showing 1 setting matching .*appearance/i)).toBeVisible();
-    await expect(
-      page.locator("section", { hasText: "Business & Regional" }).getByRole("link", { name: /^Appearance/i }),
-    ).toBeVisible();
+    await expect(page.getByPlaceholder("Search settings", { exact: true })).toHaveValue("appearance");
+    await expect(page.locator("main").getByRole("link", { name: /My account › Appearance/ })).toBeVisible();
 
     // 4. Virtualized Combobox (>40 options) and DocumentLineTable checkbox onKeyDown on secondary business
     await page.goto(`/b/${f.secondaryBusinessId}/settings/custom-fields`);
@@ -336,7 +334,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await expect(saveAppearanceBtn).toBeVisible();
     await expect(saveAppearanceBtn).toBeEnabled();
     await saveAppearanceBtn.click();
-    await expect(page.getByText("Appearance settings updated successfully.")).toBeVisible();
+    await expect(page.getByText("Appearance saved.")).toBeVisible();
 
     // 6. Template Studio blob: PDF <object> preview loads under production CSP (object-src 'self' blob:)
     await login(page, "admin");
@@ -422,17 +420,14 @@ test.describe("Phase 3 UX Unification", () => {
     const quickBar = page.getByRole("navigation", { name: "Quick daily actions", exact: true });
     await expect(quickBar).toHaveCount(0);
 
-    // 2. Settings Hub subtitles + single-column layout + SettingsQuickSwitcher
+    // 2. Settings hub: one plain card per page, no subtitles, no quick switcher; search reaches tabs
     await page.goto(`/b/${f.businessId}/settings`);
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
-    await expect(page.getByText("Legal name, tax number and registration")).toBeVisible();
-
-    await page.goto(`/b/${f.businessId}/settings/business-profile`);
-    await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
-    const switcher = page.getByLabel("Jump to setting", { exact: true });
-    await expect(switcher).toBeVisible();
-    await selectComboboxOption(page, switcher, "Appearance");
-    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/profile\\?tab=appearance$`));
+    await expect(page.getByText("Legal name, tax number and registration")).toHaveCount(0);
+    await page.getByPlaceholder("Search settings", { exact: true }).fill("logo");
+    await page.locator("main").getByRole("link", { name: /Business profile › Branding/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/business-profile\\?tab=branding$`));
+    await expect(page.getByLabel("Jump to setting", { exact: true })).toHaveCount(0);
 
     expect(errors).toEqual([]);
   });

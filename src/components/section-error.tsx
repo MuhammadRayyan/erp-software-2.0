@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "@/components/ui/link";
 import { useParams } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
+import { reportClientError } from "@/lib/report-client-error";
 import { TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -27,6 +28,7 @@ export function SectionError({
 
   useEffect(() => {
     Sentry.captureException(error);
+    reportClientError(error);
   }, [error]);
 
   return (

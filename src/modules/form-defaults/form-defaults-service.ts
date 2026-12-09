@@ -11,15 +11,9 @@ import { formDefaults } from "@/core/db/business-schema";
 export type FormDefaultValues = {
   /** Whether line amounts entered by the user include tax (VAT-inclusive pricing). */
   amountsIncludeTax?: boolean;
-  /** Show a per-line discount column on the form. */
-  showDiscounts?: boolean;
-  /** Show a line-number column on the form. */
-  showLineNumber?: boolean;
-  /** Show a per-line description column. */
-  showDescription?: boolean;
-  /** Show a per-line tax code column on the form. */
-  showTaxCode?: boolean;
-  /** Default payment terms in days applied to new documents. */
+  /** Default payment term (Settings → Document defaults → Payment terms) for new invoices. */
+  defaultPaymentTermId?: string;
+  /** Older setting: payment terms as a number of days. Used when no payment term is chosen. */
   defaultPaymentTermsDays?: number;
   /** Default tax code id applied to new lines. */
   defaultTaxCodeId?: string;

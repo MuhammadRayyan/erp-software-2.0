@@ -7,7 +7,34 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import { SearchInput } from "@/components/list-toolbar";
-import { getVisibleSettingsGroups } from "@/modules/settings/settings-registry";
+import {
+  getVisibleSettingsGroups,
+  matchesSettingQuery,
+  type ResolvedSettingItem,
+} from "@/modules/settings/settings-registry";
+
+function SettingRow({ item }: { item: ResolvedSettingItem }) {
+  return (
+    <li>
+      <Link
+        href={item.href}
+        className="group flex items-center gap-3 rounded-md px-2.5 py-2 transition-colors hover:bg-surface-muted"
+      >
+        <item.icon className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-primary" />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground group-hover:text-primary">
+          {item.pageTitle ? <span className="text-muted-foreground">{item.pageTitle} › </span> : null}
+          {item.title}
+        </span>
+        {item.badge && (
+          <Badge tone={item.tone ?? "neutral"} className="shrink-0 px-1.5 py-0 text-[10px] font-medium leading-tight">
+            {item.badge}
+          </Badge>
+        )}
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+      </Link>
+    </li>
+  );
+}
 
 export function SettingsHubClient({
   businessId,
@@ -25,35 +52,15 @@ export function SettingsHubClient({
   const [query, setQuery] = useState(initialQuery ?? "");
 
   const groups = useMemo(
-    () =>
-      getVisibleSettingsGroups({
-        businessId,
-        vatRegistered,
-        isAdmin,
-        isSuperAdmin,
-        hasSettingsModule: true,
-      }),
+    () => getVisibleSettingsGroups({ businessId, vatRegistered, isAdmin, isSuperAdmin, hasSettingsModule: true }),
     [businessId, vatRegistered, isSuperAdmin, isAdmin],
   );
 
-  const visibleGroups = useMemo(() => {
-    if (!query.trim()) return groups;
-    const q = query.toLowerCase().trim();
-    return groups
-      .map((group) => {
-        if (group.category.toLowerCase().includes(q)) return group;
-        return {
-          ...group,
-          items: group.items.filter(
-            (item) =>
-              item.title.toLowerCase().includes(q) ||
-              item.subtitle.toLowerCase().includes(q) ||
-              item.keywords.toLowerCase().includes(q),
-          ),
-        };
-      })
-      .filter((group) => group.items.length > 0);
-  }, [groups, query]);
+  const searching = query.trim().length > 0;
+  const results = useMemo(
+    () => (searching ? groups.flatMap((group) => group.searchItems).filter((item) => matchesSettingQuery(item, query)) : []),
+    [groups, query, searching],
+  );
 
   const updateQuery = (next: string) => {
     setQuery(next);
@@ -63,85 +70,46 @@ export function SettingsHubClient({
     window.history.replaceState(null, "", url.toString());
   };
 
-  const totalResults = visibleGroups.reduce((acc, g) => acc + g.items.length, 0);
-
   return (
     <div className="space-y-5">
       <SearchInput
         value={query}
         onChange={updateQuery}
-        placeholder="Search settings (e.g. TRN, logo, numbering, date format, VAT, email, bank rules, users)…"
-        ariaLabel="Search settings"
+        placeholder="Search settings"
         className="w-full sm:w-full md:w-full"
       />
 
-      {visibleGroups.length === 0 ? (
-        <EmptyState
-          title={`No settings match “${query}”`}
-          action={
-            <Button variant="secondary" size="sm" onClick={() => updateQuery("")}>
-              Clear search
-            </Button>
-          }
-        />
+      {searching ? (
+        results.length === 0 ? (
+          <EmptyState
+            title={`No settings match “${query}”`}
+            action={
+              <Button variant="secondary" size="sm" onClick={() => updateQuery("")}>
+                Clear search
+              </Button>
+            }
+          />
+        ) : (
+          <section className="rounded-xl border border-border bg-surface-raised p-2">
+            <ul>
+              {results.map((item) => (
+                <SettingRow key={item.id} item={item} />
+              ))}
+            </ul>
+          </section>
+        )
       ) : (
-        <div className="space-y-5">
-          {query.trim() && (
-            <p className="text-xs font-medium text-muted-foreground">
-              Showing {totalResults} setting{totalResults === 1 ? "" : "s"} matching &ldquo;{query}&rdquo;
-            </p>
-          )}
-
-          {visibleGroups.map((group) => (
-            <section
-              key={group.id}
-              className="rounded-xl border border-border bg-surface-raised p-4 sm:p-5 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2.5">
-                <div className="flex items-center gap-2">
-                  <group.icon className="size-4 text-primary" />
-                  <h3 className="text-sm font-semibold tracking-tight text-foreground">{group.category}</h3>
-                </div>
-                <span className="hidden text-xs text-muted-foreground sm:inline">
-                  {group.description}
-                </span>
-              </div>
-
-              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2">
+          {groups.map((group) => (
+            <section key={group.id} className="rounded-xl border border-border bg-surface-raised p-2">
+              <h2 className="px-2.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {group.category}
+              </h2>
+              <ul>
                 {group.items.map((item) => (
-                  <Link
-                    key={item.id}
-                    href={item.href}
-                    className="group flex min-h-[72px] items-start justify-between gap-2.5 rounded-lg border border-border/80 bg-surface p-3.5 transition-all hover:border-primary/50 hover:bg-surface-muted/50 hover:shadow-2xs"
-                  >
-                    <div className="flex min-w-0 items-start gap-3">
-                      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border border-border/70 bg-surface-raised text-muted-foreground transition-colors group-hover:border-primary/30 group-hover:text-primary">
-                        <item.icon className="size-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[13px] sm:text-sm font-semibold text-foreground group-hover:text-primary transition-colors leading-snug">
-                            {item.title}
-                          </span>
-                          {item.badge && (
-                            <Badge
-                              tone={item.tone ?? "neutral"}
-                              className="text-[10px] font-medium px-1.5 py-0 leading-tight shrink-0"
-                            >
-                              {item.badge}
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                          {item.subtitle}
-                        </p>
-                      </div>
-                    </div>
-
-                    <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:text-primary group-hover:translate-x-0.5" />
-                  </Link>
+                  <SettingRow key={item.id} item={item} />
                 ))}
-              </div>
+              </ul>
             </section>
           ))}
         </div>

@@ -40,7 +40,7 @@ const ITEM_COLUMN_LABELS: Record<string, string> = {
 
 export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
   const router = useRouter();
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const canEdit = useActionPermission("edit");
   const {
     query,
@@ -291,7 +291,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
               { header: "Status", accessorFn: (r) => (r.isActive ? "Active" : "Inactive") },
             ]}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

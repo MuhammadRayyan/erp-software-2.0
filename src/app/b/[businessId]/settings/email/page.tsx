@@ -106,7 +106,6 @@ export default async function EmailSettingsPage({ params }: { params: Promise<{ 
     <SettingsShell
       businessId={businessId}
       title="Email"
-      description="Connect your business mailbox and choose what customers receive."
     >
       <SettingsTabs tabs={tabs} ariaLabel="Email settings" />
     </SettingsShell>

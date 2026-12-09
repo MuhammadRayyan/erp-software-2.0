@@ -36,7 +36,7 @@ export function AccountMenu({
           <span className="grid size-7 place-items-center rounded-full bg-secondary text-secondary-foreground">
             <UserRound className="size-3.5" />
           </span>
-          <span className="hidden max-w-28 truncate text-[13px] sm:block">{user.name}</span>
+          <span className="hidden max-w-32 truncate text-[13px] sm:block md:max-w-48" title={user.name}>{user.name}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">

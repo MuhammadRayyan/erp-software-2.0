@@ -85,7 +85,7 @@ export function PartyTable<T extends PartyTableRow>({
   const nouns = useMemo(() => ({ one: noun, many: plural }), [noun, plural]);
   const basePath = `/b/${businessId}/${plural}`;
 
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const canEditPerm = useActionPermission("edit");
 
   const [, startTransition] = useTransition();
@@ -279,7 +279,7 @@ export function PartyTable<T extends PartyTableRow>({
             totalCount={summary.filteredTotal}
             columns={exportColumns}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

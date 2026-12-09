@@ -93,6 +93,10 @@ The business migration steps 0–65 are replaced by one generated baseline. Prod
 
 v65 drops `document_templates.template_json`, which nothing has read since `settings_json` replaced it. Code before v65 still wrote it, so rolling the image back past v65 needs the pre-deploy backup (older code's template save would fail on the missing column).
 
+## Appearance per account (system schema v10)
+
+v10 adds nullable `user_settings.theme_mode` and `user_settings.table_density`. Additive and safe to roll back (older code ignores them). NULL means "not saved yet": on the next page load the app saves the browser's current theme and density to the account.
+
 ## Platform accounts and email (system schema v8–v9)
 
 v8 adds `user.allowed_modules_json` (NULL = every module) and v9 the `platform_settings` table. Both are additive. After deploying, open **Platform admin → Settings → Platform email**, save the platform's no-reply mailbox and send a test; until then platform emails use the server's SMTP environment settings if any, otherwise the admin is shown the link to share. Existing platform admins stay platform admins; existing tenants stay accounts with all modules allowed.

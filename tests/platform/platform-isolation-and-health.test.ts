@@ -107,7 +107,7 @@ test("Platform Isolation & Health Diagnostics Suite", async (suite) => {
   });
 
   await suite.test("4. Diagnostic Trace Action strictly gates against unauthorized callers", async () => {
-    const { triggerDiagnosticTraceAction } = await import("../../src/app/b/[businessId]/settings/system-health/actions");
+    const { triggerDiagnosticTraceAction } = await import("../../src/app/b/[businessId]/settings/logs/actions");
     await assert.rejects(
       async () => {
         // Calling triggerDiagnosticTraceAction without mock super admin session or from non-super admin

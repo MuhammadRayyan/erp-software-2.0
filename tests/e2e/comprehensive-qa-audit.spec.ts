@@ -155,8 +155,8 @@ test.describe('Full End-to-End QA & Architecture Verification Audit', () => {
     // Zero-error assertion
     expect(capturedErrors, `Expected zero console errors and zero failed network responses across all routes. Found:\n${capturedErrors.join('\n')}`).toEqual([]);
 
-    // Non-super-admin business user should receive 404 on /settings/system-health
-    const healthRes = await page.request.get(`/b/${businessId}/settings/system-health`);
+    // The Error log is for administrators (system health inside it for platform admins only)
+    const healthRes = await page.request.get(`/b/${businessId}/settings/logs`);
     expect([200, 404]).toContain(healthRes.status());
   });
 

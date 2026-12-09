@@ -46,7 +46,7 @@ export function JournalTable({
   entries: JournalEntryRow[];
   serverSnapshot?: ColumnVisibility;
 }) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const {
     query,
     type: sourceType,
@@ -187,7 +187,7 @@ export function JournalTable({
               { header: "Credit", accessorFn: (r: JournalEntryRow) => minorToDecimalString(Number(r.credit_minor || 0), currency) },
             ]}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

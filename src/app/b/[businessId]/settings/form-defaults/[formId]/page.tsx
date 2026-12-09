@@ -1,22 +1,12 @@
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
+import { getExpenseAccountOptions, getSalesAccountOptions } from "@/modules/accounting/services/account-service";
+import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { getFormDefaults, isFormType } from "@/modules/form-defaults/form-defaults-service";
+import { FORM_DEFAULT_FIELDS } from "@/modules/form-defaults/form-default-fields";
 import { FormDefaultsEditor } from "@/modules/form-defaults/form-defaults-editor";
-
-const FORM_LABELS: Record<string, string> = {
-  "sales-quote": "Sales quote",
-  "sales-order": "Sales order",
-  "sales-invoice": "Sales invoice",
-  "sales-credit-note": "Sales credit note",
-  "delivery-note": "Delivery note",
-  "purchase-quote": "Purchase quote",
-  "purchase-order": "Purchase order",
-  "purchase-invoice": "Purchase invoice",
-  "debit-note": "Debit note",
-  "goods-receipt": "Goods receipt",
-  "stock-adjustment": "Stock adjustment",
-};
+import { listPaymentTerms } from "@/modules/payment-terms/payment-terms-service";
 
 export default async function FormDefaultsDetailPage({
   params,
@@ -27,19 +17,40 @@ export default async function FormDefaultsDetailPage({
   const { user } = await requireModule(businessId, "settings");
   if (!isFormType(formId)) notFound();
 
-  const initial = getFormDefaults(businessId, user.id, formId);
-  const label = FORM_LABELS[formId] ?? formId;
+  const fields = FORM_DEFAULT_FIELDS[formId];
+  const direction = fields.prices?.taxDirection;
+  const taxCodes = direction
+    ? getActiveTaxCodes(businessId, user.id)
+        .filter((code) => code.direction === direction || code.direction === "both")
+        .map((code) => ({ value: code.id, label: code.name }))
+    : [];
+  const accounts = (
+    fields.account === "sales"
+      ? getSalesAccountOptions(businessId, user.id)
+      : fields.account === "expense"
+        ? getExpenseAccountOptions(businessId, user.id)
+        : []
+  ).map((account) => ({ value: account.id, label: account.name }));
+  const paymentTerms = fields.paymentTerm
+    ? listPaymentTerms(businessId)
+        .filter((term) => term.is_active)
+        .map((term) => ({ value: term.id, label: term.name }))
+    : [];
 
   return (
     <SettingsShell
       businessId={businessId}
-      title={`${label} Defaults`}
-      description={`Configure the default fields and layout that appear when creating a new ${label.toLowerCase()}.`}
+      title={`${fields.label} defaults`}
       maxWidth="max-w-4xl"
       backHref={`/b/${businessId}/settings/form-defaults`}
-      backLabel="Form defaults"
+      backLabel="Document defaults"
     >
-      <FormDefaultsEditor businessId={businessId} formType={formId} initial={initial} />
+      <FormDefaultsEditor
+        businessId={businessId}
+        formType={formId}
+        initial={getFormDefaults(businessId, user.id, formId)}
+        options={{ taxCodes, accounts, paymentTerms }}
+      />
     </SettingsShell>
   );
 }

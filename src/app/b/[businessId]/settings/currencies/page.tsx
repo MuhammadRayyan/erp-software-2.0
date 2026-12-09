@@ -18,7 +18,6 @@ export default async function CurrencySettingsPage({
     <SettingsShell
       businessId={businessId}
       title="Currencies"
-      description="Currencies you trade in, their exchange rates, and where currency gains and losses are posted."
     >
       <CurrencySettingsForm
         businessId={businessId}

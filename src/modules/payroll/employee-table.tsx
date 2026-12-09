@@ -46,7 +46,7 @@ export function EmployeeTable({
   onEditEmployee,
   onToggleActive,
 }: EmployeeTableProps) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const canEdit = useActionPermission("edit");
   const {
     query,
@@ -297,7 +297,7 @@ export function EmployeeTable({
               { header: "Status", accessorFn: (r: EmployeeRecord) => (r.isActive ? "Active" : "Inactive") },
             ]}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

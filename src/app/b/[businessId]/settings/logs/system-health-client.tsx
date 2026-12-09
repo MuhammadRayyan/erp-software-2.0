@@ -5,24 +5,17 @@ import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import {
   Activity,
-  Check,
-  CheckCircle2,
-  Copy,
   Cpu,
   Database,
   HardDrive,
   Layers,
   Radio,
   RefreshCw,
-  Search,
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { SegmentedControl } from "@/components/ui/segmented-control";
-import { formatBytes, formatDate } from "@/core/format";
-import { copyToClipboard } from "@/lib/clipboard";
+import { formatBytes } from "@/core/format";
 import { triggerDiagnosticTraceAction } from "./actions";
 
 export type SystemHealthData = {
@@ -54,17 +47,6 @@ export type SystemHealthData = {
     totalSizeBytes: number;
     tableCount: number;
   };
-  recentLogs: Array<{
-    id: string;
-    level: "debug" | "info" | "warn" | "error";
-    message: string;
-    traceId: string | null;
-    spanId: string | null;
-    businessId: string | null;
-    userId: string | null;
-    metadataJson: string | null;
-    createdAt: string;
-  }>;
 };
 
 function formatUptime(seconds: number): string {
@@ -80,34 +62,11 @@ function formatUptime(seconds: number): string {
   return parts.length ? parts.join(" ") : "0s";
 }
 
-type LevelFilter = "all" | "error" | "warn" | "info";
-
-const LEVEL_OPTIONS: { value: LevelFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "error", label: "Error" },
-  { value: "warn", label: "Warn" },
-  { value: "info", label: "Info" },
-];
 
 export function SystemHealthClient({ initialData }: { initialData: SystemHealthData }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [levelFilter, setLevelFilter] = useState<LevelFilter>("all");
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
-
-  const handleCopyTrace = async (traceId: string) => {
-    const ok = await copyToClipboard(traceId);
-    if (ok) {
-      setCopiedId(traceId);
-      toast.success(`Trace ID copied: ${traceId}`);
-      setTimeout(() => setCopiedId(null), 2500);
-    } else {
-      toast.error("Failed to copy trace ID");
-    }
-  };
 
   const handleTriggerTrace = () => {
     startTransition(async () => {
@@ -132,19 +91,6 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
       setTimeout(() => setIsRefreshing(false), 500);
     });
   };
-
-  // Filter logs by level and text
-  const filteredLogs = initialData.recentLogs.filter((log) => {
-    if (levelFilter !== "all" && log.level !== levelFilter) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchMsg = log.message.toLowerCase().includes(q);
-      const matchTrace = log.traceId?.toLowerCase().includes(q);
-      const matchMeta = log.metadataJson?.toLowerCase().includes(q);
-      return matchMsg || matchTrace || matchMeta;
-    }
-    return true;
-  });
 
   const memoryPercent = Math.min(
     100,
@@ -334,165 +280,6 @@ export function SystemHealthClient({ initialData }: { initialData: SystemHealthD
         </div>
       </div>
 
-      {/* Structured Logs Section */}
-      <div className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 className="text-base font-bold text-foreground">Recent structured logs & traces</h3>
-            <p className="text-xs text-muted-foreground">
-              Correlated system events, unhandled errors, and diagnostic traces recorded in SQLite `system_logs`.
-            </p>
-          </div>
-
-          {/* Search and level filter */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="search"
-                aria-label="Filter logs or trace ID"
-                placeholder="Filter logs or trace ID…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-8 w-48 pl-8 text-xs sm:w-64"
-              />
-            </div>
-            <SegmentedControl
-              ariaLabel="Log level"
-              options={LEVEL_OPTIONS}
-              value={levelFilter}
-              onValueChange={setLevelFilter}
-            />
-          </div>
-        </div>
-
-        {/* Logs Table */}
-        <div className="overflow-hidden rounded-lg border border-border bg-surface-raised shadow-xs">
-          {filteredLogs.length === 0 ? (
-            <div className="p-12 text-center">
-              <CheckCircle2 className="mx-auto size-8 text-success mb-2" />
-              <p className="text-sm font-medium text-foreground">No logs recorded matching current filter</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                All systems healthy. Click &ldquo;Trigger Sample Sentry Trace&rdquo; above to generate a test trace.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-border bg-surface-muted/50 text-muted-foreground font-medium">
-                  <tr>
-                    <th className="px-4 py-2.5">Time</th>
-                    <th className="px-4 py-2.5">Level</th>
-                    <th className="px-4 py-2.5">Message</th>
-                    <th className="px-4 py-2.5">Trace ID</th>
-                    <th className="px-4 py-2.5 text-right">Details</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border font-normal">
-                  {filteredLogs.map((log) => {
-                    const isExpanded = expandedLogId === log.id;
-                    const dateStr = formatDate(log.createdAt, {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      second: "2-digit",
-                    });
-                    const fullDateStr = formatDate(log.createdAt, {
-                      month: "short",
-                      day: "numeric",
-                    });
-
-                    return (
-                      <tr
-                        key={log.id}
-                        className={`transition-colors hover:bg-surface-muted/40 ${
-                          log.level === "error" ? "bg-danger/[0.02]" : ""
-                        }`}
-                      >
-                        <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
-                          <span className="font-mono text-foreground">{dateStr}</span>
-                          <span className="ml-1.5 text-[10px] text-muted-foreground">{fullDateStr}</span>
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
-                          {log.level === "error" && <Badge tone="danger">ERROR</Badge>}
-                          {log.level === "warn" && <Badge tone="warning">WARN</Badge>}
-                          {log.level === "info" && <Badge tone="info">INFO</Badge>}
-                          {log.level === "debug" && <Badge tone="neutral">DEBUG</Badge>}
-                        </td>
-                        <td className="px-4 py-3 text-foreground max-w-md">
-                          <p className="font-medium line-clamp-2">{log.message}</p>
-                          {log.userId && (
-                            <span className="text-[10px] text-muted-foreground">User: {log.userId}</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
-                          {log.traceId ? (
-                            <button
-                              type="button"
-                              onClick={() => handleCopyTrace(log.traceId!)}
-                              title="Click to copy trace ID"
-                              className="group inline-flex items-center gap-1.5 rounded bg-surface-muted px-2 py-1 font-mono text-[11px] text-foreground transition-all hover:bg-accent hover:text-accent-foreground"
-                            >
-                              <span>{log.traceId.slice(0, 12)}…</span>
-                              {copiedId === log.traceId ? (
-                                <Check className="size-3 text-success" />
-                              ) : (
-                                <Copy className="size-3 opacity-60 group-hover:opacity-100" />
-                              )}
-                            </button>
-                          ) : (
-                            <span className="font-mono text-[11px] text-muted-foreground">—</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right whitespace-nowrap">
-                          {log.metadataJson ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setExpandedLogId(isExpanded ? null : log.id)}
-                              className="h-7 px-2 text-[11px]"
-                            >
-                              {isExpanded ? "Hide" : "JSON"}
-                            </Button>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Expanded Log JSON Modal / Drawer if selected */}
-      {expandedLogId && (
-        <div className="rounded-lg border border-border bg-surface-raised p-4 shadow-sm">
-          <div className="flex items-center justify-between pb-2 border-b border-border">
-            <span className="text-xs font-semibold text-foreground">Log details & correlated metadata</span>
-            <Button press
-              variant="ghost"
-              size="sm"
-              onClick={() => setExpandedLogId(null)}
-              className="h-6 text-xs"
-            >
-              Close
-            </Button>
-          </div>
-          <pre className="mt-3 max-h-60 overflow-auto rounded bg-surface p-3 font-mono text-[11px] text-muted-foreground leading-relaxed">
-            {(() => {
-              const raw = initialData.recentLogs.find((l) => l.id === expandedLogId)?.metadataJson || "{}";
-              try {
-                return JSON.stringify(JSON.parse(raw), null, 2);
-              } catch {
-                return raw;
-              }
-            })()}
-          </pre>
-        </div>
-      )}
     </div>
   );
 }

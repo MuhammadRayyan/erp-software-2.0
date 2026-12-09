@@ -68,7 +68,7 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
   rows: Row[];
   serverSnapshot?: ColumnVisibility;
 }) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const listState = useUrlListState();
   const { query, status, fromDate, toDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters, buildPagination } = listState;
   const partyName = listState[config.partyParam];
@@ -226,7 +226,7 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
               { header: "Status", accessorKey: "document_status" },
             ]}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

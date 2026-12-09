@@ -21,8 +21,7 @@ export default async function CustomizeNavigationPage({
   return (
     <SettingsShell
       businessId={businessId}
-      title="Customize modules"
-      description="Show or hide modules and sub-tabs in the workspace navigation. Settings always stays available."
+      title="Customize menu"
       maxWidth="max-w-5xl"
     >
       <NavCustomizationForm
