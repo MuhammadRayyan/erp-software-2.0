@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   getFlatSettingsItems,
   getVisibleSettingsGroups,
+  matchesSettingQuery,
   SETTINGS_GROUPS,
 } from "../../src/modules/settings/settings-registry";
 import { moduleForBusinessPath } from "../../src/core/permissions/module-access";
@@ -42,12 +43,15 @@ function walkSourceFiles(dir: string): string[] {
 }
 
 test("settings registry entries define metadata and enforce RBAC/module visibility", () => {
-  const allEntries = SETTINGS_GROUPS.flatMap((group) => group.items);
+  const pages = SETTINGS_GROUPS.flatMap((group) => group.items);
+  const allEntries = [...pages, ...pages.flatMap((page) => page.tabs ?? [])];
   assert.ok(allEntries.length > 0);
+  assert.equal(new Set(allEntries.map((e) => e.id)).size, allEntries.length, "Setting ids must be unique");
+  for (const page of pages) {
+    assert.ok(page.path.startsWith("/settings"), `Expected /settings path for ${page.id}`);
+  }
   for (const entry of allEntries) {
     assert.ok(entry.title.trim().length > 0, `Missing title for ${entry.id}`);
-    assert.ok(entry.subtitle.trim().length > 0, `Missing subtitle for ${entry.id}`);
-    assert.ok(entry.path.startsWith("/settings"), `Expected /settings path for ${entry.id}`);
     assert.ok(entry.keywords.trim().length > 0, `Missing keywords for ${entry.id}`);
   }
 
@@ -232,8 +236,8 @@ test("appearance form buttons avoid permission lock", () => {
 });
 
 test("Phase 3 UX declutter: admin-only settings, personal appearance route exemption, and bidirectional TRN/Emirate sync", () => {
-  const allEntries = SETTINGS_GROUPS.flatMap((group) => group.items);
-  for (const adminSettingId of ["lock-date", "document-templates", "email"]) {
+  const allEntries = SETTINGS_GROUPS.flatMap((group) => group.items.flatMap((page) => [page, ...(page.tabs ?? [])]));
+  for (const adminSettingId of ["lock-date", "document-templates", "email-connection"]) {
     const entry = allEntries.find((e) => e.id === adminSettingId);
     assert.ok(entry, `Expected ${adminSettingId} in SETTINGS_GROUPS`);
     assert.equal(entry.requiresAdmin, true, `Expected ${adminSettingId} to require admin`);
@@ -315,7 +319,7 @@ test("debitNoteInputSchema accepts empty string purchaseInvoiceId and preference
   });
   assert.equal(valid.success, true);
 
-  const prefs = SETTINGS_GROUPS.flatMap((g) => g.items).find((e) => e.id === "preferences");
+  const prefs = SETTINGS_GROUPS.flatMap((g) => g.items.flatMap((page) => page.tabs ?? [])).find((e) => e.id === "preferences");
   assert.equal(prefs?.isPersonal, true);
   assert.equal(moduleForBusinessPath("/b/biz-1/settings/preferences"), null);
 });
@@ -352,4 +356,23 @@ test("banking schemas support 0/2/3-decimal currencies and dead UI files remain 
 
   assert.equal(existsSync(path.join(process.cwd(), "src/app/admin/confirm-dialog.tsx")), false);
   assert.equal(existsSync(path.join(process.cwd(), "src/components/section-loading.tsx")), false);
+});
+
+test("settings hub lists one entry per page; search also reaches each page's other tabs", () => {
+  const groups = getVisibleSettingsGroups({ businessId: "biz-1", isAdmin: true, hasSettingsModule: true });
+  const cards = groups.flatMap((group) => group.items);
+  assert.ok(cards.every((item) => !item.href.includes("?tab=")), "Hub cards link to pages, not tabs");
+  assert.equal(new Set(cards.map((item) => item.href)).size, cards.length, "One card per page");
+
+  const flat = getFlatSettingsItems({ businessId: "biz-1", isAdmin: true, hasSettingsModule: true });
+  const branding = flat.find((item) => item.id === "business-branding");
+  assert.equal(branding?.href, "/b/biz-1/settings/business-profile?tab=branding");
+  assert.equal(branding?.pageTitle, "Business profile");
+  assert.ok(matchesSettingQuery(branding!, "logo"));
+  assert.ok(matchesSettingQuery(flat.find((item) => item.id === "numbering")!, "invoice prefix"));
+  assert.equal(flat.find((item) => item.id === "email-templates")?.href, "/b/biz-1/settings/email?tab=templates");
+
+  const member = getFlatSettingsItems({ businessId: "biz-1", isAdmin: false, hasSettingsModule: true });
+  assert.ok(member.some((item) => item.id === "email"), "Members still reach email templates and signature");
+  assert.ok(!member.some((item) => item.id === "email-connection"));
 });

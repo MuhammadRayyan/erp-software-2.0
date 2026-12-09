@@ -112,7 +112,7 @@ export function CashDocumentTable<TRow extends { id: string }>({
   /** Enables row selection with export, void and delete-draft bulk actions. */
   batch?: CashDocumentBatchConfig<TRow>;
 }) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const tableColumns = useMemo(
     () => (batch ? [selectionColumn<TRow>(batch.labelOf), ...columns] : columns),
@@ -215,7 +215,7 @@ export function CashDocumentTable<TRow extends { id: string }>({
               totalCount={summary.filteredTotal}
             />
           )}
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

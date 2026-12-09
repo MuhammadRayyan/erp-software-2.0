@@ -125,10 +125,10 @@ function buildCommands(
   })) {
     settings.push({
       group: "Settings",
-      label: item.title,
-      hint: item.hint ?? item.groupShortLabel,
+      label: item.pageTitle ? `${item.pageTitle} › ${item.title}` : item.title,
+      hint: item.groupShortLabel,
       icon: item.icon,
-      keywords: `${item.subtitle} ${item.keywords}`,
+      keywords: item.keywords,
       onSelect: () => push(item.href),
     });
   }

@@ -91,7 +91,6 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
           </Badge>
         </div>
       }
-      description="VAT registration, tax codes and e-invoicing."
     >
       <SettingsTabs ariaLabel="Tax sections" tabs={tabs} />
     </SettingsShell>

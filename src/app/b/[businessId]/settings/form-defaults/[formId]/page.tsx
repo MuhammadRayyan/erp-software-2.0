@@ -33,8 +33,7 @@ export default async function FormDefaultsDetailPage({
   return (
     <SettingsShell
       businessId={businessId}
-      title={`${label} Defaults`}
-      description={`Configure the default fields and layout that appear when creating a new ${label.toLowerCase()}.`}
+      title={`${label} defaults`}
       maxWidth="max-w-4xl"
       backHref={`/b/${businessId}/settings/form-defaults`}
       backLabel="Form defaults"

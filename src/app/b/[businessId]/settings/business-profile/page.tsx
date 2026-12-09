@@ -29,7 +29,6 @@ export default async function BusinessProfileSettingsPage({
     <SettingsShell
       businessId={businessId}
       title="Business profile"
-      description="Your company details and logo, and how dates and times are shown."
     >
       <BusinessProfileTabs
         businessId={businessId}

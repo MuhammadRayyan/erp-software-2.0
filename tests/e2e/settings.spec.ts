@@ -10,22 +10,22 @@ test.describe('Settings Module', () => {
     await page.getByRole('link', { name: 'Settings' }).click();
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 
-    // Verify category headings
-    await expect(page.getByRole('heading', { name: 'Business & Regional' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Documents & Forms' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Email & Communications' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Accounting & Rules' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Users & System' })).toBeVisible();
+    // One card per page, grouped
+    for (const group of ['Business', 'Accounting & tax', 'Documents & email', 'Account & system']) {
+      await expect(page.getByRole('heading', { name: group, exact: true })).toBeVisible();
+    }
+    await expect(page.locator('main').getByRole('link', { name: 'Email', exact: true })).toBeVisible();
+    await expect(page.locator('main').getByRole('link', { name: /Branding/ })).toHaveCount(0);
 
-    // Test search filtering
-    const searchInput = page.getByPlaceholder(/Search settings/i);
+    // Search reaches tabs inside pages
+    const searchInput = page.getByPlaceholder('Search settings', { exact: true });
     await searchInput.fill('numbering');
-    await expect(page.getByRole('link', { name: /Document Numbering/i })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Business & Regional' })).not.toBeVisible();
+    await expect(page.getByRole('link', { name: /Document defaults › Document numbering/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Business', exact: true })).not.toBeVisible();
 
     // Clear search
     await page.locator('button:has(svg.lucide-x)').click();
-    await expect(page.getByRole('heading', { name: 'Business & Regional' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Business', exact: true })).toBeVisible();
   });
 
   test('can update business profile and branding', async ({ page }) => {
@@ -122,7 +122,8 @@ test.describe('Settings Module', () => {
 
   test('can view appearance settings', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.locator('main').getByRole('link', { name: /^Appearance/i }).click();
+    await page.locator('main').getByRole('link', { name: /^My account/i }).click();
+    await page.getByRole('tab', { name: 'Appearance' }).click();
     await expect(page.getByRole('heading', { name: 'My account', exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Appearance' })).toHaveAttribute('data-state', 'active');
 
@@ -134,7 +135,8 @@ test.describe('Settings Module', () => {
 
   test('can view tax codes settings', async ({ page }) => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.locator('main').getByRole('link', { name: /^Tax codes/i }).first().click();
+    await page.getByPlaceholder('Search settings', { exact: true }).fill('tax codes');
+    await page.locator('main').getByRole('link', { name: /Tax › Tax codes/ }).click();
     await expect(page.getByRole('heading', { name: /^Tax/ })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Tax codes' })).toHaveAttribute('data-state', 'active');
   });

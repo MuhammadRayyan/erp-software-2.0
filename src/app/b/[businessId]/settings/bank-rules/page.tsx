@@ -29,8 +29,7 @@ export default async function BankRulesPage({
   return (
     <SettingsShell
       businessId={businessId}
-      title="Bank rules & auto-categorization"
-      description="Categorize recurring bank statement lines automatically."
+      title="Bank rules"
       maxWidth="max-w-5xl"
     >
       <BankRulesManager

@@ -53,7 +53,7 @@ export function SentEmailTable({
   emails: SentEmailRow[];
   serverSnapshot?: ColumnVisibility;
 }) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const {
     query,
     status,
@@ -219,7 +219,7 @@ export function SentEmailTable({
               { header: "Status", accessorKey: "status" },
             ]}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

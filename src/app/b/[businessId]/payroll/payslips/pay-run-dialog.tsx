@@ -38,7 +38,7 @@ export function PayRunDialog({
   onOpenChange,
   onGenerated,
 }: PayRunDialogProps) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const canPost = useActionPermission("post");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

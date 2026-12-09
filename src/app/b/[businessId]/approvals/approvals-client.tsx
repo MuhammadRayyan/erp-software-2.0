@@ -58,7 +58,7 @@ export function ApprovalsClient({
   requests: ApprovalRequestRecord[];
 }) {
   const router = useRouter();
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const {
     query,
     status: rawStatus,
@@ -372,7 +372,7 @@ export function ApprovalsClient({
                   { header: "Status", accessorKey: "status" },
                 ]}
               />
-              <DensityToggle businessId={businessId} />
+              <DensityToggle />
               {dropdown}
             </div>
           </ListToolbar>

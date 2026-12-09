@@ -422,17 +422,14 @@ test.describe("Phase 3 UX Unification", () => {
     const quickBar = page.getByRole("navigation", { name: "Quick daily actions", exact: true });
     await expect(quickBar).toHaveCount(0);
 
-    // 2. Settings Hub subtitles + single-column layout + SettingsQuickSwitcher
+    // 2. Settings hub: one plain card per page, no subtitles, no quick switcher; search reaches tabs
     await page.goto(`/b/${f.businessId}/settings`);
     await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
-    await expect(page.getByText("Legal name, tax number and registration")).toBeVisible();
-
-    await page.goto(`/b/${f.businessId}/settings/business-profile`);
-    await expect(page.getByLabel("Settings navigation")).toHaveCount(0);
-    const switcher = page.getByLabel("Jump to setting", { exact: true });
-    await expect(switcher).toBeVisible();
-    await selectComboboxOption(page, switcher, "Appearance");
-    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/profile\\?tab=appearance$`));
+    await expect(page.getByText("Legal name, tax number and registration")).toHaveCount(0);
+    await page.getByPlaceholder("Search settings", { exact: true }).fill("logo");
+    await page.locator("main").getByRole("link", { name: /Business profile › Branding/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/settings/business-profile\\?tab=branding$`));
+    await expect(page.getByLabel("Jump to setting", { exact: true })).toHaveCount(0);
 
     expect(errors).toEqual([]);
   });

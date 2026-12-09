@@ -172,7 +172,7 @@ export function InvoiceListTable({
   const canExportPerm = useActionPermission("export");
   const canCreatePerm = useActionPermission("create");
   const mustSubmitForApproval = requiresApproval || !canPost;
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
 
   const [isPending, startTransition] = useTransition();
   const batchRunner = useBatchRunner();
@@ -590,7 +590,7 @@ export function InvoiceListTable({
 
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
           <ExportCsvButton size="sm" filename={config.storageKey} data={rows} totalCount={summary.filteredTotal} columns={csvColumns} />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

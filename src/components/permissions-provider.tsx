@@ -84,7 +84,6 @@ function usePermissionChecker() {
         if (workflow && ["create", "edit"].includes(required) && !hasPermission(capabilities, targetModule, workflow)) return false;
         if (scope && pathname.includes(`/b/${scope.businessId}/tax/`) && !["view", "export"].includes(required)) return isAdministrator;
         if (!["view", "export"].includes(required)) {
-          if (pathname.includes("/settings/lock-date")) return isAdministrator;
           if (pathname.includes("/settings/opening-balances")) {
             return hasPermission(capabilities, "settings", "edit") && hasPermission(capabilities, "accounting", "post");
           }

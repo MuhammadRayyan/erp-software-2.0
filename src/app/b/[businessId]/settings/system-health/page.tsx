@@ -103,8 +103,7 @@ export default async function SystemHealthPage({
   return (
     <SettingsShell
       businessId={businessId}
-      title="Workspace system health & diagnostics"
-      description="Database, memory and error tracking for this workspace."
+      title="System health"
       actions={
         <Button asChild variant="secondary" size="sm">
           <Link href="/admin/engine-health">Platform engine health →</Link>

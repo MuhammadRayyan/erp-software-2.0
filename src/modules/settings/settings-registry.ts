@@ -1,25 +1,16 @@
 import {
   Activity,
   Building2,
-  Calendar,
-  CalendarClock,
   Coins,
-  FileCode2,
   FileInput,
   FileText,
   History,
-  LayoutGrid,
-  ListOrdered,
   ListPlus,
-  Lock,
   Mail,
-  Percent,
   ReceiptText,
-  Ruler,
   Scale,
   ShieldCheck,
   SlidersHorizontal,
-  Sun,
   UserRound,
   Wand2,
   type LucideIcon,
@@ -27,351 +18,298 @@ import {
 
 type SettingBadgeTone = "info" | "success" | "neutral" | "warning";
 
-interface SettingEntry {
+interface SettingAccess {
+  requiresAdmin?: boolean;
+  requiresSuperAdmin?: boolean;
+  /** Open to every member, even without the settings module. */
+  isPersonal?: boolean;
+}
+
+/** A tab of a settings page, reached with `?tab=<tab>`. Listed so search can jump straight to it. */
+interface SettingTabEntry extends SettingAccess {
   id: string;
   title: string;
-  subtitle: string;
+  tab: string;
+  keywords: string;
+}
+
+/**
+ * One settings page: one card on the hub. A page's first tab is the page
+ * itself; its other tabs show up in search and the command palette only.
+ */
+interface SettingPageEntry extends SettingAccess {
+  id: string;
+  title: string;
   /** Path relative to `/b/[businessId]`, e.g. `/settings/business-profile` */
   path: string;
   icon: LucideIcon;
   keywords: string;
-  hint?: string;
-  requiresAdmin?: boolean;
-  requiresSuperAdmin?: boolean;
-  isPersonal?: boolean;
+  tabs?: readonly SettingTabEntry[];
 }
 
 export interface SettingGroupDef {
   id: string;
   category: string;
   shortLabel: string;
-  description: string;
   icon: LucideIcon;
-  items: SettingEntry[];
+  items: readonly SettingPageEntry[];
 }
 
 export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
   {
     id: "business",
-    category: "Business & regional",
+    category: "Business",
     shortLabel: "Business",
-    description: "Company details, regional calendars, theme, and synchronized display settings.",
     icon: Building2,
     items: [
       {
+        id: "business-profile",
+        title: "Business profile",
+        path: "/settings/business-profile",
+        icon: Building2,
+        keywords: "profile company name trading legal registration trn tax mol wps business details",
+        tabs: [
+          { id: "business-details", title: "Details", tab: "details", keywords: "company name trading legal registration" },
+          {
+            id: "business-contact",
+            title: "Contact & address",
+            tab: "contact",
+            keywords: "contact address phone email website emirate city country registered address",
+          },
+          { id: "business-branding", title: "Branding", tab: "branding", keywords: "logo branding letterhead brand image" },
+          {
+            id: "localization",
+            title: "Regional formats",
+            tab: "regional",
+            keywords: "date time format calendar fiscal financial year regional timezone localization",
+          },
+        ],
+      },
+      {
+        id: "users",
+        title: "Users & permissions",
+        path: "/settings/users",
+        icon: ShieldCheck,
+        keywords: "users members access roles permissions admin security invite",
+        requiresAdmin: true,
+        tabs: [
+          { id: "users-list", title: "Users", tab: "users", keywords: "users members invite" },
+          {
+            id: "approvals",
+            title: "Approval rules",
+            tab: "approvals",
+            keywords: "approval maker checker threshold spend limits workflow",
+          },
+        ],
+      },
+      {
         id: "customize",
         title: "Customize menu",
-        subtitle: "Show or hide modules in the sidebar",
         path: "/settings/customize",
         icon: SlidersHorizontal,
         keywords: "customize modules tabs hide show sidebar navigation menu",
-        hint: "Modules",
-      },
-      {
-        id: "business-profile",
-        title: "Business profile",
-        subtitle: "Legal name, tax number and registration",
-        path: "/settings/business-profile",
-        icon: Building2,
-        keywords: "profile company name trading legal registration trn tax mol wps business profile",
-        hint: "Business",
-      },
-      {
-        id: "business-contact",
-        title: "Contact & address",
-        subtitle: "Email, phone, website and registered address",
-        path: "/settings/business-profile?tab=contact",
-        icon: Building2,
-        keywords: "contact address phone email website emirate city country registered address",
-        hint: "Business",
-      },
-      {
-        id: "business-branding",
-        title: "Branding",
-        subtitle: "Logo and letterhead preview",
-        path: "/settings/business-profile?tab=branding",
-        icon: Building2,
-        keywords: "logo branding letterhead brand image",
-        hint: "Business",
-      },
-      {
-        id: "localization",
-        title: "Regional formats",
-        subtitle: "Date and time formats, financial year start",
-        path: "/settings/business-profile?tab=regional",
-        icon: Calendar,
-        keywords: "date time format calendar fiscal financial year regional timezone regional & localization",
-        hint: "Regional",
-      },
-      {
-        id: "appearance",
-        title: "Appearance",
-        subtitle: "Light or dark theme, font and text size",
-        path: "/settings/profile?tab=appearance",
-        icon: Sun,
-        keywords: "appearance theme dark light mode font size text density display style personal appearance & theme",
-        hint: "Personal",
-        isPersonal: true,
-      },
-      {
-        id: "preferences",
-        title: "Display preferences",
-        subtitle: "Saved column and dashboard card choices",
-        path: "/settings/profile?tab=preferences",
-        icon: LayoutGrid,
-        keywords: "preferences columns kpi cards reset ui view display sync business display preferences",
-        hint: "Personal",
-        isPersonal: true,
-      },
-    ],
-  },
-  {
-    id: "tax-currency",
-    category: "Tax & currencies",
-    shortLabel: "Tax & FX",
-    description: "UAE FTA VAT compliance, tax rates, foreign exchange currencies, and lock date.",
-    icon: Coins,
-    items: [
-      {
-        id: "tax",
-        title: "VAT registration",
-        subtitle: "TRN, registration dates and default emirate",
-        path: "/settings/tax",
-        icon: ReceiptText,
-        keywords: "vat tax uae trn registration emirate lock audit compliance fta uae vat settings",
-        hint: "Tax & FX",
-      },
-      {
-        id: "tax-codes",
-        title: "Tax codes",
-        subtitle: "VAT rates: standard, zero-rated, exempt, reverse charge",
-        path: "/settings/tax?tab=codes",
-        icon: Percent,
-        keywords: "tax codes rate percent vat output input standard zero exempt reverse tax codes & rates",
-        hint: "Tax & FX",
-      },
-      {
-        id: "einvoicing",
-        title: "E-invoicing",
-        subtitle: "Provider, submission mode and e-invoice details",
-        path: "/settings/tax?tab=einvoicing",
-        icon: FileCode2,
-        keywords: "einvoicing e-invoicing einvoice peppol pint asp provider fta mock submission electronic invoice",
-        hint: "Tax & FX",
-      },
-      {
-        id: "currencies",
-        title: "Currencies",
-        subtitle: "Currencies, exchange rates and FX gain/loss accounts",
-        path: "/settings/currencies",
-        icon: Coins,
-        keywords: "currency currencies exchange rate fx foreign base rate aed usd eur cbuae currencies & fx rates",
-        hint: "Tax & FX",
-      },
-      {
-        id: "lock-date",
-        title: "Lock date",
-        subtitle: "Close past periods so they can't be changed",
-        path: "/settings/opening-balances?tab=lock-date",
-        icon: Lock,
-        keywords: "lock date period closing financial lock prevent edits freeze period financial lock date",
-        hint: "Closing",
-        requiresAdmin: true,
-      },
-    ],
-  },
-  {
-    id: "documents",
-    category: "Documents & forms",
-    shortLabel: "Documents",
-    description: "Document numbering sequences, PDF templates, standard terms, and custom attributes.",
-    icon: FileText,
-    items: [
-      {
-        id: "numbering",
-        title: "Document numbering",
-        subtitle: "Prefix and next number for each document type",
-        path: "/settings/numbering",
-        icon: ListOrdered,
-        keywords: "numbering prefix padding sequence invoice quote order bill receipt payment debit credit document numbering",
-        hint: "Documents",
-      },
-      {
-        id: "document-templates",
-        title: "PDF templates",
-        subtitle: "Layout, colours and wording of your PDFs",
-        path: "/settings/document-templates",
-        icon: FileText,
-        keywords: "template pdf invoice print layout color modern classic statement html design paper letterhead document templates & pdf",
-        hint: "Documents",
-        requiresAdmin: true,
-      },
-      {
-        id: "form-defaults",
-        title: "Form defaults",
-        subtitle: "Fields, notes and terms new documents start with",
-        path: "/settings/form-defaults",
-        icon: FileInput,
-        keywords: "form defaults line toggles payment terms tax code notes terms discounts",
-        hint: "Documents",
-      },
-      {
-        id: "payment-terms",
-        title: "Payment terms",
-        subtitle: "Net 30, end of month and other due-date rules",
-        path: "/settings/form-defaults?tab=payment-terms",
-        icon: CalendarClock,
-        keywords: "payment terms net 30 due date credit terms settlement",
-        hint: "Documents",
-      },
-      {
-        id: "units-of-measure",
-        title: "Units of measure",
-        subtitle: "Pieces, hours, kg, boxes and other units",
-        path: "/settings/form-defaults?tab=units",
-        icon: Ruler,
-        keywords: "units of measure uom pcs kg hours boxes packaging",
-        hint: "Documents",
-      },
-      {
-        id: "custom-fields",
-        title: "Custom fields",
-        subtitle: "Extra fields on documents and records",
-        path: "/settings/custom-fields",
-        icon: ListPlus,
-        keywords: "custom fields attributes metadata extra columns",
-        hint: "Documents",
-      },
-    ],
-  },
-  {
-    id: "communications",
-    category: "Email & communications",
-    shortLabel: "Email",
-    description: "Send documents from your own mailbox and choose what customers receive.",
-    icon: Mail,
-    items: [
-      {
-        id: "email",
-        title: "Email connection",
-        subtitle: "Send documents from your own email address",
-        path: "/settings/email",
-        icon: Mail,
-        keywords: "email smtp mail hostinger gmail google outlook microsoft zoho ses send server password connect test",
-        hint: "Email",
-        requiresAdmin: true,
-      },
-      {
-        id: "email-templates",
-        title: "Email templates",
-        subtitle: "Subject and message for each document type",
-        path: "/settings/email?tab=templates",
-        icon: Mail,
-        keywords: "email templates tokens customer invoice quote message subject body",
-        hint: "Email",
       },
     ],
   },
   {
     id: "accounting",
-    category: "Accounting & rules",
+    category: "Accounting & tax",
     shortLabel: "Accounting",
-    description: "Opening balances, suspense reconciliation, and bank statement categorization.",
     icon: Scale,
     items: [
       {
+        id: "tax",
+        title: "Tax",
+        path: "/settings/tax",
+        icon: ReceiptText,
+        keywords: "vat tax uae trn registration emirate compliance fta",
+        tabs: [
+          { id: "vat", title: "VAT registration", tab: "vat", keywords: "vat trn registration emirate" },
+          {
+            id: "tax-codes",
+            title: "Tax codes",
+            tab: "codes",
+            keywords: "tax codes rate percent vat output input standard zero exempt reverse charge",
+          },
+          {
+            id: "einvoicing",
+            title: "E-invoicing",
+            tab: "einvoicing",
+            keywords: "einvoicing e-invoicing einvoice peppol pint asp provider fta submission electronic invoice",
+          },
+        ],
+      },
+      {
+        id: "currencies",
+        title: "Currencies",
+        path: "/settings/currencies",
+        icon: Coins,
+        keywords: "currency currencies exchange rate fx foreign base rate aed usd eur cbuae gain loss",
+      },
+      {
         id: "opening-balances",
-        title: "Opening balances",
-        subtitle: "Starting balances when moving from another system",
+        title: "Books setup",
         path: "/settings/opening-balances",
         icon: Scale,
-        keywords: "opening balances suspense equity reconciliation ledger setup onboarding guided opening balances",
-        hint: "Accounting",
+        keywords: "opening balances suspense equity ledger setup onboarding lock date closing",
+        tabs: [
+          { id: "opening", title: "Opening balances", tab: "opening", keywords: "opening balances suspense equity" },
+          {
+            id: "lock-date",
+            title: "Lock date",
+            tab: "lock-date",
+            keywords: "lock date period closing financial lock prevent edits freeze period",
+            requiresAdmin: true,
+          },
+        ],
       },
       {
         id: "bank-rules",
         title: "Bank rules",
-        subtitle: "Categorize bank statement lines automatically",
         path: "/settings/bank-rules",
         icon: Wand2,
-        keywords: "bank rules auto categorization matching automatic statement line rules reconciliation manager import bank rules & categorization",
-        hint: "Banking",
+        keywords: "bank rules auto categorization matching automatic statement line reconciliation import",
+      },
+    ],
+  },
+  {
+    id: "documents",
+    category: "Documents & email",
+    shortLabel: "Documents",
+    icon: FileText,
+    items: [
+      {
+        id: "form-defaults",
+        title: "Document defaults",
+        path: "/settings/form-defaults",
+        icon: FileInput,
+        keywords: "form defaults document fields notes numbering payment terms units",
+        tabs: [
+          { id: "forms", title: "Form defaults", tab: "forms", keywords: "form defaults line toggles tax code notes discounts" },
+          {
+            id: "numbering",
+            title: "Document numbering",
+            tab: "numbering",
+            keywords: "numbering prefix padding sequence next number invoice quote order bill receipt payment",
+          },
+          { id: "payment-terms", title: "Payment terms", tab: "payment-terms", keywords: "payment terms net 30 due date credit terms" },
+          { id: "terms", title: "Terms & conditions", tab: "terms", keywords: "terms conditions standard wording footer" },
+          { id: "units-of-measure", title: "Units of measure", tab: "units", keywords: "units of measure uom pcs kg hours boxes" },
+        ],
       },
       {
-        id: "approvals",
-        title: "Approval rules",
-        subtitle: "Which documents need approval, and above what amount",
-        path: "/settings/users?tab=approvals",
-        icon: ShieldCheck,
-        keywords: "approval maker checker threshold spend limits permissions workflow approval rules & thresholds",
-        hint: "Approvals",
+        id: "document-templates",
+        title: "PDF templates",
+        path: "/settings/document-templates",
+        icon: FileText,
+        keywords: "template pdf invoice print layout colour color design paper letterhead",
+        requiresAdmin: true,
+      },
+      {
+        id: "custom-fields",
+        title: "Custom fields",
+        path: "/settings/custom-fields",
+        icon: ListPlus,
+        keywords: "custom fields attributes metadata extra columns",
+      },
+      {
+        id: "email",
+        title: "Email",
+        path: "/settings/email",
+        icon: Mail,
+        keywords: "email mail send",
+        tabs: [
+          {
+            id: "email-connection",
+            title: "Email connection",
+            tab: "connection",
+            keywords: "smtp hostinger gmail google outlook microsoft zoho ses server password connect test",
+            requiresAdmin: true,
+          },
+          { id: "email-signature", title: "Email style & signature", tab: "signature", keywords: "signature style footer" },
+          {
+            id: "email-templates",
+            title: "Email templates",
+            tab: "templates",
+            keywords: "templates tokens customer invoice quote message subject body",
+          },
+        ],
       },
     ],
   },
   {
     id: "system",
-    category: "Users & system",
-    shortLabel: "Team & system",
-    description: "User accounts, role permissions, activity logs, and system health.",
-    icon: ShieldCheck,
+    category: "Account & system",
+    shortLabel: "Account",
+    icon: UserRound,
     items: [
       {
         id: "profile",
         title: "My account",
-        subtitle: "Your name, password and email signature",
         path: "/settings/profile",
         icon: UserRound,
-        keywords: "profile user account password change security name credentials personal my profile & security",
-        hint: "Personal",
+        keywords: "profile user account password change security name personal",
         isPersonal: true,
-      },
-      {
-        id: "users",
-        title: "Users & permissions",
-        subtitle: "Invite people and choose what they can do",
-        path: "/settings/users",
-        icon: ShieldCheck,
-        keywords: "users members access roles permissions admin security invite users & access control",
-        hint: "Admin",
-        requiresAdmin: true,
+        tabs: [
+          { id: "my-profile", title: "Profile & password", tab: "profile", keywords: "name password signature", isPersonal: true },
+          {
+            id: "appearance",
+            title: "Appearance",
+            tab: "appearance",
+            keywords: "theme dark light mode font size text density display",
+            isPersonal: true,
+          },
+          {
+            id: "preferences",
+            title: "Display preferences",
+            tab: "preferences",
+            keywords: "preferences columns kpi cards reset view",
+            isPersonal: true,
+          },
+        ],
       },
       {
         id: "activity-log",
         title: "Activity log",
-        subtitle: "Who did what, and when",
         path: "/settings/activity-log",
         icon: History,
-        keywords: "activity audit log history user trail tracking actions operations inspection activity & audit log",
-        hint: "Audit",
+        keywords: "activity audit log history user trail tracking actions",
         isPersonal: true,
-      },
-      {
-        id: "activity-log-retention",
-        title: "Activity log retention",
-        subtitle: "How long activity is kept",
-        path: "/settings/activity-log?tab=retention",
-        icon: History,
-        keywords: "activity log retention cleanup prune purge delete old audit history keep days",
-        hint: "Audit",
-        isPersonal: true,
-        requiresAdmin: true,
+        tabs: [
+          { id: "activity-log-entries", title: "Activity", tab: "log", keywords: "activity audit", isPersonal: true },
+          {
+            id: "activity-log-retention",
+            title: "Activity log retention",
+            tab: "retention",
+            keywords: "retention cleanup prune purge delete old audit history keep days",
+            isPersonal: true,
+            requiresAdmin: true,
+          },
+        ],
       },
       {
         id: "system-health",
         title: "System health",
-        subtitle: "Server, database and memory status",
         path: "/settings/system-health",
         icon: Activity,
-        keywords: "system health diagnostics logs traces sentry memory database wal uptime system health & diagnostics",
-        hint: "Diagnostics",
+        keywords: "system health diagnostics logs traces sentry memory database wal uptime",
         requiresSuperAdmin: true,
       },
     ],
   },
 ];
 
-export interface ResolvedSettingItem extends SettingEntry {
+export interface ResolvedSettingItem {
+  id: string;
+  title: string;
   href: string;
+  icon: LucideIcon;
+  keywords: string;
+  /** Title of the page this entry is a tab of; unset for a page. */
+  pageTitle?: string;
+  isPersonal?: boolean;
+  requiresAdmin?: boolean;
+  requiresSuperAdmin?: boolean;
   groupId: string;
   groupCategory: string;
   groupShortLabel: string;
@@ -383,9 +321,19 @@ export interface ResolvedSettingGroup {
   id: string;
   category: string;
   shortLabel: string;
-  description: string;
   icon: LucideIcon;
+  /** One entry per page (tabs are not listed here). */
   items: ResolvedSettingItem[];
+  /** Pages plus the extra tabs this user can open, for search. */
+  searchItems: ResolvedSettingItem[];
+}
+
+interface VisibilityOptions {
+  businessId: string;
+  vatRegistered?: boolean;
+  isAdmin?: boolean;
+  isSuperAdmin?: boolean;
+  hasSettingsModule?: boolean;
 }
 
 export function getVisibleSettingsGroups({
@@ -394,59 +342,75 @@ export function getVisibleSettingsGroups({
   isAdmin = true,
   isSuperAdmin = false,
   hasSettingsModule = true,
-}: {
-  businessId: string;
-  vatRegistered?: boolean;
-  isAdmin?: boolean;
-  isSuperAdmin?: boolean;
-  hasSettingsModule?: boolean;
-}): ResolvedSettingGroup[] {
+}: VisibilityOptions): ResolvedSettingGroup[] {
+  const canSee = (entry: SettingAccess) =>
+    (hasSettingsModule || entry.isPersonal) &&
+    (!entry.requiresAdmin || isAdmin) &&
+    (!entry.requiresSuperAdmin || isSuperAdmin);
+
   const groups: ResolvedSettingGroup[] = [];
-
   for (const group of SETTINGS_GROUPS) {
+    const base = { groupId: group.id, groupCategory: group.category, groupShortLabel: group.shortLabel };
     const items: ResolvedSettingItem[] = [];
-    for (const item of group.items) {
-      if (!hasSettingsModule && !item.isPersonal) continue;
-      if (item.requiresAdmin && !isAdmin) continue;
-      if (item.requiresSuperAdmin && !isSuperAdmin) continue;
+    const searchItems: ResolvedSettingItem[] = [];
 
-      const resolved: ResolvedSettingItem = {
-        ...item,
-        href: `/b/${businessId}${item.path}`,
-        groupId: group.id,
-        groupCategory: group.category,
-        groupShortLabel: group.shortLabel,
+    for (const page of group.items) {
+      if (!canSee(page)) continue;
+      const href = `/b/${businessId}${page.path}`;
+      const pageItem: ResolvedSettingItem = {
+        id: page.id,
+        title: page.title,
+        href,
+        icon: page.icon,
+        keywords: page.keywords,
+        isPersonal: page.isPersonal,
+        requiresAdmin: page.requiresAdmin,
+        requiresSuperAdmin: page.requiresSuperAdmin,
+        ...base,
       };
-
-      if (item.id === "tax") {
-        resolved.badge = vatRegistered ? "VAT registered" : "Non-VAT";
-        resolved.tone = vatRegistered ? "success" : "neutral";
+      if (page.id === "tax") {
+        pageItem.badge = vatRegistered ? "VAT registered" : "Non-VAT";
+        pageItem.tone = vatRegistered ? "success" : "neutral";
       }
+      items.push(pageItem);
+      searchItems.push(pageItem);
 
-      items.push(resolved);
+      // The first tab is the page itself, so only the others get their own entry.
+      for (const tab of page.tabs?.slice(1) ?? []) {
+        if (!canSee(tab)) continue;
+        searchItems.push({
+          id: tab.id,
+          title: tab.title,
+          href: `${href}?tab=${tab.tab}`,
+          icon: page.icon,
+          keywords: tab.keywords,
+          pageTitle: page.title,
+          isPersonal: tab.isPersonal,
+          requiresAdmin: tab.requiresAdmin,
+          requiresSuperAdmin: tab.requiresSuperAdmin,
+          ...base,
+        });
+      }
     }
 
     if (items.length > 0) {
-      groups.push({
-        id: group.id,
-        category: group.category,
-        shortLabel: group.shortLabel,
-        description: group.description,
-        icon: group.icon,
-        items,
-      });
+      groups.push({ id: group.id, category: group.category, shortLabel: group.shortLabel, icon: group.icon, items, searchItems });
     }
   }
-
   return groups;
 }
 
-export function getFlatSettingsItems(options: {
-  businessId: string;
-  vatRegistered?: boolean;
-  isAdmin?: boolean;
-  isSuperAdmin?: boolean;
-  hasSettingsModule?: boolean;
-}): ResolvedSettingItem[] {
-  return getVisibleSettingsGroups(options).flatMap((group) => group.items);
+/** Every page and tab the user can open, for search and the command palette. */
+export function getFlatSettingsItems(options: VisibilityOptions): ResolvedSettingItem[] {
+  return getVisibleSettingsGroups(options).flatMap((group) => group.searchItems);
+}
+
+/** Every word of the query must appear in the title, its page, its group or its keywords. */
+export function matchesSettingQuery(item: ResolvedSettingItem, query: string): boolean {
+  const haystack = `${item.title} ${item.pageTitle ?? ""} ${item.groupCategory} ${item.keywords}`.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((word) => haystack.includes(word));
 }

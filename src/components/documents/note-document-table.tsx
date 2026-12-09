@@ -93,7 +93,7 @@ export function NoteDocumentTable({
   /** E-invoice status per note; null hides the column (e-invoicing not in use or not visible). */
   eInvoiceStatuses?: Record<string, EInvoiceStatus> | null;
 }) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
   const listState = useUrlListState();
@@ -361,7 +361,7 @@ export function NoteDocumentTable({
             data={rows}
             columns={csvColumns}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

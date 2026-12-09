@@ -1,34 +1,31 @@
-
 "use client";
 
-import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
+import { saveAppearanceSettings } from "@/modules/appearance/actions";
+import { TABLE_DENSITIES, type TableDensity } from "@/modules/appearance/appearance-options";
 
-export type TableDensity = "compact" | "default" | "comfortable";
+export type { TableDensity };
 
-const STORAGE_KEY = "uaemanager.density";
-const SERVER_DEBOUNCE_MS = 500;
-
-let currentDensity: TableDensity = "default";
 const listeners = new Set<() => void>();
 
-function readStoredDensity(): TableDensity {
-  if (typeof window === "undefined") return "default";
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === "compact" || raw === "default" || raw === "comfortable") return raw;
-  } catch {}
-  return "default";
+/** The root layout renders the account's density on <html>, so that is the source of truth on load. */
+function readDocumentDensity(): TableDensity {
+  const raw = document.documentElement.getAttribute("data-table-density");
+  return (TABLE_DENSITIES as readonly string[]).includes(raw ?? "") ? (raw as TableDensity) : "default";
 }
 
-function persist(value: TableDensity) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, value);
-    document.documentElement.setAttribute("data-table-density", value);
-    document.cookie = `ui-density=${value}; path=/; max-age=31536000; SameSite=Lax`;
-  } catch {}
+let currentDensity: TableDensity = typeof window === "undefined" ? "default" : readDocumentDensity();
+
+/** Applies a density in this browser only (used when the account's value arrives). */
+export function applyTableDensity(value: TableDensity) {
+  currentDensity = value;
+  document.documentElement.setAttribute("data-table-density", value);
+  // Signed-out pages fall back to this cookie.
+  document.cookie = `ui-density=${value}; path=/; max-age=31536000; SameSite=Lax`;
+  listeners.forEach((listener) => listener());
 }
 
-function getSnapshot(): TableDensity {
+export function getTableDensity(): TableDensity {
   return currentDensity;
 }
 
@@ -37,34 +34,12 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-if (typeof window !== "undefined") {
-  currentDensity = readStoredDensity();
-  document.documentElement.setAttribute("data-table-density", currentDensity);
-}
-
-export function useTableDensity(businessId?: string) {
-  const density = useSyncExternalStore(subscribe, getSnapshot, (): TableDensity => "default");
-  
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+/** Table row density, saved to the signed-in account so it follows the person to any device. */
+export function useTableDensity() {
+  const density = useSyncExternalStore(subscribe, getTableDensity, (): TableDensity => "default");
   const setDensity = useCallback((next: TableDensity) => {
-    currentDensity = next;
-    persist(next);
-    listeners.forEach((l) => l());
-
-    if (businessId) {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null;
-        fetch(`/api/businesses/${businessId}/preferences`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ preferences: { "density": next } }),
-        }).catch(() => {});
-      }, SERVER_DEBOUNCE_MS);
-    }
-  }, [businessId]);
-
+    applyTableDensity(next);
+    saveAppearanceSettings({ tableDensity: next }).catch(() => {});
+  }, []);
   return { density, setDensity };
 }
-

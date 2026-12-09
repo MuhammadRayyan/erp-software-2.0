@@ -47,7 +47,7 @@ export function InventoryLocationTable({
   locations: InventoryLocationRow[];
   serverSnapshot?: ColumnVisibility;
 }) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const {
     query,
     status,
@@ -182,7 +182,7 @@ export function InventoryLocationTable({
               { header: "Status", accessorFn: (r: InventoryLocationRow) => (r.is_active ? "Active" : "Inactive") },
             ]}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>

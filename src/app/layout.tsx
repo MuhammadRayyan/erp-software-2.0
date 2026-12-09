@@ -12,6 +12,7 @@ import { getCurrentSession } from "@/core/auth/session";
 import { getSystemDb } from "@/core/db/system";
 import { userSettings } from "@/core/db/system-schema";
 import { eq } from "drizzle-orm";
+import { normalizeAppearance } from "@/modules/appearance/appearance-options";
 import "./globals.css";
 
 // Keep Inter via next/font for default rendering (prevents FOUC on first paint)
@@ -38,34 +39,20 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const session = await getCurrentSession();
 
-  // Read font/size from cookies first (fast path, no DB query)
+  // Signed in: the account's saved choices, so they follow the person to any device.
+  // Signed out: the cookies left by the last save on this browser.
   const cookieStore = await cookies();
-  let fontKey: FontKey = "inter";
-  let themeSize = "normal";
-
-  const cookieFont = cookieStore.get("ui-font")?.value;
-  const cookieSize = cookieStore.get("ui-size")?.value;
-  const cookieDensity = cookieStore.get("ui-density")?.value;
-  let themeDensity = "default";
-  if (cookieFont && isFontKey(cookieFont)) fontKey = cookieFont;
-  if (cookieSize && ["small", "normal", "large"].includes(cookieSize)) themeSize = cookieSize;
-  if (cookieDensity && ["compact", "default", "comfortable"].includes(cookieDensity)) {
-    themeDensity = cookieDensity;
-  }
-
-  // If cookies are missing but user is logged in, hydrate cookies from DB
-  if (session?.user && (!cookieFont || !cookieSize)) {
-    const settings = await getSystemDb()
-      .select()
-      .from(userSettings)
-      .where(eq(userSettings.userId, session.user.id))
-      .get();
-
-    if (settings) {
-      if (isFontKey(settings.themeFont)) fontKey = settings.themeFont;
-      if (["small", "normal", "large"].includes(settings.themeSize)) themeSize = settings.themeSize;
-    }
-  }
+  const settings = session?.user
+    ? await getSystemDb().select().from(userSettings).where(eq(userSettings.userId, session.user.id)).get()
+    : undefined;
+  const appearance = normalizeAppearance({
+    themeFont: settings?.themeFont ?? cookieStore.get("ui-font")?.value,
+    themeSize: settings?.themeSize ?? cookieStore.get("ui-size")?.value,
+    tableDensity: settings?.tableDensity ?? cookieStore.get("ui-density")?.value,
+  });
+  const fontKey: FontKey = isFontKey(appearance.themeFont) ? appearance.themeFont : "inter";
+  const themeSize = appearance.themeSize;
+  const themeDensity = appearance.tableDensity;
 
   const fontFamily = FONT_FAMILIES[fontKey];
   // Set by src/proxy.ts; next-themes' inline theme script needs it under the nonce CSP.
@@ -86,7 +73,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       </head>
       <body style={{ fontFamily }}>
         <NuqsAdapter>
-          <ThemeProvider nonce={nonce}>
+          <ThemeProvider
+            nonce={nonce}
+            account={session?.user ? { themeMode: settings?.themeMode ?? null, tableDensity: settings?.tableDensity ?? null } : undefined}
+          >
             {/* Root provider so tooltips also work outside the business shell (/businesses, /setup, sign-in). */}
             <TooltipProvider>
               {/* useSearchParams needs a Suspense boundary on statically rendered pages. */}

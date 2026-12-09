@@ -13,7 +13,8 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // ── A. Document Numbering Reactivity ───────────────────────────────────
     await page.goto(`/b/${businessId}/settings/numbering`);
-    await expect(page.getByRole('heading', { name: 'Numbering' })).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/form-defaults\?tab=numbering$/);
+    await expect(page.getByRole('tab', { name: 'Numbering' })).toHaveAttribute('data-state', 'active');
     
     // Fill custom invoice prefix and padding
     await page.locator('#prefix').fill('AUTOINV-');

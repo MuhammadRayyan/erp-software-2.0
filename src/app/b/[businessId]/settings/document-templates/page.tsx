@@ -24,7 +24,7 @@ export default async function DocumentTemplatesPage({
 
   if (access.membership.role !== "administrator") {
     return (
-      <SettingsShell businessId={businessId} title="PDF templates" description="How your PDFs look." maxWidth="max-w-7xl">
+      <SettingsShell businessId={businessId} title="PDF templates" maxWidth="max-w-7xl">
         <Callout tone="info">Only administrators can change PDF designs.</Callout>
       </SettingsShell>
     );
@@ -38,7 +38,6 @@ export default async function DocumentTemplatesPage({
     <SettingsShell
       businessId={businessId}
       title="PDF templates"
-      description="Layout, colours, logo and wording of your PDFs. The sales invoice design is shared by documents without their own."
       maxWidth="max-w-7xl"
     >
       <TemplateSelector

@@ -8,31 +8,26 @@ const FORM_GROUPS = [
       {
         id: "sales-quote",
         label: "Sales quote",
-        description: "Default fields for new customer quotations.",
         icon: FileText,
       },
       {
         id: "sales-order",
         label: "Sales order",
-        description: "Default fields for new confirmed sales orders.",
         icon: ShoppingCart,
       },
       {
         id: "sales-invoice",
         label: "Sales invoice",
-        description: "Default fields for new sales invoices and tax billing.",
         icon: ReceiptText,
       },
       {
         id: "sales-credit-note",
         label: "Sales credit note",
-        description: "Default fields for new customer credit notes.",
         icon: ReceiptText,
       },
       {
         id: "delivery-note",
         label: "Delivery note",
-        description: "Default fields for goods dispatch and delivery notes.",
         icon: Truck,
       },
     ],
@@ -43,31 +38,26 @@ const FORM_GROUPS = [
       {
         id: "purchase-quote",
         label: "Purchase quote / RFQ",
-        description: "Default fields for vendor quotes and requests for quotation.",
         icon: FileText,
       },
       {
         id: "purchase-order",
         label: "Purchase order",
-        description: "Default fields for official vendor purchase orders.",
         icon: ShoppingCart,
       },
       {
         id: "purchase-invoice",
         label: "Purchase invoice",
-        description: "Default fields for incoming supplier bills and invoices.",
         icon: FileInput,
       },
       {
         id: "debit-note",
         label: "Debit note",
-        description: "Default fields for supplier debit notes and returns.",
         icon: ReceiptText,
       },
       {
         id: "goods-receipt",
         label: "Goods receipt",
-        description: "Default fields for incoming goods receipts at the warehouse.",
         icon: Truck,
       },
     ],
@@ -78,7 +68,6 @@ const FORM_GROUPS = [
       {
         id: "stock-adjustment",
         label: "Stock adjustment",
-        description: "Default fields for write-offs, damages, and inventory counts.",
         icon: FileText,
       },
     ],

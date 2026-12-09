@@ -79,7 +79,7 @@ export async function updateInvoiceNumberingAction(
       return { error: "Check the numbering fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
     }
     updateInvoiceNumbering(businessId, user.id, parsed.data);
-    revalidatePath(`/b/${businessId}/settings/numbering`);
+    revalidatePath(`/b/${businessId}/settings/form-defaults`);
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "Numbering could not be updated.") };

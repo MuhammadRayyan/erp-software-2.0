@@ -46,7 +46,7 @@ export function PayslipTable({
   currency = "AED",
   serverSnapshot,
 }: PayslipTableProps) {
-  const { density } = useTableDensity(businessId);
+  const { density } = useTableDensity();
   const canEdit = useActionPermission("edit");
   const {
     query,
@@ -293,7 +293,7 @@ export function PayslipTable({
             data={filteredRows}
             columns={exportColumns}
           />
-          <DensityToggle businessId={businessId} />
+          <DensityToggle />
           {dropdown}
         </div>
       </ListToolbar>
