@@ -68,7 +68,7 @@ export function NoteDocumentViewActions({
   return (
     <>
       <DocumentViewActions
-        extraPrimaryActions={documentStatus === "draft" ? <PostDocumentButton label={`Post ${config.documentType}`} success={`${config.noun} posted.`} action={post} /> : undefined}
+        extraPrimaryActions={documentStatus === "draft" ? <PostDocumentButton label={`Post ${config.documentType.charAt(0).toLowerCase()}${config.documentType.slice(1)}`} success={`${config.noun} posted.`} action={post} /> : undefined}
         documentNumber={noteNumber}
         documentType={config.documentType}
         editHref={documentStatus !== "void" && !locked ? `${listHref}/${noteId}/edit` : undefined}

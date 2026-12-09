@@ -55,7 +55,7 @@ export const SUPPLIER_PAYMENT_CONFIG: SettlementDocumentConfig = {
   direction: "payment",
   basePath: "/purchases/payments",
   pdfType: "supplier-payment",
-  documentType: "Supplier Payment",
+  documentType: "Supplier payment",
   shortNoun: "Payment",
   noun: "payment",
   nounPlural: "payments",

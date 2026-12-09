@@ -75,7 +75,7 @@ export function SettlementDocumentViewActions({
         showSubmitOrPost ? (
           <Button permission={mustSubmitForApproval ? "edit" : "post"} loading={submitting} onClick={handleSubmitOrPost}>
             <CheckCircle2 className="size-4" />
-            {mustSubmitForApproval ? "Submit for approval" : `Post ${config.shortNoun}`}
+            {mustSubmitForApproval ? "Submit for approval" : `Post ${config.noun}`}
           </Button>
         ) : undefined
       }
@@ -106,7 +106,7 @@ export function SettlementDocumentViewActions({
       onVoid={
         status === "posted"
           ? {
-              label: `Reverse ${config.shortNoun}`,
+              label: `Reverse ${config.noun}`,
               description: reopensDocuments.length
                 ? `Posts a reversing journal today. These ${config.settledPlural} open again: ${reopensDocuments.join(", ")}.`
                 : "Posts a reversing journal today.",
@@ -150,12 +150,12 @@ export function SettlementRowActions({
         <DropdownMenuContent align="end" className="w-48">
           <DropdownMenuItem asChild>
             <Link href={partyHref}>
-              <PartyIcon className="size-4 text-muted-foreground" /> {Party} Profile
+              <PartyIcon className="size-4 text-muted-foreground" /> {Party} profile
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
             <Link href={`${partyHref}/statement`}>
-              <BookOpenText className="size-4 text-muted-foreground" /> {Party} Statement
+              <BookOpenText className="size-4 text-muted-foreground" /> {Party} statement
             </Link>
           </DropdownMenuItem>
         </DropdownMenuContent>

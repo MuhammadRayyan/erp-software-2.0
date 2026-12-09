@@ -232,7 +232,7 @@ export function TradeDocumentTable({
                   {canEdit && (
                     <DropdownMenuItem permission="edit" asChild>
                       <Link href={`${listHref}/${doc.id}/edit`}>
-                        <FileEdit className="size-4 text-muted-foreground" /> Edit {Noun}
+                        <FileEdit className="size-4 text-muted-foreground" /> Edit {config.noun}
                       </Link>
                     </DropdownMenuItem>
                   )}

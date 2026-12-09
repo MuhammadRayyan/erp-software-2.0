@@ -255,7 +255,7 @@ export function DocumentViewActions({
         }}
         title={
           confirm === "duplicate"
-            ? `Duplicate ${documentType}?`
+            ? `Duplicate ${documentType.charAt(0).toLowerCase()}${documentType.slice(1)}?`
             : confirm === "void"
               ? `${onVoid?.label} ${documentNumber}?`
               : confirm === "delete"
