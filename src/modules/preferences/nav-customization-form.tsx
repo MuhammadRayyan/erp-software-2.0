@@ -5,13 +5,10 @@ import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { SaveBar } from "@/components/ui/save-bar";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import {
-  getNavGroupOptions,
-  normalizeHiddenNavPaths,
-} from "@/components/app-shell/nav-customization";
+import { getNavGroupOptions, normalizeHiddenNavPaths } from "@/components/app-shell/nav-customization";
 import { saveNavCustomizationAction } from "@/modules/preferences/nav-customization-actions";
 
 /** Manager.io-style workspace navigation visibility configurator with tri-state group toggles. */
@@ -137,18 +134,13 @@ export function NavCustomizationForm({
               className="rounded-lg border border-border bg-surface-raised p-4"
             >
               <div className="flex items-center justify-between border-b border-border/70 pb-2.5">
-                <label
-                  htmlFor={groupInputId}
-                  className="flex items-center gap-2.5 text-sm font-semibold text-foreground cursor-pointer select-none"
-                >
-                  <Checkbox
-                    id={groupInputId}
-                    checked={indeterminate ? "indeterminate" : anyChecked}
-                    disabled={!canEdit}
-                    onCheckedChange={() => toggleGroup(paths, anyChecked)}
-                  />
-                  <span>{group.label}</span>
-                </label>
+                <CheckboxField
+                  id={groupInputId}
+                  checked={indeterminate ? "indeterminate" : anyChecked}
+                  disabled={!canEdit}
+                  onCheckedChange={() => toggleGroup(paths, anyChecked)}
+                  label={<span className="font-semibold">{group.label}</span>}
+                />
                 <span className="text-xs tabular-nums text-muted-foreground">
                   {visibleInGroup}/{paths.length}
                 </span>
@@ -160,20 +152,14 @@ export function NavCustomizationForm({
                   const itemId = `customize-item-${item.path}`;
                   return (
                     <li key={item.path}>
-                      <label
-                        htmlFor={itemId}
-                        className="flex items-center gap-2.5 rounded px-1.5 py-1 text-sm text-foreground hover:bg-surface-muted/60 cursor-pointer select-none"
-                      >
-                        <Checkbox
-                          id={itemId}
-                          checked={isVisible}
-                          disabled={!canEdit}
-                          onCheckedChange={() => toggleItem(item.path)}
-                        />
-                        <span className={isVisible ? "" : "text-muted-foreground line-through"}>
-                          {item.label}
-                        </span>
-                      </label>
+                      <CheckboxField
+                        id={itemId}
+                        className="px-1.5 py-1"
+                        checked={isVisible}
+                        disabled={!canEdit}
+                        onCheckedChange={() => toggleItem(item.path)}
+                        label={<span className={isVisible ? "" : "text-muted-foreground line-through"}>{item.label}</span>}
+                      />
                     </li>
                   );
                 })}

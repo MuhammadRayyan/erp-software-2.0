@@ -7,19 +7,14 @@ import { ArrowDown, ArrowUp, EyeOff, Pencil, Plus, Printer, Trash2, X } from "lu
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { FormError } from "@/components/form-error";
 import type { CustomFieldDefinitionRow } from "./custom-field-service";
-import {
-  createCustomFieldAction,
-  deleteCustomFieldAction,
-  moveCustomFieldAction,
-  updateCustomFieldAction,
-} from "./actions";
+import { createCustomFieldAction, deleteCustomFieldAction, moveCustomFieldAction, updateCustomFieldAction } from "./actions";
 import type { CustomFieldEntityType, CustomFieldFieldType } from "./custom-field-input";
 import { fieldErrorProps } from "@/lib/form-errors";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -327,20 +322,11 @@ export function CustomFieldsManager({
                 {errors.selectOptions && <p className="field-error">{errors.selectOptions[0]}</p>}
               </div>
             )}
-            <label className="flex min-h-9 items-center gap-2 text-sm cursor-pointer select-none">
-              <Checkbox checked={values.isRequired} onCheckedChange={(checked) => setValues((current) => ({ ...current, isRequired: Boolean(checked) }))} aria-label="Required" />
-              Required
-            </label>
+            <CheckboxField className="min-h-9 items-center" checked={values.isRequired} onCheckedChange={(checked) => setValues((current) => ({ ...current, isRequired: Boolean(checked) }))} label="Required" />
             {!values.entityType.endsWith("_line") && (
-              <label className="flex min-h-9 items-center gap-2 text-sm cursor-pointer select-none">
-                <Checkbox checked={values.showInList} onCheckedChange={(checked) => setValues((current) => ({ ...current, showInList: Boolean(checked) }))} aria-label="Shows in list" />
-                Shows in list
-              </label>
+              <CheckboxField className="min-h-9 items-center" checked={values.showInList} onCheckedChange={(checked) => setValues((current) => ({ ...current, showInList: Boolean(checked) }))} label="Shows in list" />
             )}
-            <label className="flex min-h-9 items-center gap-2 text-sm cursor-pointer select-none">
-              <Checkbox checked={values.showOnPdf} onCheckedChange={(checked) => setValues((current) => ({ ...current, showOnPdf: Boolean(checked) }))} aria-label="Show on printed PDFs" />
-              Show on printed PDFs &amp; document previews
-            </label>
+            <CheckboxField className="min-h-9 items-center" checked={values.showOnPdf} onCheckedChange={(checked) => setValues((current) => ({ ...current, showOnPdf: Boolean(checked) }))} aria-label="Show on printed PDFs" label="Show on printed PDFs & document previews" />
           </div>
           {serverError && <FormError message={serverError} />}
           <div className="mt-5 flex justify-end gap-2">

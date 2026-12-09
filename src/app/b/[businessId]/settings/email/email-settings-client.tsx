@@ -6,7 +6,7 @@ import { CheckCircle2, ChevronDown, Eye, EyeOff, Mail, Pencil, Power, Send, Tria
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormField } from "@/components/ui/form-field";
@@ -17,13 +17,7 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { formatDateTime } from "@/core/format";
 import { cn } from "@/lib/cn";
 import type { BusinessEmailSettings } from "@/modules/email/email-types";
-import {
-  EMAIL_PROVIDERS,
-  detectEmailProvider,
-  getEmailProvider,
-  securityLabel,
-  type EmailProviderId,
-} from "@/modules/email/email-providers";
+import { EMAIL_PROVIDERS, detectEmailProvider, getEmailProvider, securityLabel, type EmailProviderId } from "@/modules/email/email-providers";
 import { saveEmailSettingsAction, sendTestEmailAction } from "@/modules/email/email-settings-actions";
 import type { SmtpTestStage } from "@/modules/email/smtp-errors";
 import { EmailTestChecklist, type EmailTestResult } from "./email-test-checklist";
@@ -388,13 +382,11 @@ export function EmailSettingsClient({
                     />
                   </div>
                   {provider.usernameIsEmail ? (
-                    <label className="flex items-center gap-2 text-sm text-foreground">
-                      <Checkbox
-                        checked={draft.customUsername}
-                        onCheckedChange={(checked) => update({ customUsername: checked === true })}
-                      />
-                      I sign in with a different name than my email address
-                    </label>
+                    <CheckboxField
+                      checked={draft.customUsername}
+                      onCheckedChange={(checked) => update({ customUsername: checked === true })}
+                      label="I sign in with a different name than my email address"
+                    />
                   ) : null}
                   {draft.customUsername ? (
                     <FormField label="Sign-in name" htmlFor="smtp-user" required error={errors.username}>

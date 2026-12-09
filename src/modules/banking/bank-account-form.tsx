@@ -7,7 +7,7 @@ import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -72,7 +72,7 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
             : "Fixed once the account has transactions."}</p>
         <FieldError name="currencyCode" message={errors.currencyCode?.message} /></div>
     </div></section>
-    <div className="flex flex-wrap gap-5"><label className="flex items-center gap-2 text-sm cursor-pointer select-none"><Controller control={control} name="isActive" render={({ field }) => <Checkbox checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(Boolean(c))} aria-label="Active" />} /> Active</label></div>
+    <div className="flex flex-wrap gap-5"><Controller control={control} name="isActive" render={({ field }) => <CheckboxField checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(Boolean(c))} label="Active" />} /></div>
     <DocumentFormFooter cancelHref={accountId ? `/b/${businessId}/banking/accounts/${accountId}` : `/b/${businessId}/banking/accounts`}><Button permission={"save"} type="submit" loading={isSubmitting}>{accountId ? "Save changes" : isCash ? "Create cash account" : "Create bank account"}</Button></DocumentFormFooter>
   </form>;
 }

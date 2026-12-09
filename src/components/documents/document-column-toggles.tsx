@@ -3,15 +3,9 @@
 import { Controller, type Control, type FieldValues, type Path } from "react-hook-form";
 import { SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import type { ComboboxOption } from "@/components/ui/combobox";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
 import { DocumentDiscountField } from "./document-discount-field";
 import { Select } from "@/components/ui/select";
@@ -43,10 +37,7 @@ export function LineColumnsMenu({
   onShowLineTaxCodesChange,
 }: LineColumnsMenuProps) {
   const option = (label: string, checked: boolean, onChange: (show: boolean) => void) => (
-    <label className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer select-none transition-colors">
-      <Checkbox checked={checked} onCheckedChange={(value) => onChange(Boolean(value))} aria-label={`Column ${label}`} />
-      <span>Column · {label}</span>
-    </label>
+    <CheckboxField className="text-xs" checked={checked} onCheckedChange={(value) => onChange(Boolean(value))} aria-label={`Column ${label}`} label={`Column · ${label}`} />
   );
   return (
     <DropdownMenu>
@@ -116,10 +107,7 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
           control={formControl}
           name={"amountsIncludeTax" as Path<FieldValues>}
           render={({ field }) => (
-            <label className={optionLabel}>
-              <Checkbox checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} aria-label="Amounts are tax inclusive" />
-              <span>Amounts are tax inclusive</span>
-            </label>
+            <CheckboxField className="text-xs" checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(Boolean(checked))} label="Amounts are tax inclusive" />
           )}
         />
       ) : null}

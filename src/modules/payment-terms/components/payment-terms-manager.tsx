@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { useActionPermission } from "@/components/permissions-provider";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Combobox } from "@/components/ui/combobox";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -14,12 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { FormError } from "@/components/form-error";
 import type { PaymentTerm } from "../payment-terms-service";
-import {
-  createPaymentTermAction,
-  updatePaymentTermAction,
-  deletePaymentTermAction,
-  setDefaultPaymentTermAction,
-} from "../actions";
+import { createPaymentTermAction, updatePaymentTermAction, deletePaymentTermAction, setDefaultPaymentTermAction } from "../actions";
 
 export function PaymentTermsManager({
   businessId,
@@ -191,15 +186,12 @@ export function PaymentTermsManager({
           </div>
 
           <div className="flex items-center gap-4">
-            <label className="flex items-center gap-2 cursor-pointer text-sm select-none">
-              <Checkbox
-                checked={isDefault}
-                onCheckedChange={(checked) => setIsDefault(Boolean(checked))}
-                disabled={!canEdit || pending}
-                aria-label="Set as default"
-              />
-              <span>Set as default</span>
-            </label>
+            <CheckboxField
+              checked={isDefault}
+              onCheckedChange={(checked) => setIsDefault(Boolean(checked))}
+              disabled={!canEdit || pending}
+              label="Set as default"
+            />
 
             <Button permission="edit" onClick={handleSave} disabled={pending} className="gap-1.5 ml-auto">
               {editingId ? <CheckCircle2 className="size-4" /> : <Plus className="size-4" />}

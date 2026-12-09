@@ -7,28 +7,17 @@ import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { StatusBadge } from "@/components/status-badge";
 import { DensityToggle } from "@/components/density-toggle";
 import { useTableDensity } from "@/components/use-table-density";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/core/format";
 import { accountTypes } from "../account-types";
-import {
-  accountSubtypeLabels,
-  accountSubtypesByType,
-  accountTypeLabels,
-  type AccountInput,
-} from "../account-input";
+import { accountSubtypeLabels, accountSubtypesByType, accountTypeLabels, type AccountInput } from "../account-input";
 import { deleteAccountAction, saveAccountAction } from "../actions";
 import { FormError } from "@/components/form-error";
 import { Select } from "@/components/ui/select";
@@ -181,16 +170,15 @@ export function AccountManager({
             <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="account-name" required>Name</Label><Input id="account-name" value={values.name} onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))} {...fieldErrorProps("name", errors.name)} />{errors.name && <p className="field-error">{errors.name[0]}</p>}</div>
             <div className="space-y-1.5"><Label htmlFor="account-type" required>Type</Label><Select id="account-type" ariaLabel="Type" value={values.type} disabled={!!editing?.isSystem} onValueChange={(value) => { const type = value as AccountInput["type"]; setValues((current) => ({ ...current, type, subtype: accountSubtypesByType[type][0] })); }} options={ACCOUNT_TYPE_OPTIONS} /></div>
             <div className="space-y-1.5"><Label htmlFor="account-subtype" required>Subtype</Label><Select id="account-subtype" ariaLabel="Subtype" value={values.subtype} disabled={!!editing?.isSystem} onValueChange={(value) => setValues((current) => ({ ...current, subtype: value as AccountInput["subtype"] }))} options={accountSubtypesByType[values.type].map((subtype) => ({ value: subtype, label: accountSubtypeLabels[subtype] }))} /></div>
-            <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm sm:col-span-2">
-              <Checkbox
-                checked={values.isActive}
-                disabled={!!editing?.isSystem}
-                onCheckedChange={(checked) =>
-                  setValues((current) => ({ ...current, isActive: Boolean(checked) }))
-                }
-              />
-              <span>Active account</span>
-            </label>
+            <CheckboxField
+              className="min-h-9 items-center sm:col-span-2"
+              checked={values.isActive}
+              disabled={!!editing?.isSystem}
+              onCheckedChange={(checked) =>
+                setValues((current) => ({ ...current, isActive: Boolean(checked) }))
+              }
+              label="Active account"
+            />
           </div>
           {serverError && <FormError message={serverError} />}
           <div className="mt-5 flex justify-end gap-2"><Button press variant="ghost" onClick={() => setEditing(undefined)}>Cancel</Button><Button permission={editing ? "edit" : "create"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Create account"}</Button></div>

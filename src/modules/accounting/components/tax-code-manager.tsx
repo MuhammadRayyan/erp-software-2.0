@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -119,24 +119,22 @@ export function TaxCodeManager({
             {values.vatCategory === "reverse_charge" && (values.direction === "sales" || values.direction === "both") && <p className="text-xs text-muted-foreground sm:col-span-2">Reverse-charge sales are not e-invoiced yet; such invoices are listed as “Not applicable” in the e-invoice register.</p>}
             <div className="space-y-1.5"><Label htmlFor="tax-account">Sales tax account</Label><Select searchable id="tax-account" ariaLabel="Sales tax account" value={values.salesTaxAccountId} onValueChange={(value) => setValues((current) => ({ ...current, salesTaxAccountId: value }))} options={[{ value: "", label: "Not required for 0%" }, ...liabilityAccounts.map((account) => ({ value: account.id, label: account.name }))]} /></div>
             <div className="space-y-1.5"><Label htmlFor="purchase-tax-account">Purchase tax account</Label><Select searchable id="purchase-tax-account" ariaLabel="Purchase tax account" value={values.purchaseTaxAccountId} onValueChange={(value) => setValues((current) => ({ ...current, purchaseTaxAccountId: value }))} options={[{ value: "", label: "Not required for 0%" }, ...assetAccounts.map((account) => ({ value: account.id, label: account.name }))]} /></div>
-            <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
-              <Checkbox
-                checked={values.isRecoverable}
-                onCheckedChange={(checked) =>
-                  setValues((current) => ({ ...current, isRecoverable: Boolean(checked) }))
-                }
-              />
-              <span>Recoverable input VAT</span>
-            </label>
-            <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
-              <Checkbox
-                checked={values.isActive}
-                onCheckedChange={(checked) =>
-                  setValues((current) => ({ ...current, isActive: Boolean(checked) }))
-                }
-              />
-              <span>Active tax code</span>
-            </label>
+            <CheckboxField
+              className="min-h-9 items-center"
+              checked={values.isRecoverable}
+              onCheckedChange={(checked) =>
+                setValues((current) => ({ ...current, isRecoverable: Boolean(checked) }))
+              }
+              label="Recoverable input VAT"
+            />
+            <CheckboxField
+              className="min-h-9 items-center"
+              checked={values.isActive}
+              onCheckedChange={(checked) =>
+                setValues((current) => ({ ...current, isActive: Boolean(checked) }))
+              }
+              label="Active tax code"
+            />
           </div>
           {serverError && <FormError message={serverError} />}
           <div className="mt-5 flex justify-end gap-2"><Button press variant="ghost" onClick={() => setEditing(undefined)}>Cancel</Button><Button permission={"save"} onClick={save} disabled={pending}>{editing ? "Save changes" : "Create tax code"}</Button></div>

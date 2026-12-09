@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { authClient } from "@/core/auth/auth-client";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -125,17 +125,13 @@ export function LoginForm({
         />
       </div>
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="rememberMe"
-            name="rememberMe"
-            checked={rememberMe}
-            onCheckedChange={(checked) => setRememberMe(checked === true)}
-          />
-          <Label htmlFor="rememberMe" className="cursor-pointer text-xs font-normal text-muted-foreground select-none hover:text-foreground">
-            Remember me on this device
-          </Label>
-        </div>
+        <CheckboxField
+          id="rememberMe"
+          name="rememberMe"
+          checked={rememberMe}
+          onCheckedChange={(checked) => setRememberMe(checked === true)}
+          label="Remember me on this device"
+        />
       </div>
       <Button type="submit" size="lg" className="w-full" loading={pending}>
         Sign in <ArrowRight className="size-4" />

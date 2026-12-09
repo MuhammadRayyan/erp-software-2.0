@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { useController, type Control, type FieldValues, type Path } from "react-hook-form";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Select } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 
@@ -32,10 +32,7 @@ export function DocumentDiscountField<TFieldValues extends FieldValues = FieldVa
   return (
     <div className="space-y-1">
       <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1.5">
-        <label className="flex cursor-pointer select-none items-center gap-2 text-xs font-medium text-foreground">
-          <Checkbox checked={enabled} onCheckedChange={(checked) => toggle(checked === true)} aria-label="Discount on total" />
-          <span>Discount on total</span>
-        </label>
+        <CheckboxField className="text-xs" checked={enabled} onCheckedChange={(checked) => toggle(checked === true)} label="Discount on total" />
         {enabled ? (
           <div className="flex w-44 items-center gap-1.5">
             <div className="w-[5.5rem] shrink-0">

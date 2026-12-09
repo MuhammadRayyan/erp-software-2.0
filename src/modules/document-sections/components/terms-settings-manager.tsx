@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide
 import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -153,10 +153,7 @@ export function TermsSettingsManager({ businessId, sections }: { businessId: str
                 <Label htmlFor="terms-setting-body">Default text</Label>
                 <RichDocField key={editing.id ?? "new"} id="terms-setting-body" ariaLabel="Default text" value={editing.defaultBody} onChange={(defaultBody) => setEditing((current) => (current ? { ...current, defaultBody } : current))} className="[&_.rich-text-content]:min-h-40" />
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <Checkbox checked={editing.defaultOn} onCheckedChange={(checked) => setEditing({ ...editing, defaultOn: checked === true })} />
-                <span>Include on new sales documents</span>
-              </label>
+              <CheckboxField checked={editing.defaultOn} onCheckedChange={(checked) => setEditing({ ...editing, defaultOn: checked === true })} label="Include on new sales documents" />
             </div>
           ) : null}
           {error ? <FormError message={error} /> : null}

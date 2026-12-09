@@ -4,7 +4,7 @@ import Link from "@/components/ui/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -90,13 +90,13 @@ export function EInvoiceSettingsForm({
 
       <section className="rounded-lg border border-border bg-surface-raised p-4 space-y-4">
         <h2 className="text-sm font-semibold">Provider</h2>
-        <label className="flex cursor-pointer select-none items-center gap-3">
-          <Checkbox disabled={!canConfigure} checked={values.enabled} onCheckedChange={(checked) => setValues((current) => ({ ...current, enabled: Boolean(checked), aspEnvironment: checked ? (current.aspEnvironment === "disabled" ? "mock" : current.aspEnvironment) : current.aspEnvironment }))} aria-label="Enable e-invoicing" />
-          <span>
-            <span className="block font-medium">Enable e-invoicing</span>
-            <span className="block text-sm text-muted-foreground">Posted sales invoices and credit notes get an e-invoice snapshot and can be submitted.</span>
-          </span>
-        </label>
+        <CheckboxField
+          disabled={!canConfigure}
+          checked={values.enabled}
+          onCheckedChange={(checked) => setValues((current) => ({ ...current, enabled: Boolean(checked), aspEnvironment: checked ? (current.aspEnvironment === "disabled" ? "mock" : current.aspEnvironment) : current.aspEnvironment }))}
+          label="Enable e-invoicing"
+          description="Posted sales invoices and credit notes get an e-invoice snapshot and can be submitted."
+        />
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="einv-environment">Environment</Label>

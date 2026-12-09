@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, KeyRound, Shield, UserRound } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
@@ -270,14 +270,12 @@ export function ProfileClient({ user, role }: ProfileProps) {
           </div>
 
           <div className="pt-1">
-            <label htmlFor="revokeOthers" className="flex items-center gap-2 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground">
-              <Checkbox
-                id="revokeOthers"
-                checked={revokeOthers}
-                onCheckedChange={(checked) => setRevokeOthers(checked === true)}
-              />
-              <span>Sign out of all other active devices and sessions</span>
-            </label>
+            <CheckboxField
+              id="revokeOthers"
+              checked={revokeOthers}
+              onCheckedChange={(checked) => setRevokeOthers(checked === true)}
+              label="Sign out of all other active devices and sessions"
+            />
           </div>
 
           <div className="pt-2">
