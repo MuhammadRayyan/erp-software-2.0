@@ -2,6 +2,7 @@ import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { StatusBadge } from "@/components/status-badge";
+import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { formatDate, formatMoney } from "@/core/format";
@@ -126,23 +127,27 @@ export default async function ProjectViewPage({ params, searchParams }: { params
     <div className="page-container">
       <NoticeToast message={notice} />
       <Breadcrumbs businessId={businessId} items={[{ label: "Projects", href: `/b/${businessId}/projects` }, { label: project.name }]} />
-      <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
+      <PageHeader
+        stacked
+        title={project.name}
+        eyebrow={
+          <>
             <span className="tabular text-sm font-semibold text-primary">{project.code}</span>
             <ProjectStatusBadge status={project.status} />
-          </div>
-          <h1 className="page-title mt-1">{project.name}</h1>
-          {project.customerId && (
+          </>
+        }
+        meta={
+          project.customerId ? (
             <p className="mt-2 text-sm text-muted-foreground">
               <Link href={`/b/${businessId}/customers/${project.customerId}`} className="font-medium text-foreground hover:text-primary hover:underline">
                 {project.customerName}
               </Link>
             </p>
-          )}
-        </div>
+          ) : undefined
+        }
+      >
         <ProjectViewActions businessId={businessId} projectId={projectId} />
-      </div>
+      </PageHeader>
 
       <TabNav
         className="mb-5"

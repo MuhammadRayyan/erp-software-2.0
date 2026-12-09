@@ -3679,6 +3679,16 @@ export const businessMigrations = [
       // seeded templates added {{currency}} after it, so emails said "… AED".
       up: (sqlite) => migrateEmailTemplatesSingleCurrency(sqlite),
     },
+    {
+      version: 65,
+      name: "drop_document_templates_template_json",
+      // The v1 template_json column was superseded by settings_json (v10) and
+      // nothing reads it; it was only still written as a NOT NULL placeholder.
+      up: (sqlite) => {
+        const columns = (sqlite.prepare("PRAGMA table_info(document_templates)").all() as { name: string }[]).map((c) => c.name);
+        if (columns.includes("template_json")) sqlite.exec("ALTER TABLE document_templates DROP COLUMN template_json;");
+      },
+    },
   ] satisfies readonly SqliteMigration[];
 
 // v64: "{{total_amount}} {{currency}}" printed the currency twice.
