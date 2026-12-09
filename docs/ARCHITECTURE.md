@@ -33,7 +33,7 @@ flowchart LR
 | Store | Location | Schema Version | Verified Drizzle Footprint | Migration Source |
 | :--- | :--- | :---: | :--- | :--- |
 | **System DB** | `data/system/system.sqlite` | **9** | 11 tables, 84 columns, 10 indexes | [system.ts](../src/core/db/migrations/system.ts) |
-| **Business DB** (per workspace) | `data/businesses/<directoryKey>/business.sqlite` | **65** | 103 tables, 1662 columns, 237 indexes | [business-migrations.ts](../src/core/db/business-migrations.ts) |
+| **Business DB** (per workspace) | `data/businesses/<directoryKey>/business.sqlite` | **65** | 103 tables, 1662 columns, 237 indexes | [business-migrations.ts](../src/core/db/business-migrations.ts) + [business-baseline.generated.ts](../src/core/db/business-baseline.generated.ts) |
 
 - **Migrations are hand-written TypeScript** (no `drizzle-kit`): the migrated database is the source of truth and the Drizzle schema files mirror it for typed queries.
 - **Schema verification**: `npm run check:schema` (CI static job) migrates a fresh temporary data directory, seeds a business, and fails if the Drizzle definitions differ from SQLite in tables, columns, indexes (name, column order, unique, partial) or inline UNIQUE constraints, or if foreign keys are violated. `npm run db:verify-schema` runs the same comparison against `ERP_DATA_DIR`.
@@ -47,6 +47,7 @@ flowchart LR
   - Posted commercial documents enforce SQLite triggers (e.g. `posted_debit_note_currency_immutable`) preventing currency/exchange-rate mutation after posting.
   - `einvoice_document_submitted_immutable` / `_undeletable` stop changes to the UUID, XML, hash or snapshot of an e-invoice that is being sent, submitted or accepted; `einvoice_document_production_accepted_final` keeps a production acceptance final; `einvoice_submission_append_only` / `_undeletable` keep the attempt log append-only.
   - `sales_invoices_einvoice_locked_*`, `sales_credit_notes_einvoice_locked_*` and the matching line triggers refuse fiscal updates, inserts and deletes on a document whose e-invoice is Submitting, Submitted or Accepted (ledger account and project columns stay editable) — the database backstop of `assertSourceMutable()`.
+- **Business migration baseline (squashed 2026-12-09)**: versions 0–65 were folded into one generated baseline (`business-baseline.generated.ts`, from `scripts/generate-business-baseline.ts`). An empty business database is created from it in one locked transaction (schema, indexes, triggers, seed rows and the v0–v65 history); databases at v65 validate as before; anything older (including backups without migration history) is refused with a clear message — restore it with a pre-squash release first. New migrations are appended after v65 in `business-migrations.ts`; then regenerate the baseline and run `npm run check:schema`. The milestones below describe what the baseline contains.
 - **Recent Schema Milestones**:
   - **System v7** (`membership_approval_controls`): adds per-membership `requires_approval` Maker-Checker enforcement toggle.
   - **System v8** (`tenant_allowed_modules`): `user.allowed_modules_json` — the modules a super admin allows for an account (NULL = all), applied to every business it owns.

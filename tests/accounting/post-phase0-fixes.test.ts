@@ -12,7 +12,6 @@ Object.assign(process.env, {
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { repairSettlementJournals } = await import("../../src/core/db/business-migrations");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
 const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
@@ -79,30 +78,6 @@ test("fixes from the production-copy release check", async (t) => {
     const entry = journal("supplier_payment", payment.id);
     assert.equal(entry.description, `Supplier Payment ${number}`);
     assert.equal(entry.lines.find((line) => line.account_id === settings.accountsPayableAccountId)!.supplier_id, supplierId);
-  });
-
-  await t.test("v51 repairs journals posted with 'undefined' and logs each one", () => {
-    const invoiceId = invoice();
-    const receipt = createReceipt(businessId, adminId, { customerId, invoiceId, date: "2026-11-17", bankAccountId: settings.defaultBankAccountId, amount: "105.00" } as never) as { id: string };
-    const number = (sqlite.prepare("SELECT receipt_number AS n FROM receipts WHERE id = ?").get(receipt.id) as { n: string }).n;
-    const { id: entryId } = journal("receipt", receipt.id);
-    // Reproduce what the old code wrote.
-    sqlite.prepare("UPDATE journal_entries SET description = 'Customer Receipt undefined' WHERE id = ?").run(entryId);
-    sqlite.prepare("UPDATE journal_lines SET description = 'Receipt undefined', reference = NULL, customer_id = NULL WHERE journal_entry_id = ?").run(entryId);
-
-    repairSettlementJournals(sqlite);
-    const repaired = journal("receipt", receipt.id);
-    assert.equal(repaired.description, `Customer Receipt ${number}`);
-    assert.ok(repaired.lines.every((line) => line.description === `Receipt ${number}` && line.reference === number));
-    const withParty = repaired.lines.filter((line) => line.customer_id === customerId);
-    assert.equal(withParty.length, 1, "only the AR line carries the customer");
-    assert.equal(withParty[0].account_id, settings.accountsReceivableAccountId);
-    const log = sqlite.prepare("SELECT kept_value, dropped_value FROM data_migration_log WHERE migration_version = 51 AND entity_id = ?").get(entryId) as { kept_value: string; dropped_value: string };
-    assert.deepEqual(log, { kept_value: `Customer Receipt ${number}`, dropped_value: "Customer Receipt undefined" });
-
-    const before = (sqlite.prepare("SELECT COUNT(*) AS n FROM data_migration_log WHERE migration_version = 51").get() as { n: number }).n;
-    repairSettlementJournals(sqlite);
-    assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM data_migration_log WHERE migration_version = 51").get() as { n: number }).n, before, "re-running changes nothing");
   });
 
   await t.test("v52 gives delivery notes their own prefix; prefixes must be distinct", () => {

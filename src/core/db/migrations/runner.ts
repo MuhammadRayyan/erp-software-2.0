@@ -86,7 +86,7 @@ function validateHistory(
   }
 }
 
-function createHistoryTable(sqlite: Database.Database) {
+export function createHistoryTable(sqlite: Database.Database) {
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS "${MIGRATION_TABLE}" (
       "version" INTEGER PRIMARY KEY NOT NULL,

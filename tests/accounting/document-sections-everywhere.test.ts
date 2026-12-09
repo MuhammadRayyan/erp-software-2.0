@@ -12,7 +12,6 @@ Object.assign(process.env, {
 
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
-const { migrateDocumentSectionsEverywhere } = await import("../../src/core/db/business-migrations");
 const { createCustomer } = await import("../../src/modules/customers/customer-service");
 const { createSupplier } = await import("../../src/modules/suppliers/supplier-service");
 const orders = await import("../../src/modules/sales-orders/sales-order-service");
@@ -102,17 +101,3 @@ test("draft credit and debit notes post from their page with everything they wer
   assert.equal(JSON.parse(debit.terms_sections)[0].title, "Payment Terms");
 });
 
-test("v60 moves existing notes and terms into sections and keeps the text in the terms column", () => {
-  const orderId = orders.saveSalesOrder(businessId, userId, {
-    customerId, date: today, lines: [{ description: "Work", quantity: "1", unitPrice: "100", discountType: "none", discountValue: "", taxCodeId: vat5 }],
-  } as never, "draft");
-  sqlite.prepare("UPDATE sales_orders SET notes = 'Deliver to gate 3', terms = 'Net 30', terms_sections = NULL WHERE id = ?").run(orderId);
-  migrateDocumentSectionsEverywhere(sqlite);
-  const order = header("sales_orders", orderId);
-  assert.deepEqual(JSON.parse(order.terms_sections).map((s: { title: string }) => s.title), ["Terms & Conditions", "Notes"]);
-  assert.equal(order.notes, null);
-  assert.equal(order.terms, "Terms & Conditions:\nNet 30\n\nNotes:\nDeliver to gate 3");
-  // Running it again changes nothing.
-  migrateDocumentSectionsEverywhere(sqlite);
-  assert.equal(header("sales_orders", orderId).terms_sections, order.terms_sections);
-});

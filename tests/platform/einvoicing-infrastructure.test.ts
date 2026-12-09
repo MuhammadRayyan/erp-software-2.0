@@ -11,8 +11,7 @@ Object.assign(process.env, {
   NODE_ENV: "test",
 });
 
-const { businessMigrations } = await import("../../src/core/db/business-migrations");
-const { runMigrations } = await import("../../src/core/db/migrations/runner");
+const { migrateBusinessDatabase } = await import("../../src/core/db/business-migrations");
 const { enqueueJob, claimDueJobs, completeJob, failJob, nextDueAt, retryDelayMs } = await import("../../src/core/jobs/job-queue");
 const { registerJobHandler, noteJobEnqueued, runBackgroundTick } = await import("../../src/core/jobs/runner");
 const { seedDemoData } = await import("../../src/core/db/seed");
@@ -24,7 +23,7 @@ const { hasPermission, parseCapabilities, moduleForBusinessPath } = await import
 function freshDb() {
   const sqlite = new Database(":memory:");
   sqlite.pragma("foreign_keys = ON");
-  runMigrations(sqlite, { label: "infra", migrations: businessMigrations });
+  migrateBusinessDatabase(sqlite, "infra");
   return sqlite;
 }
 

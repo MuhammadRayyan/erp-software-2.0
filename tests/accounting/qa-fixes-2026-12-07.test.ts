@@ -26,7 +26,6 @@ const { getSupplierStatement, getSupplierAccountingSummary } = await import("../
 const { getCustomerStatement } = await import("../../src/modules/reports/customer-statement-service");
 const { buildDocumentTemplateData } = await import("../../src/modules/document-templates/document-data-extractor");
 const { createTermsSectionSetting, deleteTermsSectionSetting, listTermsSectionSettings } = await import("../../src/modules/document-sections/terms-settings-service");
-const { migrateEmailTemplatesSingleCurrency } = await import("../../src/core/db/business-migrations");
 const { defaultPaymentTermDays } = await import("../../src/modules/payment-terms/payment-terms-service");
 
 const seeded = await seedDemoData();
@@ -139,10 +138,3 @@ test("the business's default payment term is used for new documents, end-of-mont
   assert.equal(defaultPaymentTermDays(businessId, "2035-05-10"), 21 + 15, "end of May (21 days away) + 15");
 });
 
-test("v64 removes the duplicated currency after {{total_amount}} in saved email templates", () => {
-  const now = new Date().toISOString();
-  sqlite.prepare("INSERT OR REPLACE INTO email_templates (id, document_type, name, subject, body, created_at, updated_at) VALUES ('qa-tpl', 'qa_doc', 'QA', 'Total {{total_amount}} {{currency}}', 'Pay {{total_amount}} {{currency}} please', ?, ?)").run(now, now);
-  migrateEmailTemplatesSingleCurrency(sqlite);
-  const row = sqlite.prepare("SELECT subject, body FROM email_templates WHERE id = 'qa-tpl'").get() as { subject: string; body: string };
-  assert.deepEqual(row, { subject: "Total {{total_amount}}", body: "Pay {{total_amount}} please" });
-});
