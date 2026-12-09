@@ -38,6 +38,17 @@ test("actionErrorMessage strips internal codes and falls back for non-errors", (
   assert.equal(actionErrorMessage("boom", "Could not save."), "Could not save.");
 });
 
+test("actionErrorMessage hides network, JSON and framework errors", () => {
+  assert.equal(actionErrorMessage(new TypeError("Failed to fetch"), "Could not save."), "Could not save.");
+  assert.equal(actionErrorMessage(new SyntaxError("Unexpected token < in JSON at position 0"), "Could not save."), "Could not save.");
+  assert.equal(
+    actionErrorMessage(new Error("An error occurred in the Server Components render. The specific message is omitted in production builds."), "Could not save."),
+    "Could not save.",
+  );
+  assert.equal(actionErrorMessage(new Error("SQLITE_CONSTRAINT: UNIQUE constraint failed: items.code"), "Could not save."), "Could not save.");
+  assert.equal(actionErrorMessage(new Error(""), "Could not save."), "Could not save.");
+});
+
 test("minorToDecimalString keeps every fraction digit for 0, 2 and 3 minor units", () => {
   assert.equal(minorToDecimalString(0), "0.00");
   assert.equal(minorToDecimalString(1), "0.01");

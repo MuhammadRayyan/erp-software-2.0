@@ -53,8 +53,8 @@ export function ResetPasswordForm({
 
       router.push(`/login?reset=1&email=${encodeURIComponent(res.email || email)}`);
       router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Password reset failed.");
+    } catch {
+      setError("Could not reset your password. Try again.");
       setPending(false);
     }
   }

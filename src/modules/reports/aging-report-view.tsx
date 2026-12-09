@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate, formatMoney } from "@/core/format";
 import { agingBucketOrder, type AgingReport, type AgingRow } from "./aging-service";
+import { Label } from "@/components/ui/label";
 
 const documentPaths: Record<AgingRow["document_kind"], string> = {
   invoice: "",
@@ -45,10 +46,10 @@ export function AgingReportView({
   return (
     <>
       <form className="mb-3 flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-xs text-muted-foreground">
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           As of
           <Input name="asOf" type="date" defaultValue={report.asOfDate} className="mt-1 w-44 text-foreground" />
-        </label>
+        </Label>
         <Button type="submit" variant="secondary">Apply</Button>
       </form>
 

@@ -156,7 +156,7 @@ export function DocumentCurrencyFields({
     <div className={compact ? "space-y-1" : "space-y-1.5"}>
       {compact ? (
         <div className="flex items-center gap-3 text-xs font-medium text-foreground">
-          <label htmlFor="currencyCode" className="w-20 shrink-0">Currency</label>
+          <Label htmlFor="currencyCode" className="w-20 shrink-0 text-xs">Currency</Label>
           <div className="w-44">{picker}</div>
         </div>
       ) : (

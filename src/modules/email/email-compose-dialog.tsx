@@ -397,9 +397,9 @@ export function DocumentEmailDialog({
 
           <div className="flex items-center gap-2.5 text-sm">
             <Checkbox id="email-copy-me" checked={sendCopyToMe} onCheckedChange={(value) => setSendCopyToMe(value === true)} />
-            <label htmlFor="email-copy-me" className="cursor-pointer">
+            <Label htmlFor="email-copy-me" className="cursor-pointer text-sm font-normal">
               Send me a copy
-            </label>
+            </Label>
           </div>
 
           {error ? <FormError message={error} /> : null}

@@ -12,6 +12,7 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/core/format";
 import { batchSendDocumentEmailsAction } from "@/modules/email/actions";
+import { Label } from "@/components/ui/label";
 
 export interface BatchEmailInvoiceItem {
   id: string;
@@ -127,9 +128,9 @@ export function BatchEmailModal({
 
           <div className="space-y-1.5">
             <div className="flex items-center gap-1.5">
-              <label htmlFor="batch-note" className="text-[13px] font-medium text-foreground">
+              <Label htmlFor="batch-note">
                 Note to customers
-              </label>
+              </Label>
               <InfoTip label="About the note">Added to every email, between the message and your signature.</InfoTip>
             </div>
             <Textarea
@@ -143,9 +144,9 @@ export function BatchEmailModal({
 
           <div className="flex items-center gap-2.5 text-sm">
             <Checkbox id="batch-attach-pdf" checked={attachPdf} onCheckedChange={(value) => setAttachPdf(value === true)} />
-            <label htmlFor="batch-attach-pdf" className="cursor-pointer">
+            <Label htmlFor="batch-attach-pdf" className="cursor-pointer text-sm font-normal">
               Attach each invoice as a PDF
-            </label>
+            </Label>
           </div>
 
           <div className="flex items-center justify-end gap-2 border-t border-border pt-4">

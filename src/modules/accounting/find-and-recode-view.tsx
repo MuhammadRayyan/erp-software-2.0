@@ -273,9 +273,10 @@ export function FindAndRecodeView({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {/* Source Type Filter */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Source type</label>
+            <Label htmlFor="recode-source-type" className="text-xs text-muted-foreground">Source type</Label>
             <Combobox
               size="sm"
+              id="recode-source-type"
               ariaLabel="Source type"
               searchable={false}
               value={sourceType}
@@ -292,9 +293,10 @@ export function FindAndRecodeView({
 
           {/* Account Filter */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Current account</label>
+            <Label htmlFor="recode-current-account" className="text-xs text-muted-foreground">Current account</Label>
             <Combobox
               size="sm"
+              id="recode-current-account"
               ariaLabel="Current account"
               options={accounts.map((acc) => ({
                 value: acc.id,
@@ -312,9 +314,10 @@ export function FindAndRecodeView({
 
           {/* Tax Code Filter */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Current tax code</label>
+            <Label htmlFor="recode-current-tax-code" className="text-xs text-muted-foreground">Current tax code</Label>
             <Combobox
               size="sm"
+              id="recode-current-tax-code"
               ariaLabel="Current tax code"
               options={taxCodes.map((tc) => ({
                 value: tc.id,
@@ -332,9 +335,10 @@ export function FindAndRecodeView({
 
           {/* Project Filter */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Current project</label>
+            <Label htmlFor="recode-current-project" className="text-xs text-muted-foreground">Current project</Label>
             <Combobox
               size="sm"
+              id="recode-current-project"
               ariaLabel="Current project"
               options={[
                 { value: "none", label: "No project assigned" },
@@ -599,10 +603,11 @@ export function FindAndRecodeView({
             {modalType === "account" && (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
-                  <label className="text-xs font-semibold text-foreground">Target GL account</label>
+                  <Label htmlFor="recode-target-account" className="text-xs font-semibold">Target GL account</Label>
                   <InfoTip label="About the target account">Replaces the income or expense account on every selected line.</InfoTip>
                 </div>
                 <Combobox
+                  id="recode-target-account"
                   ariaLabel="Target GL account"
                   options={accounts.map((acc) => ({
                     value: acc.id,
@@ -620,10 +625,11 @@ export function FindAndRecodeView({
             {modalType === "project" && (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
-                  <label className="text-xs font-semibold text-foreground">Target project</label>
+                  <Label htmlFor="recode-target-project" className="text-xs font-semibold">Target project</Label>
                   <InfoTip label="About the target project">Moves the selected lines to this project, so they count in its profitability and job-costing reports.</InfoTip>
                 </div>
                 <Combobox
+                  id="recode-target-project"
                   ariaLabel="Target project"
                   options={projects.map((p) => ({
                     value: p.id,
@@ -642,8 +648,9 @@ export function FindAndRecodeView({
 
             {modalType === "taxCode" && (
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">Target tax code</label>
+                <Label htmlFor="recode-target-tax-code" className="text-xs font-semibold">Target tax code</Label>
                 <Combobox
+                  id="recode-target-tax-code"
                   ariaLabel="Target tax code"
                   options={taxCodes.map((tc) => ({
                     value: tc.id,

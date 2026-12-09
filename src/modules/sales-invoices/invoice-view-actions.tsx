@@ -15,6 +15,7 @@ import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { RecordPaymentSheet } from "@/components/documents/record-payment-sheet";
+import { actionErrorMessage } from "@/lib/action-result";
 
 export function InvoiceViewActions({
   businessId,
@@ -94,8 +95,8 @@ export function InvoiceViewActions({
           : "Invoice posted to ledger.",
       );
       router.refresh();
-    } catch (err: any) {
-      toast.error(err.message);
+    } catch (err) {
+      toast.error(actionErrorMessage(err, "Could not post the invoice. Try again."));
     } finally {
       setPosting(false);
     }

@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import type { WpsSifResult } from "@/modules/payroll/services/wps-service";
 import { Callout } from "@/components/ui/callout";
+import { actionErrorMessage } from "@/lib/action-result";
 
 interface WpsExportDialogProps {
   businessId: string;
@@ -47,11 +48,11 @@ export function WpsExportDialog({
     fetch(`/api/businesses/${businessId}/payroll/wps?${params.toString()}`)
       .then(async (res) => {
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to validate WPS data.");
+        if (!res.ok) throw new Error(data.error || "Could not check the WPS data. Try again.");
         if (active) setPreview(data as WpsSifResult);
       })
       .catch((err) => {
-        if (active) setFetchError(err instanceof Error ? err.message : "Validation failed");
+        if (active) setFetchError(actionErrorMessage(err, "Could not check the WPS data. Try again."));
       })
       .finally(() => {
         if (active) setLoading(false);

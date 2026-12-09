@@ -21,6 +21,7 @@ import { SECTION_LIMITS, type ContentSection, type SectionPlacement, type TableS
 import { RichDocField } from "./rich-doc-field";
 import { SectionTableEditor, newTableColumn, newTableRow } from "./section-table-editor";
 import { newSectionId } from "../section-ids";
+import { Label } from "@/components/ui/label";
 
 export function newTableSection(placement: SectionPlacement): TableSection {
   const columns = [newTableColumn(), newTableColumn()];
@@ -98,9 +99,9 @@ function SectionCard({
     <section className={cn("form-section space-y-3", !section.showOnPdf && "border-dashed")} aria-label={section.title.trim() || `${label} section`} data-section-kind={section.kind}>
       <div className="flex flex-wrap items-center gap-2">
         <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <label htmlFor={titleId} className="sr-only">
+        <Label htmlFor={titleId} className="sr-only">
           Section title
-        </label>
+        </Label>
         <Input
           id={titleId}
           autoFocus={autoFocus}

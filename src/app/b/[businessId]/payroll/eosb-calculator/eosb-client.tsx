@@ -16,6 +16,7 @@ import { useTableDensity } from "@/components/use-table-density";
 import { type EmployeeRecord } from "@/modules/payroll/services/payroll-service";
 import { calculateUaeEosb, type EosbCalculationResult } from "@/modules/payroll/services/eosb-calculator";
 import { InfoTip } from "@/components/ui/info-tip";
+import { actionErrorMessage } from "@/lib/action-result";
 
 interface EosbClientProps {
   businessId: string;
@@ -87,8 +88,7 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
       });
       setCalculation(result);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Calculation failed.";
-      setCalcError(msg);
+      setCalcError(actionErrorMessage(err, "Could not calculate the gratuity. Check the dates and amounts."));
       setCalculation(null);
     }
   };

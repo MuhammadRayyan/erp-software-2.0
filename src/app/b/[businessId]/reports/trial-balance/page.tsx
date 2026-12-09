@@ -10,6 +10,7 @@ import { listSavedReports } from "@/modules/reports/saved-report-service";
 import { BackLink } from "@/components/back-link";
 import { ReportDrilldownButton } from "@/components/reports/report-drilldown-button";
 import { SavedReportToolbar } from "@/components/reports/saved-report-toolbar";
+import { Label } from "@/components/ui/label";
 
 export default async function TrialBalancePage({
   params,
@@ -49,10 +50,10 @@ export default async function TrialBalancePage({
         />
       </PageHeader>
       <form className="mb-3 flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-xs text-muted-foreground">
+        <Label className="space-y-1 text-xs font-normal text-muted-foreground">
           Through date
           <Input name="throughDate" type="date" defaultValue={throughDate} className="mt-1 w-44 text-foreground" />
-        </label>
+        </Label>
         <Button type="submit" variant="secondary">Apply</Button>
       </form>
       <div className="data-panel overflow-x-auto">

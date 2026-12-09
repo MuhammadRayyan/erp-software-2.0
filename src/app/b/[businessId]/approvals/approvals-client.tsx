@@ -120,8 +120,8 @@ export function ApprovalsClient({
       broadcastLiveRefresh();
       toast.success(`Approved ${req.entityLabel} ${req.entityNumber}. Submitter notified.`);
       router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to approve request.");
+    } catch {
+      toast.error("Could not approve the request. Try again.");
     } finally {
       setActingId(null);
     }
@@ -147,8 +147,8 @@ export function ApprovalsClient({
       setRejectTarget(null);
       setRejectNote("");
       router.refresh();
-    } catch (err) {
-      setRejectError(err instanceof Error ? err.message : "Failed to reject request.");
+    } catch {
+      setRejectError("Could not return the document to draft. Try again.");
     } finally {
       setActingId(null);
     }
@@ -162,8 +162,8 @@ export function ApprovalsClient({
       broadcastLiveRefresh();
       toast.success(`Withdrew ${req.entityNumber} back to draft.`);
       router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to withdraw request.");
+    } catch {
+      toast.error("Could not withdraw the request. Try again.");
     } finally {
       setActingId(null);
     }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { actionErrorMessage } from "@/lib/action-result";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { getReportDrilldown } from "@/modules/reports/drilldown-service";
 
@@ -41,7 +42,7 @@ export async function GET(
     return NextResponse.json({ data, currency: access.business.currency });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Could not load drill-down details." },
+      { error: actionErrorMessage(error, "Could not load transactions.") },
       { status: 400 },
     );
   }

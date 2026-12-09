@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
+import { Label } from "@/components/ui/label";
 
 export type PaginationInfo = {
   /** 1-indexed page number currently shown. */
@@ -97,7 +98,7 @@ function PaginationBar({
           Showing <span className="font-medium text-foreground">{start}</span>–<span className="font-medium text-foreground">{end}</span> of <span className="font-medium text-foreground">{info.total}</span>
         </p>
         {/* Page-size selector — `aria-label` exposes the control to AT. */}
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Label className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
           <span className="sr-only">Rows per page</span>
           <div>
             <Select
@@ -109,7 +110,7 @@ function PaginationBar({
               className="w-auto h-7 border-border bg-surface text-xs"
             />
           </div>
-        </label>
+        </Label>
       </div>
       <div className="flex items-center gap-1.5">
         {target.kind === "link" ? (

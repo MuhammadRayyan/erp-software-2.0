@@ -50,12 +50,12 @@ export function OverviewTabsLayout({
       credentials: "same-origin",
     })
       .then(async (res) => {
-        if (!res.ok) throw new Error("Failed to load overview charts.");
+        if (!res.ok) throw new Error("Could not load the charts.");
         const json = (await res.json()) as OverviewChartsPayload;
         setChartsData(json);
       })
-      .catch((err) => {
-        setChartsError(err instanceof Error ? err.message : "Failed to load overview charts.");
+      .catch(() => {
+        setChartsError("Could not load the charts. Try again.");
       })
       .finally(() => {
         inFlightRef.current = null;
