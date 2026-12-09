@@ -19,12 +19,12 @@ export function ThemedToaster() {
   return (
     <Toaster
       theme={resolvedTheme === "dark" ? "dark" : "light"}
-      // Top centre, just under the 56px header: the empty middle of the page heading. Bottom-right
+      // Top centre, below the 56px header (72px keeps the close button off the header too): the empty middle of the page heading. Bottom-right
       // covered the row "⋯" menus (and bottom-centre would cover list rows); this also stays clear
       // of the sticky Save bar and the bulk-action bar at the bottom.
       position="top-center"
-      offset={{ top: 64 }}
-      mobileOffset={{ top: 64, right: 16, left: 16 }}
+      offset={{ top: 72 }}
+      mobileOffset={{ top: 72, right: 16, left: 16 }}
       // A readable list instead of the collapsed card deck that hides older toasts.
       expand
       visibleToasts={4}
