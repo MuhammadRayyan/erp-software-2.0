@@ -24,6 +24,7 @@ const TECHNICAL_MESSAGE =
 export function actionErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof Error)) return fallback;
   if (error instanceof TypeError || error instanceof SyntaxError || error instanceof RangeError) return fallback;
+  if (TECHNICAL_MESSAGE.test(error.message)) return fallback;
   const message = error.message.replace(/^[A-Z][A-Z_]+:\s*/, "").trim();
-  return message && !TECHNICAL_MESSAGE.test(message) ? message : fallback;
+  return message || fallback;
 }
