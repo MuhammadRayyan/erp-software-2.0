@@ -24,13 +24,17 @@ import { addDaysIso } from "@/core/dates";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
+import { getBillScan } from "@/modules/bill-scans/bill-scan-service";
+import { buildBillPrefill } from "@/modules/bill-scans/bill-prefill";
+import { BillScanPanel } from "@/modules/bill-scans/bill-scan-panel";
+import { listUnitsOfMeasure } from "@/modules/units-of-measure/uom-service";
 
 export default async function NewPurchaseInvoicePage({
   params,
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ supplierId?: string; orderId?: string; quoteId?: string; projectId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ supplierId?: string; orderId?: string; quoteId?: string; projectId?: string; scanId?: string; notice?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
   const query = await searchParams;
@@ -74,6 +78,25 @@ export default async function NewPurchaseInvoicePage({
     taxes[0]?.id ??
     "";
   const defaultExpenseAccount = defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "purchases", formDefaults.defaultExpenseAccountId);
+
+  // Upload bill: the uploaded bill fills the form and is shown beside it.
+  const scan = query.scanId && /^[0-9a-f-]{36}$/i.test(query.scanId) ? getBillScan(businessId, user.id, query.scanId) : null;
+  const scanUsable = Boolean(scan && !scan.purchaseInvoiceId && scan.extraction);
+  const bill = scan && scanUsable
+    ? buildBillPrefill(businessId, user.id, scan.extraction!, {
+        today,
+        baseCurrency: access.business.currency,
+        activeCurrencies: currencySettings.currencies.filter((entry) => entry.is_active).map((entry) => ({ code: entry.code, minorUnit: entry.minor_unit })),
+        suppliers,
+        taxes,
+        items,
+        units: listUnitsOfMeasure(businessId, user.id).filter((unit) => unit.isActive),
+        defaultExpenseAccountId: defaultExpenseAccount,
+        defaultTaxCodeId: defaultTax,
+        defaultPaymentTermDays: defaultPaymentTermDays(businessId, user.id, today, formDefaults.defaultPaymentTermId) ?? 30,
+      })
+    : null;
+  const billIsBase = bill?.currencyCode === access.business.currency;
 
   const projectId =
     sourceOrder?.order.projectId ??
@@ -120,11 +143,18 @@ export default async function NewPurchaseInvoicePage({
       />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New purchase invoice" />
+      {scan && !scanUsable && (
+        <p className="mb-5 text-sm text-muted-foreground">
+          {scan.purchaseInvoiceId ? "This uploaded bill is already saved as a purchase invoice." : "This uploaded bill couldn't be read."}
+        </p>
+      )}
+      {(() => {
+        const form = (
       <PurchaseInvoiceForm
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-invoice", null)} termsOptions={termsOptions}
-        key={query.fresh ?? "new"}
+        key={query.fresh ?? (scan ? scan.id : "new")}
         businessId={businessId}
-        isPrefilled={Boolean(query.quoteId || query.orderId || query.supplierId || query.projectId)}
+        isPrefilled={Boolean(query.quoteId || query.orderId || query.supplierId || query.projectId || bill)}
         suppliers={suppliers.map(({ id, name, defaultCurrencyCode, paymentTermsDays }) => ({ id, name, defaultCurrencyCode, paymentTermsDays }))}
         expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({
@@ -171,7 +201,7 @@ export default async function NewPurchaseInvoicePage({
           projectId,
           supplierInvoiceNumber: "",
           invoiceDate: today,
-          taxDate: today,
+          taxDate: "",
           dueDate: due,
           reference:
             sourceOrder?.order.orderNumber ??
@@ -186,9 +216,49 @@ export default async function NewPurchaseInvoicePage({
           ...documentDiscountInputOf(sourceOrder?.order ?? sourceQuote?.quote),
           ...documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote),
           lines,
+          ...(bill && scan
+            ? {
+                supplierId: bill.supplierId,
+                supplierInvoiceNumber: bill.supplierInvoiceNumber,
+                invoiceDate: bill.invoiceDate,
+                taxDate: "",
+                dueDate: bill.dueDate,
+                currencyCode: bill.currencyCode,
+                exchangeRateToBase: billIsBase ? "1" : "",
+                exchangeRateDate: billIsBase ? bill.invoiceDate : "",
+                exchangeRateSource: (billIsBase ? "Base" : "") as never,
+                reference: bill.reference,
+                purchaseOrderId: bill.purchaseOrderId,
+                amountsIncludeTax: bill.amountsIncludeTax,
+                documentDiscountType: bill.documentDiscountType,
+                documentDiscountValue: bill.documentDiscountValue,
+                lines: bill.lines,
+                ...(bill.termsSections.length ? { termsSections: bill.termsSections, terms: "" } : {}),
+                billScanId: scan.id,
+              }
+            : {}),
         }}
         lineCustomFields={lineCustomFields}
       />
+        );
+        return bill && scan ? (
+          <>
+            <BillScanPanel
+          businessId={businessId}
+          scanId={scan.id}
+          fileName={scan.originalName}
+          mimeType={scan.mimeType}
+          warnings={bill.warnings}
+          printed={bill.printed}
+          calculated={bill.calculated}
+          supplierToCreate={bill.supplierToCreate}
+          otherFields={scan.extraction!.otherFields}
+          supplierCustomFields={listCustomFieldDefinitions(businessId, user.id, "supplier").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }))}
+        />
+            {form}
+          </>
+        ) : form;
+      })()}
     </div>
   );
 }

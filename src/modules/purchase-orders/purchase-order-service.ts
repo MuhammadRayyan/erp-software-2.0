@@ -33,6 +33,7 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
   dateColumn: "date",
   expected: { column: "expected_date", field: "expectedDate", empty: null },
   numberDetailKey: "orderNumber",
+  extraHeader: (data) => ({ subject: typeof data.subject === "string" && data.subject ? data.subject : null }),
   party: { table: "suppliers", column: "supplier_id", field: "supplierId", inactiveMessage: "Choose an active supplier." },
   lines: {
     table: "purchase_order_lines",

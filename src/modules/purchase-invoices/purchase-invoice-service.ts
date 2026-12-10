@@ -1,4 +1,6 @@
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
+import { detachPurchaseInvoiceFilesInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
+import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links";
 import { findDocumentByReference, UNLINKABLE_ORDER_STATUSES } from "@/modules/documents/engine/document-sql";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
@@ -119,6 +121,17 @@ function insertLines(
   assignLineUnits(db, "purchase_invoice_lines", "purchase_invoice_id", invoiceId);
 }
 
+
+/** Lines without an item keep a unit chosen for them (e.g. the uploaded bill's), when it is an active unit. */
+function applyChosenLineUnits(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string, lines: { itemId?: string; unitId?: string }[]) {
+  const update = sqlite.prepare(`
+    UPDATE purchase_invoice_lines SET unit_id = ?
+    WHERE purchase_invoice_id = ? AND position = ? AND item_id IS NULL
+      AND EXISTS (SELECT 1 FROM units_of_measure WHERE id = ? AND is_active = 1)`);
+  lines.forEach((line, index) => {
+    if (line.unitId && !line.itemId) update.run(line.unitId, invoiceId, index, line.unitId);
+  });
+}
 
 const PURCHASE_SETTLEMENT_CTE = `
   payment_alloc AS (
@@ -676,12 +689,14 @@ export function savePurchaseInvoice(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(id, internalNumber, data.supplierId, data.projectId || null, data.supplierInvoiceNumber, data.invoiceDate, taxDate, data.dueDate, data.reference || null, resolvedOrderId || null, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, userId, now, now, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, base.baseTotalMinor, data.notes || null, data.terms || null);
       if (!shouldPost) context.sqlite.prepare("UPDATE purchase_invoices SET draft_number = ? WHERE id = ?").run(internalNumber, id);
+      if (data.billScanId) linkBillScanInTransaction(context.sqlite, data.billScanId, id);
     }
     // The lines were priced with this flag, so it must be stored with them (it was not before v59).
-    context.sqlite.prepare("UPDATE purchase_invoices SET amounts_include_tax = ? WHERE id = ?").run(data.amountsIncludeTax ? 1 : 0, id);
+    context.sqlite.prepare("UPDATE purchase_invoices SET amounts_include_tax = ?, subject = ? WHERE id = ?").run(data.amountsIncludeTax ? 1 : 0, data.subject || null, id);
     saveDocumentDiscountHeader(context.sqlite, "purchase_invoices", id, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
     saveDocumentSections(context.sqlite, "purchase_invoices", id, data);
     insertLines(context.db, id, lines);
+    applyChosenLineUnits(context.sqlite, id, data.lines);
     saveLineCustomFieldValuesInTransaction(
       context.sqlite,
       "purchase_invoice_line",
@@ -895,6 +910,7 @@ export function duplicatePurchaseInvoice(businessId: string, userId: string, inv
       taxCodeId: line.taxCodeId,
       projectId: line.projectId ?? "",
       customFields: line.customFields ?? {},
+      unitId: line.unitId ?? "",
     })),
   }, "draft");
 }
@@ -905,7 +921,10 @@ export function deletePurchaseInvoice(businessId: string, userId: string, invoic
   const invoice = context.db.select().from(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).get();
   if (!invoice) throw new Error("Purchase invoice not found.");
   if (invoice.documentStatus !== "draft") throw new Error("Only draft purchase invoices can be deleted.");
+  let filesToRemove: string[] = [];
   context.sqlite.transaction(() => {
+    // The draft's attachments and uploaded bill go with it.
+    filesToRemove = detachPurchaseInvoiceFilesInTransaction(context.sqlite, invoiceId);
     context.db.delete(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).run();
     if (invoice.purchaseOrderId) {
       const remainingCount = context.sqlite.prepare(
@@ -918,6 +937,7 @@ export function deletePurchaseInvoice(businessId: string, userId: string, invoic
       }
     }
   }).immediate();
+  removeStoredFiles(context.paths.attachments, filesToRemove);
 
   recordActivity(businessId, {
     userId,
@@ -1007,6 +1027,7 @@ function buildPurchaseInvoiceInputFromRecord(
       taxCodeId: line.taxCodeId,
       projectId: line.projectId ?? "",
       customFields: line.customFields ?? {},
+      unitId: line.unitId ?? "",
     })),
   };
 }

@@ -195,6 +195,12 @@ export default async function PurchaseQuoteViewPage({
             <dd className="text-right">{quote.expiryDate ? formatDate(quote.expiryDate) : "—"}</dd>
             <dt className="text-muted-foreground">Reference / RFQ</dt>
             <dd className="text-right">{quote.reference || "—"}</dd>
+            {quote.subject && (
+              <>
+                <dt className="text-muted-foreground">Subject</dt>
+                <dd className="max-w-xs text-right">{quote.subject}</dd>
+              </>
+            )}
             <dt className="text-muted-foreground">Project</dt>
             <dd className="text-right">
               <ProjectLinks businessId={businessId} projects={linkedProjects} />

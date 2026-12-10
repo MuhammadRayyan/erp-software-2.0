@@ -23,6 +23,7 @@ const CONFIG: TradeDocumentFormConfig = {
   headerTitle: "Order details",
   dateLabel: "Order date",
   expectedDateLabel: "Expected date",
+  showSubject: true,
   issuedStatus: "issued",
   sourceQuoteField: "purchaseQuoteId",
   sourceQuoteLabel: "Purchase quote",

@@ -19,7 +19,16 @@ import { supplierInputSchema, type SupplierInput } from "./supplier-input";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 
-export function SupplierForm({ businessId, supplierId, initial, customFields = [], customFieldValues }: { businessId: string; supplierId?: string; initial: SupplierInput; customFields?: CustomFieldInputDefinition[]; customFieldValues?: Record<string, string> }) {
+export function SupplierForm({ businessId, supplierId, initial, customFields = [], customFieldValues, onCreated, onCancel }: {
+  businessId: string;
+  supplierId?: string;
+  initial: SupplierInput;
+  customFields?: CustomFieldInputDefinition[];
+  customFieldValues?: Record<string, string>;
+  /** In a dialog: called with the new supplier instead of opening its page. */
+  onCreated?: (supplierId: string, values: SupplierInput) => void;
+  onCancel?: () => void;
+}) {
   const [serverError, setServerError] = useState("");
   const initialCustomValues = useMemo(
     () => buildInitialCustomFieldValues(customFields, customFieldValues),
@@ -36,7 +45,7 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
   });
   const { register, control, handleSubmit, setError, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   const customDirty = haveCustomFieldValuesChanged(initialCustomValues, customValues);
-  useUnsavedChanges((isDirty || customDirty) && !isSubmitSuccessful);
+  useUnsavedChanges((isDirty || customDirty) && !isSubmitSuccessful && !onCreated);
   // The e-invoicing section is collapsible; it opens itself when one of its
   // fields fails validation so the error is never hidden behind the fold.
   const [eInvoicingOpen, setEInvoicingOpen] = useState(false);
@@ -49,12 +58,13 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
     }
     const result = supplierId
       ? await updateSupplierAction(businessId, supplierId, values, customValues)
-      : await createSupplierAction(businessId, values, customValues);
+      : await createSupplierAction(businessId, values, customValues, { stay: Boolean(onCreated) });
     if (result.fieldErrors) {
       if (hasEInvoicingError(Object.keys(result.fieldErrors))) setEInvoicingOpen(true);
       applyServerFieldErrors(setError, result.fieldErrors);
     }
     if (result.error) setServerError(result.error);
+    if (!result.error && !result.fieldErrors && result.supplierId && onCreated) onCreated(result.supplierId, values);
   }
   const cancelHref = supplierId ? `/b/${businessId}/suppliers/${supplierId}` : `/b/${businessId}/suppliers`;
   return (
@@ -139,7 +149,9 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
       )}
 
       <div className="flex justify-end gap-2">
-        <Button press asChild variant="ghost"><Link href={cancelHref}>Cancel</Link></Button>
+        {onCancel
+          ? <Button press type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+          : <Button press asChild variant="ghost"><Link href={cancelHref}>Cancel</Link></Button>}
         <Button permission={"save"} type="submit" loading={isSubmitting}>
           {supplierId ? "Save changes" : "Save supplier"}
         </Button>

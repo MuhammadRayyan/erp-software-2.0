@@ -10,7 +10,7 @@ import { createSupplier, updateSupplier } from "./supplier-service";
 import { setSuppliersActive } from "./supplier-service";
 import type { BatchActionResult } from "@/modules/shared/batch";
 
-export type SupplierActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
+export type SupplierActionResult = { error?: string; fieldErrors?: Record<string, string[]>; supplierId?: string };
 
 // Custom field values arrive as definitionId → raw string ("true"/"false" for
 // checkboxes, typed strings otherwise). Shape is validated loosely here; the
@@ -21,6 +21,8 @@ export async function createSupplierAction(
   businessId: string,
   input: unknown,
   customFieldValues?: unknown,
+  /** Stay on the page (e.g. adding a supplier from an uploaded bill) instead of opening the new supplier. */
+  options: { stay?: boolean } = {},
 ): Promise<SupplierActionResult> {
   let supplierId: string;
   try {
@@ -33,6 +35,7 @@ export async function createSupplierAction(
   } catch (error) { return { error: actionErrorMessage(error, "The supplier could not be created.") }; }
   revalidatePath(`/b/${businessId}/suppliers`);
   revalidatePath(`/b/${businessId}/suppliers/${supplierId}`);
+  if (options.stay) return { supplierId };
   redirect(`/b/${businessId}/suppliers/${supplierId}?notice=Supplier created`);
 }
 

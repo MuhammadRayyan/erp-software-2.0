@@ -97,7 +97,9 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
           projectId: record.invoice.projectId ?? "",
           supplierInvoiceNumber: record.invoice.supplierInvoiceNumber,
           invoiceDate: record.invoice.invoiceDate,
-          taxDate: record.invoice.taxDate,
+          // The VAT date follows the invoice date (as on sales invoices); a bill
+          // saved earlier with its own VAT date keeps it.
+          taxDate: record.invoice.taxDate && record.invoice.taxDate !== record.invoice.invoiceDate ? record.invoice.taxDate : "",
           dueDate: record.invoice.dueDate,
           reference: record.invoice.reference ?? "",
           amountsIncludeTax: record.invoice.amountsIncludeTax,
@@ -115,6 +117,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
             taxCodeId: line.taxCodeId,
             projectId: line.projectId ?? "",
             customFields: line.customFields ?? {},
+            unitId: line.unitId ?? "",
           })),
         }}
       />

@@ -6,7 +6,6 @@ import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 const RANGE_STORAGE_KEY = "uaemanager.overview.range";
-const LEGACY_RANGE_STORAGE_KEY = "ledgerly.overview.range";
 const RANGE_PREFERENCE_KEY = "overview.range";
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -58,10 +57,13 @@ const presets: { label: string; range: () => DateRange }[] = [
 
 const presetOptions = presets.map((preset) => ({ value: preset.label, label: preset.label }));
 
-function readStoredRange(): DateRange | null {
+/** The browser copy is per business, like the server preference it mirrors. */
+const rangeStorageKey = (businessId: string) => `${RANGE_STORAGE_KEY}.${businessId}`;
+
+function readStoredRange(businessId: string): DateRange | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(RANGE_STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_RANGE_STORAGE_KEY);
+    const raw = window.localStorage.getItem(rangeStorageKey(businessId));
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
@@ -75,10 +77,10 @@ function readStoredRange(): DateRange | null {
   }
 }
 
-function persistRange(range: DateRange) {
+function persistRange(businessId: string, range: DateRange) {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(RANGE_STORAGE_KEY, JSON.stringify(range));
+    window.localStorage.setItem(rangeStorageKey(businessId), JSON.stringify(range));
   } catch {
     // Best-effort persistence (private mode / quota exceeded).
   }
@@ -134,9 +136,9 @@ export function OverviewControls({
   useEffect(() => {
     if (restoreAttempted.current || from || to) return;
     restoreAttempted.current = true;
-    const stored = serverRange ?? readStoredRange();
+    const stored = serverRange ?? readStoredRange(businessId);
     if (stored) applyRange(router, pathname, stored);
-  }, [from, to, pathname, router, serverRange]);
+  }, [from, to, pathname, router, serverRange, businessId]);
 
   // Push the next range to both localStorage (synchronous fast cache) and the
   // server preferences endpoint (debounced, fire-and-forget — the URL update
@@ -162,7 +164,7 @@ export function OverviewControls({
   };
 
   const apply = (next: DateRange) => {
-    persistRange(next);
+    persistRange(businessId, next);
     pushToServer(next);
     applyRange(router, pathname, next);
   };

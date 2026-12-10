@@ -204,6 +204,7 @@ export function buildDocumentTemplateData(
     currency = record.invoice.currencyCode;
     title = "PURCHASE INVOICE";
     number = record.invoice.internalNumber;
+    docSubject = record.invoice.subject || undefined;
     status = (record.invoice as any).documentStatus;
     partyLabel = "SUPPLIER";
     partyName = record.supplier.name;
@@ -247,6 +248,7 @@ export function buildDocumentTemplateData(
     currency = record.order.currencyCode;
     title = "PURCHASE ORDER";
     number = record.order.orderNumber;
+    docSubject = record.order.subject || undefined;
     status = (record.order as any).status;
     partyLabel = "SUPPLIER";
     partyName = record.supplier.name;
@@ -474,6 +476,7 @@ export function buildDocumentTemplateData(
     currency = record.quote.currencyCode;
     title = "PURCHASE QUOTE";
     number = record.quote.quoteNumber;
+    docSubject = record.quote.subject || undefined;
     status = (record.quote as any).documentStatus;
     partyLabel = "SUPPLIER";
     partyName = record.supplier.name;
@@ -627,6 +630,7 @@ export function buildDocumentTemplateData(
     rows = settlementRows({
       allocations: record.allocations.map((alloc) => ({
         description: `Settlement for Supplier Invoice ${alloc.internal_number}`,
+        note: alloc.invoice_subject || undefined,
         amountMinor: Number(alloc.amount_minor),
       })),
       refunds,

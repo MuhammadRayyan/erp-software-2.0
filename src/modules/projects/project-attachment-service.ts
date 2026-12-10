@@ -1,17 +1,10 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { getBusinessDb } from "@/core/db/business";
+import { removeStoredFile, storedFilePath, writeStoredFile } from "@/core/files/stored-files";
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-
-function attachmentPath(root: string, storagePath: string) {
-  const fullPath = path.resolve(root, storagePath);
-  const resolvedRoot = path.resolve(root);
-  if (!fullPath.startsWith(`${resolvedRoot}${path.sep}`)) throw new Error("Attachment path is invalid.");
-  return fullPath;
-}
 
 export async function uploadProjectAttachment(
   businessId: string,
@@ -27,9 +20,7 @@ export async function uploadProjectAttachment(
   if (file.size > MAX_ATTACHMENT_BYTES) throw new Error("Attachments must be 10 MB or smaller.");
   const id = randomUUID();
   const storagePath = path.posix.join("projects", projectId, id);
-  const fullPath = attachmentPath(context.paths.attachments, storagePath);
-  mkdirSync(path.dirname(fullPath), { recursive: true });
-  writeFileSync(fullPath, Buffer.from(await file.arrayBuffer()));
+  writeStoredFile(context.paths.attachments, storagePath, Buffer.from(await file.arrayBuffer()));
   try {
     context.sqlite.prepare(`
       INSERT INTO project_attachments
@@ -37,7 +28,7 @@ export async function uploadProjectAttachment(
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).run(id, projectId, file.name.trim().slice(0, 240), storagePath, file.type || "application/octet-stream", file.size, userId, new Date().toISOString());
   } catch (error) {
-    if (existsSync(fullPath)) unlinkSync(fullPath);
+    removeStoredFile(context.paths.attachments, storagePath);
     throw error;
   }
 }
@@ -48,7 +39,7 @@ export function getProjectAttachment(businessId: string, userId: string, attachm
     id: string; project_id: string; original_name: string; storage_path: string; mime_type: string; size_bytes: number;
   } | undefined;
   if (!row) return null;
-  return { ...row, fullPath: attachmentPath(context.paths.attachments, row.storage_path) };
+  return { ...row, fullPath: storedFilePath(context.paths.attachments, row.storage_path) };
 }
 
 export function deleteProjectAttachment(businessId: string, userId: string, projectId: string, attachmentId: string) {
@@ -57,6 +48,5 @@ export function deleteProjectAttachment(businessId: string, userId: string, proj
   const row = context.sqlite.prepare(`SELECT storage_path FROM project_attachments WHERE id = ? AND project_id = ?`).get(attachmentId, projectId) as { storage_path: string } | undefined;
   if (!row) throw new Error("Attachment not found.");
   context.sqlite.prepare("DELETE FROM project_attachments WHERE id = ?").run(attachmentId);
-  const fullPath = attachmentPath(context.paths.attachments, row.storage_path);
-  if (existsSync(fullPath)) unlinkSync(fullPath);
+  removeStoredFile(context.paths.attachments, row.storage_path);
 }

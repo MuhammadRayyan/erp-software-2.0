@@ -20,6 +20,8 @@ const purchaseInvoiceLineSchema = z.object({
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,
   customFields: lineCustomFieldsSchema,
+  /** Unit of a line without an item (e.g. read from an uploaded bill); empty uses the default unit. */
+  unitId: z.string().max(64).optional().default(""),
 });
 
 export const purchaseInvoiceInputSchema = z.object({
@@ -35,9 +37,12 @@ export const purchaseInvoiceInputSchema = z.object({
   ...documentSectionsShape,
   dueDate: z.iso.date("Enter a valid due date"),
   reference: z.string().trim().max(100).optional().default(""),
+  subject: z.string().trim().max(200, "Keep the subject under 200 characters").optional().default(""),
   notes: z.string().trim().max(1_000).optional().default(""),
   terms: z.string().trim().max(10_000).optional().default(""),
   purchaseOrderId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
+  /** The uploaded bill this invoice was read from (Upload bill); its file becomes the invoice's source document. */
+  billScanId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   applyAvailablePrepayment: z.boolean().optional().default(false),
   applyPrepaymentPaymentId: z.string().optional().default(""),
   applyPrepaymentAmount: z.string().optional().default(""),

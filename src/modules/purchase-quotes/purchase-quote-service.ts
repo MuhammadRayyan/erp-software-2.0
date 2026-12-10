@@ -31,6 +31,7 @@ export const purchaseQuoteDocument: TradeDocumentConfig = {
   dateColumn: "quote_date",
   expected: { column: "expiry_date", field: "expiryDate", empty: "" },
   numberDetailKey: "quoteNumber",
+  extraHeader: (data) => ({ subject: typeof data.subject === "string" && data.subject ? data.subject : null }),
   party: { table: "suppliers", column: "supplier_id", field: "supplierId", inactiveMessage: "Choose an active supplier." },
   lines: {
     table: "purchase_quote_lines",

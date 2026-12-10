@@ -4,6 +4,40 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-10 (Upload bill: read a supplier's bill with AI; attachments and subject on purchase documents; per-business view choices — business schema v71–v73)
+
+- **Upload bill** on Purchases → Purchase invoices (PDF, JPG, PNG, WEBP or HEIC, up to 10 MB, any number of pages).
+  - Google Gemini reads the bill (server key `GEMINI_API_KEY`, optional `GEMINI_MODEL`; default `gemini-3.5-flash`). If Google answers "busy", the read is retried, then falls back to `gemini-2.5-flash`.
+  - A new purchase invoice opens filled in, at full width. Above it, a bar for the uploaded bill shows the bill's total, *Open PDF* (a new tab, to put beside the form), *Discard*, the checks and *Add supplier*. *Show bill* folds down the PDF with the totals and other details. Nothing is saved until you save.
+  - **Filled in:** supplier invoice number, dates, currency, prices with or without VAT, the purchase order (when the PO number matches), lines (quantity, unit price, line discount, VAT rate) and the whole-bill discount.
+  - **Supplier:** matched by TRN, then by name (ignoring LLC, FZE and the like). For an unknown supplier, *Add supplier* opens the supplier form filled from the bill (name, TRN, address, email, phone, payment days, plus your supplier custom fields). Nothing is created until you save it.
+  - **Items:** matched by code, then by name. A printed line number ("1.)") is not taken as an item code. Other lines use the default expense account.
+  - **Units:** a line keeps the bill's unit when it matches one in Settings → Units of measure (pcs, nos, mtrs, kg…). A line with no unit printed gets the default unit, as every line without an item does. Purchase invoice lines now keep that unit through edits and duplicates.
+  - **Terms and conditions:** filled into the invoice's terms, one section per heading.
+- **Checks shown beside the form:**
+  - The bill's printed subtotal, VAT and total against ours.
+  - A VAT rate with no matching purchase tax code.
+  - A PO number that wasn't found.
+  - An unreadable date or invoice number.
+  - A document that isn't an invoice.
+  - More than 100 lines.
+  - A currency that isn't active.
+- **Other details on the bill** (delivery note, quote reference, bank details…) are listed with a copy button. Your own company's details, where the bill is addressed to you, are left out.
+- **Attachments tab on every purchase invoice:**
+  - The uploaded bill is listed there, and you can attach other files: PDF, photos, Word, Excel, CSV, text or email.
+  - Limits: 10 MB per file and 10 files per invoice.
+  - PDFs and photos open in the browser; other files download.
+  - Any file, the uploaded bill included, can be removed. A deleted draft takes its files with it.
+- **File names with Arabic letters, dashes or emoji** open and download correctly (project attachments too); before, they failed with a server error.
+- **Clean-up:** an upload never saved as a purchase invoice is deleted after 7 days. An upload feeds one invoice only. Attachments are included in backups.
+- **Off by default:** *Settings → Document defaults → Bill reading*. It can't be turned on without a server key.
+- **Purchase documents match the sales side:**
+  - **Subject:** purchase quotes, orders and invoices have the one-line *Subject* (optional, up to 200 characters). It carries quote → order → invoice and through revisions and duplicates. It is printed on the PDF and shown on the detail page. A supplier payment line shows the bill's subject, else its order's, as receipts do.
+  - **Tax date:** the purchase invoice form no longer has a *Tax date* field. The VAT date is the invoice date, as on sales invoices. Editing a bill moves its VAT date with its invoice date.
+- **Per-business view choices:** hidden Overview cards and sections, list columns and the Overview period are kept per business on this browser too. Before, the browser's copy was shared, so choices made in one business showed in every business.
+- **PDF template on a document:** the template dropdown shows even when the business has only one template. Before, it was hidden until there were two.
+- **v71 migration**: the `bill_scans` table and `business_accounting_settings.ai_bill_reading_enabled`. **v72**: the `document_attachments` table. **v73**: `subject` on `purchase_quotes`, `purchase_orders` and `purchase_invoices`.
+
 ## 2026-12-10 (Audit fixes — business v70, system v11–v12; PR #83, deployed 10 Dec 2026)
 
 - **E-invoicing on PINT AE 1.0.5** (mandatory since 3 Dec 2026). Unsent e-invoices are rebuilt as 1.0.5 from their snapshot; sent ones keep their 1.0.4 XML. The image build and CI fail without the validator. Readiness follows the 1.0.5 rules (service accounting code optional, one credit-note reason, seller TRN on 480/81, `CL` dropped → `TL` by v70). Lock triggers also cover terms, subject and the document discount.

@@ -2,6 +2,7 @@
 
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
+import { SUPPLIER_CREATED_EVENT, type SupplierCreatedDetail } from "@/modules/suppliers/supplier-events";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -12,7 +13,6 @@ import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 
 import { Label } from "@/components/ui/label";
-import { InfoTip } from "@/components/ui/info-tip";
 import { getBusinessTodayIso } from "@/core/format";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { savePurchaseInvoiceAction } from "./actions";
@@ -138,6 +138,18 @@ export function PurchaseInvoiceForm({
     formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
   } = form;
   const extras = useDocumentFormExtras(formExtras);
+  // A supplier added elsewhere on the page (Add supplier on an uploaded bill) is selected here.
+  useEffect(() => {
+    const select = (event: Event) => {
+      const created = (event as CustomEvent<SupplierCreatedDetail>).detail;
+      setSupplierList((list) => list.some((supplier) => supplier.id === created.id)
+        ? list
+        : [...list, { id: created.id, name: created.name, paymentTermsDays: created.paymentTermsDays ?? undefined, defaultCurrencyCode: created.defaultCurrencyCode }].sort((a, b) => a.name.localeCompare(b.name)));
+      setValue("supplierId", created.id, { shouldDirty: true, shouldValidate: true });
+    };
+    window.addEventListener(SUPPLIER_CREATED_EVENT, select);
+    return () => window.removeEventListener(SUPPLIER_CREATED_EVENT, select);
+  }, [setValue]);
   const keepsDraft = !invoiceId && !isPrefilled;
   useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
   const draftRecovery = useFormDraftRecovery({
@@ -169,7 +181,8 @@ export function PurchaseInvoiceForm({
   const exchangeRateDate = useWatch({ control, name: "exchangeRateDate" }) || "";
   const exchangeRateSource = useWatch({ control, name: "exchangeRateSource" }) || "";
   const invoiceDate = useWatch({ control, name: "invoiceDate" }) || "";
-  const taxDate = useWatch({ control, name: "taxDate" }) || invoiceDate;
+  // The VAT date is the invoice date (as on sales invoices); the field isn't shown.
+  const taxDate = invoiceDate;
   const minorUnit = currencies.find((entry) => entry.code === currencyCode)?.minorUnit ?? 2;
   const baseMinorUnit = currencies.find((entry) => entry.code === currency)?.minorUnit ?? 2;
 
@@ -382,20 +395,6 @@ export function PurchaseInvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5">
-              <Label htmlFor="taxDate">Tax date</Label>
-              <InfoTip label="About tax date">The date the VAT is reported. Leave empty to use the document date.</InfoTip>
-            </div>
-            <Input
-              id="taxDate"
-              type="date"
-              {...register("taxDate")}
-              {...fieldErrorProps("taxDate", errors.taxDate)}
-            />
-            <FieldError name="taxDate" message={errors.taxDate?.message} />
-          </div>
-
-          <div className="space-y-1.5">
             <Label htmlFor="dueDate" required>Due date</Label>
             <Input
               id="dueDate"
@@ -434,6 +433,12 @@ export function PurchaseInvoiceForm({
               Reference <span className="font-normal text-muted-foreground">(optional)</span>
             </Label>
             <Input id="reference" {...register("reference")} />
+          </div>
+
+          <div className="space-y-1.5 md:col-span-2">
+            <Label htmlFor="subject">Subject <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Input id="subject" {...register("subject")} {...fieldErrorProps("subject", errors.subject)} />
+            <FieldError name="subject" message={errors.subject?.message} />
           </div>
 
           {extras.headerFields}
