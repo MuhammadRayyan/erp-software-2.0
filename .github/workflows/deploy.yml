@@ -92,6 +92,10 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      # A production build never sends an e-invoice it could not validate, so the
+      # browser tests need the validator just like the production image has it.
+      - name: Fetch PINT AE validation artefacts (e-invoice browser tests)
+        run: node scripts/einvoicing/fetch-pint-artefacts.mjs
       - name: Production build for browser verification
         env:
           NEXT_DIST_DIR: .next-validate
