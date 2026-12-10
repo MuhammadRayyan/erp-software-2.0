@@ -23,12 +23,21 @@ const entityTypeLabels: Record<CustomFieldEntityType, string> = {
   customer: "Customers",
   supplier: "Suppliers",
   sales_invoice: "Sales invoices (header)",
+  sales_quote: "Sales quotes (header)",
+  sales_order: "Sales orders (header)",
+  sales_credit_note: "Credit notes (header)",
+  purchase_quote: "Purchase quotes (header)",
+  purchase_order: "Purchase orders (header)",
+  purchase_invoice: "Purchase invoices (header)",
+  debit_note: "Debit notes (header)",
   sales_invoice_line: "Sales invoice lines",
   sales_quote_line: "Sales quote lines",
   sales_order_line: "Sales order lines",
+  sales_credit_note_line: "Credit note lines",
   purchase_quote_line: "Purchase quote lines",
   purchase_order_line: "Purchase order lines",
   purchase_invoice_line: "Purchase invoice lines",
+  debit_note_line: "Debit note lines",
 };
 
 const fieldTypeLabels: Record<CustomFieldFieldType, string> = {
@@ -63,15 +72,24 @@ const headerGroups: CustomFieldEntityType[] = [
   "customer",
   "supplier",
   "sales_invoice",
+  "sales_quote",
+  "sales_order",
+  "sales_credit_note",
+  "purchase_invoice",
+  "purchase_quote",
+  "purchase_order",
+  "debit_note",
 ];
 
 const lineGroups: CustomFieldEntityType[] = [
   "sales_invoice_line",
   "sales_quote_line",
   "sales_order_line",
+  "sales_credit_note_line",
   "purchase_invoice_line",
   "purchase_quote_line",
   "purchase_order_line",
+  "debit_note_line",
 ];
 
 const ENTITY_TYPE_OPTIONS = [

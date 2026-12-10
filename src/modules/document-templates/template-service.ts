@@ -1,128 +1,502 @@
-import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
+import { assertBusinessAdministrator, assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { getBusinessAccess } from "@/core/permissions/permissions";
+import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
-import { documentTemplates } from "@/core/db/business-schema";
-import { defaultSettings, templateSettingsSchema, type TemplateSettings } from "./template-settings";
-
-export function getTemplateSettings(businessId: string, userId: string, documentType: string = "sales-invoice"): TemplateSettings {
-  const db = getBusinessDb(businessId, userId).db;
-  const row = db
-    .select()
-    .from(documentTemplates)
-    .where(eq(documentTemplates.documentType, documentType))
-    .get();
-
-  if (row && row.settingsJson) {
-    try {
-      return templateSettingsSchema.parse(JSON.parse(row.settingsJson));
-    } catch {
-      // Fall through to fallback
-    }
-  }
-
-  // If specific documentType is not configured and is not sales-invoice, check if sales-invoice has default branding
-  if (documentType !== "sales-invoice") {
-    const defaultRow = db
-      .select()
-      .from(documentTemplates)
-      .where(eq(documentTemplates.documentType, "sales-invoice"))
-      .get();
-    if (defaultRow && defaultRow.settingsJson) {
-      try {
-        return withoutDocumentWording(templateSettingsSchema.parse(JSON.parse(defaultRow.settingsJson)));
-      } catch {
-        // Fall through to defaultSettings
-      }
-    }
-  }
-
-  return defaultSettings;
-}
-
-export function saveTemplateSettings(businessId: string, userId: string, documentType: string, settings: unknown) {
-  assertBusinessAdministrator(businessId, userId);
-  const parsed = templateSettingsSchema.parse(settings);
-  const context = getBusinessDb(businessId, userId);
-  const current = context.db.select().from(documentTemplates).where(eq(documentTemplates.documentType, documentType)).get();
-  const now = new Date().toISOString();
-
-  if (current) {
-    context.db.update(documentTemplates)
-      .set({ settingsJson: JSON.stringify(parsed), customHtml: parsed.customHtml, updatedAt: now })
-      .where(eq(documentTemplates.id, current.id))
-      .run();
-  } else {
-    context.db.insert(documentTemplates)
-      .values({
-        id: randomUUID(),
-        documentType,
-        name: documentType,
-        settingsJson: JSON.stringify(parsed),
-        customHtml: parsed.customHtml,
-        updatedAt: now,
-      })
-      .run();
-  }
-}
+import { TYPE_LABELS } from "./template-labels";
+import {
+  defaultSettings,
+  settingsForDocumentType,
+  templateSettingsSchema,
+  withTypeWording,
+  type TemplateSettings,
+} from "./template-settings";
 
 /**
- * Another document type borrowing the sales-invoice template takes its branding
- * (layout, colours, letterhead) but not its wording: a title such as
- * "COMMERCIAL INVOICE" or a "Bill To" label would mislabel a quote, credit note
- * or supplier document, so each type keeps its own default title and labels.
+ * PDF templates (schema v67). Templates are shared by all document types: a
+ * locked built-in "Standard" template, plus templates the business clones from
+ * it, each offered for all documents or only some types. Defaults: one for all
+ * documents ("*") and optional per-type overrides. A document records the
+ * template it was created with (document_template_choices), copied from the
+ * document it came from when there is one, so later default changes do not
+ * change how it looks. Documents created before v67 have no record: they
+ * follow the current default until they are next saved.
+ *
+ * A document prints with: its recorded template → its type's default → the
+ * all-documents default → Standard. Title and labels are per document type
+ * inside the template (settingsForDocumentType).
  */
-function withoutDocumentWording(settings: TemplateSettings): TemplateSettings {
+
+/** Document types that print with templates. */
+export const TEMPLATE_DOCUMENT_TYPES = [
+  "sales-quote",
+  "sales-order",
+  "sales-invoice",
+  "sales-credit-note",
+  "delivery-note",
+  "purchase-quote",
+  "purchase-order",
+  "purchase-invoice",
+  "debit-note",
+  "goods-receipt",
+] as const;
+type TemplateDocumentType = (typeof TEMPLATE_DOCUMENT_TYPES)[number];
+
+/** The built-in template's fixed id. */
+export const BUILTIN_TEMPLATE_ID = "standard";
+/** Defaults key for "all documents". */
+const ALL_DOCUMENTS = "*";
+const TEMPLATE_NAME_MAX = 60;
+
+function isTemplateDocumentType(value: string): value is TemplateDocumentType {
+  return (TEMPLATE_DOCUMENT_TYPES as readonly string[]).includes(value);
+}
+
+type TemplateRow = {
+  id: string;
+  name: string;
+  is_builtin: number;
+  document_types: string;
+  created_by: string | null;
+  settings_json: string | null;
+};
+
+export type DocumentTemplateSummary = {
+  id: string;
+  name: string;
+  isBuiltin: boolean;
+  /** Document types it is offered for; empty = all documents. */
+  documentTypes: string[];
+  layout: TemplateSettings["templateType"];
+};
+
+function parseTypes(json: string): string[] {
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === "string" && isTemplateDocumentType(t)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseSettings(json: string | null | undefined): TemplateSettings | null {
+  if (!json) return null;
+  try {
+    return templateSettingsSchema.parse(JSON.parse(json));
+  } catch {
+    return null;
+  }
+}
+
+/** The stored settings of a template (the built-in one is always the built-in design). */
+function storedSettings(row: TemplateRow): TemplateSettings {
+  if (row.is_builtin) return defaultSettings;
+  return parseSettings(row.settings_json) ?? defaultSettings;
+}
+
+function summary(row: TemplateRow): DocumentTemplateSummary {
   return {
-    ...settings,
-    customDocumentTitle: "",
-    customPartyLabel: "",
-    customDescriptionLabel: "",
-    customQuantityLabel: "",
-    customUnitPriceLabel: "",
-    customDiscountLabel: "",
-    customAmountLabel: "",
-    customTaxLabel: "",
-    customTotalLabel: "",
+    id: row.id,
+    name: row.name,
+    isBuiltin: Boolean(row.is_builtin),
+    documentTypes: parseTypes(row.document_types),
+    layout: storedSettings(row).templateType,
   };
 }
 
-/**
- * Where a document type's design comes from:
- * "own" – saved for this type; "shared" – follows the Sales invoice design;
- * "default" – nothing saved yet, the built-in design is used.
- */
-export type TemplateSource = "own" | "shared" | "default";
-
-export function getTemplateSource(businessId: string, userId: string, documentType: string): TemplateSource {
-  const db = getBusinessDb(businessId, userId).db;
-  const has = (type: string) =>
-    Boolean(db.select({ id: documentTemplates.id }).from(documentTemplates).where(eq(documentTemplates.documentType, type)).get());
-  if (has(documentType)) return "own";
-  if (documentType !== "sales-invoice" && has("sales-invoice")) return "shared";
-  return "default";
+function offeredFor(row: TemplateRow, documentType: string) {
+  const types = parseTypes(row.document_types);
+  return types.length === 0 || types.includes(documentType);
 }
 
-/** Document types that have a design of their own (not following the invoice design). */
-export function listCustomizedTemplateTypes(businessId: string, userId: string): string[] {
-  const db = getBusinessDb(businessId, userId).db;
-  return db
-    .select({ documentType: documentTemplates.documentType })
-    .from(documentTemplates)
-    .all()
-    .map((row) => row.documentType);
+function cleanName(name: string) {
+  const trimmed = name.replace(/\s+/g, " ").trim();
+  if (!trimmed) throw new Error("Enter a name for the template.");
+  if (trimmed.length > TEMPLATE_NAME_MAX) throw new Error(`Template names can be up to ${TEMPLATE_NAME_MAX} characters.`);
+  return trimmed;
 }
 
-/** Removes a type's own design so it follows the Sales invoice design again. */
-export function revertToSharedTemplate(businessId: string, userId: string, documentType: string) {
-  assertBusinessAdministrator(businessId, userId);
-  if (documentType === "sales-invoice") throw new Error("The Sales invoice design is the shared design.");
-  getBusinessDb(businessId, userId).db.delete(documentTemplates).where(eq(documentTemplates.documentType, documentType)).run();
+function cleanTypes(types: readonly string[]): string[] {
+  const unique = [...new Set(types)];
+  for (const type of unique) if (!isTemplateDocumentType(type)) throw new Error("Unknown document type.");
+  return TEMPLATE_DOCUMENT_TYPES.filter((type) => unique.includes(type));
 }
 
-/** Every other document type drops its own design and follows the Sales invoice design. Returns how many were reset. */
-export function applyInvoiceDesignToAll(businessId: string, userId: string): number {
-  assertBusinessAdministrator(businessId, userId);
+function assertType(documentType: string): asserts documentType is TemplateDocumentType {
+  if (!isTemplateDocumentType(documentType)) throw new Error("This document type has no templates.");
+}
+
+function row(sqlite: Database.Database, templateId: string) {
+  return sqlite.prepare("SELECT id, name, is_builtin, document_types, created_by, settings_json FROM document_templates WHERE id = ?").get(templateId) as
+    | TemplateRow
+    | undefined;
+}
+
+function requireRow(sqlite: Database.Database, templateId: string) {
+  const found = row(sqlite, templateId);
+  if (!found) throw new Error("That template no longer exists.");
+  return found;
+}
+
+function isAdministrator(businessId: string, userId: string) {
+  return getBusinessAccess(businessId, userId)?.membership.role === "administrator";
+}
+
+/** The person who created a template, and administrators, may change it; the built-in one never. */
+function canChange(businessId: string, userId: string, template: Pick<TemplateRow, "is_builtin" | "created_by">) {
+  if (template.is_builtin) return false;
+  return template.created_by === userId || isAdministrator(businessId, userId);
+}
+
+function requireEditable(sqlite: Database.Database, templateId: string, businessId: string, userId: string) {
+  const found = requireRow(sqlite, templateId);
+  if (found.is_builtin) throw new Error("The built-in template cannot be changed. Clone it to make your own.");
+  if (!canChange(businessId, userId, found)) {
+    throw new Error(`PERMISSION_DENIED: Only the person who created ${found.name}, or an administrator, can change it. Clone it to make your own.`);
+  }
+  return found;
+}
+
+// ---------------------------------------------------------------------------
+// Resolution
+
+function defaultsMap(sqlite: Database.Database): Map<string, string> {
+  const rows = sqlite.prepare("SELECT document_type, template_id FROM document_template_defaults").all() as { document_type: string; template_id: string }[];
+  return new Map(rows.map((r) => [r.document_type, r.template_id]));
+}
+
+/** The template new documents of a type get: its own default, else the all-documents default, else Standard. */
+function defaultTemplateId(sqlite: Database.Database, documentType: string): string {
+  const defaults = defaultsMap(sqlite);
+  return defaults.get(documentType) ?? defaults.get(ALL_DOCUMENTS) ?? BUILTIN_TEMPLATE_ID;
+}
+
+function choiceOf(sqlite: Database.Database, documentType: string, documentId: string): string | null {
+  const found = sqlite
+    .prepare("SELECT template_id FROM document_template_choices WHERE document_type = ? AND document_id = ?")
+    .get(documentType, documentId) as { template_id: string } | undefined;
+  return found?.template_id ?? null;
+}
+
+/** The template a document prints with (see the module comment). */
+function resolveTemplateId(sqlite: Database.Database, documentType: string, documentId?: string | null): string {
+  return (documentId ? choiceOf(sqlite, documentType, documentId) : null) ?? defaultTemplateId(sqlite, documentType);
+}
+
+function settingsOf(sqlite: Database.Database, templateId: string, documentType: string): TemplateSettings {
+  const found = row(sqlite, templateId) ?? row(sqlite, BUILTIN_TEMPLATE_ID);
+  const settings = settingsForDocumentType(found ? storedSettings(found) : defaultSettings, documentType);
+  // Receipts, payments and payslips have no blocks of their own: a Blocks or
+  // Designer "all documents" default prints them with the standard layout.
+  if (!isTemplateDocumentType(documentType) && (settings.templateType === "layout" || settings.templateType === "designer")) return { ...settings, templateType: "modern" };
+  return settings;
+}
+
+/** Settings one document prints with. */
+export function getDocumentTemplateSettings(businessId: string, userId: string, documentType: string, documentId: string): TemplateSettings {
   const { sqlite } = getBusinessDb(businessId, userId);
-  return sqlite.prepare("DELETE FROM document_templates WHERE document_type <> 'sales-invoice'").run().changes;
+  return settingsOf(sqlite, resolveTemplateId(sqlite, documentType, documentId), documentType);
+}
+
+/** Settings a new document of a type would print with (its default template). */
+export function getTemplateSettings(businessId: string, userId: string, documentType: string = "sales-invoice"): TemplateSettings {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  return settingsOf(sqlite, defaultTemplateId(sqlite, documentType), documentType);
+}
+
+/** Templates offered on a document of this type, and the one it uses. */
+export function getDocumentTemplateOptions(businessId: string, userId: string, documentType: string, documentId?: string | null) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  if (!isTemplateDocumentType(documentType)) return { templates: [], selectedId: null as string | null };
+  const defaultId = defaultTemplateId(sqlite, documentType);
+  const templates = (sqlite.prepare("SELECT id, name, is_builtin, document_types, created_by, settings_json FROM document_templates ORDER BY is_builtin DESC, name COLLATE NOCASE").all() as TemplateRow[])
+    .filter((t) => offeredFor(t, documentType))
+    .map((t) => ({ id: t.id, name: t.name, isDefault: t.id === defaultId }));
+  return { templates, selectedId: resolveTemplateId(sqlite, documentType, documentId) };
+}
+
+// ---------------------------------------------------------------------------
+// The template a document uses
+
+/**
+ * Records the template of a document being saved, inside the caller's
+ * transaction, unless it already has one. It takes the template of the first
+ * source document (the quote an order came from, the revision it replaces…)
+ * that has one offered for this type, else the type's default.
+ */
+export function recordDocumentTemplateInTransaction(
+  sqlite: Database.Database,
+  documentType: string,
+  documentId: string,
+  sources: { documentType: string; documentId: string | null | undefined }[] = [],
+) {
+  if (!isTemplateDocumentType(documentType) || choiceOf(sqlite, documentType, documentId)) return;
+  let templateId: string | null = null;
+  for (const source of sources) {
+    if (!source.documentId) continue;
+    const candidate = choiceOf(sqlite, source.documentType, source.documentId);
+    const candidateRow = candidate ? row(sqlite, candidate) : undefined;
+    if (candidateRow && offeredFor(candidateRow, documentType)) {
+      templateId = candidateRow.id;
+      break;
+    }
+  }
+  setChoice(sqlite, documentType, documentId, templateId ?? defaultTemplateId(sqlite, documentType));
+}
+
+function setChoice(sqlite: Database.Database, documentType: string, documentId: string, templateId: string) {
+  sqlite
+    .prepare(`
+      INSERT INTO document_template_choices (document_type, document_id, template_id, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(document_type, document_id) DO UPDATE SET template_id = excluded.template_id, updated_at = excluded.updated_at
+    `)
+    .run(documentType, documentId, templateId, new Date().toISOString());
+}
+
+const DOCUMENT_TABLES: Record<TemplateDocumentType, { table: string; number: string; entity: string }> = {
+  "sales-invoice": { table: "sales_invoices", number: "invoice_number", entity: "sales_invoice" },
+  "sales-quote": { table: "sales_quotes", number: "quote_number", entity: "sales_quote" },
+  "sales-order": { table: "sales_orders", number: "order_number", entity: "sales_order" },
+  "sales-credit-note": { table: "sales_credit_notes", number: "credit_note_number", entity: "sales_credit_note" },
+  "delivery-note": { table: "delivery_notes", number: "delivery_number", entity: "delivery_note" },
+  "purchase-quote": { table: "purchase_quotes", number: "quote_number", entity: "purchase_quote" },
+  "purchase-order": { table: "purchase_orders", number: "order_number", entity: "purchase_order" },
+  "purchase-invoice": { table: "purchase_invoices", number: "internal_number", entity: "purchase_invoice" },
+  "debit-note": { table: "debit_notes", number: "debit_note_number", entity: "debit_note" },
+  "goods-receipt": { table: "goods_receipts", number: "receipt_number", entity: "goods_receipt" },
+};
+
+/**
+ * Changes the template of an existing document, posted ones included: a
+ * template only changes how it looks, never its amounts or ledger. Needs edit
+ * permission on the document's module; recorded in the activity log.
+ */
+export function changeDocumentTemplate(businessId: string, userId: string, documentType: string, documentId: string, templateId: string) {
+  assertType(documentType);
+  const documentModule = getDocumentPdfModule(documentType);
+  if (!documentModule) throw new Error("This document type has no templates.");
+  assertMutationPermission(businessId, userId, documentModule, "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const target = DOCUMENT_TABLES[documentType];
+  const document = sqlite.prepare(`SELECT ${target.number} AS number FROM ${target.table} WHERE id = ?`).get(documentId) as
+    | { number: string | null }
+    | undefined;
+  if (!document) throw new Error("Document not found.");
+  const template = row(sqlite, templateId);
+  if (!template || !offeredFor(template, documentType)) throw new Error("That template is not available for this document.");
+  sqlite.transaction(() => setChoice(sqlite, documentType, documentId, templateId)).immediate();
+  try {
+    recordActivity(businessId, {
+      userId,
+      action: "updated",
+      entityType: target.entity,
+      entityId: documentId,
+      entityNumber: document.number,
+      summary: `PDF template changed to "${template.name}"`,
+      details: { templateId },
+      sqlite,
+    });
+  } catch (error) {
+    console.error("[ActivityLog] template change failed:", error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Managing templates (administrators)
+
+export type TemplateListEntry = DocumentTemplateSummary & {
+  /** "*" and/or document types this template is the default for. */
+  defaultFor: string[];
+  usedBy: number;
+  /** Whether the viewer may edit, rename and delete it (its creator or an administrator). */
+  canChange: boolean;
+};
+
+export function listTemplates(businessId: string, userId: string): TemplateListEntry[] {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const defaults = defaultsMap(sqlite);
+  const usage = new Map(
+    (sqlite.prepare("SELECT template_id, COUNT(*) AS n FROM document_template_choices GROUP BY template_id").all() as { template_id: string; n: number }[]).map((r) => [
+      r.template_id,
+      r.n,
+    ]),
+  );
+  const allDefault = defaults.get(ALL_DOCUMENTS) ?? BUILTIN_TEMPLATE_ID;
+  return (sqlite.prepare("SELECT id, name, is_builtin, document_types, created_by, settings_json FROM document_templates ORDER BY is_builtin DESC, name COLLATE NOCASE").all() as TemplateRow[]).map(
+    (t) => ({
+      ...summary(t),
+      defaultFor: [
+        ...(allDefault === t.id ? [ALL_DOCUMENTS] : []),
+        ...[...defaults.entries()].filter(([type, id]) => type !== ALL_DOCUMENTS && id === t.id).map(([type]) => type),
+      ],
+      usedBy: usage.get(t.id) ?? 0,
+      canChange: canChange(businessId, userId, t),
+    }),
+  );
+}
+
+/** A template with its stored settings (all document types' wording). */
+export function getDocumentTemplate(businessId: string, userId: string, templateId: string) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const found = row(sqlite, templateId);
+  return found ? { ...summary(found), settings: storedSettings(found), canChange: canChange(businessId, userId, found) } : null;
+}
+
+/** Default template per document type ("*" = all documents; types without an override are absent). */
+export function getTemplateDefaults(businessId: string, userId: string): Record<string, string> {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const defaults = Object.fromEntries(defaultsMap(sqlite));
+  return { [ALL_DOCUMENTS]: BUILTIN_TEMPLATE_ID, ...defaults };
+}
+
+/** Sets the default for all documents ("*") or for one type; null removes a type's override. */
+export function setTemplateDefault(businessId: string, userId: string, scope: string, templateId: string | null) {
+  assertBusinessAdministrator(businessId, userId);
+  if (scope !== ALL_DOCUMENTS) assertType(scope);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  if (!templateId) {
+    if (scope === ALL_DOCUMENTS) throw new Error("Choose the template for all documents.");
+    sqlite.prepare("DELETE FROM document_template_defaults WHERE document_type = ?").run(scope);
+    return;
+  }
+  const template = requireRow(sqlite, templateId);
+  const types = parseTypes(template.document_types);
+  if (scope === ALL_DOCUMENTS ? types.length > 0 : !offeredFor(template, scope)) {
+    throw new Error(`${template.name} is not used for ${scope === ALL_DOCUMENTS ? "all documents" : (TYPE_LABELS[scope] ?? scope).toLowerCase() + "s"}.`);
+  }
+  sqlite
+    .prepare(`
+      INSERT INTO document_template_defaults (document_type, template_id, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(document_type) DO UPDATE SET template_id = excluded.template_id, updated_at = excluded.updated_at
+    `)
+    .run(scope, templateId, new Date().toISOString());
+}
+
+/** Clones a template (the built-in one included) under a new name; returns the new id. */
+export function createDocumentTemplate(
+  businessId: string,
+  userId: string,
+  input: { name: string; copyFromId?: string | null; documentTypes?: readonly string[]; designType?: "standard" | "designer" | "blocks" },
+): string {
+  assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
+  const name = cleanName(input.name);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const source = requireRow(sqlite, input.copyFromId || BUILTIN_TEMPLATE_ID);
+  const copied = storedSettings(source);
+  // A new template (not a clone) starts in the editor the user picked.
+  const settings =
+    input.designType === "designer" ? { ...copied, templateType: "designer" as const }
+    : input.designType === "blocks" ? { ...copied, templateType: "layout" as const }
+    : copied;
+  const types = input.documentTypes ? cleanTypes(input.documentTypes) : parseTypes(source.document_types);
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  sqlite
+    .prepare(
+      "INSERT INTO document_templates (id, name, is_builtin, document_types, created_by, settings_json, custom_html, created_at, updated_at) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)",
+    )
+    .run(id, name, JSON.stringify(types), userId, JSON.stringify(settings), settings.customHtml || null, now, now);
+  return id;
+}
+
+export function renameDocumentTemplate(businessId: string, userId: string, templateId: string, name: string) {
+  assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
+  const { sqlite } = getBusinessDb(businessId, userId);
+  requireEditable(sqlite, templateId, businessId, userId);
+  sqlite.prepare("UPDATE document_templates SET name = ?, updated_at = ? WHERE id = ?").run(cleanName(name), new Date().toISOString(), templateId);
+}
+
+/**
+ * Sets which document types a template is offered for ([] = all). Defaults and
+ * documents of types it no longer covers go back to their type's default.
+ */
+export function setTemplateDocumentTypes(businessId: string, userId: string, templateId: string, documentTypes: readonly string[]) {
+  assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
+  const { sqlite } = getBusinessDb(businessId, userId);
+  requireEditable(sqlite, templateId, businessId, userId);
+  const types = cleanTypes(documentTypes);
+  sqlite
+    .transaction(() => {
+      sqlite.prepare("UPDATE document_templates SET document_types = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(types), new Date().toISOString(), templateId);
+      if (types.length === 0) return;
+      const keep = JSON.stringify(types);
+      sqlite.prepare("DELETE FROM document_template_defaults WHERE template_id = ? AND document_type NOT IN (SELECT value FROM json_each(?))").run(templateId, keep);
+      const stale = sqlite
+        .prepare("SELECT document_type, document_id FROM document_template_choices WHERE template_id = ? AND document_type NOT IN (SELECT value FROM json_each(?))")
+        .all(templateId, keep) as { document_type: string; document_id: string }[];
+      for (const choice of stale) setChoice(sqlite, choice.document_type, choice.document_id, defaultTemplateId(sqlite, choice.document_type));
+    })
+    .immediate();
+}
+
+export function saveDocumentTemplateSettings(businessId: string, userId: string, templateId: string, settings: unknown) {
+  assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
+  const parsed = templateSettingsSchema.parse(settings);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  requireEditable(sqlite, templateId, businessId, userId);
+  sqlite
+    .prepare("UPDATE document_templates SET settings_json = ?, custom_html = ?, updated_at = ? WHERE id = ?")
+    .run(JSON.stringify(parsed), parsed.customHtml || null, new Date().toISOString(), templateId);
+}
+
+/**
+ * Deletes a template. Documents that used it, and defaults that pointed at it,
+ * go back to their type's default. Returns how many documents moved.
+ */
+export function deleteDocumentTemplate(businessId: string, userId: string, templateId: string): { documentsReset: number } {
+  assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
+  const { sqlite } = getBusinessDb(businessId, userId);
+  requireEditable(sqlite, templateId, businessId, userId);
+  let documentsReset = 0;
+  sqlite
+    .transaction(() => {
+      const used = sqlite.prepare("SELECT document_type, document_id FROM document_template_choices WHERE template_id = ?").all(templateId) as {
+        document_type: string;
+        document_id: string;
+      }[];
+      sqlite.prepare("DELETE FROM document_template_defaults WHERE template_id = ?").run(templateId);
+      for (const choice of used) setChoice(sqlite, choice.document_type, choice.document_id, defaultTemplateId(sqlite, choice.document_type));
+      sqlite.prepare("DELETE FROM document_templates WHERE id = ?").run(templateId);
+      documentsReset = used.length;
+    })
+    .immediate();
+  return { documentsReset };
+}
+
+/**
+ * Saves the design a document type uses by default, for callers that think in
+ * one design per type (imports, older tests). The Sales invoice design is the
+ * all-documents default ("My design"); another type gets "<Type> design",
+ * limited to that type. The wording is stored for that type only.
+ */
+export function saveTemplateSettings(businessId: string, userId: string, documentType: string, settings: unknown) {
+  assertBusinessAdministrator(businessId, userId);
+  assertType(documentType);
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const scope = documentType === "sales-invoice" ? ALL_DOCUMENTS : documentType;
+  const current = defaultsMap(sqlite).get(scope);
+  const parsed = templateSettingsSchema.parse(settings);
+  const existing = current ? row(sqlite, current) : undefined;
+  const base = existing && !existing.is_builtin ? storedSettings(existing) : defaultSettings;
+  const merged = withTypeWording({ ...parsed, typeWording: base.typeWording }, documentType);
+  if (existing && !existing.is_builtin) {
+    saveDocumentTemplateSettings(businessId, userId, existing.id, merged);
+    return;
+  }
+  const id = createDocumentTemplate(businessId, userId, {
+    name: scope === ALL_DOCUMENTS ? "My design" : `${TYPE_LABELS[documentType] ?? documentType} design`,
+    documentTypes: scope === ALL_DOCUMENTS ? [] : [documentType],
+  });
+  saveDocumentTemplateSettings(businessId, userId, id, merged);
+  setTemplateDefault(businessId, userId, scope, id);
+}
+
+/** A duplicated document keeps the template of the one it was copied from. */
+export function copyDocumentTemplate(businessId: string, userId: string, documentType: string, fromId: string, toId: string) {
+  if (!isTemplateDocumentType(documentType)) return;
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const source = choiceOf(sqlite, documentType, fromId);
+  if (source) setChoice(sqlite, documentType, toId, source);
 }

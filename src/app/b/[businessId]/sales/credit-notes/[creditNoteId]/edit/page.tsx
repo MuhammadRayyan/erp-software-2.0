@@ -15,6 +15,7 @@ import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { getDocumentFormExtras, getLineCustomFieldsForForm } from "@/modules/documents/document-form-extras";
 
 export default async function EditCreditNotePage({ params }: { params: Promise<{ businessId: string; creditNoteId: string }> }) {
   const { businessId, creditNoteId } = await params;
@@ -22,6 +23,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const record = getCreditNote(businessId, user.id, creditNoteId);
   if (!record || record.note.documentStatus === "void") notFound();
+  const lineFields = getLineCustomFieldsForForm(businessId, user.id, "sales_credit_note_line", record.lines.map((line) => line.id));
   const customers = listCustomers(businessId, user.id);
   const invoices = listInvoices(businessId, user.id)
     .filter((invoice) => invoice.documentStatus === "posted")
@@ -42,7 +44,8 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
       ]}
     />
     <PageHeader title="Edit sales credit note" />
-    <CreditNoteForm termsOptions={termsOptions}
+    <CreditNoteForm
+        formExtras={getDocumentFormExtras(businessId, user.id, "sales-credit-note", creditNoteId)} lineCustomFields={lineFields.definitions} termsOptions={termsOptions}
       businessId={businessId}
       noteId={creditNoteId}
       documentStatus={record.note.documentStatus}
@@ -79,6 +82,7 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
           salesAccountId: line.salesAccountId,
           taxCodeId: line.taxCodeId,
           projectId: line.projectId ?? "",
+          customFields: lineFields.valuesFor(line.id),
         })),
       }}
     />

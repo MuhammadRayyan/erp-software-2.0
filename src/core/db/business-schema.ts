@@ -1,7 +1,7 @@
 import "server-only";
 
 import { sql } from "drizzle-orm";
-import { check, index, integer, real, sqliteTable, text, unique, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, real, sqliteTable, text, unique, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { accountSubtypes, accountTypes } from "./account-types";
 
 export { accountSubtypes, accountTypes };
@@ -1941,14 +1941,53 @@ export const inboundEInvoiceEvents = sqliteTable(
   ],
 );
 
-export const documentTemplates = sqliteTable("document_templates", {
-  id: text("id").primaryKey(),
-  documentType: text("document_type").notNull().unique(),
-  name: text("name").notNull(),
-  settingsJson: text("settings_json"),
-  customHtml: text("custom_html"),
-  updatedAt: text("updated_at").notNull(),
-});
+export const documentTemplates = sqliteTable(
+  "document_templates",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    /** The locked built-in "Standard" template (id "standard"); cloned, never edited. */
+    isBuiltin: integer("is_builtin", { mode: "boolean" }).notNull().default(false),
+    /** JSON array of document types the template is offered for; [] = all documents. */
+    documentTypes: text("document_types").notNull().default("[]"),
+    /** Who created it: they and administrators may change it (null: administrators only). */
+    createdBy: text("created_by"),
+    settingsJson: text("settings_json"),
+    customHtml: text("custom_html"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    index("document_template_name_idx").on(table.name),
+    check("document_templates_is_builtin_check", sql`${table.isBuiltin} IN (0, 1)`),
+  ],
+);
+
+/** Default template per document type; "*" is the default for all documents (v67). */
+export const documentTemplateDefaults = sqliteTable(
+  "document_template_defaults",
+  {
+    documentType: text("document_type").primaryKey(),
+    templateId: text("template_id").notNull().references(() => documentTemplates.id, { onDelete: "cascade" }),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [index("document_template_default_template_idx").on(table.templateId)],
+);
+
+/** The template a document prints with, recorded when it is created (v67). */
+export const documentTemplateChoices = sqliteTable(
+  "document_template_choices",
+  {
+    documentType: text("document_type").notNull(),
+    documentId: text("document_id").notNull(),
+    templateId: text("template_id").notNull().references(() => documentTemplates.id, { onDelete: "cascade" }),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.documentType, table.documentId] }),
+    index("document_template_choice_template_idx").on(table.templateId),
+  ],
+);
 
 export const customFieldEntityTypes = [
   "customer",

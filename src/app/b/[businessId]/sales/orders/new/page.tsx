@@ -17,6 +17,7 @@ import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { defaultTermsSections } from "@/modules/document-sections/terms-options";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 
 export default async function NewOrderPage({
   params,
@@ -93,7 +94,8 @@ export default async function NewOrderPage({
         ]}
       />
       <PageHeader title="New sales order" />
-      <SalesOrderForm termsOptions={termsOptions}
+      <SalesOrderForm
+        formExtras={getDocumentFormExtras(businessId, user.id, "sales-order", null)} termsOptions={termsOptions}
         businessId={businessId}
         isPrefilled={Boolean(query.quoteId || query.customerId || query.projectId)}
         customers={customers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}

@@ -13,6 +13,7 @@ import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field
 import { getBusinessTodayIso } from "@/core/format";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { defaultTermsSections } from "@/modules/document-sections/terms-options";
+import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 
 export default async function NewQuotePage({
   params,
@@ -61,6 +62,7 @@ export default async function NewQuotePage({
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New sales quote" />
       <SalesQuoteForm
+        formExtras={getDocumentFormExtras(businessId, user.id, "sales-quote", null)}
         key={query.fresh ?? "new"}
         businessId={businessId}
         isPrefilled={Boolean(query.customerId || query.projectId)}

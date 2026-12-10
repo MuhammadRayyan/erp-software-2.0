@@ -15,6 +15,8 @@ import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from 
 import { convertDocumentLinesToBase } from "@/modules/currency/conversion";
 import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
+import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
+import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
 import { findDocumentByReference, UNLINKABLE_QUOTE_STATUSES, insertLineRows, insertRow, logDocumentActivity, updateRow, type ColumnValues } from "./document-sql";
@@ -54,6 +56,7 @@ type Data = Record<string, unknown> & {
   exchangeRateDate?: string;
   exchangeRateSource?: string;
   lines: { projectId: string }[];
+  customFields?: Record<string, string>;
 };
 
 export type TradeSaveIntent = "draft" | "issue" | "submit_approval";
@@ -355,6 +358,17 @@ export function saveTradeDocument(
     }
     insertTradeLines(sqlite, config, id, lines);
     saveLineCustomFieldValuesInTransaction(sqlite, config.lines.customFieldEntity, lines.map((line) => ({ lineId: line.id, customFields: line.customFields })), oldLineIds);
+    saveDocumentExtrasInTransaction(
+      sqlite,
+      {
+        documentType: config.entityType.replace(/_/g, "-"),
+        documentId: id,
+        customFieldEntity: config.entityType,
+        // An order made from a quote keeps the quote's template.
+        sources: config.source ? [{ documentType: config.source.table.replace(/s$/, "").replace(/_/g, "-"), documentId: resolvedSourceId || undefined }] : [],
+      },
+      { customFields: data.customFields },
+    );
 
     if (config.approval && finalStatus === config.approval.pendingStatus) {
       recordPendingApprovalInTransaction(sqlite, {
@@ -568,6 +582,8 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
   const linked = config.liveDownstream?.(sqlite, sourceDocumentId);
   if (linked) throw new Error(`${label(config)} ${number} is linked to ${linked}. Cancel or delete it before creating a revision.`);
   const newId = createDocumentRevision(sqlite, config.revision, userId, sourceDocumentId);
+  const documentType = config.entityType.replace(/_/g, "-");
+  recordDocumentTemplateInTransaction(sqlite, documentType, newId, [{ documentType, documentId: sourceDocumentId }]);
   dateRevisionToday(sqlite, config, newId, source);
   const revision = sqlite
     .prepare(`SELECT ${config.numberColumn} AS number, revision_number FROM ${config.table} WHERE id = ?`)

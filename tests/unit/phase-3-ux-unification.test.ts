@@ -237,11 +237,13 @@ test("appearance form buttons avoid permission lock", () => {
 
 test("Phase 3 UX declutter: admin-only settings, personal appearance route exemption, and bidirectional TRN/Emirate sync", () => {
   const allEntries = SETTINGS_GROUPS.flatMap((group) => group.items.flatMap((page) => [page, ...(page.tabs ?? [])]));
-  for (const adminSettingId of ["lock-date", "document-templates", "email-connection"]) {
+  // PDF templates are open to everyone who can open Settings (each person changes their own templates).
+  for (const adminSettingId of ["lock-date", "email-connection"]) {
     const entry = allEntries.find((e) => e.id === adminSettingId);
     assert.ok(entry, `Expected ${adminSettingId} in SETTINGS_GROUPS`);
     assert.equal(entry.requiresAdmin, true, `Expected ${adminSettingId} to require admin`);
   }
+  assert.equal(allEntries.find((e) => e.id === "document-templates")?.requiresAdmin, undefined);
 
   assert.equal(moduleForBusinessPath("/b/biz-1/settings/appearance"), null);
   assert.deepEqual(moduleForBusinessPath("/b/biz-1/settings/business-profile"), {

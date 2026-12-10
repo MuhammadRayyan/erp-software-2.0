@@ -8,6 +8,7 @@ import {
   projectIdField,
   quantitySchema,
 amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
+import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
 
 const salesOrderLineSchema = z.object({
   itemId: itemIdField,
@@ -22,6 +23,7 @@ const salesOrderLineSchema = z.object({
 });
 
 export const salesOrderInputSchema = z.object({
+  ...documentHeaderCustomFieldsShape,
   ...exchangeRateInputShape,
   customerId: z.string().uuid("Choose a customer"),
   projectId: projectIdField,

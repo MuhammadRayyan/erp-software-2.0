@@ -4,12 +4,21 @@ const customFieldEntityTypes = [
   "customer",
   "supplier",
   "sales_invoice",
+  "sales_quote",
+  "sales_order",
+  "sales_credit_note",
+  "purchase_quote",
+  "purchase_order",
+  "purchase_invoice",
+  "debit_note",
   "sales_invoice_line",
   "sales_quote_line",
   "sales_order_line",
+  "sales_credit_note_line",
   "purchase_quote_line",
   "purchase_order_line",
   "purchase_invoice_line",
+  "debit_note_line",
 ] as const;
 const customFieldFieldTypes = ["text", "number", "date", "select", "checkbox"] as const;
 

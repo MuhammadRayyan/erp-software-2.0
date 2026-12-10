@@ -10,9 +10,11 @@
  */
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
-import { buildDocumentTemplateData } from "@/modules/document-templates/document-data-extractor";
+import { buildDocumentTemplateData, resolveDocumentVariant } from "@/modules/document-templates/document-data-extractor";
+import { renderLayoutDocument } from "@/modules/document-templates/layout/layout-html";
+import { pageLayoutOf } from "@/modules/document-templates/layout/page-layout";
 import { generateDocumentPdf } from "@/modules/document-templates/pdf-service";
-import { getTemplateSettings } from "@/modules/document-templates/template-service";
+import { getDocumentTemplateSettings } from "@/modules/document-templates/template-service";
 import { templateSettingsSchema } from "@/modules/document-templates/template-settings";
 import { serveWorkerTask } from "./worker-protocol";
 import type { BatchDocumentPdfEvent, BatchDocumentPdfPayload } from "./jobs";
@@ -24,16 +26,21 @@ serveWorkerTask({
     if (!requiredModule) throw new Error("Unsupported document type.");
     assertMutationPermission(businessId, userId, requiredModule, "export");
 
-    // Same resolution as renderDocumentPdf(): per-type settings, falling back to the sales-invoice branding.
-    const settings = templateSettingsSchema.parse(getTemplateSettings(businessId, userId, documentType));
-    const customHtml = settings.templateType === "custom-html" && settings.customHtml ? settings.customHtml : null;
-
     let produced = 0;
     for (const documentId of documentIds) {
       let event: BatchDocumentPdfEvent;
       const transfer: ArrayBuffer[] = [];
       try {
-        if (customHtml) {
+        // Same resolution as generateDocumentPdf(): the document's chosen template, else its type's default.
+        const settings = templateSettingsSchema.parse(getDocumentTemplateSettings(businessId, userId, documentType, documentId));
+        const customHtml = settings.templateType === "custom-html" && settings.customHtml ? settings.customHtml : null;
+        const pageLayout = pageLayoutOf(settings);
+        if (pageLayout) {
+          // Layout templates: the page HTML is built here; the main thread prints it with Chromium.
+          const { data, filename } = buildDocumentTemplateData(businessId, userId, businessName, baseCurrency, documentType, documentId);
+          const html = renderLayoutDocument(pageLayout, { data, variant: resolveDocumentVariant(documentType, settings, data), settings });
+          event = { ok: true, kind: "page", documentId, filename, html, settings };
+        } else if (customHtml) {
           assertMutationPermission(businessId, userId, requiredModule, "export");
           const { data, filename } = buildDocumentTemplateData(businessId, userId, businessName, baseCurrency, documentType, documentId);
           event = { ok: true, kind: "html", documentId, filename, template: customHtml, data, settings };

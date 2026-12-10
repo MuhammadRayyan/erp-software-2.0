@@ -19,6 +19,7 @@ import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field
 import { getBusinessTodayIso } from "@/core/format";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 
 export default async function NewPurchaseOrderPage({
   params,
@@ -124,7 +125,8 @@ export default async function NewPurchaseOrderPage({
         ]}
       />
       <PageHeader title="New purchase order" />
-      <PurchaseOrderForm termsOptions={termsOptions}
+      <PurchaseOrderForm
+        formExtras={getDocumentFormExtras(businessId, user.id, "purchase-order", null)} termsOptions={termsOptions}
         businessId={businessId}
         isPrefilled={Boolean(query.quoteId || query.salesOrderId || query.supplierId || query.projectId)}
         suppliers={suppliers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}

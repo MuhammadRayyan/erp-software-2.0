@@ -12,6 +12,7 @@ import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { getBusinessTodayIso } from "@/core/format";
+import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 
 export default async function NewPurchaseQuotePage({
   params,
@@ -59,7 +60,8 @@ export default async function NewPurchaseQuotePage({
       />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New purchase quote" />
-      <PurchaseQuoteForm termsOptions={termsOptions}
+      <PurchaseQuoteForm
+        formExtras={getDocumentFormExtras(businessId, user.id, "purchase-quote", null)} termsOptions={termsOptions}
         key={query.fresh ?? "new"}
         businessId={businessId}
         isPrefilled={Boolean(query.supplierId || query.projectId)}

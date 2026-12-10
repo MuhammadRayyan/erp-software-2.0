@@ -128,6 +128,7 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
         settings={viewBundle.settings}
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
+        templatePicker={viewBundle.templatePicker}
         documentNumber={note.creditNoteNumber}
         extraTabs={eInvoiceTab ? [eInvoiceTab] : []}
       >

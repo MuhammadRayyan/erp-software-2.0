@@ -149,6 +149,7 @@ export default async function PurchaseOrderViewPage({
         settings={viewBundle.settings}
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
+        templatePicker={viewBundle.templatePicker}
         documentNumber={order.orderNumber}
       >
         <DocumentFlowStepper steps={flowSteps} />

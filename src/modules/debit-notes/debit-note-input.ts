@@ -7,8 +7,10 @@ import {
   quantitySchema,
   amountsIncludeTaxSchema, documentDiscountShape, 
   discountTypeSchema, 
-  discountValueSchema 
+  discountValueSchema,
+  lineCustomFieldsSchema,
 } from "@/core/validation/document-schemas";
+import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
 
 const debitNoteLineSchema = z.object({
   description: z.string().trim().min(1, "Enter a description").max(300),
@@ -19,9 +21,11 @@ const debitNoteLineSchema = z.object({
   expenseAccountId: z.string().min(1, "Choose an expense account"),
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,
+  customFields: lineCustomFieldsSchema,
 });
 
 export const debitNoteInputSchema = z.object({
+  ...documentHeaderCustomFieldsShape,
   ...exchangeRateInputShape,
   supplierId: z.string().uuid("Choose a supplier"),
   projectId: projectIdField,

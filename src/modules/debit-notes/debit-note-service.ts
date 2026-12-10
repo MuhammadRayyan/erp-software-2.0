@@ -29,6 +29,8 @@ import { getBusinessTodayIso } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
+import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 
 
 export type DebitNoteStatus = "draft" | "posted" | "void";
@@ -268,6 +270,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   const baseReleasedMinor = appliedBaseMinor + excessBaseMinor;
 
   context.sqlite.transaction(() => {
+    let oldLineIds: string[] = [];
     let number: string;
     let shouldPost = intent === "post";
     let replace = false;
@@ -310,6 +313,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       context.sqlite.prepare(`UPDATE debit_notes SET supplier_id = ?, project_id = ?, purchase_invoice_id = ?, amounts_include_tax = ?, debit_note_date = ?, tax_date = ?, reference = ?, document_status = ?, subtotal_minor = ?, tax_minor = ?, total_minor = ?, currency_code = ?, exchange_rate_to_base = ?, exchange_rate_date = ?, exchange_rate_source = ?, base_subtotal_minor = ?, base_tax_minor = ?, base_total_minor = ?, updated_at = ? WHERE id = ?`).run(data.supplierId, data.projectId || null, // fix string | undefined
  (data.purchaseInvoiceId || null) as string | null, data.amountsIncludeTax ? 1 : 0, data.date, taxDate, (data.reference ?? null) as string | null, // fix ref
  status, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, baseReleasedMinor, now, noteId);
+      oldLineIds = (context.sqlite.prepare("SELECT id FROM debit_note_lines WHERE debit_note_id = ?").all(noteId) as { id: string }[]).map((row) => row.id);
       context.sqlite.prepare("DELETE FROM debit_note_lines WHERE debit_note_id = ?").run(noteId);
       context.sqlite.prepare("UPDATE debit_notes SET calculation_version = ? WHERE id = ?").run(calculationVersion, noteId);
     } else {
@@ -336,7 +340,13 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
     saveDocumentSections(context.sqlite, "debit_notes", id, data);
     
     insertLines(context.db, id, lines);
-    
+    saveLineCustomFieldValuesInTransaction(context.sqlite, "debit_note_line", lines.map((line: any) => ({ lineId: line.id, customFields: line.customFields })), oldLineIds);
+    saveDocumentExtrasInTransaction(
+      context.sqlite,
+      { documentType: "debit-note", documentId: id, customFieldEntity: "debit_note", sources: [{ documentType: "purchase-invoice", documentId: data.purchaseInvoiceId }] },
+      data,
+    );
+
     if (shouldPost) assertMutationPermission(businessId, userId, "purchases", "post");
     if (shouldPost && !replace && noteId) number = assignFiscalNumberAtPosting(context.sqlite, "debitNote", noteId);
     if (shouldPost) {

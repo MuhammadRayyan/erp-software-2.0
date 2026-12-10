@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import {
   actionErrorMessage,
@@ -47,6 +48,7 @@ export async function duplicateCreditNoteAction(businessId: string, noteId: stri
     return { error: actionErrorMessage(error, "The credit note could not be duplicated.") };
   }
   revalidateBusinessDocument(businessId, SECTION, [id]);
+  copyDocumentTemplate(businessId, user.id, "sales-credit-note", noteId, id);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Credit note duplicated as draft" }));
 }
 

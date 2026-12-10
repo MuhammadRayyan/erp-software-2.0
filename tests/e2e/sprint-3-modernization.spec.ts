@@ -339,6 +339,9 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     // 6. Template Studio blob: PDF <object> preview loads under production CSP (object-src 'self' blob:)
     await login(page, "admin");
     await page.goto(`/b/${f.businessId}/settings/document-templates`);
+    await page.getByRole("button", { name: "New template" }).click();
+    await page.locator("#template-name").fill(`CSP template ${Date.now()}`);
+    await page.getByRole("button", { name: "Create and edit" }).click();
     await expect(page.locator('object[type="application/pdf"][data^="blob:"]')).toBeVisible({
       timeout: 20_000,
     });

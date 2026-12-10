@@ -22,6 +22,8 @@ import { assertSourceMutable } from "@/modules/documents/source-mutability";
 import { recordEInvoiceAtPosting, recordSourceVoided } from "@/modules/einvoicing/outbox/document-service";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
+import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
+import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 
 export type CreditNoteStatus = "draft" | "posted" | "void";
@@ -234,6 +236,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   const { legalName: customerLegalName, trn: customerTrn, address: customerAddress } = customerSnapshot(context.sqlite, data.customerId);
 
   context.sqlite.transaction(() => {
+    const oldLineIds = noteId ? (context.sqlite.prepare("SELECT id FROM sales_credit_note_lines WHERE credit_note_id = ?").all(noteId) as { id: string }[]).map((row) => row.id) : [];
     let number: string; let shouldPost = intent === "post"; let replace = false; let postingChanged = true; let previousTaxDate: string | null = null;
     if (noteId) {
       const current = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
@@ -327,6 +330,12 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
     saveDocumentDiscountHeader(context.sqlite, "sales_credit_notes", id, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
     saveDocumentSections(context.sqlite, "sales_credit_notes", id, data);
     insertLines(context.db, id, lines);
+    saveLineCustomFieldValuesInTransaction(context.sqlite, "sales_credit_note_line", lines.map((line) => ({ lineId: line.id, customFields: line.customFields })), oldLineIds);
+    saveDocumentExtrasInTransaction(
+      context.sqlite,
+      { documentType: "sales-credit-note", documentId: id, customFieldEntity: "sales_credit_note", sources: [{ documentType: "sales-invoice", documentId: data.sourceInvoiceId }] },
+      data,
+    );
     if (shouldPost) assertMutationPermission(businessId, userId, "sales", "post");
     if (shouldPost && !replace && noteId) {
       const stored = context.sqlite.prepare("SELECT credit_note_number, draft_number FROM sales_credit_notes WHERE id = ?").get(noteId) as { credit_note_number: string; draft_number: string | null };

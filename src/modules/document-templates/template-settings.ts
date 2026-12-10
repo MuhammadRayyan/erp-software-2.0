@@ -1,7 +1,35 @@
 import { z } from "zod";
 
+/** Title and column labels: set per document type inside a template (typeWording). */
+const WORDING_KEYS = [
+  "customDocumentTitle",
+  "customPartyLabel",
+  "customDescriptionLabel",
+  "customQuantityLabel",
+  "customUnitPriceLabel",
+  "customDiscountLabel",
+  "customAmountLabel",
+  "customTaxLabel",
+  "customTotalLabel",
+] as const;
+
+const wordingSchema = z
+  .object({
+    customDocumentTitle: z.string().max(80),
+    customPartyLabel: z.string().max(60),
+    customDescriptionLabel: z.string().max(60),
+    customQuantityLabel: z.string().max(40),
+    customUnitPriceLabel: z.string().max(40),
+    customDiscountLabel: z.string().max(40),
+    customAmountLabel: z.string().max(40),
+    customTaxLabel: z.string().max(40),
+    customTotalLabel: z.string().max(60),
+  })
+  .partial();
+type TemplateWording = z.infer<typeof wordingSchema>;
+
 export const templateSettingsSchema = z.object({
-  templateType: z.enum(["modern", "classic", "minimal", "custom-html"]).default("modern"),
+  templateType: z.enum(["modern", "classic", "minimal", "custom-html", "layout", "designer"]).default("modern"),
 
   // Letterhead & Paper Layout
   letterheadMode: z.enum(["digital", "preprinted", "background"]).default("digital"),
@@ -69,6 +97,24 @@ export const templateSettingsSchema = z.object({
   // Watermark & Custom HTML
   watermarkText: z.string().max(30).optional().default(""),
   customHtml: z.string().max(50000).optional().default(""),
+
+  /**
+   * Wording per document type ("sales-quote" → title, labels). A template is
+   * shared by several document types; the flat custom* fields above are what
+   * one document type prints (see settingsForDocumentType).
+   */
+  typeWording: z.record(z.string().max(40), wordingSchema).optional().default({}),
+
+  /** "Blocks (beta)": the page as blocks in rows and columns (Puck data; see layout/layout-html.ts). */
+  layout: z
+    .object({ content: z.array(z.unknown()).max(200), root: z.unknown().optional() })
+    .passthrough()
+    .nullable()
+    .optional()
+    .default(null),
+
+  /** "Designer (beta)": parts, order and options picked in the click-to-edit designer (layout/design.ts). */
+  design: z.record(z.string(), z.unknown()).nullable().optional().default(null),
 });
 
 export type TemplateSettings = z.infer<typeof templateSettingsSchema>;
@@ -128,4 +174,35 @@ export const defaultSettings: TemplateSettings = {
   secondarySignatureImageUrl: null,
   watermarkText: "",
   customHtml: "",
+  typeWording: {},
+  layout: null,
+  design: null,
 };
+
+/** The wording fields of flat settings (what the editor shows for one document type). */
+function wordingOf(settings: TemplateSettings): TemplateWording {
+  const wording: TemplateWording = {};
+  for (const key of WORDING_KEYS) if (settings[key]) wording[key] = settings[key];
+  return wording;
+}
+
+/**
+ * A stored template as one document type prints it: the shared look, with the
+ * title and labels saved for that type (empty = the type's standard wording).
+ */
+export function settingsForDocumentType(settings: TemplateSettings, documentType: string): TemplateSettings {
+  const flat = { ...settings };
+  for (const key of WORDING_KEYS) flat[key] = "";
+  return { ...flat, ...(settings.typeWording?.[documentType] ?? {}) };
+}
+
+/** Puts flat wording back into the template's per-type wording (the editor saving one type's labels). */
+export function withTypeWording(settings: TemplateSettings, documentType: string): TemplateSettings {
+  const wording = wordingOf(settings);
+  const typeWording = { ...(settings.typeWording ?? {}) };
+  if (Object.keys(wording).length) typeWording[documentType] = wording;
+  else delete typeWording[documentType];
+  const flat = { ...settings, typeWording };
+  for (const key of WORDING_KEYS) flat[key] = "";
+  return flat;
+}

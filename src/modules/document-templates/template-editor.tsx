@@ -23,9 +23,11 @@ import {
   PenTool,
   Sliders,
   Type,
+  ChevronDown,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -39,22 +41,19 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { IMAGE_ACCEPT, dataUrlBytes, formatKb, prepareImageUpload } from "@/lib/image-upload";
-import { applyInvoiceDesignToAllAction, revertToSharedTemplateAction, saveTemplateSettingsAction } from "./actions";
-import { defaultSettings, templateSettingsSchema, type TemplateSettings } from "./template-settings";
-import type { TemplateSource } from "./template-service";
+import { TYPE_LABELS } from "./template-labels";
+import { saveDocumentTemplateSettingsAction } from "./actions";
+import dynamic from "next/dynamic";
+import { resolveDocumentVariant } from "./document-variant";
+import { STARTING_LAYOUT, type LayoutData } from "./layout/layout-html";
+import { DESIGN_PRESETS, designToLayout, parseDesign } from "./layout/design";
+import type { DocumentTemplateData } from "./types";
 
-const TYPE_LABELS: Record<string, string> = {
-  "sales-invoice": "Sales invoice",
-  "sales-quote": "Sales quote",
-  "sales-order": "Sales order",
-  "sales-credit-note": "Credit note",
-  "purchase-quote": "Purchase quote",
-  "purchase-order": "Purchase order",
-  "purchase-invoice": "Purchase invoice",
-  "debit-note": "Debit note",
-  "goods-receipt": "Goods receipt",
-  "delivery-note": "Delivery note",
-};
+// Puck loads only for Blocks (beta) templates.
+const LayoutEditor = dynamic(() => import("./layout/layout-editor"), { ssr: false });
+const TemplateDesigner = dynamic(() => import("./layout/template-designer"), { ssr: false });
+import { defaultSettings, settingsForDocumentType, templateSettingsSchema, withTypeWording, type TemplateSettings } from "./template-settings";
+
 
 const FONT_OPTIONS = [
   { value: "Inter", label: "Inter (clean & modern)" },
@@ -185,26 +184,104 @@ function totalImageBytes(settings: TemplateSettings): number {
 
 type TabKey = (typeof TAB_KEYS)[number];
 
+/** Starting points: set layout, colours and blocks in one go; wording is kept unless the preset is about wording. */
+const STARTER_PRESETS: {
+  key: string;
+  label: string;
+  description: string;
+  icon: typeof Building2;
+  letterhead?: TemplateSettings["letterheadMode"];
+  settings: Partial<TemplateSettings>;
+}[] = [
+  {
+    key: "executive",
+    label: "Executive corporate",
+    description: "Navy, dual signatures and bank details",
+    icon: Building2,
+    settings: {
+      templateType: "modern", primaryColor: "#1e3a8a", letterheadMode: "digital", hideDigitalHeader: false, hideDigitalFooter: false,
+      marginTop: 40, marginBottom: 40, marginLeft: 40, marginRight: 40, showSignatureBlock: true, signatureLayout: "dual",
+      secondarySignatureLabel: "Prepared By", signatureLabel: "Authorized Signatory", showPaymentInstructions: true,
+    },
+  },
+  {
+    key: "clean",
+    label: "Clean modern",
+    description: "Slate accents, balanced borders",
+    icon: Sparkles,
+    settings: {
+      templateType: "modern", primaryColor: "#334155", letterheadMode: "digital", hideDigitalHeader: false, hideDigitalFooter: false,
+      marginTop: 36, marginBottom: 36, marginLeft: 36, marginRight: 36, showSignatureBlock: true, signatureLayout: "single", signatureLabel: "Authorized Signatory",
+    },
+  },
+  {
+    key: "preprinted",
+    label: "Pre-printed paper",
+    description: "For paper with your letterhead already printed",
+    icon: Printer,
+    letterhead: "preprinted",
+    settings: { templateType: "classic", marginTop: 120, marginBottom: 80, marginLeft: 40, marginRight: 40, showSignatureBlock: true, signatureLayout: "single" },
+  },
+  {
+    key: "service",
+    label: "Service and consulting",
+    description: "Columns named Hours and Hourly rate",
+    icon: Briefcase,
+    settings: {
+      templateType: "minimal", primaryColor: "#4f46e5", letterheadMode: "digital", customDescriptionLabel: "Scope of Work / Service",
+      customQuantityLabel: "Hours", customUnitPriceLabel: "Hourly Rate", customAmountLabel: "Line Total", customTotalLabel: "Total Amount Due",
+      showSignatureBlock: true, signatureLayout: "single",
+    },
+  },
+];
+
+
 export function TemplateEditor({
   businessId,
-  documentType,
+  templateId,
+  templateName,
   initialSettings,
-  source = "default",
+  previewTypes,
   profileLogoUrl = "",
+  toolbarStart,
+  sampleData = {},
 }: {
   businessId: string;
-  documentType: string;
+  templateId: string;
+  templateName: string;
+  /** The stored template: shared look plus each document type's wording (typeWording). */
   initialSettings: TemplateSettings;
-  /** Whether this type has its own design or follows the Sales invoice design. */
-  source?: TemplateSource;
+  /** Document types the template is used for, in order; the preview and wording switch between them. */
+  previewTypes: string[];
   /** The business profile logo, used on PDFs when no logo is uploaded here. */
   profileLogoUrl?: string;
+  /** Shown first in the toolbar (where the template is used). */
+  toolbarStart?: React.ReactNode;
+  /** Example document per type, drawn by the Blocks (beta) and Designer (beta) editors. */
+  sampleData?: Record<string, DocumentTemplateData & { invoiceTitle?: string; customerLabel?: string }>;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [settings, setSettings] = useState<TemplateSettings>(initialSettings);
-  const [savedSettings, setSavedSettings] = useState<TemplateSettings>(initialSettings);
-  const dirty = JSON.stringify(settings) !== JSON.stringify(savedSettings);
+  // The editor works on one document type's view of the template (`settings`,
+  // with that type's title and labels in the flat custom* fields); the other
+  // types' wording waits in `otherWording` until the preview switches to them.
+  const [documentType, setDocumentType] = useState(previewTypes[0] ?? "sales-invoice");
+  const [settings, setSettings] = useState<TemplateSettings>(() => settingsForDocumentType(initialSettings, documentType));
+  const [otherWording, setOtherWording] = useState<TemplateSettings["typeWording"]>(initialSettings.typeWording ?? {});
+  const compose = (current: TemplateSettings = settings, type: string = documentType) => withTypeWording({ ...current, typeWording: otherWording }, type);
+  const [savedTemplate, setSavedTemplate] = useState<TemplateSettings>(() =>
+    withTypeWording({ ...settingsForDocumentType(initialSettings, documentType), typeWording: initialSettings.typeWording ?? {} }, documentType),
+  );
+  const dirty = JSON.stringify(compose()) !== JSON.stringify(savedTemplate);
+
+  /** Shows another document type: keeps this type's wording and loads the next one's. */
+  const switchDocumentType = (next: string) => {
+    if (next === documentType) return;
+    const full = compose();
+    setOtherWording(full.typeWording);
+    setSettings(settingsForDocumentType(full, next));
+    setDocumentType(next);
+  };
   useUnsavedChanges(dirty);
   const requestedTab = searchParams.get("tab");
   const [activeTab, setActiveTabState] = useState<TabKey>(
@@ -378,15 +455,46 @@ export function TemplateEditor({
 
   async function save() {
     setSaving(true);
-    const result = await saveTemplateSettingsAction(businessId, documentType, settings);
+    const full = compose();
+    const result = await saveDocumentTemplateSettingsAction(businessId, templateId, full);
     setSaving(false);
     if (result.error) {
       toast.error(result.error);
     } else {
-      toast.success(`${typeLabel} design saved`);
-      setSavedSettings(settings);
+      toast.success(`Template ${templateName} saved`);
+      setSavedTemplate(full);
+      setOtherWording(full.typeWording);
       router.refresh();
     }
+  }
+
+  // Blocks (beta): the editor reads its page once, so a new page remounts it.
+  const [layoutKey, setLayoutKey] = useState(0);
+  function startLayoutFrom(label: string, layout: LayoutData, primaryColor?: string) {
+    ask({
+      title: `Start from ${label}?`,
+      description: "The blocks on the page are replaced. Nothing changes until you save.",
+      confirmLabel: "Replace the page",
+      tone: "warning",
+      onConfirm: () => {
+        setSettings((prev) => ({ ...prev, layout: layout as TemplateSettings["layout"], ...(primaryColor ? { primaryColor } : {}) }));
+        if (primaryColor) setColorDraft(primaryColor);
+        setLayoutKey((key) => key + 1);
+      },
+    });
+  }
+
+  /** Designer → Blocks: the same page as free blocks. The design is kept, so switching back restores it. */
+  function editAsBlocks() {
+    ask({
+      title: "Edit this design as blocks?",
+      description: "The page opens in Blocks (beta), where you can drag and change every block. Changes made there do not come back to the designer.",
+      confirmLabel: "Edit as blocks",
+      onConfirm: () => {
+        setSettings((prev) => ({ ...prev, templateType: "layout", layout: designToLayout(prev.design) as TemplateSettings["layout"] }));
+        setLayoutKey((key) => key + 1);
+      },
+    });
   }
 
   function handleReset() {
@@ -404,43 +512,6 @@ export function TemplateEditor({
     });
   }
 
-  function revertToShared() {
-    ask({
-      title: `Use the Sales invoice design for ${typeLabel}?`,
-      description: `${typeLabel} stops using its own design and follows the Sales invoice design (its own title and labels stay standard).`,
-      confirmLabel: "Use shared design",
-      tone: "warning",
-      onConfirm: async () => {
-        const result = await revertToSharedTemplateAction(businessId, documentType);
-        if (result.error) throw new Error(result.error);
-        setSavedSettings(settings);
-        toast.success(`${typeLabel} now follows the Sales invoice design.`);
-        router.refresh();
-      },
-    });
-  }
-
-  function applyToAll() {
-    ask({
-      title: "Use this design for every document?",
-      description:
-        "Quotes, orders, credit notes, purchase documents and delivery notes drop their own designs and follow this one. Each keeps its own title and column labels.",
-      confirmLabel: "Apply to all documents",
-      tone: "warning",
-      onConfirm: async () => {
-        if (dirty) {
-          const saved = await saveTemplateSettingsAction(businessId, documentType, settings);
-          if (saved.error) throw new Error(saved.error);
-          setSavedSettings(settings);
-        }
-        const result = await applyInvoiceDesignToAllAction(businessId);
-        if (result.error) throw new Error(result.error);
-        toast.success("Every document now uses this design.");
-        router.refresh();
-      },
-    });
-  }
-
   const copyVariable = async (v: string) => {
     const ok = await copyToClipboard(v);
     if (ok) {
@@ -452,193 +523,8 @@ export function TemplateEditor({
     }
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface p-4 shadow-xs">
-        <div>
-          <h2 className="text-base font-semibold text-foreground">{typeLabel} design</h2>
-          <p className="text-xs text-muted-foreground">
-            {dirty ? "You have unsaved changes. The preview shows them." : "Changes show in the preview straight away."}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={handleReset}>
-            <RotateCcw className="size-3.5 text-muted-foreground" />
-            Built-in design
-          </Button>
-          {dirty ? (
-            <Button press
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setSettings(savedSettings);
-                setColorDraft(savedSettings.primaryColor);
-              }}
-            >
-              Discard
-            </Button>
-          ) : null}
-          <Button permission={"save"} size="sm" onClick={save} disabled={saving || !dirty} className="gap-1.5">
-            {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-            Save design
-          </Button>
-        </div>
-      </div>
-
-      {documentType === "sales-invoice" ? (
-        <Callout tone="info" className="flex flex-wrap items-center justify-between gap-3">
-          <span>This is the shared design: documents without a design of their own use it (with their own title and labels).</span>
-          <Button variant="secondary" size="sm" onClick={applyToAll}>
-            Apply to all documents
-          </Button>
-        </Callout>
-      ) : source === "own" ? (
-        <Callout tone="info" className="flex flex-wrap items-center justify-between gap-3">
-          <span>{typeLabel} has its own design.</span>
-          <Button variant="secondary" size="sm" onClick={revertToShared}>
-            Use the sales invoice design
-          </Button>
-        </Callout>
-      ) : (
-        <Callout tone="info">
-          {source === "shared"
-            ? `${typeLabel} follows the Sales invoice design. Saving here gives ${typeLabel} a design of its own.`
-            : `${typeLabel} uses the built-in design. Saving here gives it a design of its own.`}
-        </Callout>
-      )}
-
-      {/* 1-Click Starter Presets Bar */}
-      <div className="rounded-xl border border-border bg-surface-muted/30 p-3.5">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-            <Sparkles className="size-3.5 text-primary" />
-            Starting points
-          </span>
-          <span className="text-[11px] text-muted-foreground">Sets layout and colours; your wording is kept</span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <button
-            type="button"
-            onClick={() =>
-              applyStarterPreset((prev) => ({
-                ...prev,
-                templateType: "modern",
-                primaryColor: "#1e3a8a",
-                letterheadMode: "digital",
-                hideDigitalHeader: false,
-                hideDigitalFooter: false,
-                marginTop: 40,
-                marginBottom: 40,
-                marginLeft: 40,
-                marginRight: 40,
-                showSignatureBlock: true,
-                signatureLayout: "dual",
-                secondarySignatureLabel: "Prepared By",
-                signatureLabel: "Authorized Signatory",
-                showPaymentInstructions: true,
-              }))
-            }
-            className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
-          >
-            <div className="rounded-md bg-info/10 p-2 text-info group-hover:scale-105 transition-transform">
-              <Building2 className="size-4" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-foreground">Executive corporate</p>
-              <p className="text-[11px] text-muted-foreground line-clamp-1">Navy, dual signatures & bank details</p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              applyStarterPreset((prev) => ({
-                ...prev,
-                templateType: "modern",
-                primaryColor: "#334155",
-                letterheadMode: "digital",
-                hideDigitalHeader: false,
-                hideDigitalFooter: false,
-                marginTop: 36,
-                marginBottom: 36,
-                marginLeft: 36,
-                marginRight: 36,
-                showSignatureBlock: true,
-                signatureLayout: "single",
-                signatureLabel: "Authorized Signatory",
-              }))
-            }
-            className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
-          >
-            <div className="rounded-md bg-foreground/10 p-2 text-foreground group-hover:scale-105 transition-transform">
-              <Sparkles className="size-4" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-foreground">Clean modern</p>
-              <p className="text-[11px] text-muted-foreground line-clamp-1">Slate accents, balanced borders</p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              {
-                switchLetterhead("preprinted");
-                applyStarterPreset((prev) => ({
-                  ...prev,
-                  templateType: "classic",
-                  marginTop: 120,
-                  marginBottom: 80,
-                  marginLeft: 40,
-                  marginRight: 40,
-                  showSignatureBlock: true,
-                  signatureLayout: "single",
-                }));
-              }
-            }
-            className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
-          >
-            <div className="rounded-md bg-warning/10 p-2 text-warning group-hover:scale-105 transition-transform">
-              <Printer className="size-4" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-foreground">Pre-printed paper</p>
-              <p className="text-[11px] text-muted-foreground line-clamp-1">For paper with your letterhead already printed</p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              applyStarterPreset((prev) => ({
-                ...prev,
-                templateType: "minimal",
-                primaryColor: "#4f46e5",
-                letterheadMode: "digital",
-                customDescriptionLabel: "Scope of Work / Service",
-                customQuantityLabel: "Hours",
-                customUnitPriceLabel: "Hourly Rate",
-                customAmountLabel: "Line Total",
-                customTotalLabel: "Total Amount Due",
-                showSignatureBlock: true,
-                signatureLayout: "single",
-              }))
-            }
-            className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
-          >
-            <div className="rounded-md bg-primary/10 p-2 text-primary group-hover:scale-105 transition-transform">
-              <Briefcase className="size-4" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-foreground">Service & consulting</p>
-              <p className="text-[11px] text-muted-foreground line-clamp-1">Columns named Hours and Hourly rate</p>
-            </div>
-          </button>
-        </div>
-      </div>
-
+  const mainSplit = (
+    <>
       {/* Main Split Layout */}
       <div className="grid items-start gap-8 lg:grid-cols-12">
         {/* Left Column: Controls (5 cols) */}
@@ -797,13 +683,13 @@ export function TemplateEditor({
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
                 <h3 className="text-sm font-semibold text-foreground">Layout</h3>
 
-                <ChoiceCardGroup ariaLabel="Layout" className="mt-3 grid-cols-2 gap-2 sm:grid-cols-4">
-                  {(["modern", "classic", "minimal", "custom-html"] as const).map((type) => (
+                <ChoiceCardGroup ariaLabel="Layout" className="mt-3 grid-cols-2 gap-2 sm:grid-cols-3">
+                  {(["modern", "classic", "minimal", "designer", "layout", "custom-html"] as const).map((type) => (
                     <ChoiceCard
                       key={type}
                       selected={settings.templateType === type}
                       onSelect={() => update("templateType", type)}
-                      title={type === "modern" ? "Modern" : type === "classic" ? "Classic" : type === "minimal" ? "Minimal" : "Custom HTML"}
+                      title={type === "modern" ? "Modern" : type === "classic" ? "Classic" : type === "minimal" ? "Minimal" : type === "layout" ? "Blocks (beta)" : type === "designer" ? "Designer (beta)" : "Custom HTML"}
                       description={
                         type === "modern"
                           ? "Clean and bold"
@@ -811,7 +697,11 @@ export function TemplateEditor({
                             ? "Formal, boxed"
                             : type === "minimal"
                               ? "Compact"
-                              : "Advanced: your own code"
+                              : type === "layout"
+                                ? "Drag blocks onto the page"
+                                : type === "designer"
+                                  ? "Pick a design, click to change"
+                                : "Advanced: your own code"
                       }
                       className="p-3"
                     />
@@ -1074,7 +964,7 @@ export function TemplateEditor({
                   <Type className="size-4 text-primary" />
                   Title and labels
                 </h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">Leave a box empty to use the standard wording. Only {typeLabel} uses this wording.</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Leave a box empty to use the standard wording. This wording is for {typeLabel.toLowerCase()}s; pick another document above to word it differently.</p>
 
                 <div className="mt-3 space-y-3">
                   <div className="space-y-1">
@@ -1685,7 +1575,154 @@ export function TemplateEditor({
           </div>
         </div>
       </div>
+    </>
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* One toolbar: where the template is used, which document the preview and wording are for, presets, save */}
+      <div className="sticky top-16 z-30 -mx-1 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface/95 px-3 py-2.5 shadow-xs backdrop-blur">
+        {toolbarStart}
+        {previewTypes.length > 1 ? (
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="template-preview-type" className="whitespace-nowrap text-xs text-muted-foreground">
+              Preview as
+            </Label>
+            <Select
+              id="template-preview-type"
+              size="sm"
+              className="min-w-40"
+              options={previewTypes.map((type) => ({ value: type, label: TYPE_LABELS[type] ?? type }))}
+              value={documentType}
+              onValueChange={(next) => next && switchDocumentType(next)}
+              allowClear={false}
+            />
+          </div>
+        ) : null}
+
+        <div className="ml-auto flex items-center gap-2">
+          {dirty ? <span className="hidden text-xs text-muted-foreground sm:inline">Unsaved changes</span> : null}
+          {settings.templateType === "designer" ? null : settings.templateType === "layout" ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="gap-1.5">
+                <Sparkles className="size-3.5 text-muted-foreground" />
+                Presets
+                <ChevronDown className="size-3.5 text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+              {DESIGN_PRESETS.map((preset) => (
+                <DropdownMenuItem key={preset.key} onSelect={() => startLayoutFrom(preset.label, designToLayout(preset.design), preset.primaryColor)} className="items-start">
+                  <span>
+                    <span className="block text-sm font-medium">{preset.label}</span>
+                    <span className="block text-xs text-muted-foreground">{preset.description}</span>
+                  </span>
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => startLayoutFrom("the starting layout", STARTING_LAYOUT)}>
+                <RotateCcw className="size-4" /> Starting layout
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="gap-1.5">
+                <Sparkles className="size-3.5 text-muted-foreground" />
+                Presets
+                <ChevronDown className="size-3.5 text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+              {STARTER_PRESETS.map((preset) => (
+                <DropdownMenuItem
+                  key={preset.key}
+                  onSelect={() => {
+                    if (preset.letterhead) switchLetterhead(preset.letterhead);
+                    applyStarterPreset((prev) => ({ ...prev, ...preset.settings }));
+                  }}
+                  className="items-start"
+                >
+                  <preset.icon className="mt-0.5 size-4" />
+                  <span>
+                    <span className="block text-sm font-medium">{preset.label}</span>
+                    <span className="block text-xs text-muted-foreground">{preset.description}</span>
+                  </span>
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={handleReset}>
+                <RotateCcw className="size-4" /> Reset to the built-in design
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          )}
+          {dirty ? (
+            <Button press
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setOtherWording(savedTemplate.typeWording);
+                setSettings(settingsForDocumentType(savedTemplate, documentType));
+                setColorDraft(savedTemplate.primaryColor);
+              }}
+            >
+              Discard
+            </Button>
+          ) : null}
+          <Button size="sm" onClick={save} disabled={saving || !dirty} className="gap-1.5">
+            {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+            Save template
+          </Button>
+        </div>
+      </div>
+
+      {settings.templateType === "layout" || settings.templateType === "designer" ? (() => {
+        const sample = sampleData[documentType] ?? Object.values(sampleData)[0];
+        const context = { data: sample, variant: resolveDocumentVariant(documentType, settings, sample ?? {}), settings };
+        return settings.templateType === "layout" ? (
+          <LayoutEditor
+            key={layoutKey}
+            value={settings.layout ? (settings.layout as unknown as LayoutData) : STARTING_LAYOUT}
+            context={context}
+            actions={
+              <Button size="sm" onClick={save} disabled={saving || !dirty} className="gap-1.5">
+                {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+                Save template
+              </Button>
+            }
+            onChange={(layout) => {
+              setSettings((prev) => (JSON.stringify(prev.layout ?? STARTING_LAYOUT) === JSON.stringify(layout) ? prev : { ...prev, layout: layout as TemplateSettings["layout"] }));
+            }}
+          />
+        ) : (
+          <TemplateDesigner
+            design={parseDesign(settings.design)}
+            context={context}
+            onEditAsBlocks={editAsBlocks}
+            onDesignChange={(design) => setSettings((prev) => ({ ...prev, design: design as unknown as TemplateSettings["design"] }))}
+            onSettingsChange={(patch) => {
+              setSettings((prev) => ({ ...prev, ...patch }));
+              if (patch.primaryColor) setColorDraft(patch.primaryColor);
+            }}
+          />
+        );
+      })() : null}
+
+      {settings.templateType === "layout" || settings.templateType === "designer" ? (
+        <details className="group rounded-xl border border-border bg-surface">
+          <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-foreground">
+            More settings: design type, logo, letterhead, margins, wording, bank details
+          </summary>
+          <div className="border-t border-border p-4">{mainSplit}</div>
+        </details>
+      ) : (
+        mainSplit
+      )}
       {confirmDialog}
     </div>
   );
 }
+

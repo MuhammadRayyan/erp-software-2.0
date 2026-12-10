@@ -10,6 +10,7 @@ import {
 } from "@/components/documents/trade-document-form";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
+import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { saveSalesOrderAction } from "./actions";
 import { salesOrderInputSchema, type SalesOrderInput } from "./sales-order-input";
@@ -50,6 +51,7 @@ export function SalesOrderForm({
   initial: SalesOrderInput;
   lineCustomFields?: CustomFieldInputDefinition[];
   termsOptions?: TermsSectionOption[];
+  formExtras?: DocumentFormExtras;
 }) {
   return (
     <TradeDocumentForm

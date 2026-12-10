@@ -203,7 +203,6 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         path: "/settings/document-templates",
         icon: FileText,
         keywords: "template pdf invoice print layout colour color design paper letterhead",
-        requiresAdmin: true,
       },
       {
         id: "custom-fields",

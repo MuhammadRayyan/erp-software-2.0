@@ -18,6 +18,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 
 export default async function EditOrderPage({ params }: { params: Promise<{ businessId: string; orderId: string }> }) {
   const { businessId, orderId } = await params;
@@ -54,7 +55,8 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
       ]}
     />
     <PageHeader title="Edit sales order" />
-    <SalesOrderForm termsOptions={termsOptions}
+    <SalesOrderForm
+        formExtras={getDocumentFormExtras(businessId, user.id, "sales-order", orderId)} termsOptions={termsOptions}
       businessId={businessId}
       orderId={orderId}
       status={record.order.documentStatus}

@@ -19,4 +19,4 @@ When modifying Docker configurations, build scripts, or deployment pipelines for
 
 ## 4. Headless Chromium for PDF Generation
 - **Runner Libraries**: The production runner image must install `chromium`, `ca-certificates`, and `fonts-liberation`.
-- **Browser Binary**: The app depends on `puppeteer-core`, which never downloads a browser. `PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium` must be set in the runner image. Locally and in tests, set `PUPPETEER_EXECUTABLE_PATH` or let the test preload use Playwright's Chromium.
+- **Browser Binary**: The app depends on `puppeteer-core`, which never downloads a browser. `PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-headless-shell` (Debian `chromium-headless-shell`) must be set in the runner image. Locally and in tests, set `PUPPETEER_EXECUTABLE_PATH` or let the test preload use Playwright's Chromium.

@@ -125,6 +125,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
         settings={viewBundle.settings}
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
+        templatePicker={viewBundle.templatePicker}
         documentNumber={quote.quoteNumber}
       >
         <DocumentFlowStepper steps={flowSteps} />
