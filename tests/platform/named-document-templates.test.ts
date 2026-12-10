@@ -222,3 +222,39 @@ test("debit notes save and print header and line custom fields; edits replace li
   ).get(line) as { n: number };
   assert.equal(orphaned.n, 0);
 });
+
+test("people change only their own templates; administrators change any; defaults stay with administrators", async () => {
+  const { getSystemDb } = await import("../../src/core/db/system");
+  const system = getSystemDb().$client;
+  const standardId = seeded.standard.id;
+  const membership = system.prepare("SELECT modules_json FROM business_memberships WHERE business_id = ? AND user_id = ?").get(businessId, standardId) as { modules_json: string };
+  // Without Settings access a person cannot make templates.
+  const withoutSettings = JSON.parse(membership.modules_json || "{}");
+  delete withoutSettings.settings;
+  system.prepare("UPDATE business_memberships SET modules_json = ? WHERE business_id = ? AND user_id = ?").run(JSON.stringify(withoutSettings), businessId, standardId);
+  assert.throws(() => templates.createDocumentTemplate(businessId, standardId, { name: "Nope" }), /PERMISSION_DENIED/);
+  system.prepare("UPDATE business_memberships SET modules_json = ? WHERE business_id = ? AND user_id = ?").run(JSON.stringify({ ...withoutSettings, settings: ["view"] }), businessId, standardId);
+
+  const own = templates.createDocumentTemplate(businessId, standardId, { name: "My quotes" });
+  templates.renameDocumentTemplate(businessId, standardId, own, "My quote style");
+  templates.saveDocumentTemplateSettings(businessId, standardId, own, { primaryColor: "#0f766e" });
+
+  const adminTemplate = templates.createDocumentTemplate(businessId, adminId, { name: "Company style" });
+  assert.throws(() => templates.saveDocumentTemplateSettings(businessId, standardId, adminTemplate, {}), /Only the person who created Company style/);
+  assert.throws(() => templates.deleteDocumentTemplate(businessId, standardId, adminTemplate), /Only the person who created/);
+  assert.throws(() => templates.renameDocumentTemplate(businessId, standardId, adminTemplate, "Mine now"), /Only the person who created/);
+  // Others' templates can still be cloned.
+  const copy = templates.createDocumentTemplate(businessId, standardId, { name: "Company style copy", copyFromId: adminTemplate });
+
+  const asStandard = templates.listTemplates(businessId, standardId);
+  assert.deepEqual(Object.fromEntries(asStandard.filter((t) => !t.isBuiltin).map((t) => [t.name, t.canChange])), {
+    "Company style": false,
+    "Company style copy": true,
+    "My quote style": true,
+  });
+  assert.throws(() => templates.setTemplateDefault(businessId, standardId, "*", own), /PERMISSION_DENIED/);
+
+  // An administrator can change anyone's template.
+  templates.renameDocumentTemplate(businessId, adminId, own, "Reviewed style");
+  for (const id of [own, adminTemplate, copy]) templates.deleteDocumentTemplate(businessId, adminId, id);
+});

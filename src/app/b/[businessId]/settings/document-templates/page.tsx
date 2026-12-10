@@ -1,5 +1,4 @@
 import { requireModule } from "@/core/permissions/require-module";
-import { Callout } from "@/components/ui/callout";
 import { SettingsShell } from "@/components/settings-shell";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { TemplateList } from "@/modules/document-templates/components/template-list";
@@ -12,14 +11,7 @@ export default async function DocumentTemplatesPage({ params }: { params: Promis
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "settings");
 
-  if (access.membership.role !== "administrator") {
-    return (
-      <SettingsShell businessId={businessId} title="PDF templates">
-        <Callout tone="info">Only administrators can change PDF templates.</Callout>
-      </SettingsShell>
-    );
-  }
-
+  const isAdministrator = access.membership.role === "administrator";
   const templates = listTemplates(businessId, user.id);
   const defaults = getTemplateDefaults(businessId, user.id);
 
@@ -29,7 +21,7 @@ export default async function DocumentTemplatesPage({ params }: { params: Promis
         ariaLabel="PDF templates"
         tabs={[
           { value: "templates", label: "Templates", content: <TemplateList businessId={businessId} templates={templates} /> },
-          {
+          ...(isAdministrator ? [{
             value: "defaults",
             label: "Defaults",
             content: (
@@ -40,7 +32,7 @@ export default async function DocumentTemplatesPage({ params }: { params: Promis
                 defaults={defaults}
               />
             ),
-          },
+          }] : []),
         ]}
       />
     </SettingsShell>

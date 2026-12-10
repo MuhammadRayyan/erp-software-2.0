@@ -30,7 +30,7 @@ export function TemplateUsage({
   selected: string[];
 }) {
   const router = useRouter();
-  const canEdit = useActionPermission("edit");
+  const canEdit = useActionPermission("view");
   const [mode, setMode] = useState<"all" | "some">(selected.length ? "some" : "all");
   const [types, setTypes] = useState<string[]>(selected);
   const [pending, setPending] = useState(false);

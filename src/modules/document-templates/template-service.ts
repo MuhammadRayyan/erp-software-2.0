@@ -1,4 +1,5 @@
 import { assertBusinessAdministrator, assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { getBusinessAccess } from "@/core/permissions/permissions";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { randomUUID } from "node:crypto";
@@ -57,6 +58,7 @@ type TemplateRow = {
   name: string;
   is_builtin: number;
   document_types: string;
+  created_by: string | null;
   settings_json: string | null;
 };
 
@@ -126,7 +128,7 @@ function assertType(documentType: string): asserts documentType is TemplateDocum
 }
 
 function row(sqlite: Database.Database, templateId: string) {
-  return sqlite.prepare("SELECT id, name, is_builtin, document_types, settings_json FROM document_templates WHERE id = ?").get(templateId) as
+  return sqlite.prepare("SELECT id, name, is_builtin, document_types, created_by, settings_json FROM document_templates WHERE id = ?").get(templateId) as
     | TemplateRow
     | undefined;
 }
@@ -137,9 +139,27 @@ function requireRow(sqlite: Database.Database, templateId: string) {
   return found;
 }
 
-function requireEditable(sqlite: Database.Database, templateId: string) {
+function isAdministrator(businessId: string, userId: string) {
+  return getBusinessAccess(businessId, userId)?.membership.role === "administrator";
+}
+
+/** Anyone who can open Settings may create templates and change their own. */
+function assertTemplateUser(businessId: string, userId: string) {
+  assertMutationPermission(businessId, userId, "settings", "view");
+}
+
+/** The person who created a template, and administrators, may change it; the built-in one never. */
+function canChange(businessId: string, userId: string, template: Pick<TemplateRow, "is_builtin" | "created_by">) {
+  if (template.is_builtin) return false;
+  return template.created_by === userId || isAdministrator(businessId, userId);
+}
+
+function requireEditable(sqlite: Database.Database, templateId: string, businessId: string, userId: string) {
   const found = requireRow(sqlite, templateId);
   if (found.is_builtin) throw new Error("The built-in template cannot be changed. Clone it to make your own.");
+  if (!canChange(businessId, userId, found)) {
+    throw new Error(`PERMISSION_DENIED: Only the person who created ${found.name}, or an administrator, can change it. Clone it to make your own.`);
+  }
   return found;
 }
 
@@ -191,7 +211,7 @@ export function getDocumentTemplateOptions(businessId: string, userId: string, d
   const { sqlite } = getBusinessDb(businessId, userId);
   if (!isTemplateDocumentType(documentType)) return { templates: [], selectedId: null as string | null };
   const defaultId = defaultTemplateId(sqlite, documentType);
-  const templates = (sqlite.prepare("SELECT id, name, is_builtin, document_types, settings_json FROM document_templates ORDER BY is_builtin DESC, name COLLATE NOCASE").all() as TemplateRow[])
+  const templates = (sqlite.prepare("SELECT id, name, is_builtin, document_types, created_by, settings_json FROM document_templates ORDER BY is_builtin DESC, name COLLATE NOCASE").all() as TemplateRow[])
     .filter((t) => offeredFor(t, documentType))
     .map((t) => ({ id: t.id, name: t.name, isDefault: t.id === defaultId }));
   return { templates, selectedId: resolveTemplateId(sqlite, documentType, documentId) };
@@ -290,6 +310,8 @@ export type TemplateListEntry = DocumentTemplateSummary & {
   /** "*" and/or document types this template is the default for. */
   defaultFor: string[];
   usedBy: number;
+  /** Whether the viewer may edit, rename and delete it (its creator or an administrator). */
+  canChange: boolean;
 };
 
 export function listTemplates(businessId: string, userId: string): TemplateListEntry[] {
@@ -302,7 +324,7 @@ export function listTemplates(businessId: string, userId: string): TemplateListE
     ]),
   );
   const allDefault = defaults.get(ALL_DOCUMENTS) ?? BUILTIN_TEMPLATE_ID;
-  return (sqlite.prepare("SELECT id, name, is_builtin, document_types, settings_json FROM document_templates ORDER BY is_builtin DESC, name COLLATE NOCASE").all() as TemplateRow[]).map(
+  return (sqlite.prepare("SELECT id, name, is_builtin, document_types, created_by, settings_json FROM document_templates ORDER BY is_builtin DESC, name COLLATE NOCASE").all() as TemplateRow[]).map(
     (t) => ({
       ...summary(t),
       defaultFor: [
@@ -310,6 +332,7 @@ export function listTemplates(businessId: string, userId: string): TemplateListE
         ...[...defaults.entries()].filter(([type, id]) => type !== ALL_DOCUMENTS && id === t.id).map(([type]) => type),
       ],
       usedBy: usage.get(t.id) ?? 0,
+      canChange: canChange(businessId, userId, t),
     }),
   );
 }
@@ -318,7 +341,7 @@ export function listTemplates(businessId: string, userId: string): TemplateListE
 export function getDocumentTemplate(businessId: string, userId: string, templateId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const found = row(sqlite, templateId);
-  return found ? { ...summary(found), settings: storedSettings(found) } : null;
+  return found ? { ...summary(found), settings: storedSettings(found), canChange: canChange(businessId, userId, found) } : null;
 }
 
 /** Default template per document type ("*" = all documents; types without an override are absent). */
@@ -357,7 +380,7 @@ export function createDocumentTemplate(
   userId: string,
   input: { name: string; copyFromId?: string | null; documentTypes?: readonly string[] },
 ): string {
-  assertBusinessAdministrator(businessId, userId);
+  assertTemplateUser(businessId, userId);
   const name = cleanName(input.name);
   const { sqlite } = getBusinessDb(businessId, userId);
   const source = requireRow(sqlite, input.copyFromId || BUILTIN_TEMPLATE_ID);
@@ -367,16 +390,16 @@ export function createDocumentTemplate(
   const now = new Date().toISOString();
   sqlite
     .prepare(
-      "INSERT INTO document_templates (id, name, is_builtin, document_types, settings_json, custom_html, created_at, updated_at) VALUES (?, ?, 0, ?, ?, ?, ?, ?)",
+      "INSERT INTO document_templates (id, name, is_builtin, document_types, created_by, settings_json, custom_html, created_at, updated_at) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)",
     )
-    .run(id, name, JSON.stringify(types), JSON.stringify(settings), settings.customHtml || null, now, now);
+    .run(id, name, JSON.stringify(types), userId, JSON.stringify(settings), settings.customHtml || null, now, now);
   return id;
 }
 
 export function renameDocumentTemplate(businessId: string, userId: string, templateId: string, name: string) {
-  assertBusinessAdministrator(businessId, userId);
+  assertTemplateUser(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
-  requireEditable(sqlite, templateId);
+  requireEditable(sqlite, templateId, businessId, userId);
   sqlite.prepare("UPDATE document_templates SET name = ?, updated_at = ? WHERE id = ?").run(cleanName(name), new Date().toISOString(), templateId);
 }
 
@@ -385,9 +408,9 @@ export function renameDocumentTemplate(businessId: string, userId: string, templ
  * documents of types it no longer covers go back to their type's default.
  */
 export function setTemplateDocumentTypes(businessId: string, userId: string, templateId: string, documentTypes: readonly string[]) {
-  assertBusinessAdministrator(businessId, userId);
+  assertTemplateUser(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
-  requireEditable(sqlite, templateId);
+  requireEditable(sqlite, templateId, businessId, userId);
   const types = cleanTypes(documentTypes);
   sqlite
     .transaction(() => {
@@ -404,10 +427,10 @@ export function setTemplateDocumentTypes(businessId: string, userId: string, tem
 }
 
 export function saveDocumentTemplateSettings(businessId: string, userId: string, templateId: string, settings: unknown) {
-  assertBusinessAdministrator(businessId, userId);
+  assertTemplateUser(businessId, userId);
   const parsed = templateSettingsSchema.parse(settings);
   const { sqlite } = getBusinessDb(businessId, userId);
-  requireEditable(sqlite, templateId);
+  requireEditable(sqlite, templateId, businessId, userId);
   sqlite
     .prepare("UPDATE document_templates SET settings_json = ?, custom_html = ?, updated_at = ? WHERE id = ?")
     .run(JSON.stringify(parsed), parsed.customHtml || null, new Date().toISOString(), templateId);
@@ -418,9 +441,9 @@ export function saveDocumentTemplateSettings(businessId: string, userId: string,
  * go back to their type's default. Returns how many documents moved.
  */
 export function deleteDocumentTemplate(businessId: string, userId: string, templateId: string): { documentsReset: number } {
-  assertBusinessAdministrator(businessId, userId);
+  assertTemplateUser(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
-  requireEditable(sqlite, templateId);
+  requireEditable(sqlite, templateId, businessId, userId);
   let documentsReset = 0;
   sqlite
     .transaction(() => {

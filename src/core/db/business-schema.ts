@@ -1950,6 +1950,8 @@ export const documentTemplates = sqliteTable(
     isBuiltin: integer("is_builtin", { mode: "boolean" }).notNull().default(false),
     /** JSON array of document types the template is offered for; [] = all documents. */
     documentTypes: text("document_types").notNull().default("[]"),
+    /** Who created it: they and administrators may change it (null: administrators only). */
+    createdBy: text("created_by"),
     settingsJson: text("settings_json"),
     customHtml: text("custom_html"),
     createdAt: text("created_at").notNull(),

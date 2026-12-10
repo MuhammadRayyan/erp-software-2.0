@@ -550,7 +550,7 @@ export function TemplateEditor({
               Discard
             </Button>
           ) : null}
-          <Button permission={"save"} size="sm" onClick={save} disabled={saving || !dirty} className="gap-1.5">
+          <Button size="sm" onClick={save} disabled={saving || !dirty} className="gap-1.5">
             {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
             Save template
           </Button>

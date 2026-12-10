@@ -10,14 +10,13 @@ export const metadata = { title: "Edit PDF template" };
 
 export default async function EditDocumentTemplatePage({ params }: { params: Promise<{ businessId: string; templateId: string }> }) {
   const { businessId, templateId } = await params;
-  const { user, access } = await requireModule(businessId, "settings");
+  const { user } = await requireModule(businessId, "settings");
   const listHref = `/b/${businessId}/settings/document-templates`;
-  if (access.membership.role !== "administrator") redirect(listHref);
 
   const template = getDocumentTemplate(businessId, user.id, templateId);
   if (!template) notFound();
-  // The built-in template is cloned, never edited.
-  if (template.isBuiltin) redirect(listHref);
+  // The built-in template, and other people's templates, are cloned, not edited.
+  if (template.isBuiltin || !template.canChange) redirect(listHref);
 
   const allTypes = [...TEMPLATE_DOCUMENT_TYPES];
   const previewTypes = template.documentTypes.length ? template.documentTypes : allTypes;

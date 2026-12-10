@@ -39,7 +39,7 @@ type DialogState = { kind: "clone"; fromId: string } | { kind: "rename"; templat
  */
 export function TemplateList({ businessId, templates }: { businessId: string; templates: TemplateListEntry[] }) {
   const router = useRouter();
-  const canEdit = useActionPermission("edit");
+  const canEdit = useActionPermission("view");
   const { ask, dialog: confirmDialog } = useConfirmDialog();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [name, setName] = useState("");
@@ -104,7 +104,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
-        <Button permission="edit" onClick={() => startClone(null)}>
+        <Button onClick={() => startClone(null)}>
           <Plus className="size-4" /> New template
         </Button>
       </div>
@@ -117,10 +117,10 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
               <li key={template.id} className="flex items-center gap-3 px-4 py-3" data-settings-row={template.name}>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    {template.isBuiltin ? (
+                    {!template.canChange ? (
                       <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                         {template.name}
-                        <Lock className="size-3.5 text-muted-foreground" aria-label="Built-in, cannot be edited" />
+                        <Lock className="size-3.5 text-muted-foreground" aria-label={template.isBuiltin ? "Built-in, cannot be edited" : "Created by someone else; clone it to change it"} />
                       </span>
                     ) : (
                       <Link href={editHref(template.id)} className="text-sm font-semibold text-foreground hover:text-primary">
@@ -142,7 +142,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-44">
-                    {!template.isBuiltin ? (
+                    {template.canChange ? (
                       <DropdownMenuItem onSelect={() => router.push(editHref(template.id))}>
                         <Pencil className="size-4" /> Edit
                       </DropdownMenuItem>
@@ -150,13 +150,13 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
                     <DropdownMenuItem onSelect={() => startClone(template)}>
                       <Copy className="size-4" /> Clone
                     </DropdownMenuItem>
-                    {!template.isBuiltin ? (
+                    {template.canChange ? (
                       <>
                         <DropdownMenuItem onSelect={() => startRename(template)}>
                           <Type className="size-4" /> Rename
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem permission="edit" className="text-danger focus:text-danger" onSelect={() => remove(template)}>
+                        <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => remove(template)}>
                           <Trash2 className="size-4" /> Delete
                         </DropdownMenuItem>
                       </>
@@ -194,7 +194,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
               <Button type="button" press variant="ghost" onClick={() => setDialog(null)} disabled={busy}>
                 Cancel
               </Button>
-              <Button type="submit" permission="edit" disabled={busy || !name.trim()}>
+              <Button type="submit" disabled={busy || !name.trim()}>
                 {dialog?.kind === "rename" ? "Rename" : "Create and edit"}
               </Button>
             </div>

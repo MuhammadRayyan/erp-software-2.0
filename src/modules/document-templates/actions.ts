@@ -25,6 +25,12 @@ const createTemplateSchema = z.object({
   copyFromId: idSchema.nullable().optional(),
 });
 
+/** Anyone who can open Settings creates templates and changes their own (the service checks who owns one). */
+async function requireTemplateUser(businessId: string) {
+  const { user } = await requirePermission(businessId, "settings", "view");
+  return user;
+}
+
 async function requireTemplateAdmin(businessId: string) {
   const { user } = await requirePermission(businessId, "settings", "edit");
   assertBusinessAdministrator(businessId, user.id);
@@ -38,7 +44,7 @@ function revalidateTemplates(businessId: string) {
 /** Clones a template under a new name; returns the new template's id. */
 export async function createDocumentTemplateAction(businessId: string, input: unknown): Promise<SettingsResult & { id?: string }> {
   try {
-    const user = await requireTemplateAdmin(businessId);
+    const user = await requireTemplateUser(businessId);
     const id = createDocumentTemplate(businessId, user.id, createTemplateSchema.parse(input));
     revalidateTemplates(businessId);
     return { id };
@@ -49,7 +55,7 @@ export async function createDocumentTemplateAction(businessId: string, input: un
 
 export async function renameDocumentTemplateAction(businessId: string, templateId: string, name: string): Promise<SettingsResult> {
   try {
-    const user = await requireTemplateAdmin(businessId);
+    const user = await requireTemplateUser(businessId);
     renameDocumentTemplate(businessId, user.id, idSchema.parse(templateId), z.string().max(60).parse(name));
     revalidateTemplates(businessId);
     return {};
@@ -61,7 +67,7 @@ export async function renameDocumentTemplateAction(businessId: string, templateI
 /** Which document types a template is offered for ([] = all documents). */
 export async function setTemplateDocumentTypesAction(businessId: string, templateId: string, documentTypes: string[]): Promise<SettingsResult> {
   try {
-    const user = await requireTemplateAdmin(businessId);
+    const user = await requireTemplateUser(businessId);
     setTemplateDocumentTypes(businessId, user.id, idSchema.parse(templateId), typesSchema.parse(documentTypes));
     revalidateTemplates(businessId);
     return {};
@@ -84,7 +90,7 @@ export async function setTemplateDefaultAction(businessId: string, scope: string
 
 export async function deleteDocumentTemplateAction(businessId: string, templateId: string): Promise<SettingsResult & { documentsReset?: number }> {
   try {
-    const user = await requireTemplateAdmin(businessId);
+    const user = await requireTemplateUser(businessId);
     const { documentsReset } = deleteDocumentTemplate(businessId, user.id, idSchema.parse(templateId));
     revalidateTemplates(businessId);
     return { documentsReset };
@@ -95,7 +101,7 @@ export async function deleteDocumentTemplateAction(businessId: string, templateI
 
 export async function saveDocumentTemplateSettingsAction(businessId: string, templateId: string, settings: unknown): Promise<SettingsResult> {
   try {
-    const user = await requireTemplateAdmin(businessId);
+    const user = await requireTemplateUser(businessId);
     saveDocumentTemplateSettings(businessId, user.id, idSchema.parse(templateId), settings);
     revalidateTemplates(businessId);
     return {};

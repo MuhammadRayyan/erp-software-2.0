@@ -74,7 +74,8 @@ function v67Settings(settingsJson: string | null, documentType: string): string 
 /**
  * v67: PDF templates are shared by all document types. One locked built-in
  * "Standard" template; custom templates can be limited to some document types
- * (document_types, JSON; [] = all). Defaults: one for all documents ("*") and
+ * (document_types, JSON; [] = all). created_by is the user who may change
+ * it besides administrators (null: administrators only). Defaults: one for all documents ("*") and
  * optional per-type overrides. Each document records its template.
  *
  * Existing designs keep their look: the shared Sales invoice design becomes
@@ -95,6 +96,7 @@ export function migrateNamedDocumentTemplates(sqlite: Database.Database) {
       name TEXT NOT NULL,
       is_builtin INTEGER NOT NULL DEFAULT 0 CHECK (is_builtin IN (0, 1)),
       document_types TEXT NOT NULL DEFAULT '[]',
+      created_by TEXT,
       settings_json TEXT,
       custom_html TEXT,
       created_at TEXT NOT NULL,
