@@ -2,6 +2,8 @@
 
 import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
+import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
+import { reissueInvoice } from "./reissue-service";
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -142,6 +144,7 @@ export async function duplicateInvoiceAction(businessId: string, invoiceId: stri
   }
   revalidateBusinessDocument(businessId, SECTION, [duplicateId]);
   copyDocumentTemplate(businessId, user.id, "sales-invoice", invoiceId, duplicateId);
+  copyHeaderCustomFields(businessId, user.id, "sales-invoice", invoiceId, duplicateId);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${duplicateId}`, { notice: "Invoice duplicated as draft" }));
 }
 
@@ -166,6 +169,23 @@ export async function cancelInvoiceWithCreditNoteAction(businessId: string, invo
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be cancelled.") };
   }
+}
+
+const reissueReasonSchema = z.string().trim().min(1, "Enter why the invoice is re-issued.").max(300);
+
+/** Cancels a posted invoice (void, else full credit note) and opens its draft replacement. */
+export async function reissueInvoiceAction(businessId: string, invoiceId: string, reason: string) {
+  const { user } = await requirePermission(businessId, "sales", "create");
+  const parsedReason = reissueReasonSchema.safeParse(reason);
+  if (!parsedReason.success) return { error: parsedReason.error.issues[0]?.message ?? "Enter a reason." };
+  let newInvoiceId: string;
+  try {
+    ({ newInvoiceId } = reissueInvoice(businessId, user.id, invoiceId, parsedReason.data));
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The invoice could not be re-issued.") };
+  }
+  revalidateBusinessDocument(businessId, SECTION, [invoiceId, newInvoiceId], ["sales/credit-notes", "sales/orders", "sales/quotes"]);
+  redirect(documentUrl(`${businessPath(businessId, SECTION)}/${newInvoiceId}`, { notice: "Replacement saved as draft" }));
 }
 
 export async function batchPostInvoicesAction(

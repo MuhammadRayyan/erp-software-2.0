@@ -582,6 +582,10 @@ export const salesInvoices = sqliteTable(
     customerAddress: text("customer_address"),
     /** VAT rounding method the document was calculated with (1 per line, 2 per category). */
     calculationVersion: integer("calculation_version").notNull().default(2),
+    /** Why the invoice was voided (e.g. rejected on the customer's portal). */
+    voidReason: text("void_reason"),
+    /** The voided or credit-noted invoice this one was re-issued for. */
+    replacesInvoiceId: text("replaces_invoice_id"),
   },
   (table) => [
     uniqueIndex("sales_invoice_number_idx").on(table.invoiceNumber),
@@ -593,6 +597,7 @@ export const salesInvoices = sqliteTable(
     index("sales_invoice_customer_status_idx").on(table.customerId, table.documentStatus),
     index("sales_invoice_currency_idx").on(table.currencyCode, table.documentStatus),
     index("sales_invoices_quote_idx").on(table.quoteId).where(sql`${table.quoteId} IS NOT NULL`),
+    index("sales_invoices_replaces_idx").on(table.replacesInvoiceId).where(sql`${table.replacesInvoiceId} IS NOT NULL`),
   ],
 );
 

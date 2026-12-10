@@ -29,7 +29,7 @@ import { getBusinessTodayIso } from "@/core/format";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
-import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
+import { customFieldValuesForEntitiesInDb, saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 
 
@@ -401,6 +401,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
 function debitNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], record: NonNullable<ReturnType<typeof getDebitNote>>, dates: { date: string; taxDate: string }) {
   const { note, lines } = record;
   const rate = storedRateSnapshot(sqlite, note);
+  const lineCustomFields = customFieldValuesForEntitiesInDb(sqlite, "debit_note_line", lines.map((line: any) => line.id));
   const input = { 
     currencyCode: rate.currencyCode, 
     exchangeRateToBase: rate.exchangeRateToBase, 
@@ -423,7 +424,8 @@ function debitNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], re
       discountValue: line.discountValue || "0", 
       expenseAccountId: line.expenseAccountId, 
       taxCodeId: line.taxCodeId, 
-      projectId: line.projectId ?? null 
+      projectId: line.projectId ?? null,
+      customFields: lineCustomFields.get(line.id) ?? {},
     })) 
   };
   return input as DebitNoteInput;

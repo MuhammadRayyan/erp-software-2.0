@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
+import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { purchaseOrderInputSchema } from "./purchase-order-input";
@@ -126,6 +127,7 @@ export async function duplicatePurchaseOrderAction(businessId: string, orderId: 
   }
   revalidateDocumentPaths(ordersPath(businessId), newOrderId);
   copyDocumentTemplate(businessId, user.id, "purchase-order", orderId, newOrderId);
+  copyHeaderCustomFields(businessId, user.id, "purchase-order", orderId, newOrderId);
   redirect(`${ordersPath(businessId)}/${newOrderId}?notice=Purchase order duplicated as draft`);
 }
 

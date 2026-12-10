@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
+import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
 import { salesQuoteInputSchema } from "./quote-input";
 import { cancelSalesQuote, closeSalesQuote, makeSalesQuoteRevisionCurrent, createSalesQuoteRevision, deleteSalesQuote, getSalesQuote, issueSalesQuote, saveSalesQuote, type SalesQuoteIntent } from "./quote-service";
@@ -160,6 +161,7 @@ export async function duplicateSalesQuoteAction(businessId: string, quoteId: str
   }
   revalidateDocumentPaths(quotesPath(businessId), newQuoteId);
   copyDocumentTemplate(businessId, user.id, "sales-quote", quoteId, newQuoteId);
+  copyHeaderCustomFields(businessId, user.id, "sales-quote", quoteId, newQuoteId);
   redirect(`${quotesPath(businessId)}/${newQuoteId}?notice=Sales quote duplicated as draft`);
 }
 
