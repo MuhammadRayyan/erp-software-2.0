@@ -1,4 +1,10 @@
+import "server-only";
+
 import { randomUUID } from "node:crypto";
+
+// Formatting lives in ./inventory-format so client tables can import it without
+// pulling node:crypto (and its ~450 KB browser polyfill) into their bundle.
+export { formatQuantityMicros, formatUnitCostMicros } from "./inventory-format";
 import type Database from "better-sqlite3";
 
 const QUANTITY_SCALE = 10_000n;
@@ -28,18 +34,6 @@ export function unitCostMinorToMicros(unitCostMinor: number) {
 export function averageUnitCostMicros(valueMinor: number, quantityMicros: number) {
   if (quantityMicros <= 0 || valueMinor <= 0) return 0;
   return toSafeNumber(divideAndRound(BigInt(valueMinor) * 100_000_000n, BigInt(quantityMicros)), "Average cost");
-}
-
-export function formatUnitCostMicros(value: number, currency = "AED") {
-  return `${currency} ${(value / 1_000_000).toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}`;
-}
-
-export function formatQuantityMicros(value: number) {
-  const sign = value < 0 ? "-" : "";
-  const absolute = Math.abs(value);
-  const whole = Math.floor(absolute / 10_000);
-  const fraction = String(absolute % 10_000).padStart(4, "0").replace(/0+$/, "");
-  return `${sign}${whole}${fraction ? `.${fraction}` : ""}`;
 }
 
 export type StockBalance = { quantityMicros: number; valueMinor: number; averageUnitCostMicros: number };

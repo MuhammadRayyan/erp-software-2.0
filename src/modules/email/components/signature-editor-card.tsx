@@ -3,7 +3,7 @@
 import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
-import { RichTextEditor } from "@/components/ui/rich-text-editor";
+import { RichTextEditor } from "@/components/ui/rich-text-editor-lazy";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { saveBusinessSignatureAction, savePersonalSignatureAction } from "../email-signature-actions";
 import { EMBEDDED_IMAGE_LIMITS, SIGNATURE_IMAGE_UPLOAD } from "../email-image-limits";

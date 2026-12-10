@@ -12,7 +12,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { RichTextEditor } from "@/components/ui/rich-text-editor";
+import { RichTextEditor } from "@/components/ui/rich-text-editor-lazy";
 import { FormError } from "@/components/form-error";
 import { cn } from "@/lib/cn";
 import { getEmailAttachmentLimitAction, sendDocumentEmailAction, type SendDocumentEmailResult } from "./actions";

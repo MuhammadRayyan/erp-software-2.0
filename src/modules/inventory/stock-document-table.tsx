@@ -16,7 +16,7 @@ import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatDate, formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
-import { formatQuantityMicros } from "./inventory-valuation";
+import { formatQuantityMicros } from "./inventory-format";
 import { StockDocumentRowActions } from "./stock-document-actions-ui";
 
 /** Common shape of a delivery-note / goods-receipt list row. */
