@@ -1,6 +1,6 @@
 import { getAppBaseUrl, getAppDomain } from "@/core/config/app-url";
 import { getEmailDriver, parseMailboxes, type SmtpTransportConfig } from "./email-driver";
-import { getEmailSettings } from "./email-settings-service";
+import { getEmailSettingsForSystem } from "./email-settings-service";
 import { getPlatformSmtpConfig } from "./platform-email-store";
 
 export interface SendSystemEmailResult {
@@ -43,7 +43,7 @@ function resolveEmailTransport(businessId?: string) {
 
   if (businessId) {
     try {
-      const settings = getEmailSettings(businessId);
+      const settings = getEmailSettingsForSystem(businessId);
       if (settings.isActive && settings.smtpHost && settings.smtpPort) {
         customSettings = settings;
       }

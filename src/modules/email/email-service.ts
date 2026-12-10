@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getEmailDriver, joinMailboxes } from "./email-driver";
-import { openSecret } from "@/core/security/secret-box";
+import { openSecret, secretOwnerForBusiness } from "@/core/security/secret-box";
 import type {
   EmailRecipient,
   SendEmailInput,
@@ -192,7 +192,7 @@ export async function sendEmail(
           smtpPort: settingsRow.smtp_port,
           smtpSecure: Boolean(settingsRow.smtp_secure),
           smtpUser: settingsRow.smtp_user,
-          smtpPass: openSecret(settingsRow.smtp_pass),
+          smtpPass: openSecret(settingsRow.smtp_pass, secretOwnerForBusiness(businessId)),
           isActive: Boolean(settingsRow.is_active),
         }
       : null,

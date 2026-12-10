@@ -109,6 +109,10 @@ export function openBusinessDatabase(directoryKey: string, options: { create?: b
     const sqlite = new Database(paths.database, { timeout: 5000, fileMustExist: external });
     try {
     applyStandardSqlitePragmas(sqlite);
+    // Business files can come from an uploaded backup: functions in its schema
+    // (triggers, views, CHECK and DEFAULT expressions, indexes) may only be
+    // built-in innocuous ones, never application-defined or side-effecting ones.
+    sqlite.pragma("trusted_schema = OFF");
     if (external) {
       if (!readMigrationState(sqlite, businessMigrations, `business database ${directoryKey}`).current) throw new Error("Business migrations are pending.");
     } else migrateBusinessDatabase(sqlite, `business database ${directoryKey}`);
@@ -126,86 +130,115 @@ export function openBusinessDatabase(directoryKey: string, options: { create?: b
   return { sqlite: conn.sqlite, db: conn.db, paths: conn.paths };
 }
 
-const resolveBusinessDbAccess = cache((businessId: string, userId?: string) => {
-  if (userId) {
-    const row = getSystemDb()
-      .select({ business: businesses, membership: memberships })
-      .from(businesses)
-      .innerJoin(
-        memberships,
-        and(eq(memberships.businessId, businesses.id), eq(memberships.userId, userId)),
-      )
-      .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
-      .get();
-
-    const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
-    const isSuper = Boolean(user?.isSuperAdmin);
-    if (!user || (user.status === "suspended" && !isSuper)) throw new Error("BUSINESS_ACCESS_DENIED");
-
-    if (!row) {
-      if (isSuper) {
-        const b = getSystemDb()
-          .select()
-          .from(businesses)
-          .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
-          .get();
-        if (b) {
-          return {
-            directoryKey: b.directoryKey,
-            business: b,
-            membership: {
-              id: `super-admin-${userId}-${businessId}`,
-              businessId,
-              userId,
-              role: "administrator" as const,
-              modulesJson: JSON.stringify([...moduleKeys]),
-              createdAt: b.createdAt,
-            },
-          };
-        }
-      }
-      throw new Error("BUSINESS_ACCESS_DENIED");
-    }
-
-    if (row.business.status === "suspended" && !isSuper) {
-      throw new Error("BUSINESS_SUSPENDED");
-    }
-    // A business whose owner's account is suspended is closed to its team too.
-    if (!isSuper && row.business.ownerUserId && row.business.ownerUserId !== userId) {
-      const owner = getSystemDb().select({ status: users.status, isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, row.business.ownerUserId)).get();
-      if (owner && !owner.isSuperAdmin && owner.status === "suspended") throw new Error("BUSINESS_SUSPENDED");
-    }
-
-    return {
-      directoryKey: row.business.directoryKey,
-      business: row.business,
-      membership: isSuper
-        ? {
-            ...row.membership,
-            role: "administrator" as const,
-            modulesJson: JSON.stringify([...moduleKeys]),
-          }
-        : row.membership,
-    };
-  }
-
-  const b = getSystemDb()
-    .select()
+/**
+ * Resolves the business a signed-in person may open: a member whose membership
+ * is not suspended (or the platform admin), of an active, non-archived business
+ * whose owner's account is not suspended.
+ */
+const resolveBusinessDbAccess = cache((businessId: string, userId: string) => {
+  if (!userId) throw new Error("BUSINESS_ACCESS_DENIED");
+  const row = getSystemDb()
+    .select({ business: businesses, membership: memberships })
     .from(businesses)
+    .innerJoin(
+      memberships,
+      and(eq(memberships.businessId, businesses.id), eq(memberships.userId, userId)),
+    )
     .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
     .get();
 
-  if (!b) throw new Error("BUSINESS_NOT_FOUND");
-  return { directoryKey: b.directoryKey, business: b, membership: null as any };
+  const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
+  const isSuper = Boolean(user?.isSuperAdmin);
+  if (!user || (user.status === "suspended" && !isSuper)) throw new Error("BUSINESS_ACCESS_DENIED");
+
+  if (!row) {
+    if (isSuper) {
+      const b = getSystemDb()
+        .select()
+        .from(businesses)
+        .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
+        .get();
+      if (b) {
+        return {
+          directoryKey: b.directoryKey,
+          business: b,
+          membership: {
+            id: `super-admin-${userId}-${businessId}`,
+            businessId,
+            userId,
+            role: "administrator" as const,
+            modulesJson: JSON.stringify([...moduleKeys]),
+            createdAt: b.createdAt,
+          },
+        };
+      }
+    }
+    throw new Error("BUSINESS_ACCESS_DENIED");
+  }
+
+  // Suspended from this business by one of its administrators.
+  if (row.membership.status === "suspended" && !isSuper) throw new Error("BUSINESS_ACCESS_DENIED");
+  if (row.business.status === "suspended" && !isSuper) {
+    throw new Error("BUSINESS_SUSPENDED");
+  }
+  // A business whose owner's account is suspended is closed to its team too.
+  if (!isSuper && row.business.ownerUserId && row.business.ownerUserId !== userId) {
+    const owner = getSystemDb().select({ status: users.status, isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, row.business.ownerUserId)).get();
+    if (owner && !owner.isSuperAdmin && owner.status === "suspended") throw new Error("BUSINESS_SUSPENDED");
+  }
+
+  return {
+    directoryKey: row.business.directoryKey,
+    business: row.business,
+    membership: isSuper
+      ? {
+          ...row.membership,
+          role: "administrator" as const,
+          modulesJson: JSON.stringify([...moduleKeys]),
+        }
+      : row.membership,
+  };
 });
 
-export function getBusinessDb(businessId: string, userId?: string) {
+/**
+ * The business database for a signed-in person, after checking that they may
+ * open it (membership, suspensions, archive). Every user-facing read and write
+ * goes through here; background work uses `getBusinessDbForSystem`.
+ */
+export function getBusinessDb(businessId: string, userId: string) {
   const resolved = resolveBusinessDbAccess(businessId, userId);
   return {
     ...openBusinessDatabase(resolved.directoryKey),
     business: resolved.business,
     membership: resolved.membership,
   };
+}
+
+/**
+ * The business database for work no person is doing right now (background
+ * jobs, maintenance). No membership check: callers must decide themselves
+ * whether the business should be touched (see `isBusinessRunnable`).
+ */
+export function getBusinessDbForSystem(businessId: string) {
+  const b = getSystemDb()
+    .select()
+    .from(businesses)
+    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
+    .get();
+  if (!b || b.status === "trash") throw new Error("BUSINESS_NOT_FOUND");
+  return { ...openBusinessDatabase(b.directoryKey), business: b };
+}
+
+/**
+ * Whether background work may run for a business: the same rules as opening
+ * it — not archived, not suspended (or in the trash), and its owner's account
+ * not suspended.
+ */
+export function isBusinessRunnable(business: { archived: boolean; status: string; ownerUserId: string | null }) {
+  if (business.archived || business.status !== "active") return false;
+  if (!business.ownerUserId) return true;
+  const owner = getSystemDb().select({ status: users.status, isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, business.ownerUserId)).get();
+  return !owner || owner.isSuperAdmin || owner.status !== "suspended";
 }
 
 export function closeBusinessConnection(directoryKey: string) {

@@ -9,8 +9,8 @@ import {
   DEFAULT_TEMPLATES,
 } from "./email-template-types";
 
-export function listEmailTemplates(businessId: string): EmailTemplate[] {
-  const { sqlite } = getBusinessDb(businessId);
+export function listEmailTemplates(businessId: string, userId: string): EmailTemplate[] {
+  const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite
     .prepare(
       `SELECT id, document_type, name, subject, body, created_at, updated_at
@@ -20,8 +20,8 @@ export function listEmailTemplates(businessId: string): EmailTemplate[] {
     .all() as EmailTemplate[];
 }
 
-export function getEmailTemplate(businessId: string, documentType: string): EmailTemplate | null {
-  const { sqlite } = getBusinessDb(businessId);
+export function getEmailTemplate(businessId: string, userId: string, documentType: string): EmailTemplate | null {
+  const { sqlite } = getBusinessDb(businessId, userId);
   const snake = documentType.replace(/-/g, "_");
   const kebab = documentType.replace(/_/g, "-");
   return (
@@ -42,7 +42,7 @@ export function saveEmailTemplate(
 ): EmailTemplate {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const existing = getEmailTemplate(businessId, documentType);
+  const existing = getEmailTemplate(businessId, userId, documentType);
   const def = SUPPORTED_TEMPLATE_TYPES.find((t) => t.type === documentType || t.type === documentType.replace(/-/g, "_"));
   const name = input.name || def?.name || documentType;
   const now = new Date().toISOString();
@@ -53,7 +53,7 @@ export function saveEmailTemplate(
        SET subject = ?, body = ?, name = ?, updated_at = ?
        WHERE id = ?`
     ).run(input.subject, input.body, name, now, existing.id);
-    return getEmailTemplate(businessId, documentType)!;
+    return getEmailTemplate(businessId, userId, documentType)!;
   } else {
     const id = randomUUID();
     const docType = documentType.replace(/-/g, "_");
@@ -61,7 +61,7 @@ export function saveEmailTemplate(
       `INSERT INTO email_templates (id, document_type, name, subject, body, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).run(id, docType, name, input.subject, input.body, now, now);
-    return getEmailTemplate(businessId, documentType)!;
+    return getEmailTemplate(businessId, userId, documentType)!;
   }
 }
 

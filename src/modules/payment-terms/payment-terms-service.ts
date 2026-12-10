@@ -14,8 +14,8 @@ export type PaymentTerm = {
   updated_at: string;
 };
 
-export function listPaymentTerms(businessId: string): PaymentTerm[] {
-  const { sqlite } = getBusinessDb(businessId);
+export function listPaymentTerms(businessId: string, userId: string): PaymentTerm[] {
+  const { sqlite } = getBusinessDb(businessId, userId);
   return sqlite
     .prepare(
       `SELECT id, name, days, is_eom, is_default, is_active, created_at, updated_at
@@ -25,8 +25,8 @@ export function listPaymentTerms(businessId: string): PaymentTerm[] {
     .all() as PaymentTerm[];
 }
 
-function getPaymentTerm(businessId: string, id: string): PaymentTerm | null {
-  const { sqlite } = getBusinessDb(businessId);
+function getPaymentTerm(businessId: string, userId: string, id: string): PaymentTerm | null {
+  const { sqlite } = getBusinessDb(businessId, userId);
   return (
     (sqlite
       .prepare(
@@ -38,8 +38,8 @@ function getPaymentTerm(businessId: string, id: string): PaymentTerm | null {
   );
 }
 
-function getDefaultPaymentTerm(businessId: string): PaymentTerm | null {
-  const { sqlite } = getBusinessDb(businessId);
+function getDefaultPaymentTerm(businessId: string, userId: string): PaymentTerm | null {
+  const { sqlite } = getBusinessDb(businessId, userId);
   return (
     (sqlite
       .prepare(
@@ -88,7 +88,7 @@ export function createPaymentTerm(
   });
 
   tx();
-  return getPaymentTerm(businessId, id)!;
+  return getPaymentTerm(businessId, userId, id)!;
 }
 
 export function updatePaymentTerm(
@@ -105,7 +105,7 @@ export function updatePaymentTerm(
 ): PaymentTerm {
   assertMutationPermission(businessId, userId, "settings", "edit");
   const { sqlite } = getBusinessDb(businessId, userId);
-  const existing = getPaymentTerm(businessId, id);
+  const existing = getPaymentTerm(businessId, userId, id);
   if (!existing) {
     throw new Error("Payment term not found.");
   }
@@ -133,7 +133,7 @@ export function updatePaymentTerm(
   });
 
   tx();
-  return getPaymentTerm(businessId, id)!;
+  return getPaymentTerm(businessId, userId, id)!;
 }
 
 export function deletePaymentTerm(businessId: string, userId: string, id: string): void {
@@ -187,9 +187,9 @@ export function calculateDueDate(
  * Days from `fromIso` to the due date under a payment term: the given term
  * (a form default) when it is active, else the business's default term.
  */
-export function defaultPaymentTermDays(businessId: string, fromIso: string, termId?: string): number | null {
-  const chosen = termId ? listPaymentTerms(businessId).find((row) => row.id === termId && row.is_active) : undefined;
-  const term = chosen ?? getDefaultPaymentTerm(businessId);
+export function defaultPaymentTermDays(businessId: string, userId: string, fromIso: string, termId?: string): number | null {
+  const chosen = termId ? listPaymentTerms(businessId, userId).find((row) => row.id === termId && row.is_active) : undefined;
+  const term = chosen ?? getDefaultPaymentTerm(businessId, userId);
   if (!term || !term.is_active) return null;
   const days = Number(term.days) || 0;
   if (!term.is_eom) return days;

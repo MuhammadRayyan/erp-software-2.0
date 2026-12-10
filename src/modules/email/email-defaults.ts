@@ -98,7 +98,7 @@ export function buildDocumentEmailDefaults(
   const type = options.templateType || resolveTemplateType(ctx.documentName);
   let template: { subject: string; body: string } | null = null;
   try {
-    template = getEmailTemplate(options.businessId, type);
+    template = getEmailTemplate(options.businessId, options.userId, type);
   } catch {
     template = null;
   }

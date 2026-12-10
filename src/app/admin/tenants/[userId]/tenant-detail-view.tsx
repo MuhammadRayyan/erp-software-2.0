@@ -43,7 +43,8 @@ function LimitsSection({ details }: { details: TenantDetails }) {
     const result = await updateTenantQuotasAction(details.user.id, { maxBusinesses: b, maxUsers: u });
     setPending(false);
     if (result.error) return toast.error(result.error);
-    toast.success("Limits saved.");
+    if (result.belowUsage) toast.warning("Limits saved. The account already uses more than this; nothing is removed.");
+    else toast.success("Limits saved.");
     router.refresh();
   }
 

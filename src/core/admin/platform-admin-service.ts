@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { getSystemDb, getSystemSqlite } from "@/core/db/system";
-import { authAccounts, businesses, sessions, systemLogs, users, userSettings } from "@/core/db/system-schema";
+import { authAccounts, businesses, sessions, users, userSettings } from "@/core/db/system-schema";
+import { recordAuditEvent, recordAuditEventOrLog, withAuditEvent } from "./audit-service";
 import { generateInvitationLink, revokeUserSignInLinks, userHasPassword } from "@/core/permissions/invitation-service";
 import { sendAccountWelcomeEmail } from "@/modules/email/system-email-service";
 import { isPlatformEmailLive } from "./tenant-service";
@@ -21,12 +22,6 @@ function requirePlatformAdmin(userId: string) {
   return user;
 }
 
-function log(message: string, userId: string, level: "info" | "warn" = "info") {
-  getSystemDb()
-    .insert(systemLogs)
-    .values({ id: crypto.randomUUID(), level, message, userId, createdAt: new Date().toISOString() })
-    .run();
-}
 
 export type PlatformAdminRow = {
   id: string;
@@ -76,10 +71,21 @@ export async function addPlatformAdmin(raw: z.input<typeof addAdminSchema>, admi
   if (existing) {
     if (existing.isSuperAdmin) throw new Error("This person is already a platform admin.");
     if (existing.status === "suspended") throw new Error("This account is suspended. Reactivate it first.");
-    db.update(users).set({ isSuperAdmin: true, updatedAt: new Date() }).where(eq(users.id, existing.id)).run();
+    withAuditEvent(
+      {
+        action: "platform_admin.added",
+        actorUserId: adminUserId,
+        actorKind: "platform_admin",
+        targetType: "user",
+        targetId: existing.id,
+        metadata: { targetEmail: existing.email, promotedExistingUser: true, by: caller.email },
+      },
+      () => {
+        db.update(users).set({ isSuperAdmin: true, updatedAt: new Date() }).where(eq(users.id, existing.id)).run();
+      },
+    );
     // Any link issued before the promotion (e.g. a business invite) must not open an admin account.
     revokeUserSignInLinks(existing.id);
-    log(`Platform admin access granted to existing user '${existing.name}' (${existing.email}) by ${caller.email}`, adminUserId, "warn");
     if (userHasPassword(existing.id)) return { id: existing.id, promoted: true as const, emailSent: true, link: null };
     // No password yet: they need a fresh invite to set one.
     const invite = await emailAdminInvite(existing.id);
@@ -106,8 +112,15 @@ export async function addPlatformAdmin(raw: z.input<typeof addAdminSchema>, admi
       })
       .run();
     db.insert(userSettings).values({ userId: id, themeFont: "inter", themeSize: "normal" }).onConflictDoNothing().run();
-  })();
-  log(`Platform admin '${input.name}' (${input.email}) invited by ${caller.email}`, adminUserId, "warn");
+    recordAuditEvent({
+      action: "platform_admin.added",
+      actorUserId: adminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: id,
+      metadata: { targetEmail: input.email, promotedExistingUser: false, by: caller.email },
+    });
+  }).immediate();
   return { id, promoted: false as const, ...(await emailAdminInvite(id)) };
 }
 
@@ -128,7 +141,14 @@ export async function resendPlatformAdminInvite(targetUserId: string, adminUserI
   if (!target?.isSuperAdmin) throw new Error("This person is not a platform admin.");
   if (userHasPassword(target.id)) throw new Error("They've already set their password.");
   const result = await emailAdminInvite(target.id);
-  log(`Platform admin invite ${result.emailSent ? "emailed" : "link created"} for ${target.email} by ${caller.email}`, adminUserId);
+  recordAuditEventOrLog({
+    action: "platform_admin.invite_sent",
+    actorUserId: adminUserId,
+    actorKind: "platform_admin",
+    targetType: "user",
+    targetId: target.id,
+    metadata: { targetEmail: target.email, emailSent: result.emailSent, by: caller.email },
+  });
   return result;
 }
 
@@ -150,8 +170,15 @@ export function removePlatformAdmin(targetUserId: string, adminUserId: string) {
     db.update(users).set({ isSuperAdmin: false, updatedAt: new Date() }).where(eq(users.id, targetUserId)).run();
     // Sign them out so the admin area closes immediately.
     db.delete(sessions).where(eq(sessions.userId, targetUserId)).run();
-  })();
+    recordAuditEvent({
+      action: "platform_admin.removed",
+      actorUserId: adminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: targetUserId,
+      metadata: { targetEmail: target.email, by: caller.email },
+    });
+  }).immediate();
   revokeUserSignInLinks(targetUserId);
-  log(`Platform admin access removed from '${target.name}' (${target.email}) by ${caller.email}`, adminUserId, "warn");
   return { success: true };
 }

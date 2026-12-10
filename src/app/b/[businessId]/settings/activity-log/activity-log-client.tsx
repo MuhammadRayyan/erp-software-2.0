@@ -58,6 +58,7 @@ const ACTION_OPTIONS = [
     label: action[0].toUpperCase() + action.slice(1),
   })),
   { value: "settings_changed", label: "Settings changed" },
+  { value: "viewed", label: "Viewed" },
 ];
 
 const DATE_RANGE_OPTIONS = [
@@ -95,6 +96,7 @@ const ENTITY_TYPE_OPTIONS = [
   { value: "tax_settings", label: "Tax Settings", description: "Accounting & operations" },
   { value: "custom_field", label: "Custom fields", description: "Accounting & operations" },
   { value: "activity_log_retention", label: "Retention policy", description: "Accounting & operations" },
+  { value: "platform_admin_access", label: "Platform admin", description: "Accounting & operations" },
 ];
 
 const ACTION_BADGES: Record<string, { tone: "neutral" | "info" | "warning" | "success" | "danger"; icon: typeof CheckCircle2; label: string }> = {
@@ -107,6 +109,7 @@ const ACTION_BADGES: Record<string, { tone: "neutral" | "info" | "warning" | "su
   imported: { tone: "neutral", icon: Upload, label: "Imported" },
   settings_changed: { tone: "neutral", icon: Settings, label: "Setting" },
   updated: { tone: "warning", icon: RefreshCw, label: "Updated" },
+  viewed: { tone: "info", icon: Shield, label: "Viewed" },
 };
 
 function getActionBadge(action: string) {
@@ -232,6 +235,10 @@ function getEntityDisplayName(entityType: string) {
       return "Custom field";
     case "activity_log_retention":
       return "Retention policy";
+    case "platform_admin_access":
+      return "Platform admin";
+    case "email_settings":
+      return "Email settings";
     default:
       return entityType
         .split("_")

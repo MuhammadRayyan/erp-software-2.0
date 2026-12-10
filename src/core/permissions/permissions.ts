@@ -81,6 +81,12 @@ export const getBusinessAccess = cache((businessId: string, userId: string) => {
     return null;
   }
 
+  // A business administrator suspended this person here: no access at all
+  // (the platform admin is never locked out of a business).
+  if (row && row.membership.status === "suspended" && !isSuper) {
+    return null;
+  }
+
   if (row) {
     const account = resolveBusinessAccount(row.business);
     const isOwner = row.business.ownerUserId === userId;
@@ -129,6 +135,7 @@ export const getBusinessAccess = cache((businessId: string, userId: string) => {
           modulesJson: JSON.stringify([...moduleKeys]),
           requiresApproval: false,
           createdAt: business.createdAt,
+          status: "active" as const,
         },
         isSuperAdmin: true,
         isOwner: business.ownerUserId === userId,

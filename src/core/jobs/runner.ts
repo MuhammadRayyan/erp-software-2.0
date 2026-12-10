@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
-import { openBusinessDatabase } from "@/core/db/business";
+import { isBusinessRunnable, openBusinessDatabase } from "@/core/db/business";
 import { getBusinessPaths } from "@/core/db/paths";
 import { getSystemDb } from "@/core/db/system";
 import { businesses } from "@/core/db/system-schema";
@@ -21,6 +21,10 @@ import { claimDueJobs, completeJob, failJob, nextDueAt, type ClaimedJob } from "
  *   restarts), which does not migrate or keep the file open.
  * - Several Node processes may run it: claims use a lease in an IMMEDIATE
  *   transaction, so a job runs once; an expired lease is picked up again.
+ * - The same rules as opening a business apply: nothing runs for an archived
+ *   or suspended business, or one whose owner's account is suspended. Its jobs
+ *   stay queued (not failed) and run after it is restored, picked up by the
+ *   next scan.
  */
 type JobContext = { sqlite: Database.Database; businessId: string; job: ClaimedJob };
 export type JobHandler = (context: JobContext) => Promise<void> | void;
@@ -66,7 +70,7 @@ export function noteJobEnqueued(businessId: string, runAt: string | number | Dat
 function scanAllBusinesses() {
   state().lastScan = Date.now();
   for (const business of getSystemDb().select().from(businesses).all()) {
-    if (business.status === "trash") continue;
+    if (!isBusinessRunnable(business)) continue;
     const file = getBusinessPaths(business.directoryKey).database;
     if (!existsSync(file)) continue;
     let sqlite: Database.Database | null = null;
@@ -85,7 +89,8 @@ function scanAllBusinesses() {
 
 async function runBusiness(businessId: string) {
   const business = getSystemDb().select().from(businesses).where(eq(businesses.id, businessId)).get();
-  if (!business || business.status === "trash") return;
+  // Not claimed, so not failed: the jobs wait until the business may run again.
+  if (!business || !isBusinessRunnable(business)) return;
   const { sqlite } = openBusinessDatabase(business.directoryKey);
   const { owner, handlers } = state();
   // Only claim kinds this process can run (handlers register at startup).

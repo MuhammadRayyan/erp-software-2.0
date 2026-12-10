@@ -12,10 +12,12 @@ import { closeBusinessConnection, getBusinessDb, openBusinessDatabase } from "@/
 import { sqliteTableExists, validateSqliteSchema } from "@/core/db/migrations/schema-validation";
 import { getBusinessPaths, makeScratchDirectory } from "@/core/db/paths";
 import { enforceReferenceSchemaObjects } from "@/core/db/schema-objects";
-import { businesses, memberships } from "@/core/db/system-schema";
+import { businesses } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
 import { runInWorker } from "@/core/workers/run-in-worker";
-import { getBusinessForUser } from "./business-service";
+import { assertBusinessQuota, getBusinessForUser, insertBusinessWithQuota } from "./business-service";
+import { findBusinessTableDrift } from "./backup-schema";
+import { recordAuditEvent } from "@/core/admin/audit-service";
 import { sanitizeRestoredEInvoicing } from "@/modules/einvoicing/restore-sanitizer";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import {
@@ -129,11 +131,23 @@ export async function createBusinessBackupStream(
   businessId: string,
   userId: string,
   signal?: AbortSignal,
+  options?: { ip?: string | null },
 ): Promise<{ stream: ReadableStream<Uint8Array>; filename: string }> {
   assertBusinessAdministrator(businessId, userId);
   const access = getBusinessForUser(businessId, userId);
   if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
   const context = getBusinessDb(businessId, userId);
+  // A backup is the whole business leaving the system: recorded before any byte
+  // is produced, and no record means no download.
+  recordAuditEvent({
+    action: "business.backup_downloaded",
+    actorUserId: userId,
+    businessId,
+    targetType: "business",
+    targetId: businessId,
+    ip: options?.ip,
+    metadata: { businessName: access.business.name },
+  });
   const temporaryDatabase = path.join(context.paths.directory, `.backup-${randomUUID()}.sqlite`);
 
   try {
@@ -214,6 +228,8 @@ export async function inspectBusinessBackupArchive(buffer: ArrayBuffer | Buffer)
 
 export async function importBusinessBackup(buffer: ArrayBuffer | Buffer, userId: string) {
   assertActiveUser(userId);
+  // Fail fast; the authoritative check runs again in the insert transaction.
+  assertBusinessQuota(userId);
   const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
   if (buffer.byteLength > MAX_BACKUP_BYTES) {
     throw new Error("Backup file exceeds maximum allowed size of 50 MB.");
@@ -283,6 +299,12 @@ export async function importBusinessBackup(buffer: ArrayBuffer | Buffer, userId:
   try {
     const context = openBusinessDatabase(directoryKey, { create: true });
     enforceReferenceSchemaObjects(context.sqlite);
+    // After migrating to this release, every table, column and index must be
+    // exactly the application's: nothing extra rides in with an upload.
+    const drift = findBusinessTableDrift(context.sqlite);
+    if (drift.length > 0) {
+      throw new Error(`This backup's database does not match the application schema (${drift.slice(0, 5).join("; ")}${drift.length > 5 ? `; and ${drift.length - 5} more` : ""}).`);
+    }
     context.sqlite.prepare("SELECT 1 FROM customers LIMIT 1").all();
     if (manifest.formatVersion === 2) {
       const restoredBase = context.sqlite.prepare(`
@@ -297,6 +319,12 @@ export async function importBusinessBackup(buffer: ArrayBuffer | Buffer, userId:
     context.sqlite.prepare("UPDATE activity_logs SET business_id = ?").run(id);
     context.sqlite.prepare("UPDATE activity_log_settings SET business_id = ?").run(id);
     const einvoicing = sanitizeRestoredEInvoicing(context.sqlite, id);
+    // A stored mail password never moves to another business: it was sealed for
+    // the original one (or, if older, could be another tenant's). Email is
+    // switched off until the password is entered again.
+    const smtpPasswordRemoved = context.sqlite
+      .prepare("UPDATE email_settings SET smtp_pass = NULL, is_active = 0 WHERE smtp_pass IS NOT NULL AND smtp_pass <> ''")
+      .run().changes > 0;
     for (const [name, entry] of Object.entries(zip.files)) {
       if (entry.dir) continue;
       if (name === "manifest.json" || name === "business.sqlite") continue;
@@ -328,26 +356,29 @@ export async function importBusinessBackup(buffer: ArrayBuffer | Buffer, userId:
       budget.consume(attachment.length);
       writeFileSync(destination, attachment);
     }
-    getSystemDb().transaction((tx) => {
-      tx.insert(businesses)
-        .values({
-          id,
-          name: `${manifest.originalBusinessName} (Imported)`,
-          country: manifest.formatVersion === 2 ? manifest.country : "United Arab Emirates",
-          currency: manifest.formatVersion === 2 ? manifest.baseCurrencyCode : "AED",
-          financialYearStartMonth: manifest.formatVersion === 2 ? manifest.financialYearStartMonth : 1,
-          directoryKey,
-          archived: false,
-          ownerUserId: userId,
-          createdAt: now,
-          updatedAt: now,
-          lastOpenedAt: now,
-        })
-        .run();
-      tx.insert(memberships)
-        .values({ id: randomUUID(), businessId: id, userId, role: "administrator", modulesJson: "[]", createdAt: now })
-        .run();
-    });
+    insertBusinessWithQuota(
+      {
+        id,
+        name: `${manifest.originalBusinessName} (Imported)`,
+        country: manifest.formatVersion === 2 ? manifest.country : "United Arab Emirates",
+        currency: manifest.formatVersion === 2 ? manifest.baseCurrencyCode : "AED",
+        financialYearStartMonth: manifest.formatVersion === 2 ? manifest.financialYearStartMonth : 1,
+        directoryKey,
+        createdAt: now,
+      },
+      userId,
+      { action: "business.backup_imported", metadata: { originalBusinessName: manifest.originalBusinessName, exportedAt: manifest.exportedAt } },
+    );
+    if (smtpPasswordRemoved) {
+      recordActivity(id, {
+        userId,
+        action: "settings_changed",
+        entityType: "email_settings",
+        entityId: "default",
+        summary: "Restored from a backup: the saved email password was removed and email switched off. Enter the password again in Settings → Email.",
+        sqlite: context.sqlite,
+      });
+    }
     recordActivity(id, {
       userId,
       action: "settings_changed",

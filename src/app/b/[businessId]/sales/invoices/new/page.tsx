@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
+import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
@@ -52,7 +53,7 @@ export default async function NewInvoicePage({
   const customers = listCustomers(businessId, user.id);
   const salesAccounts = getSalesAccountOptions(businessId, user.id);
   const taxCodes = getActiveTaxCodes(businessId, user.id).filter(
-    (code) => code.vatCategory && ["sales", "both"].includes(code.direction),
+    (code) => code.vatCategory && taxCodeUsableFor(code, "sales"),
   );
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
@@ -107,7 +108,7 @@ export default async function NewInvoicePage({
     ? Number(rawCustTerms)
     : !formDefaults.defaultPaymentTermId && rawDefTerms !== null && rawDefTerms !== undefined
       ? Number(rawDefTerms)
-      : (defaultPaymentTermDays(businessId, today, formDefaults.defaultPaymentTermId) ?? 30);
+      : (defaultPaymentTermDays(businessId, user.id, today, formDefaults.defaultPaymentTermId) ?? 30);
   const due = addDaysIso(today, termDays);
   const defaultTaxCode =
     (formDefaults.defaultTaxCodeId ? taxCodes.find((t) => t.id === formDefaults.defaultTaxCodeId) : undefined) ??

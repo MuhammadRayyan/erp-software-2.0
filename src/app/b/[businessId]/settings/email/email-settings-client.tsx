@@ -111,7 +111,10 @@ export function EmailSettingsClient({
 
   const provider = getEmailProvider(draft.providerId);
   const configured = isConfigured(settings);
-  const hasSavedPassword = Boolean(settings.hasPassword);
+  // A saved password only carries over to the same mail server and sign-in name.
+  const hasSavedPassword = Boolean(settings.hasPassword)
+    && draft.host.trim().toLowerCase() === (settings.smtpHost ?? "").trim().toLowerCase()
+    && signInName(draft) === (settings.smtpUser ?? "").trim();
 
   const update = (patch: Partial<Draft>) => {
     setDraft((current) => ({ ...current, ...patch }));

@@ -10,6 +10,7 @@ import { AppShell } from "@/components/app-shell/app-shell";
 import { requireUser } from "@/core/auth/session";
 import { touchBusiness } from "@/core/businesses/business-service";
 import { recordSuperAdminBusinessVisit } from "@/core/admin/tenant-service";
+import { clientIpFromHeaders } from "@/core/auth/client-ip";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { moduleForBusinessPath } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
@@ -67,7 +68,8 @@ export default async function BusinessLayout({ children, params }: { children: R
   // Platform admin opening someone else's business (not as a member): show a bar and log the visit.
   const viewingAsAdmin = isSuper && !access.isOwner && access.membership.id.startsWith("super-admin-");
   if (viewingAsAdmin) {
-    recordSuperAdminBusinessVisit(businessId, access.business.name, { id: user.id, email: user.email });
+    // Recorded in the audit trail and in this business's activity log (once per 30 minutes).
+    recordSuperAdminBusinessVisit(businessId, access.business.name, { id: user.id, email: user.email }, { ip: clientIpFromHeaders(headersList) });
   }
   const owner = viewingAsAdmin && access.business.ownerUserId
     ? getSystemDb().select({ id: users.id, name: users.name }).from(users).where(eq(users.id, access.business.ownerUserId)).get()

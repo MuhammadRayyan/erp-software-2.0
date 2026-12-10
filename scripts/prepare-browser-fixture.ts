@@ -19,7 +19,6 @@ getSystemSqlite().prepare("UPDATE user SET is_super_admin = 1 WHERE id = ?").run
 const secondary = createBusiness(
   { name: "Abu Dhabi Branch LLC", country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 },
   fixture.admin.id,
-  { enforceQuota: false },
 );
 const secondarySqlite = getBusinessDb(secondary.id, fixture.admin.id).sqlite;
 const accountNow = new Date().toISOString();

@@ -100,6 +100,8 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // Check preview PDF endpoint directly
     const previewRes = await page.request.post(`/api/businesses/${businessId}/document-templates/preview-pdf`, {
+      // State-changing API routes accept only the app's own origin (a browser fetch sends it).
+      headers: { origin: new URL(page.url()).origin },
       data: {
         documentType: 'sales-invoice',
         variant: 'modern',

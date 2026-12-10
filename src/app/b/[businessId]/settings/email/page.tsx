@@ -94,7 +94,7 @@ export default async function EmailSettingsPage({ params }: { params: Promise<{ 
         ) : null}
         <EmailTemplateManager
           businessId={businessId}
-          initialTemplates={listEmailTemplates(businessId)}
+          initialTemplates={listEmailTemplates(businessId, user.id)}
           currency={access.business.currency}
           businessName={access.business.name}
         />

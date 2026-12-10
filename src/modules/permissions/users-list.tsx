@@ -107,22 +107,14 @@ function AddUserDialog({
     if (result.error || !result.data) return setError(result.error ?? "Could not add the user.");
     const data = result.data;
     router.refresh();
-    if (data.status === "registered") {
-      toast.success(`${clean} now has access.`);
-      setOpen(false);
-      reset();
-      return;
-    }
+    // The reply is the same whether or not the email already has an account.
     const emailFailed = Boolean(data.emailDelivery && !data.emailDelivery.success);
-    if (data.inviteUrl && (!sendEmail || emailFailed)) {
-      if (emailFailed) toast.warning(`Email not sent: ${data.emailDelivery?.error || "email isn't set up"}. Share the setup link instead.`);
+    if (!sendEmail && data.inviteUrl) {
       setInviteUrl(data.inviteUrl);
       if (await copyToClipboard(data.inviteUrl)) setCopied(true);
       return;
     }
-    // No link handed back: they also belong to another business, so the invite always goes by email.
     if (emailFailed) toast.error(`Couldn't email the invite: ${data.emailDelivery?.error || "email isn't set up"}.`);
-    else if (!sendEmail) toast.success(`${clean} already has an account elsewhere, so the invite was emailed to them.`);
     else toast.success(`Invite sent to ${clean}.`);
     setOpen(false);
     reset();
@@ -145,7 +137,7 @@ function AddUserDialog({
 
         {inviteUrl ? (
           <div className="mt-4 space-y-4">
-            <p className="text-sm text-muted-foreground">Share this link so they can set their password.</p>
+            <p className="text-sm text-muted-foreground">Share this link with them.</p>
             <div className="flex gap-2">
               <Input readOnly value={inviteUrl} className="font-mono text-xs" aria-label="Setup link" />
               <Button

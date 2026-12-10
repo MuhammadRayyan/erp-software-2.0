@@ -7,9 +7,10 @@ import { z } from "zod";
 import { closeBusinessConnection, getBusinessDb, openBusinessDatabase } from "@/core/db/business";
 import { getBusinessPaths } from "@/core/db/paths";
 import { businesses, memberships, userBusinessPreferences, users } from "@/core/db/system-schema";
-import { getSystemDb } from "@/core/db/system";
+import { getSystemDb, getSystemSqlite } from "@/core/db/system";
 import { moduleKeys } from "@/core/permissions/module-access";
-import { assertBusinessWritable, getBusinessAccess, requireBusinessAdministratorAccess } from "@/core/permissions/permissions";
+import { assertBusinessWritable, requireBusinessAdministratorAccess } from "@/core/permissions/permissions";
+import { recordAuditEvent, withAuditEvent } from "@/core/admin/audit-service";
 import { businessInputSchema, type BusinessInput } from "./business-input";
 import { synchronizeBusinessBaseCurrency } from "@/modules/currency/exchange-rate";
 import {
@@ -61,7 +62,8 @@ export function listBusinessesForUser(
     });
   }
 
-  const conditions = [eq(memberships.userId, userId)];
+  // A membership a business admin suspended opens nothing, so it is not listed.
+  const conditions = [eq(memberships.userId, userId), ne(memberships.status, "suspended")];
   if (!includeArchived) conditions.push(eq(businesses.archived, false));
   return getSystemDb()
     .select({ business: businesses, membership: memberships })
@@ -69,6 +71,19 @@ export function listBusinessesForUser(
     .innerJoin(memberships, eq(memberships.businessId, businesses.id))
     .where(and(...conditions))
     .orderBy(desc(businesses.lastOpenedAt), businesses.name)
+    .all();
+}
+
+/**
+ * Archived businesses the person may manage from /businesses: the ones they
+ * own. (The platform admin manages everyone's from /admin.)
+ */
+export function listArchivedBusinessesForOwner(userId: string) {
+  return getSystemDb()
+    .select()
+    .from(businesses)
+    .where(and(eq(businesses.ownerUserId, userId), eq(businesses.archived, true), ne(businesses.status, "trash")))
+    .orderBy(desc(businesses.updatedAt), businesses.name)
     .all();
 }
 
@@ -98,6 +113,7 @@ export const getBusinessForUser = cache((businessId: string, userId: string) => 
         },
       };
     }
+    if (row.membership.status === "suspended") return undefined;
     return row;
   }
 
@@ -131,6 +147,14 @@ export function canCreateBusinesses(user: { isSuperAdmin?: boolean | null; isTen
   return Boolean(user?.isSuperAdmin || user?.isTenantAdmin);
 }
 
+/** Businesses an owner holds against their limit: every business they own, archived ones included. */
+function countOwnedBusinesses(userId: string) {
+  const row = getSystemSqlite()
+    .prepare(`SELECT COUNT(*) AS n FROM "businesses" WHERE "owner_user_id" = ? AND "status" != 'trash'`)
+    .get(userId) as { n: number };
+  return row.n;
+}
+
 /** Businesses and team members an account owner is using against their limits. */
 export function getAccountUsage(userId: string) {
   const db = getSystemDb();
@@ -148,43 +172,68 @@ export function getAccountUsage(userId: string) {
       .map((m) => m.userId),
   );
   return {
-    businesses: owned.filter((b) => !b.archived).length,
+    // Archived businesses still hold their files and count toward the limit.
+    businesses: owned.length,
+    archivedBusinesses: owned.filter((b) => b.archived).length,
     maxBusinesses: owner.maxBusinesses,
     teamMembers: team.size,
     maxTeamMembers: owner.maxUsers,
   };
 }
 
-/** Platform admin only: bring an archived business back. */
+/** The business row and whether the caller may archive, restore or delete it (its owner or a platform admin). */
+function requireOwnerOrPlatformAdmin(businessId: string, userId: string, verb: string) {
+  const caller = assertActiveUser(userId);
+  const business = getSystemDb().select().from(businesses).where(eq(businesses.id, businessId)).get();
+  if (!business || business.status === "trash") throw new Error("BUSINESS_ACCESS_DENIED");
+  const isSuperAdmin = Boolean(caller.isSuperAdmin);
+  if (!isSuperAdmin) {
+    if (business.ownerUserId !== userId) throw new Error(`Only the business owner can ${verb} this business.`);
+    // An owner who was suspended from their own business has no say over it.
+    const membership = getSystemDb()
+      .select({ status: memberships.status })
+      .from(memberships)
+      .where(and(eq(memberships.businessId, businessId), eq(memberships.userId, userId)))
+      .get();
+    if (membership?.status === "suspended") throw new Error("BUSINESS_ACCESS_DENIED");
+    assertBusinessWritable({ business, isSuperAdmin });
+  }
+  return { business, isSuperAdmin };
+}
+
+/** Bring an archived business back. Its owner or the platform admin. */
 export function unarchiveBusiness(businessId: string, userId: string) {
-  const caller = getSystemDb().select({ isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, userId)).get();
-  if (!caller?.isSuperAdmin) throw new Error("PERMISSION_DENIED: Only the platform admin can restore archived businesses.");
-  getSystemDb()
-    .update(businesses)
-    .set({ archived: false, updatedAt: new Date().toISOString() })
-    .where(eq(businesses.id, businessId))
-    .run();
+  const { business } = requireOwnerOrPlatformAdmin(businessId, userId, "restore");
+  if (!business.archived) return;
+  withAuditEvent(
+    { action: "business.unarchived", actorUserId: userId, businessId, targetType: "business", targetId: businessId, metadata: { businessName: business.name } },
+    () => {
+      getSystemDb()
+        .update(businesses)
+        .set({ archived: false, updatedAt: new Date().toISOString() })
+        .where(eq(businesses.id, businessId))
+        .run();
+    },
+  );
 }
 
 /**
  * Throws (business limit reached) when a non-super-admin already owns their allowed
- * number of businesses. Every path that creates a business for an end user
- * (manual create, backup import, Manager.io import) must call this.
+ * number of businesses. Archived businesses count: they keep their files and can
+ * be restored at any time. Every path that creates a business for an end user
+ * (manual create, backup import, Manager.io import) runs this inside the same
+ * IMMEDIATE transaction as the insert (see `insertBusinessWithQuota`).
  */
 export function assertBusinessQuota(userId: string) {
   const db = getSystemDb();
   const creator = db.select().from(users).where(eq(users.id, userId)).get();
-  if (!creator) throw new Error("ACCOUNT_ACCESS_DENIED: This account is unavailable.");
+  if (!creator || creator.status === "suspended") throw new Error("ACCOUNT_ACCESS_DENIED: This account is unavailable.");
   if (creator.isSuperAdmin) return;
   // Team members work inside their account's businesses; only account owners create new ones.
   if (!canCreateBusinesses(creator)) {
     throw new Error("Only the account owner can create businesses. Ask them to give you access to the business you need.");
   }
-  const existingCount = db
-    .select()
-    .from(businesses)
-    .where(and(eq(businesses.ownerUserId, userId), ne(businesses.status, "trash"), eq(businesses.archived, false)))
-    .all().length;
+  const existingCount = countOwnedBusinesses(userId);
   const maxAllowed = creator.maxBusinesses ?? 3;
   if (existingCount >= maxAllowed) {
     throw new Error(
@@ -193,55 +242,100 @@ export function assertBusinessQuota(userId: string) {
   }
 }
 
+export type NewBusinessRow = {
+  id: string;
+  name: string;
+  country: string;
+  currency: string;
+  financialYearStartMonth: number;
+  directoryKey: string;
+  createdAt: string;
+};
+
+/**
+ * Inserts a new business owned by `userId` (with their administrator
+ * membership) and its audit event, re-checking the business limit inside one
+ * IMMEDIATE system transaction. Concurrent creates or imports by the same
+ * owner — in this process, a worker thread or another process — serialise on
+ * the system database's write lock, so the limit cannot be overshot.
+ */
+export function insertBusinessWithQuota(
+  row: NewBusinessRow,
+  userId: string,
+  audit: { action: "business.created" | "business.backup_imported" | "business.manager_imported"; ip?: string | null; metadata?: Record<string, unknown> },
+) {
+  const sqlite = getSystemSqlite();
+  const db = getSystemDb();
+  sqlite.transaction(() => {
+    assertBusinessQuota(userId);
+    db.insert(businesses)
+      .values({
+        id: row.id,
+        name: row.name,
+        country: row.country,
+        currency: row.currency,
+        financialYearStartMonth: row.financialYearStartMonth,
+        directoryKey: row.directoryKey,
+        archived: false,
+        status: "active",
+        ownerUserId: userId,
+        createdAt: row.createdAt,
+        updatedAt: row.createdAt,
+        lastOpenedAt: row.createdAt,
+      })
+      .run();
+    db.insert(memberships)
+      .values({
+        id: randomUUID(),
+        businessId: row.id,
+        userId,
+        role: "administrator",
+        modulesJson: "[]",
+        createdAt: row.createdAt,
+      })
+      .run();
+    recordAuditEvent({
+      action: audit.action,
+      actorUserId: userId,
+      businessId: row.id,
+      targetType: "business",
+      targetId: row.id,
+      ip: audit.ip,
+      metadata: { businessName: row.name, ...audit.metadata },
+    });
+  }).immediate();
+}
+
 export function createBusiness(
   input: BusinessInput,
   userId: string,
-  options?: { enforceQuota?: boolean }
+  options?: { auditAction?: "business.created" | "business.manager_imported"; ip?: string | null },
 ) {
   assertActiveUser(userId);
   const data = businessInputSchema.parse(input);
+  // Fail fast before any file is written; the authoritative check runs again
+  // inside the insert transaction.
+  assertBusinessQuota(userId);
   const id = randomUUID();
   const directoryKey = randomUUID();
   const now = new Date().toISOString();
   const paths = getBusinessPaths(directoryKey);
 
-  const db = getSystemDb();
-  const creator = db.select().from(users).where(eq(users.id, userId)).get();
-  if (options?.enforceQuota) assertBusinessQuota(userId);
-
   try {
     const context = openBusinessDatabase(directoryKey, { create: true });
-    db.transaction((tx) => {
-      tx.insert(businesses)
-        .values({
-          id,
-          name: data.name,
-          country: data.country,
-          currency: data.currency,
-          financialYearStartMonth: data.financialYearStartMonth,
-          directoryKey,
-          archived: false,
-          status: "active",
-          ownerUserId: userId,
-          createdAt: now,
-          updatedAt: now,
-          lastOpenedAt: now,
-        })
-        .run();
-      tx.insert(memberships)
-        .values({
-          id: randomUUID(),
-          businessId: id,
-          userId,
-          role: "administrator",
-          modulesJson: "[]",
-          createdAt: now,
-        })
-        .run();
-      if (creator && !creator.isTenantAdmin && !creator.isSuperAdmin) {
-        tx.update(users).set({ isTenantAdmin: true }).where(eq(users.id, userId)).run();
-      }
-    });
+    insertBusinessWithQuota(
+      {
+        id,
+        name: data.name,
+        country: data.country,
+        currency: data.currency,
+        financialYearStartMonth: data.financialYearStartMonth,
+        directoryKey,
+        createdAt: now,
+      },
+      userId,
+      { action: options?.auditAction ?? "business.created", ip: options?.ip },
+    );
     synchronizeBusinessBaseCurrency(context.sqlite, data.currency);
   } catch (error) {
     closeBusinessConnection(directoryKey);
@@ -261,24 +355,30 @@ export function touchBusiness(businessId: string, userId: string) {
   if (now - lastTouch < TOUCH_INTERVAL_MS) return;
 
   if (!getBusinessForUser(businessId, userId)) throw new Error("BUSINESS_ACCESS_DENIED");
-  
+
   getSystemDb()
     .update(businesses)
     .set({ lastOpenedAt: new Date(now).toISOString() })
     .where(eq(businesses.id, businessId))
     .run();
-    
+
   touchCache.set(businessId, now);
 }
 
 export function renameBusiness(businessId: string, userId: string, name: string) {
-  requireBusinessAdministratorAccess(businessId, userId);
+  const access = requireBusinessAdministratorAccess(businessId, userId);
   const nextName = z.string().trim().min(2).max(100).parse(name);
-  getSystemDb()
-    .update(businesses)
-    .set({ name: nextName, updatedAt: new Date().toISOString() })
-    .where(eq(businesses.id, businessId))
-    .run();
+  if (nextName === access.business.name) return;
+  withAuditEvent(
+    { action: "business.renamed", actorUserId: userId, businessId, targetType: "business", targetId: businessId, metadata: { from: access.business.name, to: nextName, businessName: nextName } },
+    () => {
+      getSystemDb()
+        .update(businesses)
+        .set({ name: nextName, updatedAt: new Date().toISOString() })
+        .where(eq(businesses.id, businessId))
+        .run();
+    },
+  );
 }
 
 export function archiveBusiness(businessId: string, userId: string) {
@@ -287,29 +387,46 @@ export function archiveBusiness(businessId: string, userId: string) {
   if (access.business.ownerUserId !== userId && !access.isSuperAdmin) {
     throw new Error("Only the business owner can archive this business.");
   }
-  getSystemDb()
-    .update(businesses)
-    .set({ archived: true, updatedAt: new Date().toISOString() })
-    .where(eq(businesses.id, businessId))
-    .run();
+  withAuditEvent(
+    { action: "business.archived", actorUserId: userId, businessId, targetType: "business", targetId: businessId, metadata: { businessName: access.business.name } },
+    () => {
+      getSystemDb()
+        .update(businesses)
+        .set({ archived: true, updatedAt: new Date().toISOString() })
+        .where(eq(businesses.id, businessId))
+        .run();
+    },
+  );
 }
 
-export function deleteBusiness(businessId: string, userId: string) {
-  const access = getBusinessForUser(businessId, userId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
-  const writable = getBusinessAccess(businessId, userId);
-  if (writable) assertBusinessWritable(writable);
-  // Permanent deletion destroys every record and attachment; only the owner
-  // (or a super-admin) may do it, not any administrator the owner invited.
-  const caller = getSystemDb().select({ isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, userId)).get();
-  if (access.business.ownerUserId !== userId && !caller?.isSuperAdmin) {
-    throw new Error("Only the business owner can permanently delete this business.");
+/**
+ * Permanently deletes a business (active or archived): its row, memberships and
+ * files. Only its owner or the platform admin. `confirmName`, when given (the
+ * UI always sends it), must equal the business name.
+ */
+export function deleteBusiness(businessId: string, userId: string, confirmName?: string) {
+  const { business } = requireOwnerOrPlatformAdmin(businessId, userId, "permanently delete");
+  if (confirmName !== undefined && confirmName.trim() !== business.name.trim()) {
+    throw new Error("Type the business name exactly to delete it.");
   }
-  const paths = getBusinessPaths(access.business.directoryKey);
-  closeBusinessConnection(access.business.directoryKey);
-  getSystemDb().delete(businesses).where(eq(businesses.id, businessId)).run();
+  const paths = getBusinessPaths(business.directoryKey);
+  closeBusinessConnection(business.directoryKey);
+  withAuditEvent(
+    {
+      action: "business.deleted",
+      actorUserId: userId,
+      businessId,
+      targetType: "business",
+      targetId: businessId,
+      metadata: { businessName: business.name, ownerUserId: business.ownerUserId, wasArchived: business.archived },
+    },
+    () => {
+      getSystemDb().delete(businesses).where(eq(businesses.id, businessId)).run();
+    },
+  );
   rmSync(paths.directory, { recursive: true, force: true });
 }
+
 
 export type BusinessQuickKpis = {
   liquidBalanceMinor: number;

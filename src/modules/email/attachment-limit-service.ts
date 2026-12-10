@@ -55,8 +55,8 @@ async function announcedMessageSize(host: string, port: number, secure: boolean)
  * what its mail server announces (less the base64 growth of attachments and
  * room for the message) and the provider's published limit (Gmail 25 MB).
  */
-export async function getEmailAttachmentLimit(businessId: string): Promise<EmailAttachmentLimit> {
-  const settings = getEmailSettings(businessId);
+export async function getEmailAttachmentLimit(businessId: string, userId: string): Promise<EmailAttachmentLimit> {
+  const settings = getEmailSettings(businessId, userId);
   const business = settings.isActive && settings.smtpHost && settings.smtpPort;
   const host = business ? settings.smtpHost! : process.env.SMTP_HOST || null;
   if (!host) return { maxBytes: DEFAULT_ATTACHMENT_LIMIT_BYTES, source: "default" };

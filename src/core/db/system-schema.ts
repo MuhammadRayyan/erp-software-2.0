@@ -118,6 +118,8 @@ export const memberships = sqliteTable(
     modulesJson: text("modules_json").notNull(),
     requiresApproval: integer("requires_approval", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull(),
+    /** Suspended by a business administrator: no access to this business. */
+    status: text("status", { enum: ["active", "suspended"] }).notNull().default("active"),
   },
   (table) => [uniqueIndex("membership_business_user_idx").on(table.businessId, table.userId)],
 );
@@ -168,6 +170,32 @@ export const systemLogs = sqliteTable(
   ],
 );
 
+
+/**
+ * Append-only audit trail (system v11): triggers refuse UPDATE and DELETE.
+ * Write through `recordAuditEvent` in core/admin/audit-service.
+ */
+export const auditEvents = sqliteTable(
+  "audit_events",
+  {
+    id: text("id").primaryKey(),
+    at: text("at").notNull(),
+    actorUserId: text("actor_user_id"),
+    actorKind: text("actor_kind", { enum: ["user", "platform_admin", "system"] }).notNull(),
+    businessId: text("business_id"),
+    action: text("action").notNull(),
+    targetType: text("target_type"),
+    targetId: text("target_id"),
+    ip: text("ip"),
+    metadataJson: text("metadata_json"),
+  },
+  (table) => [
+    index("audit_events_at_idx").on(table.at),
+    index("audit_events_business_idx").on(table.businessId, table.at),
+    index("audit_events_actor_idx").on(table.actorUserId, table.at),
+    index("audit_events_action_idx").on(table.action, table.at),
+  ],
+);
 
 /** Platform-wide settings (key → JSON value) managed by platform admins. */
 export const platformSettings = sqliteTable("platform_settings", {

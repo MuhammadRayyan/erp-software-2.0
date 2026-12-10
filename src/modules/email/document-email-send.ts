@@ -137,7 +137,7 @@ export async function sendDocumentEmail(
 
   if (extraAttachments.length) {
     const total = extraAttachments.reduce((sum, file) => sum + file.data.byteLength, attachment?.data.byteLength ?? 0);
-    const limit = await getEmailAttachmentLimit(businessId);
+    const limit = await getEmailAttachmentLimit(businessId, context.userId);
     if (total > limit.maxBytes) {
       return { error: `The attachments come to ${formatFileSize(total)}; your mail server accepts up to ${formatFileSize(limit.maxBytes)}. Remove some files and send again.` };
     }
@@ -174,7 +174,7 @@ export async function sendDocumentEmail(
     const status: "sent" | "failed" = result.status === "sent" || result.status === "delivered" ? "sent" : "failed";
     let failureReason: string | undefined;
     if (status === "failed") {
-      const settings = getEmailSettings(businessId);
+      const settings = getEmailSettings(businessId, context.userId);
       failureReason = describeSendFailure(result.errorMessage, {
         host: settings.smtpHost ?? "the mail server",
         port: settings.smtpPort ?? 587,

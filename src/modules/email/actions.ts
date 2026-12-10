@@ -1,7 +1,7 @@
 "use server";
 
 import { actionErrorMessage } from "@/lib/action-result";
-import { requireApiAuth } from "@/core/auth/api-auth";
+import { requireActionAuth } from "@/core/auth/api-auth";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { textToEmailHtml } from "./email-layout";
 import { sendDocumentEmail, type SendDocumentEmailResult } from "./document-email-send";
@@ -20,8 +20,8 @@ export async function sendDocumentEmailAction(
 ): Promise<SendDocumentEmailResult> {
   const requiredModule = getDocumentPdfModule(documentType);
   if (!requiredModule) return { error: "Unsupported document type" };
-  const req = new Request("http://localhost/api/dummy", { method: "POST" });
-  const { session, access, error: authError } = await requireApiAuth(req, { businessId, module: requiredModule });
+  // Emailing a document sends it outside the business: the same right as downloading its PDF.
+  const { session, access, error: authError } = await requireActionAuth({ businessId, module: requiredModule, action: "export" });
   if (authError || !session || !access) return { error: "Unauthorized" };
   return sendDocumentEmail(
     { userId: session.user.id, userEmail: session.user.email, businessName: access.business.name, businessCurrency: access.business.currency },
@@ -31,10 +31,9 @@ export async function sendDocumentEmailAction(
 
 /** How much can be attached to an email from this business (asked when the compose window opens). */
 export async function getEmailAttachmentLimitAction(businessId: string): Promise<EmailAttachmentLimit> {
-  const req = new Request("http://localhost/api/dummy", { method: "POST" });
-  const { session, error: authError } = await requireApiAuth(req, { businessId });
+  const { session, error: authError } = await requireActionAuth({ businessId });
   if (authError || !session) return { maxBytes: 0, source: "default" };
-  return getEmailAttachmentLimit(businessId);
+  return getEmailAttachmentLimit(businessId, session.user.id);
 }
 
 export async function saveEmailTemplateAction(
@@ -91,10 +90,10 @@ export async function batchSendDocumentEmailsAction(
   const { getInvoice } = await import("@/modules/sales-invoices/invoice-service");
   const { buildDocumentEmailContext, buildDocumentEmailDefaults } = await import("./email-defaults");
 
-  const req = new Request("http://localhost/api/dummy", { method: "POST" });
-  const { session, access, error: authError } = await requireApiAuth(req, {
+  const { session, access, error: authError } = await requireActionAuth({
     businessId,
     module: "sales",
+    action: "export",
   });
   if (authError || !session || !access) {
     throw new Error("Unauthorized");

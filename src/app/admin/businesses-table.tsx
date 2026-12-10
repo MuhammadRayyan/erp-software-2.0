@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArchiveRestore, ExternalLink, MoreHorizontal, PauseCircle, PlayCircle } from "lucide-react";
+import { ArchiveRestore, ExternalLink, MoreHorizontal, PauseCircle, PlayCircle, Trash2 } from "lucide-react";
 import Link from "@/components/ui/link";
 import { toast } from "@/lib/toast";
 import { ListToolbar, SearchInput, StatusFilterSelect } from "@/components/list-toolbar";
@@ -19,7 +19,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatRelativeOpened } from "@/core/format";
 import type { AdminBusinessSummaryRow } from "@/core/admin/tenant-service";
-import { toggleBusinessSuspensionAction, unarchiveBusinessAction } from "./actions";
+import { deleteArchivedBusinessAction, toggleBusinessSuspensionAction, unarchiveBusinessAction } from "./actions";
+import { DeleteBusinessDialog } from "../businesses/delete-business-dialog";
 
 type Row = AdminBusinessSummaryRow;
 type Filter = "" | "active" | "suspended" | "archived";
@@ -45,6 +46,7 @@ const STATUS_BADGE = {
 function BusinessActions({ row }: { row: Row }) {
   const router = useRouter();
   const [confirm, setConfirm] = useState<null | "suspend" | "reactivate" | "restore">(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const state = statusOf(row);
@@ -59,7 +61,7 @@ function BusinessActions({ row }: { row: Row }) {
     setPending(false);
     if (result.error) return setError(result.error);
     toast.success(
-      confirm === "restore" ? `${row.name} restored.` : confirm === "suspend" ? `${row.name} suspended.` : `${row.name} reactivated.`,
+      confirm === "restore" ? `${row.name} unarchived.` : confirm === "suspend" ? `${row.name} suspended.` : `${row.name} reactivated.`,
     );
     setConfirm(null);
     router.refresh();
@@ -73,7 +75,7 @@ function BusinessActions({ row }: { row: Row }) {
       tone: "danger" as const,
     },
     reactivate: { title: `Reactivate ${row.name}?`, description: "Its users can open it again.", label: "Reactivate", tone: "primary" as const },
-    restore: { title: `Restore ${row.name}?`, description: "It shows up again for its owner and team.", label: "Restore", tone: "primary" as const },
+    restore: { title: `Unarchive ${row.name}?`, description: "It shows up again for its owner and team.", label: "Unarchive", tone: "primary" as const },
   };
   const current = confirm ? copy[confirm] : null;
 
@@ -95,9 +97,15 @@ function BusinessActions({ row }: { row: Row }) {
           )}
           {state !== "archived" && <DropdownMenuSeparator />}
           {state === "archived" ? (
-            <DropdownMenuItem onSelect={() => setConfirm("restore")}>
-              <ArchiveRestore className="size-4" /> Restore from archive
-            </DropdownMenuItem>
+            <>
+              <DropdownMenuItem onSelect={() => setConfirm("restore")}>
+                <ArchiveRestore className="size-4" /> Unarchive
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => setDeleteOpen(true)}>
+                <Trash2 className="size-4" /> Delete permanently
+              </DropdownMenuItem>
+            </>
           ) : state === "active" ? (
             <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => setConfirm("suspend")}>
               <PauseCircle className="size-4" /> Suspend
@@ -109,6 +117,16 @@ function BusinessActions({ row }: { row: Row }) {
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      <DeleteBusinessDialog
+        business={row}
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        onDelete={deleteArchivedBusinessAction}
+        onDeleted={() => {
+          toast.success(`${row.name} deleted.`);
+          router.refresh();
+        }}
+      />
       {current && (
         <ConfirmDialog
           open

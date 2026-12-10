@@ -29,7 +29,7 @@ export default async function DocumentDefaultsPage({ params }: { params: Promise
           {
             value: "payment-terms",
             label: "Payment terms",
-            content: <PaymentTermsManager businessId={businessId} terms={listPaymentTerms(businessId)} />,
+            content: <PaymentTermsManager businessId={businessId} terms={listPaymentTerms(businessId, user.id)} />,
           },
           {
             value: "terms",

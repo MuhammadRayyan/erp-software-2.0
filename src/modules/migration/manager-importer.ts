@@ -480,6 +480,8 @@ export function importManagerBackupToNewBusiness(
       financialYearStartMonth: extracted.business.financialYearStartMonth,
     },
     userId,
+    // Checks the owner's business limit inside the insert transaction.
+    { auditAction: "business.manager_imported" },
   );
 
   // 2. Open new business database connection
