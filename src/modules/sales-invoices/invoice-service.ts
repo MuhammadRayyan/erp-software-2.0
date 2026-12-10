@@ -969,7 +969,7 @@ export function createInvoice(
     }
   }).immediate();
 
-  const formattedTotal = (totals.totalMinor / (10 ** rate.currencyMinorUnit)).toFixed(2);
+  const formattedTotal = minorToCurrencyInput(totals.totalMinor, rate.currencyMinorUnit);
   recordActivity(businessId, {
     userId,
     action: effectiveIntent === "post" ? "posted" : "created",
@@ -1298,7 +1298,7 @@ export function updateInvoice(
     }
   });
 
-  const formattedTotal = (totals.totalMinor / (10 ** rate.currencyMinorUnit)).toFixed(2);
+  const formattedTotal = minorToCurrencyInput(totals.totalMinor, rate.currencyMinorUnit);
   if (beforeSnapshot) {
     const change = describeAmendment(beforeSnapshot, {
       date: data.invoiceDate,

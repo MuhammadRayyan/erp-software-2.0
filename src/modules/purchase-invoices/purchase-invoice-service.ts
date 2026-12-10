@@ -785,7 +785,7 @@ export function savePurchaseInvoice(
     }
   });
 
-  const formattedTotal = (amounts.totalMinor / (10 ** rate.currencyMinorUnit)).toFixed(2);
+  const formattedTotal = minorToCurrencyInput(amounts.totalMinor, rate.currencyMinorUnit);
   if (beforeSnapshot) {
     const change = describeAmendment(beforeSnapshot, {
       date: data.invoiceDate,

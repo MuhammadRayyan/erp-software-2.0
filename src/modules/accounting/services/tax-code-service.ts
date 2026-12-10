@@ -153,8 +153,9 @@ function validateClassification(
   if (["zero_rated", "exempt", "out_of_scope"].includes(category) && rateBasisPoints !== 0) {
     throw new Error("Zero Rated, Exempt, and Out-of-Scope tax codes must use a 0% rate.");
   }
-  if (["reverse_charge", "import"].includes(category) && direction === "sales") {
-    throw new Error("Reverse-Charge and Import tax codes must support Purchases.");
+  // Self-assessed VAT: the buyer accounts for it, so a sale can never carry it.
+  if (["reverse_charge", "import"].includes(category) && direction !== "purchases") {
+    throw new Error("Reverse-charge and import tax codes are for purchases only. Set the direction to Purchases.");
   }
   if (isRecoverable && direction === "sales") {
     throw new Error("A Sales-only tax code cannot be marked recoverable.");

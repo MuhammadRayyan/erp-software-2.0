@@ -136,13 +136,21 @@ test("randomised: shares, totals, VAT per category and before/after figures alwa
     if (inclusive) assert.equal(before.totalMinor - doc.totalMinor, doc.documentDiscountMinor, ctx);
     else assert.equal(before.subtotalMinor - doc.subtotalMinor, doc.documentDiscountMinor, ctx);
 
-    // Before − after, line by line and in total.
+    // Before − after: per category (version 2 shares each category's VAT drop over its
+    // lines by their discount shares, so no line's share is negative) and, in version 1,
+    // line by line.
+    const drops = new Map<string, { net: number; tax: number; gross: number }>();
     doc.lines.forEach((l, i) => {
-      assert.equal(l.netAmountMinor + l.documentDiscountNetMinor, before.lines[i].netAmountMinor, ctx);
-      assert.equal(l.taxAmountMinor + l.documentDiscountTaxMinor, before.lines[i].taxAmountMinor, ctx);
-      assert.equal(l.grossAmountMinor + l.documentDiscountGrossMinor, before.lines[i].grossAmountMinor, ctx);
+      const key = version === 2 ? lines[i].groupKey : String(i);
+      const d = drops.get(key) ?? { net: 0, tax: 0, gross: 0 };
+      d.net += before.lines[i].netAmountMinor - l.netAmountMinor - l.documentDiscountNetMinor;
+      d.tax += before.lines[i].taxAmountMinor - l.taxAmountMinor - l.documentDiscountTaxMinor;
+      d.gross += before.lines[i].grossAmountMinor - l.grossAmountMinor - l.documentDiscountGrossMinor;
+      drops.set(key, d);
       assert.ok(l.netAmountMinor >= 0 && l.taxAmountMinor >= 0 && l.grossAmountMinor >= 0, ctx);
+      assert.ok(l.documentDiscountNetMinor >= 0 && l.documentDiscountTaxMinor >= 0 && l.documentDiscountGrossMinor >= 0, ctx);
     });
+    for (const d of drops.values()) assert.deepEqual(d, { net: 0, tax: 0, gross: 0 }, ctx);
     assert.equal(doc.subtotalMinor + doc.documentDiscountNetMinor, before.subtotalMinor, ctx);
     assert.equal(doc.totalMinor, doc.lines.reduce((s, l) => s + l.grossAmountMinor, 0), ctx);
     assert.ok(doc.taxMinor <= before.taxMinor && doc.totalMinor <= before.totalMinor, ctx);

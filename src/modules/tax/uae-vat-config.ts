@@ -80,3 +80,17 @@ export function categoryIsVatAffecting(category: VatCategory | null) {
 export function directionAllows(configured: TaxDirection, used: Exclude<TaxDirection, "both">) {
   return configured === "both" || configured === used;
 }
+
+/** Self-assessed VAT (reverse charge, import) is purchase-only: a sale cannot carry it. */
+export const SELF_ASSESSED_ON_SALES_ERROR = "Reverse-charge and import tax codes are for purchases only. Choose a sales tax code for this line.";
+
+/**
+ * Whether a tax code can be used on a document of this direction: its direction
+ * allows it and, on sales, it is not self-assessed (older codes saved with
+ * direction "both" stay usable on purchases only).
+ */
+export function taxCodeUsableFor(code: { direction: string; vatCategory?: string | null; vat_category?: string | null }, used: Exclude<TaxDirection, "both">) {
+  const category = code.vatCategory ?? code.vat_category ?? null;
+  if (!directionAllows(code.direction as TaxDirection, used)) return false;
+  return !(used === "sales" && isSelfAssessedVatCategory(category));
+}

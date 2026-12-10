@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 
 import { Label } from "@/components/ui/label";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import {
@@ -228,7 +228,7 @@ export function InvoiceForm({
       return;
     }
     setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
-    setValue(`lines.${index}.unitPrice`, minorToCurrencyInput(item.salesPriceMinor ?? 0, minorUnit), { shouldDirty: true, shouldTouch: true });
+    setValue(`lines.${index}.unitPrice`, itemPriceInput(item.salesPriceMinor ?? 0, minorUnit), { shouldDirty: true, shouldTouch: true });
     setValue(`lines.${index}.salesAccountId`, item.salesAccountId, { shouldDirty: true });
   }
 

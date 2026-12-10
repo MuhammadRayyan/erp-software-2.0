@@ -26,7 +26,7 @@ import type { DocumentFormExtras } from "@/modules/documents/document-extras-inp
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
 import type { ActionResult } from "@/lib/action-result";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
@@ -213,7 +213,7 @@ export function TradeDocumentForm({
     setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
     const priceMinor = isSales ? item.salesPriceMinor : item.purchasePriceMinor;
     if (priceMinor != null) {
-      setValue(`lines.${index}.unitPrice`, minorToCurrencyInput(priceMinor, minorUnit), { shouldDirty: true, shouldTouch: true });
+      setValue(`lines.${index}.unitPrice`, itemPriceInput(priceMinor, minorUnit), { shouldDirty: true, shouldTouch: true });
     }
   }
 

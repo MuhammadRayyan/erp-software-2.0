@@ -5,7 +5,7 @@ import { getTermsSectionOptions } from "@/modules/document-sections/terms-settin
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { PurchaseOrderForm } from "@/modules/purchase-orders/purchase-order-form";
 import { getPurchaseQuote, listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-service";
@@ -89,7 +89,7 @@ export default async function NewPurchaseOrderPage({
           itemId: line.itemId ?? "",
           description: line.description,
           quantity: quantityMicrosToInput(line.quantityMicros),
-          unitPrice: matchingItem ? minorToCurrencyInput(matchingItem.purchasePriceMinor ?? 0, documentMinorUnit) : "0.00",
+          unitPrice: matchingItem ? itemPriceInput(matchingItem.purchasePriceMinor ?? 0, documentMinorUnit) : "0.00",
           taxCodeId: defaultTax,
           projectId: line.projectId ?? "",
         };

@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 
 import { Label } from "@/components/ui/label";
 import { getBusinessTodayIso } from "@/core/format";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { itemPriceInput } from "@/modules/currency/conversion";
 import { savePurchaseInvoiceAction } from "./actions";
 import {
   purchaseInvoiceInputSchema,
@@ -208,7 +208,7 @@ export function PurchaseInvoiceForm({
     setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
     setValue(
       `lines.${index}.unitPrice`,
-      minorToCurrencyInput(item.purchasePriceMinor ?? 0, minorUnit),
+      itemPriceInput(item.purchasePriceMinor ?? 0, minorUnit),
       { shouldDirty: true, shouldTouch: true },
     );
     setValue(

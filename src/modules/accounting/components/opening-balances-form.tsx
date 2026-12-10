@@ -211,9 +211,24 @@ export function OpeningBalancesForm({
                   <tbody>
                     {list.map((acct) => {
                       const row = entries[acct.accountId] || { debit: "", credit: "" };
+                      // Control accounts: customer and supplier balances are entered as invoices
+                      // and bills (an old balance here can still be cleared).
+                      const control = acct.subtype === "accounts_receivable" || acct.subtype === "accounts_payable";
+                      const locked = control && !row.debit.trim() && !row.credit.trim();
                       return (
                         <tr key={acct.accountId}>
-                          <td className="font-medium">{acct.name}</td>
+                          <td className="font-medium">
+                            <span className="inline-flex items-center gap-1.5">
+                              {acct.name}
+                              {control && (
+                                <InfoTip label={`About ${acct.name}`}>
+                                  {acct.subtype === "accounts_receivable"
+                                    ? "Enter what each customer owed as a sales invoice dated on or before the opening date."
+                                    : "Enter what you owed each supplier as a purchase invoice dated on or before the opening date."}
+                                </InfoTip>
+                              )}
+                            </span>
+                          </td>
                           <td className="text-xs text-muted-foreground capitalize">
                             {acct.subtype.replace(/_/g, " ")}
                           </td>
@@ -224,6 +239,7 @@ export function OpeningBalancesForm({
                               min="0"
                               placeholder={amountPlaceholder}
                               value={row.debit}
+                              disabled={locked}
                               onChange={(e) => updateRow(acct.accountId, "debit", e.target.value)}
                               className="text-right tabular-nums text-xs h-8"
                             />
@@ -235,6 +251,7 @@ export function OpeningBalancesForm({
                               min="0"
                               placeholder={amountPlaceholder}
                               value={row.credit}
+                              disabled={locked}
                               onChange={(e) => updateRow(acct.accountId, "credit", e.target.value)}
                               className="text-right tabular-nums text-xs h-8"
                             />

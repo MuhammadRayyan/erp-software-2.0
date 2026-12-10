@@ -16,7 +16,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { formatMoney } from "@/core/format";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { currencyDecimalsError, currencyInputStep, itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
 import { cn } from "@/lib/cn";
 import type { DocumentLinePreview, DocumentLineTaxOption } from "./document-calculations";
 import { SearchableItemSelect } from "./searchable-item-select";
@@ -170,7 +170,7 @@ export function resolvePastedTSVRow({
     priceVal !== "0.00" && priceVal !== ""
       ? priceVal
       : itemPriceMinor != null
-      ? minorToCurrencyInput(itemPriceMinor, minorUnit)
+      ? itemPriceInput(itemPriceMinor, minorUnit)
       : minorToCurrencyInput(0, minorUnit);
 
   const resolvedItemAccountId = isPurchaseAccount
@@ -598,27 +598,29 @@ export function DocumentLineTable({
       minWidth: "108px",
       align: "right",
       isEditable: true,
-      renderCell: ({ index, errors: rowErrors, handleKeyDown }) => {
+      renderCell: ({ index, line, errors: rowErrors, handleKeyDown, minorUnit: cellMinorUnit, currencyCode: cellCurrencyCode }) => {
         const lineError = (rowErrors?.lines as any)?.[index];
+        // The schema takes up to 4 decimals; the currency decides (AED 2, BHD 3, JPY 0).
+        const priceError: string | undefined = lineError?.unitPrice?.message ?? currencyDecimalsError(line?.unitPrice, cellMinorUnit, cellCurrencyCode) ?? undefined;
         return (
           <div className="min-w-0">
             <Input
               data-grid-row={index}
               data-grid-col-id="unitPrice"
-              aria-invalid={Boolean(lineError?.unitPrice)}
+              aria-invalid={Boolean(priceError)}
               className={cn(
                 "money text-right w-full min-w-0 text-xs h-8 px-1.5 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
-                lineError?.unitPrice && "border-destructive focus-visible:ring-destructive"
+                priceError && "border-destructive focus-visible:ring-destructive"
               )}
               type="number"
-              step="0.01"
+              step={currencyInputStep(cellMinorUnit)}
               min="0"
               aria-label={`Line ${index + 1} unit price`}
               {...register(`lines.${index}.unitPrice`)}
               onKeyDown={(e) => handleKeyDown(e, "unitPrice")}
             />
-            {lineError?.unitPrice && (
-              <p className="field-error">{lineError.unitPrice.message}</p>
+            {priceError && (
+              <p className="field-error">{priceError}</p>
             )}
           </div>
         );

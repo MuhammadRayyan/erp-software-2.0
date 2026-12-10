@@ -691,7 +691,11 @@ export function buildDocumentTemplateData(
     const profile = getBusinessProfile(businessId, userId);
     if (profile) {
       if (profile.tradingName || profile.legalName) {
-        resolvedCompanyName = profile.tradingName || profile.legalName;
+        // Tax documents name the supplier by its legal name (what posting freezes
+        // on them, so a draft prints as its posted version will); every other
+        // document uses the business's trading name.
+        const taxDocument = documentType === "sales-invoice" || documentType === "sales-credit-note";
+        resolvedCompanyName = taxDocument ? profile.legalName || profile.tradingName : profile.tradingName || profile.legalName;
         accountHolder = profile.legalName || profile.tradingName;
       }
       const addr = [

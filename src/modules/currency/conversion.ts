@@ -38,9 +38,43 @@ export function parseCurrencyAmountToMinor(value: string, minorUnit: number, lab
   const normalized = value.trim();
   const pattern = new RegExp(`^\\d{1,12}${minorUnit > 0 ? `(?:\\.\\d{1,${minorUnit}})?` : ""}$`);
   if (!pattern.test(normalized)) {
-    throw new Error(`${label} must have no more than ${minorUnit} decimal place${minorUnit === 1 ? "" : "s"}.`);
+    if (!/^\d{1,12}(?:\.\d+)?$/.test(normalized)) throw new Error(`${label} must be a positive number.`);
+    throw new Error(minorUnit === 0
+      ? `${label} must be a whole number in this currency.`
+      : `${label} must have no more than ${minorUnit} decimal place${minorUnit === 1 ? "" : "s"}.`);
   }
   return safeMinor(new Decimal(normalized).mul(powerOfTen(minorUnit)), label);
+}
+
+/**
+ * Form hint for an amount typed with more decimals than its currency has
+ * (e.g. "1.255" in AED, "10.5" in JPY); null when it fits or is not a number.
+ */
+export function currencyDecimalsError(value: unknown, minorUnit: number, currencyCode: string) {
+  const match = /^\s*\d+\.(\d+)\s*$/.exec(String(value ?? ""));
+  if (!match || match[1].length <= minorUnit) return null;
+  return minorUnit === 0
+    ? `${currencyCode} amounts have no decimals`
+    : `${currencyCode} amounts have up to ${minorUnit} decimals`;
+}
+
+/** Inventory item prices are stored with 2 decimals (`parseMoneyToMinor`). */
+const ITEM_PRICE_MINOR_UNIT = 2;
+
+/**
+ * An item's price as a line's unit price in a document with `minorUnit`
+ * decimals: the same number, rescaled (AED 10.00 fills BHD 10.000, not 1.000;
+ * JPY rounds to a whole number).
+ */
+export function itemPriceInput(priceMinor: number, minorUnit: number) {
+  validateMinorUnit(minorUnit);
+  const rescaled = safeMinor(new Decimal(priceMinor).mul(powerOfTen(minorUnit - ITEM_PRICE_MINOR_UNIT)), "Item price");
+  return minorToCurrencyInput(rescaled, minorUnit);
+}
+
+/** The `step` of a number input for amounts in a currency ("1", "0.01", "0.001"). */
+export function currencyInputStep(minorUnit: number) {
+  return minorUnit > 0 ? `0.${"0".repeat(minorUnit - 1)}1` : "1";
 }
 
 export function minorToCurrencyInput(amountMinor: number, minorUnit: number) {

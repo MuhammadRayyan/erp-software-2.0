@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
+import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
@@ -36,7 +37,7 @@ export default async function NewOrderPage({
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
   const customers = listCustomers(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
-    (tax) => ["sales", "both"].includes(tax.direction) && tax.vatCategory,
+    (tax) => taxCodeUsableFor(tax, "sales") && tax.vatCategory,
   );
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);

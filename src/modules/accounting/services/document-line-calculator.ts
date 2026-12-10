@@ -4,7 +4,7 @@ import { addMinor, multiplyMoneyByQuantity, parseQuantityToMicros, calculateDisc
 import { documentSectionColumns } from "@/modules/document-sections/sections";
 import { NO_DOCUMENT_DISCOUNT, normalizeDocumentDiscount, priceDocumentLines, type DocumentDiscount, type PricingLine } from "@/modules/accounting/calculations/document-pricing";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
-import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
+import { isSelfAssessedVatCategory, SELF_ASSESSED_ON_SALES_ERROR } from "@/modules/tax/uae-vat-config";
 import { randomUUID } from "node:crypto";
 import { allocateCategoryVat, type VatGroupInfo } from "@/modules/accounting/calculations/category-vat";
 
@@ -121,6 +121,7 @@ export function calculateLines(
       throw new Error(`The selected tax code cannot be used for ${config.taxDirection === "sales" ? "Sales" : "Purchases"}.`);
     }
     if (!taxCode.vat_category) throw new Error("The selected tax code needs a VAT category before posting.");
+    if (config.taxDirection === "sales" && isSelfAssessedVatCategory(taxCode.vat_category)) throw new Error(SELF_ASSESSED_ON_SALES_ERROR);
 
     const quantityMicros = parseQuantityToMicros(line.quantity);
     const unitPriceMinor = parseCurrencyAmountToMinor(line.unitPrice, minorUnit, "Unit price");
@@ -129,8 +130,8 @@ export function calculateLines(
     const baseMinor = lineTotalMinor - calculateDiscount(lineTotalMinor, line.discountType || "none", line.discountValue || "0", minorUnit);
     // Reverse charge and (on purchases) imported goods: VAT is self-assessed,
     // so the supplier is owed the net only.
-    const selfAssessed = taxCode.vat_category === "reverse_charge"
-      || (config.taxDirection === "purchases" && isSelfAssessedVatCategory(taxCode.vat_category));
+    // (Sales never get here with one: refused above.)
+    const selfAssessed = config.taxDirection === "purchases" && isSelfAssessedVatCategory(taxCode.vat_category);
     pricing.push({ baseMinor, rateBasisPoints: taxCode.rate_basis_points, selfAssessed, groupKey: `${taxCode.vat_category}|${taxCode.rate_basis_points}|${selfAssessed ? "self" : "charged"}` });
 
     const id = randomUUID();

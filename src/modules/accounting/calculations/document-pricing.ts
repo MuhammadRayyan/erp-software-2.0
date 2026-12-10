@@ -108,6 +108,45 @@ function priceBases(lines: PricingLine[], bases: number[], amountsIncludeTax: bo
   return priced;
 }
 
+/**
+ * What the document discount took off each line (calculation version 2).
+ * VAT is allocated per category before and after the discount independently,
+ * so subtracting line by line can give a line −1 fil of VAT and the next +1.
+ * Instead each category's VAT drop (always ≥ 0: the category VAT only falls
+ * when its amounts fall) is split over its lines by their discount shares
+ * (largest remainder): no line goes negative and the lines add up exactly.
+ * The line's own net, VAT and gross after the discount are unchanged.
+ */
+function categoryDiscountDrops(
+  lines: PricingLine[],
+  shares: number[],
+  before: { netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number }[],
+  after: { netAmountMinor: number; taxAmountMinor: number; grossAmountMinor: number }[],
+  amountsIncludeTax: boolean,
+) {
+  const groups = new Map<string, number[]>();
+  lines.forEach((line, index) => groups.set(line.groupKey, [...(groups.get(line.groupKey) ?? []), index]));
+  const drops = lines.map(() => ({ net: 0, tax: 0, gross: 0 }));
+  for (const indexes of groups.values()) {
+    const taxDrop = addMinor(indexes.map((i) => before[i].taxAmountMinor)) - addMinor(indexes.map((i) => after[i].taxAmountMinor));
+    const shareTotal = addMinor(indexes.map((i) => shares[i]));
+    const taxShares = taxDrop > 0 && shareTotal > 0
+      ? allocateByLargestRemainder(taxDrop, indexes.map((i) => BigInt(shares[i]) * BigInt(taxDrop)), BigInt(shareTotal))
+      : indexes.map(() => 0);
+    indexes.forEach((i, position) => {
+      const tax = taxShares[position];
+      const line = lines[i];
+      if (amountsIncludeTax && !line.selfAssessed) {
+        // The share came off the gross; the VAT drop is part of it.
+        drops[i] = { net: shares[i] - tax, tax, gross: shares[i] };
+      } else {
+        drops[i] = { net: shares[i], tax, gross: line.selfAssessed ? shares[i] : shares[i] + tax };
+      }
+    });
+  }
+  return drops;
+}
+
 export function priceDocumentLines(
   lines: PricingLine[],
   options: { amountsIncludeTax: boolean; calculationVersion: number; discount: DocumentDiscount; minorUnit: number },
@@ -117,12 +156,19 @@ export function priceDocumentLines(
   const shares = allocateDocumentDiscount(bases, documentDiscountMinor);
   const after = priceBases(lines, bases.map((base, index) => base - shares[index]), options.amountsIncludeTax, options.calculationVersion);
   const before = documentDiscountMinor > 0 ? priceBases(lines, bases, options.amountsIncludeTax, options.calculationVersion) : after;
+  const drops = documentDiscountMinor > 0 && options.calculationVersion >= 2
+    ? categoryDiscountDrops(lines, shares, before, after, options.amountsIncludeTax)
+    : after.map((row, index) => ({
+      net: before[index].netAmountMinor - row.netAmountMinor,
+      tax: before[index].taxAmountMinor - row.taxAmountMinor,
+      gross: before[index].grossAmountMinor - row.grossAmountMinor,
+    }));
   const priced = after.map((row, index) => ({
     ...row,
     documentDiscountShareMinor: shares[index],
-    documentDiscountNetMinor: before[index].netAmountMinor - row.netAmountMinor,
-    documentDiscountTaxMinor: before[index].taxAmountMinor - row.taxAmountMinor,
-    documentDiscountGrossMinor: before[index].grossAmountMinor - row.grossAmountMinor,
+    documentDiscountNetMinor: drops[index].net,
+    documentDiscountTaxMinor: drops[index].tax,
+    documentDiscountGrossMinor: drops[index].gross,
   }));
   return {
     lines: priced,
