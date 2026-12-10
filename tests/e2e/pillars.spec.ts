@@ -438,7 +438,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await expect(rejApprovalRow).toBeVisible();
   await rejApprovalRow.getByRole("button", { name: "Reject", exact: true }).click();
   const rejectModal = page.getByRole("dialog");
-  await rejectModal.getByLabel("Reason", { exact: true }).fill("Clarify delivery terms");
+  await rejectModal.getByRole("textbox", { name: "Reason", exact: true }).fill("Clarify delivery terms");
   await rejectModal.getByRole("button", { name: "Reject to draft", exact: true }).click();
   await expect(page.getByText(/Returned .* to draft/i)).toBeVisible();
 
