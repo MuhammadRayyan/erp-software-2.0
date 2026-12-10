@@ -1,5 +1,6 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
 
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
@@ -35,7 +36,7 @@ export async function saveSalesOrderAction(businessId: string, orderId: string |
   if (!parsed.success) return { error: "Check the sales order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
   let id: string;
   try { id = saveSalesOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined); }
-  catch (error) { return { error: actionErrorMessage(error, "The sales order could not be saved.") }; }
+  catch (error) { return { error: actionErrorMessage(error, "The sales order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   revalidateDocumentPaths(ordersPath(businessId), orderId, id);
   redirect(`${ordersPath(businessId)}/${id}?notice=${intent === "issue" ? "Sales order issued" : "Draft saved"}`);
 }
@@ -48,7 +49,7 @@ async function runStatusAction(businessId: string, orderId: string, action: "clo
     else deleteSalesOrder(businessId, user.id, orderId);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
     return {};
-  } catch (error) { return { error: actionErrorMessage(error, "The sales order could not be updated.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The sales order could not be updated."), fieldErrors: actionFieldErrors(error) }; }
 }
 
 export async function issueSalesOrderAction(businessId: string, orderId: string) {

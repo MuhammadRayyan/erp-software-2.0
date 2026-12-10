@@ -223,6 +223,74 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     updateCustomer(businessId, adminId, customerId, customerInput as never);
   });
 
+  await t.test("a 1.0.4 document that may already be at the provider is never rebuilt; its cached validation is not re-run", async () => {
+    const original = process.env.ERP_PINT_ARTEFACTS_DIR;
+    const attempt = (documentId: string, environment: string, number = 1) => sqlite.prepare(`
+      INSERT INTO einvoice_submissions (id, document_id, provider_key, provider_environment, attempt_number, status, submitted_at, created_at, idempotency_key, payload_hash)
+      SELECT ?, id, 'mock', ?, ?, 'Failed', ?, ?, uuid || ':' || payload_hash, payload_hash FROM einvoice_documents WHERE id = ?
+    `).run(`attempt-${documentId}-${number}`, environment, number, new Date().toISOString(), new Date().toISOString(), documentId);
+    const fromFailed = post([{ unitPrice: "120.00" }]);
+    const fromSubmitting = post([{ unitPrice: "121.00" }]);
+    const resetAfterSwitch = post([{ unitPrice: "122.00" }]);
+    const otherEnvironment = post([{ unitPrice: "123.00" }]);
+    await drain();
+    for (const id of [fromFailed, fromSubmitting, resetAfterSwitch, otherEnvironment]) asBuiltBy104(id);
+    // Failed / Submitting with an attempt in this environment; restoring a backup holds both.
+    attempt(doc(fromFailed).id, "mock");
+    sqlite.prepare("UPDATE einvoice_documents SET status = 'Failed', attempt_count = 1, environment = 'mock' WHERE id = ?").run(doc(fromFailed).id);
+    attempt(doc(fromSubmitting).id, "mock");
+    sqlite.prepare("UPDATE einvoice_documents SET status = 'Submitting', attempt_count = 1, environment = 'mock' WHERE id = ?").run(doc(fromSubmitting).id);
+    // Counter reset to 0 but an attempt row in this environment: still may be at the provider.
+    attempt(doc(resetAfterSwitch).id, "mock");
+    sqlite.prepare("UPDATE einvoice_documents SET status = 'Ready', attempt_count = 0, environment = 'mock' WHERE id = ?").run(doc(resetAfterSwitch).id);
+    // The only attempt was made in another environment (sandbox): it never reached this provider.
+    attempt(doc(otherEnvironment).id, "sandbox");
+    sqlite.prepare("UPDATE einvoice_documents SET status = 'Ready', attempt_count = 0, environment = 'mock' WHERE id = ?").run(doc(otherEnvironment).id);
+    const before = Object.fromEntries([fromFailed, fromSubmitting, resetAfterSwitch, otherEnvironment].map((id) => [id, doc(id)]));
+    const checkedAt = (id: string) => docs.parseValidation(doc(id).validation_json).schematron?.checkedAt;
+    const cachedCheck = checkedAt(fromFailed);
+
+    assert.equal(service.getEInvoicePanel(businessId, adminId, "sales_invoice", resetAfterSwitch).document?.staleSpecification, false);
+    assert.equal(service.getEInvoicePanel(businessId, adminId, "sales_invoice", otherEnvironment).document?.staleSpecification, true);
+    assert.equal(docs.upgradeStaleSpecification(sqlite, businessId, doc(resetAfterSwitch).id)?.specification_version, "1.0.4");
+
+    sanitizeRestoredEInvoicing(sqlite, businessId);
+    assert.equal(doc(fromFailed).status, "Held");
+    assert.equal(doc(fromSubmitting).status, "Held");
+    enable();
+    // The 1.0.4 artefacts are gone from this server: a cached "passed" must be trusted, not re-run.
+    process.env.ERP_PINT_ARTEFACTS_DIR = mkdtempSync(path.join(tmpdir(), "no-pint-artefacts-"));
+    try {
+      for (const id of [fromFailed, fromSubmitting]) service.releaseHeldEInvoice(businessId, adminId, doc(id).id);
+      await drain();
+      for (const id of [fromFailed, fromSubmitting]) {
+        assert.equal(doc(id).status, "Ready", id);
+        assert.equal(doc(id).specification_version, "1.0.4", `${id}: released, not rebuilt`);
+        assert.equal(doc(id).payload_hash, before[id].payload_hash, id);
+      }
+      // Sending reuses the stored payload, so the idempotency key matches the earlier attempt.
+      for (const id of [fromFailed, resetAfterSwitch]) service.submitEInvoice(businessId, adminId, doc(id).id);
+      await drain();
+      for (const id of [fromFailed, resetAfterSwitch]) {
+        assert.equal(doc(id).status, "Accepted", `${id}: ${doc(id).last_error}`);
+        assert.equal(doc(id).specification_version, "1.0.4", id);
+        const keys = (sqlite.prepare("SELECT DISTINCT idempotency_key AS k FROM einvoice_submissions WHERE document_id = ?").all(doc(id).id) as { k: string }[]).map((row) => row.k);
+        assert.deepEqual(keys, [`${before[id].uuid}:${before[id].payload_hash}`], `${id}: one payload, one idempotency key`);
+      }
+      assert.equal(checkedAt(fromFailed), cachedCheck, "the cached 1.0.4 validation was not re-run");
+      assert.equal(docs.parseValidation(doc(fromFailed).validation_json).schematron?.status, "passed");
+    } finally {
+      if (original === undefined) delete process.env.ERP_PINT_ARTEFACTS_DIR;
+      else process.env.ERP_PINT_ARTEFACTS_DIR = original;
+    }
+    // An attempt in another environment does not count: that one is rebuilt as 1.0.5.
+    await drain();
+    service.submitEInvoice(businessId, adminId, doc(otherEnvironment).id);
+    await drain();
+    assert.equal(doc(otherEnvironment).specification_version, "1.0.5");
+    assert.notEqual(doc(otherEnvironment).payload_hash, before[otherEnvironment].payload_hash);
+  });
+
   await t.test("Send on a stale document upgrades it first; a snapshot that fails the new rules is never sent", async () => {
     const id = post([{ unitPrice: "110.00" }]);
     asBuiltBy104(id);
@@ -402,7 +470,7 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     // A zero-total invoice cannot be posted (no journal), so it never gets an e-invoice; the generator
     // itself handles a zero total (unit test "numbers at the edges").
     const before = (sqlite.prepare("SELECT COUNT(*) AS n FROM einvoice_documents").get() as { n: number }).n;
-    assert.throws(() => post([{ unitPrice: "100.00", discountType: "percentage", discountValue: "100" }]), /journal entry/);
+    assert.throws(() => post([{ unitPrice: "100.00", discountType: "percentage", discountValue: "100" }]), /nothing to post: the document's total is zero/);
     assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM einvoice_documents").get() as { n: number }).n, before);
     // Beyond what the integer minor units can hold: refused before anything is posted.
     assert.throws(() => post([{ quantity: "99999999.9999", unitPrice: "9999999999.99" }]));

@@ -12,8 +12,7 @@ import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
-import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { invoiceLinesFromOrder } from "@/modules/documents/engine/document-prefill";
 import { getSalesQuote, listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { getSalesOrder, listSalesOrders } from "@/modules/sales-orders/sales-order-service";
 import { InvoiceForm } from "@/modules/sales-invoices/invoice-form";
@@ -118,17 +117,7 @@ export default async function NewInvoicePage({
 
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
   const lines = sourceLines.length
-    ? sourceLines.map((line) => ({
-        itemId: line.itemId ?? "",
-        description: line.description,
-        quantity: quantityMicrosToInput(line.quantityMicros),
-        unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
-        discountType: ((line.discountType as any) ?? "none") as "none" | "percentage" | "fixed",
-        discountValue: line.discountValue ?? "0",
-        salesAccountId: defaultSalesAccount,
-        taxCodeId: line.taxCodeId ?? defaultTaxCode.id,
-        projectId: line.projectId ?? "",
-      }))
+    ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "salesAccountId", id: defaultSalesAccount }, defaultTaxCode.id)
     : [
         {
           itemId: "",

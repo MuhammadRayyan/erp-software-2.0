@@ -1,5 +1,7 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
+
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
@@ -36,7 +38,7 @@ export async function saveSalesQuoteAction(
   if (!parsed.success) return { error: "Check the sales quote fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
   let id: string;
   try { id = saveSalesQuote(businessId, user.id, parsed.data, intent, quoteId ?? undefined); }
-  catch (error) { return { error: actionErrorMessage(error, "The sales quote could not be saved.") }; }
+  catch (error) { return { error: actionErrorMessage(error, "The sales quote could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   const notice = intent === "issue" ? "Sales quote issued" : "Draft saved";
   revalidateDocumentPaths(quotesPath(businessId), quoteId, id);
   if (!quoteId && afterSave === "new") {
@@ -56,7 +58,7 @@ async function runStatusAction(businessId: string, quoteId: string, action: "clo
     else deleteSalesQuote(businessId, user.id, quoteId);
     revalidateDocumentPaths(quotesPath(businessId), quoteId);
     return {};
-  } catch (error) { return { error: actionErrorMessage(error, "The sales quote could not be updated.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The sales quote could not be updated."), fieldErrors: actionFieldErrors(error) }; }
 }
 
 export async function issueSalesQuoteAction(businessId: string, quoteId: string) {

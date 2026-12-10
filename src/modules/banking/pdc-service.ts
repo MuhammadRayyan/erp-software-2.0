@@ -495,7 +495,7 @@ export function clearPdc(
 
   sqlite.transaction(() => {
     if (!hasLegacyPdcJournal(sqlite, pdcId)) {
-      const settlement = settleClearedPdc(sqlite, userId, pdc, clearDate);
+      const settlement = settleClearedPdc(businessId, sqlite, userId, pdc, clearDate);
       sqlite
         .prepare(`UPDATE post_dated_cheques SET ${pdc.direction === "receivable" ? "receipt_id" : "supplier_payment_id"} = ? WHERE id = ?`)
         .run(settlement.id, pdcId);
@@ -773,6 +773,7 @@ function assertIsoDate(value: string, label: string) {
 }
 
 function settleClearedPdc(
+  businessId: string,
   sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
   userId: string,
   pdc: {
@@ -818,7 +819,11 @@ function settleClearedPdc(
     allocations,
     reference: `${pdc.pdc_number} / Cheque ${pdc.cheque_number}`,
     description: `Cleared cheque ${pdc.pdc_number}`,
-  }, userId) as { id: string; paymentNumber: string };
+  }, userId, {
+    // The receipt / payment is a document of its own: a trial account's cap on
+    // receipts and supplier payments applies to it as to one entered by hand.
+    capBusinessId: businessId,
+  }) as { id: string; paymentNumber: string };
 }
 
 /** The cheque whose clearing created this receipt / supplier payment, for linking back to it. */

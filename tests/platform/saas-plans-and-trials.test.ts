@@ -303,7 +303,6 @@ test("an expired trial refuses every write path for owner and team; reads, PDFs 
     ["settings: PDF template", () => templates.saveDocumentTemplateSettings(businessId, owner, "standard", {})],
     ["saved report view", () => savedReports.saveCustomReportView(businessId, owner, { name: "Mine", reportType: "trial_balance", config: {} } as never)],
     ["rename business", () => B.renameBusiness(businessId, owner, "Renamed")],
-    ["archive business", () => B.archiveBusiness(businessId, owner)],
     ["new business", () => B.createBusiness({ name: "Second", country: "AE", currency: "AED", financialYearStartMonth: 1 }, owner)],
     ["team member reactivated", () => M.toggleUserSuspension(businessId, owner, teamMember, "active")],
   ];
@@ -339,8 +338,11 @@ test("an expired trial refuses every write path for owner and team; reads, PDFs 
   const backup = await Backup.exportBusinessBackup(businessId, owner);
   assert.ok(backup.byteLength > 1000, "backup download");
 
-  // Taking access away still works: suspending a team member.
+  // Taking access away still works: suspending a team member. The owner may
+  // also archive and restore the business (owner decision; rename stays refused).
   M.toggleUserSuspension(businessId, owner, teamMember, "suspended");
+  B.archiveBusiness(businessId, owner);
+  B.unarchiveBusiness(businessId, owner);
 
   // Background jobs wait, not fail.
   Runner.registerJobHandler("test.saas-read-only", () => {});

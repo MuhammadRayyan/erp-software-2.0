@@ -14,13 +14,13 @@ export async function saveStockAdjustmentAction(
   input: unknown,
   intent: InventoryDocumentIntent
 ) {
-  const { user } = await requireSavePermission(businessId, "inventory", adjustmentId, intent);
-  const parsed = stockAdjustmentInputSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: "Check the stock adjustment fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
-  }
   let id: string;
   try {
+    const { user } = await requireSavePermission(businessId, "inventory", adjustmentId, intent);
+    const parsed = stockAdjustmentInputSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: "Check the stock adjustment fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
+    }
     id = saveStockAdjustment(businessId, user.id, parsed.data, intent, adjustmentId ?? undefined);
   } catch (error) {
     return { error: inventoryErrorMessage(error, "The stock adjustment could not be saved.") };
@@ -32,8 +32,8 @@ export async function saveStockAdjustmentAction(
 }
 
 export async function voidStockAdjustmentAction(businessId: string, adjustmentId: string) {
-  const { user } = await requirePermission(businessId, "inventory", "delete");
   try {
+    const { user } = await requirePermission(businessId, "inventory", "delete");
     voidStockAdjustment(businessId, user.id, adjustmentId);
     revalidatePath(`/b/${businessId}/inventory/adjustments`);
     revalidatePath(`/b/${businessId}/inventory/adjustments/${adjustmentId}`);
@@ -44,8 +44,8 @@ export async function voidStockAdjustmentAction(businessId: string, adjustmentId
 }
 
 export async function deleteStockAdjustmentAction(businessId: string, adjustmentId: string) {
-  const { user } = await requirePermission(businessId, "inventory", "delete");
   try {
+    const { user } = await requirePermission(businessId, "inventory", "delete");
     deleteStockAdjustment(businessId, user.id, adjustmentId);
     revalidatePath(`/b/${businessId}/inventory/adjustments`);
     return {};

@@ -1,5 +1,7 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
+
 import { revalidatePath } from "next/cache";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
@@ -30,7 +32,7 @@ export async function savePurchaseOrderAction(businessId: string, orderId: strin
   if (!parsed.success) return { error: "Check the purchase order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
   let id: string;
   try { id = savePurchaseOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined); }
-  catch (error) { return { error: actionErrorMessage(error, "The purchase order could not be saved.") }; }
+  catch (error) { return { error: actionErrorMessage(error, "The purchase order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   const saved = getPurchaseOrder(businessId, user.id, id);
   const status = saved?.order.status;
   const notice =
@@ -53,7 +55,7 @@ async function runStatusAction(businessId: string, orderId: string, action: "clo
     else deletePurchaseOrder(businessId, user.id, orderId);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
     return {};
-  } catch (error) { return { error: actionErrorMessage(error, "The purchase order could not be updated.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The purchase order could not be updated."), fieldErrors: actionFieldErrors(error) }; }
 }
 
 export async function issuePurchaseOrderAction(

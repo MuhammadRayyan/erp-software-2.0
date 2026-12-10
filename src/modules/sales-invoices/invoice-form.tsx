@@ -39,6 +39,7 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { documentDiscountError } from "@/components/documents/document-calculations";
 import { addDaysIso, isDateOnly } from "@/core/dates";
 
 type CustomerOption = { id: string; name: string; defaultCurrencyCode: string | null; paymentTermsDays: number; creditLimitMinor: number | null };
@@ -237,6 +238,11 @@ export function InvoiceForm({
     const missingCustomField = firstMissingRequiredCustomField(customFields, customValues);
     if (missingCustomField) {
       setServerError(`"${missingCustomField}" is required.`);
+      return;
+    }
+    const discountError = documentDiscountError(values, minorUnit);
+    if (discountError) {
+      setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
 

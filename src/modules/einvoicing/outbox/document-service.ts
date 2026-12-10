@@ -283,19 +283,41 @@ export function recordSourceVoided(sqlite: Database.Database, input: { businessI
   return recordEInvoiceAtPosting(sqlite, { ...input, reason: "amended" });
 }
 
+type UpgradeCheckRow = Pick<EInvoiceDocumentRow, "id" | "specification_version" | "status" | "rejection_stage" | "canonical_json" | "attempt_count" | "environment">;
+
 /**
- * Statuses whose payload never left the app, so it may be regenerated under a
- * new PINT AE release. Failed is excluded on purpose: the attempt may have
- * reached the provider, and a new payload would get a new idempotency key
- * (a second transmission). Held documents are upgraded once released.
+ * True when the document may already be at the provider of its environment:
+ * an attempt was recorded for it there (a row is written before every
+ * provider call), or its attempt counter says so. Attempts made in another
+ * environment (mock or sandbox, before a switch reset the document) never
+ * reached this provider.
  */
-function upgradable(row: Pick<EInvoiceDocumentRow, "status" | "rejection_stage">) {
-  return row.status === "NeedsData" || row.status === "Ready" || row.status === "Queued" || (row.status === "Rejected" && row.rejection_stage === "provider");
+function hasEarlierAttempt(sqlite: Database.Database, row: UpgradeCheckRow) {
+  if (row.attempt_count > 0) return true;
+  return Boolean(sqlite.prepare(`
+    SELECT 1 FROM einvoice_submissions
+    WHERE document_id = ? AND (provider_environment IS NULL OR provider_environment = ? OR ? IS NULL)
+    LIMIT 1
+  `).get(row.id, row.environment ?? null, row.environment ?? null));
+}
+
+/**
+ * Whether the payload may be regenerated under a new PINT AE release: its
+ * status says it never left the app (Failed is excluded: the attempt may have
+ * reached the provider) and no attempt was ever made for it in its
+ * environment. A new payload changes the hash and with it the idempotency key,
+ * so a document that may already be at the provider (for example one held
+ * after a restore while it was Failed or Submitting, then released) keeps its
+ * stored version and is resent unchanged.
+ */
+function upgradable(sqlite: Database.Database, row: UpgradeCheckRow) {
+  const unsentStatus = row.status === "NeedsData" || row.status === "Ready" || row.status === "Queued" || (row.status === "Rejected" && row.rejection_stage === "provider");
+  return unsentStatus && !hasEarlierAttempt(sqlite, row);
 }
 
 /** True when the document was built under an older PINT AE release and was never sent. */
-export function isStaleSpecification(row: Pick<EInvoiceDocumentRow, "specification_version" | "status" | "rejection_stage" | "canonical_json">) {
-  return row.specification_version !== CURRENT_PINT_AE_VERSION && upgradable(row) && Boolean(row.canonical_json);
+export function isStaleSpecification(sqlite: Database.Database, row: UpgradeCheckRow) {
+  return row.specification_version !== CURRENT_PINT_AE_VERSION && Boolean(row.canonical_json) && upgradable(sqlite, row);
 }
 
 /**
@@ -312,7 +334,7 @@ export function isStaleSpecification(row: Pick<EInvoiceDocumentRow, "specificati
 export function upgradeStaleSpecification(sqlite: Database.Database, businessId: string, documentId: string, now = new Date()): EInvoiceDocumentRow | undefined {
   return sqlite.transaction(() => {
     const row = getEInvoiceDocument(sqlite, documentId);
-    if (!row || !isStaleSpecification(row)) return row;
+    if (!row || !isStaleSpecification(sqlite, row)) return row;
     let canonical: CanonicalDocument | null;
     try {
       canonical = parseCanonical(row.canonical_json);

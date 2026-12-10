@@ -73,12 +73,14 @@ export function cancelJobs(sqlite: Database.Database, kinds: string[], dedupeKey
   `).run(reason, nowIso, nowIso, ...kinds, dedupeKey).changes;
 }
 
-/** Earliest time any job in this database becomes due, or null when nothing is pending. */
-export function nextDueAt(sqlite: Database.Database): string | null {
+/** Earliest time any job (of `kinds` only, when given) in this database becomes due, or null when nothing is pending. */
+export function nextDueAt(sqlite: Database.Database, kinds?: readonly string[]): string | null {
+  if (kinds && kinds.length === 0) return null;
+  const kindFilter = kinds ? ` AND kind IN (${kinds.map(() => "?").join(", ")})` : "";
   const row = sqlite.prepare(`
     SELECT MIN(CASE WHEN status = 'running' THEN lease_until ELSE run_at END) AS due
-    FROM background_jobs WHERE status IN ('pending', 'failed', 'running')
-  `).get() as { due: string | null };
+    FROM background_jobs WHERE status IN ('pending', 'failed', 'running')${kindFilter}
+  `).get(...(kinds ?? [])) as { due: string | null };
   return row.due;
 }
 

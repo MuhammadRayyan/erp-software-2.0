@@ -1,6 +1,6 @@
 "use client";
 
-import type { FormEventHandler, ReactNode } from "react";
+import { useEffect, useRef, type FormEventHandler, type ReactNode } from "react";
 import { FormError } from "@/components/form-error";
 import { cn } from "@/lib/cn";
 
@@ -46,6 +46,20 @@ export function DocumentWorkspaceLayout({
   onSubmit,
   className,
 }: DocumentWorkspaceLayoutProps) {
+  // The message sits above the form while Save is at the bottom: bring it into view, so a
+  // refused save never looks like nothing happened (unless a field with the error has focus).
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!serverError) return;
+    const frame = window.requestAnimationFrame(() => {
+      const element = errorRef.current;
+      if (!element) return;
+      if (document.activeElement?.getAttribute("aria-invalid") === "true") return;
+      const box = element.getBoundingClientRect();
+      if (box.top < 0 || box.bottom > window.innerHeight) element.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [serverError]);
   return (
     <form
       onSubmit={onSubmit}
@@ -53,7 +67,7 @@ export function DocumentWorkspaceLayout({
       noValidate
     >
       {banner}
-      {serverError && <FormError message={serverError} />}
+      {serverError && <div ref={errorRef}><FormError message={serverError} /></div>}
 
       <section className="form-section">
         <div className="flex flex-wrap items-center justify-between gap-2">

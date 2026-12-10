@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { actionErrorMessage } from "@/lib/action-result";
 import { z } from "zod";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { clearPreferences, listPreferences, upsertPreferences } from "@/modules/preferences/preference-service";
@@ -70,7 +71,7 @@ export async function PUT(
   try {
     upsertPreferences(businessId, auth.session.user.id, parsed.data.preferences);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to save preferences.";
+    const message = actionErrorMessage(error, "Failed to save preferences.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
   return NextResponse.json({ ok: true });

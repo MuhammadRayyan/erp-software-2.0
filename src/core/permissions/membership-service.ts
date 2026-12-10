@@ -750,16 +750,30 @@ export function toggleUserSuspension(
     throw new Error("The platform admin suspended this account. Only they can reactivate it.");
   }
 
-  // This business, plus the account's other businesses the caller administers.
+  // This business, plus the account's other businesses the caller administers,
+  // archived ones included: unarchiving must not hand the person access back.
+  // (getBusinessAccess skips archived businesses, so membership is read directly.)
   const ownerId = currentBusiness?.ownerUserId;
-  const accountBusinessIds = ownerId
-    ? db.select({ id: businesses.id }).from(businesses).where(and(eq(businesses.ownerUserId, ownerId), ne(businesses.status, "trash"))).all().map((b) => b.id)
+  const accountBusinesses = ownerId
+    ? db.select({ id: businesses.id, status: businesses.status, archived: businesses.archived }).from(businesses).where(and(eq(businesses.ownerUserId, ownerId), ne(businesses.status, "trash"))).all()
     : [];
+  const archivedIds = new Set(accountBusinesses.filter((b) => b.archived).map((b) => b.id));
+  const callerRoles = new Map(
+    db.select({ businessId: memberships.businessId, role: memberships.role, status: memberships.status })
+      .from(memberships)
+      .where(eq(memberships.userId, adminUserId))
+      .all()
+      .map((m) => [m.businessId, m]),
+  );
   const scope = new Set([businessId]);
-  for (const id of accountBusinessIds) {
-    if (id === businessId) continue;
-    const access = getBusinessAccess(id, adminUserId);
-    if (access && access.membership.role === "administrator" && access.business.status === "active") scope.add(id);
+  for (const other of accountBusinesses) {
+    if (other.id === businessId || other.status !== "active") continue;
+    const callerMembership = callerRoles.get(other.id);
+    const administers =
+      Boolean(caller?.isSuperAdmin) ||
+      ownerId === adminUserId ||
+      (callerMembership?.role === "administrator" && callerMembership.status === "active");
+    if (administers) scope.add(other.id);
   }
   const targetMemberships = db
     .select({ businessId: memberships.businessId, status: memberships.status })
@@ -783,7 +797,8 @@ export function toggleUserSuspension(
     });
   }).immediate();
 
-  for (const affected of targetMemberships) {
+  // Archived businesses cannot be opened, so their activity log waits; the audit event above names them.
+  for (const affected of targetMemberships.filter((m) => !archivedIds.has(m.businessId))) {
     recordActivity(affected.businessId, {
       userId: adminUserId,
       action: "settings_changed",

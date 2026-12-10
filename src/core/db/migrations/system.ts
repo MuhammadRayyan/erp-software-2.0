@@ -281,11 +281,14 @@ export const systemMigrations = [
 
       // Existing account-wide suspensions: a business administrator could only
       // suspend team members (never account owners or platform admins), so a
-      // suspended team member whose latest platform-admin status change was not
-      // a suspension was suspended by a business admin. Move that suspension to
-      // every membership they have (the same reach it had) and clear the
-      // account-wide flag. Owners, platform admins and team members the
-      // platform admin suspended keep the account-wide suspension.
+      // suspended team member whose latest platform-admin status change was a
+      // reactivation was suspended since by a business admin. Move that
+      // suspension to every membership they have (the same reach it had) and
+      // clear the account-wide flag. Owners, platform admins, team members the
+      // platform admin suspended, and team members with no platform status
+      // line at all (system logs are pruned after 90 days, so who suspended
+      // them is unknown) keep the account-wide suspension: the safer side,
+      // which the platform admin can lift.
       const suspended = sqlite
         .prepare(`SELECT "id", "email" FROM "user" WHERE "status" = 'suspended' AND "is_super_admin" = 0 AND "is_tenant_admin" = 0`)
         .all() as { id: string; email: string }[];
@@ -299,7 +302,7 @@ export const systemMigrations = [
       for (const user of suspended) {
         const pattern = `%(${user.email.replace(/[\\%_]/g, (c) => `\\${c}`)})%`;
         const latest = latestPlatformChange.get(pattern) as { message: string } | undefined;
-        if (latest?.message.includes("status changed to 'suspended'")) continue;
+        if (!latest || latest.message.includes("status changed to 'suspended'")) continue;
         suspendMemberships.run(user.id);
         reactivateUser.run(user.id);
       }

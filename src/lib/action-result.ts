@@ -54,3 +54,22 @@ export function actionErrorMessage(error: unknown, fallback: string): string {
   const message = error.message.replace(/^[A-Z][A-Z_]+:\s*/, "").trim();
   return message || fallback;
 }
+
+/**
+ * A refusal that belongs to one form field (`documentDiscountValue`,
+ * `lines.1.taxCodeId`): services throw it, and save actions return it as that
+ * field's error as well as the form message (`actionFieldErrors`).
+ */
+export class FieldInputError extends Error {
+  readonly field: string;
+  constructor(field: string, message: string) {
+    super(message);
+    this.name = "FieldInputError";
+    this.field = field;
+  }
+}
+
+/** The field error a thrown `FieldInputError` carries, for an action result; undefined otherwise. */
+export function actionFieldErrors(error: unknown): Record<string, string[]> | undefined {
+  return error instanceof FieldInputError ? { [error.field]: [error.message] } : undefined;
+}

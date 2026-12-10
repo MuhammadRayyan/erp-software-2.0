@@ -1,4 +1,5 @@
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
+import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
@@ -84,6 +85,19 @@ export function creditableInvoiceAmount(sqlite: ReturnType<typeof getBusinessDb>
 
 export function getCreditableInvoiceAmount(businessId: string, userId: string, invoiceId: string, excludeNoteId?: string) {
   return creditableInvoiceAmount(getBusinessDb(businessId, userId).sqlite, invoiceId, excludeNoteId);
+}
+
+/**
+ * The invoice a new credit note may be made from (`?invoiceId=`): posted and
+ * with something left to credit. A draft or void invoice, or one already
+ * fully credited, is no source: the form would be filled while its invoice
+ * picker (posted invoices only) stays empty.
+ */
+export function creditableSourceInvoice(businessId: string, userId: string, invoiceId: string | undefined) {
+  if (!invoiceId) return null;
+  const source = getInvoice(businessId, userId, invoiceId);
+  if (!source || source.invoice.documentStatus !== "posted") return null;
+  return getCreditableInvoiceAmount(businessId, userId, source.invoice.id) > 0 ? source : null;
 }
 
 

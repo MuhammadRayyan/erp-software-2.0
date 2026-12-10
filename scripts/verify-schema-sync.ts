@@ -5,7 +5,7 @@ import Database from "better-sqlite3";
 import * as businessSchema from "../src/core/db/business-schema";
 import * as systemSchema from "../src/core/db/system-schema";
 import { SYSTEM_DB_PATH, getBusinessPaths } from "../src/core/db/paths";
-import { findSchemaObjectDrift } from "../src/core/db/schema-objects";
+import { findSchemaObjectDrift, findSystemSchemaObjectDrift } from "../src/core/db/schema-objects";
 
 // Compares the Drizzle schema (what queries are typed against) with a migrated
 // SQLite database (the source of truth: migrations are hand-written). Checks
@@ -141,6 +141,9 @@ export function verifyAllSchemas() {
   const systemSqlite = new Database(SYSTEM_DB_PATH, { readonly: true, fileMustExist: true });
   try {
     problems += verifySchema(systemSqlite, systemSchema, "System database").length;
+    const systemDrift = findSystemSchemaObjectDrift(systemSqlite);
+    for (const issue of systemDrift) console.error(`System database: ${issue}`);
+    problems += systemDrift.length;
     const businesses = systemSqlite.prepare("SELECT id, directory_key, name FROM businesses ORDER BY id").all() as {
       id: string;
       directory_key: string;

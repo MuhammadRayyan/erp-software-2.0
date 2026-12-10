@@ -2,12 +2,12 @@ import type Database from "better-sqlite3";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { getCurrencyMinorUnit, minorToDecimalString } from "@/core/format";
+import { getCurrencyMinorUnit } from "@/core/format";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
-import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getCurrency } from "@/modules/currency/currency";
 import type { InventoryDocumentIntent } from "@/modules/inventory/inventory-document";
 import { inventoryErrorMessage } from "@/modules/inventory/inventory-error";
+import type { PricedLineInput } from "./document-prefill";
 
 /**
  * Helpers shared by the server actions of the trade, stock and settlement
@@ -133,52 +133,8 @@ export function defaultInvoiceLineAccountId(sqlite: Database.Database, direction
   return first?.id ?? "";
 }
 
-type StoredPricedLine = {
-  itemId: string | null;
-  description: string;
-  quantityMicros: number;
-  discountType: string | null;
-  discountValue: string | null;
-  unitPriceMinor: number;
-  taxCodeId: string | null;
-  projectId: string | null;
-  customFields?: Record<string, string>;
-};
-
-type PricedLineInput = {
-  itemId: string;
-  description: string;
-  quantity: string;
-  discountType: "none" | "percentage" | "fixed";
-  discountValue: string;
-  unitPrice: string;
-  taxCodeId: string;
-  projectId: string;
-  customFields?: Record<string, string>;
-};
-
-/**
- * Stored quote/order lines → form input lines for another document.
- * `minorUnit` is passed when duplicating (configured currency precision);
- * `customFields` copies line custom field values (duplicates only).
- */
-export function pricedLinesToInput(
-  lines: readonly StoredPricedLine[],
-  currencyCode: string,
-  options: { minorUnit?: number; customFields?: boolean } = {},
-): PricedLineInput[] {
-  return lines.map((line) => ({
-    itemId: line.itemId || "",
-    description: line.description,
-    quantity: quantityMicrosToInput(line.quantityMicros),
-    discountType: (line.discountType || "none") as "none" | "percentage" | "fixed",
-    discountValue: line.discountValue || "0",
-    unitPrice: minorToDecimalString(line.unitPriceMinor, currencyCode, options.minorUnit),
-    taxCodeId: line.taxCodeId || "",
-    projectId: line.projectId || "",
-    ...(options.customFields ? { customFields: line.customFields ?? {} } : {}),
-  }));
-}
+/** Stored lines → form input lines: see document-prefill.ts. */
+export { pricedLinesToInput } from "./document-prefill";
 
 /** Invoice lines from an order: every line starts on the given account (item lines post to the item's). */
 export function withLineAccount<Field extends "salesAccountId" | "expenseAccountId">(

@@ -1,4 +1,5 @@
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
+import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "crypto";
@@ -90,6 +91,18 @@ function billOpenStateExcludingNote(sqlite: ReturnType<typeof getBusinessDb>["sq
 
 export function getDebitableBillAmount(businessId: string, userId: string, purchaseInvoiceId: string, excludeNoteId?: string) {
   return debitableBillAmount(getBusinessDb(businessId, userId).sqlite, purchaseInvoiceId, excludeNoteId);
+}
+
+/**
+ * The bill a new debit note may be made from (`?invoiceId=`): posted and with
+ * something left to debit. A draft or void bill is no source: the form would
+ * be filled while its bill picker (posted bills only) stays empty.
+ */
+export function debitableSourceBill(businessId: string, userId: string, purchaseInvoiceId: string | undefined) {
+  if (!purchaseInvoiceId) return null;
+  const source = getPurchaseInvoice(businessId, userId, purchaseInvoiceId);
+  if (!source || source.invoice.documentStatus !== "posted") return null;
+  return getDebitableBillAmount(businessId, userId, source.invoice.id) > 0 ? source : null;
 }
 export type DebitNoteIntent = "draft" | "post";
 

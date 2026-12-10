@@ -41,6 +41,16 @@ export function parseAllowedModules(value: string | null | undefined): ModuleKey
   }
 }
 
+/**
+ * Whether the account's plan (its allowed modules) leaves out every module in
+ * `module` — one key, or several joined by commas as the forbidden page gets
+ * them — so the refusal is the plan's, not the person's role.
+ */
+export function isExcludedByPlan(module: string | undefined, allowedModules: readonly ModuleKey[]): boolean {
+  const keys = (module ?? "").split(",").filter(Boolean);
+  return keys.length > 0 && keys.every((key) => moduleKeys.includes(key as ModuleKey) && !allowedModules.includes(key as ModuleKey));
+}
+
 function restrictCapabilities(capabilities: ModuleCapabilities, allowed: readonly ModuleKey[], readOnly = false): ModuleCapabilities {
   const result = { ...capabilities };
   for (const mod of moduleKeys) {
@@ -177,17 +187,23 @@ export function accountReadOnlyError(account: Pick<AccountState, "readOnlyReason
  * Changes to people, names and archive state are refused while a business is
  * suspended (directly, or because its owner's account is), or while its
  * account is read-only (trial ended, or switched by the platform admin).
- * Platform admin is exempt.
+ * Platform admin is exempt. With `allowReadOnly`, only suspension refuses:
+ * taking access or data away (suspending or removing a team member,
+ * archiving or deleting the business) keeps working on a read-only account.
  */
-export function assertBusinessWritable(access: {
-  business: { status: string; ownerUserId?: string | null };
-  isSuperAdmin: boolean;
-  account?: AccountState;
-}) {
+export function assertBusinessWritable(
+  access: {
+    business: { status: string; ownerUserId?: string | null };
+    isSuperAdmin: boolean;
+    account?: AccountState;
+  },
+  options?: { allowReadOnly?: boolean },
+) {
   if (access.isSuperAdmin) return;
   if (access.business.status === "suspended") {
     throw new Error("BUSINESS_SUSPENDED: This business is suspended. Contact your platform administrator.");
   }
+  if (options?.allowReadOnly) return;
   const account = access.account ?? accountStateForOwnerId(access.business.ownerUserId ?? null);
   if (account.readOnly) throw accountReadOnlyError(account);
 }
@@ -199,8 +215,10 @@ export function assertBusinessWritable(access: {
  */
 export function requireBusinessAdministratorAccess(businessId: string, userId: string, options?: { allowReadOnly?: boolean }) {
   const access = getBusinessAccess(businessId, userId);
-  if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
-  assertBusinessWritable(options?.allowReadOnly ? { ...access, account: { ...access.account, readOnly: false } } : access);
+  if (!access || access.membership.role !== "administrator") {
+    throw new Error("BUSINESS_ACCESS_DENIED: Only a business administrator can do this.");
+  }
+  assertBusinessWritable(access, options);
   return access;
 }
 

@@ -334,8 +334,9 @@ export function getReceiptSourceLines(
   if (source.orderId) {
     return sqlite.prepare(`
       SELECT pol.id AS source_line_id, pol.item_id, pol.description, pol.quantity_micros,
-        pol.unit_price_minor, pol.project_id, po.supplier_id,
-        po.project_id AS header_project_id,
+        pol.unit_price_minor, pol.net_amount_minor, pol.tax_amount_minor, pol.project_id, po.supplier_id,
+        po.project_id AS header_project_id, po.currency_code, po.exchange_rate_to_base,
+        c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable,
         COALESCE((
           SELECT SUM(grl.quantity_micros)
           FROM goods_receipt_lines grl
@@ -345,6 +346,8 @@ export function getReceiptSourceLines(
         ), 0) AS completed_micros
       FROM purchase_order_lines pol
       INNER JOIN purchase_orders po ON po.id = pol.purchase_order_id
+      LEFT JOIN currencies c ON c.code = po.currency_code
+      LEFT JOIN tax_codes tc ON tc.id = pol.tax_code_id
       WHERE po.id = ? AND po.status = 'issued' AND pol.item_id IS NOT NULL
       ORDER BY pol.position
     `).all(source.orderId) as Record<string, unknown>[];
@@ -352,13 +355,59 @@ export function getReceiptSourceLines(
   if (source.invoiceId) {
     return sqlite.prepare(`
       SELECT pil.id AS source_line_id, pil.item_id, pil.description, pil.quantity_micros,
-        pil.unit_price_minor, pil.project_id, pi.supplier_id,
-        pi.project_id AS header_project_id, 0 AS completed_micros
+        pil.unit_price_minor, pil.net_amount_minor, pil.tax_amount_minor, pil.project_id, pi.supplier_id,
+        pi.project_id AS header_project_id, pi.currency_code, pi.exchange_rate_to_base,
+        c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable, 0 AS completed_micros
       FROM purchase_invoice_lines pil
       INNER JOIN purchase_invoices pi ON pi.id = pil.purchase_invoice_id
+      LEFT JOIN currencies c ON c.code = pi.currency_code
+      LEFT JOIN tax_codes tc ON tc.id = pil.tax_code_id
       WHERE pi.id = ? AND pi.document_status = 'posted' AND pil.item_id IS NOT NULL
       ORDER BY pil.position
     `).all(source.invoiceId) as Record<string, unknown>[];
   }
   return [];
+}
+
+type ReceiptSourceRow = {
+  quantity_micros: number;
+  net_amount_minor: number;
+  tax_amount_minor: number;
+  currency_code: string | null;
+  exchange_rate_to_base: string | null;
+  currency_minor_unit: number | null;
+  is_recoverable: number;
+};
+
+/**
+ * A source line's cost per unit in the base currency, as stock is valued: its
+ * net amount (after line and document discounts) plus any non-recoverable
+ * VAT, converted at the order's or bill's own rate, per unit received. The
+ * same value a bill posts to Inventory (see applyPurchaseInvoiceCosts).
+ */
+export function receiptSourceUnitCostMinor(row: ReceiptSourceRow, baseMinorUnit: number) {
+  const quantityMicros = Number(row.quantity_micros);
+  if (quantityMicros <= 0) return 0;
+  const currencyMinorUnit = row.currency_minor_unit ?? baseMinorUnit;
+  const rate = row.exchange_rate_to_base || "1";
+  const baseNet = convertToBase(Number(row.net_amount_minor), currencyMinorUnit, baseMinorUnit, rate);
+  const baseNonRecoverableTax = Number(row.is_recoverable) ? 0 : convertToBase(Number(row.tax_amount_minor), currencyMinorUnit, baseMinorUnit, rate);
+  return unitCostMinorForValue(baseNet + baseNonRecoverableTax, quantityMicros);
+}
+
+/** Form lines of a new goods receipt for what is still to receive on a purchase order or bill (unit cost in the base currency). */
+export function goodsReceiptLinesFromSource(businessId: string, userId: string, source: { orderId?: string; invoiceId?: string }) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const baseMinorUnit = getBaseCurrency(sqlite).minor_unit;
+  return getReceiptSourceLines(businessId, userId, source)
+    .filter((row) => Number(row.quantity_micros) > Number(row.completed_micros))
+    .map((row) => ({
+      itemId: String(row.item_id),
+      description: String(row.description),
+      quantity: quantityMicrosToInput(Number(row.quantity_micros) - Number(row.completed_micros)),
+      unitCost: minorToInput(receiptSourceUnitCostMinor(row as unknown as ReceiptSourceRow, baseMinorUnit), baseMinorUnit),
+      projectId: String(row.project_id ?? ""),
+      purchaseOrderLineId: source.orderId ? String(row.source_line_id) : "",
+      purchaseInvoiceLineId: source.invoiceId ? String(row.source_line_id) : "",
+    }));
 }

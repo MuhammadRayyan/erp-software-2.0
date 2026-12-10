@@ -84,6 +84,27 @@ export function directionAllows(configured: TaxDirection, used: Exclude<TaxDirec
 /** Self-assessed VAT (reverse charge, import) is purchase-only: a sale cannot carry it. */
 export const SELF_ASSESSED_ON_SALES_ERROR = "Reverse-charge and import tax codes are for purchases only. Choose a sales tax code for this line.";
 
+/** Marks a tax code a sales line still carries but can no longer use (an older reverse-charge or import code saved as "both"). */
+export const PURCHASES_ONLY_TAX_CODE_SUFFIX = " (purchases only)";
+
+/**
+ * Tax codes a sales edit form offers: those usable on sales, plus any active
+ * code a line of the document already carries that is not, marked
+ * "(purchases only)". The line then shows its code and the totals keep its
+ * VAT, and the save says which line to change instead of failing blind.
+ */
+export function salesTaxCodesForEdit<T extends { id: string; name: string; direction: string; vatCategory?: string | null }>(codes: readonly T[], lineTaxCodeIds: readonly (string | null | undefined)[]): T[] {
+  const onLines = new Set(lineTaxCodeIds.filter((id): id is string => Boolean(id)));
+  return codes
+    .filter((code) => code.vatCategory && (taxCodeUsableFor(code, "sales") || onLines.has(code.id)))
+    .map((code) => (taxCodeUsableFor(code, "sales") ? code : { ...code, name: `${code.name}${PURCHASES_ONLY_TAX_CODE_SUFFIX}` }));
+}
+
+/** The same refusal for one document line, naming the line and its tax code. */
+export function selfAssessedOnSalesLineError(lineNumber: number, taxCodeName: string) {
+  return `Line ${lineNumber}: ${taxCodeName} can only be used on purchases (reverse-charge and import tax codes are for purchases only). Choose a sales tax code for this line.`;
+}
+
 /**
  * Whether a tax code can be used on a document of this direction: its direction
  * allows it and, on sales, it is not self-assessed (older codes saved with

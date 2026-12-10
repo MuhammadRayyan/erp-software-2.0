@@ -441,6 +441,21 @@ export function listInvoices(businessId: string, userId: string, filters?: Invoi
   return listInvoiceRows(businessId, userId, undefined, filters);
 }
 
+/**
+ * Posted invoices for a picker, plus the invoice a document is already linked
+ * to when it is no longer posted (voided since), so the edit form still shows it.
+ */
+export function listPostedInvoicesKeeping(businessId: string, userId: string, linkedInvoiceId?: string | null): { id: string; invoiceNumber: string; customerId: string }[] {
+  const posted = listInvoices(businessId, userId, { status: "document:posted" })
+    .filter((row) => row.documentStatus === "posted")
+    .map((row) => ({ id: row.id, invoiceNumber: row.invoiceNumber, customerId: row.customerId }));
+  if (!linkedInvoiceId || posted.some((row) => row.id === linkedInvoiceId)) return posted;
+  const linked = getBusinessDb(businessId, userId).sqlite
+    .prepare("SELECT id, invoice_number AS invoiceNumber, customer_id AS customerId FROM sales_invoices WHERE id = ?")
+    .get(linkedInvoiceId) as { id: string; invoiceNumber: string; customerId: string } | undefined;
+  return linked ? [...posted, linked] : posted;
+}
+
 export function listInvoicesForCustomer(businessId: string, userId: string, customerId: string) {
   return listInvoiceRows(businessId, userId, customerId);
 }

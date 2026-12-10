@@ -4,7 +4,6 @@ import { defaultPaymentTermDays } from "@/modules/payment-terms/payment-terms-se
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
-import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
@@ -13,7 +12,7 @@ import { getPurchaseOrder, listPurchaseOrders } from "@/modules/purchase-orders/
 import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { invoiceLinesFromOrder } from "@/modules/documents/engine/document-prefill";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
@@ -92,15 +91,7 @@ export default async function NewPurchaseInvoicePage({
 
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
   const lines = sourceLines.length
-    ? sourceLines.map((line) => ({
-        itemId: line.itemId ?? "",
-        description: line.description,
-        quantity: quantityMicrosToInput(line.quantityMicros),
-        unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
-        expenseAccountId: defaultExpenseAccount,
-        taxCodeId: line.taxCodeId,
-        projectId: line.projectId ?? "",
-      }))
+    ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "expenseAccountId", id: defaultExpenseAccount }, defaultTax)
     : [
         {
           itemId: "",

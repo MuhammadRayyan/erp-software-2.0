@@ -83,16 +83,16 @@ export async function saveEmployeeAction(
   businessId: string,
   input: unknown
 ): Promise<ActionResult<{ id: string }>> {
-  const { user } = await requireInputSavePermission(businessId, "payroll", input);
-  const parsed = employeeSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      error: "Please correct the highlighted fields.",
-      fieldErrors: parsed.error.flatten().fieldErrors,
-    };
-  }
-
   try {
+    const { user } = await requireInputSavePermission(businessId, "payroll", input);
+    const parsed = employeeSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        error: "Please correct the highlighted fields.",
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      };
+    }
+
     const id = saveEmployee(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/payroll/employees`);
     return { id };
@@ -107,8 +107,8 @@ export async function toggleEmployeeActiveAction(
   employeeId: string,
   isActive: boolean
 ): Promise<ActionResult> {
-  const { user } = await requirePermission(businessId, "payroll", "edit");
   try {
+    const { user } = await requirePermission(businessId, "payroll", "edit");
     toggleEmployeeActive(businessId, user.id, employeeId, isActive);
     revalidatePath(`/b/${businessId}/payroll/employees`);
     return {};
@@ -122,16 +122,16 @@ export async function savePayslipItemAction(
   businessId: string,
   input: unknown
 ): Promise<ActionResult<{ id: string }>> {
-  const { user } = await requireInputSavePermission(businessId, "payroll", input);
-  const parsed = payslipItemSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      error: "Please correct the highlighted fields.",
-      fieldErrors: parsed.error.flatten().fieldErrors,
-    };
-  }
-
   try {
+    const { user } = await requireInputSavePermission(businessId, "payroll", input);
+    const parsed = payslipItemSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        error: "Please correct the highlighted fields.",
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      };
+    }
+
     const id = savePayslipItem(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/payroll/items`);
     return { id };
@@ -145,17 +145,17 @@ export async function savePayslipAction(
   businessId: string,
   input: unknown
 ): Promise<ActionResult<{ id: string }>> {
-  const { user } = await requireInputSavePermission(businessId, "payroll", input);
-  const parsed = payslipSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      error: "Please correct the highlighted fields.",
-      fieldErrors: parsed.error.flatten().fieldErrors,
-    };
-  }
-
   let payslipId: string;
   try {
+    const { user } = await requireInputSavePermission(businessId, "payroll", input);
+    const parsed = payslipSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        error: "Please correct the highlighted fields.",
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      };
+    }
+
     payslipId = savePayslip(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/payroll/payslips`);
   } catch (err: unknown) {
@@ -170,8 +170,8 @@ export async function postPayslipAction(
   businessId: string,
   payslipId: string
 ): Promise<ActionResult> {
-  const { user } = await requirePermission(businessId, "payroll", "post");
   try {
+    const { user } = await requirePermission(businessId, "payroll", "post");
     postPayslipToLedger(businessId, user.id, payslipId);
     revalidatePath(`/b/${businessId}/payroll/payslips/${payslipId}`);
     revalidatePath(`/b/${businessId}/payroll/payslips`);
@@ -186,8 +186,8 @@ export async function voidPayslipAction(
   businessId: string,
   payslipId: string
 ): Promise<ActionResult> {
-  const { user } = await requirePermission(businessId, "payroll", "delete");
   try {
+    const { user } = await requirePermission(businessId, "payroll", "delete");
     voidPayslip(businessId, user.id, payslipId);
     revalidatePath(`/b/${businessId}/payroll/payslips/${payslipId}`);
     revalidatePath(`/b/${businessId}/payroll/payslips`);
@@ -202,16 +202,16 @@ export async function generateBatchPayslipsAction(
   businessId: string,
   input: unknown
 ): Promise<ActionResult<{ createdCount: number }>> {
-  const { user } = await requireInputSavePermission(businessId, "payroll", input);
-  const parsed = batchPayRunSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      error: "Please fill in all required fields.",
-      fieldErrors: parsed.error.flatten().fieldErrors,
-    };
-  }
-
   try {
+    const { user } = await requireInputSavePermission(businessId, "payroll", input);
+    const parsed = batchPayRunSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        error: "Please fill in all required fields.",
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      };
+    }
+
     const result = generateBatchPayslips(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/payroll/payslips`);
     return { createdCount: result.createdCount };
@@ -247,10 +247,10 @@ export async function postGratuityAccrualAction(
   businessId: string,
   period: string,
 ): Promise<ActionResult<{ totalAmountMinor: number; employeeCount: number; replaced: boolean }>> {
-  const { user } = await requirePermission(businessId, "payroll", "post");
-  const parsed = gratuityPeriodSchema.safeParse(period);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Choose a month." };
   try {
+    const { user } = await requirePermission(businessId, "payroll", "post");
+    const parsed = gratuityPeriodSchema.safeParse(period);
+    if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Choose a month." };
     const result = postGratuityAccrual(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/payroll/gratuity`);
     return { totalAmountMinor: result.totalAmountMinor, employeeCount: result.employeeCount, replaced: result.replaced };
@@ -260,10 +260,10 @@ export async function postGratuityAccrualAction(
 }
 
 export async function reverseGratuityAccrualAction(businessId: string, period: string): Promise<ActionResult> {
-  const { user } = await requirePermission(businessId, "payroll", "delete");
-  const parsed = gratuityPeriodSchema.safeParse(period);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Choose a month." };
   try {
+    const { user } = await requirePermission(businessId, "payroll", "delete");
+    const parsed = gratuityPeriodSchema.safeParse(period);
+    if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Choose a month." };
     reverseGratuityAccrual(businessId, user.id, parsed.data);
     revalidatePath(`/b/${businessId}/payroll/gratuity`);
     return {};

@@ -186,7 +186,7 @@ export function getAccountUsage(userId: string) {
 function requireOwnerOrPlatformAdmin(businessId: string, userId: string, verb: string) {
   const caller = assertActiveUser(userId);
   const business = getSystemDb().select().from(businesses).where(eq(businesses.id, businessId)).get();
-  if (!business || business.status === "trash") throw new Error("BUSINESS_ACCESS_DENIED");
+  if (!business || business.status === "trash") throw new Error("BUSINESS_ACCESS_DENIED: This business was not found.");
   const isSuperAdmin = Boolean(caller.isSuperAdmin);
   if (!isSuperAdmin) {
     if (business.ownerUserId !== userId) throw new Error(`Only the business owner can ${verb} this business.`);
@@ -196,8 +196,10 @@ function requireOwnerOrPlatformAdmin(businessId: string, userId: string, verb: s
       .from(memberships)
       .where(and(eq(memberships.businessId, businessId), eq(memberships.userId, userId)))
       .get();
-    if (membership?.status === "suspended") throw new Error("BUSINESS_ACCESS_DENIED");
-    assertBusinessWritable({ business, isSuperAdmin });
+    if (membership?.status === "suspended") throw new Error("BUSINESS_ACCESS_DENIED: You no longer have access to this business.");
+    // A read-only account's owner may still archive, restore or delete their
+    // business (owner decision 2026-12); a suspended business may not.
+    assertBusinessWritable({ business, isSuperAdmin }, { allowReadOnly: true });
   }
   return { business, isSuperAdmin };
 }
@@ -397,7 +399,8 @@ export function renameBusiness(businessId: string, userId: string, name: string)
 }
 
 export function archiveBusiness(businessId: string, userId: string) {
-  const access = requireBusinessAdministratorAccess(businessId, userId);
+  // Archiving works on a read-only account too (see requireOwnerOrPlatformAdmin); renaming does not.
+  const access = requireBusinessAdministratorAccess(businessId, userId, { allowReadOnly: true });
   // Archiving hides the business from everyone, so only its owner (or the platform admin) may do it.
   if (access.business.ownerUserId !== userId && !access.isSuperAdmin) {
     throw new Error("Only the business owner can archive this business.");

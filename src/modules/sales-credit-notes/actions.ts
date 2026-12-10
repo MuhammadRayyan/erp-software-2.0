@@ -1,5 +1,7 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
+
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
@@ -34,7 +36,7 @@ export async function saveCreditNoteAction(
   try {
     id = saveCreditNote(businessId, user.id, parsed.data, intent, noteId ?? undefined);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The credit note could not be saved.") };
+    return { error: actionErrorMessage(error, "The credit note could not be saved."), fieldErrors: actionFieldErrors(error) };
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId, id]);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: intent === "post" ? "Credit note posted" : "Draft saved" }));

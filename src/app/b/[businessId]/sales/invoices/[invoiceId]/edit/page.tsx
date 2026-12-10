@@ -8,7 +8,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
-import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
+import { salesTaxCodesForEdit } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
@@ -40,7 +40,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
   }
   const customers = listCustomers(businessId, user.id);
   const salesAccounts = getSalesAccountOptions(businessId, user.id);
-  const taxCodes = getActiveTaxCodes(businessId, user.id).filter((code) => code.vatCategory && taxCodeUsableFor(code, "sales"));
+  const taxCodes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id), record.lines.map((line) => line.taxCodeId));
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });

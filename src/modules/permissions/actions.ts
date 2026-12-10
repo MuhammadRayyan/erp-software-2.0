@@ -2,6 +2,7 @@
 
 import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
+import { requireUser } from "@/core/auth/session";
 import { requirePermission } from "@/core/permissions/require-module";
 import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
 import {
@@ -16,6 +17,9 @@ import {
 } from "@/core/permissions/membership-service";
 import { moduleKeys, type ModuleKey } from "@/core/permissions/permissions";
 
+// Every action returns `{ error }` with a readable message on refusal (not an
+// administrator, read-only account, suspended business) instead of throwing.
+
 export async function inviteBusinessUserAction(
   businessId: string,
   input: {
@@ -28,8 +32,8 @@ export async function inviteBusinessUserAction(
     businessIds?: string[];
   }
 ) {
-  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    const { user } = await requirePermission(businessId, "settings", "edit");
     assertBusinessAdministrator(businessId, user.id);
     const safeModules = input.modules
       ? (input.modules.filter((m) => moduleKeys.includes(m as ModuleKey)) as ModuleKey[])
@@ -53,8 +57,8 @@ export async function inviteBusinessUserAction(
 }
 
 export async function createInvitationLinkAction(businessId: string, targetUserId: string) {
-  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    const { user } = await requirePermission(businessId, "settings", "edit");
     assertBusinessAdministrator(businessId, user.id);
     const res = createInvitationLinkForUser(businessId, user.id, targetUserId);
     revalidatePath(`/b/${businessId}/settings/users`);
@@ -65,8 +69,8 @@ export async function createInvitationLinkAction(businessId: string, targetUserI
 }
 
 export async function createPasswordResetLinkAction(businessId: string, targetUserId: string) {
-  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    const { user } = await requirePermission(businessId, "settings", "edit");
     assertBusinessAdministrator(businessId, user.id);
     const res = createPasswordResetLinkForUser(businessId, user.id, targetUserId);
     revalidatePath(`/b/${businessId}/settings/users`);
@@ -77,8 +81,8 @@ export async function createPasswordResetLinkAction(businessId: string, targetUs
 }
 
 export async function resendInvitationAction(businessId: string, targetUserId: string) {
-  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    const { user } = await requirePermission(businessId, "settings", "edit");
     assertBusinessAdministrator(businessId, user.id);
     const res = await resendInvitation(businessId, user.id, targetUserId);
     revalidatePath(`/b/${businessId}/settings/users`);
@@ -89,8 +93,8 @@ export async function resendInvitationAction(businessId: string, targetUserId: s
 }
 
 export async function sendPasswordResetAction(businessId: string, targetUserId: string) {
-  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    const { user } = await requirePermission(businessId, "settings", "edit");
     assertBusinessAdministrator(businessId, user.id);
     const res = await sendPasswordResetForUser(businessId, user.id, targetUserId);
     revalidatePath(`/b/${businessId}/settings/users`);
@@ -100,15 +104,19 @@ export async function sendPasswordResetAction(businessId: string, targetUserId: 
   }
 }
 
-
+/**
+ * Suspending and removing take access away, so they work on a read-only
+ * account too. The service checks the caller is an administrator of a
+ * business that is not suspended (`requireBusinessAdministratorAccess` with
+ * `allowReadOnly`); reactivating still refuses a read-only account.
+ */
 export async function toggleUserSuspensionAction(
   businessId: string,
   targetUserId: string,
   status: "active" | "suspended"
 ) {
-  const { user } = await requirePermission(businessId, "settings", "edit");
+  const user = await requireUser();
   try {
-    assertBusinessAdministrator(businessId, user.id);
     const res = toggleUserSuspension(businessId, user.id, targetUserId, status);
     revalidatePath(`/b/${businessId}/settings/users`);
     return { newStatus: res.newStatus };
@@ -118,9 +126,8 @@ export async function toggleUserSuspensionAction(
 }
 
 export async function removeBusinessUserAction(businessId: string, membershipId: string) {
-  const { user } = await requirePermission(businessId, "settings", "edit");
+  const user = await requireUser();
   try {
-    assertBusinessAdministrator(businessId, user.id);
     removeBusinessUser(businessId, user.id, membershipId);
     revalidatePath(`/b/${businessId}/settings/users`);
     return {};
@@ -137,8 +144,8 @@ export async function updateMembershipAction(
   capabilities?: Record<string, string[]>,
   requiresApproval?: boolean
 ) {
-  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    const { user } = await requirePermission(businessId, "settings", "edit");
     assertBusinessAdministrator(businessId, user.id);
     const payload =
       capabilities ??

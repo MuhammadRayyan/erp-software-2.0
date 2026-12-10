@@ -231,22 +231,38 @@ export function getBusinessDbForSystem(businessId: string) {
 }
 
 /**
- * Whether background work may run for a business: the same rules as opening
- * it — not archived, not suspended (or in the trash), and its owner's account
- * not suspended — and its account not read-only (trial ended or switched by
- * the platform admin): background work writes, so it waits like it does for
- * a suspended business and runs once the account is writable again.
+ * Background job kinds that keep running for a read-only account (trial ended
+ * or switched by the platform admin): legal reporting of e-invoices already
+ * issued must continue. Every other job waits until the account is writable.
  */
-export function isBusinessRunnable(business: { archived: boolean; status: string; ownerUserId: string | null }, now: number = Date.now()) {
-  if (business.archived || business.status !== "active") return false;
-  if (!business.ownerUserId) return true;
+export const READ_ONLY_ACCOUNT_JOB_KINDS: readonly string[] = ["einvoice.validate", "einvoice.submit", "einvoice.poll"];
+
+/**
+ * Which background work may run for a business: "none" under the same rules
+ * as opening it — archived, suspended (or in the trash), or its owner's
+ * account suspended; "read_only" while its account is read-only (only
+ * `READ_ONLY_ACCOUNT_JOB_KINDS` run, the rest wait and run once the account is
+ * writable again); otherwise "all".
+ */
+export function businessJobMode(
+  business: { archived: boolean; status: string; ownerUserId: string | null },
+  now: number = Date.now(),
+): "all" | "read_only" | "none" {
+  if (business.archived || business.status !== "active") return "none";
+  if (!business.ownerUserId) return "all";
   const owner = getSystemDb()
     .select({ status: users.status, isSuperAdmin: users.isSuperAdmin, planKey: users.planKey, accountStatus: users.accountStatus, trialEndsAt: users.trialEndsAt })
     .from(users)
     .where(eq(users.id, business.ownerUserId))
     .get();
-  if (!owner || owner.isSuperAdmin) return true;
-  return owner.status !== "suspended" && !resolveAccountState(owner, now).readOnly;
+  if (!owner || owner.isSuperAdmin) return "all";
+  if (owner.status === "suspended") return "none";
+  return resolveAccountState(owner, now).readOnly ? "read_only" : "all";
+}
+
+/** Whether every kind of background work may run for a business (see `businessJobMode`). */
+export function isBusinessRunnable(business: { archived: boolean; status: string; ownerUserId: string | null }, now: number = Date.now()) {
+  return businessJobMode(business, now) === "all";
 }
 
 export function closeBusinessConnection(directoryKey: string) {

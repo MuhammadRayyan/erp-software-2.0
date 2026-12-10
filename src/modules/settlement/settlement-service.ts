@@ -53,7 +53,7 @@ export function createSettlement(
   userId: string,
   options?: {
     resolveStatus?: (baseAmountMinor: number) => "posted" | "pending_approval";
-    /** Business whose plan's document cap applies (trial accounts). Cheque clearing omits it: the cheque was counted. */
+    /** Business whose plan's document cap applies (trial accounts), counted on the receipt or payment table. */
     capBusinessId?: string;
   },
 ) {

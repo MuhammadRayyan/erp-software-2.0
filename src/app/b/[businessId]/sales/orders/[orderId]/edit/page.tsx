@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
-import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
+import { salesTaxCodesForEdit } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
@@ -36,7 +36,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
     );
   }
   const customers = listCustomers(businessId, user.id);
-  const taxCodes = getActiveTaxCodes(businessId, user.id).filter((code) => code.vatCategory && taxCodeUsableFor(code, "sales"));
+  const taxCodes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id), record.lines.map((line) => line.taxCodeId));
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });

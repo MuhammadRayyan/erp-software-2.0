@@ -26,6 +26,7 @@ import { useDocumentFormExtras } from "@/modules/documents/use-document-form-ext
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
+import { documentDiscountError } from "@/components/documents/document-calculations";
 import { formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
@@ -262,6 +263,11 @@ export function NoteDocumentForm({
     const missing = extras.missingRequired();
     if (missing) {
       setServerError(`"${missing}" is required.`);
+      return;
+    }
+    const discountError = documentDiscountError(values, minorUnit);
+    if (discountError) {
+      setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
     draftRecovery.clearDraft();

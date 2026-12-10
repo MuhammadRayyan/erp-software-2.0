@@ -5,7 +5,8 @@ import { getTermsSectionOptions } from "@/modules/document-sections/terms-settin
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { itemPriceInput, minorToCurrencyInput } from "@/modules/currency/conversion";
+import { itemPriceInput } from "@/modules/currency/conversion";
+import { orderLinesFromQuote } from "@/modules/documents/engine/document-prefill";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { PurchaseOrderForm } from "@/modules/purchase-orders/purchase-order-form";
 import { getPurchaseQuote, listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-service";
@@ -74,14 +75,7 @@ export default async function NewPurchaseOrderPage({
     currencySettings.currencies.find((c) => c.code === documentCurrency)?.minor_unit ?? 2;
 
   const lines = sourceQuote?.lines.length
-    ? sourceQuote.lines.map((line) => ({
-        itemId: line.itemId ?? "",
-        description: line.description,
-        quantity: quantityMicrosToInput(line.quantityMicros),
-        unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
-        taxCodeId: line.taxCodeId ?? defaultTax,
-        projectId: line.projectId ?? "",
-      }))
+    ? orderLinesFromQuote(sourceQuote.lines, documentCurrency, documentMinorUnit, defaultTax)
     : sourceSalesOrder?.lines.length
     ? sourceSalesOrder.lines.map((line) => {
         const matchingItem = items.find((i) => i.id === line.itemId);

@@ -57,7 +57,7 @@ export function submitEInvoice(businessId: string, userId: string, documentId: s
   const { sqlite, row: found } = requireDocument(businessId, userId, documentId);
   requireActive(sqlite);
   // Built under an older PINT AE release and never sent: regenerate it under the current one first.
-  const row = isStaleSpecification(found) ? upgradeStaleSpecification(sqlite, businessId, found.id) ?? found : found;
+  const row = isStaleSpecification(sqlite, found) ? upgradeStaleSpecification(sqlite, businessId, found.id) ?? found : found;
   if (row.status === "Rejected" && row.rejection_stage !== "provider") {
     throw new Error("This e-invoice was rejected after it was transmitted and cannot be sent again. Correct it with a credit note.");
   }
@@ -315,7 +315,7 @@ export function getEInvoicePanel(businessId: string, userId: string, sourceType:
       schematron: validation.schematron,
       fatalRules: fatalIssues(validation.schematron).map((issue) => ({ ruleId: issue.ruleId, message: issue.message })),
       rebuildable: isRebuildable(row),
-      staleSpecification: isStaleSpecification(row),
+      staleSpecification: isStaleSpecification(sqlite, row),
       currentSpecificationVersion: CURRENT_PINT_AE_VERSION,
     },
   };

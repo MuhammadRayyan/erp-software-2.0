@@ -426,7 +426,7 @@ test("5. a business admin suspends a membership, never an account; the platform'
   assert.throws(() => M.toggleUserSuspension(x.id, coAdmin.userId, owner.id, "suspended"), /owner cannot be suspended/);
 });
 
-test("5b. system v11 moves business-admin suspensions onto memberships and keeps the platform's", () => {
+test("5b. system v11 moves business-admin suspensions onto memberships and keeps the platform's and unknown ones", () => {
   const db = new Database(":memory:");
   for (const migration of systemMigrations.filter((m) => m.version <= 10)) migration.up(db);
   const now = Date.now();
@@ -446,7 +446,8 @@ test("5b. system v11 moves business-admin suspensions onto memberships and keeps
   addBusiness("b3", "legacy-owner");
   const member = (business: string, user: string) =>
     db.prepare(`INSERT INTO business_memberships (id, business_id, user_id, role, modules_json, created_at) VALUES (?, ?, ?, 'standard', '[]', ?)`).run(randomUUID(), business, user, iso);
-  for (const u of ["team-suspended", "platform-suspended", "platform-then-team"]) {
+  addUser("unknown-suspender", "suspended");
+  for (const u of ["team-suspended", "platform-suspended", "platform-then-team", "unknown-suspender"]) {
     member("b1", u);
     member("b2", u);
   }
@@ -455,6 +456,11 @@ test("5b. system v11 moves business-admin suspensions onto memberships and keeps
   // Suspended by the platform, reactivated by it, then suspended again by a business admin.
   log(`Tenant account 'platform-then-team' (platform-then-team@m.test) status changed to 'suspended' by Super-Admin root@x`, "2026-01-01T00:00:00Z");
   log(`Tenant account 'platform-then-team' (platform-then-team@m.test) status changed to 'active' by Super-Admin root@x`, "2026-02-01T00:00:00Z");
+  // A business admin suspended "team-suspended" after the platform last reactivated it.
+  log(`Tenant account 'team-suspended' (team-suspended@m.test) status changed to 'active' by Super-Admin root@x`, "2026-01-15T00:00:00Z");
+  // "unknown-suspender" has no platform status line (pruned after 90 days, or never logged).
+  // Another account's line naming a similar email must not count for it.
+  log(`Tenant account 'x' (other-unknown-suspender@m.test) status changed to 'active' by Super-Admin root@x`, "2026-03-01T00:00:00Z");
 
   systemMigrations.find((m) => m.version === 11)!.up(db);
 
@@ -466,6 +472,8 @@ test("5b. system v11 moves business-admin suspensions onto memberships and keeps
   assert.deepEqual(membershipStatuses("platform-suspended"), ["active", "active"]);
   assert.equal(status("platform-then-team"), "active");
   assert.deepEqual(membershipStatuses("platform-then-team"), ["suspended", "suspended"]);
+  assert.equal(status("unknown-suspender"), "suspended", "no log line saying who suspended them: account-wide suspension kept");
+  assert.deepEqual(membershipStatuses("unknown-suspender"), ["active", "active"]);
   assert.equal(status("owner-suspended"), "suspended", "account owners are only ever suspended by the platform");
   assert.equal((db.prepare(`SELECT is_tenant_admin AS t FROM "user" WHERE id = 'legacy-owner'`).get() as { t: number }).t, 1, "owners become account owners");
   assert.throws(() => db.prepare(`UPDATE business_memberships SET status = 'paused'`).run(), /CHECK constraint/);

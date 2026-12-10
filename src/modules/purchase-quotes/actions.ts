@@ -1,5 +1,7 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
+
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
@@ -49,7 +51,7 @@ export async function savePurchaseQuoteAction(
   try {
     id = savePurchaseQuote(businessId, user.id, parsed.data, intent, quoteId ?? undefined);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The purchase quote could not be saved.") };
+    return { error: actionErrorMessage(error, "The purchase quote could not be saved."), fieldErrors: actionFieldErrors(error) };
   }
   const notice = intent === "issue" ? "Purchase quote issued" : "Draft saved";
   revalidateDocumentPaths(quotesPath(businessId), quoteId, id);
@@ -68,7 +70,7 @@ async function runStatusAction(businessId: string, quoteId: string, action: "clo
     revalidateDocumentPaths(quotesPath(businessId), quoteId);
     return {};
   } catch (error) {
-    return { error: actionErrorMessage(error, "The purchase quote could not be updated.") };
+    return { error: actionErrorMessage(error, "The purchase quote could not be updated."), fieldErrors: actionFieldErrors(error) };
   }
 }
 

@@ -1,5 +1,7 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
+
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
@@ -45,7 +47,7 @@ export async function savePurchaseInvoiceAction(
   if (!parsed.success) return { error: "Check the purchase invoice fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
   let id: string;
   try { id = savePurchaseInvoice(businessId, user.id, parsed.data, intent, invoiceId ?? undefined); }
-  catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be saved.") }; }
+  catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   const saved = getPurchaseInvoice(businessId, user.id, id);
   const notice = savedDocumentNotice(saved?.invoice.documentStatus, {
     posted: parsed.data.applyAvailablePrepayment ? "Purchase invoice posted & prepayment applied" : "Purchase invoice posted",

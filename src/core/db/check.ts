@@ -7,7 +7,7 @@ import { getBusinessPaths, SYSTEM_DB_PATH } from "./paths";
 import { readMigrationState } from "./migrations/runner";
 import { systemMigrations } from "./migrations/system";
 import { reconcileBusinessDatabase } from "./reconciliation";
-import { findSchemaObjectDrift } from "./schema-objects";
+import { findSchemaObjectDrift, findSystemSchemaObjectDrift } from "./schema-objects";
 
 type RegistryBusiness = {
   id: string;
@@ -52,6 +52,10 @@ export function checkDatabases(options: { deep?: boolean } = { deep: true }) {
     if (options.deep) {
       checkForeignKeys(systemSqlite, "system database");
       if (systemSqlite.pragma("integrity_check", { simple: true }) !== "ok") throw new Error("System integrity check failed.");
+      const drift = findSystemSchemaObjectDrift(systemSqlite);
+      if (drift.length > 0) {
+        throw new Error(`system database: database triggers differ from the application schema (${drift.slice(0, 5).join("; ")}${drift.length > 5 ? `; and ${drift.length - 5} more` : ""}).`);
+      }
     }
     registry = systemSqlite
       .prepare("SELECT id, directory_key FROM businesses WHERE (status IS NULL OR status != 'trash') ORDER BY id")

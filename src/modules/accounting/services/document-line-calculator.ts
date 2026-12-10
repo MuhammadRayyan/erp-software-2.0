@@ -4,7 +4,8 @@ import { addMinor, multiplyMoneyByQuantity, parseQuantityToMicros, calculateDisc
 import { documentSectionColumns } from "@/modules/document-sections/sections";
 import { NO_DOCUMENT_DISCOUNT, normalizeDocumentDiscount, priceDocumentLines, type DocumentDiscount, type PricingLine } from "@/modules/accounting/calculations/document-pricing";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
-import { isSelfAssessedVatCategory, SELF_ASSESSED_ON_SALES_ERROR } from "@/modules/tax/uae-vat-config";
+import { isSelfAssessedVatCategory, selfAssessedOnSalesLineError } from "@/modules/tax/uae-vat-config";
+import { FieldInputError } from "@/lib/action-result";
 import { randomUUID } from "node:crypto";
 import { allocateCategoryVat, type VatGroupInfo } from "@/modules/accounting/calculations/category-vat";
 
@@ -96,8 +97,8 @@ export function calculateLines(
   const accountIds = new Set(accounts.map((account) => account.id));
 
   const taxCodeRows = sqlite
-    .prepare("SELECT id, rate_basis_points, direction, vat_category FROM tax_codes WHERE is_active = 1")
-    .all() as { id: string; rate_basis_points: number; direction: string; vat_category: string | null }[];
+    .prepare("SELECT id, name, rate_basis_points, direction, vat_category FROM tax_codes WHERE is_active = 1")
+    .all() as { id: string; name: string; rate_basis_points: number; direction: string; vat_category: string | null }[];
   const taxCodeById = new Map(taxCodeRows.map((taxCode) => [taxCode.id, taxCode]));
 
   const itemRows = config.supportItems
@@ -121,7 +122,9 @@ export function calculateLines(
       throw new Error(`The selected tax code cannot be used for ${config.taxDirection === "sales" ? "Sales" : "Purchases"}.`);
     }
     if (!taxCode.vat_category) throw new Error("The selected tax code needs a VAT category before posting.");
-    if (config.taxDirection === "sales" && isSelfAssessedVatCategory(taxCode.vat_category)) throw new Error(SELF_ASSESSED_ON_SALES_ERROR);
+    if (config.taxDirection === "sales" && isSelfAssessedVatCategory(taxCode.vat_category)) {
+      throw new FieldInputError(`lines.${position}.taxCodeId`, selfAssessedOnSalesLineError(position + 1, taxCode.name));
+    }
 
     const quantityMicros = parseQuantityToMicros(line.quantity);
     const unitPriceMinor = parseCurrencyAmountToMinor(line.unitPrice, minorUnit, "Unit price");

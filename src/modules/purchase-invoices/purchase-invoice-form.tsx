@@ -43,6 +43,7 @@ import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { documentDiscountError } from "@/components/documents/document-calculations";
 import { addDaysIso, isDateOnly } from "@/core/dates";
 
 type AccountOption = { id: string; name: string };
@@ -224,6 +225,11 @@ export function PurchaseInvoiceForm({
     const missing = extras.missingRequired();
     if (missing) {
       setServerError(`"${missing}" is required.`);
+      return;
+    }
+    const discountError = documentDiscountError(values, minorUnit);
+    if (discountError) {
+      setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
     draftRecovery.clearDraft();

@@ -57,9 +57,11 @@ test("rounding: leftover fils go by largest remainder and the shares always add 
 
 test("100% discount, a fixed amount above the total, and an empty document", () => {
   assert.deepEqual(figures(price([vat(10_000), vat(5_000, 0)], pct("100"))), [0, 0, 0]);
-  assert.deepEqual(figures(price([vat(10_000)], fixed("250"))), [0, 0, 0], "capped at the document amount, like line discounts");
+  assert.deepEqual(figures(price([vat(10_000)], fixed("100"))), [0, 0, 0], "exactly the document amount");
+  // Above it: refused (a field error on the discount), never capped to a zero total.
+  assert.throws(() => price([vat(10_000)], fixed("250")), (error: Error & { field?: string }) => error.field === "documentDiscountValue" && /\(100\.00\)/.test(error.message));
   assert.deepEqual(figures(price([], pct("10"))), [0, 0, 0]);
-  assert.deepEqual(figures(price([vat(0)], fixed("5"))), [0, 0, 0]);
+  assert.throws(() => price([vat(0)], fixed("5")), /can't be more than the lines it comes off \(0\.00\)/);
 });
 
 test("a zero-amount line takes no share", () => {
@@ -122,6 +124,11 @@ test("randomised: shares, totals, VAT per category and before/after figures alwa
     const discount = roll < 0.15 ? NO_DOCUMENT_DISCOUNT
       : roll < 0.6 ? pct((Math.floor(rand() * 10_001) / 100).toFixed(2))
       : fixed(((Math.floor(rand() * (baseTotal + 500))) / 100).toFixed(2));
+    // A fixed amount above the lines is refused, never capped.
+    if (discount.type === "fixed" && Math.round(Number(discount.value) * 100) > baseTotal) {
+      assert.throws(() => price(lines, discount, inclusive, 2, version), /can't be more than the lines it comes off/);
+      continue;
+    }
     const doc = price(lines, discount, inclusive, 2, version);
     const before = price(lines, NO_DOCUMENT_DISCOUNT, inclusive, 2, version);
     const ctx = JSON.stringify({ run, inclusive, version, lines, discount });

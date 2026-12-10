@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { actionErrorMessage } from "@/lib/action-result";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
@@ -88,6 +89,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
       },
     });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "PDF generation failed" }, { status: 500 });
+    return NextResponse.json({ error: actionErrorMessage(error, "PDF generation failed") }, { status: 500 });
   }
 }

@@ -1,5 +1,6 @@
 import { addMinor, calculateDiscount, calculateTax, splitTaxInclusive } from "./money";
 import { allocateByLargestRemainder, allocateCategoryVat, type VatGroupInfo } from "./category-vat";
+import { FieldInputError } from "@/lib/action-result";
 
 /**
  * Prices a document's lines from their amounts after line discounts, including
@@ -11,9 +12,9 @@ import { allocateByLargestRemainder, allocateCategoryVat, type VatGroupInfo } fr
  *     amount on tax-exclusive documents and the gross amount on tax-inclusive
  *     ones (except self-assessed lines, whose price is always the net).
  *  2. The document discount: a percentage of the summed bases, or a fixed
- *     amount in the same terms (net when exclusive, gross when inclusive),
- *     never more than the bases. It is split over the lines pro rata to their
- *     bases (largest remainder), so the shares add up exactly.
+ *     amount in the same terms (net when exclusive, gross when inclusive);
+ *     a fixed amount above the bases is refused. It is split over the lines
+ *     pro rata to their bases (largest remainder), so the shares add up exactly.
  *  3. VAT on each line's reduced base, then (calculation version 2) once per
  *     VAT category and rate, allocated back to the lines.
  * The net value of the discount is the drop in net amounts it causes, line by
@@ -67,8 +68,30 @@ export function normalizeDocumentDiscount(type: unknown, value: unknown): Docume
   return { type: kind, value: text };
 }
 
-/** The document discount amount for the summed line bases (same parsing and cap as line discounts). */
+/**
+ * Why a fixed discount on the total cannot be used: it is more than the lines
+ * it comes off (their amounts after line discounts). Null when it fits. A
+ * larger amount is refused, never capped: capping silently zeroes the total.
+ */
+export function documentDiscountTooLargeMessage(baseTotalMinor: number, discount: DocumentDiscount, minorUnit: number): string | null {
+  if (discount.type !== "fixed") return null;
+  let requestedMinor: number;
+  try {
+    // Uncapped: the amount typed, in minor units (calculateDiscount caps at the amount it is given).
+    requestedMinor = calculateDiscount(Number.MAX_SAFE_INTEGER, "fixed", discount.value, minorUnit);
+  } catch {
+    return null;
+  }
+  const availableMinor = Math.max(baseTotalMinor, 0);
+  if (requestedMinor <= availableMinor) return null;
+  const available = (availableMinor / 10 ** minorUnit).toFixed(minorUnit);
+  return `The discount on the total can't be more than the lines it comes off (${available}).`;
+}
+
+/** The document discount amount for the summed line bases (same parsing as line discounts). */
 function resolveDocumentDiscountMinor(baseTotalMinor: number, discount: DocumentDiscount, minorUnit: number) {
+  const tooLarge = documentDiscountTooLargeMessage(baseTotalMinor, discount, minorUnit);
+  if (tooLarge) throw new FieldInputError("documentDiscountValue", tooLarge);
   if (discount.type === "none" || baseTotalMinor <= 0) return 0;
   return calculateDiscount(baseTotalMinor, discount.type, discount.value, minorUnit);
 }

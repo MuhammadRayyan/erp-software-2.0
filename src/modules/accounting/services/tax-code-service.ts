@@ -155,7 +155,7 @@ function validateClassification(
   }
   // Self-assessed VAT: the buyer accounts for it, so a sale can never carry it.
   if (["reverse_charge", "import"].includes(category) && direction !== "purchases") {
-    throw new Error("Reverse-charge and import tax codes are for purchases only. Set the direction to Purchases.");
+    throw new Error("Reverse-charge and import tax codes are for purchases only. Set \"Used for\" to Purchases.");
   }
   if (isRecoverable && direction === "sales") {
     throw new Error("A Sales-only tax code cannot be marked recoverable.");

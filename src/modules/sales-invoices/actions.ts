@@ -1,5 +1,7 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
+
 import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
@@ -61,7 +63,7 @@ export async function createInvoiceAction(
   try {
     invoiceId = createInvoice(businessId, user.id, parsed.data, intent, parsedCustomFields.data);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The invoice could not be saved. Your entries are still here.") };
+    return { error: actionErrorMessage(error, "The invoice could not be saved. Your entries are still here."), fieldErrors: actionFieldErrors(error) };
   }
   const created = getInvoice(businessId, user.id, invoiceId);
   const status = created?.invoice.documentStatus;
@@ -97,7 +99,7 @@ export async function updateInvoiceAction(
   try {
     updateInvoice(businessId, user.id, invoiceId, parsed.data, intent, parsedCustomFields.data);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The invoice could not be updated. Your entries are still here.") };
+    return { error: actionErrorMessage(error, "The invoice could not be updated. Your entries are still here."), fieldErrors: actionFieldErrors(error) };
   }
   const updated = getInvoice(businessId, user.id, invoiceId);
   const notice = savedDocumentNotice(updated?.invoice.documentStatus, { posted: "Invoice posting updated", draft: "Draft updated" });
