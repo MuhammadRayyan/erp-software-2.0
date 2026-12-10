@@ -16,7 +16,7 @@ export function RegisterBulkActions({ businessId, canSubmit, readyCount, needsDa
     const result = await action();
     setPending(null);
     if (result.error) toast.error(result.error);
-    else toast.success(result.message ?? "Done.");
+    else toast.success(result.message ?? "Done");
     router.refresh();
   }
   return (

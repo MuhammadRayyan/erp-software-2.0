@@ -88,7 +88,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
         if (res.error) {
           toast.error(res.error);
         } else {
-          toast.success(item.isActive ? `${item.name} marked inactive.` : `${item.name} marked active.`);
+          toast.success(item.isActive ? `${item.name} marked inactive` : `${item.name} marked active`);
           router.refresh();
         }
       } catch {

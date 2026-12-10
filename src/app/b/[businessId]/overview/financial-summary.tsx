@@ -47,7 +47,7 @@ export function FinancialSummary({ businessId, userId, currency }: { businessId:
             </Link>
           ))}
           <div className="flex justify-between text-[13px] py-1.5 font-semibold border-t border-border/50 mt-1">
-            <span>Total {title}</span>
+            <span>Total {title.toLowerCase()}</span>
             <span className="tabular-nums">{formatMoney(total, currency)}</span>
           </div>
         </div>
@@ -68,7 +68,7 @@ export function FinancialSummary({ businessId, userId, currency }: { businessId:
       <section className="rounded-xl border border-border bg-surface p-5 shadow-sm">
         <div className="mb-5 flex items-baseline justify-between gap-2">
           <h2 className="font-semibold text-lg">Balance sheet</h2>
-          <span className="text-xs text-muted-foreground">Cumulative as of today</span>
+          <span className="text-xs text-muted-foreground">As of today</span>
         </div>
         {renderGroup("Assets", "asset", true)}
         {renderGroup("Liabilities", "liability", false)}
@@ -80,7 +80,7 @@ export function FinancialSummary({ businessId, userId, currency }: { businessId:
       <section className="rounded-xl border border-border bg-surface p-5 shadow-sm">
         <div className="mb-5 flex items-baseline justify-between gap-2">
           <h2 className="font-semibold text-lg">Profit & loss</h2>
-          <span className="text-xs text-muted-foreground">All-time cumulative</span>
+          <span className="text-xs text-muted-foreground">All time</span>
         </div>
         {renderGroup("Income", "income", false)}
         {renderGroup("Expenses", "expense", true)}

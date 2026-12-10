@@ -27,13 +27,16 @@ export type PurchaseOrderActionResult = { error?: string; fieldErrors?: Record<s
 const ordersPath = (businessId: string) => `/b/${businessId}/purchases/orders`;
 
 export async function savePurchaseOrderAction(businessId: string, orderId: string | null, input: unknown, intent: PurchaseOrderIntent): Promise<PurchaseOrderActionResult> {
-  const { user } = await requireSavePermission(businessId, "purchases", orderId, intent);
-  const parsed = purchaseOrderInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the purchase order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+  let userId: string;
   let id: string;
-  try { id = savePurchaseOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined); }
-  catch (error) { return { error: actionErrorMessage(error, "The purchase order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
-  const saved = getPurchaseOrder(businessId, user.id, id);
+  try {
+    const { user } = await requireSavePermission(businessId, "purchases", orderId, intent);
+    userId = user.id;
+    const parsed = purchaseOrderInputSchema.safeParse(input);
+    if (!parsed.success) return { error: "Check the purchase order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    id = savePurchaseOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined);
+  } catch (error) { return { error: actionErrorMessage(error, "The purchase order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
+  const saved = getPurchaseOrder(businessId, userId, id);
   const status = saved?.order.status;
   const notice =
     status === "pending_approval"
@@ -48,8 +51,8 @@ export async function savePurchaseOrderAction(businessId: string, orderId: strin
 }
 
 async function runStatusAction(businessId: string, orderId: string, action: "close" | "cancel" | "delete") {
-  const { user } = await requirePermission(businessId, "purchases", action === "close" ? "edit" : "delete");
   try {
+    const { user } = await requirePermission(businessId, "purchases", action === "close" ? "edit" : "delete");
     if (action === "close") closePurchaseOrder(businessId, user.id, orderId);
     else if (action === "cancel") cancelPurchaseOrder(businessId, user.id, orderId);
     else deletePurchaseOrder(businessId, user.id, orderId);
@@ -63,11 +66,11 @@ export async function issuePurchaseOrderAction(
   orderId: string,
   intent: "issue" | "submit_approval" = "issue",
 ): Promise<{ error?: string; status?: "draft" | "pending_approval" | "issued" | "closed" | "cancelled" | "superseded" }> {
-  const { user, access } = await requirePermission(businessId, "purchases", "edit");
-  if (intent !== "submit_approval" && !access.requiresApproval) {
-    await requirePermission(businessId, "purchases", "approve");
-  }
   try {
+    const { user, access } = await requirePermission(businessId, "purchases", "edit");
+    if (intent !== "submit_approval" && !access.requiresApproval) {
+      await requirePermission(businessId, "purchases", "approve");
+    }
     const status = issuePurchaseOrder(businessId, user.id, orderId, intent);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
     revalidatePath(`/b/${businessId}/approvals`);
@@ -91,8 +94,8 @@ export async function deletePurchaseOrderAction(businessId: string, orderId: str
 }
 
 export async function createPurchaseOrderRevisionAction(businessId: string, orderId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "create");
   try {
+    const { user } = await requirePermission(businessId, "purchases", "create");
     const newOrderId = createPurchaseOrderRevision(businessId, user.id, orderId);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
     return { orderId: newOrderId };
@@ -102,9 +105,11 @@ export async function createPurchaseOrderRevisionAction(businessId: string, orde
 }
 
 export async function duplicatePurchaseOrderAction(businessId: string, orderId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "create");
+  let userId: string;
   let newOrderId: string;
   try {
+    const { user } = await requirePermission(businessId, "purchases", "create");
+    userId = user.id;
     const orderData = getPurchaseOrder(businessId, user.id, orderId);
     if (!orderData) return { error: "Purchase order not found." };
     const { order } = orderData;
@@ -128,14 +133,14 @@ export async function duplicatePurchaseOrderAction(businessId: string, orderId: 
     return { error: actionErrorMessage(error, "The purchase order could not be duplicated.") };
   }
   revalidateDocumentPaths(ordersPath(businessId), newOrderId);
-  copyDocumentTemplate(businessId, user.id, "purchase-order", orderId, newOrderId);
-  copyHeaderCustomFields(businessId, user.id, "purchase-order", orderId, newOrderId);
+  copyDocumentTemplate(businessId, userId, "purchase-order", orderId, newOrderId);
+  copyHeaderCustomFields(businessId, userId, "purchase-order", orderId, newOrderId);
   redirect(`${ordersPath(businessId)}/${newOrderId}?notice=Purchase order duplicated as draft`);
 }
 
 export async function makePurchaseOrderRevisionCurrentAction(businessId: string, revisionId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "edit");
   try {
+    const { user } = await requirePermission(businessId, "purchases", "edit");
     makePurchaseOrderRevisionCurrent(businessId, user.id, revisionId);
     revalidateDocumentPaths(ordersPath(businessId), revisionId);
     return {};

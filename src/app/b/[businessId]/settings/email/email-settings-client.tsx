@@ -232,7 +232,7 @@ export function EmailSettingsClient({
         setMode("overview");
         setOverviewTest({ status: "idle" });
         setOverviewTestOpen(false);
-        toast.success(turnOn ? "Email is connected and turned on." : "Email settings saved.");
+        toast.success(turnOn ? "Email is connected and turned on" : "Email settings saved");
       } else {
         toast.error("Email settings were not saved.", { description: res.error });
       }
@@ -245,7 +245,7 @@ export function EmailSettingsClient({
       if (!res.error && res.settings) {
         setSettings(res.settings);
         setConfirmOff(false);
-        toast.success(isActive ? "Email turned on." : "Email turned off.");
+        toast.success(isActive ? "Email turned on" : "Email turned off");
       } else {
         toast.error("Could not change the email setting.", { description: res.error });
       }

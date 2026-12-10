@@ -78,7 +78,7 @@ export function ProjectStakeholders({
       setError(result.error);
       return;
     }
-    toast.success("Client added to project.");
+    toast.success("Client added to project");
     setOpenAdd(false);
     setSelectedCustomerId("");
     setSelectedRole("co_client");
@@ -96,7 +96,7 @@ export function ProjectStakeholders({
       setError(result.error);
       return;
     }
-    toast.success("Client removed from project.");
+    toast.success("Client removed from project");
     setRemovingCustomer(null);
   }
 

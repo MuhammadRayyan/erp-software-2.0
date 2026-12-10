@@ -58,7 +58,7 @@ export function SettlementDocumentViewActions({
       const result = await submitOrPost(mustSubmitForApproval ? "submit_approval" : "post");
       if (result.error) throw new Error(result.error);
       broadcastLiveRefresh();
-      toast.success(result.documentStatus === "pending_approval" ? `${config.shortNoun} submitted for approval.` : config.postedMessage);
+      toast.success(result.documentStatus === "pending_approval" ? `${config.shortNoun} submitted for approval` : config.postedMessage);
       router.refresh();
     } catch (err: unknown) {
       toast.error(actionErrorMessage(err, `Could not submit the ${config.longNoun}. Try again.`));
@@ -84,12 +84,12 @@ export function SettlementDocumentViewActions({
         status === "draft"
           ? {
               label: "Delete draft",
-              description: `This draft ${config.longNoun} has no journal entries and will be permanently removed.`,
+              description: `This draft ${config.longNoun} will be permanently removed.`,
               action: async () => {
                 const res = await deleteDraft();
                 if (res.error) throw new Error(res.error);
                 broadcastLiveRefresh();
-                toast.success(`Draft ${config.longNoun} deleted.`);
+                toast.success(`Draft ${config.longNoun} deleted`);
                 router.push(`/b/${businessId}${config.basePath}`);
               },
             }
@@ -109,13 +109,13 @@ export function SettlementDocumentViewActions({
           ? {
               label: `Reverse ${config.noun}`,
               description: reopensDocuments.length
-                ? `Posts a reversing journal today. These ${config.settledPlural} open again: ${reopensDocuments.join(", ")}.`
-                : "Posts a reversing journal today.",
+                ? `Records an opposite entry dated today. These ${config.settledPlural} open again: ${reopensDocuments.join(", ")}.`
+                : "Records an opposite entry dated today.",
               action: async () => {
                 const res = await reverse();
                 if (res.error) throw new Error(res.error);
                 broadcastLiveRefresh();
-                toast.success(`${cap(config.longNoun)} reversed.`);
+                toast.success(`${cap(config.longNoun)} reversed`);
                 router.refresh();
               },
             }

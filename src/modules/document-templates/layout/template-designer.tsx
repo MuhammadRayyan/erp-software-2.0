@@ -509,7 +509,7 @@ function PartOptions({ part, design, set }: { part: PartKey; design: Design; set
             <SegmentedControl ariaLabel="Heading style" size="sm" value={b.headingStyle} onValueChange={(headingStyle) => set("bank", { headingStyle })} options={[{ value: "bar", label: "Bar" }, { value: "underline", label: "Underline" }, { value: "plain", label: "Plain" }]} />
           </Field>
           <Toggle label="Border around the box" checked={b.box === "border"} onChange={(on) => set("bank", { box: on ? "border" : "none" })} />
-          <p className="text-xs text-muted-foreground">The bank account comes from Banking → Accounts: the invoice&apos;s payment bank account, else the default in Settings → E-invoicing.</p>
+          <p className="text-xs text-muted-foreground">The bank account comes from Banking → Accounts: the invoice&apos;s payment bank account, else the default in Settings → Tax → E-invoicing.</p>
         </div>
       );
     }

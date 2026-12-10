@@ -40,6 +40,14 @@ const CustomerActions = await import("../../src/modules/customers/actions");
 const PartyCreditActions = await import("../../src/modules/settlement/party-credit-actions");
 const RecordPaymentActions = await import("../../src/modules/settlement/record-payment-actions");
 const BusinessActions = await import("../../src/app/businesses/actions");
+const SalesQuoteActions = await import("../../src/modules/sales-quotes/actions");
+const SalesOrderActions = await import("../../src/modules/sales-orders/actions");
+const InvoiceActions = await import("../../src/modules/sales-invoices/actions");
+const CreditNoteActions = await import("../../src/modules/sales-credit-notes/actions");
+const PurchaseQuoteActions = await import("../../src/modules/purchase-quotes/actions");
+const PurchaseOrderActions = await import("../../src/modules/purchase-orders/actions");
+const PurchaseInvoiceActions = await import("../../src/modules/purchase-invoices/actions");
+const DebitNoteActions = await import("../../src/modules/debit-notes/actions");
 const ImportRoute = await import("../../src/app/api/businesses/import/route");
 const ForbiddenPage = (await import("../../src/app/b/[businessId]/forbidden/page")).default;
 const { PermissionDenied } = await import("../../src/components/permission-denied");
@@ -153,6 +161,24 @@ test("1b. guards that refuse inside other server actions come back as { error },
     ["customer", await CustomerActions.createCustomerAction(business.id, {})],
     ["refund void", await PartyCreditActions.voidPartyRefundAction(business.id, "customer", "r")],
     ["record payment", await RecordPaymentActions.getRecordPaymentContextAction(business.id, "receipt", "nope")],
+    ["sales quote save", await SalesQuoteActions.saveSalesQuoteAction(business.id, null, {}, "draft")],
+    ["sales quote convert", await SalesQuoteActions.convertSalesQuoteToOrderAction(business.id, "q")],
+    ["sales quote duplicate", await SalesQuoteActions.duplicateSalesQuoteAction(business.id, "q")],
+    ["sales order save", await SalesOrderActions.saveSalesOrderAction(business.id, null, {}, "draft")],
+    ["sales order close", await SalesOrderActions.closeSalesOrderAction(business.id, "o")],
+    ["invoice create", await InvoiceActions.createInvoiceAction(business.id, {}, "draft")],
+    ["invoice update", await InvoiceActions.updateInvoiceAction(business.id, "i", {}, "draft")],
+    ["invoice reissue", await InvoiceActions.reissueInvoiceAction(business.id, "i", "Wrong address")],
+    ["invoice void", await InvoiceActions.voidInvoiceAction(business.id, "i")],
+    ["credit note save", await CreditNoteActions.saveCreditNoteAction(business.id, null, {}, "draft")],
+    ["credit note post", await CreditNoteActions.postDraftCreditNoteAction(business.id, "c")],
+    ["purchase quote save", await PurchaseQuoteActions.savePurchaseQuoteAction(business.id, null, {}, "draft")],
+    ["purchase order issue", await PurchaseOrderActions.issuePurchaseOrderAction(business.id, "o")],
+    ["purchase order duplicate", await PurchaseOrderActions.duplicatePurchaseOrderAction(business.id, "o")],
+    ["purchase invoice save", await PurchaseInvoiceActions.savePurchaseInvoiceAction(business.id, null, {}, "draft")],
+    ["purchase invoice post", await PurchaseInvoiceActions.postPurchaseInvoiceAction(business.id, "p")],
+    ["debit note save", await DebitNoteActions.saveDebitNoteAction(business.id, null, {}, "draft")],
+    ["debit note duplicate", await DebitNoteActions.duplicateDebitNoteAction(business.id, "d")],
   ] as const);
   for (const [label, result] of results) {
     assert.match(String((result as { error?: string }).error), READ_ONLY_TEXT, label);
@@ -162,20 +188,8 @@ test("1b. guards that refuse inside other server actions come back as { error },
 test("1c. no server action that returns { error } calls a refusing guard outside its try (source scan)", () => {
   const files = execSync(`grep -rlE "^['\\"]use server['\\"]" src`, { encoding: "utf8" }).trim().split("\n");
   const guard = /^(requirePermission|requireSavePermission|requireInputSavePermission|requireMutationPermission|requireSuperAdminForAction|assert[A-Z]\w*)$/;
-  // Owned by another change in flight (sales / purchases document actions): to be moved inside try there.
-  const pending = new Set([
-    "src/modules/sales-quotes/actions.ts",
-    "src/modules/sales-orders/actions.ts",
-    "src/modules/sales-invoices/actions.ts",
-    "src/modules/sales-credit-notes/actions.ts",
-    "src/modules/purchase-quotes/actions.ts",
-    "src/modules/purchase-orders/actions.ts",
-    "src/modules/purchase-invoices/actions.ts",
-    "src/modules/debit-notes/actions.ts",
-  ]);
   const problems: string[] = [];
   for (const file of files) {
-    if (pending.has(file)) continue;
     const source = readFileSync(file, "utf8");
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
     for (const node of ast.statements) {

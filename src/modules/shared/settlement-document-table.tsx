@@ -2,7 +2,7 @@
 
 import { useMemo, type ReactNode } from "react";
 import Link from "@/components/ui/link";
-import { StatusBadge } from "@/components/status-badge";
+import { StatusBadge, statusLabel } from "@/components/status-badge";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { SettlementRowActions } from "@/components/documents/settlement-document-actions";
 import type { SettlementDocumentConfig } from "@/components/documents/settlement-document-config";
@@ -25,7 +25,7 @@ export type SettlementListRowBase = {
 };
 
 const INITIAL_COLUMNS = { bank_account_name: true, reference: true, base_amount_minor: true, document_status: true };
-const COLUMN_LABELS = { bank_account_name: "Bank / cash", reference: "Reference", base_amount_minor: "Base bank", document_status: "Status" };
+const columnLabelsFor = (baseCurrency: string) => ({ bank_account_name: "Bank / cash", reference: "Reference", base_amount_minor: `In ${baseCurrency}`, document_status: "Status" });
 
 const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 
@@ -94,7 +94,7 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
       },
       {
         accessorKey: "base_amount_minor",
-        header: "Base bank",
+        header: `In ${baseCurrency}`,
         meta: { numeric: true },
         cell: ({ row }: { row: { original: TRow } }) => <span className="money">{formatMoney(row.original.base_amount_minor, baseCurrency)}</span>,
       },
@@ -131,7 +131,7 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
       summary={summary}
       storageKey={config.storageKey}
       initialColumnVisibility={INITIAL_COLUMNS}
-      columnLabels={COLUMN_LABELS}
+      columnLabels={columnLabelsFor(baseCurrency)}
       serverSnapshot={serverSnapshot}
       searchPlaceholder={`Search ${config.longNounPlural}…`}
       searchAriaLabel={`Search ${config.longNounPlural}`}
@@ -149,12 +149,12 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
           { header: `${config.shortNoun} #`, accessorKey: numberKey },
           { header: Party, accessorKey: partyNameKey },
           { header: "Date", accessorKey: "date" },
-          { header: "Bank / Cash", accessorKey: "bank_account_name" },
+          { header: "Bank / cash", accessorKey: "bank_account_name" },
           { header: "Reference", accessorFn: (row) => row.reference ?? "" },
           { header: "Amount", accessorFn: (row) => minorToDecimalString(row.amount_minor, row.currency_code, row.currency_minor_unit) },
           { header: "Currency", accessorKey: "currency_code" },
-          { header: `Base Bank (${baseCurrency})`, accessorFn: (row) => minorToDecimalString(row.base_amount_minor, baseCurrency) },
-          { header: "Status", accessorKey: "document_status" },
+          { header: `In ${baseCurrency}`, accessorFn: (row) => minorToDecimalString(row.base_amount_minor, baseCurrency) },
+          { header: "Status", accessorFn: (row) => statusLabel(row.document_status) },
         ],
       }}
       footer={footer}

@@ -90,7 +90,7 @@ export function TaxCodeManager({
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setEditing(undefined);
-    toast.success(editing ? "Tax code updated." : "Tax code created.");
+    toast.success(editing ? "Tax code updated" : "Tax code created");
     router.refresh();
   }
 

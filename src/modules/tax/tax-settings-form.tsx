@@ -45,7 +45,7 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
     const result = await saveTaxSettingsAction(businessId, values);
     setPending(false);
     if (result.error) return setError(result.error);
-    toast.success("VAT registration settings saved."); router.refresh();
+    toast.success("VAT registration settings saved"); router.refresh();
   }
   return <div className="space-y-6 max-w-4xl">
     {!isAdmin && <Callout tone="info">Only a business administrator can change VAT registration settings.</Callout>}

@@ -51,7 +51,7 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
       onConfirm: async () => {
         const result = await postGratuityAccrualAction(businessId, preview.period);
         if (result.error) throw new Error(result.error);
-        toast.success(`Gratuity accrual for ${preview.period} ${result.replaced ? "re-posted" : "posted"}.`);
+        toast.success(`Gratuity accrual for ${preview.period} ${result.replaced ? "re-posted" : "posted"}`);
         router.refresh();
       },
     });
@@ -66,7 +66,7 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
       onConfirm: async () => {
         const result = await reverseGratuityAccrualAction(businessId, preview.period);
         if (result.error) throw new Error(result.error);
-        toast.success(`Gratuity accrual for ${preview.period} reversed.`);
+        toast.success(`Gratuity accrual for ${preview.period} reversed`);
         router.refresh();
       },
     });

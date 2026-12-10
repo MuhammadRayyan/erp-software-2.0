@@ -1,5 +1,6 @@
 import Link from "@/components/ui/link";
 import { Check, ChevronRight, CircleDot, X } from "lucide-react";
+import { statusLabel } from "@/components/status-badge";
 
 export type FlowStep = {
   key: string;
@@ -94,7 +95,7 @@ export function DocumentFlowStepper({
                     )}
                     {step.statusLabel && (
                       <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded font-medium capitalize ${
+                        className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
                           isCompleted
                             ? "bg-success/12 text-success"
                             : isCurrent
@@ -102,7 +103,7 @@ export function DocumentFlowStepper({
                             : "bg-surface-muted text-muted-foreground"
                         }`}
                       >
-                        {step.statusLabel}
+                        {statusLabel(step.statusLabel)}
                       </span>
                     )}
                   </div>

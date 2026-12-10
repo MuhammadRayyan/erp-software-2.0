@@ -159,7 +159,7 @@ export function CustomFieldsManager({
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setEditing(undefined);
-    toast.success(editing ? "Custom field updated." : "Custom field created.");
+    toast.success(editing ? "Custom field updated" : "Custom field created");
     router.refresh();
   }
 
@@ -178,7 +178,7 @@ export function CustomFieldsManager({
     setDeletePending(false);
     if (result.error) return toast.error(result.error);
     setDeleting(null);
-    toast.success("Custom field deleted.");
+    toast.success("Custom field deleted");
     router.refresh();
   }
 

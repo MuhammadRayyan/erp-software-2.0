@@ -102,8 +102,7 @@ export function DeliveryNoteForm({
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Delivery details</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Posting reduces stock and records cost of sales. It does not create accounts
-          Receivable.
+          Reduces stock and records cost of sales. Doesn&apos;t affect what the customer owes.
         </p>
         <div className="mt-5 grid gap-5 md:grid-cols-3">
           <div className="space-y-1.5">

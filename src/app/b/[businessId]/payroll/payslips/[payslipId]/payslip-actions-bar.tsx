@@ -37,7 +37,7 @@ export function PayslipActionsBar({
       if (res.error) {
         toast.error(res.error);
       } else {
-        toast.success("Payslip posted.");
+        toast.success("Payslip posted");
         router.refresh();
       }
     } catch {
@@ -61,7 +61,7 @@ export function PayslipActionsBar({
           if (res.error) {
             throw new Error(res.error);
           }
-          toast.success("Payslip voided.");
+          toast.success("Payslip voided");
           router.refresh();
         } finally {
           setLoading(false);

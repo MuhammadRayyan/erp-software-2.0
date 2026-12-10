@@ -78,7 +78,7 @@ export function EInvoiceSettingsForm({
     const result = await saveEInvoiceSettingsAction(businessId, { ...values, aspEnvironment: values.enabled ? values.aspEnvironment : "disabled" });
     setPending(false);
     if (result.error) { setError(result.error); setFieldErrors(result.fieldErrors ?? {}); return; }
-    toast.success(result.message ?? "E-invoicing settings saved.");
+    toast.success(result.message ?? "E-invoicing settings saved");
     router.refresh();
   }
 

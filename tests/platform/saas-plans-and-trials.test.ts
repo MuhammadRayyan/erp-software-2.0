@@ -595,7 +595,7 @@ test("TRIAL watermark on every renderer for trial accounts, absent otherwise", (
     assert.equal(custom.includes("data-watermark") && has(custom), trial, `${label}: custom html`);
     assert.ok(!trial || custom.indexOf("data-watermark") < custom.indexOf("</body>"), "inside the body");
     // Statements.
-    const statement = ClassicStatementDocument({ data: { companyName: "Northstar", statementDate: today, totalOutstanding: "0", lines: [], trial: data.trial }, settings: settingsFor("classic") } as never);
+    const statement = ClassicStatementDocument({ data: { companyName: "Northstar", statementDate: today, totalOutstanding: ["0"], lines: [], trial: data.trial }, settings: settingsFor("classic") } as never);
     assert.equal(has(printedText(statement).join(" ")), trial, `${label}: statement`);
 
     // A draft keeps saying DRAFT, with TRIAL under it on a trial.

@@ -12,7 +12,7 @@ type BankRow = { bank_name: string | null; account_number_masked: string | null;
 /**
  * The bank details a document prints, always from a bank account in Banking →
  * Accounts (never typed into a template): the invoice's payment bank account,
- * else the default payment bank account (Settings → E-invoicing), else the
+ * else the default payment bank account (Settings → Tax → E-invoicing), else the
  * bank account on the main bank ledger. Nothing when none has an IBAN.
  */
 export function printedBankDetails(sqlite: Database.Database, documentType: string, documentId: string | null, accountHolder: string): PrintedBankDetails | undefined {

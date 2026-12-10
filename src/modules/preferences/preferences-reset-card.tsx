@@ -49,7 +49,7 @@ export function PreferencesResetCard({ businessId, count }: { businessId: string
       } catch {
         // Ignore storage errors
       }
-      toast.success("Display preferences reset.");
+      toast.success("Display preferences reset");
       setConfirmed(false);
       router.refresh();
     });

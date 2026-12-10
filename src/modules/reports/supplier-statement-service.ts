@@ -20,7 +20,7 @@ const supplierStatement: PartyStatementConfig = {
   statementSql: `
     SELECT pi.invoice_date AS date, pi.internal_number AS entry_number,
       'purchase_invoice' AS source_type, pi.id AS source_id,
-      'Purchase Invoice ' || pi.internal_number AS description, COALESCE(NULLIF(pi.supplier_invoice_number, ''), pi.reference) AS reference,
+      'Purchase invoice ' || pi.internal_number AS description, COALESCE(NULLIF(pi.supplier_invoice_number, ''), pi.reference) AS reference,
       pi.currency_code, 0 AS debit_minor, pi.total_minor AS credit_minor,
       0 AS base_debit_minor, pi.base_total_minor AS base_credit_minor,
       0 AS sort_rank, pi.created_at AS sort_at
@@ -29,7 +29,7 @@ const supplierStatement: PartyStatementConfig = {
     UNION ALL
     SELECT sp.date, sp.payment_number AS entry_number,
       'supplier_payment' AS source_type, sp.id AS source_id,
-      'Supplier Payment ' || sp.payment_number AS description, sp.reference,
+      'Supplier payment ' || sp.payment_number AS description, sp.reference,
       sp.currency_code, sp.amount_minor AS debit_minor, 0 AS credit_minor,
       sp.base_amount_minor AS base_debit_minor, 0 AS base_credit_minor,
       2 AS sort_rank, sp.created_at AS sort_at
@@ -38,7 +38,7 @@ const supplierStatement: PartyStatementConfig = {
     UNION ALL
     SELECT dn.debit_note_date AS date, dn.debit_note_number AS entry_number,
       'debit_note' AS source_type, dn.id AS source_id,
-      'Debit Note ' || dn.debit_note_number AS description, dn.reference,
+      'Debit note ' || dn.debit_note_number AS description, dn.reference,
       dn.currency_code, dn.total_minor AS debit_minor, 0 AS credit_minor,
       dn.base_total_minor AS base_debit_minor, 0 AS base_credit_minor,
       1 AS sort_rank, dn.created_at AS sort_at
@@ -47,7 +47,7 @@ const supplierStatement: PartyStatementConfig = {
     UNION ALL
     SELECT sr.date, sr.refund_number AS entry_number,
       'supplier_refund' AS source_type, sr.id AS source_id,
-      'Supplier Refund ' || sr.refund_number AS description, sr.reference,
+      'Supplier refund ' || sr.refund_number AS description, sr.reference,
       sr.currency_code, 0 AS debit_minor, sr.amount_minor AS credit_minor,
       0 AS base_debit_minor, sr.released_carrying_amount_minor AS base_credit_minor,
       3 AS sort_rank, sr.created_at AS sort_at

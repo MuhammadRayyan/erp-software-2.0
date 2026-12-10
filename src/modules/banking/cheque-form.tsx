@@ -114,7 +114,7 @@ export function ChequeForm({
       setError(result.error ?? "");
       return;
     }
-    toast.success(pdcId ? "Cheque saved." : "Cheque registered.");
+    toast.success(pdcId ? "Cheque saved" : "Cheque registered");
     router.push(`/b/${businessId}/banking/pdcs/${result.id}`);
   }
 

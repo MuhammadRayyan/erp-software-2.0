@@ -47,11 +47,12 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const [intent, setIntent] = useState<"draft" | "post">("post");
   const form = useForm<BankTransactionInput>({ resolver: zodResolver(bankTransactionInputSchema), defaultValues: initial });
   const { register, control, handleSubmit, setError, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
   // New transactions keep a recoverable draft per bank account; one matched to a statement line starts fresh.
+  const keepsDraft = !transactionId && !initial.statementLineId;
+  useUnsavedChanges(isDirty && !isSubmitSuccessful, { draftKept: keepsDraft });
   const draftRecovery = useFormDraftRecovery({
     storageKey: `erp-draft:${businessId}:bank-transaction:${initial.bankAccountId}:new`,
-    enabled: !transactionId && !initial.statementLineId,
+    enabled: keepsDraft,
     watch: form.watch,
     reset: form.reset,
     isDirty,

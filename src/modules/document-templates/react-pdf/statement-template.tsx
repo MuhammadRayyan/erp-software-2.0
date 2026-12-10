@@ -32,15 +32,18 @@ export type StatementTemplateData = {
     credit: string;
     balance: string;
   }>;
-  totalOutstanding: string;
-  aging?: {
+  /** What is due, one entry per currency (amounts in different currencies are never added). */
+  totalOutstanding: string[];
+  /** Aging, one entry per currency. */
+  aging?: Array<{
+    currencyCode: string;
     current: string;
     days30: string;
     days60: string;
     days90: string;
     days90Plus: string;
     total: string;
-  };
+  }>;
 };
 
 export function ClassicStatementDocument({ data, settings }: { data: StatementTemplateData; settings: TemplateSettings }) {
@@ -50,7 +53,7 @@ export function ClassicStatementDocument({ data, settings }: { data: StatementTe
   const address = data.partyAddress || data.customerAddress;
   const trn = data.partyTrn || data.customerTrn;
   const docTitle = data.title || "STATEMENT OF ACCOUNT";
-  const balLabel = data.balanceLabel || "Total Due:";
+  const balLabel = data.balanceLabel || "Total due:";
 
   return (
     <Document>
@@ -84,7 +87,11 @@ export function ClassicStatementDocument({ data, settings }: { data: StatementTe
             )}
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
               <Text style={{ fontSize: 9, fontWeight: "heavy" }}>{balLabel}</Text>
-              <Text style={{ fontSize: 9 }}>{data.totalOutstanding}</Text>
+              <View style={{ alignItems: "flex-end" }}>
+                {data.totalOutstanding.map((total) => (
+                  <Text key={total} style={{ fontSize: 9 }}>{total}</Text>
+                ))}
+              </View>
             </View>
           </View>
         </View>
@@ -129,37 +136,37 @@ export function ClassicStatementDocument({ data, settings }: { data: StatementTe
         </View>
 
         {/* Aging Summary Analysis */}
-        {data.aging && (
-          <View style={{ marginTop: 16, marginBottom: 10, border: `1 solid ${colors.border}`, borderRadius: 4, padding: 8 }} wrap={false}>
-            <Text style={{ fontSize: 9, fontWeight: "heavy", color: primaryColor, marginBottom: 6 }}>Aging Analysis</Text>
+        {data.aging?.map((aging, _index, all) => (
+          <View key={aging.currencyCode} style={{ marginTop: 16, marginBottom: 10, border: `1 solid ${colors.border}`, borderRadius: 4, padding: 8 }} wrap={false}>
+            <Text style={{ fontSize: 9, fontWeight: "heavy", color: primaryColor, marginBottom: 6 }}>{all.length > 1 ? `Aging analysis (${aging.currencyCode})` : "Aging analysis"}</Text>
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
               <View style={{ flex: 1, alignItems: "center" }}>
                 <Text style={{ fontSize: 7.5, color: colors.muted }}>Current</Text>
-                <Text style={{ fontSize: 8.5, fontWeight: "heavy", marginTop: 2 }}>{data.aging.current}</Text>
+                <Text style={{ fontSize: 8.5, fontWeight: "heavy", marginTop: 2 }}>{aging.current}</Text>
               </View>
               <View style={{ flex: 1, alignItems: "center" }}>
                 <Text style={{ fontSize: 7.5, color: colors.muted }}>1–30 Days</Text>
-                <Text style={{ fontSize: 8.5, fontWeight: "heavy", marginTop: 2 }}>{data.aging.days30}</Text>
+                <Text style={{ fontSize: 8.5, fontWeight: "heavy", marginTop: 2 }}>{aging.days30}</Text>
               </View>
               <View style={{ flex: 1, alignItems: "center" }}>
                 <Text style={{ fontSize: 7.5, color: colors.muted }}>31–60 Days</Text>
-                <Text style={{ fontSize: 8.5, fontWeight: "heavy", marginTop: 2 }}>{data.aging.days60}</Text>
+                <Text style={{ fontSize: 8.5, fontWeight: "heavy", marginTop: 2 }}>{aging.days60}</Text>
               </View>
               <View style={{ flex: 1, alignItems: "center" }}>
                 <Text style={{ fontSize: 7.5, color: colors.muted }}>61–90 Days</Text>
-                <Text style={{ fontSize: 8.5, fontWeight: "heavy", marginTop: 2 }}>{data.aging.days90}</Text>
+                <Text style={{ fontSize: 8.5, fontWeight: "heavy", marginTop: 2 }}>{aging.days90}</Text>
               </View>
               <View style={{ flex: 1, alignItems: "center" }}>
                 <Text style={{ fontSize: 7.5, color: colors.muted }}>90+ Days</Text>
-                <Text style={{ fontSize: 8.5, fontWeight: "heavy", marginTop: 2 }}>{data.aging.days90Plus}</Text>
+                <Text style={{ fontSize: 8.5, fontWeight: "heavy", marginTop: 2 }}>{aging.days90Plus}</Text>
               </View>
               <View style={{ flex: 1.2, alignItems: "center", borderLeft: `1 solid ${colors.border}`, paddingLeft: 4 }}>
                 <Text style={{ fontSize: 7.5, color: colors.muted }}>Total</Text>
-                <Text style={{ fontSize: 8.5, fontWeight: "heavy", marginTop: 2, color: primaryColor }}>{data.aging.total}</Text>
+                <Text style={{ fontSize: 8.5, fontWeight: "heavy", marginTop: 2, color: primaryColor }}>{aging.total}</Text>
               </View>
             </View>
           </View>
-        )}
+        ))}
 
         {/* Footer */}
         {settings.footerText && (

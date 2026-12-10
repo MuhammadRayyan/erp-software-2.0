@@ -39,7 +39,7 @@ export function AppearanceForm({ initialFont, initialSize }: { initialFont: stri
         toast.error(result.error);
       } else {
         setSaved({ font, size });
-        toast.success("Appearance saved.");
+        toast.success("Appearance saved");
       }
     });
   };

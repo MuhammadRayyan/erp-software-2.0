@@ -44,7 +44,7 @@ function PlanSection({ details }: { details: TenantDetails }) {
     setPending(false);
     if (result.error) return toast.error(result.error);
     if (result.belowUsage) toast.warning("Plan saved. The account already uses more than this; nothing is removed.");
-    else toast.success("Plan saved.");
+    else toast.success("Plan saved");
     router.refresh();
   }
 
@@ -101,7 +101,7 @@ function LimitsSection({ details }: { details: TenantDetails }) {
     setPending(false);
     if (result.error) return toast.error(result.error);
     if (result.belowUsage) toast.warning("Limits saved. The account already uses more than this; nothing is removed.");
-    else toast.success("Limits saved.");
+    else toast.success("Limits saved");
     router.refresh();
   }
 
@@ -145,7 +145,7 @@ function ModulesSection({ details }: { details: TenantDetails }) {
     const result = await updateTenantModulesAction(details.user.id, value);
     setPending(false);
     if (result.error) return toast.error(result.error);
-    toast.success("Modules saved.");
+    toast.success("Modules saved");
     router.refresh();
   }
 

@@ -61,7 +61,7 @@ export function DocumentApprovalBanner({
         return toast.error(res.error);
       }
       broadcastLiveRefresh();
-      toast.success("Approved and finalized. Submitter notified.");
+      toast.success("Approved. Submitter notified");
       router.refresh();
     } catch {
       const msg = "Could not approve the request. Try again.";
@@ -87,7 +87,7 @@ export function DocumentApprovalBanner({
         return toast.error(res.error);
       }
       broadcastLiveRefresh();
-      toast.success("Returned to draft. Submitter notified.");
+      toast.success("Returned to draft. Submitter notified");
       setShowReject(false);
       setRejectNote("");
       router.refresh();
@@ -114,7 +114,7 @@ export function DocumentApprovalBanner({
         return toast.error(res.error);
       }
       broadcastLiveRefresh();
-      toast.success("Withdrawn back to draft.");
+      toast.success("Withdrawn back to draft");
       router.refresh();
     } catch {
       const msg = "Could not withdraw the request. Try again.";
@@ -141,7 +141,7 @@ export function DocumentApprovalBanner({
           {approval.canApprove ? (
             <>
               <Button size="sm" disabled={busy} onClick={onApprove}>
-                <CheckCircle2 className="size-4" /> Approve &amp; finalize
+                <CheckCircle2 className="size-4" /> Approve
               </Button>
               <Button press
                 size="sm"

@@ -97,7 +97,7 @@ export function CreateTenantDialog() {
       });
       return;
     }
-    toast.success(created.invite ? `Invite sent to ${created.email}.` : `Account created for ${created.name}.`);
+    toast.success(created.invite ? `Invite sent to ${created.email}` : `Account created for ${created.name}`);
     router.push(goTo);
   }
 

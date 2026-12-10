@@ -180,7 +180,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
               return;
             }
             setVoidTarget(null);
-            toast.success("Refund voided.");
+            toast.success("Refund voided");
             router.refresh();
           });
         }}
@@ -204,7 +204,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
               return;
             }
             setRemoveTarget(null);
-            toast.success("Allocation removed.");
+            toast.success("Allocation removed");
             router.refresh();
           });
         }}
@@ -252,7 +252,7 @@ export function ApplyCreditDialog({ businessId, side, kind, sourceId, sourceNumb
                 return;
               }
               setOpen(false);
-              toast.success("Credit applied.");
+              toast.success("Credit applied");
               router.refresh();
             });
           }}

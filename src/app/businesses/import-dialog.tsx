@@ -153,7 +153,7 @@ export function ImportDialog() {
     toast.success(
       result.source === "manager.io"
         ? "Manager.io business workspace migrated successfully!"
-        : "Business imported as a separate copy.",
+        : "Business imported as a separate copy",
     );
     if (result.businessId) router.push(`/b/${result.businessId}/overview`);
   }

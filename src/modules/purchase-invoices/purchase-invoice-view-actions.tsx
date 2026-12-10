@@ -52,8 +52,8 @@ export function PurchaseInvoiceViewActions({
       broadcastLiveRefresh();
       toast.success(
         result.documentStatus === "pending_approval"
-          ? "Purchase invoice submitted for approval."
-          : "Purchase invoice posted.",
+          ? "Purchase invoice submitted for approval"
+          : "Purchase invoice posted",
       );
       router.refresh();
     } catch (err) {
@@ -80,7 +80,7 @@ export function PurchaseInvoiceViewActions({
         action: async () => {
           const result = await voidPurchaseInvoiceAction(businessId, invoiceId);
           if (result.error) throw new Error(result.error);
-          toast.success("Purchase invoice voided.");
+          toast.success("Purchase invoice voided");
           router.refresh();
         }
       } : undefined}
@@ -90,7 +90,7 @@ export function PurchaseInvoiceViewActions({
         action: async () => {
           const result = await deletePurchaseInvoiceAction(businessId, invoiceId);
           if (result.error) throw new Error(result.error);
-          toast.success("Draft purchase invoice deleted.");
+          toast.success("Draft purchase invoice deleted");
           router.push(`/b/${businessId}/purchases/invoices`);
         }
       } : undefined}

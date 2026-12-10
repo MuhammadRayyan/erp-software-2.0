@@ -122,7 +122,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
 
     // Save template
     await page.getByRole('button', { name: /Save Template/i }).click();
-    await expect(page.getByText('Template saved.')).toBeVisible();
+    await expect(page.getByText('Template saved')).toBeVisible();
   });
 
   test('5. Guided Opening Balances Onboarding Engine', async ({ page }) => {

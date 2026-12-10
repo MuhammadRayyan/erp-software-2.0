@@ -130,7 +130,7 @@ function SetPasswordDialog({
     const result = await resetTenantPasswordAction(account.id, password);
     setPending(false);
     if (result.error) return setError(result.error);
-    toast.success(`Password set for ${account.name}. They've been signed out everywhere.`);
+    toast.success(`Password set for ${account.name}. They've been signed out everywhere`);
     setPassword("");
     onOpenChange(false);
     router.refresh();
@@ -196,9 +196,9 @@ export function AccountActionsMenu({ account, trigger }: { account: AccountRef; 
     const result = await setAccountReadOnlyAction(account.id, makingReadOnly);
     setPending(false);
     if (result.error) return setError(result.error);
-    if (makingReadOnly) toast.success(`${account.name} is read-only.`);
+    if (makingReadOnly) toast.success(`${account.name} is read-only`);
     else if (result.trialEnded) toast.warning("The trial has ended, so the account stays read-only. Set a later last day in Plan.");
-    else toast.success(`${account.name} is active.`);
+    else toast.success(`${account.name} is active`);
     setReadOnlyOpen(false);
     router.refresh();
   }
@@ -210,7 +210,7 @@ export function AccountActionsMenu({ account, trigger }: { account: AccountRef; 
     if (result.error || !result.data) return toast.error(result.error ?? "Could not send the email.");
     const label = result.data.kind === "invite" || account.invited ? "Invite" : "Reset link";
     if (result.data.emailSent) {
-      toast.success(`${label} sent to ${account.email}.`);
+      toast.success(`${label} sent to ${account.email}`);
     } else {
       setLinkResult({
         title: "Email not sent",
@@ -232,7 +232,7 @@ export function AccountActionsMenu({ account, trigger }: { account: AccountRef; 
     const result = await toggleTenantSuspensionAction(account.id, suspending ? "suspended" : "active");
     setPending(false);
     if (result.error) return setError(result.error);
-    toast.success(suspending ? `${account.name} suspended.` : `${account.name} reactivated.`);
+    toast.success(suspending ? `${account.name} suspended` : `${account.name} reactivated`);
     setConfirmOpen(false);
     router.refresh();
   }

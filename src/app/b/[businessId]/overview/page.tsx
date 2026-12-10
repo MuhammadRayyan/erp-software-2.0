@@ -11,7 +11,7 @@ import { getPdcMaturitySummary } from "@/modules/banking/pdc-service";
 import { listApprovalRequests } from "@/modules/approvals/approval-service";
 import { requireUser } from "@/core/auth/session";
 import { getBusinessForUser } from "@/core/businesses/business-service";
-import { formatDate, formatDateTime, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { countLabel, formatDate, formatDateTime, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
@@ -108,7 +108,7 @@ export default async function OverviewPage({
           icon: "sales",
           label: "Posted sales",
           value: formatMoney(invoiceMetrics?.postedSalesBaseMinor ?? 0, currency),
-          note: `${invoiceMetrics?.postedSalesCount ?? 0} posted invoices`,
+          note: countLabel(invoiceMetrics?.postedSalesCount ?? 0, "posted invoice"),
           caption: periodLabel,
           tooltip: "Sales invoices dated in the selected period.",
           href: `/b/${businessId}/sales/invoices`,
@@ -118,7 +118,7 @@ export default async function OverviewPage({
           icon: "receivables",
           label: "Outstanding receivables",
           value: formatMoney(invoiceMetrics?.outstandingBaseMinor ?? 0, currency),
-          note: `${invoiceMetrics?.openCount ?? 0} open invoices`,
+          note: countLabel(invoiceMetrics?.openCount ?? 0, "open invoice"),
           caption: "as of today",
           tooltip: "Unpaid amounts on all invoices, whatever the period.",
           href: `/b/${businessId}/sales/invoices?status=unpaid`,
@@ -128,7 +128,7 @@ export default async function OverviewPage({
           icon: "overdue",
           label: "Overdue",
           value: formatMoney(invoiceMetrics?.overdueBaseMinor ?? 0, currency),
-          note: `${invoiceMetrics?.overdueCount ?? 0} overdue invoices`,
+          note: countLabel(invoiceMetrics?.overdueCount ?? 0, "overdue invoice"),
           caption: "as of today",
           tooltip: "Invoices past their due date that are not fully paid.",
           href: `/b/${businessId}/sales/invoices?status=overdue`,
@@ -159,8 +159,8 @@ export default async function OverviewPage({
       label: "Bills due (7 days)",
       value: formatMoney(payablesDue.dueBaseMinor, currency),
       note: payablesDue.overdueCount > 0
-        ? `${payablesDue.dueCount} bills · ${payablesDue.overdueCount} overdue`
-        : `${payablesDue.dueCount} ${payablesDue.dueCount === 1 ? "bill" : "bills"} due`,
+        ? `${countLabel(payablesDue.dueCount, "bill")} · ${payablesDue.overdueCount} overdue`
+        : `${countLabel(payablesDue.dueCount, "bill")} due`,
       caption: "as of today",
       tooltip: "Unpaid bills due in the next 7 days, including overdue bills.",
       href: `/b/${businessId}/purchases/invoices?status=unpaid`,
@@ -172,8 +172,8 @@ export default async function OverviewPage({
       label: "Next VAT return",
       value: formatMoney(nextVat.netVatMinor, currency),
       note: nextVat.daysUntilDue < 0
-        ? `${nextVat.periodReference} · overdue by ${-nextVat.daysUntilDue} days`
-        : `${nextVat.periodReference} · due in ${nextVat.daysUntilDue} days`,
+        ? `${nextVat.periodReference} · overdue by ${countLabel(-nextVat.daysUntilDue, "day")}`
+        : `${nextVat.periodReference} · due in ${countLabel(nextVat.daysUntilDue, "day")}`,
       caption: `due ${formatDate(nextVat.filingDueDate)}`,
       tooltip: "VAT to pay (VAT on sales less VAT you can claim back) for the earliest open VAT period.",
       href: `/b/${businessId}/tax/vat/periods/${nextVat.periodId}`,

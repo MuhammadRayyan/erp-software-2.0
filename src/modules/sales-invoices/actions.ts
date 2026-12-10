@@ -52,23 +52,27 @@ export async function createInvoiceAction(
   customFieldValues?: unknown,
   afterSave: "view" | "new" | "email" = "view",
 ): Promise<InvoiceActionResult> {
-  const { user } = await requireSavePermission(businessId, "sales", undefined, intent);
-  const parsed = invoiceInputSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: "Check the invoice fields and line items.", fieldErrors: formatZodFieldErrors(parsed.error) };
-  }
-  const parsedCustomFields = customFieldValuesSchema.safeParse(customFieldValues);
-  if (!parsedCustomFields.success) return { error: "Check the highlighted fields." };
+  let userId: string;
   let invoiceId: string;
+  let appliedCredit: boolean;
   try {
+    const { user } = await requireSavePermission(businessId, "sales", undefined, intent);
+    userId = user.id;
+    const parsed = invoiceInputSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: "Check the invoice fields and line items.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    }
+    const parsedCustomFields = customFieldValuesSchema.safeParse(customFieldValues);
+    if (!parsedCustomFields.success) return { error: "Check the highlighted fields." };
+    appliedCredit = Boolean(parsed.data.applyAvailableCredit);
     invoiceId = createInvoice(businessId, user.id, parsed.data, intent, parsedCustomFields.data);
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be saved. Your entries are still here."), fieldErrors: actionFieldErrors(error) };
   }
-  const created = getInvoice(businessId, user.id, invoiceId);
+  const created = getInvoice(businessId, userId, invoiceId);
   const status = created?.invoice.documentStatus;
   const notice = savedDocumentNotice(status, {
-    posted: parsed.data.applyAvailableCredit ? "Invoice posted & advance credit applied" : "Invoice posted",
+    posted: appliedCredit ? "Invoice posted & advance credit applied" : "Invoice posted",
     draft: "Draft saved",
   });
   revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
@@ -89,19 +93,21 @@ export async function updateInvoiceAction(
   intent: InvoiceSaveIntent,
   customFieldValues?: unknown,
 ): Promise<InvoiceActionResult> {
-  const { user } = await requireSavePermission(businessId, "sales", invoiceId, intent);
-  const parsed = invoiceInputSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: "Check the invoice fields and line items.", fieldErrors: formatZodFieldErrors(parsed.error) };
-  }
-  const parsedCustomFields = customFieldValuesSchema.safeParse(customFieldValues);
-  if (!parsedCustomFields.success) return { error: "Check the highlighted fields." };
+  let userId: string;
   try {
+    const { user } = await requireSavePermission(businessId, "sales", invoiceId, intent);
+    userId = user.id;
+    const parsed = invoiceInputSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: "Check the invoice fields and line items.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    }
+    const parsedCustomFields = customFieldValuesSchema.safeParse(customFieldValues);
+    if (!parsedCustomFields.success) return { error: "Check the highlighted fields." };
     updateInvoice(businessId, user.id, invoiceId, parsed.data, intent, parsedCustomFields.data);
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be updated. Your entries are still here."), fieldErrors: actionFieldErrors(error) };
   }
-  const updated = getInvoice(businessId, user.id, invoiceId);
+  const updated = getInvoice(businessId, userId, invoiceId);
   const notice = savedDocumentNotice(updated?.invoice.documentStatus, { posted: "Invoice posting updated", draft: "Draft updated" });
   revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${invoiceId}`, { notice }));
@@ -137,22 +143,24 @@ export async function deleteInvoiceAction(businessId: string, invoiceId: string)
 }
 
 export async function duplicateInvoiceAction(businessId: string, invoiceId: string) {
-  const { user } = await requirePermission(businessId, "sales", "create");
+  let userId: string;
   let duplicateId: string;
   try {
+    const { user } = await requirePermission(businessId, "sales", "create");
+    userId = user.id;
     duplicateId = duplicateInvoice(businessId, user.id, invoiceId);
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be duplicated.") };
   }
   revalidateBusinessDocument(businessId, SECTION, [duplicateId]);
-  copyDocumentTemplate(businessId, user.id, "sales-invoice", invoiceId, duplicateId);
-  copyHeaderCustomFields(businessId, user.id, "sales-invoice", invoiceId, duplicateId);
+  copyDocumentTemplate(businessId, userId, "sales-invoice", invoiceId, duplicateId);
+  copyHeaderCustomFields(businessId, userId, "sales-invoice", invoiceId, duplicateId);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${duplicateId}`, { notice: "Invoice duplicated as draft" }));
 }
 
 export async function voidInvoiceAction(businessId: string, invoiceId: string) {
-  const { user } = await requirePermission(businessId, "sales", "delete");
   try {
+    const { user } = await requirePermission(businessId, "sales", "delete");
     voidInvoice(businessId, user.id, invoiceId);
     // The list is revalidated too (it shows the voided status).
     revalidateBusinessDocument(businessId, SECTION, [invoiceId]);
@@ -163,8 +171,8 @@ export async function voidInvoiceAction(businessId: string, invoiceId: string) {
 }
 
 export async function cancelInvoiceWithCreditNoteAction(businessId: string, invoiceId: string): Promise<{ error?: string; creditNoteId?: string }> {
-  const { user } = await requirePermission(businessId, "sales", "post");
   try {
+    const { user } = await requirePermission(businessId, "sales", "post");
     const creditNoteId = cancelInvoiceWithCreditNote(businessId, user.id, invoiceId);
     revalidateBusinessDocument(businessId, SECTION, [invoiceId], ["sales/credit-notes"]);
     return { creditNoteId };
@@ -177,11 +185,11 @@ const reissueReasonSchema = z.string().trim().min(1, "Enter why the invoice is r
 
 /** Cancels a posted invoice (void, else full credit note) and opens its draft replacement. */
 export async function reissueInvoiceAction(businessId: string, invoiceId: string, reason: string) {
-  const { user } = await requirePermission(businessId, "sales", "create");
-  const parsedReason = reissueReasonSchema.safeParse(reason);
-  if (!parsedReason.success) return { error: parsedReason.error.issues[0]?.message ?? "Enter a reason." };
   let newInvoiceId: string;
   try {
+    const { user } = await requirePermission(businessId, "sales", "create");
+    const parsedReason = reissueReasonSchema.safeParse(reason);
+    if (!parsedReason.success) return { error: parsedReason.error.issues[0]?.message ?? "Enter a reason." };
     ({ newInvoiceId } = reissueInvoice(businessId, user.id, invoiceId, parsedReason.data));
   } catch (error) {
     return { error: actionErrorMessage(error, "The invoice could not be re-issued.") };

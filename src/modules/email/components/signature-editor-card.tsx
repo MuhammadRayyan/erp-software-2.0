@@ -52,7 +52,7 @@ export function SignatureEditorCard({
       setSaved(next);
       setHtml(next);
       setEditorKey((key) => key + 1);
-      toast.success(next ? "Signature saved." : "Signature removed.");
+      toast.success(next ? "Signature saved" : "Signature removed");
     });
   };
 

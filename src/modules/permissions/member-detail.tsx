@@ -111,7 +111,7 @@ export function MemberDetail({
     );
     setSaving(false);
     if (result.error) return toast.error(result.error);
-    toast.success(`Saved ${member.name}'s access.`);
+    toast.success(`Saved ${member.name}'s access`);
     router.refresh();
   }
 

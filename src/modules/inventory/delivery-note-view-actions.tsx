@@ -15,8 +15,8 @@ export function DeliveryNoteViewActions({ businessId, deliveryId, number, status
       voidAction={() => voidDeliveryNoteAction(businessId, deliveryId)}
       deleteAction={() => deleteDeliveryNoteAction(businessId, deliveryId)}
       text={{
-        deleted: "Draft delivery note deleted.",
-        voided: "Delivery note voided.",
+        deleted: "Draft delivery note deleted",
+        voided: "Delivery note voided",
         voidDescription: "Stock will return and the cost of sales journal will be reversed.",
         voidButton: "Void delivery",
       }}

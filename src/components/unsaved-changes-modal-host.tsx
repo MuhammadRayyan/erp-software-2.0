@@ -49,8 +49,12 @@ export function UnsavedChangesModalHost() {
         if (!open) setPendingLeave(null);
       }}
       tone="warning"
-      title="Leave with unsaved changes?"
-      description="You have unsaved changes on this page. Leaving now will discard them."
+      title={pendingLeave?.draftKept ? "Leave this page?" : "Leave with unsaved changes?"}
+      description={
+        pendingLeave?.draftKept
+          ? "Your changes aren't saved yet. Open this form again in this tab to restore them."
+          : "You have unsaved changes on this page. Leaving now will discard them."
+      }
       confirmLabel="Leave page"
       cancelLabel="Stay"
       contentClassName="z-[80]"

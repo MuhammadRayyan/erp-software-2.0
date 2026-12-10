@@ -30,8 +30,8 @@ export function EmployeesClient({ businessId, employees, currency }: EmployeesCl
       } else {
         toast.success(
           emp.isActive
-            ? `${emp.name} marked as inactive.`
-            : `${emp.name} marked as active.`
+            ? `${emp.name} marked as inactive`
+            : `${emp.name} marked as active`
         );
         router.refresh();
       }

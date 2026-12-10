@@ -64,6 +64,21 @@ export function calculationVersionFor(current: { documentStatus: string; calcula
 }
 
 /**
+ * Version for a credit or debit note: an issued note keeps its own; a draft or
+ * new note against an invoice or bill rounds VAT the way that document did, so
+ * crediting it in full gives exactly its total (an invoice from before
+ * per-category rounding would otherwise be over-credited by a fil).
+ */
+export function calculationVersionForNote(
+  current: { documentStatus: string; calculationVersion?: number | null } | null | undefined,
+  source: { calculationVersion?: number | null } | null | undefined,
+): CalculationVersion {
+  if (current && current.documentStatus !== "draft" && current.documentStatus !== "pending_approval") return calculationVersionFor(current);
+  if (source) return source.calculationVersion === 1 ? 1 : 2;
+  return CURRENT_CALCULATION_VERSION;
+}
+
+/**
  * Re-applies calculation-version-2 VAT to stored lines (e.g. after Find & Recode
  * changes a tax code). Mutates and returns the lines.
  */
@@ -114,7 +129,12 @@ export function calculateLines(
     }
     const accountId = item?.account_id ?? line[config.accountFieldOnLine];
     if (config.requireAccount !== false && !accountIds.has(accountId) && !(config.supportItems && item)) {
-      throw new Error("Cannot save document because a line has no active account.");
+      // A debit note's stock line arrives on the bill's inventory account: debit notes
+      // don't return stock, so that line needs an expense account.
+      throw new FieldInputError(
+        `lines.${position}.${config.accountFieldOnLine}`,
+        `Line ${position + 1}: choose an ${config.accountTypeFilter === "income" ? "income" : "expense"} account.`,
+      );
     }
     const taxCode = taxCodeById.get(line.taxCodeId);
     if (!taxCode) throw new Error("Cannot save document because a line has no active tax code.");

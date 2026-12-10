@@ -262,7 +262,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await page.getByLabel("TRN (15 digits)").fill(verifiedTrn);
   await expect(page.getByText("Valid TRN", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
-  await expect(page.getByText("VAT registration settings saved.")).toBeVisible();
+  await expect(page.getByText("VAT registration settings saved")).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/tax/vat`);
   await expect(page.getByText("Valid TRN", { exact: true }).first()).toBeVisible();
@@ -392,7 +392,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/approvals`));
   const approvalRow = page.locator("table.data-table tbody tr", { hasText: pendingRow.invoice_number });
   await expect(approvalRow).toBeVisible();
-  await approvalRow.getByRole("button", { name: /Approve & Post/i }).click();
+  await approvalRow.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByText(/Submitter notified/i)).toBeVisible();
 
   await expect

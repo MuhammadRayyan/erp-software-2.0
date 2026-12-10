@@ -5,11 +5,15 @@ import { useEffect } from "react";
 export const CONFIRM_LEAVE_EVENT = "erp:confirm-leave";
 let bypassBeforeUnload = false;
 let activeDirtyForms = 0;
+/** Dirty forms that keep a recoverable draft for the session (useFormDraftRecovery). */
+let activeDraftKeptForms = 0;
 
 export type ConfirmLeaveDetail = {
   href: string;
   isSameOrigin: boolean;
   onConfirm?: () => void;
+  /** The form keeps a draft for the session: leaving does not lose the changes. */
+  draftKept?: boolean;
 };
 
 export function markBypassBeforeUnload() {
@@ -26,7 +30,7 @@ export function requestGuardedNavigation(href: string, navigate: () => void) {
   }
   window.dispatchEvent(
     new CustomEvent<ConfirmLeaveDetail>(CONFIRM_LEAVE_EVENT, {
-      detail: { href, isSameOrigin: true, onConfirm: navigate },
+      detail: { href, isSameOrigin: true, onConfirm: navigate, draftKept: activeDraftKeptForms > 0 && activeDraftKeptForms === activeDirtyForms },
     }),
   );
 }
@@ -34,12 +38,16 @@ export function requestGuardedNavigation(href: string, navigate: () => void) {
 /**
  * Warns users about unsaved changes when navigating away or closing the tab.
  * Hooks into `beforeunload` (browser refresh/close) and client anchor navigation
- * via the in-app `<UnsavedChangesModalHost />`.
+ * via the in-app `<UnsavedChangesModalHost />`. `draftKept`: the form keeps a
+ * draft for the session (see use-form-draft-recovery), so the dialog says the
+ * changes can be restored instead of lost.
  */
-export function useUnsavedChanges(isDirty: boolean) {
+export function useUnsavedChanges(isDirty: boolean, options: { draftKept?: boolean } = {}) {
+  const draftKept = Boolean(options.draftKept);
   useEffect(() => {
     if (!isDirty) return;
     activeDirtyForms += 1;
+    if (draftKept) activeDraftKeptForms += 1;
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (bypassBeforeUnload) return;
@@ -83,7 +91,7 @@ export function useUnsavedChanges(isDirty: boolean) {
 
       window.dispatchEvent(
         new CustomEvent<ConfirmLeaveDetail>(CONFIRM_LEAVE_EVENT, {
-          detail: { href: targetHref, isSameOrigin },
+          detail: { href: targetHref, isSameOrigin, draftKept },
         }),
       );
     };
@@ -93,8 +101,9 @@ export function useUnsavedChanges(isDirty: boolean) {
 
     return () => {
       activeDirtyForms = Math.max(0, activeDirtyForms - 1);
+      if (draftKept) activeDraftKeptForms = Math.max(0, activeDraftKeptForms - 1);
       window.removeEventListener("beforeunload", handleBeforeUnload);
       document.removeEventListener("click", handleClick, true);
     };
-  }, [isDirty]);
+  }, [isDirty, draftKept]);
 }

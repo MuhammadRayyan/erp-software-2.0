@@ -65,7 +65,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
       setDisplayName(trimmed);
       setSavedName(trimmed);
       setNameSuccess(true);
-      toast.success("Display name updated successfully.");
+      toast.success("Display name updated successfully");
       router.refresh();
       setTimeout(() => setNameSuccess(false), 4000);
     }
@@ -104,7 +104,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
       setPasswordError(res.error);
       toast.error(res.error);
     } else {
-      toast.success("Password changed successfully.");
+      toast.success("Password changed successfully");
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");

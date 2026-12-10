@@ -112,7 +112,7 @@ export function GoodsReceiptForm({
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Receipt details</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Posting increases physical stock only. It does not create accounts payable.
+          Adds to stock only. Doesn&apos;t affect what you owe the supplier.
         </p>
         <div className="mt-5 grid gap-5 md:grid-cols-3">
           <div className="space-y-1.5">

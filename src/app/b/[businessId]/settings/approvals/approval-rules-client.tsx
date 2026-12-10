@@ -117,7 +117,7 @@ export function ApprovalRulesClient({
         toast.error(res.error);
         return;
       }
-      toast.success("Approval settings saved.");
+      toast.success("Approval settings saved");
       router.refresh();
     } finally {
       setSavingAll(false);

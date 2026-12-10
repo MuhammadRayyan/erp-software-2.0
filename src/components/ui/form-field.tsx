@@ -51,7 +51,7 @@ export function FormField({
           {!required && optional ? <span className="ml-1 font-normal text-muted-foreground">(optional)</span> : null}
         </Label>
         {info ? (
-          <InfoTip label={typeof label === "string" ? `About ${label.toLowerCase()}` : "More information"}>
+          <InfoTip label={typeof label === "string" ? `About ${label}` : "More information"}>
             {info}
           </InfoTip>
         ) : null}

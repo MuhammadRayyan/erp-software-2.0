@@ -118,7 +118,7 @@ export function ApprovalsClient({
       const res = await approveDocumentRequestAction(businessId, req.id);
       if (res.error) return toast.error(res.error);
       broadcastLiveRefresh();
-      toast.success(`Approved ${req.entityLabel} ${req.entityNumber}. Submitter notified.`);
+      toast.success(`Approved ${req.entityLabel.toLowerCase()} ${req.entityNumber}. Submitter notified`);
       router.refresh();
     } catch {
       toast.error("Could not approve the request. Try again.");
@@ -143,7 +143,7 @@ export function ApprovalsClient({
         return;
       }
       broadcastLiveRefresh();
-      toast.success(`Returned ${rejectTarget.entityNumber} to draft. Submitter notified.`);
+      toast.success(`Returned ${rejectTarget.entityNumber} to draft. Submitter notified`);
       setRejectTarget(null);
       setRejectNote("");
       router.refresh();
@@ -160,7 +160,7 @@ export function ApprovalsClient({
       const res = await withdrawApprovalRequestAction(businessId, req.id, req.entityUrl);
       if (res.error) return toast.error(res.error);
       broadcastLiveRefresh();
-      toast.success(`Withdrew ${req.entityNumber} back to draft.`);
+      toast.success(`Withdrew ${req.entityNumber} back to draft`);
       router.refresh();
     } catch {
       toast.error("Could not withdraw the request. Try again.");
@@ -245,7 +245,7 @@ export function ApprovalsClient({
               {req.canApprove ? (
                 <>
                   <Button size="sm" disabled={actingId === req.id} onClick={() => handleApprove(req)}>
-                    <CheckCircle2 className="size-3.5" /> Approve &amp; Post
+                    <CheckCircle2 className="size-3.5" /> Approve
                   </Button>
                   <Button press
                     size="sm"
@@ -305,7 +305,7 @@ export function ApprovalsClient({
         {isAdmin && (
           <Button asChild variant="secondary">
             <Link href={`/b/${businessId}/settings/users?tab=approvals`}>
-              <Settings className="size-4" /> Approval rules & thresholds
+              <Settings className="size-4" /> Approval rules
             </Link>
           </Button>
         )}

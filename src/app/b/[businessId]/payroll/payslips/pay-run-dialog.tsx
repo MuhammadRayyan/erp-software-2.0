@@ -110,7 +110,7 @@ export function PayRunDialog({
         toast.error(res.error);
       } else {
         toast.success(
-          `Created ${res.createdCount ?? 0} payslips${shouldPost ? " and posted them" : " as drafts"}.`
+          `Created ${res.createdCount ?? 0} payslips${shouldPost ? " and posted them" : " as drafts"}`
         );
         onOpenChange(false);
         onGenerated?.();

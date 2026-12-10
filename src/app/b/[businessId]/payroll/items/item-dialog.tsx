@@ -85,7 +85,7 @@ export function ItemDialog({
         setError(res.error);
         toast.error(res.error);
       } else {
-        toast.success(isEdit ? "Payslip item saved." : "Payslip item created.");
+        toast.success(isEdit ? "Payslip item saved" : "Payslip item created");
         onOpenChange(false);
         onSaved?.();
       }

@@ -1,7 +1,26 @@
 // Pure display helpers for inventory quantities and unit costs; safe in client bundles.
+import { getCurrencyMinorUnit } from "@/core/format";
 
+const unitCostFormatters = new Map<string, Intl.NumberFormat>();
+
+/**
+ * A unit cost (micros of the currency) as money: at least the currency's own
+ * decimals ("AED 3.00", like every other amount), more when the cost has them
+ * ("AED 3.125"), up to six.
+ */
 export function formatUnitCostMicros(value: number, currency = "AED") {
-  return `${currency} ${(value / 1_000_000).toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}`;
+  let format = unitCostFormatters.get(currency);
+  if (!format) {
+    format = new Intl.NumberFormat("en-AE", {
+      style: "currency",
+      currency,
+      currencyDisplay: "code",
+      minimumFractionDigits: getCurrencyMinorUnit(currency),
+      maximumFractionDigits: 6,
+    });
+    unitCostFormatters.set(currency, format);
+  }
+  return format.format((Number(value) || 0) / 1_000_000);
 }
 
 export function formatQuantityMicros(value: number) {

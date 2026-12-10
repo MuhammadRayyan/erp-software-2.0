@@ -30,7 +30,7 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setSaved(values);
-    toast.success("Document numbering updated.");
+    toast.success("Document numbering updated");
   }
 
   const groups = [

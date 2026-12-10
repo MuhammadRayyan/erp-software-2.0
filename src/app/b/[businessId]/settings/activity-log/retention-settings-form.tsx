@@ -54,8 +54,8 @@ export function RetentionSettingsForm({
       setRetentionDays(updated.retentionDays);
       toast.success(
         updated.retentionEnabled
-          ? `Old activity is deleted after ${updated.retentionDays} days.`
-          : "Activity is kept until you delete it.",
+          ? `Old activity is deleted after ${updated.retentionDays} days`
+          : "Activity is kept until you delete it",
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The setting could not be saved.");
@@ -82,8 +82,8 @@ export function RetentionSettingsForm({
           const result = await runActivityLogCleanupAction(businessId, days);
           toast.success(
             result.deletedCount > 0
-              ? `Deleted ${result.deletedCount} activity entries older than ${days} days.`
-              : `No activity older than ${days} days.`,
+              ? `Deleted ${result.deletedCount} activity entries older than ${days} days`
+              : `No activity older than ${days} days`,
           );
           setSaved((prev) => ({ ...prev, lastCleanupAt: result.lastCleanupAt, lastCleanupCount: result.deletedCount }));
           await onPruned?.();

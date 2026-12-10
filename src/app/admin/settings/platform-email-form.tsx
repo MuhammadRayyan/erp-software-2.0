@@ -100,7 +100,7 @@ export function PlatformEmailForm({
     setSaving(false);
     if (result.error) return toast.error(result.error);
     setSmtpPass("");
-    toast.success("Platform email saved.");
+    toast.success("Platform email saved");
     router.refresh();
   }
 

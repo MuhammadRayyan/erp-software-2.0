@@ -115,7 +115,7 @@ function AddUserDialog({
       return;
     }
     if (emailFailed) toast.error(`Couldn't email the invite: ${data.emailDelivery?.error || "email isn't set up"}.`);
-    else toast.success(`Invite sent to ${clean}.`);
+    else toast.success(`Invite sent to ${clean}`);
     setOpen(false);
     reset();
   }

@@ -17,7 +17,7 @@ import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input
 import { convertDocumentLinesToBase, convertToBase, minorToCurrencyInput,  proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import { storedRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionForNote, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
@@ -206,10 +206,10 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   if (existingNote?.documentStatus === "posted") {
     assertDateNotLocked(context.sqlite, existingNote.date, "Sales credit note");
   }
-  // Issued credit notes keep their VAT rounding method (D3); drafts and new notes use the current one.
-  const calculationVersion = calculationVersionFor(existingNote);
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, data.sourceInvoiceId)).get();
   if (!invoice || invoice.documentStatus !== "posted" || invoice.customerId !== data.customerId) throw new Error("Choose a posted invoice belonging to this customer.");
+  // Issued credit notes keep their VAT rounding method (D3); drafts and new notes round as their invoice did.
+  const calculationVersion = calculationVersionForNote(existingNote, invoice);
   if (input.currencyCode && input.currencyCode.toUpperCase() !== invoice.currencyCode) {
     throw new Error(`This credit note must use the linked ${invoice.currencyCode} invoice currency.`);
   }
@@ -341,7 +341,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         customerLegalName || null, customerTrn || null, customerAddress || null,
         userId, now, now
       );
-      context.sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = ?, draft_number = ? WHERE id = ?").run(data.einvoiceReasonCode || null, shouldPost ? null : number, id);
+      context.sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = ?, draft_number = ?, calculation_version = ? WHERE id = ?").run(data.einvoiceReasonCode || null, shouldPost ? null : number, calculationVersion, id);
     }
     saveDocumentDiscountHeader(context.sqlite, "sales_credit_notes", id, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
     saveDocumentSections(context.sqlite, "sales_credit_notes", id, data);

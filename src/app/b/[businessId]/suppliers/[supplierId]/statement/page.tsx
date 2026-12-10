@@ -2,11 +2,12 @@ import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/core/permissions/require-module";
-import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { countLabel, formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { journalSourceLabel } from "@/modules/accounting/journal-source";
 import { getSupplier } from "@/modules/suppliers/supplier-service";
 import { getSupplierStatement, getSupplierAging } from "@/modules/reports/supplier-statement-service";
 import { StatementAgingBar } from "@/modules/reports/statement-aging-bar";
+import { statementAgings, statementTotalsByCurrency } from "@/modules/reports/statement-summary";
 import { ListDateFilter, STATEMENT_DATE_PRESETS } from "@/components/list-date-filter";
 import { FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,7 +38,9 @@ export default async function SupplierStatementPage({
   });
 
   const asOfDate = to || getBusinessTodayIso();
-  const aging = getSupplierAging(businessId, user.id, supplierId, asOfDate, sp.currency);
+  // One total and one aging per currency: amounts in different currencies are never added.
+  const totals = statementTotalsByCurrency(rows);
+  const agings = statementAgings(totals, (code) => getSupplierAging(businessId, user.id, supplierId, asOfDate, code), sp.currency);
 
   const searchParamsUrl = new URLSearchParams();
   if (from) searchParamsUrl.set("from", from);
@@ -47,10 +50,6 @@ export default async function SupplierStatementPage({
   const pdfHref = `/api/businesses/${businessId}/suppliers/${supplierId}/statement/pdf${
     searchParamsUrl.toString() ? `?${searchParamsUrl.toString()}` : ""
   }`;
-
-  const totalDebits = rows.reduce((sum, r) => sum + r.debit_minor, 0);
-  const totalCredits = rows.reduce((sum, r) => sum + r.credit_minor, 0);
-  const finalBalance = rows.length > 0 ? rows[rows.length - 1].balanceMinor : 0;
 
   return (
     <div className="page-container space-y-6">
@@ -67,7 +66,9 @@ export default async function SupplierStatementPage({
       </PageHeader>
 
       {/* Aging Analysis Bar */}
-      <StatementAgingBar aging={aging} partyType="supplier" />
+      {agings.map((aging) => (
+        <StatementAgingBar key={aging.currencyCode} aging={aging} partyType="supplier" showCurrency={agings.length > 1} />
+      ))}
 
       {/* Date-Range Filter and Movements Table */}
       <div className="data-panel overflow-hidden">
@@ -118,16 +119,21 @@ export default async function SupplierStatementPage({
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-border bg-surface-muted/30 font-semibold">
-                  <td colSpan={4} className="text-right">
-                    Period Total ({rows.filter((r) => r.source_type !== "opening_balance").length} transactions)
-                  </td>
-                  <td className="money text-right">{formatMoney(totalDebits, aging.currencyCode)}</td>
-                  <td className="money text-right">{formatMoney(totalCredits, aging.currencyCode)}</td>
-                  <td className="money text-right font-bold text-primary">
-                    {formatMoney(finalBalance, aging.currencyCode)}
-                  </td>
-                </tr>
+                {totals.map((total, index) => (
+                  <tr
+                    key={total.currencyCode}
+                    className={index === 0 ? "border-t-2 border-border bg-surface-muted/30 font-semibold" : "bg-surface-muted/30 font-semibold"}
+                  >
+                    <td colSpan={4} className="text-right">
+                      {totals.length > 1 ? `Total in ${total.currencyCode}` : "Period total"} ({countLabel(total.transactionCount, "transaction")})
+                    </td>
+                    <td className="money text-right">{formatMoney(total.debitMinor, total.currencyCode)}</td>
+                    <td className="money text-right">{formatMoney(total.creditMinor, total.currencyCode)}</td>
+                    <td className="money text-right font-bold text-primary">
+                      {formatMoney(total.balanceMinor, total.currencyCode)}
+                    </td>
+                  </tr>
+                ))}
               </tfoot>
             </table>
           </div>

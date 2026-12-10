@@ -118,7 +118,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
       const result = await postFxRevaluationAction(businessId, { date: revaluationDate, rates });
       setConfirmPost(false);
       if (result.error) { setError(result.error); return; }
-      toast.success(`Posted ${result.revaluationNumber}; it reverses automatically on the next day.`);
+      toast.success(`Posted ${result.revaluationNumber}; it reverses automatically on the next day`);
       setPreview(null);
       router.push(`/b/${businessId}/accounting/fx-revaluation?date=${revaluationDate}&run=${result.id}`);
       router.refresh();
@@ -131,7 +131,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
     startTransition(async () => {
       const result = await voidFxRevaluationAction(businessId, voidTarget.id);
       if (result.error) { setVoidError(result.error); return; }
-      toast.success(`Voided ${voidTarget.revaluation_number}.`);
+      toast.success(`Voided ${voidTarget.revaluation_number}`);
       setVoidTarget(null);
       router.refresh();
     });

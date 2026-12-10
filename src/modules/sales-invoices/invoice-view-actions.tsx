@@ -103,8 +103,8 @@ export function InvoiceViewActions({
       broadcastLiveRefresh();
       toast.success(
         result.documentStatus === "pending_approval"
-          ? "Invoice submitted for approval."
-          : "Invoice posted.",
+          ? "Invoice submitted for approval"
+          : "Invoice posted",
       );
       router.refresh();
     } catch (err) {
@@ -133,7 +133,7 @@ export function InvoiceViewActions({
           action: async () => {
             const result = await voidInvoiceAction(businessId, invoiceId);
             if (result.error) throw new Error(result.error);
-            toast.success("Invoice voided.");
+            toast.success("Invoice voided");
             router.refresh();
           }
         } : undefined}
@@ -143,7 +143,7 @@ export function InvoiceViewActions({
           action: async () => {
             const result = await deleteInvoiceAction(businessId, invoiceId);
             if (result.error) throw new Error(result.error);
-            toast.success("Draft invoice deleted.");
+            toast.success("Draft invoice deleted");
             router.push(`/b/${businessId}/sales/invoices`);
           }
         } : undefined}
@@ -218,7 +218,7 @@ export function InvoiceViewActions({
           setCancelPending(false);
           if (result.error) { setCancelError(result.error); return; }
           setCancelOpen(false);
-          toast.success("Credit note issued for the full invoice.");
+          toast.success("Credit note issued for the full invoice");
           broadcastLiveRefresh();
           router.push(`/b/${businessId}/sales/credit-notes/${result.creditNoteId}`);
         }}

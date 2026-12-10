@@ -32,7 +32,7 @@ export function FinancialLockForm({
       setError(res.error);
       return;
     }
-    toast.success(newDate ? `Financial period closed through ${newDate}.` : "Financial lock date cleared.");
+    toast.success(newDate ? `Financial period closed through ${newDate}` : "Financial lock date cleared");
     router.refresh();
   }
 

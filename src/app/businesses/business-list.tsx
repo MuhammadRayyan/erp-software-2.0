@@ -70,7 +70,7 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
       const result = await renameBusinessAction(business.id, name.trim());
       if (result.error) return toast.error(result.error);
       setRenameOpen(false);
-      toast.success("Business renamed.");
+      toast.success("Business renamed");
     } catch {
       toast.error("Could not rename the business. Try again.");
     } finally {
@@ -85,7 +85,7 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
       const result = await archiveBusinessAction(business.id);
       if (result.error) return toast.error(result.error);
       setArchiveOpen(false);
-      toast.success("Business archived.");
+      toast.success("Business archived");
     } catch {
       toast.error("Could not archive the business. Try again.");
     } finally {
@@ -197,7 +197,7 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         onDelete={deleteBusinessAction}
-        onDeleted={() => toast.success("Business deleted.")}
+        onDeleted={() => toast.success("Business deleted")}
       />
     </>
   );
@@ -213,7 +213,7 @@ function ArchivedBusinessMenu({ business }: { business: ArchivedBusinessCard }) 
     try {
       const result = await unarchiveBusinessAction(business.id);
       if (result.error) return toast.error(result.error);
-      toast.success(`${business.name} unarchived.`);
+      toast.success(`${business.name} unarchived`);
     } catch {
       toast.error("Could not unarchive the business. Try again.");
     } finally {
@@ -244,7 +244,7 @@ function ArchivedBusinessMenu({ business }: { business: ArchivedBusinessCard }) 
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         onDelete={deleteBusinessAction}
-        onDeleted={() => toast.success("Business deleted.")}
+        onDeleted={() => toast.success("Business deleted")}
       />
     </>
   );

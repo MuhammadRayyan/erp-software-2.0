@@ -192,7 +192,7 @@ function ProfileSection({
       toast.error(message);
     } else {
       onSaved(patch);
-      toast.success("Business profile updated.");
+      toast.success("Business profile updated");
     }
   }
 

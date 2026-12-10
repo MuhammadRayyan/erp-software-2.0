@@ -167,7 +167,7 @@ export function BankRulesManager({
         if (res.error) {
           throw new Error(res.error);
         }
-        toast.success("Bank rule deleted.");
+        toast.success("Bank rule deleted");
         router.refresh();
       },
     });
@@ -179,7 +179,7 @@ export function BankRulesManager({
       if (res.error) {
         toast.error(res.error);
       } else {
-        toast.success(current ? "Bank rule deactivated." : "Bank rule activated.");
+        toast.success(current ? "Bank rule deactivated" : "Bank rule activated");
         router.refresh();
       }
     });

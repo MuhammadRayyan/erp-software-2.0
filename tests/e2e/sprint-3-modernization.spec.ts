@@ -334,7 +334,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await expect(saveAppearanceBtn).toBeVisible();
     await expect(saveAppearanceBtn).toBeEnabled();
     await saveAppearanceBtn.click();
-    await expect(page.getByText("Appearance saved.")).toBeVisible();
+    await expect(page.getByText("Appearance saved")).toBeVisible();
 
     // 6. Template Studio blob: PDF <object> preview loads under production CSP (object-src 'self' blob:)
     await login(page, "admin");

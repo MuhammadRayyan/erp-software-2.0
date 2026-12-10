@@ -61,7 +61,7 @@ function BusinessActions({ row }: { row: Row }) {
     setPending(false);
     if (result.error) return setError(result.error);
     toast.success(
-      confirm === "restore" ? `${row.name} unarchived.` : confirm === "suspend" ? `${row.name} suspended.` : `${row.name} reactivated.`,
+      confirm === "restore" ? `${row.name} unarchived` : confirm === "suspend" ? `${row.name} suspended` : `${row.name} reactivated`,
     );
     setConfirm(null);
     router.refresh();
@@ -123,7 +123,7 @@ function BusinessActions({ row }: { row: Row }) {
         onOpenChange={setDeleteOpen}
         onDelete={deleteArchivedBusinessAction}
         onDeleted={() => {
-          toast.success(`${row.name} deleted.`);
+          toast.success(`${row.name} deleted`);
           router.refresh();
         }}
       />

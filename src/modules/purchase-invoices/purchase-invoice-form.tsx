@@ -138,10 +138,11 @@ export function PurchaseInvoiceForm({
     formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
   } = form;
   const extras = useDocumentFormExtras(formExtras);
-  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful);
+  const keepsDraft = !invoiceId && !isPrefilled;
+  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
   const draftRecovery = useFormDraftRecovery({
     storageKey: `erp-draft:${businessId}:purchase-invoice:new`,
-    enabled: !invoiceId && !isPrefilled,
+    enabled: keepsDraft,
     watch,
     reset,
     isDirty,

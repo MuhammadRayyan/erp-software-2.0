@@ -144,10 +144,11 @@ export function TradeDocumentForm({
   });
   const { register, control, handleSubmit, reset, watch, setError, setValue, getValues, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   const extras = useDocumentFormExtras(formExtras);
-  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful);
+  const keepsDraft = !documentId && !isPrefilled;
+  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
   const draftRecovery = useFormDraftRecovery({
     storageKey: `erp-draft:${businessId}:${config.kind}:new`,
-    enabled: !documentId && !isPrefilled,
+    enabled: keepsDraft,
     watch,
     reset,
     isDirty,

@@ -130,7 +130,7 @@ export function EmployeeDialog({
         setError(res.error);
         toast.error(res.error);
       } else {
-        toast.success(isEdit ? "Employee saved." : "Employee created.");
+        toast.success(isEdit ? "Employee saved" : "Employee created");
         onOpenChange(false);
         onSaved?.();
       }

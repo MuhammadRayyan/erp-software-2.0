@@ -114,7 +114,7 @@ export function OpeningBalancesForm({
       return;
     }
 
-    toast.success("Opening balances saved.");
+    toast.success("Opening balances saved");
     router.refresh();
   }
 

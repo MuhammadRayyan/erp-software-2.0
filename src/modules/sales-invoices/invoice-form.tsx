@@ -121,10 +121,11 @@ export function InvoiceForm({
   });
   const { register, control, handleSubmit, reset, watch, setError, setValue, getValues, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   const customDirty = haveCustomFieldValuesChanged(initialCustomValues, customValues);
-  useUnsavedChanges((isDirty || customDirty) && !isSubmitSuccessful);
+  const keepsDraft = !invoiceId && !onDefaultSave && !isPrefilled;
+  useUnsavedChanges((isDirty || customDirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
   const draftRecovery = useFormDraftRecovery({
     storageKey: `erp-draft:${businessId}:sales-invoice:new`,
-    enabled: !invoiceId && !onDefaultSave && !isPrefilled,
+    enabled: keepsDraft,
     watch,
     reset,
     isDirty,

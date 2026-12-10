@@ -253,7 +253,7 @@ export function SettlementAllocationForm({
     setValue,
     formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
   } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
+  useUnsavedChanges(isDirty && !isSubmitSuccessful, { draftKept: Boolean(draftStorageKey) });
   const draftRecovery = useFormDraftRecovery({
     storageKey: draftStorageKey ?? "erp-draft:disabled",
     enabled: Boolean(draftStorageKey),

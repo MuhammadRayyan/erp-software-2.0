@@ -16,7 +16,7 @@ const customerStatement: PartyStatementConfig = {
   statementSql: `
     SELECT i.invoice_date AS date, i.invoice_number AS entry_number,
       'sales_invoice' AS source_type, i.id AS source_id,
-      'Sales Invoice ' || i.invoice_number AS description, i.reference,
+      'Sales invoice ' || i.invoice_number AS description, i.reference,
       i.currency_code, i.total_minor AS debit_minor, 0 AS credit_minor,
       i.base_total_minor AS base_debit_minor, 0 AS base_credit_minor,
       0 AS sort_rank, i.created_at AS sort_at
@@ -25,7 +25,7 @@ const customerStatement: PartyStatementConfig = {
     UNION ALL
     SELECT r.date, r.receipt_number AS entry_number,
       'receipt' AS source_type, r.id AS source_id,
-      'Customer Receipt ' || r.receipt_number AS description, r.reference,
+      'Customer receipt ' || r.receipt_number AS description, r.reference,
       r.currency_code, 0 AS debit_minor, r.amount_minor AS credit_minor,
       0 AS base_debit_minor, r.base_amount_minor AS base_credit_minor,
       2 AS sort_rank, r.created_at AS sort_at
@@ -34,7 +34,7 @@ const customerStatement: PartyStatementConfig = {
     UNION ALL
     SELECT scn.date, scn.credit_note_number AS entry_number,
       'sales_credit_note' AS source_type, scn.id AS source_id,
-      'Sales Credit Note ' || scn.credit_note_number AS description, scn.reference,
+      'Sales credit note ' || scn.credit_note_number AS description, scn.reference,
       scn.currency_code, 0 AS debit_minor, scn.total_minor AS credit_minor,
       0 AS base_debit_minor, scn.base_total_minor AS base_credit_minor,
       1 AS sort_rank, scn.created_at AS sort_at
@@ -43,7 +43,7 @@ const customerStatement: PartyStatementConfig = {
     UNION ALL
     SELECT cr.date, cr.refund_number AS entry_number,
       'customer_refund' AS source_type, cr.id AS source_id,
-      'Customer Refund ' || cr.refund_number AS description, cr.reference,
+      'Customer refund ' || cr.refund_number AS description, cr.reference,
       cr.currency_code, cr.amount_minor AS debit_minor, 0 AS credit_minor,
       cr.released_carrying_amount_minor AS base_debit_minor, 0 AS base_credit_minor,
       3 AS sort_rank, cr.created_at AS sort_at

@@ -80,7 +80,7 @@ export function SavedReportToolbar({
       toast.error(res.error || "The view could not be saved.");
       return;
     }
-    toast.success(`View "${res.data.name}" saved.`);
+    toast.success(`View "${res.data.name}" saved`);
     setSaveOpen(false);
     setName("");
     setDescription("");
@@ -96,7 +96,7 @@ export function SavedReportToolbar({
       toast.error(res.error);
       return;
     }
-    toast.success(`View "${activeView.name}" deleted.`);
+    toast.success(`View "${activeView.name}" deleted`);
     router.push(basePath);
     router.refresh();
   }

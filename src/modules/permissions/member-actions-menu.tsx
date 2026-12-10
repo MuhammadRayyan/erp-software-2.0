@@ -32,7 +32,7 @@ export type MemberRef = {
 };
 
 async function copyLink(url: string, what: string) {
-  if (await copyToClipboard(url)) toast.success(`${what} copied.`);
+  if (await copyToClipboard(url)) toast.success(`${what} copied`);
   else toast.info(`Copy the ${what.toLowerCase()}`, { description: url, duration: Infinity });
 }
 
@@ -89,7 +89,7 @@ export function MemberActionsMenu({
                       if (delivery && !delivery.success) {
                         toast.warning(`Email not sent: ${delivery.error || "email isn't set up"}.`);
                         if (r.data?.inviteUrl) void copyLink(r.data.inviteUrl, "Setup link");
-                      } else toast.success(`Invite resent to ${member.email}.`);
+                      } else toast.success(`Invite resent to ${member.email}`);
                       router.refresh();
                     },
                   )
@@ -121,7 +121,7 @@ export function MemberActionsMenu({
                       if (delivery && !delivery.success) {
                         toast.warning(`Email not sent: ${delivery.error || "email isn't set up"}.`);
                         if (r.data?.resetUrl) void copyLink(r.data.resetUrl, "Reset link");
-                      } else toast.success(`Reset link sent to ${member.email}.`);
+                      } else toast.success(`Reset link sent to ${member.email}`);
                     },
                   )
                 }
@@ -148,7 +148,7 @@ export function MemberActionsMenu({
               run(
                 () => toggleUserSuspensionAction(businessId, member.userId, suspended ? "active" : "suspended"),
                 () => {
-                  toast.success(suspended ? `${member.name} reactivated.` : `${member.name} suspended.`);
+                  toast.success(suspended ? `${member.name} reactivated` : `${member.name} suspended`);
                   router.refresh();
                 },
               )
@@ -169,7 +169,7 @@ export function MemberActionsMenu({
                 onConfirm: async () => {
                   const result = await removeBusinessUserAction(businessId, member.membershipId);
                   if (result.error) throw new Error(result.error);
-                  toast.success(`${member.name} removed.`);
+                  toast.success(`${member.name} removed`);
                   onRemoved?.();
                   router.refresh();
                 },

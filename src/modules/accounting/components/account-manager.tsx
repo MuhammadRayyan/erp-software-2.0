@@ -82,7 +82,7 @@ export function AccountManager({
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setEditing(undefined);
-    toast.success(editing ? "Account updated." : "Account created.");
+    toast.success(editing ? "Account updated" : "Account created");
     router.refresh();
   }
 
@@ -93,7 +93,7 @@ export function AccountManager({
     setPending(false);
     if (result.error) return setServerError(result.error);
     setDeleting(null);
-    toast.success("Account deleted.");
+    toast.success("Account deleted");
     router.refresh();
   }
 

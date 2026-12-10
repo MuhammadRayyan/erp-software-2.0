@@ -59,25 +59,25 @@ export function SalesQuoteViewActions({
         label: "Close quote",
         description: "The quote remains available for history.",
         run: () => closeSalesQuoteAction(businessId, quoteId),
-        success: "Sales quote closed.",
+        success: "Sales quote closed",
       } : undefined}
       cancel={status === "draft" || status === "sent" ? {
         label: "Cancel quote",
         description: "The quote will be retained as cancelled.",
         run: () => cancelSalesQuoteAction(businessId, quoteId),
-        success: "Sales quote cancelled.",
+        success: "Sales quote cancelled",
       } : undefined}
       deleteDraft={status === "draft" ? {
         description: "This permanently removes the draft sales quote.",
         run: () => deleteSalesQuoteAction(businessId, quoteId),
-        success: "Draft sales quote deleted.",
+        success: "Draft sales quote deleted",
       } : undefined}
       issue={status === "draft" && canApprove ? {
         label: "Issue quote",
         icon: Send,
         permission: "approve",
         run: () => issueSalesQuoteAction(businessId, quoteId),
-        success: () => "Sales quote issued.",
+        success: () => "Sales quote issued",
       } : undefined}
       // Only the current, issued revision can be revised, and only while nothing is made from it yet.
       revise={(status === "sent" || status === "accepted" || status === "rejected") && !madeInto && canCreate ? {
@@ -85,7 +85,7 @@ export function SalesQuoteViewActions({
           const result = await createSalesQuoteRevisionAction(businessId, quoteId);
           return { error: result.error, id: result.quoteId };
         },
-        success: "New quote revision created.",
+        success: "New quote revision created",
       } : undefined}
       makeCurrent={status === "superseded" && canEdit && canApprove ? () => makeSalesQuoteRevisionCurrentAction(businessId, quoteId) : undefined}
       linked={
@@ -99,7 +99,7 @@ export function SalesQuoteViewActions({
           const result = await convertSalesQuoteToOrderAction(businessId, quoteId);
           return { error: result.error, href: result.orderId ? `${b}/sales/orders/${result.orderId}` : undefined };
         },
-        success: "Sales order created.",
+        success: "Sales order created",
       } : undefined}
     />
   );

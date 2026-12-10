@@ -470,9 +470,9 @@ export function InvoiceListTable({
         const postedCount = res.postedCount ?? (res.pendingApprovalCount ? 0 : res.successCount);
         const pendingCount = res.pendingApprovalCount ?? 0;
         if (postedCount > 0 && pendingCount > 0) {
-          toast.success(`Posted ${postedCount} draft ${plural(postedCount)} to the general ledger and submitted ${pendingCount} for approval.`);
+          toast.success(`Posted ${postedCount} draft ${plural(postedCount)} to the general ledger and submitted ${pendingCount} for approval`);
         } else if (pendingCount > 0) {
-          toast.success(`Submitted ${pendingCount} draft ${plural(pendingCount)} for approval.`);
+          toast.success(`Submitted ${pendingCount} draft ${plural(pendingCount)} for approval`);
         } else if (postedCount > 0) {
           toast.success(config.postedToast(postedCount));
         }
@@ -511,7 +511,7 @@ export function InvoiceListTable({
       a.download = `${config.zipFilePrefix}-${getBusinessTodayIso()}.zip`;
       a.click();
       URL.revokeObjectURL(url);
-      toast.success("Download started.", { id: "batch-pdf" });
+      toast.success("Download started", { id: "batch-pdf" });
     } catch {
       toast.error("Could not create the PDF archive. Try again.", { id: "batch-pdf" });
     }

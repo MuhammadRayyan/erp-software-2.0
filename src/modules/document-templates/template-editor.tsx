@@ -456,7 +456,7 @@ export function TemplateEditor({
         setColorDraft(next.primaryColor);
         return next;
       });
-      toast.success("Starting point applied. Save to keep it.");
+      toast.success("Starting point applied. Save to keep it");
     });
   };
 
@@ -514,7 +514,7 @@ export function TemplateEditor({
         setSettings(defaultSettings);
         setColorDraft(defaultSettings.primaryColor);
         beforePreprinted.current = null;
-        toast.info("Built-in design loaded. Save to keep it.");
+        toast.info("Built-in design loaded. Save to keep it");
       },
     });
   }
@@ -1077,7 +1077,7 @@ export function TemplateEditor({
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5"><h3 className="text-sm font-semibold text-foreground flex items-center gap-2"><CreditCard className="size-4 text-primary" />
                     Bank details</h3><InfoTip label="About bank details">
-                      Printed from Banking → Accounts: the invoice&apos;s payment bank account, else the default in Settings → E-invoicing, else the main bank account.
+                      Printed from Banking → Accounts: the invoice&apos;s payment bank account, else the default in Settings → Tax → E-invoicing, else the main bank account.
                     </InfoTip></div>
                   <label htmlFor="tpl-showPaymentInstructions" className="flex items-center gap-2 text-xs cursor-pointer">
                     <Checkbox

@@ -131,7 +131,7 @@ export function EmailTemplateManager({
       return;
     }
 
-    toast.success("Template saved.");
+    toast.success("Template saved");
     router.refresh();
   }
 
@@ -159,7 +159,7 @@ export function EmailTemplateManager({
             }));
           }
 
-          toast.success("Template reset to default.");
+          toast.success("Template reset to default");
           router.refresh();
         } finally {
           setResetting(false);

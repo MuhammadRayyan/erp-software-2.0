@@ -89,7 +89,7 @@ function openingRow(date: string, currencyCode: string, balanceMinor: number): P
     entry_number: "OPENING",
     source_type: "opening_balance",
     source_id: "opening",
-    description: "Balance Brought Forward",
+    description: "Balance brought forward",
     reference: null,
     currency_code: currencyCode,
     debit_minor: 0,
