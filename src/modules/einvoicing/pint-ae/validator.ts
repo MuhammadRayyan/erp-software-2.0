@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import SaxonJS from "saxon-js";
-import { pintAe104ArtefactsAvailable, pintAe104ArtefactsDir } from "./artefacts-path";
+import { pintArtefactsAvailable, pintArtefactsDir } from "./artefacts-path";
+import { VALIDATABLE_SPEC_VERSIONS } from "./versions";
 
 export type ValidationIssue = {
   layer: "pint-ubl" | "pint-ae";
@@ -11,12 +12,12 @@ export type ValidationIssue = {
 };
 
 export type ValidationResult = {
-  specificationVersion: "1.0.4";
+  specificationVersion: string;
   valid: boolean;
   issues: ValidationIssue[];
 };
 
-export { pintAe104ArtefactsAvailable };
+export { pintArtefactsAvailable };
 
 function decodeXml(value: string) {
   return value
@@ -43,9 +44,9 @@ function failedAssertions(svrl: string, layer: ValidationIssue["layer"]): Valida
   }));
 }
 
-function runStylesheet(name: "pint-ubl" | "pint-ae", xml: string) {
+function runStylesheet(version: string, name: "pint-ubl" | "pint-ae", xml: string) {
   const result = SaxonJS.transform({
-    stylesheetFileName: join(pintAe104ArtefactsDir(), `${name}.sef.json`),
+    stylesheetFileName: join(pintArtefactsDir(version), `${name}.sef.json`),
     sourceText: xml,
     destination: "serialized",
   }, "sync") as { principalResult?: string };
@@ -53,14 +54,19 @@ function runStylesheet(name: "pint-ubl" | "pint-ae", xml: string) {
   return result.principalResult;
 }
 
-/** Runs the official PINT shared rules and the UAE rules (1.0.4) on a UBL Invoice or CreditNote. */
-export function validatePintAe104(xml: string): ValidationResult {
-  if (!pintAe104ArtefactsAvailable()) {
-    throw new Error("PINT AE 1.0.4 validation artefacts are missing. Run: node scripts/einvoicing/fetch-pint-artefacts.mjs");
+/**
+ * Runs the official PINT shared rules and the UAE rules of `version` on a UBL
+ * Invoice or CreditNote. A payload is always checked with the artefacts of the
+ * version it was generated for. Throws when the artefacts are missing.
+ */
+export function validatePintAe(version: string, xml: string): ValidationResult {
+  if (!(VALIDATABLE_SPEC_VERSIONS as readonly string[]).includes(version)) throw new Error(`No validator for PINT AE ${version}.`);
+  if (!pintArtefactsAvailable(version)) {
+    throw new Error(`PINT AE ${version} validation artefacts are missing. Run: node scripts/einvoicing/fetch-pint-artefacts.mjs`);
   }
   const issues = [
-    ...failedAssertions(runStylesheet("pint-ubl", xml), "pint-ubl"),
-    ...failedAssertions(runStylesheet("pint-ae", xml), "pint-ae"),
+    ...failedAssertions(runStylesheet(version, "pint-ubl", xml), "pint-ubl"),
+    ...failedAssertions(runStylesheet(version, "pint-ae", xml), "pint-ae"),
   ];
-  return { specificationVersion: "1.0.4", valid: !issues.some((issue) => issue.flag === "fatal"), issues };
+  return { specificationVersion: version, valid: !issues.some((issue) => issue.flag === "fatal"), issues };
 }

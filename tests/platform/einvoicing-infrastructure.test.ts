@@ -17,7 +17,7 @@ const { registerJobHandler, noteJobEnqueued, runBackgroundTick } = await import(
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { sanitizeRestoredEInvoicing } = await import("../../src/modules/einvoicing/restore-sanitizer");
-const { validatePintAe104, pintAe104ArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/v1.0.4/validator");
+const { validatePintAe, pintArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/validator");
 const { hasPermission, parseCapabilities, moduleForBusinessPath } = await import("../../src/core/permissions/module-access");
 
 function freshDb() {
@@ -125,13 +125,22 @@ test("einvoicing permission module: view, submit, configure", () => {
   assert.deepEqual(moduleForBusinessPath("/b/x/settings/einvoicing"), { businessId: "x", module: "einvoicing" });
 });
 
-test("official PINT AE 1.0.4 validator accepts a minimal invoice and reports broken totals", { skip: !pintAe104ArtefactsAvailable() && "artefacts not fetched (scripts/einvoicing/fetch-pint-artefacts.mjs)" }, () => {
-  const xml = readFileSync("tests/integration/fixtures/einvoicing-minimal-invoice.xml", "utf8");
-  const ok = validatePintAe104(xml);
-  assert.equal(ok.valid, true, JSON.stringify(ok.issues.slice(0, 3)));
-  const broken = validatePintAe104(xml.replace('<cbc:TaxInclusiveAmount currencyID="AED">210.00', '<cbc:TaxInclusiveAmount currencyID="AED">211.00'));
-  assert.equal(broken.valid, false);
-  assert.ok(broken.issues.some((issue) => issue.flag === "fatal"));
+for (const version of ["1.0.5", "1.0.4"]) {
+  test(`official PINT AE ${version} validator accepts a minimal invoice and reports broken totals`, { skip: !pintArtefactsAvailable(version) && "artefacts not fetched (scripts/einvoicing/fetch-pint-artefacts.mjs)" }, () => {
+    const xml = readFileSync("tests/integration/fixtures/einvoicing-minimal-invoice.xml", "utf8");
+    const ok = validatePintAe(version, xml);
+    assert.equal(ok.valid, true, JSON.stringify(ok.issues.slice(0, 3)));
+    assert.equal(ok.specificationVersion, version);
+    const broken = validatePintAe(version, xml.replace('<cbc:TaxInclusiveAmount currencyID="AED">210.00', '<cbc:TaxInclusiveAmount currencyID="AED">211.00'));
+    assert.equal(broken.valid, false);
+    assert.ok(broken.issues.some((issue) => issue.flag === "fatal"));
+  });
+}
+
+test("the validator refuses unknown PINT AE versions instead of guessing", () => {
+  assert.throws(() => validatePintAe("1.0.3", "<x/>"), /No validator for PINT AE 1.0.3/);
+  assert.throws(() => validatePintAe("../../etc", "<x/>"), /No validator/);
+  assert.equal(pintArtefactsAvailable("../../etc"), false, "a version is never used as a path fragment");
 });
 
 test("stored quantities convert at the real 10^4 scale", async () => {

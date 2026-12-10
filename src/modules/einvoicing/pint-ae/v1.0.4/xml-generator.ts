@@ -1,6 +1,13 @@
 import type { CanonicalDocument, CanonicalLine, CanonicalParty, CanonicalVat } from "@/modules/einvoicing/domain/canonical";
+import { UBL_NAMESPACES, XmlWriter } from "../xml-writer";
+
+export { escapeXml } from "../xml-writer";
 
 /**
+ * RETIRED (superseded by v1.0.5, released 2026-11-17). Kept unchanged so a stored 1.0.4
+ * snapshot can still be reproduced byte for byte (golden test) and its payload
+ * re-checked; new documents are generated with v1.0.5.
+ *
  * UBL 2.1 Invoice / CreditNote for PINT AE 1.0.4, built only from the
  * canonical snapshot (plan principle 3). Element order follows the UBL 2.1
  * schema sequences. Rules learnt in the Phase 0 spike:
@@ -18,68 +25,7 @@ const PINT_AE_104 = {
   profileId: "urn:peppol:bis:billing",
 } as const;
 
-const NS = {
-  invoice: "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2",
-  creditNote: "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2",
-  cac: "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
-  cbc: "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
-};
-
-export function escapeXml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;")
-    // Characters XML 1.0 does not allow.
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
-}
-
-type Attrs = Record<string, string | null | undefined>;
-
-class XmlWriter {
-  private parts: string[] = [];
-  private depth = 0;
-
-  private indent() {
-    return "  ".repeat(this.depth);
-  }
-
-  private attrs(attrs?: Attrs) {
-    if (!attrs) return "";
-    return Object.entries(attrs)
-      .filter(([, value]) => value !== null && value !== undefined && value !== "")
-      .map(([key, value]) => ` ${key}="${escapeXml(String(value))}"`)
-      .join("");
-  }
-
-  open(name: string, attrs?: Attrs) {
-    this.parts.push(`${this.indent()}<${name}${this.attrs(attrs)}>`);
-    this.depth += 1;
-  }
-
-  close(name: string) {
-    this.depth -= 1;
-    this.parts.push(`${this.indent()}</${name}>`);
-  }
-
-  /** A text element; skipped when the value is empty. */
-  leaf(name: string, value: string | null | undefined, attrs?: Attrs) {
-    if (value === null || value === undefined || value === "") return;
-    this.parts.push(`${this.indent()}<${name}${this.attrs(attrs)}>${escapeXml(value)}</${name}>`);
-  }
-
-  group(name: string, body: () => void, attrs?: Attrs) {
-    this.open(name, attrs);
-    body();
-    this.close(name);
-  }
-
-  toString() {
-    return `<?xml version="1.0" encoding="UTF-8"?>\n${this.parts.join("\n")}\n`;
-  }
-}
+const NS = UBL_NAMESPACES;
 
 const AED = { currencyID: "AED" };
 

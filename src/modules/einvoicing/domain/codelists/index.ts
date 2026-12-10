@@ -22,6 +22,8 @@ function lookup(list: Coded) {
 export const countries = lookup(ISO_COUNTRIES);
 export const unitCodes = lookup(UNECE_UNITS);
 export const exemptionReasons = lookup(EXEMPTION_REASON_CODES);
+export const creditNoteReasons = lookup(CREDIT_NOTE_REASON_CODES);
+export const paymentMeans = lookup(PAYMENT_MEANS_CODES);
 
 export const PAYMENT_MEANS_CODE_VALUES = PAYMENT_MEANS_CODES.map((entry) => entry.code) as [string, ...string[]];
 export const CREDIT_NOTE_REASON_CODE_VALUES = CREDIT_NOTE_REASON_CODES.map((entry) => entry.code) as [string, ...string[]];
@@ -47,7 +49,11 @@ export function pintVatCategory(category: VatCategory | null | undefined): "S" |
 /** Peppol participant scheme for the UAE (TIN-based endpoint). */
 export const UAE_ENDPOINT_SCHEME = "0235";
 
-/** Predefined buyer endpoints that route the document to FTA reporting only. */
+/**
+ * Predefined buyer endpoints that route the document to FTA reporting only.
+ * Since PINT AE 1.0.5, buyers on 9900000098 and 9900000099 need no
+ * registration type (BTAE-16) or licensing authority (BTAE-11) (ibr-180/183/101-ae).
+ */
 export const PREDEFINED_BUYER_ENDPOINTS = [
   { value: "9900000097", label: "Deemed supply" },
   { value: "9900000098", label: "Buyer not on UAE e-invoicing" },

@@ -14,6 +14,7 @@ import { SaveBar } from "@/components/ui/save-bar";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { PAYMENT_MEANS_CODES } from "@/modules/einvoicing/domain/codelists";
 import { LEGAL_REGISTRATION_TYPES } from "@/modules/einvoicing/domain/codelists/registration-types";
+import { CURRENT_PINT_AE_VERSION } from "@/modules/einvoicing/pint-ae/versions";
 import type { CanonicalParty } from "@/modules/einvoicing/domain/canonical";
 import type { ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
 import { saveEInvoiceSettingsAction } from "@/modules/einvoicing/actions";
@@ -117,7 +118,7 @@ export function EInvoiceSettingsForm({
         </div>
         {leavingTest && <Callout tone="warning">Leaving the mock environment resets its test e-invoices to ready (the attempt log is kept).</Callout>}
         <p className="text-xs text-muted-foreground">
-          Official validator: {validatorInstalled ? <Badge tone="success">installed (PINT AE 1.0.4)</Badge> : <Badge tone="warning">not installed — documents are not validated before sending to the mock</Badge>}
+          Official validator: {validatorInstalled ? <Badge tone="success">installed (PINT AE {CURRENT_PINT_AE_VERSION})</Badge> : <Badge tone="warning">not installed — e-invoices cannot be validated, and a production server does not send them</Badge>}
         </p>
       </section>
 

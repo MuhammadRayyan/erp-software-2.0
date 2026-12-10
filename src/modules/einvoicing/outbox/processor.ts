@@ -10,10 +10,11 @@ import {
   logEInvoiceActivity,
   parseValidation,
   SYSTEM_ACTOR,
+  upgradeStaleSpecification,
   type EInvoiceDocumentRow,
   type ValidationRecord,
 } from "./document-service";
-import { fatalIssues, runSchematron, type SchematronRecord } from "./validation";
+import { fatalIssues, runSchematron, validatorAvailable, type SchematronRecord } from "./validation";
 
 /**
  * Background handlers of the e-invoice outbox (plan 6.2 steps 5–7):
@@ -44,19 +45,33 @@ function saveValidation(sqlite: Database.Database, row: EInvoiceDocumentRow, sch
 }
 
 /**
+ * True when a document may go to the mock provider without the official
+ * validator (a development machine that has not fetched the artefacts). Never
+ * in a production build: the image ships the artefacts (the build fails
+ * without them), so a missing validator there is a fault, not a shortcut.
+ */
+function maySkipMissingValidator(row: Pick<EInvoiceDocumentRow, "environment">) {
+  return row.environment === "mock" && process.env.NODE_ENV !== "production";
+}
+
+/**
  * Ensures the current payload passed the official Schematron. Returns false
  * (and moves the document to NeedsData) when it failed. A missing validator
- * only blocks real environments; the mock records the gap and continues.
+ * blocks (retry later) everywhere except the mock on a development machine,
+ * which records the gap and continues.
  */
 async function ensureValidated(sqlite: Database.Database, businessId: string, row: EInvoiceDocumentRow, now: Date): Promise<boolean> {
   if (!row.xml_payload || !row.payload_hash) throw new Error("The e-invoice has no payload.");
   let schematron = parseValidation(row.validation_json).schematron;
-  if (!schematron || schematron.payloadHash !== row.payload_hash || schematron.status === "pending" || schematron.status === "error") {
+  // Re-run when there is no current result, when it could not run, or when the validator was
+  // missing earlier but is installed now (a cached "unavailable" must never outlive the gap).
+  if (!schematron || schematron.payloadHash !== row.payload_hash || schematron.status === "pending" || schematron.status === "error"
+    || (schematron.status === "unavailable" && validatorAvailable(row.specification_version))) {
     schematron = await runSchematron(row.specification_version, row.xml_payload, row.payload_hash, now);
     saveValidation(sqlite, row, schematron, now);
   }
   if (schematron.status === "error") throw new EInvoiceRetryLater(schematron.message ?? "Validation could not run.");
-  if (schematron.status === "unavailable" && row.environment !== "mock") {
+  if (schematron.status === "unavailable" && !maySkipMissingValidator(row)) {
     throw new EInvoiceRetryLater(schematron.message ?? "The PINT AE validator is not installed.");
   }
   if (schematron.status === "failed") {
@@ -72,7 +87,8 @@ async function ensureValidated(sqlite: Database.Database, businessId: string, ro
 
 /** einvoice.validate: validates a Ready document's payload early, so problems show before submission. */
 export async function handleValidateJob(sqlite: Database.Database, businessId: string, payload: { documentId: string }, now = new Date()) {
-  const row = getEInvoiceDocument(sqlite, payload.documentId);
+  // A document built under an older PINT AE release and never sent is first regenerated under the current one.
+  const row = upgradeStaleSpecification(sqlite, businessId, payload.documentId, now);
   if (!row || (row.status !== "Ready" && row.status !== "Queued")) return;
   await ensureValidated(sqlite, businessId, row, now);
 }
@@ -92,27 +108,28 @@ function applyOutcome(sqlite: Database.Database, businessId: string, row: EInvoi
     );
   }
   if (outcome.kind === "accepted") {
-    sqlite.prepare(`
+    const changed = sqlite.prepare(`
       UPDATE einvoice_documents SET status = 'Accepted', provider_document_id = ?, exchange_status = ?, reporting_status = ?,
         accepted_at = ?, submitted_at = COALESCE(submitted_at, ?), lease_until = NULL, next_attempt_at = NULL, last_error = NULL, updated_at = ?
       WHERE id = ? AND status IN ('Submitting', 'Submitted')
-    `).run(outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, nowIso, nowIso, row.id);
-    logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "accepted", `accepted by the provider (${outcome.providerDocumentId})`, { providerDocumentId: outcome.providerDocumentId });
+    `).run(outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, nowIso, nowIso, row.id).changes;
+    if (changed) logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "accepted", `accepted by the provider (${outcome.providerDocumentId})`, { providerDocumentId: outcome.providerDocumentId });
   } else if (outcome.kind === "pending") {
-    sqlite.prepare(`
+    const changed = sqlite.prepare(`
       UPDATE einvoice_documents SET status = 'Submitted', provider_document_id = ?, exchange_status = ?, reporting_status = ?,
         submitted_at = COALESCE(submitted_at, ?), lease_until = NULL, next_attempt_at = NULL, last_error = NULL, updated_at = ?
       WHERE id = ? AND status = 'Submitting'
-    `).run(outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, nowIso, row.id);
+    `).run(outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, nowIso, row.id).changes;
+    if (!changed) return;
     enqueueOrExpediteJob(sqlite, { kind: JOB_POLL, dedupeKey: row.id, payload: { documentId: row.id }, runAt: new Date(now.getTime() + POLL_DELAY_MS).toISOString(), maxAttempts: 20 }, now);
     logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "submitted", `submitted (${outcome.providerDocumentId}); waiting for the final status`, { providerDocumentId: outcome.providerDocumentId });
   } else {
-    sqlite.prepare(`
+    const changed = sqlite.prepare(`
       UPDATE einvoice_documents SET status = 'Rejected', rejection_stage = ?, provider_document_id = COALESCE(?, provider_document_id),
         exchange_status = ?, reporting_status = ?, rejected_at = ?, lease_until = NULL, next_attempt_at = NULL, last_error = ?, updated_at = ?
       WHERE id = ? AND status IN ('Submitting', 'Submitted')
-    `).run(outcome.stage, outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, `${outcome.responseCode}: ${outcome.message}`, nowIso, row.id);
-    logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "rejected", `rejected at the ${outcome.stage} stage (${outcome.responseCode}: ${outcome.message})`, { stage: outcome.stage, code: outcome.responseCode });
+    `).run(outcome.stage, outcome.providerDocumentId, outcome.exchangeStatus, outcome.reportingStatus, nowIso, `${outcome.responseCode}: ${outcome.message}`, nowIso, row.id).changes;
+    if (changed) logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "rejected", `rejected at the ${outcome.stage} stage (${outcome.responseCode}: ${outcome.message})`, { stage: outcome.stage, code: outcome.responseCode });
   }
 }
 
@@ -133,6 +150,12 @@ export async function handleSubmitJob(sqlite: Database.Database, businessId: str
   }
   const provider = providerFor(environment, settings.aspProviderKey);
   if (!provider) throw new EInvoiceRetryLater(`No provider adapter is available for the ${environment} environment.`);
+  // A queued document built under an older PINT AE release is regenerated before it is sent.
+  // (Failed and Submitting ones are resent unchanged: their payload may already be at the provider.)
+  if (row.status === "Queued") {
+    row = upgradeStaleSpecification(sqlite, businessId, row.id, now);
+    if (!row || row.status !== "Queued") return;
+  }
   if (row.status !== "Submitting" && !(await ensureValidated(sqlite, businessId, row, now))) return;
   row = getEInvoiceDocument(sqlite, row.id)!;
   if (!row.xml_payload || !row.payload_hash) throw new Error("The e-invoice has no payload.");
@@ -143,11 +166,14 @@ export async function handleSubmitJob(sqlite: Database.Database, businessId: str
   const idempotencyKey = `${row.uuid}:${row.payload_hash}`;
   const attemptId = randomUUID();
   const entered = sqlite.transaction(() => {
+    // A document another worker is sending right now (its lease has not expired) is left alone:
+    // the job lease already prevents this, the document lease is the second line of defence.
     const changes = sqlite.prepare(`
       UPDATE einvoice_documents SET status = 'Submitting', attempt_count = attempt_count + 1, lease_until = ?, environment = ?,
         provider_key = ?, provider_environment = ?, next_attempt_at = NULL, updated_at = ?
-      WHERE id = ? AND status IN ('Queued', 'Failed', 'Submitting')
-    `).run(new Date(now.getTime() + SUBMIT_LEASE_MS).toISOString(), environment, provider.key, environment, nowIso, row!.id).changes;
+      WHERE id = ? AND (status IN ('Queued', 'Failed') OR (status = 'Submitting' AND (lease_until IS NULL OR lease_until <= ?)))
+        AND payload_hash IS ?
+    `).run(new Date(now.getTime() + SUBMIT_LEASE_MS).toISOString(), environment, provider.key, environment, nowIso, row!.id, nowIso, row!.payload_hash).changes;
     if (!changes) return false;
     sqlite.prepare(`
       INSERT INTO einvoice_submissions (id, document_id, provider_key, provider_environment, attempt_number, status, submitted_at, created_at, idempotency_key, payload_hash)
@@ -155,7 +181,14 @@ export async function handleSubmitJob(sqlite: Database.Database, businessId: str
     `).run(attemptId, row!.id, provider.key, environment, attemptNumber, nowIso, nowIso, idempotencyKey, row!.payload_hash);
     return true;
   }).immediate();
-  if (!entered) return;
+  if (!entered) {
+    const current = getEInvoiceDocument(sqlite, row.id);
+    // Another worker holds the document lease: try again after it expires (never leave it in Submitting).
+    if (current?.status === "Submitting" && current.lease_until && current.lease_until > nowIso) {
+      throw new EInvoiceRetryLater("The e-invoice is being sent by another worker.");
+    }
+    return;
+  }
 
   let outcome: ProviderOutcome;
   try {

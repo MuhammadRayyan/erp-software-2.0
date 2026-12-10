@@ -5,6 +5,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { PAYMENT_MEANS_CODE_VALUES } from "@/modules/einvoicing/domain/codelists";
 import { SELLER_REGISTRATION_TYPE_CODES } from "@/modules/einvoicing/domain/codelists/registration-types";
+import { CURRENT_PINT_AE_VERSION } from "@/modules/einvoicing/pint-ae/versions";
 
 export type EInvoiceEnvironment = "disabled" | "mock" | "sandbox" | "production";
 
@@ -12,6 +13,11 @@ export type EInvoiceSettings = {
   enabled: boolean;
   aspProviderKey: string | null;
   aspEnvironment: EInvoiceEnvironment;
+  /**
+   * The PINT AE version new e-invoices are built with. It is a property of the
+   * build (CURRENT_PINT_AE_VERSION), not a per-business choice: the stored
+   * `specification_version` column only records it (v70 set it to 1.0.5).
+   */
   specificationVersion: string;
   endpointIdentifier: string | null;
   legalRegistrationType: string | null;
@@ -27,7 +33,7 @@ const DEFAULTS: EInvoiceSettings = {
   enabled: false,
   aspProviderKey: null,
   aspEnvironment: "disabled",
-  specificationVersion: "1.0.4",
+  specificationVersion: CURRENT_PINT_AE_VERSION,
   endpointIdentifier: null,
   legalRegistrationType: null,
   legalRegistrationAuthority: null,
@@ -60,7 +66,7 @@ export function readEInvoiceSettings(sqlite: Database.Database): EInvoiceSetting
     enabled: Boolean(row.enabled),
     aspProviderKey: (row.asp_provider_key as string | null) ?? null,
     aspEnvironment: (row.asp_environment as EInvoiceEnvironment) ?? "disabled",
-    specificationVersion: (row.specification_version as string) ?? DEFAULTS.specificationVersion,
+    specificationVersion: CURRENT_PINT_AE_VERSION,
     endpointIdentifier: (row.endpoint_identifier as string | null) ?? null,
     legalRegistrationType: (row.legal_registration_type as string | null) ?? null,
     legalRegistrationAuthority: (row.legal_registration_authority as string | null) ?? null,
@@ -150,12 +156,12 @@ export function saveEInvoiceSettings(businessId: string, userId: string, input: 
       UPDATE business_einvoice_settings
       SET enabled = ?, asp_environment = ?, asp_provider_key = ?, submission_mode = ?, legal_registration_type = ?,
         legal_registration_authority = ?, default_payment_means_code = ?, default_payment_bank_account_id = ?,
-        endpoint_identifier = ?, asp_config_json = ?, updated_at = ?
+        endpoint_identifier = ?, asp_config_json = ?, specification_version = ?, updated_at = ?
       WHERE id = 'default'
     `).run(
       data.enabled ? 1 : 0, environment, environment === "mock" ? "mock" : previous.aspProviderKey, data.submissionMode,
       data.legalRegistrationType, data.legalRegistrationAuthority, data.defaultPaymentMeansCode, data.defaultPaymentBankAccountId,
-      data.endpointIdentifier, JSON.stringify(config), now.toISOString(),
+      data.endpointIdentifier, JSON.stringify(config), CURRENT_PINT_AE_VERSION, now.toISOString(),
     );
     resetResult = resetDocumentsForEnvironmentChange(sqlite, previous.aspEnvironment, environment, now);
   }).immediate();
