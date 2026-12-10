@@ -15,6 +15,7 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 - **Speed**: receipt, payment, note, delivery-note and cheque forms no longer load every invoice; no crypto polyfill on inventory lists; Sentry Session Replay removed; rich-text editors load on use.
 - **Code**: receipts and supplier payments share one service, customer and supplier statements one statement service.
 - **Safety**: the deep check and `db:verify-schema` report missing or changed triggers; `npm run data:copy` gives a worktree its own dev data; Find & recode no longer changes the tax code of bank transactions.
+- **Verification fixes** (same branch): read-only accounts get readable refusals everywhere and can still remove members, archive or delete; e-invoice jobs keep running when read-only; conversions keep line discounts; goods receipts from foreign-currency orders cost correctly; oversize fixed discounts are refused; statements show one total per currency; system-DB triggers are in the deep check; e-invoices with an earlier send attempt are never rebuilt.
 
 ## 2026-12-10 (Re-issue an invoice; Duplicate copies custom fields — business schema v69)
 
