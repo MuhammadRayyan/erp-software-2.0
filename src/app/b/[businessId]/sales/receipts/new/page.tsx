@@ -32,7 +32,7 @@ export default async function NewReceiptPage({
   const query = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
   const customers = listCustomers(businessId, user.id);
-  const outstanding = listInvoices(businessId, user.id).filter(
+  const outstanding = listInvoices(businessId, user.id, { status: "payment:open" }).filter(
     (invoice) => invoice.documentStatus === "posted" && invoice.balanceMinor > 0,
   );
   const selected = outstanding.find((invoice) => invoice.id === query.invoiceId);

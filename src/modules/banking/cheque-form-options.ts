@@ -12,10 +12,10 @@ export function loadChequeFormOptions(businessId: string, userId: string) {
   const customers = listCustomers(businessId, userId).filter((c) => c.isActive);
   const suppliers = listSuppliers(businessId, userId).filter((s) => s.is_active);
   const invoices: ChequeFormInvoice[] = [
-    ...listInvoices(businessId, userId)
+    ...listInvoices(businessId, userId, { status: "payment:open" })
       .filter((i) => i.documentStatus === "posted" && i.balanceMinor > 0)
       .map((i) => ({ id: i.id, number: i.invoiceNumber, direction: "receivable" as const, partyId: i.customerId, currencyCode: i.currencyCode, balanceMinor: i.balanceMinor })),
-    ...listPurchaseInvoices(businessId, userId)
+    ...listPurchaseInvoices(businessId, userId, { status: "payment:open" })
       .filter((i) => i.document_status === "posted" && i.balanceMinor > 0)
       .map((i) => ({ id: i.id, number: i.internal_number, direction: "payable" as const, partyId: i.supplier_id, currencyCode: i.currency_code, balanceMinor: i.balanceMinor })),
   ];

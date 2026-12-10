@@ -42,7 +42,7 @@ export default async function NewDebitNotePage({
   );
   const settings = getAccountingSettings(businessId, user.id);
   const projects = listProjectOptions(businessId, user.id);
-  const allInvoices = listPurchaseInvoices(businessId, user.id);
+  const allInvoices = listPurchaseInvoices(businessId, user.id, { status: "document:posted" });
   // Paid bills can be debited too: the part above the open balance becomes supplier credit.
   const eligibleInvoices = allInvoices
     .filter((inv) => inv.document_status === "posted")

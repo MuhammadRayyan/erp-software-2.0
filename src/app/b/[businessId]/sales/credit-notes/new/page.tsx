@@ -27,7 +27,7 @@ export default async function NewCreditNotePage({ params, searchParams }: { para
   const formDefaults = getFormDefaults(businessId, user.id, "sales-credit-note");
   const customers = listCustomers(businessId, user.id);
   // Paid invoices can be credited too: the part above the open balance becomes customer credit.
-  const invoices = listInvoices(businessId, user.id)
+  const invoices = listInvoices(businessId, user.id, { status: "document:posted" })
     .filter((invoice) => invoice.documentStatus === "posted")
     .map((invoice) => ({ ...invoice, balanceMinor: getCreditableInvoiceAmount(businessId, user.id, invoice.id) }))
     .filter((invoice) => invoice.balanceMinor > 0);

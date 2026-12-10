@@ -32,7 +32,7 @@ export default async function NewSupplierPaymentPage({
   const query = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const suppliers = listActiveSuppliers(businessId, user.id);
-  const outstanding = listPurchaseInvoices(businessId, user.id).filter(
+  const outstanding = listPurchaseInvoices(businessId, user.id, { status: "payment:open" }).filter(
     (invoice) => invoice.document_status === "posted" && invoice.balanceMinor > 0,
   );
   const selected = outstanding.find((invoice) => invoice.id === query.invoiceId);
