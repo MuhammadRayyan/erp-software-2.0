@@ -15,6 +15,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 
 export default async function EditPurchaseQuotePage({
   params,
@@ -52,7 +53,8 @@ export default async function EditPurchaseQuotePage({
         ]}
       />
       <PageHeader title="Edit purchase quote" />
-      <PurchaseQuoteForm termsOptions={termsOptions}
+      <PurchaseQuoteForm
+        formExtras={getDocumentFormExtras(businessId, user.id, "purchase-quote", quoteId)} termsOptions={termsOptions}
         businessId={businessId}
         quoteId={quoteId}
         status={record.quote.documentStatus}

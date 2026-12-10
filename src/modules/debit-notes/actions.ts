@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import {
   actionErrorMessage,
@@ -47,6 +48,7 @@ export async function duplicateDebitNoteAction(businessId: string, noteId: strin
     return { error: actionErrorMessage(error, "The debit note could not be duplicated.") };
   }
   revalidateBusinessDocument(businessId, SECTION, [id]);
+  copyDocumentTemplate(businessId, user.id, "debit-note", noteId, id);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Debit note duplicated as draft" }));
 }
 

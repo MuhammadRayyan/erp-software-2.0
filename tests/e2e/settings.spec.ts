@@ -150,8 +150,15 @@ test.describe('Settings Module', () => {
     await page.locator('main').getByRole('link', { name: /PDF templates/i }).first().click();
     await expect(page.getByRole('heading', { name: 'PDF templates', exact: true })).toBeVisible();
 
-    // Editor controls and the preview panel
-    await expect(page.getByRole('heading', { name: /Sales Invoice design/i })).toBeVisible();
+    // The list: the locked built-in Standard template and a Defaults tab
+    await expect(page.locator('[data-settings-row="Standard"]')).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Defaults' })).toBeVisible();
+
+    // A clone of Standard opens in the editor with the preview panel
+    await page.getByRole('button', { name: 'New template' }).click();
+    await page.locator('#template-name').fill(`E2E template ${Date.now()}`);
+    await page.getByRole('button', { name: 'Create and edit' }).click();
+    await expect(page.getByRole('heading', { name: /^Editing: E2E template/ })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('Preview', { exact: true })).toBeVisible();
 
     // Style & Colors tab

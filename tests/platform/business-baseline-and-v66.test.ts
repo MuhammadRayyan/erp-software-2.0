@@ -27,7 +27,7 @@ test("v66 restores the currency guards a v65 database lost, and they block chang
 
   migrateBusinessDatabase(db, "v65 database");
   assert.deepEqual(triggerNames(db), [...TRIGGERS].sort());
-  assert.equal((db.prepare("SELECT MAX(version) AS v FROM schema_migrations").get() as { v: number }).v, 66);
+  assert.equal((db.prepare("SELECT MAX(version) AS v FROM schema_migrations").get() as { v: number }).v, BUSINESS_BASELINE_VERSION);
 
   const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE name = 'posted_receipt_currency_immutable'").get() as { sql: string }).sql;
   assert.match(sql, /ON receipts WHEN OLD\.document_status = 'posted'/);

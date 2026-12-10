@@ -19,6 +19,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 
 export default async function EditPurchaseInvoicePage({ params }: { params: Promise<{ businessId: string; invoiceId: string }> }) {
   const { businessId, invoiceId } = await params;
@@ -70,7 +71,8 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
         ]}
       />
       <PageHeader title="Edit purchase invoice" />
-      <PurchaseInvoiceForm termsOptions={termsOptions}
+      <PurchaseInvoiceForm
+        formExtras={getDocumentFormExtras(businessId, user.id, "purchase-invoice", invoiceId)} termsOptions={termsOptions}
         businessId={businessId}
         invoiceId={invoiceId}
         documentStatus={record.invoice.documentStatus}

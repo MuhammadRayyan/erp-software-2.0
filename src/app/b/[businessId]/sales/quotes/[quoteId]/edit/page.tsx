@@ -17,6 +17,7 @@ import { listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 
 export default async function EditQuotePage({ params }: { params: Promise<{ businessId: string; quoteId: string }> }) {
   const { businessId, quoteId } = await params;
@@ -51,6 +52,7 @@ export default async function EditQuotePage({ params }: { params: Promise<{ busi
     />
     <PageHeader title="Edit sales quote" description={["sent", "accepted"].includes(record.quote.documentStatus) ? "Changes will be saved as a new revision." : undefined} />
     <SalesQuoteForm
+        formExtras={getDocumentFormExtras(businessId, user.id, "sales-quote", quoteId)}
       businessId={businessId}
       quoteId={quoteId}
       status={record.quote.documentStatus as any}

@@ -4,6 +4,40 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-09 (Shared PDF templates — business schema v67)
+
+Step 1 of the PDF template plan (`reports/PDF templates — restart plan and sample analysis.md`, local).
+
+- **One list of templates for all documents** (Settings → PDF templates, *Templates* tab), modelled on Manager.io themes and Xero branding themes.
+  - The built-in **Standard** template is locked; it can be cloned, not edited.
+  - *New template* clones Standard or any template under a new name and opens the editor.
+  - Each template has a row menu: Edit, Clone, Rename, Delete.
+  - Each template is used for all documents or only the types ticked under *Used for* (for example a template only for invoices and credit notes).
+- **Editing on its own page** (`/settings/document-templates/<template>`), with a *Preview and wording for* switch.
+  - The look is shared by every document type the template is used for.
+  - The title and column labels are set per document type inside the template.
+- **Defaults tab**: one default for all documents, and optionally a different one per document type. New documents take their type's default.
+- **Every document records its template when it is created**, so changing a default or a template's use later does not change existing documents. The template carries over:
+  - quote → order → invoice and purchase quote → order → bill;
+  - invoice → credit note and bill → debit note;
+  - revisions and duplicates.
+  It carries over only when the template is used for the new document's type; otherwise the new document gets its type's default.
+- **On a document page** a *Template* picker sits next to the zoom controls. It appears when two or more templates can be used for that document, posted documents included. The paper view, Download PDF, the batch ZIP and email attachments all use it, and the change is recorded in the activity log. The forms have no template field.
+- **Deleting a template**, or no longer using it for a type, moves its documents to their type's default.
+- **Custom fields**:
+  - Header fields can now be defined for quotes, sales orders, credit notes, purchase quotes, purchase orders, purchase invoices and debit notes. Before, only sales invoices, customers and suppliers had them.
+  - Credit and debit notes get line fields.
+  - Header fields sit in the form's header next to Reference and Subject; the sales invoice's fields moved there from a separate box.
+  - All of them print on PDFs when "Show on PDF" is ticked. Before, header fields printed only on sales invoices.
+- **Faster PDFs**: the image installs Debian's `chromium-headless-shell` instead of the full `chromium` and launches it in `"shell"` mode. In a 1-CPU, 3 GB container a one-page invoice took about 195 ms instead of 520 ms, and idle memory was 189 MB instead of 356 MB.
+- **Schema v67**:
+  - `document_templates` is rebuilt as id, name, `is_builtin`, `document_types` (JSON, `[]` = all), settings and dates. The built-in row has id `standard` and is protected by a trigger.
+  - New `document_template_defaults` (`*` or a document type → template) and `document_template_choices` (document → template).
+  - Existing designs keep their look:
+    - The shared sales invoice design becomes *My design*, used for all documents and the default.
+    - A type's own design becomes *<Type> design*, limited to that type and its default.
+    - Titles and labels move into that type's wording.
+
 ## 2026-12-09 (Settings consolidation — system schema v10)
 
 - **Settings hub**: one card per settings page (14, was 28). Tabs inside a page (Business profile → Details / Contact & address / Branding / Regional formats; Email → Connection / Style & signature / Templates, …) are no longer separate hub cards. Four groups: Business · Accounting & tax · Documents & email · Account & system. No card subtitles, group descriptions or page subtitles; the search box just says "Search settings".

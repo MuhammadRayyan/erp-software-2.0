@@ -874,9 +874,13 @@ export function createInvoice(
       ).run(effectiveQuoteId);
     }
     if (customFieldValues) {
-
       saveCustomFieldValuesInTransaction(context.sqlite, "sales_invoice", id, customFieldValues);
     }
+    // An invoice made from an order or quote keeps its template.
+    recordDocumentTemplateInTransaction(context.sqlite, "sales-invoice", id, [
+      { documentType: "sales-order", documentId: data.salesOrderId },
+      { documentType: "sales-quote", documentId: data.quoteId },
+    ]);
     if (effectiveIntent === "submit_approval") {
       context.sqlite
         .prepare("UPDATE sales_invoices SET document_status = 'pending_approval' WHERE id = ?")
@@ -1227,9 +1231,9 @@ export function updateInvoice(
       ).run(effectiveQuoteId);
     }
     if (customFieldValues) {
-
       saveCustomFieldValuesInTransaction(context.sqlite, "sales_invoice", invoiceId, customFieldValues);
     }
+    recordDocumentTemplateInTransaction(context.sqlite, "sales-invoice", invoiceId);
     if (shouldSubmitApproval) {
       context.sqlite
         .prepare("UPDATE sales_invoices SET document_status = 'pending_approval' WHERE id = ?")
@@ -1640,6 +1644,7 @@ import type { BatchActionResult } from "@/modules/shared/batch";
 import { getBusinessTodayIso, minorToDecimalString } from "@/core/format";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
 
 export function batchPostInvoices(
   businessId: string,

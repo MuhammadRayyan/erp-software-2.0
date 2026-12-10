@@ -24,8 +24,11 @@ import { getSupplierPayment } from "@/modules/supplier-payments/supplier-payment
 import { getPayslipWithLines } from "@/modules/payroll/services/payroll-service";
 import { averageUnitCostMicros, formatUnitCostMicros } from "@/modules/inventory/inventory-valuation";
 import { getCustomFieldPairsForEntity, getLineCustomFieldPairsByLineId } from "@/modules/custom-fields/custom-field-service";
+import { HEADER_CUSTOM_FIELD_ENTITY } from "@/modules/documents/document-extras-input";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
-import { getTemplateSettings } from "./template-service";
+import { getDocumentTemplateOptions, getDocumentTemplateSettings } from "./template-service";
+import type { DocumentTemplatePickerData } from "./components/document-template-picker";
+import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { type TemplateSettings } from "./template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "./types";
 
@@ -45,6 +48,7 @@ export interface DocumentViewBundle extends ExtractedDocumentData {
   documentType: string;
   documentId: string;
   pdfUrl: string;
+  templatePicker: DocumentTemplatePickerData;
 }
 
 export function resolveDocumentVariant(
@@ -235,7 +239,6 @@ export function buildDocumentTemplateData(
       project: line.project?.name,
       customFields: lineCfMap.get(line.id),
     }));
-    customFields = getCustomFieldPairsForEntity(businessId, userId, "sales_invoice", record.invoice.id, { forPdf: true });
   } else if (documentType === "purchase-invoice") {
     const record = getPurchaseInvoice(businessId, userId, documentId);
     if (!record) throw new Error("Purchase invoice not found");
@@ -359,6 +362,7 @@ export function buildDocumentTemplateData(
     ({ contentSections, termsSections } = printableDocumentSections(record.note));
     taxMinor = record.note.taxMinor;
     totalMinor = record.note.totalMinor;
+    const creditLineFields = getLineCustomFieldPairsByLineId(businessId, userId, "sales_credit_note_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description,
       quantity: quantityMicrosToInput(line.quantityMicros),
@@ -373,6 +377,7 @@ export function buildDocumentTemplateData(
           : undefined,
       tax: line.taxCode ? `${line.taxCode.name}` : undefined,
       project: line.project?.name,
+      customFields: creditLineFields.get(line.id),
     }));
   } else if (documentType === "debit-note") {
     const record = getDebitNote(businessId, userId, documentId);
@@ -398,6 +403,7 @@ export function buildDocumentTemplateData(
     ({ contentSections, termsSections } = printableDocumentSections(record.note));
     taxMinor = record.note.taxMinor;
     totalMinor = record.note.totalMinor;
+    const debitLineFields = getLineCustomFieldPairsByLineId(businessId, userId, "debit_note_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description || "-",
       quantity: quantityMicrosToInput(line.quantityMicros),
@@ -411,6 +417,7 @@ export function buildDocumentTemplateData(
           ? formatMajorMoney((line as any).discountValue, currency)
           : undefined,
       tax: (line as any).taxCode ? `${(line as any).taxCode.name}` : undefined,
+      customFields: debitLineFields.get(line.id),
     }));
   } else if (documentType === "sales-quote") {
     const record = getSalesQuote(businessId, userId, documentId);
@@ -707,6 +714,12 @@ export function buildDocumentTemplateData(
     throw new Error(`Unsupported document type: ${documentType}`);
   }
 
+  // Header custom fields flagged "show on PDF", for every document type that has them.
+  const headerFieldEntity = HEADER_CUSTOM_FIELD_ENTITY[documentType as keyof typeof HEADER_CUSTOM_FIELD_ENTITY];
+  if (headerFieldEntity) {
+    customFields = getCustomFieldPairsForEntity(businessId, userId, headerFieldEntity, documentId, { forPdf: true });
+  }
+
   let resolvedCompanyName = businessName;
   let resolvedCompanyAddress: string | undefined = undefined;
   let resolvedSellerTrn: string | undefined = undefined;
@@ -826,7 +839,7 @@ export function getDocumentViewData(
     documentId
   );
 
-  const settings = getTemplateSettings(businessId, userId, documentType);
+  const settings = getDocumentTemplateSettings(businessId, userId, documentType, documentId);
   const variant = resolveDocumentVariant(documentType, settings, extracted.data);
   const pdfUrl = `/api/businesses/${businessId}/documents/${documentType}/${documentId}/pdf`;
 
@@ -837,5 +850,12 @@ export function getDocumentViewData(
     documentType,
     documentId,
     pdfUrl,
+    templatePicker: {
+      businessId,
+      documentType,
+      documentId,
+      module: getDocumentPdfModule(documentType),
+      ...getDocumentTemplateOptions(businessId, userId, documentType, documentId),
+    },
   };
 }

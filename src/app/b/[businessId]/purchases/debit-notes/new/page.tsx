@@ -19,6 +19,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessTodayIso } from "@/core/format";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { getDocumentFormExtras, getLineCustomFieldsForForm } from "@/modules/documents/document-form-extras";
 
 export default async function NewDebitNotePage({
   params,
@@ -112,7 +113,8 @@ export default async function NewDebitNotePage({
       />
       <PageHeader title="New debit note" />
       {ready ? (
-        <DebitNoteForm termsOptions={termsOptions}
+        <DebitNoteForm
+        formExtras={getDocumentFormExtras(businessId, user.id, "debit-note", null)} lineCustomFields={getLineCustomFieldsForForm(businessId, user.id, "debit_note_line").definitions} termsOptions={termsOptions}
           businessId={businessId}
           suppliers={suppliers.map(({ id, name }) => ({ id, name }))}
           invoices={eligibleInvoices.map((inv) => ({

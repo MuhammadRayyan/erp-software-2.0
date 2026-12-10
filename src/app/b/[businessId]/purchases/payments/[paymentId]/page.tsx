@@ -143,6 +143,7 @@ export default async function SupplierPaymentViewPage({
         settings={viewBundle.settings}
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
+        templatePicker={viewBundle.templatePicker}
         documentNumber={number}
       >
         <article className="rounded-lg border border-border bg-surface-raised p-5 sm:p-7">

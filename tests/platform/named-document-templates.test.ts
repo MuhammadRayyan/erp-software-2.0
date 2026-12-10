@@ -1,0 +1,224 @@
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import Database from "better-sqlite3";
+
+Object.assign(process.env, {
+  ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-named-templates-")),
+  BETTER_AUTH_SECRET: "named-templates-test-secret",
+  NODE_ENV: "test",
+});
+
+const { seedDemoData } = await import("../../src/core/db/seed");
+const { getBusinessDb } = await import("../../src/core/db/business");
+const { migrateNamedDocumentTemplates } = await import("../../src/core/db/business-migrations");
+const templates = await import("../../src/modules/document-templates/template-service");
+const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
+const { generateDocumentPdf } = await import("../../src/modules/document-templates/pdf-service");
+const { createCustomFieldDefinition } = await import("../../src/modules/custom-fields/custom-field-service");
+const { saveSalesQuote } = await import("../../src/modules/sales-quotes/quote-service");
+
+const seeded = await seedDemoData();
+const businessId = seeded.business.id;
+const adminId = seeded.admin.id;
+const { sqlite } = getBusinessDb(businessId, adminId);
+const today = new Date().toISOString().slice(0, 10);
+
+function newQuote(extra: Record<string, unknown> = {}) {
+  const customer = sqlite.prepare("SELECT id FROM customers WHERE is_active = 1 LIMIT 1").get() as { id: string };
+  const tax = sqlite.prepare("SELECT id FROM tax_codes WHERE direction IN ('sales', 'both') AND is_active = 1 LIMIT 1").get() as { id: string };
+  return saveSalesQuote(
+    businessId,
+    adminId,
+    {
+      customerId: customer.id,
+      currencyCode: "AED",
+      exchangeRateToBase: "1",
+      exchangeRateDate: today,
+      exchangeRateSource: "Base",
+      date: today,
+      lines: [{ description: "Site survey", quantity: "1", unitPrice: "1200.00", taxCodeId: tax.id }],
+      ...extra,
+    } as never,
+    "draft",
+  );
+}
+
+const choiceOf = (type: string, id: string) =>
+  (sqlite.prepare("SELECT template_id FROM document_template_choices WHERE document_type = ? AND document_id = ?").get(type, id) as { template_id: string } | undefined)?.template_id ?? null;
+
+test("v67 keeps each existing design as a template: the invoice design for all documents, a type's own design for that type", () => {
+  const legacy = new Database(":memory:");
+  legacy.exec(`
+    CREATE TABLE document_templates (id TEXT PRIMARY KEY NOT NULL, document_type TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+      updated_at TEXT NOT NULL, settings_json TEXT, custom_html TEXT);
+    INSERT INTO document_templates VALUES ('a', 'sales-invoice', 'sales-invoice', '2026-11-01T00:00:00.000Z', '{"primaryColor":"#123456","customDocumentTitle":"TAX INVOICE"}', NULL);
+    INSERT INTO document_templates VALUES ('b', 'sales-quote', 'sales-quote', '2026-11-02T00:00:00.000Z', '{"primaryColor":"#654321"}', NULL);
+  `);
+  migrateNamedDocumentTemplates(legacy);
+  migrateNamedDocumentTemplates(legacy); // idempotent
+  const rows = legacy.prepare("SELECT id, name, is_builtin, document_types, settings_json FROM document_templates ORDER BY id").all() as {
+    id: string; name: string; is_builtin: number; document_types: string; settings_json: string | null;
+  }[];
+  assert.deepEqual(rows.map((r) => [r.id, r.name, r.is_builtin, r.document_types]), [
+    ["a", "My design", 0, "[]"],
+    ["b", "Sales quote design", 0, '["sales-quote"]'],
+    ["standard", "Standard", 1, "[]"],
+  ]);
+  // The invoice's own title moves into its wording, so other documents keep their standard titles.
+  const invoiceDesign = JSON.parse(rows[0].settings_json!);
+  assert.equal(invoiceDesign.customDocumentTitle, undefined);
+  assert.deepEqual(invoiceDesign.typeWording, { "sales-invoice": { customDocumentTitle: "TAX INVOICE" } });
+  assert.deepEqual(legacy.prepare("SELECT document_type, template_id FROM document_template_defaults ORDER BY document_type").all(), [
+    { document_type: "*", template_id: "a" },
+    { document_type: "sales-quote", template_id: "b" },
+  ]);
+  assert.throws(() => legacy.prepare("DELETE FROM document_templates WHERE id = 'standard'").run(), /built-in template/);
+  legacy.close();
+});
+
+test("shared templates: built-in Standard, clones, defaults per type, and documents keep the template they were created with", async () => {
+  const listed = () => templates.listTemplates(businessId, adminId);
+  assert.deepEqual(listed().map((t) => [t.name, t.isBuiltin, t.defaultFor]), [["Standard", true, ["*"]]]);
+  assert.throws(() => templates.saveDocumentTemplateSettings(businessId, adminId, templates.BUILTIN_TEMPLATE_ID, {}), /built-in template cannot be changed/);
+  assert.throws(() => templates.deleteDocumentTemplate(businessId, adminId, templates.BUILTIN_TEMPLATE_ID), /built-in template cannot be changed/);
+
+  const plainQuote = newQuote();
+  assert.equal(choiceOf("sales-quote", plainQuote), templates.BUILTIN_TEMPLATE_ID);
+
+  const house = templates.createDocumentTemplate(businessId, adminId, { name: "House style" });
+  templates.saveDocumentTemplateSettings(businessId, adminId, house, {
+    primaryColor: "#0f766e",
+    typeWording: { "sales-quote": { customDocumentTitle: "QUOTATION" } },
+  });
+  const invoiceOnly = templates.createDocumentTemplate(businessId, adminId, { name: "Tax invoice style", copyFromId: house, documentTypes: ["sales-invoice", "sales-credit-note"] });
+  templates.saveDocumentTemplateSettings(businessId, adminId, invoiceOnly, { primaryColor: "#b91c1c" });
+  templates.setTemplateDefault(businessId, adminId, "*", house);
+  templates.setTemplateDefault(businessId, adminId, "sales-invoice", invoiceOnly);
+  assert.throws(() => templates.setTemplateDefault(businessId, adminId, "*", invoiceOnly), /not used for all documents/);
+  assert.throws(() => templates.setTemplateDefault(businessId, adminId, "sales-quote", invoiceOnly), /not used for sales quotes/);
+
+  // Wording is per document type; the look is shared.
+  assert.equal(templates.getTemplateSettings(businessId, adminId, "sales-quote").customDocumentTitle, "QUOTATION");
+  assert.equal(templates.getTemplateSettings(businessId, adminId, "sales-order").customDocumentTitle, "");
+  assert.equal(templates.getTemplateSettings(businessId, adminId, "sales-order").primaryColor, "#0f766e");
+  assert.equal(templates.getTemplateSettings(businessId, adminId, "sales-invoice").primaryColor, "#b91c1c");
+
+  // The quote made before the default changed still prints with Standard.
+  assert.equal(getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-quote", plainQuote).settings.primaryColor, "#356fd0");
+  const houseQuote = newQuote();
+  const view = getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-quote", houseQuote);
+  assert.equal(view.settings.primaryColor, "#0f766e");
+  assert.equal(view.templatePicker.selectedId, house);
+  // Offered on a quote: Standard and House style, not the invoice-only template.
+  assert.deepEqual(view.templatePicker.templates.map((t) => t.name), ["Standard", "House style"]);
+  const { pdf } = await generateDocumentPdf(businessId, adminId, "Demo", "AED", "sales-quote", houseQuote);
+  assert.equal(Buffer.from(pdf).subarray(0, 5).toString(), "%PDF-");
+
+  // Changing a document's template from its page, recorded in the activity log.
+  templates.changeDocumentTemplate(businessId, adminId, "sales-quote", plainQuote, house);
+  assert.equal(choiceOf("sales-quote", plainQuote), house);
+  const logged = sqlite.prepare("SELECT summary FROM activity_logs WHERE entity_id = ?").all(plainQuote) as { summary: string }[];
+  assert.ok(logged.some((row) => row.summary === 'PDF template changed to "House style"'));
+  assert.throws(() => templates.changeDocumentTemplate(businessId, adminId, "sales-quote", plainQuote, invoiceOnly), /not available for this document/);
+
+  // A sales order made from the quote keeps the quote's template.
+  const { saveSalesOrder } = await import("../../src/modules/sales-orders/sales-order-service");
+  const quoted = sqlite.prepare("SELECT customer_id FROM sales_quotes WHERE id = ?").get(houseQuote) as { customer_id: string };
+  const tax = sqlite.prepare("SELECT id FROM tax_codes WHERE direction IN ('sales', 'both') AND is_active = 1 LIMIT 1").get() as { id: string };
+  templates.setTemplateDefault(businessId, adminId, "sales-order", templates.BUILTIN_TEMPLATE_ID);
+  const orderId = saveSalesOrder(businessId, adminId, {
+    customerId: quoted.customer_id, salesQuoteId: houseQuote, currencyCode: "AED", exchangeRateToBase: "1", exchangeRateDate: today, exchangeRateSource: "Base", date: today,
+    lines: [{ description: "Site survey", quantity: "1", unitPrice: "1200.00", taxCodeId: tax.id }],
+  } as never, "draft");
+  assert.equal(choiceOf("sales-order", orderId), house);
+  // Without a source it takes the order default.
+  const plainOrder = saveSalesOrder(businessId, adminId, {
+    customerId: quoted.customer_id, currencyCode: "AED", exchangeRateToBase: "1", exchangeRateDate: today, exchangeRateSource: "Base", date: today,
+    lines: [{ description: "Site survey", quantity: "1", unitPrice: "1200.00", taxCodeId: tax.id }],
+  } as never, "draft");
+  assert.equal(choiceOf("sales-order", plainOrder), templates.BUILTIN_TEMPLATE_ID);
+  templates.setTemplateDefault(businessId, adminId, "sales-order", null);
+
+  // A revision keeps the template of the quote it replaces.
+  const { issueSalesQuote, createSalesQuoteRevision } = await import("../../src/modules/sales-quotes/quote-service");
+  const revisedQuote = newQuote();
+  templates.changeDocumentTemplate(businessId, adminId, "sales-quote", revisedQuote, house);
+  templates.setTemplateDefault(businessId, adminId, "*", templates.BUILTIN_TEMPLATE_ID);
+  issueSalesQuote(businessId, adminId, revisedQuote);
+  const revisionId = createSalesQuoteRevision(businessId, adminId, revisedQuote);
+  assert.equal(choiceOf("sales-quote", revisionId), house);
+  templates.setTemplateDefault(businessId, adminId, "*", house);
+
+  // Limiting a template to some documents sends other documents back to their default.
+  templates.setTemplateDocumentTypes(businessId, adminId, house, ["sales-quote"]);
+  assert.equal(choiceOf("sales-order", orderId), templates.BUILTIN_TEMPLATE_ID);
+  assert.equal(templates.getTemplateDefaults(businessId, adminId)["*"], templates.BUILTIN_TEMPLATE_ID);
+  templates.setTemplateDocumentTypes(businessId, adminId, house, []);
+
+  // Deleting a template moves its documents to the default.
+  const { documentsReset } = templates.deleteDocumentTemplate(businessId, adminId, house);
+  assert.equal(documentsReset, 4);
+  assert.equal(choiceOf("sales-quote", houseQuote), templates.BUILTIN_TEMPLATE_ID);
+  templates.deleteDocumentTemplate(businessId, adminId, invoiceOnly);
+  assert.deepEqual(listed().map((t) => t.name), ["Standard"]);
+});
+
+test("the per-type save keeps the old behaviour: invoice design shared, another type's own design for that type", () => {
+  templates.saveTemplateSettings(businessId, adminId, "sales-invoice", { primaryColor: "#7c3aed", customDocumentTitle: "TAX INVOICE" });
+  assert.equal(templates.getTemplateSettings(businessId, adminId, "sales-quote").primaryColor, "#7c3aed");
+  assert.equal(templates.getTemplateSettings(businessId, adminId, "sales-quote").customDocumentTitle, "");
+  assert.equal(templates.getTemplateSettings(businessId, adminId, "sales-invoice").customDocumentTitle, "TAX INVOICE");
+  templates.saveTemplateSettings(businessId, adminId, "delivery-note", { primaryColor: "#991b1b" });
+  assert.equal(templates.getTemplateSettings(businessId, adminId, "delivery-note").primaryColor, "#991b1b");
+  assert.equal(templates.getTemplateSettings(businessId, adminId, "sales-order").primaryColor, "#7c3aed");
+  assert.deepEqual(
+    templates.listTemplates(businessId, adminId).map((t) => [t.name, t.documentTypes]),
+    [["Standard", []], ["Delivery note design", ["delivery-note"]], ["My design", []]],
+  );
+  assert.throws(() => templates.createDocumentTemplate(businessId, adminId, { name: "   " }), /Enter a name/);
+  assert.throws(() => templates.createDocumentTemplate(businessId, adminId, { name: "Pay", documentTypes: ["payslip"] }), /Unknown document type/);
+  for (const t of templates.listTemplates(businessId, adminId)) if (!t.isBuiltin) templates.deleteDocumentTemplate(businessId, adminId, t.id);
+});
+
+test("header custom fields on quotes are saved and printed", () => {
+  const visible = createCustomFieldDefinition(businessId, adminId, { entityType: "sales_quote", name: "Site", fieldType: "text", showOnPdf: true });
+  const hidden = createCustomFieldDefinition(businessId, adminId, { entityType: "sales_quote", name: "Margin", fieldType: "text", showOnPdf: false });
+  const quoteId = newQuote({ customFields: { [visible]: "Dubai Marina", [hidden]: "22%" } });
+  const view = getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-quote", quoteId);
+  assert.deepEqual(view.data.customFields, [{ name: "Site", value: "Dubai Marina" }]);
+  // A save without custom fields (e.g. from a conversion) leaves them alone.
+  saveSalesQuote(businessId, adminId, {
+    customerId: (sqlite.prepare("SELECT customer_id FROM sales_quotes WHERE id = ?").get(quoteId) as { customer_id: string }).customer_id,
+    currencyCode: "AED", exchangeRateToBase: "1", exchangeRateDate: today, exchangeRateSource: "Base", date: today,
+    lines: [{ description: "Site survey", quantity: "2", unitPrice: "1200.00", salesAccountId: (sqlite.prepare("SELECT id FROM accounts WHERE type = 'income' AND is_active = 1 LIMIT 1").get() as { id: string }).id, taxCodeId: (sqlite.prepare("SELECT id FROM tax_codes WHERE direction IN ('sales', 'both') AND is_active = 1 LIMIT 1").get() as { id: string }).id }],
+  } as never, "draft", quoteId);
+  assert.deepEqual(getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-quote", quoteId).data.customFields, [{ name: "Site", value: "Dubai Marina" }]);
+});
+
+test("debit notes save and print header and line custom fields; edits replace line values", async () => {
+  const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
+  const header = createCustomFieldDefinition(businessId, adminId, { entityType: "debit_note", name: "Return ref", fieldType: "text", showOnPdf: true });
+  const line = createCustomFieldDefinition(businessId, adminId, { entityType: "debit_note_line", name: "Batch", fieldType: "text", showOnPdf: true });
+  const supplier = sqlite.prepare("SELECT id FROM suppliers WHERE is_active = 1 LIMIT 1").get() as { id: string };
+  const expense = sqlite.prepare("SELECT id FROM accounts WHERE type = 'expense' AND is_active = 1 LIMIT 1").get() as { id: string };
+  const tax = sqlite.prepare("SELECT id FROM tax_codes WHERE direction IN ('purchases', 'both') AND is_active = 1 LIMIT 1").get() as { id: string };
+  const input = (batch: string) => ({
+    supplierId: supplier.id, currencyCode: "AED", exchangeRateToBase: "1", exchangeRateDate: today, exchangeRateSource: "Base", date: today,
+    customFields: { [header]: "RMA-77" },
+    lines: [{ description: "Damaged boxes", quantity: "2", unitPrice: "50.00", expenseAccountId: expense.id, taxCodeId: tax.id, customFields: { [line]: batch } }],
+  });
+  const noteId = saveDebitNote(businessId, adminId, input("B-1") as never, "draft");
+  let view = getDocumentViewData(businessId, adminId, "Demo", "AED", "debit-note", noteId);
+  assert.deepEqual(view.data.customFields, [{ name: "Return ref", value: "RMA-77" }]);
+  assert.deepEqual(view.data.lines[0].customFields?.map(({ name, value }) => ({ name, value })), [{ name: "Batch", value: "B-1" }]);
+  saveDebitNote(businessId, adminId, input("B-2") as never, "draft", noteId);
+  view = getDocumentViewData(businessId, adminId, "Demo", "AED", "debit-note", noteId);
+  assert.deepEqual(view.data.lines[0].customFields?.map(({ name, value }) => ({ name, value })), [{ name: "Batch", value: "B-2" }]);
+  const orphaned = sqlite.prepare(
+    "SELECT COUNT(*) AS n FROM custom_field_values WHERE definition_id = ? AND entity_id NOT IN (SELECT id FROM debit_note_lines)",
+  ).get(line) as { n: number };
+  assert.equal(orphaned.n, 0);
+});

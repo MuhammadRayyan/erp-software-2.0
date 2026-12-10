@@ -17,6 +17,8 @@ import {
 import type { InventoryDocumentIntent, InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
 import { deleteSourceMovements, insertInventoryMovement } from "@/modules/inventory/inventory-valuation";
 import { insertLineRows, insertRow, updateRow, type ColumnValues } from "./document-sql";
+import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
+import type { DocumentExtras } from "@/modules/documents/document-extras-input";
 
 /**
  * Config-driven engine for stock documents that move inventory at one
@@ -206,6 +208,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       ...config.lines.columns,
     });
     assignLineUnitsSql(sqlite as never, config.lines.table as LineTable, id);
+    saveDocumentExtrasInTransaction(sqlite, { documentType: config.sourceType.replace(/_/g, "-"), documentId: id }, data as DocumentExtras);
     if (shouldPost) {
       config.post(sqlite, { id, number, date: data.date, locationId: data.locationId, projectId: data.projectId || null, createdAt: now }, lines, wasPosted);
       sqlite.prepare(`UPDATE ${config.table} SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?`).run(now, id);

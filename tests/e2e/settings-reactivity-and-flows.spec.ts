@@ -88,7 +88,11 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
     await page.goto(`/b/${businessId}/settings/document-templates`);
     await expect(page.getByRole('heading', { name: 'PDF templates', exact: true })).toBeVisible();
 
-    // Switch to Style & Colors tab where template layout presets live
+    // Templates open in the editor from the list; layout presets live on its Style & Colors tab
+    await page.getByRole('button', { name: 'New template' }).click();
+    await page.locator('#template-name').fill(`Flow template ${Date.now()}`);
+    await page.getByRole('button', { name: 'Create and edit' }).click();
+    await expect(page.getByRole('heading', { name: /^Editing: Flow template/ })).toBeVisible({ timeout: 20_000 });
     await page.getByRole('tab', { name: /Style & Colors/i }).click();
     await expect(page.getByText(/Classic/i).first()).toBeVisible();
     await expect(page.getByText(/Minimal/i).first()).toBeVisible();

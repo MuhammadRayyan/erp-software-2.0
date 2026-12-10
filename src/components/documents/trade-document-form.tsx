@@ -21,6 +21,8 @@ import {
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
+import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
 import type { ActionResult } from "@/lib/action-result";
@@ -88,6 +90,7 @@ export function TradeDocumentForm({
   initial,
   lineCustomFields = [],
   termsOptions = [],
+  formExtras,
   onSave,
 }: {
   config: TradeDocumentFormConfig;
@@ -107,6 +110,8 @@ export function TradeDocumentForm({
   initial: any;
   lineCustomFields?: CustomFieldInputDefinition[];
   termsOptions?: TermsSectionOption[];
+  /** PDF template choices and header custom fields (getDocumentFormExtras). */
+  formExtras?: DocumentFormExtras;
   /** Saves and, on success, redirects (the server action does). */
   onSave: (values: any, intent: TradeDocumentSaveIntent) => Promise<ActionResult | { error?: string; fieldErrors?: Record<string, string[]> }>;
 }) {
@@ -137,7 +142,8 @@ export function TradeDocumentForm({
     defaultValues: initial,
   });
   const { register, control, handleSubmit, reset, watch, setError, setValue, getValues, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
+  const extras = useDocumentFormExtras(formExtras);
+  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful);
   const draftRecovery = useFormDraftRecovery({
     storageKey: `erp-draft:${businessId}:${config.kind}:new`,
     enabled: !documentId && !isPrefilled,
@@ -213,8 +219,13 @@ export function TradeDocumentForm({
 
   async function save(values: any, intent: TradeDocumentSaveIntent) {
     setServerError("");
+    const missing = extras.missingRequired();
+    if (missing) {
+      setServerError(`"${missing}" is required.`);
+      return;
+    }
     draftRecovery.clearDraft();
-    const result = await onSave(values, intent);
+    const result = await onSave({ ...values, ...extras.payload() }, intent);
     if (result.fieldErrors || result.error) draftRecovery.preserveDraft(values);
     if (result.fieldErrors) {
       applyServerFieldErrors(setError, result.fieldErrors);
@@ -364,6 +375,8 @@ export function TradeDocumentForm({
               <FieldError name="subject" message={errorMessage("subject")} />
             </div>
           )}
+
+          {extras.headerFields}
         </div>
       }
       beforeLines={sectionSlots.beforeLines}

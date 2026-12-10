@@ -12,7 +12,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { buildDocumentTemplateData } from "@/modules/document-templates/document-data-extractor";
 import { generateDocumentPdf } from "@/modules/document-templates/pdf-service";
-import { getTemplateSettings } from "@/modules/document-templates/template-service";
+import { getDocumentTemplateSettings } from "@/modules/document-templates/template-service";
 import { templateSettingsSchema } from "@/modules/document-templates/template-settings";
 import { serveWorkerTask } from "./worker-protocol";
 import type { BatchDocumentPdfEvent, BatchDocumentPdfPayload } from "./jobs";
@@ -24,15 +24,14 @@ serveWorkerTask({
     if (!requiredModule) throw new Error("Unsupported document type.");
     assertMutationPermission(businessId, userId, requiredModule, "export");
 
-    // Same resolution as renderDocumentPdf(): per-type settings, falling back to the sales-invoice branding.
-    const settings = templateSettingsSchema.parse(getTemplateSettings(businessId, userId, documentType));
-    const customHtml = settings.templateType === "custom-html" && settings.customHtml ? settings.customHtml : null;
-
     let produced = 0;
     for (const documentId of documentIds) {
       let event: BatchDocumentPdfEvent;
       const transfer: ArrayBuffer[] = [];
       try {
+        // Same resolution as generateDocumentPdf(): the document's chosen template, else its type's default.
+        const settings = templateSettingsSchema.parse(getDocumentTemplateSettings(businessId, userId, documentType, documentId));
+        const customHtml = settings.templateType === "custom-html" && settings.customHtml ? settings.customHtml : null;
         if (customHtml) {
           assertMutationPermission(businessId, userId, requiredModule, "export");
           const { data, filename } = buildDocumentTemplateData(businessId, userId, businessName, baseCurrency, documentType, documentId);

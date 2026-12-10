@@ -24,7 +24,7 @@ Each image includes `tools/release.json` with application/revision/schema versio
 
 The image test also invokes the application's actual HTML-template PDF renderer in an isolated, non-root, read-only container with no network, a writable temporary filesystem and bounded memory/PIDs. Chromium's XDG config/cache directories live under `/tmp`, allowing its profile/crash-report initialization without a writable application filesystem. `node tools/verify-html-pdf.cjs` runs the same synthetic render diagnostic manually.
 
-Chromium runs with `--no-sandbox` inside the container: Ubuntu 24.04's AppArmor blocks the unprivileged user namespaces its sandbox needs, and `no-new-privileges` blocks the setuid fallback. The container boundary (non-root, read-only root filesystem, all Linux capabilities dropped) and the renderer's own isolation (JavaScript disabled, network requests outside `data:`/`about:`/`blob:` aborted) are the controls. The browser binary is Debian's `/usr/bin/chromium`, driven by `puppeteer-core`; no browser is downloaded at install time.
+Chromium runs with `--no-sandbox` inside the container: Ubuntu 24.04's AppArmor blocks the unprivileged user namespaces its sandbox needs, and `no-new-privileges` blocks the setuid fallback. The container boundary (non-root, read-only root filesystem, all Linux capabilities dropped) and the renderer's own isolation (JavaScript disabled, network requests outside `data:`/`about:`/`blob:` aborted) are the controls. The browser binary is Debian's `chromium-headless-shell` (`/usr/bin/chromium-headless-shell`, launched in `headless: "shell"` mode), driven by `puppeteer-core`; no browser is downloaded at install time. Measured in a 1-CPU/3 GB container (December 2026): about 195 ms for a one-page invoice and 189 MB idle, against about 520 ms and 356 MB for the full `chromium` package.
 
 Builds can fail. The guarantee provided by the workflow is that an unverified build is not promoted, and a deployment failure is reported as a failure. A single application instance has a short maintenance interval; measure it rather than claiming zero downtime.
 
@@ -80,6 +80,10 @@ Released 2026-11-30 after the owner's dev-server test ([EINVOICING_PLAN.md 6.7](
 - **Background runner**: e-invoice jobs (`einvoice.validate`, `einvoice.submit`, `einvoice.poll`) run in the existing runner. `ERP_BACKGROUND_JOBS=off` stops submission; documents then stay Queued until it is turned back on.
 - **Rollback**: migrations are one-way; rolling the image back to a release before v53 needs the pre-deploy backup.
 - **Dev-server test data**: e-invoices created in the mock environment can be reset by turning e-invoicing off (sent mock documents return to Ready).
+
+## Shared PDF templates (business schema v67)
+
+v67 rebuilds `document_templates` as shared templates (the built-in "Standard" row; the invoice design becomes "My design", a type's own design "<Type> design") and adds `document_template_defaults` and `document_template_choices`. A table of a few rows per business, so the migration is instant. Rolling the image back to a v66 release needs the pre-deploy backup: v66 does not know the new columns and would refuse to start on a v67 database. The runner image now installs `chromium-headless-shell` instead of `chromium` (`PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-headless-shell`).
 
 ## Currency guards restored (business schema v66)
 

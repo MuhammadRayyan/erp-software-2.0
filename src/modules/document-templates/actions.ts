@@ -3,26 +3,27 @@
 import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
 import { actionErrorMessage } from "@/lib/action-result";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { requirePermission } from "@/core/permissions/require-module";
-import { applyInvoiceDesignToAll, saveTemplateSettings, revertToSharedTemplate } from "./template-service";
+import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
+import {
+  changeDocumentTemplate,
+  createDocumentTemplate,
+  deleteDocumentTemplate,
+  renameDocumentTemplate,
+  saveDocumentTemplateSettings,
+  setTemplateDefault,
+  setTemplateDocumentTypes,
+} from "./template-service";
 
 export type SettingsResult = { error?: string };
 
-export async function saveTemplateSettingsAction(
-  businessId: string,
-  documentType: string,
-  settings: unknown,
-): Promise<SettingsResult> {
-  try {
-    const { user } = await requirePermission(businessId, "settings", "edit");
-    assertBusinessAdministrator(businessId, user.id);
-    saveTemplateSettings(businessId, user.id, documentType, settings);
-    revalidatePath(`/b/${businessId}/settings/document-templates`);
-    return {};
-  } catch (error) {
-    return { error: actionErrorMessage(error, "Could not save template settings") };
-  }
-}
+const idSchema = z.string().trim().min(1).max(100);
+const typesSchema = z.array(z.string().max(40)).max(20);
+const createTemplateSchema = z.object({
+  name: z.string().max(60),
+  copyFromId: idSchema.nullable().optional(),
+});
 
 async function requireTemplateAdmin(businessId: string) {
   const { user } = await requirePermission(businessId, "settings", "edit");
@@ -30,26 +31,94 @@ async function requireTemplateAdmin(businessId: string) {
   return user;
 }
 
-/** This document type stops using its own design and follows the Sales invoice design. */
-export async function revertToSharedTemplateAction(businessId: string, documentType: string): Promise<SettingsResult> {
+function revalidateTemplates(businessId: string) {
+  revalidatePath(`/b/${businessId}/settings/document-templates`, "layout");
+}
+
+/** Clones a template under a new name; returns the new template's id. */
+export async function createDocumentTemplateAction(businessId: string, input: unknown): Promise<SettingsResult & { id?: string }> {
   try {
     const user = await requireTemplateAdmin(businessId);
-    revertToSharedTemplate(businessId, user.id, documentType);
-    revalidatePath(`/b/${businessId}/settings/document-templates`);
-    return {};
+    const id = createDocumentTemplate(businessId, user.id, createTemplateSchema.parse(input));
+    revalidateTemplates(businessId);
+    return { id };
   } catch (error) {
-    return { error: actionErrorMessage(error, "Could not change the design.") };
+    return { error: actionErrorMessage(error, "Could not create the template.") };
   }
 }
 
-/** All other document types follow the Sales invoice design. */
-export async function applyInvoiceDesignToAllAction(businessId: string): Promise<SettingsResult & { reset?: number }> {
+export async function renameDocumentTemplateAction(businessId: string, templateId: string, name: string): Promise<SettingsResult> {
   try {
     const user = await requireTemplateAdmin(businessId);
-    const reset = applyInvoiceDesignToAll(businessId, user.id);
-    revalidatePath(`/b/${businessId}/settings/document-templates`);
-    return { reset };
+    renameDocumentTemplate(businessId, user.id, idSchema.parse(templateId), z.string().max(60).parse(name));
+    revalidateTemplates(businessId);
+    return {};
   } catch (error) {
-    return { error: actionErrorMessage(error, "Could not apply the design.") };
+    return { error: actionErrorMessage(error, "Could not rename the template.") };
+  }
+}
+
+/** Which document types a template is offered for ([] = all documents). */
+export async function setTemplateDocumentTypesAction(businessId: string, templateId: string, documentTypes: string[]): Promise<SettingsResult> {
+  try {
+    const user = await requireTemplateAdmin(businessId);
+    setTemplateDocumentTypes(businessId, user.id, idSchema.parse(templateId), typesSchema.parse(documentTypes));
+    revalidateTemplates(businessId);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not change where the template is used.") };
+  }
+}
+
+/** Default template for all documents ("*") or one document type (null: same as all documents). */
+export async function setTemplateDefaultAction(businessId: string, scope: string, templateId: string | null): Promise<SettingsResult> {
+  try {
+    const user = await requireTemplateAdmin(businessId);
+    setTemplateDefault(businessId, user.id, z.string().max(40).parse(scope), templateId === null ? null : idSchema.parse(templateId));
+    revalidateTemplates(businessId);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not change the default template.") };
+  }
+}
+
+export async function deleteDocumentTemplateAction(businessId: string, templateId: string): Promise<SettingsResult & { documentsReset?: number }> {
+  try {
+    const user = await requireTemplateAdmin(businessId);
+    const { documentsReset } = deleteDocumentTemplate(businessId, user.id, idSchema.parse(templateId));
+    revalidateTemplates(businessId);
+    return { documentsReset };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not delete the template.") };
+  }
+}
+
+export async function saveDocumentTemplateSettingsAction(businessId: string, templateId: string, settings: unknown): Promise<SettingsResult> {
+  try {
+    const user = await requireTemplateAdmin(businessId);
+    saveDocumentTemplateSettings(businessId, user.id, idSchema.parse(templateId), settings);
+    revalidateTemplates(businessId);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not save the template.") };
+  }
+}
+
+/** Changes which template one document prints with. */
+export async function changeDocumentTemplateAction(
+  businessId: string,
+  documentType: string,
+  documentId: string,
+  templateId: string,
+): Promise<SettingsResult> {
+  try {
+    const documentModule = getDocumentPdfModule(documentType);
+    if (!documentModule) throw new Error("This document type has no templates.");
+    const { user } = await requirePermission(businessId, documentModule, "edit");
+    changeDocumentTemplate(businessId, user.id, documentType, idSchema.parse(documentId), idSchema.parse(templateId));
+    revalidatePath(`/b/${businessId}`, "layout");
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not change the template.") };
   }
 }

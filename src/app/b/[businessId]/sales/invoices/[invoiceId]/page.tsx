@@ -211,6 +211,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
         settings={viewBundle.settings}
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
+        templatePicker={viewBundle.templatePicker}
         documentNumber={invoice.invoiceNumber}
         extraTabs={eInvoiceTab ? [eInvoiceTab] : []}
       >

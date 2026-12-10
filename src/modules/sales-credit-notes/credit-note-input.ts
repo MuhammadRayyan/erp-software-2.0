@@ -8,7 +8,8 @@ import {
   moneySchema,
   projectIdField,
   quantitySchema,
-amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema } from "@/core/validation/document-schemas";
+amountsIncludeTaxSchema, documentDiscountShape, discountTypeSchema, discountValueSchema, lineCustomFieldsSchema } from "@/core/validation/document-schemas";
+import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
 
 const creditNoteLineSchema = z.object({
   description: z.string().trim().min(1, "Enter a description").max(300),
@@ -21,9 +22,11 @@ const creditNoteLineSchema = z.object({
   projectId: projectIdField,
   /** The credited invoice line's item, kept for the e-invoice line (no stock effect). */
   itemId: itemIdField,
+  customFields: lineCustomFieldsSchema,
 });
 
 export const creditNoteInputSchema = z.object({
+  ...documentHeaderCustomFieldsShape,
   ...exchangeRateInputShape,
   customerId: z.string().uuid("Choose a customer"),
   projectId: projectIdField,

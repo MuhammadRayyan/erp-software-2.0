@@ -1,6 +1,7 @@
 "use server";
 
 import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
+import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -140,6 +141,7 @@ export async function duplicateInvoiceAction(businessId: string, invoiceId: stri
     return { error: actionErrorMessage(error, "The invoice could not be duplicated.") };
   }
   revalidateBusinessDocument(businessId, SECTION, [duplicateId]);
+  copyDocumentTemplate(businessId, user.id, "sales-invoice", invoiceId, duplicateId);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${duplicateId}`, { notice: "Invoice duplicated as draft" }));
 }
 

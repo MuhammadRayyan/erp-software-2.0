@@ -39,22 +39,10 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { IMAGE_ACCEPT, dataUrlBytes, formatKb, prepareImageUpload } from "@/lib/image-upload";
-import { applyInvoiceDesignToAllAction, revertToSharedTemplateAction, saveTemplateSettingsAction } from "./actions";
-import { defaultSettings, templateSettingsSchema, type TemplateSettings } from "./template-settings";
-import type { TemplateSource } from "./template-service";
+import { TYPE_LABELS } from "./template-labels";
+import { saveDocumentTemplateSettingsAction } from "./actions";
+import { defaultSettings, settingsForDocumentType, templateSettingsSchema, withTypeWording, type TemplateSettings } from "./template-settings";
 
-const TYPE_LABELS: Record<string, string> = {
-  "sales-invoice": "Sales invoice",
-  "sales-quote": "Sales quote",
-  "sales-order": "Sales order",
-  "sales-credit-note": "Credit note",
-  "purchase-quote": "Purchase quote",
-  "purchase-order": "Purchase order",
-  "purchase-invoice": "Purchase invoice",
-  "debit-note": "Debit note",
-  "goods-receipt": "Goods receipt",
-  "delivery-note": "Delivery note",
-};
 
 const FONT_OPTIONS = [
   { value: "Inter", label: "Inter (clean & modern)" },
@@ -187,24 +175,44 @@ type TabKey = (typeof TAB_KEYS)[number];
 
 export function TemplateEditor({
   businessId,
-  documentType,
+  templateId,
+  templateName,
   initialSettings,
-  source = "default",
+  previewTypes,
   profileLogoUrl = "",
 }: {
   businessId: string;
-  documentType: string;
+  templateId: string;
+  templateName: string;
+  /** The stored template: shared look plus each document type's wording (typeWording). */
   initialSettings: TemplateSettings;
-  /** Whether this type has its own design or follows the Sales invoice design. */
-  source?: TemplateSource;
+  /** Document types the template is used for, in order; the preview and wording switch between them. */
+  previewTypes: string[];
   /** The business profile logo, used on PDFs when no logo is uploaded here. */
   profileLogoUrl?: string;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [settings, setSettings] = useState<TemplateSettings>(initialSettings);
-  const [savedSettings, setSavedSettings] = useState<TemplateSettings>(initialSettings);
-  const dirty = JSON.stringify(settings) !== JSON.stringify(savedSettings);
+  // The editor works on one document type's view of the template (`settings`,
+  // with that type's title and labels in the flat custom* fields); the other
+  // types' wording waits in `otherWording` until the preview switches to them.
+  const [documentType, setDocumentType] = useState(previewTypes[0] ?? "sales-invoice");
+  const [settings, setSettings] = useState<TemplateSettings>(() => settingsForDocumentType(initialSettings, documentType));
+  const [otherWording, setOtherWording] = useState<TemplateSettings["typeWording"]>(initialSettings.typeWording ?? {});
+  const compose = (current: TemplateSettings = settings, type: string = documentType) => withTypeWording({ ...current, typeWording: otherWording }, type);
+  const [savedTemplate, setSavedTemplate] = useState<TemplateSettings>(() =>
+    withTypeWording({ ...settingsForDocumentType(initialSettings, documentType), typeWording: initialSettings.typeWording ?? {} }, documentType),
+  );
+  const dirty = JSON.stringify(compose()) !== JSON.stringify(savedTemplate);
+
+  /** Shows another document type: keeps this type's wording and loads the next one's. */
+  const switchDocumentType = (next: string) => {
+    if (next === documentType) return;
+    const full = compose();
+    setOtherWording(full.typeWording);
+    setSettings(settingsForDocumentType(full, next));
+    setDocumentType(next);
+  };
   useUnsavedChanges(dirty);
   const requestedTab = searchParams.get("tab");
   const [activeTab, setActiveTabState] = useState<TabKey>(
@@ -378,13 +386,15 @@ export function TemplateEditor({
 
   async function save() {
     setSaving(true);
-    const result = await saveTemplateSettingsAction(businessId, documentType, settings);
+    const full = compose();
+    const result = await saveDocumentTemplateSettingsAction(businessId, templateId, full);
     setSaving(false);
     if (result.error) {
       toast.error(result.error);
     } else {
-      toast.success(`${typeLabel} design saved`);
-      setSavedSettings(settings);
+      toast.success(`Template ${templateName} saved`);
+      setSavedTemplate(full);
+      setOtherWording(full.typeWording);
       router.refresh();
     }
   }
@@ -400,43 +410,6 @@ export function TemplateEditor({
         setColorDraft(defaultSettings.primaryColor);
         beforePreprinted.current = null;
         toast.info("Built-in design loaded. Save to keep it.");
-      },
-    });
-  }
-
-  function revertToShared() {
-    ask({
-      title: `Use the Sales invoice design for ${typeLabel}?`,
-      description: `${typeLabel} stops using its own design and follows the Sales invoice design (its own title and labels stay standard).`,
-      confirmLabel: "Use shared design",
-      tone: "warning",
-      onConfirm: async () => {
-        const result = await revertToSharedTemplateAction(businessId, documentType);
-        if (result.error) throw new Error(result.error);
-        setSavedSettings(settings);
-        toast.success(`${typeLabel} now follows the Sales invoice design.`);
-        router.refresh();
-      },
-    });
-  }
-
-  function applyToAll() {
-    ask({
-      title: "Use this design for every document?",
-      description:
-        "Quotes, orders, credit notes, purchase documents and delivery notes drop their own designs and follow this one. Each keeps its own title and column labels.",
-      confirmLabel: "Apply to all documents",
-      tone: "warning",
-      onConfirm: async () => {
-        if (dirty) {
-          const saved = await saveTemplateSettingsAction(businessId, documentType, settings);
-          if (saved.error) throw new Error(saved.error);
-          setSavedSettings(settings);
-        }
-        const result = await applyInvoiceDesignToAllAction(businessId);
-        if (result.error) throw new Error(result.error);
-        toast.success("Every document now uses this design.");
-        router.refresh();
       },
     });
   }
@@ -457,11 +430,28 @@ export function TemplateEditor({
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface p-4 shadow-xs">
         <div>
-          <h2 className="text-base font-semibold text-foreground">{typeLabel} design</h2>
+          <h2 className="text-base font-semibold text-foreground">Editing: {templateName}</h2>
           <p className="text-xs text-muted-foreground">
             {dirty ? "You have unsaved changes. The preview shows them." : "Changes show in the preview straight away."}
           </p>
         </div>
+
+        {previewTypes.length > 1 ? (
+          <div className="flex items-center gap-2">
+            <Label htmlFor="template-preview-type" className="text-xs text-muted-foreground">
+              Preview and wording for
+            </Label>
+            <Select
+              id="template-preview-type"
+              size="sm"
+              className="min-w-44"
+              options={previewTypes.map((type) => ({ value: type, label: TYPE_LABELS[type] ?? type }))}
+              value={documentType}
+              onValueChange={(next) => next && switchDocumentType(next)}
+              allowClear={false}
+            />
+          </div>
+        ) : null}
 
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" onClick={handleReset}>
@@ -473,8 +463,9 @@ export function TemplateEditor({
               variant="secondary"
               size="sm"
               onClick={() => {
-                setSettings(savedSettings);
-                setColorDraft(savedSettings.primaryColor);
+                setOtherWording(savedTemplate.typeWording);
+                setSettings(settingsForDocumentType(savedTemplate, documentType));
+                setColorDraft(savedTemplate.primaryColor);
               }}
             >
               Discard
@@ -482,32 +473,10 @@ export function TemplateEditor({
           ) : null}
           <Button permission={"save"} size="sm" onClick={save} disabled={saving || !dirty} className="gap-1.5">
             {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-            Save design
+            Save template
           </Button>
         </div>
       </div>
-
-      {documentType === "sales-invoice" ? (
-        <Callout tone="info" className="flex flex-wrap items-center justify-between gap-3">
-          <span>This is the shared design: documents without a design of their own use it (with their own title and labels).</span>
-          <Button variant="secondary" size="sm" onClick={applyToAll}>
-            Apply to all documents
-          </Button>
-        </Callout>
-      ) : source === "own" ? (
-        <Callout tone="info" className="flex flex-wrap items-center justify-between gap-3">
-          <span>{typeLabel} has its own design.</span>
-          <Button variant="secondary" size="sm" onClick={revertToShared}>
-            Use the sales invoice design
-          </Button>
-        </Callout>
-      ) : (
-        <Callout tone="info">
-          {source === "shared"
-            ? `${typeLabel} follows the Sales invoice design. Saving here gives ${typeLabel} a design of its own.`
-            : `${typeLabel} uses the built-in design. Saving here gives it a design of its own.`}
-        </Callout>
-      )}
 
       {/* 1-Click Starter Presets Bar */}
       <div className="rounded-xl border border-border bg-surface-muted/30 p-3.5">
@@ -1074,7 +1043,7 @@ export function TemplateEditor({
                   <Type className="size-4 text-primary" />
                   Title and labels
                 </h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">Leave a box empty to use the standard wording. Only {typeLabel} uses this wording.</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Leave a box empty to use the standard wording. This wording is for {typeLabel.toLowerCase()}s; pick another document above to word it differently.</p>
 
                 <div className="mt-3 space-y-3">
                   <div className="space-y-1">

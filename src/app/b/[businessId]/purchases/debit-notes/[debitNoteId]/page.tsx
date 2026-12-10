@@ -147,6 +147,7 @@ export default async function DebitNoteViewPage({
         settings={viewBundle.settings}
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
+        templatePicker={viewBundle.templatePicker}
         documentNumber={note.debitNoteNumber}
       >
         {currency !== access.business.currency && (
