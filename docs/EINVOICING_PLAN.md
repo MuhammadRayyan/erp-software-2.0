@@ -488,7 +488,9 @@ PINT AE 1.0.5 ([release notes](https://docs.peppol.eu/poac/ae/v1.0.5/pint-ae/spe
 | NeedsData (with a snapshot), Ready, Queued, Rejected at the provider stage | v70 queues an `einvoice.validate` job for each. The job (and also *Send*, the submit job and *Release*) calls `upgradeStaleSpecification()`: the **frozen canonical snapshot** is re-run through the 1.0.5 readiness rules and regenerated as 1.0.5 XML (new payload hash, same UUID), never rebuilt from live master data. Queued stays Queued (its submit job is re-created if missing); a snapshot that fails the new rules becomes NeedsData and its submission is cancelled. Logged as `einvoice_upgraded`. Documents that were NeedsData only because of the old SAC rule become Ready. |
 | Failed (retrying) | Kept as 1.0.4: the attempt may have reached the provider, and a new payload would get a new idempotency key (a second transmission). The retry resends the same payload; if a provider refuses it at the provider stage it becomes upgradable. |
 | Submitting, Submitted, Accepted, Rejected after transmission | Kept as 1.0.4 with their stored XML. For Submitting, Submitted and Accepted the v48 trigger refuses any change to `xml_payload`, `canonical_json` or `specification_version` (tested); a document rejected after transmission is protected by code (`upgradable()` skips it), not by the trigger. |
-| Held (restored copy) | Untouched until released; released documents are upgraded before sending. A restore sanitises after migrating, so the v70 jobs are cancelled with the rest. |
+| Held (restored copy) | Untouched until released. On release it is upgraded before sending **only if it was never sent before** (see D9); a document released from Failed or Submitting keeps its stored version. A restore sanitises after migrating, so the v70 jobs are cancelled with the rest. |
+
+**Rule (D9):** `upgradable()` never rebuilds a document that has any earlier submission attempt in its own environment (`attempt_count > 0` or an `einvoice_submissions` row): a new payload would change the hash and idempotency key of a document the provider may already hold. Attempts made in the mock or sandbox environment don't count, because switching environments resets the document to Ready.
 
 **Rule-by-rule status**
 
@@ -558,7 +560,7 @@ PINT AE 1.0.5 ([release notes](https://docs.peppol.eu/poac/ae/v1.0.5/pint-ae/spe
 
 ## 8. Decisions needed from the owner
 
-Owner's answers recorded 2026-11-28.
+Owner's answers recorded 2026-11-28; D8–D9 on 2026-12-10.
 
 | # | Decision | Outcome |
 |---|---|---|
@@ -569,6 +571,8 @@ Owner's answers recorded 2026-11-28.
 | D5 | Foreign-currency invoices in Phase 1 | **Decided: no.** Phase 1 is AED only; a foreign-currency document gets `NotApplicable`/"not supported yet". The canonical model still carries the FX block so Phase 2 needs no schema change |
 | D6 | Should posted-invoice amendments require approval again | **Decided: yes** when the total or tax changes |
 | D7 | ASP shortlist for Phase 2 (affects adapter shape only) | **Decided:** compare two with free sandboxes before Phase 2 |
+| D8 | Read-only accounts (trial ended or switched by the platform admin) and e-invoicing | **Decided 2026-12-10:** e-invoice jobs (validate, submit, poll) keep running so invoices already posted are still reported; every other job and every write pauses |
+| D9 | Rebuilding an e-invoice in a newer PINT AE version | **Decided 2026-12-10:** only when it was never sent; a document with any earlier attempt in its environment keeps its stored version (no second transmission) |
 
 ### D1 detail: draft series and numbering at posting
 

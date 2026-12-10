@@ -1,6 +1,6 @@
 # UAE Manager — Architecture & Domain Specification
 
-**Application:** `modern-erp` v2.7.0 · **Updated:** 8 December 2026
+**Application:** `modern-erp` v2.7.0 · **Updated:** 10 December 2026
 **Stack:** Next.js `16.4.6` (App Router), React `19.2.8`, Node `24` LTS (`.nvmrc`, `engines`), TypeScript `6.0.3`, SQLite (`better-sqlite3` `13.0.3`), Drizzle ORM `0.45.2`, Better Auth `1.7.28`, Tailwind CSS `4.3.3`, Radix UI, `@tanstack/react-table` `^9.2.4`, `@tanstack/react-virtual` `^3.14.26`, `nuqs` `^2.10.3`, `cmdk` `^1.1.1`, `yazl` `^3.3.1`, `puppeteer-core` `^25.19.0` (system Chromium), `@react-pdf/renderer` `^4.6.1`, `@sentry/nextjs` `10.75.2`, `saxon-js` `2.7.0` (PINT AE validation).
 
 ---
@@ -15,7 +15,7 @@ flowchart LR
   NextApp --> Proxy["Request Proxy (src/proxy.ts)"]
   NextApp --> SysDB[("System SQLite\ndata/system/system.sqlite\nSchema v12 · 12 tables")]
   NextApp --> Pool["Business DB LRU Pool (MAX_CONNECTIONS=12)"]
-  Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v67 · 105 tables")]
+  Pool --> BizDB[("Per-Business SQLite WAL\ndata/businesses/<key>/business.sqlite\nSchema v70 · 105 tables")]
   NextApp --> PdfPool["Pooled Headless Chrome\n(incognito, no-JS, offline interceptor)"]
   NextApp --> ZipStream["yazl Streaming ZIP\n(Backups & Batch PDFs)"]
 ```
@@ -33,7 +33,7 @@ flowchart LR
 | Store | Location | Schema Version | Verified Drizzle Footprint | Migration Source |
 | :--- | :--- | :---: | :--- | :--- |
 | **System DB** | `data/system/system.sqlite` | **12** | 12 tables, 100 columns, 14 indexes | [system.ts](../src/core/db/migrations/system.ts) |
-| **Business DB** (per workspace) | `data/businesses/<directoryKey>/business.sqlite` | **66** | 103 tables, 1662 columns, 237 indexes | [business-migrations.ts](../src/core/db/business-migrations.ts) + [business-baseline.generated.ts](../src/core/db/business-baseline.generated.ts) |
+| **Business DB** (per workspace) | `data/businesses/<directoryKey>/business.sqlite` | **70** | 105 tables, 1677 columns, 241 indexes | [business-migrations.ts](../src/core/db/business-migrations.ts) + [business-baseline.generated.ts](../src/core/db/business-baseline.generated.ts) |
 
 - **Migrations are hand-written TypeScript** (no `drizzle-kit`): the migrated database is the source of truth and the Drizzle schema files mirror it for typed queries.
 - **Schema verification**: `npm run check:schema` (CI static job) migrates a fresh temporary data directory, seeds a business, and fails if the Drizzle definitions differ from SQLite in tables, columns, indexes (name, column order, unique, partial) or inline UNIQUE constraints, or if foreign keys are violated. `npm run db:verify-schema` runs the same comparison against `ERP_DATA_DIR`.
@@ -83,8 +83,10 @@ flowchart LR
   - **Business v64** (`email_templates_single_currency`): removes the duplicated `{{currency}}` after `{{total_amount}}` in saved email templates.
   - **Business v65** (`drop_document_templates_template_json`): drops the unused v1 `document_templates.template_json` column (superseded by `settings_json`).
   - **Business v66** (`restore_settlement_currency_triggers`): re-creates `posted_{debit_note,receipt,supplier_payment}_currency_immutable` where an earlier table rebuild had dropped them (production had lost them; new databases already had them).
-  - **Business v70** (`pint_ae_1_0_5`): PINT AE 1.0.5 — buyer/supplier registration type `CL` becomes `TL` (logged in `data_migration_log`); e-invoice settings record 1.0.5; the `*_einvoice_locked_update` triggers also cover `terms`, `subject` and the discount on the total (header and line shares); unsent 1.0.4 e-invoices get an `einvoice.validate` job that regenerates them as 1.0.5 from their snapshot.
   - **Business v67** (`named_document_templates`): shared PDF templates — `document_templates` rebuilt (name, `is_builtin`, `document_types`), the locked built-in `standard` row, `document_template_defaults` (`*` and per-type) and `document_template_choices` (per document). The invoice design becomes "My design" (all documents, default); a type's own design becomes "<Type> design" limited to that type.
+  - **Business v68** (`bank_account_swift_and_template_bank_details`): PDFs print bank details from a bank account in Banking → Accounts (never typed on templates); bank accounts gain SWIFT/BIC.
+  - **Business v69** (`sales_invoice_void_reason_and_replaces`): `sales_invoices.void_reason` and `replaces_invoice_id` for re-issuing an invoice.
+  - **Business v70** (`pint_ae_1_0_5`): PINT AE 1.0.5 — buyer/supplier registration type `CL` becomes `TL` (logged in `data_migration_log`); e-invoice settings record 1.0.5; the `*_einvoice_locked_update` triggers also cover `terms`, `subject` and the discount on the total (header and line shares); unsent 1.0.4 e-invoices get an `einvoice.validate` job that regenerates them as 1.0.5 from their snapshot.
 
 ---
 
