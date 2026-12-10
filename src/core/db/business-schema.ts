@@ -1256,6 +1256,8 @@ export const bankAccounts = sqliteTable(
     accountNumberMasked: text("account_number_masked"),
     /** Full IBAN, printed on invoices as the payment account (IBT-084). */
     iban: text("iban"),
+    /** SWIFT/BIC printed with the IBAN on invoices. */
+    swiftBic: text("swift_bic"),
     currencyCode: text("currency_code").notNull(),
     ledgerAccountId: text("ledger_account_id").notNull().references(() => accounts.id),
     isCashAccount: integer("is_cash_account", { mode: "boolean" }).notNull().default(false),

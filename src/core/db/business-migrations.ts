@@ -146,6 +146,37 @@ export function migrateNamedDocumentTemplates(sqlite: Database.Database) {
   }
 }
 
+/**
+ * v68: PDFs print the bank details of a bank account (Banking → Accounts), not
+ * details typed into a template. Bank accounts gain SWIFT/BIC; a SWIFT typed
+ * on a template is kept on the bank account with the same IBAN. The typed
+ * details are then removed from templates.
+ */
+const V68_TEMPLATE_BANK_KEYS = ["bankName", "bankAccountName", "bankAccountNumber", "bankIban", "bankSwiftBic"];
+function migrateTemplateBankDetails(sqlite: Database.Database) {
+  const columns = sqlite.prepare("PRAGMA table_info(bank_accounts)").all() as { name: string }[];
+  if (!columns.some((column) => column.name === "swift_bic")) sqlite.exec("ALTER TABLE bank_accounts ADD COLUMN swift_bic TEXT");
+  const rows = sqlite.prepare("SELECT id, settings_json FROM document_templates WHERE settings_json IS NOT NULL").all() as { id: string; settings_json: string }[];
+  const setSwift = sqlite.prepare("UPDATE bank_accounts SET swift_bic = ? WHERE swift_bic IS NULL AND is_cash_account = 0 AND REPLACE(UPPER(iban), ' ', '') = ?");
+  const save = sqlite.prepare("UPDATE document_templates SET settings_json = ? WHERE id = ?");
+  for (const row of rows) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.settings_json);
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+    const settings = parsed as Record<string, unknown>;
+    if (!V68_TEMPLATE_BANK_KEYS.some((key) => key in settings)) continue;
+    const iban = typeof settings.bankIban === "string" ? settings.bankIban.replace(/\s+/g, "").toUpperCase() : "";
+    const swift = typeof settings.bankSwiftBic === "string" ? settings.bankSwiftBic.replace(/\s+/g, "").toUpperCase() : "";
+    if (iban && /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(swift)) setSwift.run(swift, iban);
+    for (const key of V68_TEMPLATE_BANK_KEYS) delete settings[key];
+    save.run(JSON.stringify(settings), row.id);
+  }
+}
+
 export const businessMigrations = [
   ...BUSINESS_BASELINE_HISTORY.filter(([version]) => version <= SQUASHED_THROUGH).map(([version, name]) => ({ version, name, up: olderThanBaseline(version) })),
   {
@@ -170,6 +201,11 @@ export const businessMigrations = [
     version: 67,
     name: "named_document_templates",
     up: migrateNamedDocumentTemplates,
+  },
+  {
+    version: 68,
+    name: "bank_account_swift_and_template_bank_details",
+    up: migrateTemplateBankDetails,
   },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];

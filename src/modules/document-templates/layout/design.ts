@@ -8,7 +8,7 @@
  */
 import { block, type LayoutData, type LayoutItem } from "./layout-html";
 
-const PART_KEYS = ["header", "parties", "subject", "sectionsAbove", "lines", "totals", "sectionsBelow", "terms", "note", "footer"] as const;
+const PART_KEYS = ["header", "parties", "subject", "sectionsAbove", "lines", "totals", "sectionsBelow", "bank", "terms", "note", "footer"] as const;
 export type PartKey = (typeof PART_KEYS)[number];
 
 export const PART_LABELS: Record<PartKey, string> = {
@@ -19,6 +19,7 @@ export const PART_LABELS: Record<PartKey, string> = {
   lines: "Line items",
   totals: "Totals",
   sectionsBelow: "Sections below the lines",
+  bank: "Bank details",
   terms: "Terms and conditions",
   note: "Note",
   footer: "Signature and footer",
@@ -52,13 +53,15 @@ export type Design = {
   terms: { title: string; headingStyle: "bar" | "plain"; headingColor: string };
   /** Free text the user places anywhere (hidden until they show it). */
   note: { text: string; align: "left" | "center" | "right"; boxed: boolean; bold: boolean };
+  /** Bank details from Banking → Accounts; only the look is set here. */
+  bank: { title: string; headingStyle: "bar" | "underline" | "plain"; box: "border" | "none" };
   footer: { arrangement: FooterArrangement; text: string; signatureLabel: string; customerLabel: string };
 };
 
 const BASE: Design = {
   preset: "modern",
   order: [...PART_KEYS],
-  hidden: ["note"],
+  hidden: ["bank", "note"],
   header: { arrangement: "logo-left", logoSize: "medium", titleText: "", titleSize: "medium", showCompanyDetails: true },
   parties: { arrangement: "customer", headingStyle: "underline", headingColor: "", box: "none", labelStyle: "table", showEmail: true, showPhone: true },
   subject: { style: "plain" },
@@ -67,6 +70,7 @@ const BASE: Design = {
   totals: { placement: "box", width: "half", title: "", subtotalLabel: "", taxLabel: "", totalLabel: "", showInWords: true, wordsStyle: "light" },
   terms: { title: "", headingStyle: "plain", headingColor: "#e5e7eb" },
   note: { text: "", align: "left", boxed: false, bold: false },
+  bank: { title: "", headingStyle: "underline", box: "none" },
   footer: { arrangement: "signature-right", text: "", signatureLabel: "", customerLabel: "For customer (name and mobile)" },
 };
 
@@ -163,6 +167,7 @@ export function parseDesign(value: unknown): Design {
     totals: { ...BASE.totals, ...v.totals },
     terms: { ...BASE.terms, ...v.terms },
     note: { ...BASE.note, ...v.note },
+    bank: { ...BASE.bank, ...v.bank },
     footer: { ...BASE.footer, ...v.footer },
   };
 }
@@ -231,6 +236,8 @@ export function partBlocks(design: Design, key: PartKey): LayoutItem[] {
     }
     case "terms":
       return [block("Terms", { title: design.terms.title, headingStyle: design.terms.headingStyle, headingColor: design.terms.headingColor })];
+    case "bank":
+      return [block("BankDetails", { title: design.bank.title, headingStyle: design.bank.headingStyle, box: design.bank.box, color: p.headingColor, labelStyle: "table" })];
     case "note": {
       const n = design.note;
       return [block("Text", { text: n.text, align: n.align, boxed: n.boxed, bold: n.bold })];

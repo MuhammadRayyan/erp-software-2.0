@@ -222,7 +222,7 @@ const designerCss = `
 .d-tools button{display:grid;place-items:center;width:22px;height:22px;border-radius:4px}
 .d-tools button:hover{background:#f3f4f6}.d-tools button:disabled{opacity:.35}
 .d-name{padding:0 6px 0 2px;font-weight:600}
-.d-part[data-part="note"] .l-empty{display:block}
+.d-part[data-part="note"] .l-empty,.d-part[data-part="bank"] .l-empty{display:block}
 `;
 
 function PresetGallery({ current, context, onPick }: { current: string; context: LayoutContext; onPick: (preset: (typeof DESIGN_PRESETS)[number]) => void }) {
@@ -495,6 +495,21 @@ function PartOptions({ part, design, set }: { part: PartKey; design: Design; set
             <SegmentedControl ariaLabel="Section headings" size="sm" value={t.headingStyle} onValueChange={(headingStyle) => set("terms", { headingStyle })} options={[{ value: "bar", label: "Bar" }, { value: "plain", label: "Plain" }]} />
           </Field>
           {t.headingStyle === "bar" ? <ColorInput label="Bar colour" value={t.headingColor === "#e5e7eb" ? "" : t.headingColor} fallback="#e5e7eb" onChange={(headingColor) => set("terms", { headingColor: headingColor || "#e5e7eb" })} /> : null}
+        </div>
+      );
+    }
+    case "bank": {
+      const b = design.bank;
+      return (
+        <div className="space-y-4">
+          <Field label="Heading">
+            <Input value={b.title} maxLength={60} onChange={(event) => set("bank", { title: event.target.value })} />
+          </Field>
+          <Field label="Heading style">
+            <SegmentedControl ariaLabel="Heading style" size="sm" value={b.headingStyle} onValueChange={(headingStyle) => set("bank", { headingStyle })} options={[{ value: "bar", label: "Bar" }, { value: "underline", label: "Underline" }, { value: "plain", label: "Plain" }]} />
+          </Field>
+          <Toggle label="Border around the box" checked={b.box === "border"} onChange={(on) => set("bank", { box: on ? "border" : "none" })} />
+          <p className="text-xs text-muted-foreground">The bank account comes from Banking → Accounts: the invoice&apos;s payment bank account, else the default in Settings → E-invoicing.</p>
         </div>
       );
     }

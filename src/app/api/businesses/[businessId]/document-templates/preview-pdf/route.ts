@@ -3,6 +3,7 @@ import { requireApiAuth } from "@/core/auth/api-auth";
 import { renderDocumentPdf } from "@/modules/document-templates/template-registry";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { templateSettingsSchema } from "@/modules/document-templates/template-settings";
+import { sampleBankDetails } from "@/modules/document-templates/bank-details";
 import { getSampleData } from "@/modules/document-templates/sample-data";
 
 export const runtime = "nodejs";
@@ -19,7 +20,7 @@ export async function GET(
     const url = new URL(request.url);
     const documentType = url.searchParams.get("type") || "sales-invoice";
     const profile = getBusinessProfile(businessId, session.user.id);
-    const sampleData = getSampleData(documentType, access.business.name, profile, access.business.currency);
+    const sampleData = getSampleData(documentType, access.business.name, profile, access.business.currency, sampleBankDetails(businessId, session.user.id, documentType, profile.legalName || access.business.name));
 
     const pdfBuffer = await renderDocumentPdf(businessId, session.user.id, documentType, sampleData);
 
@@ -61,7 +62,7 @@ export async function POST(
     }
 
     const profile = getBusinessProfile(businessId, session.user.id);
-    const sampleData = getSampleData(documentType, access.business.name, profile, access.business.currency);
+    const sampleData = getSampleData(documentType, access.business.name, profile, access.business.currency, sampleBankDetails(businessId, session.user.id, documentType, profile.legalName || access.business.name));
 
     const pdfBuffer = await renderDocumentPdf(businessId, session.user.id, documentType, sampleData, parsedSettings);
 

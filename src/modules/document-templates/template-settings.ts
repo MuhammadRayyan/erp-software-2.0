@@ -77,14 +77,9 @@ export const templateSettingsSchema = z.object({
   showCustomFields: z.boolean().default(true),
   showPageNumbers: z.boolean().default(true),
 
-  // Payment, Bank & Remittance Box
+  // Bank details: printed from Banking → Accounts (bank-details.ts); the template only shows them and adds a note.
   showPaymentInstructions: z.boolean().default(false),
   paymentInstructions: z.string().max(1000).optional().default(""),
-  bankName: z.string().max(100).optional().default(""),
-  bankAccountName: z.string().max(100).optional().default(""),
-  bankAccountNumber: z.string().max(50).optional().default(""),
-  bankIban: z.string().max(50).optional().default(""),
-  bankSwiftBic: z.string().max(30).optional().default(""),
 
   // Signatures & Stamps (Single & Dual)
   showSignatureBlock: z.boolean().default(false),
@@ -161,11 +156,6 @@ export const defaultSettings: TemplateSettings = {
   showPageNumbers: true,
   showPaymentInstructions: false,
   paymentInstructions: "",
-  bankName: "",
-  bankAccountName: "",
-  bankAccountNumber: "",
-  bankIban: "",
-  bankSwiftBic: "",
   showSignatureBlock: false,
   signatureLayout: "single",
   signatureLabel: "Authorized Signatory",

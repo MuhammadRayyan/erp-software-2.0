@@ -60,6 +60,7 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
           <div className="space-y-1.5"><Label htmlFor="bankName">Bank name {optional}</Label><Input id="bankName" {...register("bankName")} /></div>
           <div className="space-y-1.5"><Label htmlFor="accountNumberMasked">Account number {optional}</Label><Input id="accountNumberMasked" {...register("accountNumberMasked")} /></div>
           <div className="space-y-1.5"><Label htmlFor="iban" required>IBAN</Label><Input id="iban" {...register("iban")} {...fieldErrorProps("iban", errors.iban)} /><FieldError name="iban" message={errors.iban?.message} /></div>
+          <div className="space-y-1.5"><Label htmlFor="swiftBic">SWIFT/BIC {optional}</Label><Input id="swiftBic" {...register("swiftBic")} {...fieldErrorProps("swiftBic", errors.swiftBic)} /><FieldError name="swiftBic" message={errors.swiftBic?.message} /></div>
         </>
       )}
       <div className="space-y-1.5"><Label htmlFor="currencyCode" required={!currencyLocked}>Currency</Label>{currencyLocked
