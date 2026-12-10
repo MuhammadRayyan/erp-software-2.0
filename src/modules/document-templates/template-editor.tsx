@@ -23,9 +23,11 @@ import {
   PenTool,
   Sliders,
   Type,
+  ChevronDown,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -173,6 +175,58 @@ function totalImageBytes(settings: TemplateSettings): number {
 
 type TabKey = (typeof TAB_KEYS)[number];
 
+/** Starting points: set layout, colours and blocks in one go; wording is kept unless the preset is about wording. */
+const STARTER_PRESETS: {
+  key: string;
+  label: string;
+  description: string;
+  icon: typeof Building2;
+  letterhead?: TemplateSettings["letterheadMode"];
+  settings: Partial<TemplateSettings>;
+}[] = [
+  {
+    key: "executive",
+    label: "Executive corporate",
+    description: "Navy, dual signatures and bank details",
+    icon: Building2,
+    settings: {
+      templateType: "modern", primaryColor: "#1e3a8a", letterheadMode: "digital", hideDigitalHeader: false, hideDigitalFooter: false,
+      marginTop: 40, marginBottom: 40, marginLeft: 40, marginRight: 40, showSignatureBlock: true, signatureLayout: "dual",
+      secondarySignatureLabel: "Prepared By", signatureLabel: "Authorized Signatory", showPaymentInstructions: true,
+    },
+  },
+  {
+    key: "clean",
+    label: "Clean modern",
+    description: "Slate accents, balanced borders",
+    icon: Sparkles,
+    settings: {
+      templateType: "modern", primaryColor: "#334155", letterheadMode: "digital", hideDigitalHeader: false, hideDigitalFooter: false,
+      marginTop: 36, marginBottom: 36, marginLeft: 36, marginRight: 36, showSignatureBlock: true, signatureLayout: "single", signatureLabel: "Authorized Signatory",
+    },
+  },
+  {
+    key: "preprinted",
+    label: "Pre-printed paper",
+    description: "For paper with your letterhead already printed",
+    icon: Printer,
+    letterhead: "preprinted",
+    settings: { templateType: "classic", marginTop: 120, marginBottom: 80, marginLeft: 40, marginRight: 40, showSignatureBlock: true, signatureLayout: "single" },
+  },
+  {
+    key: "service",
+    label: "Service and consulting",
+    description: "Columns named Hours and Hourly rate",
+    icon: Briefcase,
+    settings: {
+      templateType: "minimal", primaryColor: "#4f46e5", letterheadMode: "digital", customDescriptionLabel: "Scope of Work / Service",
+      customQuantityLabel: "Hours", customUnitPriceLabel: "Hourly Rate", customAmountLabel: "Line Total", customTotalLabel: "Total Amount Due",
+      showSignatureBlock: true, signatureLayout: "single",
+    },
+  },
+];
+
+
 export function TemplateEditor({
   businessId,
   templateId,
@@ -180,6 +234,7 @@ export function TemplateEditor({
   initialSettings,
   previewTypes,
   profileLogoUrl = "",
+  toolbarStart,
 }: {
   businessId: string;
   templateId: string;
@@ -190,6 +245,8 @@ export function TemplateEditor({
   previewTypes: string[];
   /** The business profile logo, used on PDFs when no logo is uploaded here. */
   profileLogoUrl?: string;
+  /** Shown first in the toolbar (where the template is used). */
+  toolbarStart?: React.ReactNode;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -427,24 +484,18 @@ export function TemplateEditor({
 
   return (
     <div className="space-y-6">
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface p-4 shadow-xs">
-        <div>
-          <h2 className="text-base font-semibold text-foreground">Editing: {templateName}</h2>
-          <p className="text-xs text-muted-foreground">
-            {dirty ? "You have unsaved changes. The preview shows them." : "Changes show in the preview straight away."}
-          </p>
-        </div>
-
+      {/* One toolbar: where the template is used, which document the preview and wording are for, presets, save */}
+      <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface/95 px-3 py-2.5 shadow-xs backdrop-blur">
+        {toolbarStart}
         {previewTypes.length > 1 ? (
-          <div className="flex items-center gap-2">
-            <Label htmlFor="template-preview-type" className="text-xs text-muted-foreground">
-              Preview and wording for
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="template-preview-type" className="whitespace-nowrap text-xs text-muted-foreground">
+              Preview as
             </Label>
             <Select
               id="template-preview-type"
               size="sm"
-              className="min-w-44"
+              className="min-w-40"
               options={previewTypes.map((type) => ({ value: type, label: TYPE_LABELS[type] ?? type }))}
               value={documentType}
               onValueChange={(next) => next && switchDocumentType(next)}
@@ -453,11 +504,39 @@ export function TemplateEditor({
           </div>
         ) : null}
 
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={handleReset}>
-            <RotateCcw className="size-3.5 text-muted-foreground" />
-            Built-in design
-          </Button>
+        <div className="ml-auto flex items-center gap-2">
+          {dirty ? <span className="hidden text-xs text-muted-foreground sm:inline">Unsaved changes</span> : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="gap-1.5">
+                <Sparkles className="size-3.5 text-muted-foreground" />
+                Presets
+                <ChevronDown className="size-3.5 text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+              {STARTER_PRESETS.map((preset) => (
+                <DropdownMenuItem
+                  key={preset.key}
+                  onSelect={() => {
+                    if (preset.letterhead) switchLetterhead(preset.letterhead);
+                    applyStarterPreset((prev) => ({ ...prev, ...preset.settings }));
+                  }}
+                  className="items-start"
+                >
+                  <preset.icon className="mt-0.5 size-4" />
+                  <span>
+                    <span className="block text-sm font-medium">{preset.label}</span>
+                    <span className="block text-xs text-muted-foreground">{preset.description}</span>
+                  </span>
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={handleReset}>
+                <RotateCcw className="size-4" /> Reset to the built-in design
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {dirty ? (
             <Button press
               variant="secondary"
@@ -475,136 +554,6 @@ export function TemplateEditor({
             {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
             Save template
           </Button>
-        </div>
-      </div>
-
-      {/* 1-Click Starter Presets Bar */}
-      <div className="rounded-xl border border-border bg-surface-muted/30 p-3.5">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-            <Sparkles className="size-3.5 text-primary" />
-            Starting points
-          </span>
-          <span className="text-[11px] text-muted-foreground">Sets layout and colours; your wording is kept</span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <button
-            type="button"
-            onClick={() =>
-              applyStarterPreset((prev) => ({
-                ...prev,
-                templateType: "modern",
-                primaryColor: "#1e3a8a",
-                letterheadMode: "digital",
-                hideDigitalHeader: false,
-                hideDigitalFooter: false,
-                marginTop: 40,
-                marginBottom: 40,
-                marginLeft: 40,
-                marginRight: 40,
-                showSignatureBlock: true,
-                signatureLayout: "dual",
-                secondarySignatureLabel: "Prepared By",
-                signatureLabel: "Authorized Signatory",
-                showPaymentInstructions: true,
-              }))
-            }
-            className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
-          >
-            <div className="rounded-md bg-info/10 p-2 text-info group-hover:scale-105 transition-transform">
-              <Building2 className="size-4" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-foreground">Executive corporate</p>
-              <p className="text-[11px] text-muted-foreground line-clamp-1">Navy, dual signatures & bank details</p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              applyStarterPreset((prev) => ({
-                ...prev,
-                templateType: "modern",
-                primaryColor: "#334155",
-                letterheadMode: "digital",
-                hideDigitalHeader: false,
-                hideDigitalFooter: false,
-                marginTop: 36,
-                marginBottom: 36,
-                marginLeft: 36,
-                marginRight: 36,
-                showSignatureBlock: true,
-                signatureLayout: "single",
-                signatureLabel: "Authorized Signatory",
-              }))
-            }
-            className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
-          >
-            <div className="rounded-md bg-foreground/10 p-2 text-foreground group-hover:scale-105 transition-transform">
-              <Sparkles className="size-4" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-foreground">Clean modern</p>
-              <p className="text-[11px] text-muted-foreground line-clamp-1">Slate accents, balanced borders</p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              {
-                switchLetterhead("preprinted");
-                applyStarterPreset((prev) => ({
-                  ...prev,
-                  templateType: "classic",
-                  marginTop: 120,
-                  marginBottom: 80,
-                  marginLeft: 40,
-                  marginRight: 40,
-                  showSignatureBlock: true,
-                  signatureLayout: "single",
-                }));
-              }
-            }
-            className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
-          >
-            <div className="rounded-md bg-warning/10 p-2 text-warning group-hover:scale-105 transition-transform">
-              <Printer className="size-4" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-foreground">Pre-printed paper</p>
-              <p className="text-[11px] text-muted-foreground line-clamp-1">For paper with your letterhead already printed</p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              applyStarterPreset((prev) => ({
-                ...prev,
-                templateType: "minimal",
-                primaryColor: "#4f46e5",
-                letterheadMode: "digital",
-                customDescriptionLabel: "Scope of Work / Service",
-                customQuantityLabel: "Hours",
-                customUnitPriceLabel: "Hourly Rate",
-                customAmountLabel: "Line Total",
-                customTotalLabel: "Total Amount Due",
-                showSignatureBlock: true,
-                signatureLayout: "single",
-              }))
-            }
-            className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-left hover:border-primary hover:bg-primary/5 transition-all group"
-          >
-            <div className="rounded-md bg-primary/10 p-2 text-primary group-hover:scale-105 transition-transform">
-              <Briefcase className="size-4" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-foreground">Service & consulting</p>
-              <p className="text-[11px] text-muted-foreground line-clamp-1">Columns named Hours and Hourly rate</p>
-            </div>
-          </button>
         </div>
       </div>
 

@@ -4,6 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
+import { ChevronDown } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { setTemplateDocumentTypesAction } from "../actions";
@@ -63,12 +66,18 @@ export function TemplateUsage({
     if (!(await save(next))) setTypes(previous);
   }
 
+  const summary = types.length && mode === "some" ? types.map((t) => TYPE_LABELS[t] ?? t).join(", ") : "All documents";
+
   return (
-    <section aria-labelledby="template-usage-heading" className="mb-6 rounded-xl border border-border bg-surface p-4 shadow-xs">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 id="template-usage-heading" className="text-sm font-semibold text-foreground">
-          Used for
-        </h2>
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="secondary" size="sm" className="max-w-80 gap-1.5" aria-label={`Used for: ${summary}`}>
+          <span className="text-muted-foreground">Used for</span>
+          <span className="truncate font-medium">{summary}</span>
+          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[22rem] space-y-3 p-3">
         <SegmentedControl
           ariaLabel="Used for"
           value={mode}
@@ -80,20 +89,20 @@ export function TemplateUsage({
             { value: "some", label: "Only some documents" },
           ]}
         />
-      </div>
-      {mode === "some" ? (
-        <div className="mt-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          {documentTypes.map((type) => (
-            <CheckboxField
-              key={type}
-              label={TYPE_LABELS[type] ?? type}
-              checked={types.includes(type)}
-              disabled={!canEdit || pending}
-              onCheckedChange={(checked) => void toggle(type, checked === true)}
-            />
-          ))}
-        </div>
-      ) : null}
-    </section>
+        {mode === "some" ? (
+          <div className="grid grid-cols-2 gap-2">
+            {documentTypes.map((type) => (
+              <CheckboxField
+                key={type}
+                label={TYPE_LABELS[type] ?? type}
+                checked={types.includes(type)}
+                disabled={!canEdit || pending}
+                onCheckedChange={(checked) => void toggle(type, checked === true)}
+              />
+            ))}
+          </div>
+        ) : null}
+      </PopoverContent>
+    </Popover>
   );
 }

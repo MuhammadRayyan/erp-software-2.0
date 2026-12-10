@@ -24,7 +24,6 @@ export default async function EditDocumentTemplatePage({ params }: { params: Pro
 
   return (
     <SettingsShell businessId={businessId} title={template.name} maxWidth="max-w-7xl" backHref={listHref} backLabel="PDF templates">
-      <TemplateUsage businessId={businessId} templateId={template.id} documentTypes={allTypes} selected={template.documentTypes} />
       <TemplateEditor
         key={template.id}
         businessId={businessId}
@@ -33,6 +32,7 @@ export default async function EditDocumentTemplatePage({ params }: { params: Pro
         initialSettings={template.settings}
         previewTypes={previewTypes}
         profileLogoUrl={getBusinessProfile(businessId, user.id).logoUrl}
+        toolbarStart={<TemplateUsage businessId={businessId} templateId={template.id} documentTypes={allTypes} selected={template.documentTypes} />}
       />
     </SettingsShell>
   );
