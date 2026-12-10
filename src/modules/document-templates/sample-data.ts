@@ -1,6 +1,6 @@
 import { formatMajorMoney } from "@/core/format";
 import type { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
-import type { DocumentTemplateData } from "./types";
+import type { DocumentTemplateData, PrintedBankDetails } from "./types";
 
 /** Example document data for template previews (the business's own name, address and logo). */
 export function getSampleData(
@@ -8,6 +8,8 @@ export function getSampleData(
   businessName: string,
   profile: ReturnType<typeof getBusinessProfile>,
   currency = "AED",
+  /** The business's real bank account (bank-details.ts), so previews show what documents print. */
+  bank?: PrintedBankDetails,
 ): DocumentTemplateData & { invoiceTitle: string; customerLabel: string } {
   const titleMap: Record<string, string> = {
     "sales-invoice": "INVOICE",
@@ -66,6 +68,7 @@ export function getSampleData(
     companyPhone: companyPhone || "+971 4 123 4567",
     sellerTrn: sellerTrn || "100234567800003",
     logoUrl,
+    bank,
     invoiceTitle: title,
     customerLabel: partyLabel,
     invoiceNumber: "DOC-2026-0042",

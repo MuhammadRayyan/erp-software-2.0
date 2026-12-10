@@ -180,6 +180,17 @@ const BLOCK_FIELDS: Record<string, { label: string; fields: Fields; defaultProps
     },
     defaultProps: { placement: "above", headingStyle: "bar", headerColor: "", headerTextColor: "#ffffff", borders: "grid", zebra: false },
   },
+  BankDetails: {
+    label: "Bank details",
+    fields: {
+      title: { type: "text", label: "Heading" },
+      headingStyle: { type: "radio", label: "Heading style", options: [{ label: "Bar", value: "bar" }, { label: "Underline", value: "underline" }, { label: "Plain", value: "plain" }] },
+      color: colorField("Heading colour"),
+      box: { type: "radio", label: "Border", options: [{ label: "Box", value: "border" }, { label: "None", value: "none" }] },
+      labelStyle: labelStyleField,
+    },
+    defaultProps: { title: "", headingStyle: "underline", color: "", box: "none", labelStyle: "table" },
+  },
   Terms: {
     label: "Terms and conditions",
     fields: {
@@ -256,7 +267,7 @@ function buildConfig(): Config {
       page: { title: "Rows", components: ["HeaderRow", "DetailsRow", "Columns", "FooterRow", "Spacer"] },
       header: { title: "Header", components: ["Logo", "CompanyDetails", "CompanyBox", "DocumentTitle", "DocumentDetails"] },
       parties: { title: "Customer and details", components: ["Party", "Subject", "CustomFields"] },
-      body: { title: "Body", components: ["Sections", "LineItems", "Totals", "Terms"] },
+      body: { title: "Body", components: ["Sections", "LineItems", "Totals", "BankDetails", "Terms"] },
       other: { title: "Other", components: ["Text", "Signature"] },
     },
     root: {

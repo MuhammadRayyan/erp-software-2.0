@@ -171,6 +171,20 @@ const party: BlockRenderer = (props, ctx) => {
   return `<div class="${boxed ? "l-box" : ""}">${heading(title, props.headingStyle ?? "bar", color)}<div class="${boxed ? "l-pad" : ""}"><div class="l-strong">${escapeHtml(data.customerName)}</div>${labelRows(rows, props.labelStyle)}</div></div>`;
 };
 
+/** Where to pay: always the bank account from Banking → Accounts (bank-details.ts), plus the template's payment note. */
+const bankDetails: BlockRenderer = (props, ctx) => {
+  const bank = ctx.data.bank;
+  const note = str(ctx.settings.paymentInstructions).trim();
+  if (!bank && !note) return `<div class="l-empty">Bank details (add a bank account with an IBAN in Banking → Accounts)</div>`;
+  const color = safeColor(props.color, accent(ctx));
+  const rows: [string, string | undefined][] = bank
+    ? [["Bank", bank.bankName], ["Account name", bank.accountName], ["Account no.", bank.accountNumber], ["IBAN", bank.iban], ["SWIFT/BIC", bank.swiftBic]]
+    : [];
+  const boxed = props.box === "border";
+  const title = str(props.title).trim() || "Bank details";
+  return `<div class="${boxed ? "l-box" : ""}">${heading(title, props.headingStyle ?? "underline", color)}<div class="${boxed ? "l-pad" : ""}">${labelRows(rows, props.labelStyle)}${note ? `<div style="margin-top:4px">${lines(note)}</div>` : ""}</div></div>`;
+};
+
 const subject: BlockRenderer = (props, ctx) => {
   if (!ctx.data.subject) return `<div class="l-empty">Subject (empty on this document)</div>`;
   const label = ctx.data.subjectLabel || str(props.label, "Subject");
@@ -339,6 +353,7 @@ export const LAYOUT_BLOCKS: Record<string, BlockRenderer> = {
   Totals: totals,
   Sections: sections,
   Terms: terms,
+  BankDetails: bankDetails,
   CustomFields: customFields,
   Text: text,
   Signature: signature,

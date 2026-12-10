@@ -1076,7 +1076,7 @@ export function TemplateEditor({
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                     <CreditCard className="size-4 text-primary" />
-                    Structured bank details & remittance
+                    Bank details
                   </h3>
                   <label htmlFor="tpl-showPaymentInstructions" className="flex items-center gap-2 text-xs cursor-pointer">
                     <Checkbox
@@ -1084,72 +1084,22 @@ export function TemplateEditor({
                       checked={settings.showPaymentInstructions}
                       onCheckedChange={(checked) => update("showPaymentInstructions", checked === true)}
                     />
-                    Enable
+                    Show
                   </label>
                 </div>
 
                 {settings.showPaymentInstructions && (
                   <div className="mt-3 space-y-3 pt-3 border-t border-border">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label className="text-xs">Bank name</Label>
-                        <Input
-                          value={settings.bankName ?? ""}
-                          onChange={(e) => update("bankName", e.target.value)}
-                          placeholder="e.g. Emirates NBD"
-                          className="text-xs"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <Label className="text-xs">Account name</Label>
-                        <Input
-                          value={settings.bankAccountName ?? ""}
-                          onChange={(e) => update("bankAccountName", e.target.value)}
-                          placeholder="e.g. Acme Corp LLC"
-                          className="text-xs"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <Label className="text-xs">Account number</Label>
-                        <Input
-                          value={settings.bankAccountNumber ?? ""}
-                          onChange={(e) => update("bankAccountNumber", e.target.value)}
-                          placeholder="1234567890"
-                          className="text-xs"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <Label className="text-xs">SWIFT / BIC code</Label>
-                        <Input
-                          value={settings.bankSwiftBic ?? ""}
-                          onChange={(e) => update("bankSwiftBic", e.target.value)}
-                          placeholder="EBILAEADXXX"
-                          className="text-xs"
-                        />
-                      </div>
-
-                      <div className="space-y-1 col-span-2">
-                        <Label className="text-xs">IBAN</Label>
-                        <Input
-                          value={settings.bankIban ?? ""}
-                          onChange={(e) => update("bankIban", e.target.value)}
-                          placeholder="AE070331234567890123456"
-                          className="text-xs font-mono"
-                        />
-                      </div>
-                    </div>
-
+                    <p className="text-xs text-muted-foreground">
+                      Invoices, quotes and orders print the bank account from Banking → Accounts: the invoice&apos;s payment bank account, else the default in Settings → E-invoicing, else the main bank account.
+                    </p>
                     <div className="space-y-1">
-                      <Label htmlFor="paymentInstructions" className="text-xs">Additional remittance notes / terms</Label>
+                      <Label htmlFor="paymentInstructions" className="text-xs">Payment note</Label>
                       <textarea
                         id="paymentInstructions"
                         rows={2}
                         value={settings.paymentInstructions ?? ""}
                         onChange={(e) => update("paymentInstructions", e.target.value)}
-                        placeholder="Please quote invoice number on transfer reference."
                         className="w-full rounded-md border border-border bg-surface px-3 py-2 text-xs"
                       />
                     </div>

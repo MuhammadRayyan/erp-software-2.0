@@ -4,6 +4,19 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-10 (Bank details on PDFs come from Banking — business schema v68)
+
+- **PDFs print bank details from a bank account in Banking → Accounts, never from a template.** Templates no longer have bank name, account name, account number, IBAN or SWIFT fields, so nobody can type other bank details onto a document.
+  - The bank account used: the invoice's payment bank account, else the default payment bank account (Settings → E-invoicing), else the bank account on the main bank ledger. Nothing prints if that account has no IBAN.
+  - The account name is the business's legal name; posted invoices use the name frozen when they were posted.
+  - Sales invoices, quotes and orders print them. Purchase documents, credit notes and delivery notes do not.
+  - The template keeps a *Show* switch and a *Payment note* (for example "Quote the invoice number").
+  - Template previews show the business's real bank account.
+- **Bank accounts have a SWIFT/BIC field** (optional, 8 or 11 characters), printed with the IBAN.
+- **Bank details in Blocks (beta) and Designer (beta)**: a *Bank details* block, and a Designer part that is hidden until you show it.
+- **v68 migration**: adds `bank_accounts.swift_bic`. A SWIFT typed on a template is kept on the bank account with the same IBAN. The typed bank details are then removed from every template.
+- Customer and business details (name, address, TRN, contact) were already printed from the customer record and the business profile; templates only show or hide them.
+
 ## 2026-12-09 (Shared PDF templates — business schema v67)
 
 Step 1 of the PDF template plan (`reports/PDF templates — restart plan and sample analysis.md`, local).

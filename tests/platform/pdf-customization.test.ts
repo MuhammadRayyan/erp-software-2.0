@@ -125,18 +125,19 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     assert.equal(result.pdf.subarray(0, 4).toString(), "%PDF");
   });
 
-  await t.test("3. Dual Signatures & Structured Bank Remittance Details", async () => {
+  await t.test("3. Dual signatures; bank details come from the system bank account, never the template", async () => {
     const dummySignature = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
+    const { getDocumentViewData } = await import("../../src/modules/document-templates/document-data-extractor");
+    const { sqlite } = getBusinessDb(businessId, userId);
 
+    // Typed bank details on a template are dropped; only the switch and the note are kept.
     saveTemplateSettings(businessId, userId, "sales-invoice", {
       templateType: "minimal",
       letterheadMode: "digital",
       showPaymentInstructions: true,
-      bankName: "First Abu Dhabi Bank (FAB)",
-      bankAccountName: "Apex Corporate Technologies LLC",
-      bankAccountNumber: "1098765432100",
-      bankIban: "AE070331234567890123456",
-      bankSwiftBic: "FABAAEADXXX",
+      bankName: "Typed Bank",
+      bankIban: "AE000000000000000000000",
       paymentInstructions: "Please reference invoice number in all wire remittances.",
       showSignatureBlock: true,
       signatureLayout: "dual",
@@ -144,23 +145,31 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
       secondarySignatureImageUrl: dummySignature,
       signatureLabel: "Authorized Signatory: Managing Director",
       signatureImageUrl: dummySignature,
-    });
-
+    } as never);
     const settings = getTemplateSettings(businessId, userId, "sales-invoice");
     assert.equal(settings.signatureLayout, "dual");
-    assert.equal(settings.bankName, "First Abu Dhabi Bank (FAB)");
-    assert.equal(settings.bankIban, "AE070331234567890123456");
-    assert.equal(settings.secondarySignatureLabel, "Prepared By: Accounts Dept");
+    assert.equal("bankIban" in settings, false);
+    assert.equal(settings.paymentInstructions, "Please reference invoice number in all wire remittances.");
 
-    const result = await generateDocumentPdf(
-      businessId,
-      userId,
-      "Apex Group LLC",
-      "AED",
-      "sales-invoice",
-      invoiceId,
-    );
+    // The invoice's payment bank account prints, with the business's legal name as the account holder.
+    const bankId = saveBankAccount(businessId, userId, {
+      name: "FAB current", bankName: "First Abu Dhabi Bank", accountNumberMasked: "1098765432100",
+      iban: "AE070331234567890123456", swiftBic: "fabaaead", currencyCode: "AED",
+    });
+    sqlite.prepare("UPDATE sales_invoices SET payment_bank_account_id = ? WHERE id = ?").run(bankId, invoiceId);
+    const view = getDocumentViewData(businessId, userId, "Apex Group LLC", "AED", "sales-invoice", invoiceId);
+    assert.equal(view.data.bank?.bankName, "First Abu Dhabi Bank");
+    assert.equal(view.data.bank?.iban, "AE07 0331 2345 6789 0123 456");
+    assert.equal(view.data.bank?.swiftBic, "FABAAEAD");
+    assert.equal(view.data.bank?.accountNumber, "1098765432100");
+    assert.ok(view.data.bank?.accountName);
 
+    // Without a payment bank account on the invoice, the default payment bank account (e-invoicing settings) prints.
+    sqlite.prepare("UPDATE sales_invoices SET payment_bank_account_id = NULL WHERE id = ?").run(invoiceId);
+    sqlite.prepare("INSERT INTO business_einvoice_settings (id, default_payment_bank_account_id, created_at, updated_at) VALUES ('default', ?, datetime('now'), datetime('now')) ON CONFLICT(id) DO UPDATE SET default_payment_bank_account_id = excluded.default_payment_bank_account_id").run(bankId);
+    assert.equal(getDocumentViewData(businessId, userId, "Apex Group LLC", "AED", "sales-invoice", invoiceId).data.bank?.bankName, "First Abu Dhabi Bank");
+
+    const result = await generateDocumentPdf(businessId, userId, "Apex Group LLC", "AED", "sales-invoice", invoiceId);
     assert.ok(result.pdf.byteLength > 1000);
     assert.equal(result.pdf.subarray(0, 4).toString(), "%PDF");
   });

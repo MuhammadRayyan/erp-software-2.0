@@ -346,40 +346,40 @@ export function DocumentPaperSheet({
         <PaperContentSections sections={data.contentSections} placement="below" color={primaryColor} />
 
         {/* Structured Bank & Remittance Box */}
-        {settings.showPaymentInstructions && (
+        {settings.showPaymentInstructions && (data.bank || settings.paymentInstructions) && (
           <div className="my-3 p-4 rounded-md border border-slate-200 bg-slate-50/70 text-xs">
             <p className="font-bold uppercase tracking-wider text-[11px] mb-2" style={{ color: primaryColor }}>
               Payment & Bank Remittance
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5">
-              {settings.bankName && (
+              {data.bank?.bankName && (
                 <div className="flex gap-2">
                   <span className="text-slate-400 w-24 shrink-0">Bank Name:</span>
-                  <span className="font-semibold text-slate-800">{settings.bankName}</span>
+                  <span className="font-semibold text-slate-800">{data.bank?.bankName}</span>
                 </div>
               )}
-              {settings.bankAccountName && (
+              {data.bank?.accountName && (
                 <div className="flex gap-2">
                   <span className="text-slate-400 w-24 shrink-0">Account Name:</span>
-                  <span className="font-medium text-slate-800">{settings.bankAccountName}</span>
+                  <span className="font-medium text-slate-800">{data.bank?.accountName}</span>
                 </div>
               )}
-              {settings.bankAccountNumber && (
+              {data.bank?.accountNumber && (
                 <div className="flex gap-2">
                   <span className="text-slate-400 w-24 shrink-0">Account No:</span>
-                  <span className="font-mono text-slate-800">{settings.bankAccountNumber}</span>
+                  <span className="font-mono text-slate-800">{data.bank?.accountNumber}</span>
                 </div>
               )}
-              {settings.bankIban && (
+              {data.bank?.iban && (
                 <div className="flex gap-2">
                   <span className="text-slate-400 w-24 shrink-0">IBAN:</span>
-                  <span className="font-mono font-bold text-slate-900">{settings.bankIban}</span>
+                  <span className="font-mono font-bold text-slate-900">{data.bank?.iban}</span>
                 </div>
               )}
-              {settings.bankSwiftBic && (
+              {data.bank?.swiftBic && (
                 <div className="flex gap-2">
                   <span className="text-slate-400 w-24 shrink-0">SWIFT / BIC:</span>
-                  <span className="font-mono text-slate-800">{settings.bankSwiftBic}</span>
+                  <span className="font-mono text-slate-800">{data.bank?.swiftBic}</span>
                 </div>
               )}
             </div>
