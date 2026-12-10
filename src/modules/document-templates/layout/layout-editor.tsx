@@ -191,8 +191,8 @@ const BLOCK_FIELDS: Record<string, { label: string; fields: Fields; defaultProps
   },
   Text: {
     label: "Text",
-    fields: { text: { type: "textarea", label: "Text" }, bold: yesNo("Bold"), align: alignField },
-    defaultProps: { text: "Thank you for your business.", bold: false, align: "left" },
+    fields: { text: { type: "textarea", label: "Text" }, bold: yesNo("Bold"), boxed: yesNo("Box around it"), align: alignField },
+    defaultProps: { text: "Thank you for your business.", bold: false, boxed: false, align: "left" },
   },
   Signature: { label: "Signature", fields: { label: { type: "text", label: "Label" }, align: alignField }, defaultProps: { label: "", align: "right" } },
   Spacer: { label: "Space or line", fields: { size: sizeField("Space"), line: yesNo("Line") }, defaultProps: { size: "medium", line: false } },

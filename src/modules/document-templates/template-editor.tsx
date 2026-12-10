@@ -46,7 +46,7 @@ import { saveDocumentTemplateSettingsAction } from "./actions";
 import dynamic from "next/dynamic";
 import { resolveDocumentVariant } from "./document-variant";
 import { STARTING_LAYOUT, type LayoutData } from "./layout/layout-html";
-import { parseDesign } from "./layout/design";
+import { DESIGN_PRESETS, designToLayout, parseDesign } from "./layout/design";
 import type { DocumentTemplateData } from "./types";
 
 // Puck loads only for Layout (beta) templates.
@@ -468,6 +468,35 @@ export function TemplateEditor({
     }
   }
 
+  // Blocks (beta): the editor reads its page once, so a new page remounts it.
+  const [layoutKey, setLayoutKey] = useState(0);
+  function startLayoutFrom(label: string, layout: LayoutData, primaryColor?: string) {
+    ask({
+      title: `Start from ${label}?`,
+      description: "The blocks on the page are replaced. Nothing changes until you save.",
+      confirmLabel: "Replace the page",
+      tone: "warning",
+      onConfirm: () => {
+        setSettings((prev) => ({ ...prev, layout: layout as TemplateSettings["layout"], ...(primaryColor ? { primaryColor } : {}) }));
+        if (primaryColor) setColorDraft(primaryColor);
+        setLayoutKey((key) => key + 1);
+      },
+    });
+  }
+
+  /** Designer → Blocks: the same page as free blocks. The design is kept, so switching back restores it. */
+  function editAsBlocks() {
+    ask({
+      title: "Edit this design as blocks?",
+      description: "The page opens in Blocks (beta), where you can drag and change every block. Changes made there do not come back to the designer.",
+      confirmLabel: "Edit as blocks",
+      onConfirm: () => {
+        setSettings((prev) => ({ ...prev, templateType: "layout", layout: designToLayout(prev.design) as TemplateSettings["layout"] }));
+        setLayoutKey((key) => key + 1);
+      },
+    });
+  }
+
   function handleReset() {
     ask({
       title: `Start from the built-in design?`,
@@ -660,7 +689,7 @@ export function TemplateEditor({
                       key={type}
                       selected={settings.templateType === type}
                       onSelect={() => update("templateType", type)}
-                      title={type === "modern" ? "Modern" : type === "classic" ? "Classic" : type === "minimal" ? "Minimal" : type === "layout" ? "Layout (beta)" : type === "designer" ? "Designer (beta)" : "Custom HTML"}
+                      title={type === "modern" ? "Modern" : type === "classic" ? "Classic" : type === "minimal" ? "Minimal" : type === "layout" ? "Blocks (beta)" : type === "designer" ? "Designer (beta)" : "Custom HTML"}
                       description={
                         type === "modern"
                           ? "Clean and bold"
@@ -1573,6 +1602,31 @@ export function TemplateEditor({
 
         <div className="ml-auto flex items-center gap-2">
           {dirty ? <span className="hidden text-xs text-muted-foreground sm:inline">Unsaved changes</span> : null}
+          {settings.templateType === "designer" ? null : settings.templateType === "layout" ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="gap-1.5">
+                <Sparkles className="size-3.5 text-muted-foreground" />
+                Presets
+                <ChevronDown className="size-3.5 text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+              {DESIGN_PRESETS.map((preset) => (
+                <DropdownMenuItem key={preset.key} onSelect={() => startLayoutFrom(preset.label, designToLayout(preset.design), preset.primaryColor)} className="items-start">
+                  <span>
+                    <span className="block text-sm font-medium">{preset.label}</span>
+                    <span className="block text-xs text-muted-foreground">{preset.description}</span>
+                  </span>
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => startLayoutFrom("the starting layout", STARTING_LAYOUT)}>
+                <RotateCcw className="size-4" /> Starting layout
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          ) : (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="sm" className="gap-1.5">
@@ -1604,6 +1658,7 @@ export function TemplateEditor({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          )}
           {dirty ? (
             <Button press
               variant="secondary"
@@ -1629,6 +1684,7 @@ export function TemplateEditor({
         const context = { data: sample, variant: resolveDocumentVariant(documentType, settings, sample ?? {}), settings };
         return settings.templateType === "layout" ? (
           <LayoutEditor
+            key={layoutKey}
             value={settings.layout ? (settings.layout as unknown as LayoutData) : STARTING_LAYOUT}
             context={context}
             actions={
@@ -1645,6 +1701,7 @@ export function TemplateEditor({
           <TemplateDesigner
             design={parseDesign(settings.design)}
             context={context}
+            onEditAsBlocks={editAsBlocks}
             onDesignChange={(design) => setSettings((prev) => ({ ...prev, design: design as unknown as TemplateSettings["design"] }))}
             onSettingsChange={(patch) => {
               setSettings((prev) => ({ ...prev, ...patch }));

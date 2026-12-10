@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
-import { Copy, Lock, MoreHorizontal, Pencil, Plus, Trash2, Type } from "lucide-react";
+import { Blocks, Copy, FileText, Lock, MoreHorizontal, MousePointerClick, Pencil, Plus, Trash2, Type } from "lucide-react";
+import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/form-error";
@@ -19,7 +20,7 @@ import { createDocumentTemplateAction, deleteDocumentTemplateAction, renameDocum
 import { TYPE_LABELS } from "../template-labels";
 import type { TemplateListEntry } from "../template-service";
 
-const LAYOUT_LABELS: Record<string, string> = { modern: "Modern", classic: "Classic", minimal: "Minimal", "custom-html": "Custom HTML", layout: "Layout (beta)", designer: "Designer (beta)" };
+const LAYOUT_LABELS: Record<string, string> = { modern: "Modern", classic: "Classic", minimal: "Minimal", "custom-html": "Custom HTML", layout: "Blocks (beta)", designer: "Designer (beta)" };
 
 /** "All documents" or the document types a template is used for. */
 function usedForLabel(documentTypes: string[]) {
@@ -31,7 +32,14 @@ function defaultLabel(defaultFor: string[]) {
   return defaultFor.includes("*") ? "Default" : `Default for ${defaultFor.map((type) => (TYPE_LABELS[type] ?? type).toLowerCase()).join(", ")}`;
 }
 
-type DialogState = { kind: "clone"; fromId: string } | { kind: "rename"; template: TemplateListEntry } | null;
+type DialogState = { kind: "new" } | { kind: "clone"; fromId: string } | { kind: "rename"; template: TemplateListEntry } | null;
+type DesignType = "standard" | "designer" | "blocks";
+
+const DESIGN_TYPES: { value: DesignType; title: string; description: string; icon: React.ReactNode }[] = [
+  { value: "standard", title: "Standard", description: "Ready layouts, change colours, wording and options", icon: <FileText className="size-4" /> },
+  { value: "designer", title: "Designer (beta)", description: "Pick a design, click any part to change it", icon: <MousePointerClick className="size-4" /> },
+  { value: "blocks", title: "Blocks (beta)", description: "Drag blocks into rows and columns", icon: <Blocks className="size-4" /> },
+];
 
 /**
  * Settings → PDF templates: the business's templates. The built-in Standard
@@ -44,17 +52,24 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
   const [dialog, setDialog] = useState<DialogState>(null);
   const [name, setName] = useState("");
   const [fromId, setFromId] = useState("");
+  const [designType, setDesignType] = useState<DesignType>("standard");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const editHref = (id: string) => `/b/${businessId}/settings/document-templates/${id}`;
 
-  function startClone(source: TemplateListEntry | null) {
-    const base = source ?? templates.find((t) => t.isBuiltin) ?? templates[0];
-    setFromId(base?.id ?? "");
-    setName(source ? `${source.name} copy` : "");
+  function startNew() {
+    setName("");
+    setDesignType("standard");
     setError("");
-    setDialog({ kind: "clone", fromId: base?.id ?? "" });
+    setDialog({ kind: "new" });
+  }
+
+  function startClone(source: TemplateListEntry) {
+    setFromId(source.id);
+    setName(`${source.name} copy`);
+    setError("");
+    setDialog({ kind: "clone", fromId: source.id });
   }
 
   function startRename(template: TemplateListEntry) {
@@ -68,8 +83,8 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
     if (!dialog) return;
     setBusy(true);
     setError("");
-    if (dialog.kind === "clone") {
-      const result = await createDocumentTemplateAction(businessId, { name, copyFromId: fromId || null });
+    if (dialog.kind !== "rename") {
+      const result = await createDocumentTemplateAction(businessId, dialog.kind === "new" ? { name, designType } : { name, copyFromId: fromId || null });
       setBusy(false);
       if (result.error || !result.id) return setError(result.error ?? "Could not create the template.");
       setDialog(null);
@@ -104,7 +119,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
-        <Button onClick={() => startClone(null)}>
+        <Button onClick={startNew}>
           <Plus className="size-4" /> New template
         </Button>
       </div>
@@ -177,6 +192,24 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
               <FormField label="Name" htmlFor="template-name" required>
                 <Input id="template-name" value={name} maxLength={60} autoFocus onChange={(event) => setName(event.target.value)} />
               </FormField>
+              {dialog?.kind === "new" ? (
+                <div className="space-y-1.5">
+                  <span className="text-sm font-medium text-foreground">Design type</span>
+                  <ChoiceCardGroup ariaLabel="Design type" className="grid-cols-1 gap-2">
+                    {DESIGN_TYPES.map((type) => (
+                      <ChoiceCard
+                        key={type.value}
+                        selected={designType === type.value}
+                        onSelect={() => setDesignType(type.value)}
+                        icon={type.icon}
+                        title={type.title}
+                        description={type.description}
+                        className="p-3"
+                      />
+                    ))}
+                  </ChoiceCardGroup>
+                </div>
+              ) : null}
               {dialog?.kind === "clone" ? (
                 <FormField label="Copy of" htmlFor="template-from">
                   <Select

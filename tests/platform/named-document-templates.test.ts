@@ -295,7 +295,13 @@ test("designer (beta): presets print, parts follow the chosen order, hidden part
   assert.match(html(DESIGN_PRESETS.find((p) => p.key === "totals-in-table")!.design), /<tfoot>.*Total/s);
   // Order and hidden parts.
   const design = parseDesign({ ...DESIGN_PRESETS[0].design, order: ["lines", "header"], hidden: ["subject"] });
-  assert.equal(design.order.length, 9);
+  assert.equal(design.order.length, 10);
+  assert.ok(design.hidden.includes("note"), "a design saved before the note part keeps it hidden");
+  // The note: free text the user shows and places anywhere.
+  const withNote = parseDesign({ ...DESIGN_PRESETS[0].design, order: ["note", ...DESIGN_PRESETS[0].design.order.filter((k) => k !== "note")], hidden: [], note: { text: "Valid for <30> days", boxed: true } });
+  const notePage = html(withNote).split("<body")[1];
+  assert.ok(notePage.indexOf("Valid for &lt;30&gt; days") >= 0 && notePage.indexOf("Valid for") < notePage.indexOf('class="l-title'), "the note prints first, escaped");
+  assert.ok(!html(DESIGN_PRESETS[0].design).includes('class="l-empty">Text'), "a hidden or empty note prints nothing");
   const page = html(design).split("<body")[1];
   assert.ok(page.indexOf('class="l-table') < page.indexOf('class="l-title'), "line items print before the header");
   assert.ok(!page.includes("Leak detection"), "the hidden subject is left out");
@@ -306,4 +312,14 @@ test("designer (beta): presets print, parts follow the chosen order, hidden part
   const { pdf } = await generateDocumentPdf(businessId, adminId, "Demo", "AED", "sales-quote", quoteId);
   assert.equal(Buffer.from(pdf).subarray(0, 5).toString(), "%PDF-");
   templates.deleteDocumentTemplate(businessId, adminId, designer);
+
+  // New templates start in the design type picked in the New template dialog.
+  for (const [designType, templateType] of [["standard", "modern"], ["designer", "designer"], ["blocks", "layout"]] as const) {
+    const id = templates.createDocumentTemplate(businessId, adminId, { name: `New ${designType}`, designType });
+    assert.equal(templates.getDocumentTemplate(businessId, adminId, id)?.settings.templateType, templateType);
+    templates.changeDocumentTemplate(businessId, adminId, "sales-quote", quoteId, id);
+    const made = await generateDocumentPdf(businessId, adminId, "Demo", "AED", "sales-quote", quoteId);
+    assert.equal(Buffer.from(made.pdf).subarray(0, 5).toString(), "%PDF-", designType);
+    templates.deleteDocumentTemplate(businessId, adminId, id);
+  }
 });

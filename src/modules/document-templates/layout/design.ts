@@ -8,7 +8,7 @@
  */
 import { block, type LayoutData, type LayoutItem } from "./layout-html";
 
-const PART_KEYS = ["header", "parties", "subject", "sectionsAbove", "lines", "totals", "sectionsBelow", "terms", "footer"] as const;
+const PART_KEYS = ["header", "parties", "subject", "sectionsAbove", "lines", "totals", "sectionsBelow", "terms", "note", "footer"] as const;
 export type PartKey = (typeof PART_KEYS)[number];
 
 export const PART_LABELS: Record<PartKey, string> = {
@@ -20,6 +20,7 @@ export const PART_LABELS: Record<PartKey, string> = {
   totals: "Totals",
   sectionsBelow: "Sections below the lines",
   terms: "Terms and conditions",
+  note: "Note",
   footer: "Signature and footer",
 };
 
@@ -49,13 +50,15 @@ export type Design = {
   lines: TableLook & { numbered: boolean; showUnit: boolean };
   totals: { placement: "box" | "in-table"; width: "half" | "full"; title: string; subtotalLabel: string; taxLabel: string; totalLabel: string; showInWords: boolean; wordsStyle: "bar" | "light" };
   terms: { title: string; headingStyle: "bar" | "plain"; headingColor: string };
+  /** Free text the user places anywhere (hidden until they show it). */
+  note: { text: string; align: "left" | "center" | "right"; boxed: boolean; bold: boolean };
   footer: { arrangement: FooterArrangement; text: string; signatureLabel: string; customerLabel: string };
 };
 
 const BASE: Design = {
   preset: "modern",
   order: [...PART_KEYS],
-  hidden: [],
+  hidden: ["note"],
   header: { arrangement: "logo-left", logoSize: "medium", titleText: "", titleSize: "medium", showCompanyDetails: true },
   parties: { arrangement: "customer", headingStyle: "underline", headingColor: "", box: "none", labelStyle: "table", showEmail: true, showPhone: true },
   subject: { style: "plain" },
@@ -63,6 +66,7 @@ const BASE: Design = {
   lines: { headerColor: "", headerTextColor: "#ffffff", borders: "rows", zebra: false, numbered: true, showUnit: true },
   totals: { placement: "box", width: "half", title: "", subtotalLabel: "", taxLabel: "", totalLabel: "", showInWords: true, wordsStyle: "light" },
   terms: { title: "", headingStyle: "plain", headingColor: "#e5e7eb" },
+  note: { text: "", align: "left", boxed: false, bold: false },
   footer: { arrangement: "signature-right", text: "", signatureLabel: "", customerLabel: "For customer (name and mobile)" },
 };
 
@@ -146,7 +150,11 @@ export function parseDesign(value: unknown): Design {
     ...BASE,
     ...v,
     order: [...order, ...PART_KEYS.filter((k) => !order.includes(k))],
-    hidden: Array.isArray(v.hidden) ? v.hidden.filter((k): k is PartKey => (PART_KEYS as readonly string[]).includes(k)) : [],
+    // A part added after the design was saved (the note) starts hidden.
+    hidden: [...new Set([
+      ...(Array.isArray(v.hidden) ? v.hidden.filter((k): k is PartKey => (PART_KEYS as readonly string[]).includes(k)) : []),
+      ...(order.length ? BASE.hidden.filter((k) => !order.includes(k)) : Array.isArray(v.hidden) ? [] : BASE.hidden),
+    ])],
     header: { ...BASE.header, ...v.header },
     parties: { ...BASE.parties, ...v.parties },
     subject: { ...BASE.subject, ...v.subject },
@@ -154,6 +162,7 @@ export function parseDesign(value: unknown): Design {
     lines: { ...BASE.lines, ...v.lines },
     totals: { ...BASE.totals, ...v.totals },
     terms: { ...BASE.terms, ...v.terms },
+    note: { ...BASE.note, ...v.note },
     footer: { ...BASE.footer, ...v.footer },
   };
 }
@@ -222,6 +231,10 @@ export function partBlocks(design: Design, key: PartKey): LayoutItem[] {
     }
     case "terms":
       return [block("Terms", { title: design.terms.title, headingStyle: design.terms.headingStyle, headingColor: design.terms.headingColor })];
+    case "note": {
+      const n = design.note;
+      return [block("Text", { text: n.text, align: n.align, boxed: n.boxed, bold: n.bold })];
+    }
     case "footer": {
       const f = design.footer;
       const text = f.text ? [block("Text", { text: f.text, align: "left" })] : [];

@@ -373,13 +373,18 @@ export function setTemplateDefault(businessId: string, userId: string, scope: st
 export function createDocumentTemplate(
   businessId: string,
   userId: string,
-  input: { name: string; copyFromId?: string | null; documentTypes?: readonly string[] },
+  input: { name: string; copyFromId?: string | null; documentTypes?: readonly string[]; designType?: "standard" | "designer" | "blocks" },
 ): string {
   assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
   const name = cleanName(input.name);
   const { sqlite } = getBusinessDb(businessId, userId);
   const source = requireRow(sqlite, input.copyFromId || BUILTIN_TEMPLATE_ID);
-  const settings = storedSettings(source);
+  const copied = storedSettings(source);
+  // A new template (not a clone) starts in the editor the user picked.
+  const settings =
+    input.designType === "designer" ? { ...copied, templateType: "designer" as const }
+    : input.designType === "blocks" ? { ...copied, templateType: "layout" as const }
+    : copied;
   const types = input.documentTypes ? cleanTypes(input.documentTypes) : parseTypes(source.document_types);
   const id = randomUUID();
   const now = new Date().toISOString();

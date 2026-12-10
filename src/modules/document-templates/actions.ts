@@ -23,6 +23,7 @@ const typesSchema = z.array(z.string().max(40)).max(20);
 const createTemplateSchema = z.object({
   name: z.string().max(60),
   copyFromId: idSchema.nullable().optional(),
+  designType: z.enum(["standard", "designer", "blocks"]).optional(),
 });
 
 /** Anyone who can open Settings creates templates and changes their own (the service checks who owns one). */

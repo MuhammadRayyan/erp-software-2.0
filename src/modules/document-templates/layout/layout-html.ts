@@ -310,7 +310,8 @@ const text: BlockRenderer = (props) => {
   const value = str(props.text);
   if (!value.trim()) return `<div class="l-empty">Text</div>`;
   const weight = props.bold ? "font-weight:700;" : "";
-  return `<div style="text-align:${align(props.align)};${weight}">${lines(value)}</div>`;
+  const boxed = props.boxed ? "border:1px solid #d1d5db;border-radius:4px;padding:8px 10px;" : "";
+  return `<div style="text-align:${align(props.align)};${weight}${boxed}">${lines(value)}</div>`;
 };
 
 const signature: BlockRenderer = (props, ctx) => {

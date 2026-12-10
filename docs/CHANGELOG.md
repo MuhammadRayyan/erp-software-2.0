@@ -46,6 +46,12 @@ Step 1 of the PDF template plan (`reports/PDF templates — restart plan and sam
   - The outline names rows (Header row, Customer row, Footer row) and their columns (Left, Middle, Right).
   - Selecting a block no longer scrolls the whole settings page.
   - New block: "Your details box".
+- **New template asks for a design type**: *Standard* (the Modern, Classic and Minimal settings), *Designer (beta)* or *Blocks (beta)*. Every business can make all three. *Clone* in a row's menu copies an existing template as before. "Layout (beta)" is now called "Blocks (beta)".
+- **Designer (beta)**:
+  - *Undo* and *Redo* buttons, plus Ctrl+Z and Ctrl+Shift+Z. Each click is one step, and typing in one box counts as one step.
+  - A *Note* part holds free text. It is hidden until you show it, moves like any other part, and can be bold or boxed. Designs saved before keep it hidden.
+  - *Edit as blocks* opens the same page in Blocks (beta) for free editing. The design is kept, so switching the design type back restores it.
+- **Blocks (beta)**: *Presets* starts the page from any of the five Designer designs, or from the starting layout. Text blocks can have a box around them.
 - **Totals inside the line items table**, under the amounts (tax invoice style). Available in Designer (beta) and as a Line items option.
 - The template toolbar stays visible under the app header while scrolling.
 - **Editor toolbar**: *Used for*, *Preview as*, *Presets* (the starting points and *Reset to the built-in design*) and *Save template* sit in one toolbar row.

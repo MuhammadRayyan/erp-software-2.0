@@ -1,8 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Eye, EyeOff } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Blocks, Eye, EyeOff, Redo2, Undo2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
@@ -31,21 +33,83 @@ const PAGE_WIDTH = 794;
 const pt = (value: number | undefined) => `${value ?? 40}pt`;
 
 type Selected = PartKey | "page";
+/** Read only in event handlers (undo steps). */
+const clock = () => Date.now();
+type PageLook = Pick<TemplateSettings, "primaryColor" | "fontName" | "fontSize">;
+type Snapshot = { design: Design; page: PageLook };
 
 export default function TemplateDesigner({
   design,
   context,
-  onDesignChange,
-  onSettingsChange,
+  onDesignChange: applyDesign,
+  onSettingsChange: applySettings,
+  onEditAsBlocks,
 }: {
   design: Design;
   /** Sample document and the template's look (colour, font, logo). */
   context: LayoutContext;
   onDesignChange: (design: Design) => void;
   onSettingsChange: (patch: Partial<TemplateSettings>) => void;
+  /** Turns this design into a Blocks (beta) page for free editing. */
+  onEditAsBlocks?: () => void;
 }) {
   const [selected, setSelected] = useState<Selected>("page");
   const visible = design.order.filter((key) => !design.hidden.includes(key));
+
+  // Undo and redo: one step per click, typing in a box counts as one step.
+  const past = useRef<Snapshot[]>([]);
+  const future = useRef<Snapshot[]>([]);
+  const lastStep = useRef(0);
+  const lastTyped = useRef<Element | null>(null);
+  const [, setSteps] = useState(0);
+  const { primaryColor, fontName, fontSize } = context.settings;
+  const current = (): Snapshot => ({ design, page: { primaryColor, fontName, fontSize } });
+  function remember() {
+    // Typing in one box is one step; every click is its own step.
+    const typing = document.activeElement?.matches("textarea, input:not([type]), input[type=text]") ? document.activeElement : null;
+    const now = clock();
+    if (!typing || typing !== lastTyped.current || now - lastStep.current > 1500) {
+      past.current = [...past.current.slice(-49), current()];
+      future.current = [];
+    }
+    lastStep.current = now;
+    lastTyped.current = typing;
+    setSteps((n) => n + 1);
+  }
+  const onDesignChange = (next: Design) => {
+    remember();
+    applyDesign(next);
+  };
+  const onSettingsChange = (patch: Partial<TemplateSettings>) => {
+    remember();
+    applySettings(patch);
+  };
+  function restore(from: React.RefObject<Snapshot[]>, to: React.RefObject<Snapshot[]>) {
+    const snapshot = from.current.at(-1);
+    if (!snapshot) return;
+    from.current = from.current.slice(0, -1);
+    to.current = [...to.current, current()];
+    lastTyped.current = null;
+    applyDesign(snapshot.design);
+    applySettings(snapshot.page);
+    setSteps((n) => n + 1);
+  }
+  const undo = () => restore(past, future);
+  const redo = () => restore(future, past);
+  const keys = useRef({ undo, redo });
+  keys.current = { undo, redo };
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      event.preventDefault();
+      if (event.shiftKey) keys.current.redo();
+      else keys.current.undo();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const set = <K extends keyof Design>(key: K, value: Partial<Design[K]>) =>
     onDesignChange({ ...design, [key]: { ...(design[key] as object), ...(value as object) } as Design[K] });
@@ -64,7 +128,7 @@ export default function TemplateDesigner({
   function toggleHidden(key: PartKey) {
     const hidden = design.hidden.includes(key) ? design.hidden.filter((k) => k !== key) : [...design.hidden, key];
     onDesignChange({ ...design, hidden });
-    if (!design.hidden.includes(key)) setSelected("page");
+    setSelected(design.hidden.includes(key) ? key : "page");
   }
 
   return (
@@ -74,6 +138,20 @@ export default function TemplateDesigner({
         onSettingsChange({ primaryColor: preset.primaryColor });
         setSelected("page");
       }} />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="ghost" size="sm" className="gap-1.5" onClick={undo} disabled={!past.current.length}>
+          <Undo2 className="size-3.5" /> Undo
+        </Button>
+        <Button variant="ghost" size="sm" className="gap-1.5" onClick={redo} disabled={!future.current.length}>
+          <Redo2 className="size-3.5" /> Redo
+        </Button>
+        {onEditAsBlocks ? (
+          <Button variant="ghost" size="sm" className="ml-auto gap-1.5" onClick={onEditAsBlocks}>
+            <Blocks className="size-3.5" /> Edit as blocks
+          </Button>
+        ) : null}
+      </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="overflow-x-auto rounded-xl bg-surface-muted p-4">
@@ -144,6 +222,7 @@ const designerCss = `
 .d-tools button{display:grid;place-items:center;width:22px;height:22px;border-radius:4px}
 .d-tools button:hover{background:#f3f4f6}.d-tools button:disabled{opacity:.35}
 .d-name{padding:0 6px 0 2px;font-weight:600}
+.d-part[data-part="note"] .l-empty{display:block}
 `;
 
 function PresetGallery({ current, context, onPick }: { current: string; context: LayoutContext; onPick: (preset: (typeof DESIGN_PRESETS)[number]) => void }) {
@@ -416,6 +495,21 @@ function PartOptions({ part, design, set }: { part: PartKey; design: Design; set
             <SegmentedControl ariaLabel="Section headings" size="sm" value={t.headingStyle} onValueChange={(headingStyle) => set("terms", { headingStyle })} options={[{ value: "bar", label: "Bar" }, { value: "plain", label: "Plain" }]} />
           </Field>
           {t.headingStyle === "bar" ? <ColorInput label="Bar colour" value={t.headingColor === "#e5e7eb" ? "" : t.headingColor} fallback="#e5e7eb" onChange={(headingColor) => set("terms", { headingColor: headingColor || "#e5e7eb" })} /> : null}
+        </div>
+      );
+    }
+    case "note": {
+      const n = design.note;
+      return (
+        <div className="space-y-4">
+          <Field label="Text">
+            <Textarea value={n.text} rows={4} maxLength={1000} onChange={(event) => set("note", { text: event.target.value })} />
+          </Field>
+          <Field label="Align">
+            <SegmentedControl ariaLabel="Align" size="sm" value={n.align} onValueChange={(align) => set("note", { align })} options={[{ value: "left", label: "Left" }, { value: "center", label: "Centre" }, { value: "right", label: "Right" }]} />
+          </Field>
+          <Toggle label="Bold" checked={n.bold} onChange={(bold) => set("note", { bold })} />
+          <Toggle label="Box around it" checked={n.boxed} onChange={(boxed) => set("note", { boxed })} />
         </div>
       );
     }
