@@ -274,6 +274,21 @@ test("layout (beta) templates print the document through Chromium, with document
   assert.ok(html.includes(view.data.invoiceNumber));
   assert.doesNotMatch(html, /<script/i);
 
+  // Image settings print only as a whole base64 data URL: anything after it is dropped, not injected.
+  const pixel = "data:image/png;base64,iVBORw0KGgo=";
+  const withImages = (logoUrl: string) => renderLayoutDocument(STARTING_LAYOUT, { data: view.data, variant: view.variant, settings: { ...view.settings, logoUrl, signatureImageUrl: logoUrl } });
+  assert.ok(withImages(pixel).includes(`src="${pixel}"`));
+  const hostile = withImages('data:image/png;base64,x" onerror="alert(1)');
+  assert.doesNotMatch(hostile, /onerror/);
+  // A stored block without props still prints.
+  assert.doesNotThrow(() => renderLayoutDocument({ root: { props: {} }, content: [{ type: "Text" } as never, { type: "Columns" } as never] }, { data: view.data, variant: view.variant, settings: view.settings }));
+
+  // Receipts and other types without blocks print with the standard layout under a Blocks "all documents" default.
+  templates.setTemplateDefault(businessId, adminId, "*", layoutTemplate);
+  assert.equal(templates.getTemplateSettings(businessId, adminId, "customer-receipt").templateType, "modern");
+  assert.equal(templates.getTemplateSettings(businessId, adminId, "sales-quote").templateType, "layout");
+  templates.setTemplateDefault(businessId, adminId, "*", templates.BUILTIN_TEMPLATE_ID);
+
   const { pdf } = await generateDocumentPdf(businessId, adminId, "Demo", "AED", "sales-quote", quoteId);
   assert.equal(Buffer.from(pdf).subarray(0, 5).toString(), "%PDF-");
   templates.deleteDocumentTemplate(businessId, adminId, layoutTemplate);

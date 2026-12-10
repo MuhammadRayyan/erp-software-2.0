@@ -62,6 +62,7 @@ function v67Settings(settingsJson: string | null, documentType: string): string 
   } catch {
     return settingsJson;
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const wording: Record<string, unknown> = {};
   for (const key of V67_WORDING_KEYS) {
     if (typeof parsed[key] === "string" && parsed[key]) wording[key] = parsed[key];
@@ -127,6 +128,8 @@ export function migrateNamedDocumentTemplates(sqlite: Database.Database) {
   const setDefault = sqlite.prepare("INSERT INTO document_template_defaults (document_type, template_id, updated_at) VALUES (?, ?, ?)");
   insert.run("standard", "Standard", 1, "[]", null, null, now, now);
   for (const row of legacy) {
+    // Only designs saved for a known document type (others came from a tampered URL).
+    if (!V67_TYPE_NAMES[row.document_type]) continue;
     const shared = row.document_type === "sales-invoice";
     const label = V67_TYPE_NAMES[row.document_type] ?? row.document_type;
     insert.run(

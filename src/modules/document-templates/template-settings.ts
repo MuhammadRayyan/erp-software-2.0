@@ -105,7 +105,7 @@ export const templateSettingsSchema = z.object({
    */
   typeWording: z.record(z.string().max(40), wordingSchema).optional().default({}),
 
-  /** "Layout (beta)": the page as blocks in rows and columns (Puck data; see layout/layout-html.ts). */
+  /** "Blocks (beta)": the page as blocks in rows and columns (Puck data; see layout/layout-html.ts). */
   layout: z
     .object({ content: z.array(z.unknown()).max(200), root: z.unknown().optional() })
     .passthrough()

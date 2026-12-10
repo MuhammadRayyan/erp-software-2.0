@@ -365,7 +365,7 @@ export function saveTradeDocument(
         documentId: id,
         customFieldEntity: config.entityType,
         // An order made from a quote keeps the quote's template.
-        sources: config.source ? [{ documentType: config.source.table.replace(/s$/, "").replace(/_/g, "-"), documentId: data[config.source.field] as string | undefined }] : [],
+        sources: config.source ? [{ documentType: config.source.table.replace(/s$/, "").replace(/_/g, "-"), documentId: resolvedSourceId || undefined }] : [],
       },
       { customFields: data.customFields },
     );

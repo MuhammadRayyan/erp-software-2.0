@@ -3,7 +3,7 @@
  * sections, line items, totals, terms, footer) in an order the user picks,
  * each with a few options and arrangements chosen from pictures. No dragging,
  * no blank page: a design starts from a preset and is changed by clicking a
- * part of the preview. It is turned into the same blocks as Layout (beta)
+ * part of the preview. It is turned into the same blocks as Blocks (beta)
  * (designToLayout), so it prints through the same HTML renderer.
  */
 import { block, type LayoutData, type LayoutItem } from "./layout-html";

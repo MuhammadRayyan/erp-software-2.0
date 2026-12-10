@@ -158,7 +158,7 @@ test.describe('Settings Module', () => {
     await page.getByRole('button', { name: 'New template' }).click();
     await page.locator('#template-name').fill(`E2E template ${Date.now()}`);
     await page.getByRole('button', { name: 'Create and edit' }).click();
-    await expect(page.getByRole('heading', { name: /^Editing: E2E template/ })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: /^E2E template/ })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('Preview', { exact: true })).toBeVisible();
 
     // Style & Colors tab

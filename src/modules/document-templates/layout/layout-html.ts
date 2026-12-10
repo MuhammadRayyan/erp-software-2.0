@@ -1,5 +1,5 @@
 /**
- * Layout templates ("Layout (beta)"): a page built from blocks in rows and
+ * Layout templates ("Blocks (beta)" in the app): a page built from blocks in rows and
  * columns, edited with Puck (see layout-editor.tsx). This module turns a
  * layout plus one document's data into HTML: the same functions draw each
  * block in the editor canvas and in the printed PDF (through Chromium), so
@@ -35,7 +35,9 @@ function escapeHtml(value: unknown): string {
 
 const lines = (value: string | undefined) => escapeHtml(value).replace(/\r?\n/g, "<br>");
 const safeColor = (value: unknown, fallback: string) => (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback);
-const safeImage = (value: unknown) => (typeof value === "string" && /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,/i.test(value) ? value : "");
+/** Only a whole base64 image data URL (nothing after the data), escaped for an attribute. */
+const safeImage = (value: unknown) =>
+  typeof value === "string" && /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/i.test(value) ? escapeHtml(value) : "";
 const str = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
 const bool = (value: unknown, fallback = true) => (typeof value === "boolean" ? value : fallback);
 const align = (value: unknown) => (value === "center" || value === "right" ? value : "left");
@@ -360,19 +362,20 @@ export const ROW_TYPES = new Set(["Columns", "HeaderRow", "DetailsRow", "FooterR
 /** Draws one block (Columns recursively); unknown types draw nothing. */
 export function renderBlockHtml(item: LayoutItem, ctx: LayoutContext): string {
   if (ROW_TYPES.has(item.type)) {
-    const widths = columnWidths(item.props);
-    const gap = item.props.gap === "none" ? 0 : item.props.gap === "large" ? 24 : 12;
-    const valign = item.props.verticalAlign === "center" ? "middle" : item.props.verticalAlign === "bottom" ? "bottom" : "top";
+    const props = item.props ?? {};
+    const widths = columnWidths(props);
+    const gap = props.gap === "none" ? 0 : props.gap === "large" ? 24 : 12;
+    const valign = props.verticalAlign === "center" ? "middle" : props.verticalAlign === "bottom" ? "bottom" : "top";
     const cells = widths
       .map((width, i) => {
-        const children = Array.isArray(item.props[COLUMN_SLOTS[i]]) ? (item.props[COLUMN_SLOTS[i]] as LayoutItem[]) : [];
+        const children = Array.isArray(props[COLUMN_SLOTS[i]]) ? (props[COLUMN_SLOTS[i]] as LayoutItem[]) : [];
         return `<td style="width:${width}%;vertical-align:${valign};padding:0 ${i < widths.length - 1 ? gap / 2 : 0}px 0 ${i > 0 ? gap / 2 : 0}px">${children.map((child) => renderBlockHtml(child, ctx)).join("")}</td>`;
       })
       .join("");
     return `<table class="l-columns"><tr>${cells}</tr></table>`;
   }
   const renderer = LAYOUT_BLOCKS[item.type];
-  return renderer ? `<div class="l-block">${renderer(item.props, ctx)}</div>` : "";
+  return renderer ? `<div class="l-block">${renderer(item.props ?? {}, ctx)}</div>` : "";
 }
 
 /** Shared stylesheet of the blocks (editor canvas and PDF). */
@@ -432,7 +435,7 @@ let idCounter = 0;
 /** A block with a fresh id (Puck needs one per block). */
 export const block = (type: string, props: Record<string, unknown> = {}): LayoutItem => ({ type, props: { id: `${type}-${++idCounter}`, ...props } });
 
-/** The layout a new "Layout (beta)" template starts from: logo | title | details, party boxes, lines, totals, terms. */
+/** The layout a new "Blocks (beta)" template starts from: logo | title | details, party boxes, lines, totals, terms. */
 export const STARTING_LAYOUT: LayoutData = {
   root: { props: {} },
   content: [

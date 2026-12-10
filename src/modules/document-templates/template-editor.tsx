@@ -49,7 +49,7 @@ import { STARTING_LAYOUT, type LayoutData } from "./layout/layout-html";
 import { DESIGN_PRESETS, designToLayout, parseDesign } from "./layout/design";
 import type { DocumentTemplateData } from "./types";
 
-// Puck loads only for Layout (beta) templates.
+// Puck loads only for Blocks (beta) templates.
 const LayoutEditor = dynamic(() => import("./layout/layout-editor"), { ssr: false });
 const TemplateDesigner = dynamic(() => import("./layout/template-designer"), { ssr: false });
 import { defaultSettings, settingsForDocumentType, templateSettingsSchema, withTypeWording, type TemplateSettings } from "./template-settings";
@@ -257,7 +257,7 @@ export function TemplateEditor({
   profileLogoUrl?: string;
   /** Shown first in the toolbar (where the template is used). */
   toolbarStart?: React.ReactNode;
-  /** Example document per type, drawn by the Layout (beta) editor. */
+  /** Example document per type, drawn by the Blocks (beta) and Designer (beta) editors. */
   sampleData?: Record<string, DocumentTemplateData & { invoiceTitle?: string; customerLabel?: string }>;
 }) {
   const router = useRouter();

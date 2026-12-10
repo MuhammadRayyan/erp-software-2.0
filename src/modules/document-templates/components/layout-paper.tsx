@@ -8,7 +8,7 @@ import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 
 /**
- * The paper view of a Layout (beta) document: the PDF's own HTML in a
+ * The paper view of a Blocks (beta) or Designer (beta) document: the PDF's own HTML in a
  * sandboxed frame (no scripts), sized to its content.
  */
 export function LayoutPaper({

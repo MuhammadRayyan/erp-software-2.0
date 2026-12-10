@@ -7,7 +7,7 @@ import "@puckeditor/core/no-external.css";
 import { COLUMN_SLOTS, LAYOUT_BLOCKS, ROW_TYPES, columnWidths, layoutCss, type LayoutContext, type LayoutData } from "./layout-html";
 
 /**
- * Layout (beta) editor: Puck with the document blocks. Each block draws with
+ * Blocks (beta) editor: Puck with the document blocks. Each block draws with
  * the same HTML function the PDF uses (layout-html.ts), from the sample
  * document passed in `context`.
  */

@@ -21,7 +21,8 @@ import {
  * documents ("*") and optional per-type overrides. A document records the
  * template it was created with (document_template_choices), copied from the
  * document it came from when there is one, so later default changes do not
- * change how it looks.
+ * change how it looks. Documents created before v67 have no record: they
+ * follow the current default until they are next saved.
  *
  * A document prints with: its recorded template → its type's default → the
  * all-documents default → Standard. Title and labels are per document type
@@ -186,7 +187,11 @@ function resolveTemplateId(sqlite: Database.Database, documentType: string, docu
 
 function settingsOf(sqlite: Database.Database, templateId: string, documentType: string): TemplateSettings {
   const found = row(sqlite, templateId) ?? row(sqlite, BUILTIN_TEMPLATE_ID);
-  return settingsForDocumentType(found ? storedSettings(found) : defaultSettings, documentType);
+  const settings = settingsForDocumentType(found ? storedSettings(found) : defaultSettings, documentType);
+  // Receipts, payments and payslips have no blocks of their own: a Blocks or
+  // Designer "all documents" default prints them with the standard layout.
+  if (!isTemplateDocumentType(documentType) && (settings.templateType === "layout" || settings.templateType === "designer")) return { ...settings, templateType: "modern" };
+  return settings;
 }
 
 /** Settings one document prints with. */
