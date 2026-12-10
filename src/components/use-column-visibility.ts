@@ -143,10 +143,14 @@ function useDebouncedServerSync(businessId: string, storageKey: string, enabled:
  * devices. The localStorage mirror continues to update synchronously.
  */
 export function useColumnVisibility(
-  storageKey: string,
+  baseStorageKey: string,
   initial: ColumnVisibility,
   serverSync?: ServerSyncConfig,
 ) {
+  // Choices are per business (the server store is per user and business), so
+  // the browser cache is too: otherwise the last business toggled would show
+  // its choices in every other business.
+  const storageKey = serverSync?.businessId ? `${serverSync.businessId}.${baseStorageKey}` : baseStorageKey;
   const effectiveInitial = buildServerSnapshot(storageKey, serverSync?.serverSnapshot, initial);
   // Server sync is enabled whenever a businessId is present — even when
   // the snapshot itself is empty/undefined (i.e. first-time user). This
@@ -177,7 +181,7 @@ export function useColumnVisibility(
 
   const visibility = useSyncExternalStore(subscribe, getSnapshot, () => effectiveInitial);
 
-  const serverPush = useDebouncedServerSync(serverSync?.businessId ?? "", storageKey, serverSyncEnabled);
+  const serverPush = useDebouncedServerSync(serverSync?.businessId ?? "", baseStorageKey, serverSyncEnabled);
 
   const setAll = useCallback(
     (update: ColumnVisibility | ((current: ColumnVisibility) => ColumnVisibility)) => {

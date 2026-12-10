@@ -35,6 +35,7 @@ export const purchaseQuoteInputSchema = z.object({
   ...documentSectionsShape,
   date: z.iso.date("Enter a valid quote date"),
   expiryDate: z.union([z.literal(""), z.iso.date("Enter a valid date")]).optional().default(""),
+  subject: z.string().trim().max(200, "Keep the subject under 200 characters").optional().default(""),
   reference: z.string().trim().max(100).optional().default(""),
   notes: z.string().trim().max(1_000).optional().default(""),
   terms: z.string().trim().max(10_000).optional().default(""),

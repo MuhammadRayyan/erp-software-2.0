@@ -24,6 +24,7 @@ const CONFIG: TradeDocumentFormConfig = {
   dateLabel: "Quote date",
   expectedDateLabel: "Valid until",
   expectedDateField: "expiryDate",
+  showSubject: true,
   issuedStatus: "sent",
 };
 

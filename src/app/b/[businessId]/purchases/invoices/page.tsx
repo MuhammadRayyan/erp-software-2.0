@@ -17,6 +17,8 @@ import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { listPurchaseInvoiceFilterOptions, listPurchaseInvoicesPaginated } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { PurchaseInvoiceTable } from "@/modules/purchase-invoices/purchase-invoice-table";
 import { LiveRefresh } from "@/components/live-refresh";
+import { getBillReadingSettings } from "@/modules/bill-scans/bill-scan-service";
+import { UploadBillButton } from "@/modules/bill-scans/upload-bill-button";
 
 export const metadata = { title: "Purchase invoices" };
 export const dynamic = "force-dynamic";
@@ -77,6 +79,7 @@ export default async function PurchaseInvoicesPage({
       <PageHeader
         title="Purchase invoices"
       >
+        {getBillReadingSettings(businessId, user.id).available && <UploadBillButton businessId={businessId} />}
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/invoices/new`}>
             <Plus className="size-4" /> New purchase invoice

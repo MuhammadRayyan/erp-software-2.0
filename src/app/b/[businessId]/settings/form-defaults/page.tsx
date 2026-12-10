@@ -9,6 +9,8 @@ import { FormDefaultsSection } from "../_sections/form-defaults";
 import { NumberingSection } from "../_sections/numbering";
 import { listTermsSectionSettings } from "@/modules/document-sections/terms-settings-service";
 import { TermsSettingsManager } from "@/modules/document-sections/components/terms-settings-manager";
+import { BillReadingSettings } from "@/modules/bill-scans/bill-reading-settings";
+import { getBillReadingSettings } from "@/modules/bill-scans/bill-scan-service";
 
 export const metadata = { title: "Document defaults" };
 
@@ -40,6 +42,11 @@ export default async function DocumentDefaultsPage({ params }: { params: Promise
             value: "units",
             label: "Units of measure",
             content: <UomManager businessId={businessId} units={listUnitsOfMeasure(businessId, user.id)} />,
+          },
+          {
+            value: "bill-reading",
+            label: "Bill reading",
+            content: <BillReadingSettings businessId={businessId} {...getBillReadingSettings(businessId, user.id)} />,
           },
         ]}
       />

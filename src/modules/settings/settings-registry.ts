@@ -195,6 +195,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
           { id: "payment-terms", title: "Payment terms", tab: "payment-terms", keywords: "payment terms net 30 due date credit terms" },
           { id: "terms", title: "Terms & conditions", tab: "terms", keywords: "terms conditions standard wording footer" },
           { id: "units-of-measure", title: "Units of measure", tab: "units", keywords: "units of measure uom pcs kg hours boxes" },
+          { id: "bill-reading", title: "Bill reading", tab: "bill-reading", keywords: "ai upload bill scan ocr read supplier invoice pdf gemini automatic" },
         ],
       },
       {

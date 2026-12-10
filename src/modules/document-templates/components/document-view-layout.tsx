@@ -40,7 +40,7 @@ export interface DocumentViewLayoutProps {
   children?: React.ReactNode;
   defaultView?: "document" | "operations";
   extraTabs?: DocumentViewTab[];
-  /** The document's PDF template choice (shown when its type has two or more templates). */
+  /** The document's PDF template choice. */
   templatePicker?: DocumentTemplatePickerData;
 }
 

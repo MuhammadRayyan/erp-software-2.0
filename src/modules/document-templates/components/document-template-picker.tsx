@@ -28,8 +28,8 @@ function templateOptions(templates: TemplateOption[]): SelectOption[] {
 
 /**
  * Template choice on a document page. Changing it re-renders the paper view,
- * and the PDF and email attachment follow it. Hidden when the type has fewer
- * than two templates (nothing to choose).
+ * and the PDF and email attachment follow it. Shown even with one template;
+ * templates added in Settings → PDF templates join the list.
  */
 export function DocumentTemplatePicker({ picker, className }: { picker: DocumentTemplatePickerData; className?: string }) {
   const router = useRouter();
@@ -38,7 +38,7 @@ export function DocumentTemplatePicker({ picker, className }: { picker: Document
   const [value, setValue] = useState(picker.selectedId ?? "");
   const [pending, startTransition] = useTransition();
 
-  if (picker.templates.length < 2) return null;
+  if (picker.templates.length === 0) return null;
 
   function change(next: string) {
     if (!next || next === value) return;

@@ -306,6 +306,8 @@ export const accountingSettings = sqliteTable("business_accounting_settings", {
   openingBalancesDate: text("opening_balances_date"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
+  /** Upload a supplier's bill and have AI fill in a draft purchase invoice (off by default). */
+  aiBillReadingEnabled: integer("ai_bill_reading_enabled", { mode: "boolean" }).notNull().default(false),
 });
 
 export const unitsOfMeasure = sqliteTable("units_of_measure", {
@@ -774,6 +776,8 @@ export const purchaseOrders = sqliteTable(
     date: text("date").notNull(),
     expectedDate: text("expected_date"),
     reference: text("reference"),
+    /** One-line subject printed under the supplier details. */
+    subject: text("subject"),
     status: text("status", { enum: ["draft", "pending_approval", "issued", "closed", "cancelled", "superseded"] }).notNull().default("draft"),
     subtotalMinor: integer("subtotal_minor").notNull(),
     taxMinor: integer("tax_minor").notNull(),
@@ -856,6 +860,8 @@ export const purchaseInvoices = sqliteTable(
     taxDate: text("tax_date").notNull(),
     dueDate: text("due_date").notNull(),
     reference: text("reference"),
+    /** One-line subject printed under the supplier details. */
+    subject: text("subject"),
     purchaseOrderId: text("purchase_order_id").references(() => purchaseOrders.id),
     documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] }).notNull().default("draft"),
     subtotalMinor: integer("subtotal_minor").notNull(),
@@ -897,6 +903,51 @@ export const purchaseInvoices = sqliteTable(
     index("purchase_invoice_status_date_idx").on(table.documentStatus, table.invoiceDate),
     index("purchase_invoice_supplier_status_idx").on(table.supplierId, table.documentStatus),
     index("purchase_invoice_currency_idx").on(table.currencyCode, table.documentStatus),
+  ],
+);
+
+/** Files attached to a document (purchase invoices for now), stored under the business's attachments folder. */
+export const documentAttachments = sqliteTable(
+  "document_attachments",
+  {
+    id: text("id").primaryKey(),
+    documentType: text("document_type", { enum: ["purchase_invoice"] }).notNull(),
+    documentId: text("document_id").notNull(),
+    originalName: text("original_name").notNull(),
+    storagePath: text("storage_path").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    uploadedBy: text("uploaded_by").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    unique("document_attachments_storage_path_idx").on(table.storagePath),
+    index("document_attachments_document_idx").on(table.documentType, table.documentId),
+  ],
+);
+
+/** A supplier's bill uploaded for AI reading; the file stays as the purchase invoice's source document. */
+export const billScans = sqliteTable(
+  "bill_scans",
+  {
+    id: text("id").primaryKey(),
+    originalName: text("original_name").notNull(),
+    storagePath: text("storage_path").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    status: text("status", { enum: ["read", "used"] }).notNull(),
+    /** What the reader found (BillExtraction JSON), or null when reading failed. */
+    extractedJson: text("extracted_json"),
+    error: text("error"),
+    model: text("model"),
+    purchaseInvoiceId: text("purchase_invoice_id").references(() => purchaseInvoices.id, { onDelete: "set null" }),
+    uploadedBy: text("uploaded_by").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    unique("bill_scans_storage_path_idx").on(table.storagePath),
+    index("bill_scans_purchase_invoice_idx").on(table.purchaseInvoiceId).where(sql`${table.purchaseInvoiceId} IS NOT NULL`),
   ],
 );
 
@@ -2537,6 +2588,8 @@ export const purchaseQuotes = sqliteTable(
     quoteDate: text("quote_date").notNull(),
     expiryDate: text("expiry_date").notNull(),
     reference: text("reference"),
+    /** One-line subject printed under the supplier details. */
+    subject: text("subject"),
     documentStatus: text("document_status", { enum: ["draft", "pending_approval", "sent", "accepted", "rejected", "superseded", "cancelled"] })
       .notNull()
       .default("draft"),

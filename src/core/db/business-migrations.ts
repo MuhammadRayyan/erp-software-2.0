@@ -313,6 +313,65 @@ export const businessMigrations = [
     name: "pint_ae_1_0_5",
     up: migratePintAe105,
   },
+  {
+    version: 71,
+    name: "bill_scans_and_ai_bill_reading_switch",
+    // Upload a supplier's bill, read it with AI, review it as a draft purchase invoice.
+    up: (sqlite: Database.Database) => {
+      const columns = sqlite.prepare("PRAGMA table_info(business_accounting_settings)").all() as { name: string }[];
+      if (!columns.some((column) => column.name === "ai_bill_reading_enabled")) {
+        sqlite.exec("ALTER TABLE business_accounting_settings ADD COLUMN ai_bill_reading_enabled INTEGER DEFAULT 0 NOT NULL");
+      }
+      sqlite.exec(`CREATE TABLE IF NOT EXISTS bill_scans (
+        id TEXT PRIMARY KEY NOT NULL,
+        original_name TEXT NOT NULL,
+        storage_path TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        extracted_json TEXT,
+        error TEXT,
+        model TEXT,
+        purchase_invoice_id TEXT REFERENCES purchase_invoices(id) ON DELETE SET NULL,
+        uploaded_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CONSTRAINT bill_scans_storage_path_idx UNIQUE(storage_path)
+      )`);
+      sqlite.exec("CREATE INDEX IF NOT EXISTS bill_scans_purchase_invoice_idx ON bill_scans (purchase_invoice_id) WHERE purchase_invoice_id IS NOT NULL");
+    },
+  },
+  {
+    version: 72,
+    name: "document_attachments",
+    // Attachments on purchase invoices (any file a user adds, besides the uploaded bill).
+    up: (sqlite: Database.Database) => {
+      sqlite.exec(`CREATE TABLE IF NOT EXISTS document_attachments (
+        id TEXT PRIMARY KEY NOT NULL,
+        document_type TEXT NOT NULL,
+        document_id TEXT NOT NULL,
+        original_name TEXT NOT NULL,
+        storage_path TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        uploaded_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        CONSTRAINT document_attachments_storage_path_idx UNIQUE(storage_path)
+      )`);
+      sqlite.exec("CREATE INDEX IF NOT EXISTS document_attachments_document_idx ON document_attachments (document_type, document_id)");
+    },
+  },
+  {
+    version: 73,
+    name: "purchase_document_subject",
+    // Purchase quotes, orders and invoices get the one-line subject sales documents have (v63).
+    up: (sqlite: Database.Database) => {
+      for (const table of ["purchase_quotes", "purchase_orders", "purchase_invoices"]) {
+        const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+        if (!columns.some((column) => column.name === "subject")) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN subject TEXT`);
+      }
+    },
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 

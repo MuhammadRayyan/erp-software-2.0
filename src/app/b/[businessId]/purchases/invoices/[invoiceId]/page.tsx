@@ -1,4 +1,8 @@
 import { PageHeader } from "@/components/page-header";
+import { getBillScanForPurchaseInvoice } from "@/modules/bill-scans/bill-scan-service";
+import { ATTACHMENT_ACCEPT, ATTACHMENT_LIMITS, listPurchaseInvoiceAttachments } from "@/modules/attachments/document-attachment-service";
+import { AttachmentsPanel } from "@/modules/attachments/attachments-panel";
+import { Paperclip } from "lucide-react";
 import { SubtotalRows } from "@/components/documents/subtotal-rows";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import Link from "@/components/ui/link";
@@ -33,6 +37,8 @@ export default async function PurchaseInvoiceViewPage({
   const { notice } = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getPurchaseInvoice(businessId, user.id, invoiceId);
+  const sourceBill = record ? getBillScanForPurchaseInvoice(businessId, user.id, invoiceId) : null;
+  const attachments = record ? listPurchaseInvoiceAttachments(businessId, user.id, invoiceId) : [];
   if (!record) notFound();
   const { invoice, supplier, lines } = record;
   const currency = invoice.currencyCode;
@@ -122,6 +128,9 @@ export default async function PurchaseInvoiceViewPage({
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             Supplier invoice: {invoice.supplierInvoiceNumber} · Invoice date: {formatDate(invoice.invoiceDate)} · Due: {formatDate(invoice.dueDate)}
+            {sourceBill && (
+              <> · <Link href={`/b/${businessId}/purchases/invoices/${invoiceId}?tab=attachments`} className="text-primary hover:underline">Uploaded bill</Link></>
+            )}
           </p>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             {invoice.documentStatus === "void" ? (
@@ -191,6 +200,12 @@ export default async function PurchaseInvoiceViewPage({
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={invoice.internalNumber}
+        extraTabs={[{
+          value: "attachments",
+          label: attachments.length ? `Attachments (${attachments.length})` : "Attachments",
+          icon: <Paperclip className="size-3.5" />,
+          content: <AttachmentsPanel businessId={businessId} invoiceId={invoiceId} attachments={attachments} accept={ATTACHMENT_ACCEPT} limit={ATTACHMENT_LIMITS.perDocument} />,
+        }]}
       >
         <DocumentFlowStepper steps={flowSteps} />
         <PostingHistory businessId={businessId} journals={record.amendmentJournals} />
@@ -263,6 +278,12 @@ export default async function PurchaseInvoiceViewPage({
             )}
             <dt className="text-muted-foreground">Reference</dt>
             <dd className="text-right">{invoice.reference || "—"}</dd>
+            {invoice.subject && (
+              <>
+                <dt className="text-muted-foreground">Subject</dt>
+                <dd className="max-w-xs text-right">{invoice.subject}</dd>
+              </>
+            )}
             <dt className="text-muted-foreground">Project</dt>
             <dd className="text-right"><ProjectLinks businessId={businessId} projects={linkedProjects} /></dd>
           </dl>

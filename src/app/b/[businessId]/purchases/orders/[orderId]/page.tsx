@@ -207,6 +207,12 @@ export default async function PurchaseOrderViewPage({
             )}
             <dt className="text-muted-foreground">Reference</dt>
             <dd className="text-right">{order.reference || "—"}</dd>
+            {order.subject && (
+              <>
+                <dt className="text-muted-foreground">Subject</dt>
+                <dd className="max-w-xs text-right">{order.subject}</dd>
+              </>
+            )}
             <dt className="text-muted-foreground">Project</dt>
             <dd className="text-right"><ProjectLinks businessId={businessId} projects={linkedProjects} /></dd>
           </dl>
