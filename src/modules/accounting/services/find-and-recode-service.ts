@@ -526,6 +526,12 @@ export function recodeSelectedLines(
     if (!taxCode || !taxCode.is_active) {
       throw new Error("Target tax code does not exist or is inactive.");
     }
+    // Recomputing VAT on a bank line changes the amount that left the bank and
+    // bypasses the VAT lock and the VAT entries, so it is refused here; the
+    // bank transaction itself is edited instead (backlog: a proper recode).
+    if (payload.lines.some((item) => item.sourceType === "bank_transaction")) {
+      throw new Error("Bank transactions can't be recoded to another tax code. Edit the bank transaction instead.");
+    }
   }
 
   // Execute in an atomic transaction

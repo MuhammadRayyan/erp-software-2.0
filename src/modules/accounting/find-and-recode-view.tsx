@@ -105,6 +105,11 @@ export function FindAndRecodeView({
   const getLineKey = (line: RecodableLine) => `${line.sourceType}:${line.sourceId}:${line.lineId}`;
 
   const unlockedLines = initialLines.filter((l) => !l.isLocked);
+  // Changing the tax code of a bank transaction would change the amount that
+  // left the bank, so it is not offered; edit the bank transaction instead.
+  const selectionHasBankLines = initialLines.some(
+    (l) => l.sourceType === "bank_transaction" && selectedKeys.has(getLineKey(l)),
+  );
   const allSelected =
     unlockedLines.length > 0 &&
     unlockedLines.every((l) => selectedKeys.has(getLineKey(l)));
@@ -430,6 +435,8 @@ export function FindAndRecodeView({
               permission="post"
               size="sm"
               variant="secondary"
+              disabled={selectionHasBankLines}
+              title={selectionHasBankLines ? "Bank transactions can't be recoded to another tax code. Edit the transaction instead." : undefined}
               onClick={() => {
                 setModalError(null);
                 setModalType("taxCode");
