@@ -20,7 +20,7 @@ export function DocumentPaperSheet({
   className = "",
 }: DocumentPaperSheetProps) {
   // Layout (beta) templates draw the same HTML as their PDF.
-  if (settings.templateType === "layout") return <LayoutPaper data={data} settings={settings} variant={variant} className={className} />;
+  if (settings.templateType === "layout" || settings.templateType === "designer") return <LayoutPaper data={data} settings={settings} variant={variant} className={className} />;
   const primaryColor = settings.primaryColor || "#2563eb";
   const activeLogo = settings.logoUrl || data.logoUrl;
   const isPreprinted = settings.letterheadMode === "preprinted";

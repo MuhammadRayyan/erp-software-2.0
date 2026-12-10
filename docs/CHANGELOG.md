@@ -35,6 +35,19 @@ Step 1 of the PDF template plan (`reports/PDF templates — restart plan and sam
   - Blocks: logo, our details, title, number and dates, customer/supplier box, subject, custom fields, document sections, line items, totals, terms, text, signature, space or line.
   - Options per block include heading bars and colours, label style ("Label : value"), table header colours and borders, numbered rows and the amount in words.
   - One HTML renderer draws each block in the editor, on the document page (paper view) and in the PDF, through Chromium, so all three match.
+- **Designer (beta)**, a second trial editor next to Layout (beta):
+  - Pick one of five designs from a gallery: Modern, Two boxes, Bordered, Totals in table and Compact. Three of them follow the sample quotes and invoice.
+  - Click a part of the page (header, customer and details, subject, sections, line items, totals, terms, signature and footer) to change only that part's options. Header, parties and footer arrangements are picked from small sketches.
+  - Parts move with ↑ ↓ and hide with the eye.
+  - It prints through the same HTML renderer as Layout (beta).
+- **Layout (beta) editor improvements**:
+  - Clicking a block in the list adds it after the selected block.
+  - The page is drawn in an A4 frame with Puck's own zoom, and a *Full screen* mode has its own Save button.
+  - The outline names rows (Header row, Customer row, Footer row) and their columns (Left, Middle, Right).
+  - Selecting a block no longer scrolls the whole settings page.
+  - New block: "Your details box".
+- **Totals inside the line items table**, under the amounts (tax invoice style). Available in Designer (beta) and as a Line items option.
+- The template toolbar stays visible under the app header while scrolling.
 - **Editor toolbar**: *Used for*, *Preview as*, *Presets* (the starting points and *Reset to the built-in design*) and *Save template* sit in one toolbar row.
 - **Faster PDFs**: the image installs Debian's `chromium-headless-shell` instead of the full `chromium` and launches it in `"shell"` mode. In a 1-CPU, 3 GB container a one-page invoice took about 195 ms instead of 520 ms, and idle memory was 189 MB instead of 356 MB.
 - **Schema v67**:

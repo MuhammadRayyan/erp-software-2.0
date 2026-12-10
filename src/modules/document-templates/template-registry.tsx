@@ -8,7 +8,8 @@ import type { DocumentTemplateData, DocumentTemplateVariant } from "./types";
 import { resolveDocumentVariant } from "./document-data-extractor";
 
 import { renderHtmlPage, renderHtmlTemplate } from "./html-templates/render";
-import { parseLayout, renderLayoutDocument } from "./layout/layout-html";
+import { renderLayoutDocument } from "./layout/layout-html";
+import { pageLayoutOf } from "./layout/page-layout";
 import { getTemplateSettings } from "./template-service";
 import { defaultSettings, templateSettingsSchema, type TemplateSettings } from "./template-settings";
 
@@ -28,8 +29,9 @@ export async function renderDocumentPdf(
 
   const variant: DocumentTemplateVariant = resolveDocumentVariant(documentType, settings, data);
 
-  if (settings.templateType === "layout") {
-    return renderHtmlPage(renderLayoutDocument(parseLayout(settings.layout), { data, variant, settings }), settings);
+  const pageLayout = pageLayoutOf(settings);
+  if (pageLayout) {
+    return renderHtmlPage(renderLayoutDocument(pageLayout, { data, variant, settings }), settings);
   }
 
   if (settings.templateType === "classic") {

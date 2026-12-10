@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Puck, type Config, type Data, type Field, type Fields } from "@puckeditor/core";
+import { Maximize2, Minimize2 } from "lucide-react";
+import { Puck, createUsePuck, type Config, type Data, type Field, type Fields } from "@puckeditor/core";
 import "@puckeditor/core/no-external.css";
-import { COLUMN_SLOTS, LAYOUT_BLOCKS, columnWidths, layoutCss, type LayoutContext, type LayoutData } from "./layout-html";
+import { COLUMN_SLOTS, LAYOUT_BLOCKS, ROW_TYPES, columnWidths, layoutCss, type LayoutContext, type LayoutData } from "./layout-html";
 
 /**
  * Layout (beta) editor: Puck with the document blocks. Each block draws with
@@ -80,27 +81,6 @@ const headingStyleField: Field = {
   ],
 };
 
-/** A4 at 96 dpi. */
-const PAGE_WIDTH = 794;
-
-/** Draws the A4 page at its real width, scaled down to fit the canvas like a print preview. */
-function FitPage({ children }: { children: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState(1);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const observer = new ResizeObserver(([entry]) => setZoom(Math.min(1, (entry.contentRect.width - 8) / PAGE_WIDTH)));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <div ref={ref} style={{ background: "#e5e7eb", padding: 12, minHeight: "100%" }}>
-      <div style={{ zoom }}>{children}</div>
-    </div>
-  );
-}
-
 /** Fields and starting values of each block (rendering is shared with the PDF). */
 const BLOCK_FIELDS: Record<string, { label: string; fields: Fields; defaultProps: Record<string, unknown> }> = {
   Logo: { label: "Logo", fields: { size: sizeField(), align: alignField }, defaultProps: { size: "medium", align: "left" } },
@@ -108,6 +88,16 @@ const BLOCK_FIELDS: Record<string, { label: string; fields: Fields; defaultProps
     label: "Our details",
     fields: { showName: yesNo("Name"), showAddress: yesNo("Address"), showContact: yesNo("Phone and email"), showTrn: yesNo("TRN"), align: alignField },
     defaultProps: { showName: true, showAddress: true, showContact: true, showTrn: true, align: "left" },
+  },
+  CompanyBox: {
+    label: "Your details box",
+    fields: {
+      headingStyle: headingStyleField,
+      color: colorField("Heading colour"),
+      box: { type: "radio", label: "Box", options: [{ label: "Border", value: "border" }, { label: "None", value: "none" }] },
+      labelStyle: labelStyleField,
+    },
+    defaultProps: { headingStyle: "bar", color: "", box: "border", labelStyle: "table" },
   },
   DocumentTitle: {
     label: "Title",
@@ -221,8 +211,8 @@ function buildConfig(): Config {
       ),
     };
   }
-  components.Columns = {
-    label: "Columns",
+  const rowConfig = (label: string): Config["components"][string] => ({
+    label,
     fields: {
       columns: { type: "radio", label: "Columns", options: [{ label: "1", value: 1 }, { label: "2", value: 2 }, { label: "3", value: 3 }] },
       split: {
@@ -237,9 +227,9 @@ function buildConfig(): Config {
       },
       gap: { type: "radio", label: "Gap", options: [{ label: "None", value: "none" }, { label: "Medium", value: "medium" }, { label: "Large", value: "large" }] },
       verticalAlign: { type: "radio", label: "Line up", options: [{ label: "Top", value: "top" }, { label: "Middle", value: "center" }, { label: "Bottom", value: "bottom" }] },
-      column1: { type: "slot", disallow: ["Columns"] },
-      column2: { type: "slot", disallow: ["Columns"] },
-      column3: { type: "slot", disallow: ["Columns"] },
+      column1: { type: "slot", label: "Left", disallow: [...ROW_TYPES] },
+      column2: { type: "slot", label: "Middle", disallow: [...ROW_TYPES] },
+      column3: { type: "slot", label: "Right", disallow: [...ROW_TYPES] },
     },
     defaultProps: { columns: 2, split: "equal", gap: "medium", verticalAlign: "top", column1: [], column2: [], column3: [] },
     render: (props) => {
@@ -255,11 +245,16 @@ function buildConfig(): Config {
         </div>
       );
     },
-  };
+  });
+  // Named rows show their name in the outline instead of "Columns".
+  components.HeaderRow = rowConfig("Header row");
+  components.DetailsRow = rowConfig("Customer row");
+  components.FooterRow = rowConfig("Footer row");
+  components.Columns = rowConfig("Columns");
   return {
     categories: {
-      page: { title: "Page", components: ["Columns", "Spacer"] },
-      header: { title: "Header", components: ["Logo", "CompanyDetails", "DocumentTitle", "DocumentDetails"] },
+      page: { title: "Rows", components: ["HeaderRow", "DetailsRow", "Columns", "FooterRow", "Spacer"] },
+      header: { title: "Header", components: ["Logo", "CompanyDetails", "CompanyBox", "DocumentTitle", "DocumentDetails"] },
       parties: { title: "Customer and details", components: ["Party", "Subject", "CustomFields"] },
       body: { title: "Body", components: ["Sections", "LineItems", "Totals", "Terms"] },
       other: { title: "Other", components: ["Text", "Signature"] },
@@ -270,22 +265,18 @@ function buildConfig(): Config {
         const context = puck.metadata.layout as LayoutContext;
         const margin = (value: number | undefined) => Math.round(((value ?? 40) * 96) / 72);
         return (
-          <FitPage>
+          <div style={{ background: "#ffffff", minHeight: "100%" }}>
             <style>{layoutCss(context.settings)}</style>
             <div
               className="l-page"
               style={{
-                background: "#fff",
-                width: PAGE_WIDTH,
                 minHeight: 1123,
-                margin: "0 auto",
-                boxShadow: "0 1px 4px rgba(0,0,0,.15)",
                 padding: `${margin(context.settings.marginTop)}px ${margin(context.settings.marginRight)}px ${margin(context.settings.marginBottom)}px ${margin(context.settings.marginLeft)}px`,
               }}
             >
               {children}
             </div>
-          </FitPage>
+          </div>
         );
       },
     },
@@ -293,29 +284,110 @@ function buildConfig(): Config {
   };
 }
 
+const usePuck = createUsePuck();
+
+/**
+ * Puck scrolls a selected block into view with scrollIntoView(), which also
+ * scrolls every container around the canvas, so the whole settings page
+ * jumped. Inside the canvas frame, scroll only the canvas panel instead.
+ */
+function CanvasFrame({ children, document: frameDocument }: { children: React.ReactNode; document?: Document }) {
+  useEffect(() => {
+    const win = frameDocument?.defaultView as (Window & typeof globalThis) | null | undefined;
+    const frame = win?.frameElement as HTMLElement | null | undefined;
+    if (!win || !frame) return;
+    const original = win.Element.prototype.scrollIntoView;
+    win.Element.prototype.scrollIntoView = function scrollWithinCanvas(this: Element) {
+      let panel = frame.parentElement;
+      while (panel && !(panel.scrollHeight > panel.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(panel).overflowY))) panel = panel.parentElement;
+      if (!panel || panel === document.documentElement || panel === document.body) return;
+      const frameRect = frame.getBoundingClientRect();
+      const scale = frame.offsetHeight ? frameRect.height / frame.offsetHeight : 1;
+      const top = frameRect.top + this.getBoundingClientRect().top * scale - panel.getBoundingClientRect().top;
+      panel.scrollBy({ top: top - 48, behavior: "smooth" });
+    };
+    return () => {
+      win.Element.prototype.scrollIntoView = original;
+    };
+  }, [frameDocument]);
+  return <>{children}</>;
+}
+
+/**
+ * A block in the list: drag it onto the page, or click it to add it after
+ * the selected block (or at the end of the page).
+ */
+function DrawerItem({ children, name }: { children: React.ReactNode; name: string }) {
+  const dispatch = usePuck((s) => s.dispatch);
+  const selector = usePuck((s) => s.appState.ui.itemSelector);
+  const rootCount = usePuck((s) => s.appState.data.content.length);
+  const down = useRef<{ x: number; y: number } | null>(null);
+  return (
+    <div
+      onPointerDown={(event) => {
+        down.current = { x: event.clientX, y: event.clientY };
+      }}
+      onClick={(event) => {
+        const start = down.current;
+        // A drag ends with a click too; only a click that did not move adds a block.
+        if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return;
+        const zone = selector?.zone ?? "root:default-zone";
+        const index = selector ? selector.index + 1 : rootCount;
+        dispatch({ type: "insert", componentType: name, destinationIndex: index, destinationZone: zone });
+        dispatch({ type: "setUi", ui: { itemSelector: { index, zone } } });
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 export default function LayoutEditor({
   value,
   context,
+  actions,
   onChange,
 }: {
   value: LayoutData;
   /** The sample document the blocks draw, with the template's current look. */
   context: LayoutContext;
+  /** Shown in the editor's bar (the template's Save button), so it is reachable in full screen. */
+  actions?: React.ReactNode;
   onChange: (layout: LayoutData) => void;
 }) {
   const config = useMemo(() => buildConfig(), []);
   const metadata = useMemo(() => ({ layout: context }), [context]);
+  const [fullScreen, setFullScreen] = useState(false);
   return (
-    <div className="overflow-hidden rounded-xl border border-border" style={{ height: "78vh" }}>
-      <Puck
-        config={config}
-        data={value as unknown as Data}
-        metadata={metadata}
-        onChange={(data) => onChange(data as unknown as LayoutData)}
-        iframe={{ enabled: false }}
-        overrides={{ header: () => <></> }}
-        height="100%"
-      />
+    <div
+      className={fullScreen ? "fixed inset-0 z-50 flex flex-col bg-surface" : "flex flex-col overflow-hidden rounded-xl border border-border"}
+      style={fullScreen ? undefined : { height: "82vh" }}
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-surface px-3 py-1.5 text-sm">
+        <span className="font-medium text-foreground">Page layout</span>
+        <div className="flex items-center gap-2">
+        {actions}
+        <button
+          type="button"
+          onClick={() => setFullScreen((on) => !on)}
+          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-muted-foreground hover:bg-surface-muted hover:text-foreground"
+        >
+          {fullScreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+          {fullScreen ? "Exit full screen" : "Full screen"}
+        </button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1">
+        <Puck
+          config={config}
+          data={value as unknown as Data}
+          metadata={metadata}
+          onChange={(data) => onChange(data as unknown as LayoutData)}
+          viewports={[{ width: 794, height: "auto", label: "A4" }]}
+          overrides={{ header: () => <></>, drawerItem: DrawerItem, iframe: CanvasFrame }}
+          height="100%"
+        />
+      </div>
     </div>
   );
 }

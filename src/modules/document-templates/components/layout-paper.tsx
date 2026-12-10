@@ -2,7 +2,8 @@
 
 import { useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
-import { parseLayout, renderLayoutDocument } from "../layout/layout-html";
+import { renderLayoutDocument } from "../layout/layout-html";
+import { pageLayoutOf } from "../layout/page-layout";
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 
@@ -24,7 +25,7 @@ export function LayoutPaper({
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(1123);
   const html = useMemo(
-    () => renderLayoutDocument(parseLayout(settings.layout), { data, variant, settings }, { pagePadding: true }),
+    () => renderLayoutDocument(pageLayoutOf(settings) ?? { content: [] }, { data, variant, settings }, { pagePadding: true }),
     [data, variant, settings],
   );
   return (

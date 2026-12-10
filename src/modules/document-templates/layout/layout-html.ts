@@ -21,7 +21,7 @@ export type LayoutContext = {
 };
 
 /** One block as Puck stores it: a type and its props (slot props hold nested blocks). */
-type LayoutItem = { type: string; props: Record<string, unknown> & { id?: string } };
+export type LayoutItem = { type: string; props: Record<string, unknown> & { id?: string } };
 export type LayoutData = { content: LayoutItem[]; root?: { props?: Record<string, unknown> } };
 
 function escapeHtml(value: unknown): string {
@@ -121,6 +121,20 @@ const companyDetails: BlockRenderer = (props, ctx) => {
   return `<div class="l-muted" style="text-align:${align(props.align)}">${parts.join("")}</div>`;
 };
 
+/** Our details as a box (heading bar with our name, then label : value rows), beside the customer box. */
+const companyBox: BlockRenderer = (props, ctx) => {
+  const { data } = ctx;
+  const color = safeColor(props.color, accent(ctx));
+  const rows: [string, string | undefined][] = [
+    ["Address", data.companyAddress],
+    ["Phone", data.companyPhone],
+    ["E-mail", data.companyEmail],
+    ["TRN", data.sellerTrn],
+  ];
+  const boxed = props.box !== "none";
+  return `<div class="${boxed ? "l-box" : ""}">${heading(data.companyName, props.headingStyle ?? "bar", color)}<div class="${boxed ? "l-pad" : ""}">${labelRows(rows, props.labelStyle)}</div></div>`;
+};
+
 const documentTitle: BlockRenderer = (props, ctx) => {
   const size = props.size === "small" ? 16 : props.size === "large" ? 28 : 22;
   const color = props.color === "text" ? "#111827" : accent(ctx);
@@ -199,25 +213,44 @@ const lineItems: BlockRenderer = (props, ctx) => {
   const body = data.lines
     .map((line, index) => `<tr${style.zebra && index % 2 ? ' class="l-zebra"' : ""}>${cols.map((col) => `<td style="text-align:${col.align}">${col.cell(line, index)}</td>`).join("")}</tr>`)
     .join("");
-  return `<table class="${tableClass(style.borders)}"><thead><tr>${headRow}</tr></thead><tbody>${body}</tbody></table>`;
+  // Totals inside the table, under the amount column (as on many printed tax invoices).
+  const foot = props.totalsInTable
+    ? `<tfoot>${totalRows(props, ctx)
+        .map(([label, value, strong]) => `<tr class="${strong ? "l-grand" : ""}"><td colspan="${cols.length - 1}" style="text-align:right;font-weight:${strong ? 700 : 600}">${escapeHtml(label)}</td><td style="text-align:right">${escapeHtml(value)}</td></tr>`)
+        .join("")}</tfoot>`
+    : "";
+  return `<table class="${tableClass(style.borders)}"><thead><tr>${headRow}</tr></thead><tbody>${body}</tbody>${foot}</table>`;
 };
 
-const totals: BlockRenderer = (props, ctx) => {
+/** Subtotal, discount, VAT and total rows ([label, value, isGrandTotal]). */
+function totalRows(props: Record<string, unknown>, ctx: LayoutContext): [string, string, boolean][] {
   const { data, variant } = ctx;
-  const color = accent(ctx);
   const rows: [string, string | undefined, boolean][] = [
     [str(props.subtotalLabel).trim() || "Subtotal", data.subtotal, false],
     ...(data.discount ? ([[data.discountLabel || "Discount", `-${data.discount}`, false], ["Taxable amount", data.taxableAmount, false]] as [string, string, boolean][]) : []),
     ...(variant.showTax ? ([[str(props.taxLabel).trim() || "VAT", data.tax, false]] as [string, string, boolean][]) : []),
     [str(props.totalLabel).trim() || variant.totalLabel, data.total, true],
   ];
+  return rows.filter((row): row is [string, string, boolean] => Boolean(row[1]));
+}
+
+function wordsBand(props: Record<string, unknown>, ctx: LayoutContext) {
+  const color = accent(ctx);
+  return bool(props.showInWords) && ctx.data.totalInWords
+    ? `<div class="l-words" style="background:${props.wordsStyle === "bar" ? color : "#f3f4f6"};color:${props.wordsStyle === "bar" ? "#fff" : "#111827"}">${escapeHtml(ctx.data.totalInWords)}</div>`
+    : "";
+}
+
+const totals: BlockRenderer = (props, ctx) => {
+  const color = accent(ctx);
+  // Totals printed inside the line items table: only the amount in words is left here.
+  if (props.inTable) return wordsBand(props, ctx);
+  const rows = totalRows(props, ctx);
   const width = props.width === "full" ? "100%" : "50%";
   const table = `<table class="l-totals" style="width:${width};margin-left:auto">${rows
-    .filter(([, value]) => value)
     .map(([label, value, strong]) => `<tr class="${strong ? "l-grand" : ""}" style="${strong ? `color:${color};border-top:1.5px solid ${color}` : ""}"><td>${escapeHtml(label)}</td><td style="text-align:right">${escapeHtml(value)}</td></tr>`)
     .join("")}</table>`;
-  const words = bool(props.showInWords) && data.totalInWords ? `<div class="l-words" style="background:${props.wordsStyle === "bar" ? color : "#f3f4f6"};color:${props.wordsStyle === "bar" ? "#fff" : "#111827"}">${escapeHtml(data.totalInWords)}</div>` : "";
-  return `${heading(str(props.title), "bar", color)}${table}${words}`;
+  return `${heading(str(props.title), "bar", color)}${table}${wordsBand(props, ctx)}`;
 };
 
 function contentSectionHtml(section: ContentSection, props: Record<string, unknown>, ctx: LayoutContext) {
@@ -294,6 +327,7 @@ const spacer: BlockRenderer = (props) => {
 export const LAYOUT_BLOCKS: Record<string, BlockRenderer> = {
   Logo: logo,
   CompanyDetails: companyDetails,
+  CompanyBox: companyBox,
   DocumentTitle: documentTitle,
   DocumentDetails: documentDetails,
   Party: party,
@@ -319,9 +353,12 @@ export function columnWidths(props: Record<string, unknown>): number[] {
 
 export const COLUMN_SLOTS = ["column1", "column2", "column3"] as const;
 
+/** Row blocks (columns side by side); named variants show their name in the editor's outline. */
+export const ROW_TYPES = new Set(["Columns", "HeaderRow", "DetailsRow", "FooterRow"]);
+
 /** Draws one block (Columns recursively); unknown types draw nothing. */
-function renderBlockHtml(item: LayoutItem, ctx: LayoutContext): string {
-  if (item.type === "Columns") {
+export function renderBlockHtml(item: LayoutItem, ctx: LayoutContext): string {
+  if (ROW_TYPES.has(item.type)) {
     const widths = columnWidths(item.props);
     const gap = item.props.gap === "none" ? 0 : item.props.gap === "large" ? 24 : 12;
     const valign = item.props.verticalAlign === "center" ? "middle" : item.props.verticalAlign === "bottom" ? "bottom" : "top";
@@ -391,13 +428,14 @@ export function parseLayout(value: unknown): LayoutData {
 }
 
 let idCounter = 0;
-const block = (type: string, props: Record<string, unknown> = {}): LayoutItem => ({ type, props: { id: `${type}-start-${++idCounter}`, ...props } });
+/** A block with a fresh id (Puck needs one per block). */
+export const block = (type: string, props: Record<string, unknown> = {}): LayoutItem => ({ type, props: { id: `${type}-${++idCounter}`, ...props } });
 
 /** The layout a new "Layout (beta)" template starts from: logo | title | details, party boxes, lines, totals, terms. */
 export const STARTING_LAYOUT: LayoutData = {
   root: { props: {} },
   content: [
-    block("Columns", {
+    block("HeaderRow", {
       columns: 3,
       split: "equal",
       gap: "medium",
@@ -406,7 +444,7 @@ export const STARTING_LAYOUT: LayoutData = {
       column2: [block("DocumentTitle", { align: "center", size: "medium", color: "accent" })],
       column3: [block("DocumentDetails", { align: "right", labelStyle: "table", numberLabel: "Number", dateLabel: "Date", revisedLabel: "Revised", dueLabel: "Due date" })],
     }),
-    block("Columns", {
+    block("DetailsRow", {
       columns: 2,
       split: "equal",
       gap: "medium",
@@ -420,7 +458,7 @@ export const STARTING_LAYOUT: LayoutData = {
     block("Totals", { width: "half", showInWords: true, wordsStyle: "bar" }),
     block("Sections", { placement: "below", borders: "grid", headingStyle: "bar" }),
     block("Terms", { title: "TERMS & CONDITIONS", headingStyle: "bar" }),
-    block("Columns", {
+    block("FooterRow", {
       columns: 2,
       split: "equal",
       gap: "medium",

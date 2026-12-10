@@ -46,10 +46,12 @@ import { saveDocumentTemplateSettingsAction } from "./actions";
 import dynamic from "next/dynamic";
 import { resolveDocumentVariant } from "./document-variant";
 import { STARTING_LAYOUT, type LayoutData } from "./layout/layout-html";
+import { parseDesign } from "./layout/design";
 import type { DocumentTemplateData } from "./types";
 
 // Puck loads only for Layout (beta) templates.
 const LayoutEditor = dynamic(() => import("./layout/layout-editor"), { ssr: false });
+const TemplateDesigner = dynamic(() => import("./layout/template-designer"), { ssr: false });
 import { defaultSettings, settingsForDocumentType, templateSettingsSchema, withTypeWording, type TemplateSettings } from "./template-settings";
 
 
@@ -492,91 +494,8 @@ export function TemplateEditor({
     }
   };
 
-  return (
-    <div className="space-y-6">
-      {/* One toolbar: where the template is used, which document the preview and wording are for, presets, save */}
-      <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface/95 px-3 py-2.5 shadow-xs backdrop-blur">
-        {toolbarStart}
-        {previewTypes.length > 1 ? (
-          <div className="flex items-center gap-1.5">
-            <Label htmlFor="template-preview-type" className="whitespace-nowrap text-xs text-muted-foreground">
-              Preview as
-            </Label>
-            <Select
-              id="template-preview-type"
-              size="sm"
-              className="min-w-40"
-              options={previewTypes.map((type) => ({ value: type, label: TYPE_LABELS[type] ?? type }))}
-              value={documentType}
-              onValueChange={(next) => next && switchDocumentType(next)}
-              allowClear={false}
-            />
-          </div>
-        ) : null}
-
-        <div className="ml-auto flex items-center gap-2">
-          {dirty ? <span className="hidden text-xs text-muted-foreground sm:inline">Unsaved changes</span> : null}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="gap-1.5">
-                <Sparkles className="size-3.5 text-muted-foreground" />
-                Presets
-                <ChevronDown className="size-3.5 text-muted-foreground" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-72">
-              {STARTER_PRESETS.map((preset) => (
-                <DropdownMenuItem
-                  key={preset.key}
-                  onSelect={() => {
-                    if (preset.letterhead) switchLetterhead(preset.letterhead);
-                    applyStarterPreset((prev) => ({ ...prev, ...preset.settings }));
-                  }}
-                  className="items-start"
-                >
-                  <preset.icon className="mt-0.5 size-4" />
-                  <span>
-                    <span className="block text-sm font-medium">{preset.label}</span>
-                    <span className="block text-xs text-muted-foreground">{preset.description}</span>
-                  </span>
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={handleReset}>
-                <RotateCcw className="size-4" /> Reset to the built-in design
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {dirty ? (
-            <Button press
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setOtherWording(savedTemplate.typeWording);
-                setSettings(settingsForDocumentType(savedTemplate, documentType));
-                setColorDraft(savedTemplate.primaryColor);
-              }}
-            >
-              Discard
-            </Button>
-          ) : null}
-          <Button size="sm" onClick={save} disabled={saving || !dirty} className="gap-1.5">
-            {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-            Save template
-          </Button>
-        </div>
-      </div>
-
-      {settings.templateType === "layout" ? (
-        <LayoutEditor
-          value={settings.layout ? (settings.layout as unknown as LayoutData) : STARTING_LAYOUT}
-          context={{ data: sampleData[documentType] ?? Object.values(sampleData)[0], variant: resolveDocumentVariant(documentType, settings, sampleData[documentType] ?? {}), settings }}
-          onChange={(layout) => {
-            setSettings((prev) => (JSON.stringify(prev.layout ?? STARTING_LAYOUT) === JSON.stringify(layout) ? prev : { ...prev, layout: layout as TemplateSettings["layout"] }));
-          }}
-        />
-      ) : null}
-
+  const mainSplit = (
+    <>
       {/* Main Split Layout */}
       <div className="grid items-start gap-8 lg:grid-cols-12">
         {/* Left Column: Controls (5 cols) */}
@@ -736,12 +655,12 @@ export function TemplateEditor({
                 <h3 className="text-sm font-semibold text-foreground">Layout</h3>
 
                 <ChoiceCardGroup ariaLabel="Layout" className="mt-3 grid-cols-2 gap-2 sm:grid-cols-3">
-                  {(["modern", "classic", "minimal", "layout", "custom-html"] as const).map((type) => (
+                  {(["modern", "classic", "minimal", "designer", "layout", "custom-html"] as const).map((type) => (
                     <ChoiceCard
                       key={type}
                       selected={settings.templateType === type}
                       onSelect={() => update("templateType", type)}
-                      title={type === "modern" ? "Modern" : type === "classic" ? "Classic" : type === "minimal" ? "Minimal" : type === "layout" ? "Layout (beta)" : "Custom HTML"}
+                      title={type === "modern" ? "Modern" : type === "classic" ? "Classic" : type === "minimal" ? "Minimal" : type === "layout" ? "Layout (beta)" : type === "designer" ? "Designer (beta)" : "Custom HTML"}
                       description={
                         type === "modern"
                           ? "Clean and bold"
@@ -750,7 +669,9 @@ export function TemplateEditor({
                             : type === "minimal"
                               ? "Compact"
                               : type === "layout"
-                                ? "Arrange blocks yourself"
+                                ? "Drag blocks onto the page"
+                                : type === "designer"
+                                  ? "Pick a design, click to change"
                                 : "Advanced: your own code"
                       }
                       className="p-3"
@@ -1625,7 +1546,126 @@ export function TemplateEditor({
           </div>
         </div>
       </div>
+    </>
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* One toolbar: where the template is used, which document the preview and wording are for, presets, save */}
+      <div className="sticky top-16 z-30 -mx-1 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface/95 px-3 py-2.5 shadow-xs backdrop-blur">
+        {toolbarStart}
+        {previewTypes.length > 1 ? (
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="template-preview-type" className="whitespace-nowrap text-xs text-muted-foreground">
+              Preview as
+            </Label>
+            <Select
+              id="template-preview-type"
+              size="sm"
+              className="min-w-40"
+              options={previewTypes.map((type) => ({ value: type, label: TYPE_LABELS[type] ?? type }))}
+              value={documentType}
+              onValueChange={(next) => next && switchDocumentType(next)}
+              allowClear={false}
+            />
+          </div>
+        ) : null}
+
+        <div className="ml-auto flex items-center gap-2">
+          {dirty ? <span className="hidden text-xs text-muted-foreground sm:inline">Unsaved changes</span> : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="gap-1.5">
+                <Sparkles className="size-3.5 text-muted-foreground" />
+                Presets
+                <ChevronDown className="size-3.5 text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+              {STARTER_PRESETS.map((preset) => (
+                <DropdownMenuItem
+                  key={preset.key}
+                  onSelect={() => {
+                    if (preset.letterhead) switchLetterhead(preset.letterhead);
+                    applyStarterPreset((prev) => ({ ...prev, ...preset.settings }));
+                  }}
+                  className="items-start"
+                >
+                  <preset.icon className="mt-0.5 size-4" />
+                  <span>
+                    <span className="block text-sm font-medium">{preset.label}</span>
+                    <span className="block text-xs text-muted-foreground">{preset.description}</span>
+                  </span>
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={handleReset}>
+                <RotateCcw className="size-4" /> Reset to the built-in design
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {dirty ? (
+            <Button press
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setOtherWording(savedTemplate.typeWording);
+                setSettings(settingsForDocumentType(savedTemplate, documentType));
+                setColorDraft(savedTemplate.primaryColor);
+              }}
+            >
+              Discard
+            </Button>
+          ) : null}
+          <Button size="sm" onClick={save} disabled={saving || !dirty} className="gap-1.5">
+            {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+            Save template
+          </Button>
+        </div>
+      </div>
+
+      {settings.templateType === "layout" || settings.templateType === "designer" ? (() => {
+        const sample = sampleData[documentType] ?? Object.values(sampleData)[0];
+        const context = { data: sample, variant: resolveDocumentVariant(documentType, settings, sample ?? {}), settings };
+        return settings.templateType === "layout" ? (
+          <LayoutEditor
+            value={settings.layout ? (settings.layout as unknown as LayoutData) : STARTING_LAYOUT}
+            context={context}
+            actions={
+              <Button size="sm" onClick={save} disabled={saving || !dirty} className="gap-1.5">
+                {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+                Save template
+              </Button>
+            }
+            onChange={(layout) => {
+              setSettings((prev) => (JSON.stringify(prev.layout ?? STARTING_LAYOUT) === JSON.stringify(layout) ? prev : { ...prev, layout: layout as TemplateSettings["layout"] }));
+            }}
+          />
+        ) : (
+          <TemplateDesigner
+            design={parseDesign(settings.design)}
+            context={context}
+            onDesignChange={(design) => setSettings((prev) => ({ ...prev, design: design as unknown as TemplateSettings["design"] }))}
+            onSettingsChange={(patch) => {
+              setSettings((prev) => ({ ...prev, ...patch }));
+              if (patch.primaryColor) setColorDraft(patch.primaryColor);
+            }}
+          />
+        );
+      })() : null}
+
+      {settings.templateType === "layout" || settings.templateType === "designer" ? (
+        <details className="group rounded-xl border border-border bg-surface">
+          <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-foreground">
+            More settings: design type, logo, letterhead, margins, wording, bank details
+          </summary>
+          <div className="border-t border-border p-4">{mainSplit}</div>
+        </details>
+      ) : (
+        mainSplit
+      )}
       {confirmDialog}
     </div>
   );
 }
+

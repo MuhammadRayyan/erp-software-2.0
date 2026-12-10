@@ -29,7 +29,7 @@ const wordingSchema = z
 type TemplateWording = z.infer<typeof wordingSchema>;
 
 export const templateSettingsSchema = z.object({
-  templateType: z.enum(["modern", "classic", "minimal", "custom-html", "layout"]).default("modern"),
+  templateType: z.enum(["modern", "classic", "minimal", "custom-html", "layout", "designer"]).default("modern"),
 
   // Letterhead & Paper Layout
   letterheadMode: z.enum(["digital", "preprinted", "background"]).default("digital"),
@@ -112,6 +112,9 @@ export const templateSettingsSchema = z.object({
     .nullable()
     .optional()
     .default(null),
+
+  /** "Designer (beta)": parts, order and options picked in the click-to-edit designer (layout/design.ts). */
+  design: z.record(z.string(), z.unknown()).nullable().optional().default(null),
 });
 
 export type TemplateSettings = z.infer<typeof templateSettingsSchema>;
@@ -173,6 +176,7 @@ export const defaultSettings: TemplateSettings = {
   customHtml: "",
   typeWording: {},
   layout: null,
+  design: null,
 };
 
 /** The wording fields of flat settings (what the editor shows for one document type). */

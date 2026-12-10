@@ -19,7 +19,7 @@ import { createDocumentTemplateAction, deleteDocumentTemplateAction, renameDocum
 import { TYPE_LABELS } from "../template-labels";
 import type { TemplateListEntry } from "../template-service";
 
-const LAYOUT_LABELS: Record<string, string> = { modern: "Modern", classic: "Classic", minimal: "Minimal", "custom-html": "Custom HTML" };
+const LAYOUT_LABELS: Record<string, string> = { modern: "Modern", classic: "Classic", minimal: "Minimal", "custom-html": "Custom HTML", layout: "Layout (beta)", designer: "Designer (beta)" };
 
 /** "All documents" or the document types a template is used for. */
 function usedForLabel(documentTypes: string[]) {

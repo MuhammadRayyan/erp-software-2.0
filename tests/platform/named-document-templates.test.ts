@@ -278,3 +278,32 @@ test("layout (beta) templates print the document through Chromium, with document
   assert.equal(Buffer.from(pdf).subarray(0, 5).toString(), "%PDF-");
   templates.deleteDocumentTemplate(businessId, adminId, layoutTemplate);
 });
+
+test("designer (beta): presets print, parts follow the chosen order, hidden parts are left out, totals can sit in the table", async () => {
+  const { DESIGN_PRESETS, designToLayout, parseDesign } = await import("../../src/modules/document-templates/layout/design");
+  const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
+  const quoteId = newQuote({ subject: "Leak detection" });
+  const view = getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-quote", quoteId);
+  const html = (design: unknown) => renderLayoutDocument(designToLayout(design), { data: view.data, variant: view.variant, settings: view.settings });
+
+  for (const preset of DESIGN_PRESETS) {
+    const page = html(preset.design);
+    assert.ok(page.includes(view.data.customerName), preset.key);
+    assert.ok(page.includes(view.data.total), preset.key);
+  }
+  // Totals inside the line items table.
+  assert.match(html(DESIGN_PRESETS.find((p) => p.key === "totals-in-table")!.design), /<tfoot>.*Total/s);
+  // Order and hidden parts.
+  const design = parseDesign({ ...DESIGN_PRESETS[0].design, order: ["lines", "header"], hidden: ["subject"] });
+  assert.equal(design.order.length, 9);
+  const page = html(design).split("<body")[1];
+  assert.ok(page.indexOf('class="l-table') < page.indexOf('class="l-title'), "line items print before the header");
+  assert.ok(!page.includes("Leak detection"), "the hidden subject is left out");
+
+  const designer = templates.createDocumentTemplate(businessId, adminId, { name: "Designed" });
+  templates.saveDocumentTemplateSettings(businessId, adminId, designer, { templateType: "designer", design: DESIGN_PRESETS[1].design, primaryColor: "#1f5f6b" });
+  templates.changeDocumentTemplate(businessId, adminId, "sales-quote", quoteId, designer);
+  const { pdf } = await generateDocumentPdf(businessId, adminId, "Demo", "AED", "sales-quote", quoteId);
+  assert.equal(Buffer.from(pdf).subarray(0, 5).toString(), "%PDF-");
+  templates.deleteDocumentTemplate(businessId, adminId, designer);
+});
