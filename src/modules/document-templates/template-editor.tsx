@@ -966,6 +966,8 @@ export function TemplateEditor({
                       id="customDocumentTitle"
                       value={settings.customDocumentTitle ?? ""}
                       onChange={(e) => update("customDocumentTitle", e.target.value)}
+                      // Shows the title that prints when the box is left empty, like the other wording boxes.
+                      placeholder={sampleData[documentType]?.invoiceTitle ?? ""}
                       className="text-xs"
                     />
                   </div>

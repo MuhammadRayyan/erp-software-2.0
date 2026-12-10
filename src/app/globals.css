@@ -430,13 +430,16 @@ button, a { -webkit-tap-highlight-color: transparent; }
   line-height: 1.4;
   box-shadow: var(--erp-toast-drop);
   transform-origin: bottom right;
+}
+/* Only on arrival: a swiped or closing toast keeps sonner's own exit animation. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"].erp-toast:not([data-swipe-out="true"]):not([data-removed="true"]) {
   animation: erp-toast-pop 260ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 .dark [data-sonner-toaster] [data-sonner-toast][data-styled="true"].erp-toast {
   --erp-toast-drop: 0 12px 32px rgb(0 0 0 / 0.45);
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-sonner-toaster] [data-sonner-toast][data-styled="true"].erp-toast { animation: none; }
+  [data-sonner-toaster] [data-sonner-toast][data-styled="true"].erp-toast:not([data-swipe-out="true"]):not([data-removed="true"]) { animation: none; }
 }
 [data-sonner-toaster] [data-sonner-toast].erp-toast [data-icon] { margin: 1px 0 0; width: 18px; height: 18px; flex-shrink: 0; }
 [data-sonner-toaster] [data-sonner-toast].erp-toast [data-title] { font-weight: 600; }
