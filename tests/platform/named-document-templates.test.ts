@@ -258,3 +258,23 @@ test("people change only their own templates; administrators change any; default
   templates.renameDocumentTemplate(businessId, adminId, own, "Reviewed style");
   for (const id of [own, adminTemplate, copy]) templates.deleteDocumentTemplate(businessId, adminId, id);
 });
+
+test("layout (beta) templates print the document through Chromium, with document text escaped", async () => {
+  const { STARTING_LAYOUT, renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
+  const layoutTemplate = templates.createDocumentTemplate(businessId, adminId, { name: "Blocks" });
+  templates.saveDocumentTemplateSettings(businessId, adminId, layoutTemplate, { templateType: "layout", layout: STARTING_LAYOUT, primaryColor: "#0f766e" });
+  const quoteId = newQuote({ subject: "Supply of <bollards> & fittings" });
+  templates.changeDocumentTemplate(businessId, adminId, "sales-quote", quoteId, layoutTemplate);
+
+  const view = getDocumentViewData(businessId, adminId, "Demo", "AED", "sales-quote", quoteId);
+  assert.equal(view.settings.templateType, "layout");
+  const html = renderLayoutDocument(STARTING_LAYOUT, { data: view.data, variant: view.variant, settings: view.settings });
+  assert.match(html, /Supply of &lt;bollards&gt; &amp; fittings/);
+  assert.ok(html.includes(view.data.customerName));
+  assert.ok(html.includes(view.data.invoiceNumber));
+  assert.doesNotMatch(html, /<script/i);
+
+  const { pdf } = await generateDocumentPdf(businessId, adminId, "Demo", "AED", "sales-quote", quoteId);
+  assert.equal(Buffer.from(pdf).subarray(0, 5).toString(), "%PDF-");
+  templates.deleteDocumentTemplate(businessId, adminId, layoutTemplate);
+});

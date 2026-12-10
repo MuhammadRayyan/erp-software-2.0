@@ -29,7 +29,7 @@ const wordingSchema = z
 type TemplateWording = z.infer<typeof wordingSchema>;
 
 export const templateSettingsSchema = z.object({
-  templateType: z.enum(["modern", "classic", "minimal", "custom-html"]).default("modern"),
+  templateType: z.enum(["modern", "classic", "minimal", "custom-html", "layout"]).default("modern"),
 
   // Letterhead & Paper Layout
   letterheadMode: z.enum(["digital", "preprinted", "background"]).default("digital"),
@@ -104,6 +104,14 @@ export const templateSettingsSchema = z.object({
    * one document type prints (see settingsForDocumentType).
    */
   typeWording: z.record(z.string().max(40), wordingSchema).optional().default({}),
+
+  /** "Layout (beta)": the page as blocks in rows and columns (Puck data; see layout/layout-html.ts). */
+  layout: z
+    .object({ content: z.array(z.unknown()).max(200), root: z.unknown().optional() })
+    .passthrough()
+    .nullable()
+    .optional()
+    .default(null),
 });
 
 export type TemplateSettings = z.infer<typeof templateSettingsSchema>;
@@ -164,6 +172,7 @@ export const defaultSettings: TemplateSettings = {
   watermarkText: "",
   customHtml: "",
   typeWording: {},
+  layout: null,
 };
 
 /** The wording fields of flat settings (what the editor shows for one document type). */

@@ -15,7 +15,14 @@ export async function renderHtmlTemplate(
 ): Promise<Buffer> {
   const template = Handlebars.compile(htmlTemplate);
   const html = template({ ...(typeof data === "object" && data !== null ? data : {}), settings });
+  return renderHtmlPage(html, settings);
+}
 
+/**
+ * Prints a complete HTML page (already filled in, values escaped) to an A4
+ * PDF, with the same isolation as custom templates. Used by layout templates.
+ */
+export async function renderHtmlPage(html: string, settings: unknown): Promise<Buffer> {
   return withHtmlPdfPage(async (page) => {
     // Disable client-side JavaScript inside headless Chromium to block XSS and malicious scripts entirely.
     await page.setJavaScriptEnabled(false);

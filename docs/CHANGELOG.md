@@ -29,6 +29,13 @@ Step 1 of the PDF template plan (`reports/PDF templates — restart plan and sam
   - Credit and debit notes get line fields.
   - Header fields sit in the form's header next to Reference and Subject; the sales invoice's fields moved there from a separate box.
   - All of them print on PDFs when "Show on PDF" is ticked. Before, header fields printed only on sales invoices.
+- **Who can change templates**: anyone who can open Settings can create and clone templates and edit, rename or delete the ones they created. Administrators can change any template. Other people's templates can be used and cloned, not changed. The Defaults tab stays administrator-only. Templates record `created_by`; designs that existed before have none, so only administrators change them.
+- **Layout (beta)**, a new layout choice next to Modern, Classic and Minimal, which stay as they are:
+  - The page is built from blocks in rows of one to three columns, edited with [Puck](https://github.com/puckeditor/puck) (MIT): drag blocks from the list onto the page and set each block's options on the right.
+  - Blocks: logo, our details, title, number and dates, customer/supplier box, subject, custom fields, document sections, line items, totals, terms, text, signature, space or line.
+  - Options per block include heading bars and colours, label style ("Label : value"), table header colours and borders, numbered rows and the amount in words.
+  - One HTML renderer draws each block in the editor, on the document page (paper view) and in the PDF, through Chromium, so all three match.
+- **Editor toolbar**: *Used for*, *Preview as*, *Presets* (the starting points and *Reset to the built-in design*) and *Save template* sit in one toolbar row.
 - **Faster PDFs**: the image installs Debian's `chromium-headless-shell` instead of the full `chromium` and launches it in `"shell"` mode. In a 1-CPU, 3 GB container a one-page invoice took about 195 ms instead of 520 ms, and idle memory was 189 MB instead of 356 MB.
 - **Schema v67**:
   - `document_templates` is rebuilt as id, name, `is_builtin`, `document_types` (JSON, `[]` = all), settings and dates. The built-in row has id `standard` and is protected by a trigger.

@@ -143,11 +143,6 @@ function isAdministrator(businessId: string, userId: string) {
   return getBusinessAccess(businessId, userId)?.membership.role === "administrator";
 }
 
-/** Anyone who can open Settings may create templates and change their own. */
-function assertTemplateUser(businessId: string, userId: string) {
-  assertMutationPermission(businessId, userId, "settings", "view");
-}
-
 /** The person who created a template, and administrators, may change it; the built-in one never. */
 function canChange(businessId: string, userId: string, template: Pick<TemplateRow, "is_builtin" | "created_by">) {
   if (template.is_builtin) return false;
@@ -380,7 +375,7 @@ export function createDocumentTemplate(
   userId: string,
   input: { name: string; copyFromId?: string | null; documentTypes?: readonly string[] },
 ): string {
-  assertTemplateUser(businessId, userId);
+  assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
   const name = cleanName(input.name);
   const { sqlite } = getBusinessDb(businessId, userId);
   const source = requireRow(sqlite, input.copyFromId || BUILTIN_TEMPLATE_ID);
@@ -397,7 +392,7 @@ export function createDocumentTemplate(
 }
 
 export function renameDocumentTemplate(businessId: string, userId: string, templateId: string, name: string) {
-  assertTemplateUser(businessId, userId);
+  assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
   const { sqlite } = getBusinessDb(businessId, userId);
   requireEditable(sqlite, templateId, businessId, userId);
   sqlite.prepare("UPDATE document_templates SET name = ?, updated_at = ? WHERE id = ?").run(cleanName(name), new Date().toISOString(), templateId);
@@ -408,7 +403,7 @@ export function renameDocumentTemplate(businessId: string, userId: string, templ
  * documents of types it no longer covers go back to their type's default.
  */
 export function setTemplateDocumentTypes(businessId: string, userId: string, templateId: string, documentTypes: readonly string[]) {
-  assertTemplateUser(businessId, userId);
+  assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
   const { sqlite } = getBusinessDb(businessId, userId);
   requireEditable(sqlite, templateId, businessId, userId);
   const types = cleanTypes(documentTypes);
@@ -427,7 +422,7 @@ export function setTemplateDocumentTypes(businessId: string, userId: string, tem
 }
 
 export function saveDocumentTemplateSettings(businessId: string, userId: string, templateId: string, settings: unknown) {
-  assertTemplateUser(businessId, userId);
+  assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
   const parsed = templateSettingsSchema.parse(settings);
   const { sqlite } = getBusinessDb(businessId, userId);
   requireEditable(sqlite, templateId, businessId, userId);
@@ -441,7 +436,7 @@ export function saveDocumentTemplateSettings(businessId: string, userId: string,
  * go back to their type's default. Returns how many documents moved.
  */
 export function deleteDocumentTemplate(businessId: string, userId: string, templateId: string): { documentsReset: number } {
-  assertTemplateUser(businessId, userId);
+  assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
   const { sqlite } = getBusinessDb(businessId, userId);
   requireEditable(sqlite, templateId, businessId, userId);
   let documentsReset = 0;

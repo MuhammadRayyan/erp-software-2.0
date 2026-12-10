@@ -10,7 +10,8 @@
  */
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
-import { buildDocumentTemplateData } from "@/modules/document-templates/document-data-extractor";
+import { buildDocumentTemplateData, resolveDocumentVariant } from "@/modules/document-templates/document-data-extractor";
+import { parseLayout, renderLayoutDocument } from "@/modules/document-templates/layout/layout-html";
 import { generateDocumentPdf } from "@/modules/document-templates/pdf-service";
 import { getDocumentTemplateSettings } from "@/modules/document-templates/template-service";
 import { templateSettingsSchema } from "@/modules/document-templates/template-settings";
@@ -32,7 +33,12 @@ serveWorkerTask({
         // Same resolution as generateDocumentPdf(): the document's chosen template, else its type's default.
         const settings = templateSettingsSchema.parse(getDocumentTemplateSettings(businessId, userId, documentType, documentId));
         const customHtml = settings.templateType === "custom-html" && settings.customHtml ? settings.customHtml : null;
-        if (customHtml) {
+        if (settings.templateType === "layout") {
+          // Layout templates: the page HTML is built here; the main thread prints it with Chromium.
+          const { data, filename } = buildDocumentTemplateData(businessId, userId, businessName, baseCurrency, documentType, documentId);
+          const html = renderLayoutDocument(parseLayout(settings.layout), { data, variant: resolveDocumentVariant(documentType, settings, data), settings });
+          event = { ok: true, kind: "page", documentId, filename, html, settings };
+        } else if (customHtml) {
           assertMutationPermission(businessId, userId, requiredModule, "export");
           const { data, filename } = buildDocumentTemplateData(businessId, userId, businessName, baseCurrency, documentType, documentId);
           event = { ok: true, kind: "html", documentId, filename, template: customHtml, data, settings };

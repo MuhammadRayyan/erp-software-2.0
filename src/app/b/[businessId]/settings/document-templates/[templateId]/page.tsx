@@ -3,6 +3,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { TemplateEditor } from "@/modules/document-templates/template-editor";
+import { getSampleData } from "@/modules/document-templates/sample-data";
 import { TemplateUsage } from "@/modules/document-templates/components/template-usage";
 import { getDocumentTemplate, TEMPLATE_DOCUMENT_TYPES } from "@/modules/document-templates/template-service";
 
@@ -10,7 +11,7 @@ export const metadata = { title: "Edit PDF template" };
 
 export default async function EditDocumentTemplatePage({ params }: { params: Promise<{ businessId: string; templateId: string }> }) {
   const { businessId, templateId } = await params;
-  const { user } = await requireModule(businessId, "settings");
+  const { user, access } = await requireModule(businessId, "settings");
   const listHref = `/b/${businessId}/settings/document-templates`;
 
   const template = getDocumentTemplate(businessId, user.id, templateId);
@@ -20,6 +21,8 @@ export default async function EditDocumentTemplatePage({ params }: { params: Pro
 
   const allTypes = [...TEMPLATE_DOCUMENT_TYPES];
   const previewTypes = template.documentTypes.length ? template.documentTypes : allTypes;
+  const profile = getBusinessProfile(businessId, user.id);
+  const sampleData = Object.fromEntries(previewTypes.map((type) => [type, getSampleData(type, access.business.name, profile, access.business.currency)]));
 
   return (
     <SettingsShell businessId={businessId} title={template.name} maxWidth="max-w-7xl" backHref={listHref} backLabel="PDF templates">
@@ -30,7 +33,8 @@ export default async function EditDocumentTemplatePage({ params }: { params: Pro
         templateName={template.name}
         initialSettings={template.settings}
         previewTypes={previewTypes}
-        profileLogoUrl={getBusinessProfile(businessId, user.id).logoUrl}
+        profileLogoUrl={profile.logoUrl}
+        sampleData={sampleData}
         toolbarStart={<TemplateUsage businessId={businessId} templateId={template.id} documentTypes={allTypes} selected={template.documentTypes} />}
       />
     </SettingsShell>

@@ -7,7 +7,8 @@ import { ClassicStatementDocument, type StatementTemplateData } from "./react-pd
 import type { DocumentTemplateData, DocumentTemplateVariant } from "./types";
 import { resolveDocumentVariant } from "./document-data-extractor";
 
-import { renderHtmlTemplate } from "./html-templates/render";
+import { renderHtmlPage, renderHtmlTemplate } from "./html-templates/render";
+import { parseLayout, renderLayoutDocument } from "./layout/layout-html";
 import { getTemplateSettings } from "./template-service";
 import { defaultSettings, templateSettingsSchema, type TemplateSettings } from "./template-settings";
 
@@ -26,6 +27,10 @@ export async function renderDocumentPdf(
   }
 
   const variant: DocumentTemplateVariant = resolveDocumentVariant(documentType, settings, data);
+
+  if (settings.templateType === "layout") {
+    return renderHtmlPage(renderLayoutDocument(parseLayout(settings.layout), { data, variant, settings }), settings);
+  }
 
   if (settings.templateType === "classic") {
     return renderReactPdf(<ClassicDocumentTemplate data={data} settings={settings} variant={variant} />);

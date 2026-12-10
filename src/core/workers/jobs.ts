@@ -80,6 +80,7 @@ export type BatchDocumentPdfPayload = {
 export type BatchDocumentPdfEvent =
   | { ok: true; kind: "pdf"; documentId: string; filename: string; pdf: Uint8Array }
   | { ok: true; kind: "html"; documentId: string; filename: string; template: string; data: DocumentTemplateData; settings: TemplateSettings }
+  | { ok: true; kind: "page"; documentId: string; filename: string; html: string; settings: TemplateSettings }
   | { ok: false; documentId: string; error: string };
 
 export type BatchDocumentPdfItem =
@@ -134,8 +135,8 @@ export async function* generateDocumentPdfsInWorker(
         } else {
           let item: BatchDocumentPdfItem;
           try {
-            const { renderHtmlTemplate } = await import("@/modules/document-templates/html-templates/render");
-            const pdf = await renderHtmlTemplate(event.template, event.data, event.settings);
+            const { renderHtmlPage, renderHtmlTemplate } = await import("@/modules/document-templates/html-templates/render");
+            const pdf = event.kind === "page" ? await renderHtmlPage(event.html, event.settings) : await renderHtmlTemplate(event.template, event.data, event.settings);
             item = { ok: true, documentId: event.documentId, filename: event.filename, pdf: Buffer.from(pdf) };
           } catch (error) {
             item = { ok: false, documentId: event.documentId, error: error instanceof Error ? error.message : String(error) };

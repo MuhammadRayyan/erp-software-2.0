@@ -43,6 +43,13 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { IMAGE_ACCEPT, dataUrlBytes, formatKb, prepareImageUpload } from "@/lib/image-upload";
 import { TYPE_LABELS } from "./template-labels";
 import { saveDocumentTemplateSettingsAction } from "./actions";
+import dynamic from "next/dynamic";
+import { resolveDocumentVariant } from "./document-variant";
+import { STARTING_LAYOUT, type LayoutData } from "./layout/layout-html";
+import type { DocumentTemplateData } from "./types";
+
+// Puck loads only for Layout (beta) templates.
+const LayoutEditor = dynamic(() => import("./layout/layout-editor"), { ssr: false });
 import { defaultSettings, settingsForDocumentType, templateSettingsSchema, withTypeWording, type TemplateSettings } from "./template-settings";
 
 
@@ -235,6 +242,7 @@ export function TemplateEditor({
   previewTypes,
   profileLogoUrl = "",
   toolbarStart,
+  sampleData = {},
 }: {
   businessId: string;
   templateId: string;
@@ -247,6 +255,8 @@ export function TemplateEditor({
   profileLogoUrl?: string;
   /** Shown first in the toolbar (where the template is used). */
   toolbarStart?: React.ReactNode;
+  /** Example document per type, drawn by the Layout (beta) editor. */
+  sampleData?: Record<string, DocumentTemplateData & { invoiceTitle?: string; customerLabel?: string }>;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -557,6 +567,16 @@ export function TemplateEditor({
         </div>
       </div>
 
+      {settings.templateType === "layout" ? (
+        <LayoutEditor
+          value={settings.layout ? (settings.layout as unknown as LayoutData) : STARTING_LAYOUT}
+          context={{ data: sampleData[documentType] ?? Object.values(sampleData)[0], variant: resolveDocumentVariant(documentType, settings, sampleData[documentType] ?? {}), settings }}
+          onChange={(layout) => {
+            setSettings((prev) => (JSON.stringify(prev.layout ?? STARTING_LAYOUT) === JSON.stringify(layout) ? prev : { ...prev, layout: layout as TemplateSettings["layout"] }));
+          }}
+        />
+      ) : null}
+
       {/* Main Split Layout */}
       <div className="grid items-start gap-8 lg:grid-cols-12">
         {/* Left Column: Controls (5 cols) */}
@@ -715,13 +735,13 @@ export function TemplateEditor({
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
                 <h3 className="text-sm font-semibold text-foreground">Layout</h3>
 
-                <ChoiceCardGroup ariaLabel="Layout" className="mt-3 grid-cols-2 gap-2 sm:grid-cols-4">
-                  {(["modern", "classic", "minimal", "custom-html"] as const).map((type) => (
+                <ChoiceCardGroup ariaLabel="Layout" className="mt-3 grid-cols-2 gap-2 sm:grid-cols-3">
+                  {(["modern", "classic", "minimal", "layout", "custom-html"] as const).map((type) => (
                     <ChoiceCard
                       key={type}
                       selected={settings.templateType === type}
                       onSelect={() => update("templateType", type)}
-                      title={type === "modern" ? "Modern" : type === "classic" ? "Classic" : type === "minimal" ? "Minimal" : "Custom HTML"}
+                      title={type === "modern" ? "Modern" : type === "classic" ? "Classic" : type === "minimal" ? "Minimal" : type === "layout" ? "Layout (beta)" : "Custom HTML"}
                       description={
                         type === "modern"
                           ? "Clean and bold"
@@ -729,7 +749,9 @@ export function TemplateEditor({
                             ? "Formal, boxed"
                             : type === "minimal"
                               ? "Compact"
-                              : "Advanced: your own code"
+                              : type === "layout"
+                                ? "Arrange blocks yourself"
+                                : "Advanced: your own code"
                       }
                       className="p-3"
                     />
