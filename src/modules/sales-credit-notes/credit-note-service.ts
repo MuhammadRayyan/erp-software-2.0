@@ -1,3 +1,4 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
@@ -295,6 +296,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       }
     } else {
       // D1: a credit note takes its fiscal number only when posted.
+      assertDocumentCapacity(businessId, context.sqlite, "sales_credit_notes");
       number = allocateNumber(context.sqlite, shouldPost ? "creditNote" : "creditNoteDraft");
       context.sqlite.prepare(`
         INSERT INTO sales_credit_notes (

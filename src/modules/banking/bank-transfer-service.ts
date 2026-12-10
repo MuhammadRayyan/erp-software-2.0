@@ -1,3 +1,4 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -94,6 +95,7 @@ export function createBankTransfer(businessId: string, userId: string, input: Ba
       { currency: fromCurrency, amountMinor },
       { currency: toCurrency, amountMinor: toAmountMinor });
     const realizedFxMinor = legs.toBaseMinor - legs.fromBaseMinor;
+    assertDocumentCapacity(businessId, context.sqlite, "bank_transfers");
     const transferNumber = allocateNumber(context.sqlite, "bankTransfer");
     context.sqlite.prepare(`
       INSERT INTO bank_transfers (

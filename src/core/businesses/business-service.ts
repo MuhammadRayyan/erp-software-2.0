@@ -9,7 +9,8 @@ import { getBusinessPaths } from "@/core/db/paths";
 import { businesses, memberships, userBusinessPreferences, users } from "@/core/db/system-schema";
 import { getSystemDb, getSystemSqlite } from "@/core/db/system";
 import { moduleKeys } from "@/core/permissions/module-access";
-import { assertBusinessWritable, requireBusinessAdministratorAccess } from "@/core/permissions/permissions";
+import { accountReadOnlyError, assertBusinessWritable, requireBusinessAdministratorAccess } from "@/core/permissions/permissions";
+import { accountStateForUser } from "@/core/permissions/account-state";
 import { recordAuditEvent, withAuditEvent } from "@/core/admin/audit-service";
 import { businessInputSchema, type BusinessInput } from "./business-input";
 import { synchronizeBusinessBaseCurrency } from "@/modules/currency/exchange-rate";
@@ -233,6 +234,9 @@ export function assertBusinessQuota(userId: string) {
   if (!canCreateBusinesses(creator)) {
     throw new Error("Only the account owner can create businesses. Ask them to give you access to the business you need.");
   }
+  // Creating, importing or restoring a business is a change like any other.
+  const account = accountStateForUser(creator);
+  if (account.readOnly) throw accountReadOnlyError(account);
   const existingCount = countOwnedBusinesses(userId);
   const maxAllowed = creator.maxBusinesses ?? 3;
   if (existingCount >= maxAllowed) {

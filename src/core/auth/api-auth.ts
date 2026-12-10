@@ -1,11 +1,19 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/core/auth/session";
 import { getBusinessAccess, hasActionPermission, type ActionKey } from "@/core/permissions/permissions";
+import { accountReadOnlyMessage, READ_ONLY_ACTIONS } from "@/core/admin/plans";
 import type { ModuleKey } from "@/core/permissions/permissions";
 import { getTrustedOrigins } from "@/core/config/app-url";
 import { assertActiveUser } from "./active-user";
 
-type ApiAuthOptions = { businessId?: string; module?: ModuleKey; action?: ActionKey; requireAdmin?: boolean };
+type ApiAuthOptions = {
+  businessId?: string;
+  module?: ModuleKey;
+  action?: ActionKey;
+  requireAdmin?: boolean;
+  /** The route changes the business (or sends something out) even though its action is view/export. */
+  write?: boolean;
+};
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -41,6 +49,19 @@ export function checkSameOriginRequest(
   return trustedOrigins.includes(origin) ? null : "untrusted origin";
 }
 
+/**
+ * A read-only account (trial ended, or switched by the platform admin) reads
+ * and downloads only: the message to refuse a route that changes something
+ * (an action other than view/export, or `write`), else null.
+ */
+export function readOnlyRefusal(
+  access: { readOnly: boolean; account: Parameters<typeof accountReadOnlyMessage>[0] },
+  options: Pick<ApiAuthOptions, "action" | "write">,
+): string | null {
+  const writes = options.write || (options.action !== undefined && !READ_ONLY_ACTIONS.includes(options.action));
+  return writes && access.readOnly ? accountReadOnlyMessage(access.account) : null;
+}
+
 async function authorize(options?: ApiAuthOptions) {
   const session = await getCurrentSession();
   if (!session) {
@@ -59,6 +80,9 @@ async function authorize(options?: ApiAuthOptions) {
     if (access.business.status === "suspended" && !access.isSuperAdmin) {
       return { error: NextResponse.json({ error: "This business is suspended." }, { status: 403 }) };
     }
+
+    const readOnly = readOnlyRefusal(access, options);
+    if (readOnly) return { error: NextResponse.json({ error: readOnly }, { status: 403 }) };
 
     if (options.requireAdmin && access.membership.role !== "administrator") {
       return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };

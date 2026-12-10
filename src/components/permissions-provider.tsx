@@ -9,6 +9,7 @@ const PermissionsContext = createContext<{
   isAdministrator: boolean;
   isSuperAdmin: boolean;
   requiresApproval: boolean;
+  readOnly: boolean;
 } | null>(null);
 const DocumentWorkflowContext = createContext<ActionKey | undefined>(undefined);
 export function PermissionsProvider({
@@ -16,16 +17,19 @@ export function PermissionsProvider({
   isAdministrator,
   isSuperAdmin = false,
   requiresApproval = false,
+  readOnly = false,
   children,
 }: {
   capabilities: ModuleCapabilities;
   isAdministrator: boolean;
   isSuperAdmin?: boolean;
   requiresApproval?: boolean;
+  /** The account is read-only (trial ended or switched by the platform admin): view and export only. */
+  readOnly?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <PermissionsContext.Provider value={{ capabilities, isAdministrator, isSuperAdmin, requiresApproval }}>
+    <PermissionsContext.Provider value={{ capabilities, isAdministrator, isSuperAdmin, requiresApproval, readOnly }}>
       {children}
     </PermissionsContext.Provider>
   );
@@ -38,6 +42,7 @@ export function usePermissions() {
     isSuperAdmin: context?.isSuperAdmin ?? false,
     requiresApproval: context?.requiresApproval ?? false,
     hasSettingsModule: Boolean(context?.capabilities?.settings?.length),
+    readOnly: context?.readOnly ?? false,
   };
 }
 
@@ -58,8 +63,10 @@ function usePermissionChecker() {
   return useCallback(
     (action?: ActionKey | ActionKey[], moduleOverride?: ModuleKey | ModuleKey[]) => {
       if (!action || !context) return true;
-      const { capabilities, isAdministrator } = context;
+      const { capabilities, isAdministrator, readOnly } = context;
       const actions = Array.isArray(action) ? action : [action];
+      // Read-only account: reading and downloading only, whatever the role.
+      if (readOnly && actions.some((value) => !["view", "export"].includes(value))) return false;
 
       const evalModule = (mod: ModuleKey, required: ActionKey) =>
         hasPermission(capabilities, mod, mod === "settings" && !["view", "export"].includes(required) ? "edit" : required);

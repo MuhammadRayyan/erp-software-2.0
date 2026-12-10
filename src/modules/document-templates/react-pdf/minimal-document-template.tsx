@@ -19,7 +19,7 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
   const logoDims = getLogoDimensions(settings.logoSize);
   const fontScale = getFontScale(settings.fontSize);
   const sectionTheme = { accent: primaryColor, body: fontScale.body, small: fontScale.table };
-  const watermark = documentWatermark(data.status, settings.watermarkText);
+  const watermark = documentWatermark(data.status, settings.watermarkText, data.trial);
 
   const showNotes = settings.showNotes !== false && !!data.notes;
   const showTerms = settings.showPaymentTerms !== false && !!data.terms && !data.termsSections?.length;
@@ -64,8 +64,9 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
 
         {/* Optional Watermark */}
         {watermark && (
-          <View style={{ position: "absolute", top: 280, left: 40, right: 40, opacity: 0.06, transform: "rotate(-32deg)", alignItems: "center" }}>
-            <Text style={{ fontSize: 68, fontWeight: "heavy", color: data.status === "superseded" ? "red" : "#71717a" }}>
+          // A trial's TRIAL mark repeats on every page.
+          <View fixed={Boolean(data.trial)} style={{ position: "absolute", top: 280, left: 40, right: 40, opacity: 0.06, transform: "rotate(-32deg)", alignItems: "center" }}>
+            <Text style={{ textAlign: "center", fontSize: 68, fontWeight: "heavy", color: data.status === "superseded" ? "red" : "#71717a" }}>
               {watermark}
             </Text>
           </View>

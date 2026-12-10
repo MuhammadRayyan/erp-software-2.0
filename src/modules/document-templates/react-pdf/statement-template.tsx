@@ -1,10 +1,13 @@
 import { Document, Page, Text, View, Image } from "@react-pdf/renderer";
+import { TRIAL_WATERMARK } from "../document-watermark";
 import { classicStyles as styles, colors } from "./primitives";
 import type { TemplateSettings } from "../template-settings";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 
 export type StatementTemplateData = {
   companyName: string;
+  /** Trial account: TRIAL across the page. */
+  trial?: boolean;
   /** Business profile logo; the template's own logo wins when set. */
   logoUrl?: string;
   customerName?: string;
@@ -52,6 +55,11 @@ export function ClassicStatementDocument({ data, settings }: { data: StatementTe
   return (
     <Document>
       <Page size="A4" style={[styles.page, { fontFamily: settings.fontName }]}>
+        {data.trial && (
+          <View fixed style={{ position: "absolute", top: 280, left: 40, right: 40, opacity: 0.07, transform: "rotate(-32deg)", alignItems: "center" }}>
+            <Text style={{ textAlign: "center", fontSize: 72, fontWeight: "heavy", color: primaryColor }}>{TRIAL_WATERMARK}</Text>
+          </View>
+        )}
         {/* Header */}
         <View style={styles.header}>
           <View style={{ flex: 1 }}>

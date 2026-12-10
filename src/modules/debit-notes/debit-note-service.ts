@@ -1,3 +1,4 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "crypto";
@@ -318,6 +319,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       context.sqlite.prepare("UPDATE debit_notes SET calculation_version = ? WHERE id = ?").run(calculationVersion, noteId);
     } else {
       // D1: the debit note number is allocated at posting; a draft carries a draft reference.
+      assertDocumentCapacity(businessId, context.sqlite, "debit_notes");
       number = allocateDocumentNumber(context.sqlite, "debitNote", shouldPost);
       context.sqlite.prepare(`
         INSERT INTO debit_notes (

@@ -1,5 +1,5 @@
 import { assertActiveUser } from "@/core/auth/active-user";
-import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
+import { assertBusinessAdministratorDownload } from "@/core/permissions/mutation-permissions";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -133,7 +133,8 @@ export async function createBusinessBackupStream(
   signal?: AbortSignal,
   options?: { ip?: string | null },
 ): Promise<{ stream: ReadableStream<Uint8Array>; filename: string }> {
-  assertBusinessAdministrator(businessId, userId);
+  // A download, so a read-only account (trial ended) can still take its data out.
+  assertBusinessAdministratorDownload(businessId, userId);
   const access = getBusinessForUser(businessId, userId);
   if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
   const context = getBusinessDb(businessId, userId);

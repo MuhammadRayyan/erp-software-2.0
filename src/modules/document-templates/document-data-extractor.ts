@@ -1,3 +1,4 @@
+import { isTrialBusiness } from "@/core/permissions/account-state";
 import { printedBankDetails } from "./bank-details";
 import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, termsSectionsToPlainText, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
@@ -773,6 +774,7 @@ export function buildDocumentTemplateData(
     foreignDetail,
     customFields: customFields.length ? customFields : undefined,
     status,
+    trial: isTrialBusiness(businessId) || undefined,
     bank: printedBankDetails(getBusinessDb(businessId, userId).sqlite, documentType, documentId, (sellerFrozen && snapshotSellerName) || accountHolder),
   };
 

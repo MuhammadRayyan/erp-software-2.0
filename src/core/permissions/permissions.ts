@@ -2,6 +2,8 @@ import { cache } from "react";
 import { and, eq } from "drizzle-orm";
 import { businesses, memberships, users } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
+import { accountReadOnlyMessage, READ_ONLY_ACTIONS, type AccountState } from "@/core/admin/plans";
+import { accountStateForOwnerId, accountStateForUser } from "./account-state";
 import {
   moduleKeys,
   parseModules,
@@ -39,9 +41,13 @@ export function parseAllowedModules(value: string | null | undefined): ModuleKey
   }
 }
 
-function restrictCapabilities(capabilities: ModuleCapabilities, allowed: readonly ModuleKey[]): ModuleCapabilities {
+function restrictCapabilities(capabilities: ModuleCapabilities, allowed: readonly ModuleKey[], readOnly = false): ModuleCapabilities {
   const result = { ...capabilities };
-  for (const mod of moduleKeys) if (!allowed.includes(mod)) result[mod] = [];
+  for (const mod of moduleKeys) {
+    if (!allowed.includes(mod)) result[mod] = [];
+    // A read-only account keeps reading and downloading, nothing else.
+    else if (readOnly) result[mod] = result[mod].filter((action) => READ_ONLY_ACTIONS.includes(action));
+  }
   return result;
 }
 
@@ -49,6 +55,9 @@ function restrictCapabilities(capabilities: ModuleCapabilities, allowed: readonl
  * The account behind a business is its owner. When the owner is suspended the
  * whole business is treated as suspended for everyone except the platform admin,
  * and the owner's module limits apply to every member (admins included).
+ * The owner's plan state (system v12) also applies to every member: an ended
+ * trial or a read-only account makes the business read-only for everyone but
+ * the platform admin (see `access.readOnly`).
  */
 function resolveBusinessAccount(business: typeof businesses.$inferSelect) {
   const owner = business.ownerUserId
@@ -60,6 +69,7 @@ function resolveBusinessAccount(business: typeof businesses.$inferSelect) {
     allowedModules,
     business: ownerSuspended && business.status === "active" ? { ...business, status: "suspended" as const } : business,
     ownerSuspended,
+    account: accountStateForUser(owner),
   };
 }
 
@@ -92,9 +102,11 @@ export const getBusinessAccess = cache((businessId: string, userId: string) => {
     const isOwner = row.business.ownerUserId === userId;
     const isAdmin = isSuper || isOwner || row.membership.role === "administrator";
     const effectiveRole = isAdmin ? ("administrator" as const) : row.membership.role;
+    const readOnly = account.account.readOnly && !isSuper;
     const capabilities = restrictCapabilities(
       isAdmin ? getFullCapabilities() : parseCapabilities(effectiveRole, row.membership.modulesJson),
       account.allowedModules,
+      readOnly,
     );
     const modules = (isAdmin ? [...moduleKeys] : parseModules(effectiveRole, row.membership.modulesJson))
       .filter((m) => account.allowedModules.includes(m));
@@ -112,6 +124,8 @@ export const getBusinessAccess = cache((businessId: string, userId: string) => {
       capabilities,
       allowedModules: account.allowedModules,
       ownerSuspended: account.ownerSuspended,
+      account: account.account,
+      readOnly,
     };
   }
 
@@ -144,6 +158,9 @@ export const getBusinessAccess = cache((businessId: string, userId: string) => {
         capabilities: restrictCapabilities(getFullCapabilities(), account.allowedModules),
         allowedModules: account.allowedModules,
         ownerSuspended: account.ownerSuspended,
+        account: account.account,
+        // The platform admin is never held back by an account's plan.
+        readOnly: false,
       };
     }
   }
@@ -151,21 +168,39 @@ export const getBusinessAccess = cache((businessId: string, userId: string) => {
   return null;
 });
 
-/**
- * Changes to people, names and archive state are refused while a business is
- * suspended (directly, or because its owner's account is). Platform admin is exempt.
- */
-export function assertBusinessWritable(access: { business: { status: string }; isSuperAdmin: boolean }) {
-  if (access.business.status === "suspended" && !access.isSuperAdmin) {
-    throw new Error("BUSINESS_SUSPENDED: This business is suspended. Contact your platform administrator.");
-  }
+/** The error thrown for any change to a read-only account's businesses. */
+export function accountReadOnlyError(account: Pick<AccountState, "readOnlyReason" | "trialLastDay">) {
+  return new Error(`ACCOUNT_READ_ONLY: ${accountReadOnlyMessage(account)}`);
 }
 
-/** Business administrator of a business that is not suspended. */
-export function requireBusinessAdministratorAccess(businessId: string, userId: string) {
+/**
+ * Changes to people, names and archive state are refused while a business is
+ * suspended (directly, or because its owner's account is), or while its
+ * account is read-only (trial ended, or switched by the platform admin).
+ * Platform admin is exempt.
+ */
+export function assertBusinessWritable(access: {
+  business: { status: string; ownerUserId?: string | null };
+  isSuperAdmin: boolean;
+  account?: AccountState;
+}) {
+  if (access.isSuperAdmin) return;
+  if (access.business.status === "suspended") {
+    throw new Error("BUSINESS_SUSPENDED: This business is suspended. Contact your platform administrator.");
+  }
+  const account = access.account ?? accountStateForOwnerId(access.business.ownerUserId ?? null);
+  if (account.readOnly) throw accountReadOnlyError(account);
+}
+
+/**
+ * Business administrator of a business that is not suspended. With
+ * `allowReadOnly`, also while the account is read-only: taking access away
+ * (suspending or removing a team member) must keep working then.
+ */
+export function requireBusinessAdministratorAccess(businessId: string, userId: string, options?: { allowReadOnly?: boolean }) {
   const access = getBusinessAccess(businessId, userId);
   if (!access || access.membership.role !== "administrator") throw new Error("BUSINESS_ACCESS_DENIED");
-  assertBusinessWritable(access);
+  assertBusinessWritable(options?.allowReadOnly ? { ...access, account: { ...access.account, readOnly: false } } : access);
   return access;
 }
 
@@ -184,6 +219,8 @@ export function hasActionPermission(
   const access = getBusinessAccess(businessId, userId);
   if (!access) return false;
   if (access.business.status === "suspended" && !access.isSuperAdmin) return false;
+  // Read-only account (trial ended or switched by the platform admin): reading only.
+  if (access.readOnly && !READ_ONLY_ACTIONS.includes(action)) return false;
   if (!moduleKeys.includes(module)) return false;
   if (!access.modules.includes(module)) return false;
 

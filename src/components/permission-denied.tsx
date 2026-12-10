@@ -7,12 +7,26 @@ export function PermissionDenied({
   action,
   returnHref = "/businesses",
   returnLabel = "Return to businesses",
+  readOnlyMessage,
 }: {
   module?: string;
   action?: string;
   returnHref?: string;
   returnLabel?: string;
+  /** The account is read-only (trial ended or switched by the platform admin): say that instead. */
+  readOnlyMessage?: string;
 }) {
+  if (readOnlyMessage) {
+    return (
+      <div className="page-container">
+        <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
+          <h1 className="text-xl font-semibold">Read-only</h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">{readOnlyMessage}</p>
+          <Button asChild className="mt-5"><Link href={returnHref}>{returnLabel}</Link></Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="page-container">
       <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">

@@ -313,4 +313,26 @@ export const systemMigrations = [
       `);
     },
   },
+  {
+    version: 12,
+    name: "account_plans_and_trials",
+    up(sqlite) {
+      // SaaS groundwork: the account holder's plan, trial end and account
+      // status sit on the user row next to the existing limits (max_businesses,
+      // max_users, allowed_modules_json), named so they can move to an
+      // accounts table later unchanged. Every existing account becomes
+      // Custom / active: its limits and modules stay exactly as they were.
+      const cols = (sqlite.prepare(`PRAGMA table_info("user")`).all() as { name: string }[]).map((c) => c.name);
+      if (!cols.includes("plan_key")) {
+        sqlite.exec(`ALTER TABLE "user" ADD COLUMN "plan_key" TEXT NOT NULL DEFAULT 'custom' CHECK ("plan_key" IN ('trial', 'solo', 'business', 'plus', 'custom'));`);
+      }
+      if (!cols.includes("trial_ends_at")) {
+        // The instant the trial ends (ISO, UTC): midnight after its last day in Asia/Dubai.
+        sqlite.exec(`ALTER TABLE "user" ADD COLUMN "trial_ends_at" TEXT;`);
+      }
+      if (!cols.includes("account_status")) {
+        sqlite.exec(`ALTER TABLE "user" ADD COLUMN "account_status" TEXT NOT NULL DEFAULT 'active' CHECK ("account_status" IN ('active', 'trialing', 'read_only'));`);
+      }
+    },
+  },
 ] satisfies readonly SqliteMigration[];

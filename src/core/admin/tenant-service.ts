@@ -16,6 +16,16 @@ import {
 import { moduleKeys, parseAllowedModules, parseModules, type ModuleKey } from "@/core/permissions/permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { recordAdminViewIfDue, recordAuditEvent, recordAuditEventOrLog } from "./audit-service";
+import { noteJobEnqueued } from "@/core/jobs/runner";
+import {
+  MAX_TRIAL_DAYS,
+  PLAN_KEYS,
+  planOf,
+  planUserFields,
+  resolveAccountState,
+  type AccountState,
+  type PlanKey,
+} from "./plans";
 
 export function getBusinessStorageBytes(directoryKey: string): number {
   try {
@@ -56,6 +66,10 @@ export const createTenantSchema = z
     maxUsers: z.coerce.number().int().min(1, "Max sub-users must be at least 1.").default(5),
     /** Omitted or every module = no limit. */
     modules: z.array(z.string()).optional(),
+    /** Custom (default) keeps the limits and modules above; any other plan sets them. */
+    plan: z.enum(PLAN_KEYS).default("custom"),
+    /** Trial only: its length in days, today (Asia/Dubai) being day one. */
+    trialDays: z.coerce.number().int().min(1, "A trial lasts at least 1 day.").max(MAX_TRIAL_DAYS, `A trial lasts at most ${MAX_TRIAL_DAYS} days.`).optional(),
   })
   .refine((v) => v.sendInvite || (v.password?.length ?? 0) >= 8, {
     message: "Password must be at least 8 characters.",
@@ -82,6 +96,8 @@ export type TenantSummaryRow = {
   allowedModuleCount: number | null;
   /** Created with an invite and hasn't set a password yet. */
   invited: boolean;
+  /** Plan state (system v12): plan, trial end, read-only. */
+  plan: AccountState;
 };
 
 export type AdminBusinessSummaryRow = {
@@ -289,6 +305,7 @@ function buildTenantSummaryRows(
       storageFormatted: formatBytes(storageBytes),
       allowedModuleCount: u.allowedModulesJson ? parseAllowedModules(u.allowedModulesJson).length : null,
       invited: !snapshot.userIdsWithPassword.has(u.id),
+      plan: resolveAccountState(u),
     };
   });
 }
@@ -438,6 +455,8 @@ export type TenantDetails = {
     allowedModules: ModuleKey[] | null;
     /** Hasn't set a password yet. */
     invited: boolean;
+    /** Plan state (system v12): plan, trial end, read-only. */
+    plan: AccountState;
   };
   businesses: {
     id: string;
@@ -539,6 +558,7 @@ export function getTenantDetails(tenantUserId: string): TenantDetails | null {
       createdByUserId: user.createdByUserId ?? null,
       allowedModules: user.allowedModulesJson ? parseAllowedModules(user.allowedModulesJson) : null,
       invited: !db.select().from(authAccounts).where(eq(authAccounts.userId, user.id)).all().some((a) => Boolean(a.password)),
+      plan: resolveAccountState(user),
     },
     businesses: businessList,
     subUsers,
@@ -567,18 +587,29 @@ export async function createTenantAccount(
   const userId = crypto.randomUUID();
   const now = Date.now();
   const isoNow = new Date().toISOString();
-  const allowed = input.modules ? moduleKeys.filter((m) => m === "settings" || input.modules!.includes(m)) : [...moduleKeys];
-  const allowedJson = allowed.length === moduleKeys.length ? null : JSON.stringify(allowed);
+  // A plan other than Custom sets the limits and modules itself.
+  const planFields = planUserFields(input.plan, { trialDays: input.trialDays }, now);
+  const requested = input.modules ? moduleKeys.filter((m) => m === "settings" || input.modules!.includes(m)) : [...moduleKeys];
+  const allowedJson = "allowedModulesJson" in planFields
+    ? planFields.allowedModulesJson ?? null
+    : requested.length === moduleKeys.length ? null : JSON.stringify(requested);
+  const allowed = allowedJson ? parseAllowedModules(allowedJson) : [...moduleKeys];
+  const maxBusinesses = planFields.maxBusinesses ?? input.maxBusinesses;
+  const maxUsers = planFields.maxUsers ?? input.maxUsers;
 
   sqlite.transaction(() => {
     sqlite
       .prepare(`
         INSERT INTO user (
           id, name, email, emailVerified, createdAt, updatedAt,
-          is_super_admin, status, max_businesses, max_users, is_tenant_admin, created_by_user_id, allowed_modules_json
-        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?, ?, 1, ?, ?)
+          is_super_admin, status, max_businesses, max_users, is_tenant_admin, created_by_user_id, allowed_modules_json,
+          plan_key, trial_ends_at, account_status
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?, ?, 1, ?, ?, ?, ?, ?)
       `)
-      .run(userId, input.name, input.email, hashedPassword ? 1 : 0, now, now, input.maxBusinesses, input.maxUsers, superAdminUserId, allowedJson);
+      .run(
+        userId, input.name, input.email, hashedPassword ? 1 : 0, now, now, maxBusinesses, maxUsers, superAdminUserId, allowedJson,
+        planFields.planKey, planFields.trialEndsAt, planFields.accountStatus,
+      );
 
     if (hashedPassword) {
       sqlite
@@ -603,10 +634,12 @@ export async function createTenantAccount(
       metadata: {
         targetEmail: input.email,
         name: input.name,
-        maxBusinesses: input.maxBusinesses,
-        maxUsers: input.maxUsers,
+        maxBusinesses,
+        maxUsers,
         modules: allowedJson ? allowed : "all",
         invite: input.sendInvite,
+        plan: planFields.planKey,
+        ...(planFields.trialEndsAt ? { trialEndsAt: planFields.trialEndsAt } : {}),
       },
     });
   })();
@@ -618,8 +651,10 @@ export async function createTenantAccount(
     id: userId,
     name: input.name,
     email: input.email,
-    maxBusinesses: input.maxBusinesses,
-    maxUsers: input.maxUsers,
+    maxBusinesses,
+    maxUsers,
+    plan: planFields.planKey,
+    trialEndsAt: planFields.trialEndsAt,
     status: "active" as const,
     invite,
   };
@@ -688,6 +723,12 @@ function requireAccountOwner(tenantUserId: string) {
   return tenant;
 }
 
+/** Limits and modules are set by hand only on the Custom plan; the other plans set them. */
+function requireCustomPlan(tenant: typeof users.$inferSelect) {
+  const plan = planOf(tenant.planKey);
+  if (plan.key !== "custom") throw new Error(`The ${plan.label} plan sets the limits and modules. Choose Custom to set them by hand.`);
+}
+
 /** Businesses (archived included) and distinct team members an owner holds. */
 export function getOwnerUsage(ownerUserId: string) {
   const sqlite = getSystemSqlite();
@@ -721,6 +762,7 @@ export function updateTenantQuotas(
   }
 
   const tenant = requireAccountOwner(tenantUserId);
+  requireCustomPlan(tenant);
 
   if (!Number.isFinite(quotas.maxBusinesses) || !Number.isFinite(quotas.maxUsers)) {
     throw new Error("Enter whole numbers for the limits.");
@@ -922,6 +964,7 @@ export function updateTenantModules(tenantUserId: string, modules: string[], sup
   const existing = db.select().from(users).where(eq(users.id, tenantUserId)).get();
   if (existing?.isSuperAdmin) throw new Error("The platform admin always has every module.");
   const tenant = requireAccountOwner(tenantUserId);
+  requireCustomPlan(tenant);
 
   const allowed = moduleKeys.filter((m) => m === "settings" || modules.includes(m));
   const stored = allowed.length === moduleKeys.length ? null : JSON.stringify(allowed);
@@ -1010,3 +1053,111 @@ export function setBusinessSuspension(businessId: string, targetStatus: "active"
   }).immediate();
   return { newStatus: targetStatus };
 }
+
+// ------------------------------------------------------------------ plans and trials (system v12)
+
+function requirePlatformAdmin(superAdminUserId: string) {
+  const admin = getSystemDb().select().from(users).where(eq(users.id, superAdminUserId)).get();
+  if (!admin?.isSuperAdmin || admin.status !== "active") {
+    throw new Error("PERMISSION_DENIED: Only the platform admin can change an account's plan.");
+  }
+}
+
+/** Queued background work of an account that may run again starts without waiting for the next scan. */
+function wakeAccountJobs(ownerUserId: string) {
+  const owned = getSystemDb().select({ id: businesses.id }).from(businesses).where(eq(businesses.ownerUserId, ownerUserId)).all();
+  for (const business of owned) noteJobEnqueued(business.id);
+}
+
+function planSnapshot(row: typeof users.$inferSelect) {
+  return {
+    plan: row.planKey,
+    accountStatus: row.accountStatus,
+    trialEndsAt: row.trialEndsAt,
+    maxBusinesses: row.maxBusinesses,
+    maxUsers: row.maxUsers,
+    modules: row.allowedModulesJson ? parseAllowedModules(row.allowedModulesJson) : "all",
+  };
+}
+
+/**
+ * Puts an account on a plan. Any plan but Custom sets the limits and modules
+ * (nothing already there is removed; a limit below usage only stops adding
+ * more). Custom keeps the current limits for hand editing. On a trial,
+ * `trialLastDay` (YYYY-MM-DD, Asia/Dubai, inclusive) sets or extends the end;
+ * without it the trial runs `trialDays` (default 14) from today. Changing only
+ * a trial's last day is recorded as `account.trial_changed`.
+ */
+export function updateAccountPlan(
+  tenantUserId: string,
+  input: { planKey: string; trialLastDay?: string | null; trialDays?: number | null },
+  superAdminUserId: string,
+  now: number = Date.now(),
+) {
+  requirePlatformAdmin(superAdminUserId);
+  const tenant = requireAccountOwner(tenantUserId);
+  if (!(PLAN_KEYS as readonly string[]).includes(input.planKey)) throw new Error("Choose a plan.");
+  const planKey = input.planKey as PlanKey;
+  const trialLastDay = planKey === "trial"
+    ? input.trialLastDay || (tenant.planKey === "trial" && tenant.trialEndsAt && !input.trialDays ? resolveAccountState(tenant, now).trialLastDay : null)
+    : null;
+  const fields = planUserFields(planKey, { trialLastDay, trialDays: input.trialDays, currentStatus: tenant.accountStatus }, now);
+  const iso = new Date(now).toISOString();
+  const onlyTrialDate = tenant.planKey === "trial" && planKey === "trial";
+
+  const result = getSystemSqlite().transaction(() => {
+    const usage = getOwnerUsage(tenantUserId);
+    const maxBusinesses = fields.maxBusinesses ?? tenant.maxBusinesses;
+    const maxUsers = fields.maxUsers ?? tenant.maxUsers;
+    const belowUsage = usage.businesses > maxBusinesses || usage.teamMembers > maxUsers ? usage : null;
+    getSystemDb().update(users).set({ ...fields, updatedAt: new Date(now) }).where(eq(users.id, tenantUserId)).run();
+    const after = getSystemDb().select().from(users).where(eq(users.id, tenantUserId)).get()!;
+    recordAuditEvent({
+      action: onlyTrialDate ? "account.trial_changed" : "account.plan_changed",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: tenantUserId,
+      at: iso,
+      metadata: {
+        targetEmail: tenant.email,
+        from: planSnapshot(tenant),
+        to: planSnapshot(after),
+        ...(belowUsage ? { belowUsage } : {}),
+      },
+    });
+    return { belowUsage, state: resolveAccountState(after, now) };
+  }).immediate();
+
+  if (!result.state.readOnly) wakeAccountJobs(tenantUserId);
+  return result;
+}
+
+/**
+ * Switches an account to read-only (every business of it: view, reports, PDFs
+ * and backups only) or back. Back means "trialing" on a trial and "active"
+ * otherwise; a trial whose last day has passed stays read-only until it is
+ * extended (the returned state says so).
+ */
+export function setAccountReadOnly(tenantUserId: string, readOnly: boolean, superAdminUserId: string, now: number = Date.now()) {
+  requirePlatformAdmin(superAdminUserId);
+  const tenant = requireAccountOwner(tenantUserId);
+  const accountStatus = readOnly ? "read_only" : tenant.planKey === "trial" ? "trialing" : "active";
+  const iso = new Date(now).toISOString();
+  const state = getSystemSqlite().transaction(() => {
+    getSystemDb().update(users).set({ accountStatus, updatedAt: new Date(now) }).where(eq(users.id, tenantUserId)).run();
+    recordAuditEvent({
+      action: readOnly ? "account.read_only" : "account.writable",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: tenantUserId,
+      at: iso,
+      metadata: { targetEmail: tenant.email, from: tenant.accountStatus, to: accountStatus },
+    });
+    return resolveAccountState({ ...tenant, accountStatus }, now);
+  }).immediate();
+  if (!state.readOnly) wakeAccountJobs(tenantUserId);
+  return state;
+}
+

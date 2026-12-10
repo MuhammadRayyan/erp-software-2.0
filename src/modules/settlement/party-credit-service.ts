@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import type Database from "better-sqlite3";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
@@ -470,6 +471,7 @@ function createRefund(businessId: string, userId: string, side: PartySide, input
       lines.push({ accountId: settings.realized_fx_loss_account_id!, description: `Realized FX loss on ${number}`, debitMinor: -realizedFx, reference: number });
     }
 
+    assertDocumentCapacity(businessId, sqlite, refundTable);
     sqlite.prepare(`
       INSERT INTO ${refundTable} (
         id, refund_number, ${t.partyColumn}, ${t.refundNoteColumn}, ${t.refundPaymentColumn}, date, bank_account_id, amount_minor,

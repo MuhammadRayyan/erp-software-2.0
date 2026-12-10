@@ -1,3 +1,4 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { findDocumentByReference, UNLINKABLE_ORDER_STATUSES, UNLINKABLE_QUOTE_STATUSES } from "@/modules/documents/engine/document-sql";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
@@ -797,6 +798,7 @@ export function createInvoice(
     // D1: only a posted invoice takes a fiscal number; drafts and invoices awaiting
     // approval carry a draft reference until they are posted.
     const isDraftReference = effectiveIntent !== "post";
+    assertDocumentCapacity(businessId, context.sqlite, "sales_invoices");
     const invoiceNumber = allocateNumber(context.sqlite, isDraftReference ? "invoiceDraft" : "invoice");
     recordedInvoiceNumber = invoiceNumber;
     context.sqlite

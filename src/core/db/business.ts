@@ -11,6 +11,7 @@ import { getSystemDb } from "./system";
 import { migrateBusinessDatabase } from "./business-migrations";
 import { applyStandardSqlitePragmas, checkpointAndOptimizeSqlite } from "./pragmas";
 import { moduleKeys } from "@/core/permissions/module-access";
+import { resolveAccountState } from "@/core/admin/plans";
 import * as schema from "./business-schema";
 import { businessMigrations } from "./business-migrations";
 import { readMigrationState } from "./migrations/runner";
@@ -232,13 +233,20 @@ export function getBusinessDbForSystem(businessId: string) {
 /**
  * Whether background work may run for a business: the same rules as opening
  * it — not archived, not suspended (or in the trash), and its owner's account
- * not suspended.
+ * not suspended — and its account not read-only (trial ended or switched by
+ * the platform admin): background work writes, so it waits like it does for
+ * a suspended business and runs once the account is writable again.
  */
-export function isBusinessRunnable(business: { archived: boolean; status: string; ownerUserId: string | null }) {
+export function isBusinessRunnable(business: { archived: boolean; status: string; ownerUserId: string | null }, now: number = Date.now()) {
   if (business.archived || business.status !== "active") return false;
   if (!business.ownerUserId) return true;
-  const owner = getSystemDb().select({ status: users.status, isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, business.ownerUserId)).get();
-  return !owner || owner.isSuperAdmin || owner.status !== "suspended";
+  const owner = getSystemDb()
+    .select({ status: users.status, isSuperAdmin: users.isSuperAdmin, planKey: users.planKey, accountStatus: users.accountStatus, trialEndsAt: users.trialEndsAt })
+    .from(users)
+    .where(eq(users.id, business.ownerUserId))
+    .get();
+  if (!owner || owner.isSuperAdmin) return true;
+  return owner.status !== "suspended" && !resolveAccountState(owner, now).readOnly;
 }
 
 export function closeBusinessConnection(directoryKey: string) {

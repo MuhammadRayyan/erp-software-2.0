@@ -1,3 +1,4 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { randomUUID } from "node:crypto";
 import { addDaysIso, isDateOnly } from "@/core/dates";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
@@ -347,6 +348,7 @@ export function createPdc(businessId: string, userId: string, rawInput: PdcInput
 
   sqlite.transaction(() => {
     const { bankAccount, amountMinor, linkedInvoiceId } = resolveChequeInput(sqlite, input);
+    assertDocumentCapacity(businessId, sqlite, "post_dated_cheques");
     const pdcNumber = allocateNumber(sqlite, "pdc");
 
     sqlite

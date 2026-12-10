@@ -24,7 +24,7 @@ export async function POST(
 
   // Only the app's own pages may post here (requireApiAuth checks the origin), and
   // emailing a document sends it outside the business: the same right as its PDF.
-  const { session, access, error } = await requireApiAuth(request, { businessId, module: requiredModule, action: "export" });
+  const { session, access, error } = await requireApiAuth(request, { businessId, module: requiredModule, action: "export", write: true });
   if (error || !session || !access) return error ?? NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const length = Number(request.headers.get("content-length") ?? 0);

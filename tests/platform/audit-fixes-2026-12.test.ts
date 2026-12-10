@@ -535,7 +535,7 @@ test("7. emailing a document needs the export right, like downloading it", () =>
   assert.equal(P.hasActionPermission(business.id, viewer.id, "sales", "view"), true);
   assert.equal(P.hasActionPermission(business.id, viewer.id, "sales", "export"), false);
   const route = readFileSync("src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/email/route.ts", "utf8");
-  assert.match(route, /requireApiAuth\(request, \{ businessId, module: requiredModule, action: "export" \}\)/);
+  assert.match(route, /requireApiAuth\(request, \{ businessId, module: requiredModule, action: "export"(, write: true)? \}\)/);
   const actions = readFileSync("src/modules/email/actions.ts", "utf8");
   assert.match(actions, /requireActionAuth\(\{ businessId, module: requiredModule, action: "export" \}\)/, "the compose window's action");
   assert.match(actions, /module: "sales",\s+action: "export",/, "batch invoice email");

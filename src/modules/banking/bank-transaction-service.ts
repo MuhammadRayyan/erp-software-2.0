@@ -1,3 +1,4 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -167,6 +168,7 @@ export function saveBankTransaction(
         data.statementLineId || null, intent === "post" ? "posted" : "draft",
         now, intent === "post" ? now : null, id);
     } else {
+      assertDocumentCapacity(businessId, context.sqlite, "bank_transactions");
       context.sqlite.prepare(`
         INSERT INTO bank_transactions (
           id, transaction_number, bank_account_id, date, tax_date, supply_emirate, type, reference, description,

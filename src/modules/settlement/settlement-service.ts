@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postTransaction, reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
@@ -50,7 +51,11 @@ export function createSettlement(
   config: SettlementConfig,
   data: any,
   userId: string,
-  options?: { resolveStatus?: (baseAmountMinor: number) => "posted" | "pending_approval" },
+  options?: {
+    resolveStatus?: (baseAmountMinor: number) => "posted" | "pending_approval";
+    /** Business whose plan's document cap applies (trial accounts). Cheque clearing omits it: the cheque was counted. */
+    capBusinessId?: string;
+  },
 ) {
   const execute = () => {
     const id = randomUUID();
@@ -214,6 +219,7 @@ export function createSettlement(
     const numberKind = config.partyType === "customer" ? "receipt" : "supplierPayment";
     const paymentNumber = allocateDocumentNumber(sqlite, numberKind, targetStatus === "posted");
 
+    if (options?.capBusinessId) assertDocumentCapacity(options.capBusinessId, sqlite, config.paymentTable);
     sqlite.prepare(`
       INSERT INTO ${config.paymentTable} (
         id, ${config.paymentNumberColumn}, ${config.partyIdColumn}, date, bank_account_id, amount_minor,

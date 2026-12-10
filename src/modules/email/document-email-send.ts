@@ -1,3 +1,5 @@
+import { getBusinessAccess } from "@/core/permissions/permissions";
+import { accountReadOnlyMessage } from "@/core/admin/plans";
 import "server-only";
 import type { ActionResult } from "@/lib/action-result";
 import { z } from "zod";
@@ -76,6 +78,9 @@ export async function sendDocumentEmail(
   input: unknown,
   extraAttachments: ExtraAttachment[] = [],
 ): Promise<SendDocumentEmailResult> {
+  // Read-only account (trial ended or switched by the platform admin): say so instead of failing later.
+  const access = getBusinessAccess(businessId, context.userId);
+  if (access?.readOnly) return { error: accountReadOnlyMessage(access.account) };
   const parsed = sendDocumentEmailSchema.safeParse(input);
   if (!parsed.success) {
     return {

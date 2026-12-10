@@ -719,7 +719,8 @@ export function toggleUserSuspension(
   targetUserId: string,
   status: "active" | "suspended"
 ) {
-  requireBusinessAdministratorAccess(businessId, adminUserId);
+  // Suspending someone takes access away, so it works on a read-only account too; reactivating does not.
+  requireBusinessAdministratorAccess(businessId, adminUserId, { allowReadOnly: status === "suspended" });
   if (status !== "active" && status !== "suspended") throw new Error("Invalid status.");
 
   if (targetUserId === adminUserId) {
@@ -801,7 +802,8 @@ export function toggleUserSuspension(
  * Remove user membership from the business.
  */
 export function removeBusinessUser(businessId: string, adminUserId: string, membershipId: string) {
-  requireBusinessAdministratorAccess(businessId, adminUserId);
+  // Taking access away works on a read-only account too.
+  requireBusinessAdministratorAccess(businessId, adminUserId, { allowReadOnly: true });
 
   const db = getSystemDb();
   const currentBusiness = db.select().from(businesses).where(eq(businesses.id, businessId)).get();

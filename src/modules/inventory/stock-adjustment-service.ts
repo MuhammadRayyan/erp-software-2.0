@@ -1,3 +1,4 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assertSavePermission, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -336,6 +337,7 @@ export function saveStockAdjustment(
         adjustmentId,
       );
     } else {
+      assertDocumentCapacity(businessId, context.sqlite, "stock_adjustments");
       context.sqlite.prepare(`
         INSERT INTO stock_adjustments (
           id, adjustment_number, date, location_id, item_id, quantity_delta_micros,

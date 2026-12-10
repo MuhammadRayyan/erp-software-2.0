@@ -12,13 +12,68 @@ import { ListTableCard } from "@/components/ui/data-table";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { formatDate } from "@/core/format";
+import { DEFAULT_TRIAL_DAYS, PLAN_KEYS, PLANS, planOf, trialLastDayForLength, type PlanKey } from "@/core/admin/plans";
+import { Select } from "@/components/ui/select";
 import { getModuleDefinition, moduleKeys, type ModuleKey } from "@/core/permissions/module-access";
 import type { AdminBusinessSummaryRow, TenantDetails } from "@/core/admin/tenant-service";
 import { AccountActionsMenu } from "../../account-actions";
 import { AdminSection, ModuleChecklist } from "../../admin-ui";
 import { BusinessesTable } from "../../businesses-table";
 import { SettingsTabs } from "@/components/settings-tabs";
-import { updateTenantModulesAction, updateTenantQuotasAction } from "../../actions";
+import { updateAccountPlanAction, updateTenantModulesAction, updateTenantQuotasAction } from "../../actions";
+
+const PLAN_OPTIONS = PLAN_KEYS.map((key) => ({ value: key, label: PLANS[key].label }));
+
+function PlanSection({ details }: { details: TenantDetails }) {
+  const router = useRouter();
+  const current = details.user.plan;
+  const initialLastDay = current.trialLastDay ?? "";
+  const [planKey, setPlanKey] = useState<PlanKey>(current.planKey);
+  const [lastDay, setLastDay] = useState(initialLastDay || trialLastDayForLength(DEFAULT_TRIAL_DAYS));
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const isTrial = planKey === "trial";
+  const dirty = planKey !== current.planKey || (isTrial && lastDay !== initialLastDay);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (isTrial && !/^\d{4}-\d{2}-\d{2}$/.test(lastDay)) return setError("Enter a date.");
+    setError("");
+    setPending(true);
+    const result = await updateAccountPlanAction(details.user.id, { planKey, trialLastDay: isTrial ? lastDay : null });
+    setPending(false);
+    if (result.error) return toast.error(result.error);
+    if (result.belowUsage) toast.warning("Plan saved. The account already uses more than this; nothing is removed.");
+    else toast.success("Plan saved.");
+    router.refresh();
+  }
+
+  const trialHint = current.isTrial && current.trialLastDay && planKey === "trial"
+    ? current.readOnlyReason === "trial_ended"
+      ? "Ended"
+      : `${current.trialDaysLeft} ${current.trialDaysLeft === 1 ? "day" : "days"} left`
+    : undefined;
+
+  return (
+    <AdminSection title="Plan">
+      <form onSubmit={save} className="grid items-start gap-4 sm:grid-cols-[1fr_1fr_auto]">
+        <FormField label="Plan" htmlFor="account-plan">
+          <Select id="account-plan" ariaLabel="Plan" value={planKey} onValueChange={(v) => setPlanKey(v as PlanKey)} options={PLAN_OPTIONS} />
+        </FormField>
+        {isTrial ? (
+          <FormField label="Last day" htmlFor="trial-last-day" hint={trialHint} error={error}>
+            <Input id="trial-last-day" type="date" value={lastDay} onChange={(e) => setLastDay(e.target.value)} />
+          </FormField>
+        ) : (
+          <div className="hidden sm:block" />
+        )}
+        <Button type="submit" className="sm:mt-[22px]" disabled={!dirty} loading={pending}>
+          Save
+        </Button>
+      </form>
+    </AdminSection>
+  );
+}
 
 function LimitsSection({ details }: { details: TenantDetails }) {
   const router = useRouter();
@@ -29,6 +84,8 @@ function LimitsSection({ details }: { details: TenantDetails }) {
   const usedBusinesses = details.businesses.filter((b) => b.status !== "trash").length;
   const usedUsers = new Set(details.subUsers.map((u) => u.userId)).size;
   const dirty = maxBusinesses !== String(details.user.maxBusinesses) || maxUsers !== String(details.user.maxUsers);
+  // Only Custom is edited by hand; the other plans set these.
+  const locked = details.user.plan.planKey !== "custom";
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -57,12 +114,12 @@ function LimitsSection({ details }: { details: TenantDetails }) {
           hint={`${usedBusinesses} in use`}
           error={errors.businesses}
         >
-          <Input id="max-businesses" type="number" min={1} value={maxBusinesses} onChange={(e) => setMaxBusinesses(e.target.value)} />
+          <Input id="max-businesses" type="number" min={1} value={maxBusinesses} disabled={locked} onChange={(e) => setMaxBusinesses(e.target.value)} />
         </FormField>
         <FormField label="Team members" htmlFor="max-users" hint={`${usedUsers} in use`} error={errors.users}>
-          <Input id="max-users" type="number" min={1} value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} />
+          <Input id="max-users" type="number" min={1} value={maxUsers} disabled={locked} onChange={(e) => setMaxUsers(e.target.value)} />
         </FormField>
-        <Button type="submit" className="sm:mt-[22px]" disabled={!dirty} loading={pending}>
+        <Button type="submit" className="sm:mt-[22px]" disabled={!dirty || locked} loading={pending}>
           Save
         </Button>
       </form>
@@ -81,6 +138,7 @@ function ModulesSection({ details }: { details: TenantDetails }) {
   const [value, setValue] = useState<ModuleKey[]>(initial);
   const [pending, setPending] = useState(false);
   const dirty = moduleKeys.some((m) => m !== "settings" && value.includes(m) !== initial.includes(m));
+  const locked = details.user.plan.planKey !== "custom";
 
   async function save() {
     setPending(true);
@@ -96,16 +154,16 @@ function ModulesSection({ details }: { details: TenantDetails }) {
       title="Modules"
       actions={
         <>
-          <Button variant="ghost" size="sm" onClick={() => setValue([...moduleKeys])} disabled={pending}>
+          <Button variant="ghost" size="sm" onClick={() => setValue([...moduleKeys])} disabled={pending || locked}>
             Select all
           </Button>
-          <Button size="sm" onClick={save} disabled={!dirty} loading={pending}>
+          <Button size="sm" onClick={save} disabled={!dirty || locked} loading={pending}>
             Save
           </Button>
         </>
       }
     >
-      <ModuleChecklist value={value} onChange={setValue} disabled={pending} />
+      <ModuleChecklist value={value} onChange={setValue} disabled={pending || locked} />
     </AdminSection>
   );
 }
@@ -168,6 +226,7 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
     suspended: { tone: "warning", label: "Suspended" },
   } as const;
   const teamCount = new Set(details.subUsers.map((u) => u.userId)).size;
+  const plan = user.plan;
 
   return (
     <>
@@ -181,11 +240,17 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
       <PageHeader
         title={user.name}
         titleClassName="truncate"
-        badges={<Badge tone={badge[state].tone}>{badge[state].label}</Badge>}
+        badges={
+          <>
+            <Badge tone={badge[state].tone}>{badge[state].label}</Badge>
+            {plan.planKey !== "custom" && <Badge tone="neutral">{planOf(plan.planKey).label}</Badge>}
+            {plan.readOnly && state !== "suspended" && <Badge tone="warning">Read-only</Badge>}
+          </>
+        }
         description={<>{user.email} · Created {formatDate(new Date(user.createdAt).toISOString().slice(0, 10))}</>}
       >
         <AccountActionsMenu
-          account={{ id: user.id, name: user.name, email: user.email, status: user.status, invited: user.invited }}
+          account={{ id: user.id, name: user.name, email: user.email, status: user.status, invited: user.invited, accountStatus: plan.status }}
           trigger={
             <Button variant="secondary">
               Actions <ChevronDown className="size-4" />
@@ -202,8 +267,10 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
             label: "Permissions",
             content: (
               <div className="space-y-5">
-                <LimitsSection details={details} />
-                <ModulesSection details={details} />
+                {/* Keyed so a plan change (which sets limits and modules) shows the new values. */}
+                <PlanSection key={`${plan.planKey}-${plan.trialEndsAt}`} details={details} />
+                <LimitsSection key={`${plan.planKey}-${user.maxBusinesses}-${user.maxUsers}`} details={details} />
+                <ModulesSection key={`${plan.planKey}-${(user.allowedModules ?? []).join(",")}`} details={details} />
               </div>
             ),
           },

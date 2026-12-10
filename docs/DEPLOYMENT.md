@@ -98,6 +98,23 @@ The business migration steps 0–65 are replaced by one generated baseline. Prod
 
 v65 drops `document_templates.template_json`, which nothing has read since `settings_json` replaced it. Code before v65 still wrote it, so rolling the image back past v65 needs the pre-deploy backup (older code's template save would fail on the missing column).
 
+## SaaS groundwork: plans and trials (system schema v12)
+
+v12 adds `user.plan_key` (`trial` · `solo` · `business` · `plus` · `custom`, default `custom`), `user.trial_ends_at` (nullable ISO instant) and `user.account_status` (`active` · `trialing` · `read_only`, default `active`) on the account holder's row, next to `max_businesses`, `max_users` and `allowed_modules_json`. Every existing account becomes Custom / active with its limits and modules untouched, so nothing changes until a platform admin picks a plan. Additive and safe to roll back (older code ignores the columns; an account that was made read-only or put on a trial becomes writable again under older code).
+
+- **Plans** live in code ([plans.ts](../src/core/admin/plans.ts)): Trial 1 business / 2 team members / every module but payroll / 50 of each document type / 14 days by default; Solo 1 / 2 (sales, purchases, banking, accounting, reports); Business 2 / 5 (+ inventory, projects, e-invoicing); Plus 5 / 15 (all); Custom = the admin's own limits. No billing.
+- **Trial end**: the admin sets the trial's last day (Asia/Dubai, inclusive); `trial_ends_at` is midnight after it in Dubai. From that instant every business of the account is read-only; nothing has to run for this to happen.
+- **Read-only** (trial ended, or **Make read-only** in the account's menu): the team can open the businesses, run reports and download PDFs, exports and backups; every create, edit, post, void, delete, email, invite and import is refused with a plain message, and background jobs stay queued. Platform admins are never held back. Taking access away (suspending or removing a team member) still works.
+- **Try it locally**: Platform admin → New account → Plan *Trial*, Trial days *2* → sign in as that account (in another browser profile) and create a business: the shell shows "Trial · 2 days left" and PDFs say TRIAL. Back in the account page set **Last day** to yesterday → the account is read-only; set it to a later day → writable again.
+
+### Next steps (backlog, not built)
+
+1. An `accounts` table (plan, trial, status, limits) with users pointing at it; the v12 columns move there unchanged.
+2. Public sign-up with email verification and Cloudflare Turnstile, creating a trial account.
+3. A demo company that resets nightly.
+4. A billing provider (e.g. Stripe) driving the plan and account status through webhooks.
+5. Dunning: reminders before a trial ends or a payment fails, then read-only, then suspension.
+
 ## Appearance per account (system schema v10)
 
 v10 adds nullable `user_settings.theme_mode` and `user_settings.table_density`. Additive and safe to roll back (older code ignores them). NULL means "not saved yet": on the next page load the app saves the browser's current theme and density to the account.

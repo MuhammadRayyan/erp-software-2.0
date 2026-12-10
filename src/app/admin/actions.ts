@@ -9,7 +9,9 @@ import {
   setBusinessSuspension,
   sendAccountPasswordReset,
   resetTenantPassword,
+  setAccountReadOnly,
   toggleTenantSuspension,
+  updateAccountPlan,
   updateTenantModules,
   updateTenantQuotas,
   type CreateTenantInput,
@@ -90,6 +92,33 @@ export async function toggleBusinessSuspensionAction(
     return { newStatus: result.newStatus };
   } catch (err) {
     return { error: actionErrorMessage(err, "Failed to update business status.") };
+  }
+}
+
+export async function updateAccountPlanAction(
+  tenantUserId: string,
+  input: { planKey: string; trialLastDay?: string | null },
+): Promise<ActionResult<{ belowUsage: { businesses: number; teamMembers: number } | null; readOnly: boolean }>> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    const result = updateAccountPlan(tenantUserId, input, superAdmin.id);
+    revalidatePath("/admin");
+    revalidatePath(`/admin/tenants/${tenantUserId}`);
+    return { belowUsage: result.belowUsage, readOnly: result.state.readOnly };
+  } catch (err) {
+    return { error: actionErrorMessage(err, "Could not change the plan.") };
+  }
+}
+
+export async function setAccountReadOnlyAction(tenantUserId: string, readOnly: boolean): Promise<ActionResult<{ readOnly: boolean; trialEnded: boolean }>> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    const state = setAccountReadOnly(tenantUserId, readOnly, superAdmin.id);
+    revalidatePath("/admin");
+    revalidatePath(`/admin/tenants/${tenantUserId}`);
+    return { readOnly: state.readOnly, trialEnded: state.readOnlyReason === "trial_ended" };
+  } catch (err) {
+    return { error: actionErrorMessage(err, "Could not change the account.") };
   }
 }
 

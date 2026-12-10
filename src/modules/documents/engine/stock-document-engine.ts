@@ -1,3 +1,4 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { assignLineUnitsSql, type LineTable } from "@/modules/units-of-measure/line-units";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
@@ -189,6 +190,7 @@ export function saveStockDocument<Data extends StockInput, Line extends StockLin
       updateRow(sqlite, config.table, documentId, { ...config.headerColumns(data), updated_at: now });
       sqlite.prepare(`DELETE FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).run(documentId);
     } else {
+      assertDocumentCapacity(businessId, sqlite, config.table);
       insertRow(sqlite, config.table, {
         id,
         [config.numberColumn]: number,
