@@ -614,11 +614,8 @@ export function TemplateEditor({
 
               {/* Page Margins / Safe Content Bounds */}
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                  <Sliders className="size-4 text-primary" />
-                  Margins
-                  <InfoTip label="About margins">Space around the page content, in points (72 pt = 1 inch). Increase the top and bottom margins so text starts below a pre-printed or image letterhead.</InfoTip>
-                </h3>
+                <div className="flex items-center gap-1.5"><h3 className="text-sm font-semibold text-foreground flex items-center gap-2"><Sliders className="size-4 text-primary" />
+                  Margins</h3><InfoTip label="About margins">Space around the page content, in points (72 pt = 1 inch). Increase the top and bottom margins so text starts below a pre-printed or image letterhead.</InfoTip></div>
 
                 <div className="mt-4 grid grid-cols-2 gap-4">
                   {([
@@ -811,12 +808,9 @@ export function TemplateEditor({
           {activeTab === "branding" && (
             <div className="space-y-6">
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                  Logo
-                  <InfoTip label="About the logo">
+                <div className="flex items-center gap-1.5"><h3 className="text-sm font-semibold text-foreground">Logo</h3><InfoTip label="About the logo">
                     PDFs use the logo from your business profile. Upload one here only if PDFs need a different logo.
-                  </InfoTip>
-                </h3>
+                  </InfoTip></div>
                 {!settings.logoUrl && profileLogoUrl ? (
                   <div className="mt-2 flex items-center gap-3 rounded-lg border border-border/60 bg-surface-muted/30 p-2.5">
                     {/* eslint-disable-next-line @next/next/no-img-element -- data URLs and arbitrary logo hosts */}
@@ -890,12 +884,9 @@ export function TemplateEditor({
               </section>
 
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                  Header and footer images
-                  <InfoTip label="About header and footer images">
+                <div className="flex items-center gap-1.5"><h3 className="text-sm font-semibold text-foreground">Header and footer images</h3><InfoTip label="About header and footer images">
                     Full-width images at the top or bottom of each page. All images together can be up to {formatKb(IMAGE_BUDGET_BYTES)}.
-                  </InfoTip>
-                </h3>
+                  </InfoTip></div>
 
                 <div className="mt-3 space-y-3">
                   <div className="space-y-1">
@@ -963,13 +954,10 @@ export function TemplateEditor({
           {activeTab === "labels" && (
             <div className="space-y-6">
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                  <Type className="size-4 text-primary" />
-                  Title and labels
-                  <InfoTip label="About title and labels">
+                <div className="flex items-center gap-1.5"><h3 className="text-sm font-semibold text-foreground flex items-center gap-2"><Type className="size-4 text-primary" />
+                  Title and labels</h3><InfoTip label="About title and labels">
                     Leave a box empty to use the standard wording. This wording is for {typeLabel.toLowerCase()}s; pick another document above to word it differently.
-                  </InfoTip>
-                </h3>
+                  </InfoTip></div>
 
                 <div className="mt-3 space-y-3">
                   <div className="space-y-1">
@@ -1085,13 +1073,10 @@ export function TemplateEditor({
             <div className="space-y-6">
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                    <CreditCard className="size-4 text-primary" />
-                    Bank details
-                    <InfoTip label="About bank details">
+                  <div className="flex items-center gap-1.5"><h3 className="text-sm font-semibold text-foreground flex items-center gap-2"><CreditCard className="size-4 text-primary" />
+                    Bank details</h3><InfoTip label="About bank details">
                       Printed from Banking → Accounts: the invoice&apos;s payment bank account, else the default in Settings → E-invoicing, else the main bank account.
-                    </InfoTip>
-                  </h3>
+                    </InfoTip></div>
                   <label htmlFor="tpl-showPaymentInstructions" className="flex items-center gap-2 text-xs cursor-pointer">
                     <Checkbox
                       id="tpl-showPaymentInstructions"
@@ -1355,13 +1340,10 @@ export function TemplateEditor({
             <div className="space-y-4">
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                    Custom HTML
-                    <InfoTip label="About custom HTML">
+                  <div className="flex items-center gap-1.5"><h3 className="text-sm font-semibold text-foreground">Custom HTML</h3><InfoTip label="About custom HTML">
                       Write the page as HTML. Fields such as {"{{invoiceNumber}}"} are filled in from the document. Images must be embedded;
                       web links are blocked when the PDF is made.
-                    </InfoTip>
-                  </h3>
+                    </InfoTip></div>
                   <Button
                     type="button"
                     variant="secondary"

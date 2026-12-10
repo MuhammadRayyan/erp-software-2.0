@@ -79,7 +79,7 @@ for (const purchase of [false, true]) {
     // Record receipt/payment opens the quick side sheet; this flow continues on the full form.
     await page.getByRole("button", { name: purchase ? "Record payment" : "Record receipt", exact: true }).first().click();
     await page.getByRole("dialog").getByRole("link", { name: "Open full form" }).click();
-    await selectComboboxOption(page, page.getByLabel(/bank \/ cash account/i), f.bankAccountId);
+    await selectComboboxOption(page, page.getByLabel(purchase ? "Paid from" : "Paid into", { exact: true }), f.bankAccountId);
     await page.getByLabel(/^Amount (paid|received)/).fill("200.00");
     await page.getByRole("button", { name: purchase ? "Post payment" : "Post receipt", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/${purchase ? "payments" : "receipts"}/[a-f0-9-]{36}(?:\\?.*)?$`));

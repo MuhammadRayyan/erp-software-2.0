@@ -19,7 +19,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
     // Fill custom invoice prefix and padding
     await page.locator('#prefix').fill('AUTOINV-');
     await page.locator('#padding').fill('5');
-    await page.getByRole('button', { name: /save all numbering sequences/i }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByText(/document numbering updated/i).first()).toBeVisible({ timeout: 10000 });
 
     // ── B. Business Profile & Branding Reactivity ───────────────────────────

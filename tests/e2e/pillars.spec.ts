@@ -129,7 +129,7 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await login(page, "admin");
 
   await page.goto(`/b/${f.businessId}/settings/custom-fields`);
-  await page.getByRole("radio", { name: /Line Item Fields/i }).click();
+  await page.getByRole("radio", { name: /Line fields/i }).click();
 
   // Create showOnPdf = true line custom field on sales_invoice_line
   await page.getByRole("button", { name: "New custom field", exact: true }).first().click();
@@ -438,7 +438,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await expect(rejApprovalRow).toBeVisible();
   await rejApprovalRow.getByRole("button", { name: "Reject", exact: true }).click();
   const rejectModal = page.getByRole("dialog");
-  await rejectModal.getByLabel("Rejection Reason / Feedback").fill("Clarify delivery terms");
+  await rejectModal.getByLabel("Reason", { exact: true }).fill("Clarify delivery terms");
   await rejectModal.getByRole("button", { name: "Reject to draft", exact: true }).click();
   await expect(page.getByText(/Returned .* to draft/i)).toBeVisible();
 

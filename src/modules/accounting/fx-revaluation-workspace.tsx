@@ -139,10 +139,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
 
   return <div className="space-y-8">
     <section className="rounded-lg border border-border bg-surface-raised p-5">
-      <h2 className="flex items-center gap-1.5 text-base font-semibold">
-        New revaluation
-        <InfoTip label="About revaluation">Restates open foreign-currency invoices, bills, advances and bank balances at closing rates. The entry reverses the next day, so later payments are not affected.</InfoTip>
-      </h2>
+      <div className="flex items-center gap-1.5"><h2 className="text-base font-semibold">New revaluation</h2><InfoTip label="About revaluation">Restates open foreign-currency invoices, bills, advances and bank balances at closing rates. The entry reverses the next day, so later payments are not affected.</InfoTip></div>
       {error && <div className="mt-4"><FormError message={error} /></div>}
       <div className="mt-5 grid gap-6 lg:grid-cols-[14rem_1fr]">
         <div className="space-y-1.5">
