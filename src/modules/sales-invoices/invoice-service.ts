@@ -74,7 +74,7 @@ function derivePaymentStatus(
   return "unpaid";
 }
 
-function allocatedForInvoice(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string) {
+export function allocatedForInvoice(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], invoiceId: string) {
   const row = sqlite
     .prepare(`
       SELECT
@@ -744,6 +744,8 @@ export function createInvoice(
   input: InvoiceInput,
   intent: InvoiceSaveIntent,
   customFieldValues?: Record<string, string>,
+  /** Re-issue: the invoice this one replaces. */
+  options: { replacesInvoiceId?: string } = {},
 ) {
   assertSavePermission(businessId, userId, "sales", undefined, "draft");
   const data = invoiceInputSchema.parse(input);
@@ -807,8 +809,8 @@ export function createInvoice(
           sales_order_id, quote_id, amounts_include_tax,
           seller_legal_name, seller_trn, seller_address,
           customer_legal_name, customer_trn, customer_address,
-          created_by, created_at, updated_at, posted_at, voided_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
+          created_by, created_at, updated_at, posted_at, voided_at, replaces_invoice_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)
       `)
       .run(
         id,
@@ -845,6 +847,7 @@ export function createInvoice(
         userId,
         now,
         now,
+        options.replacesInvoiceId || null,
       );
     if (isDraftReference) context.sqlite.prepare("UPDATE sales_invoices SET draft_number = ? WHERE id = ?").run(invoiceNumber, id);
     saveDocumentDiscountHeader(context.sqlite, "sales_invoices", id, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
@@ -1403,7 +1406,13 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
   });
 }
 
-export function duplicateInvoice(businessId: string, userId: string, invoiceId: string) {
+export function duplicateInvoice(
+  businessId: string,
+  userId: string,
+  invoiceId: string,
+  /** Re-issue keeps the original's order and quote; a plain duplicate starts unlinked. */
+  options: { links?: { salesOrderId: string; quoteId: string }; replacesInvoiceId?: string } = {},
+) {
   assertMutationPermission(businessId, userId, "sales", "create");
   const record = getInvoice(businessId, userId, invoiceId);
   if (!record) throw new Error("Invoice not found.");
@@ -1415,6 +1424,13 @@ export function duplicateInvoice(businessId: string, userId: string, invoiceId: 
   const rawTerms = (record.customer as any)?.paymentTermsDays;
   const dueDays = (rawTerms !== null && rawTerms !== undefined) ? Number(rawTerms) : 30;
   const dueDate = addDaysIso(getBusinessTodayIso(), dueDays);
+  // A reference that is just an order or quote number would link the copy to
+  // that order or quote again on save; the copy starts unlinked instead.
+  const referenceLinks = resolveOrderAndQuoteFromReference(context.sqlite, record.invoice.reference, record.invoice.customerId);
+  const dropReference = options.links
+    ? Boolean(referenceLinks.orderId && referenceLinks.orderId !== options.links.salesOrderId)
+    : Boolean(referenceLinks.orderId || referenceLinks.quoteId);
+  const reference = dropReference ? "" : record.invoice.reference ?? "";
 
   return createInvoice(
     businessId,
@@ -1432,7 +1448,8 @@ export function duplicateInvoice(businessId: string, userId: string, invoiceId: 
       paymentMeansCode: (record.invoice.paymentMeansCode ?? "") as InvoiceInput["paymentMeansCode"],
       paymentBankAccountId: record.invoice.paymentBankAccountId ?? "",
       dueDate,
-      reference: record.invoice.reference ?? "",
+      reference,
+      ...(options.links ?? {}),
       notes: record.invoice.notes ?? "",
       terms: record.invoice.terms ?? "",
       amountsIncludeTax: Boolean(record.invoice.amountsIncludeTax),
@@ -1448,13 +1465,16 @@ export function duplicateInvoice(businessId: string, userId: string, invoiceId: 
         salesAccountId: line.salesAccountId,
         taxCodeId: line.taxCodeId,
         projectId: line.projectId ?? "",
+        customFields: line.customFields ?? {},
       })),
     },
     "draft",
+    undefined,
+    { replacesInvoiceId: options.replacesInvoiceId },
   );
 }
 
-export function voidInvoice(businessId: string, userId: string, invoiceId: string) {
+export function voidInvoice(businessId: string, userId: string, invoiceId: string, options: { reason?: string } = {}) {
   assertMutationPermission(businessId, userId, "sales", "delete");
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
@@ -1485,8 +1505,8 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
       reversalSourceType: "sales_invoice_void", taxDate: getBusinessTodayIso(),
     });
     context.sqlite
-      .prepare("UPDATE sales_invoices SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?")
-      .run(now, now, invoiceId);
+      .prepare("UPDATE sales_invoices SET document_status = 'void', voided_at = ?, void_reason = ?, updated_at = ? WHERE id = ?")
+      .run(now, options.reason?.trim() || null, now, invoiceId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId });
 
     if (invoice.salesOrderId) {
@@ -1520,7 +1540,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     entityType: "sales_invoice",
     entityId: invoiceId,
     entityNumber: invoice.invoiceNumber,
-    summary: `Voided sales invoice ${invoice.invoiceNumber}`,
+    summary: `Voided sales invoice ${invoice.invoiceNumber}${options.reason?.trim() ? ` (${options.reason.trim()})` : ""}`,
     details: { customerId: invoice.customerId },
   });
 }

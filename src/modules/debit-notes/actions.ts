@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
+import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import {
   actionErrorMessage,
@@ -49,6 +50,7 @@ export async function duplicateDebitNoteAction(businessId: string, noteId: strin
   }
   revalidateBusinessDocument(businessId, SECTION, [id]);
   copyDocumentTemplate(businessId, user.id, "debit-note", noteId, id);
+  copyHeaderCustomFields(businessId, user.id, "debit-note", noteId, id);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Debit note duplicated as draft" }));
 }
 

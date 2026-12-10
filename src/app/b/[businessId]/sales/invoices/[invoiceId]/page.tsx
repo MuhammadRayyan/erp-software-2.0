@@ -12,6 +12,7 @@ import { quantityMicrosToInput, rateBasisPointsToPercent } from "@/modules/accou
 import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
 import { formatCustomFieldValue } from "@/modules/custom-fields/custom-field-display";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
+import { getInvoiceReissueLinks, getReissuePlan } from "@/modules/sales-invoices/reissue-service";
 import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoices/invoice-status";
 import { InvoiceViewActions } from "@/modules/sales-invoices/invoice-view-actions";
 import { getLatestApprovalForEntity } from "@/modules/approvals/approval-service";
@@ -40,6 +41,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
   if (!record) notFound();
   const { invoice, customer, lines } = record;
   const taxSettings = getTaxSettings(businessId, user.id);
+  const reissueLinks = getInvoiceReissueLinks(businessId, user.id, invoiceId);
   const currency = invoice.currencyCode;
   const linkedProjects = Array.from(new Map(lines.flatMap((line) => line.project ? [[line.project.id, line.project] as const] : [])).values());
   const showLineProjects = linkedProjects.length > 1;
@@ -175,7 +177,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
           </div>
         </>}
       >
-        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} totalMinor={invoice.totalMinor} hasDeliveryNotes={record.deliveryNotes.length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} inventoryEnabled={access.modules.includes("inventory")} hasDeliverableItems={lines.some((line) => Boolean(line.itemId) && line.remainingToDeliverMicros > 0)} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} hasCredits={record.creditNotes.some((note) => note.documentStatus === "posted")} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id)} />
+        <InvoiceViewActions businessId={businessId} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} documentStatus={invoice.documentStatus} balanceMinor={record.balanceMinor} totalMinor={invoice.totalMinor} hasDeliveryNotes={record.deliveryNotes.length > 0} journalEntryId={record.journal?.id ?? null} reversalJournalEntryId={record.reversalJournal?.id ?? null} inventoryEnabled={access.modules.includes("inventory")} hasDeliverableItems={lines.some((line) => Boolean(line.itemId) && line.remainingToDeliverMicros > 0)} emailDefaults={emailDefaults} autoOpenEmail={composeEmail === "1"} hasCredits={record.creditNotes.some((note) => note.documentStatus === "posted")} eInvoiceLock={eInvoiceSourceLock(businessId, user.id, "sales_invoice", invoice.id)} reissuePlan={invoice.documentStatus === "posted" ? getReissuePlan(businessId, user.id, invoice.id) : null} />
       </PageHeader>
       <div className="mb-5">
         <DocumentApprovalBanner
@@ -191,6 +193,15 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
             ? `This invoice charges VAT but is dated before the VAT registration date (${formatDate(taxSettings.vatRegistrationEffectiveDate!)}).`
             : "This invoice charges VAT, but the business is not VAT-registered."}{" "}
           Check <Link href={`/b/${businessId}/settings/tax`} className="font-medium text-primary hover:underline">Settings → Tax</Link>, or use a no-VAT tax code.
+        </Callout>
+      )}
+      {(reissueLinks.replacedBy || reissueLinks.replaces) && (
+        <Callout className="mb-5">
+          {reissueLinks.replacedBy ? (
+            <>Re-issued as <Link href={`/b/${businessId}/sales/invoices/${reissueLinks.replacedBy.id}`} className="font-medium text-primary hover:underline">{reissueLinks.replacedBy.invoiceNumber}</Link>{reissueLinks.voidReason ? ` · ${reissueLinks.voidReason}` : ""}</>
+          ) : reissueLinks.replaces ? (
+            <>Replaces <Link href={`/b/${businessId}/sales/invoices/${reissueLinks.replaces.id}`} className="font-medium text-primary hover:underline">{reissueLinks.replaces.invoiceNumber}</Link>{reissueLinks.replaces.voidReason ? ` · ${reissueLinks.replaces.voidReason}` : ""}</>
+          ) : null}
         </Callout>
       )}
       <EInvoiceAttentionNotice panel={eInvoice} />

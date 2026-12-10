@@ -873,7 +873,9 @@ export function duplicatePurchaseInvoice(businessId: string, userId: string, inv
     invoiceDate: today,
     taxDate: today,
     dueDate,
-    reference: record.invoice.reference ?? "",
+    // A reference that is just a PO number would link the copy to that order
+    // again on save; the copy starts unlinked instead.
+    reference: resolvePurchaseOrderIdFromReference(context.sqlite, record.invoice.reference, record.invoice.supplierId) ? "" : record.invoice.reference ?? "",
     purchaseOrderId: "",
     notes: record.invoice.notes ?? "",
     terms: record.invoice.terms ?? "",
@@ -890,6 +892,7 @@ export function duplicatePurchaseInvoice(businessId: string, userId: string, inv
       expenseAccountId: line.expenseAccountId,
       taxCodeId: line.taxCodeId,
       projectId: line.projectId ?? "",
+      customFields: line.customFields ?? {},
     })),
   }, "draft");
 }

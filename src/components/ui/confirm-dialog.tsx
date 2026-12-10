@@ -27,6 +27,8 @@ export interface ConfirmDialogProps {
   error?: string;
   contentClassName?: string;
   overlayClassName?: string;
+  /** Fields the confirmation needs (e.g. a reason), shown under the description. */
+  children?: React.ReactNode;
   onConfirm: () => void | Promise<void>;
 }
 
@@ -48,6 +50,7 @@ export function ConfirmDialog({
   error,
   contentClassName,
   overlayClassName,
+  children,
   onConfirm,
 }: ConfirmDialogProps) {
   const Icon =
@@ -89,6 +92,8 @@ export function ConfirmDialog({
             {description ? <DialogDescription>{description}</DialogDescription> : null}
           </div>
         </div>
+
+        {children ? <div className="mt-4">{children}</div> : null}
 
         {error ? (
           <div className="mt-4">
