@@ -311,6 +311,13 @@ export function TemplateEditor({
   const { ask, dialog: confirmDialog } = useConfirmDialog();
 
   const typeLabel = TYPE_LABELS[documentType] || "Document";
+  // The wording each design prints when a label box is left empty (shown as the box's placeholder).
+  const blocksDesign = settings.templateType === "layout" || settings.templateType === "designer";
+  const defaultColumnLabels =
+    settings.templateType === "minimal"
+      ? { description: "Description", quantity: "Qty", unitPrice: "Unit Price", discount: "Disc", tax: "VAT", amount: "Total" }
+      : { description: "Description", quantity: "Qty", unitPrice: blocksDesign ? "Unit price" : "Unit Price", discount: "Discount", tax: "Tax", amount: "Amount" };
+  const defaultPartyLabel = sampleData[documentType]?.customerLabel ?? "";
 
   const blobUrlRef = useRef<string | null>(null);
 
@@ -610,7 +617,7 @@ export function TemplateEditor({
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                   <Sliders className="size-4 text-primary" />
                   Margins
-                  <InfoTip label="About margins">Space around the page content. Increase the top and bottom margins so text starts below a pre-printed or image letterhead.</InfoTip>
+                  <InfoTip label="About margins">Space around the page content, in points (72 pt = 1 inch). Increase the top and bottom margins so text starts below a pre-printed or image letterhead.</InfoTip>
                 </h3>
 
                 <div className="mt-4 grid grid-cols-2 gap-4">
@@ -652,7 +659,6 @@ export function TemplateEditor({
                     );
                   })}
                 </div>
-                <p className="mt-2 text-[11px] text-muted-foreground">Margins are in points (72 pt = 1 inch).</p>
 
                 <div className="mt-4 pt-3 border-t border-border grid grid-cols-2 gap-3">
                   <label htmlFor="tpl-hideDigitalHeader" className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
@@ -739,7 +745,6 @@ export function TemplateEditor({
                             if (!HEX_COLOR.test(colorDraft)) setColorDraft(settings.primaryColor);
                           }}
                           aria-invalid={!HEX_COLOR.test(colorDraft)}
-                          placeholder="#1e3a8a"
                           className="mt-1 font-mono text-xs"
                         />
                         {!HEX_COLOR.test(colorDraft) ? (
@@ -806,14 +811,12 @@ export function TemplateEditor({
           {activeTab === "branding" && (
             <div className="space-y-6">
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="text-sm font-semibold text-foreground">Logo</h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {settings.logoUrl
-                    ? "This logo is used on these PDFs instead of the business profile logo."
-                    : profileLogoUrl
-                      ? "Using the logo from your business profile. Upload one here only if PDFs need a different logo."
-                      : "No logo yet. Add one in Business profile (used everywhere) or upload one just for PDFs here."}
-                </p>
+                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                  Logo
+                  <InfoTip label="About the logo">
+                    PDFs use the logo from your business profile. Upload one here only if PDFs need a different logo.
+                  </InfoTip>
+                </h3>
                 {!settings.logoUrl && profileLogoUrl ? (
                   <div className="mt-2 flex items-center gap-3 rounded-lg border border-border/60 bg-surface-muted/30 p-2.5">
                     {/* eslint-disable-next-line @next/next/no-img-element -- data URLs and arbitrary logo hosts */}
@@ -887,10 +890,12 @@ export function TemplateEditor({
               </section>
 
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
-                <h3 className="text-sm font-semibold text-foreground">Header and footer images</h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Full-width images at the top or bottom of each page. Images are shrunk automatically; all images together can be up to {formatKb(IMAGE_BUDGET_BYTES)}.
-                </p>
+                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                  Header and footer images
+                  <InfoTip label="About header and footer images">
+                    Full-width images at the top or bottom of each page. All images together can be up to {formatKb(IMAGE_BUDGET_BYTES)}.
+                  </InfoTip>
+                </h3>
 
                 <div className="mt-3 space-y-3">
                   <div className="space-y-1">
@@ -936,7 +941,6 @@ export function TemplateEditor({
                       id="headerText"
                       value={settings.headerText ?? ""}
                       onChange={(e) => update("headerText", e.target.value)}
-                      placeholder="e.g. Authorized Distributor • ISO 9001 Certified"
                       className="text-xs"
                     />
                   </div>
@@ -947,7 +951,6 @@ export function TemplateEditor({
                       id="footerText"
                       value={settings.footerText ?? ""}
                       onChange={(e) => update("footerText", e.target.value)}
-                      placeholder="Thank you for your business"
                       className="text-xs"
                     />
                   </div>
@@ -963,28 +966,29 @@ export function TemplateEditor({
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                   <Type className="size-4 text-primary" />
                   Title and labels
+                  <InfoTip label="About title and labels">
+                    Leave a box empty to use the standard wording. This wording is for {typeLabel.toLowerCase()}s; pick another document above to word it differently.
+                  </InfoTip>
                 </h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">Leave a box empty to use the standard wording. This wording is for {typeLabel.toLowerCase()}s; pick another document above to word it differently.</p>
 
                 <div className="mt-3 space-y-3">
                   <div className="space-y-1">
-                    <Label htmlFor="customDocumentTitle" className="text-xs">Document title (e.g. TAX INVOICE)</Label>
+                    <Label htmlFor="customDocumentTitle" className="text-xs">Document title</Label>
                     <Input
                       id="customDocumentTitle"
                       value={settings.customDocumentTitle ?? ""}
                       onChange={(e) => update("customDocumentTitle", e.target.value)}
-                      placeholder="Leave blank to use default (e.g. INVOICE)"
                       className="text-xs"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <Label htmlFor="customPartyLabel" className="text-xs">Party / customer label (e.g. BILL TO, CLIENT)</Label>
+                    <Label htmlFor="customPartyLabel" className="text-xs">Customer or supplier label</Label>
                     <Input
                       id="customPartyLabel"
                       value={settings.customPartyLabel ?? ""}
                       onChange={(e) => update("customPartyLabel", e.target.value)}
-                      placeholder="Leave blank to use default (e.g. BILL TO)"
+                      placeholder={defaultPartyLabel}
                       className="text-xs"
                     />
                   </div>
@@ -996,71 +1000,78 @@ export function TemplateEditor({
 
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <Label className="text-xs">Description column</Label>
+                    <Label htmlFor="customDescriptionLabel" className="text-xs">Description column</Label>
                     <Input
+                      id="customDescriptionLabel"
                       value={settings.customDescriptionLabel ?? ""}
                       onChange={(e) => update("customDescriptionLabel", e.target.value)}
-                      placeholder="Description"
+                      placeholder={defaultColumnLabels.description}
                       className="text-xs"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <Label className="text-xs">Quantity column</Label>
+                    <Label htmlFor="customQuantityLabel" className="text-xs">Quantity column</Label>
                     <Input
+                      id="customQuantityLabel"
                       value={settings.customQuantityLabel ?? ""}
                       onChange={(e) => update("customQuantityLabel", e.target.value)}
-                      placeholder="Qty / Hours"
+                      placeholder={defaultColumnLabels.quantity}
                       className="text-xs"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <Label className="text-xs">Unit price column</Label>
+                    <Label htmlFor="customUnitPriceLabel" className="text-xs">Unit price column</Label>
                     <Input
+                      id="customUnitPriceLabel"
                       value={settings.customUnitPriceLabel ?? ""}
                       onChange={(e) => update("customUnitPriceLabel", e.target.value)}
-                      placeholder="Unit Price / Rate"
+                      placeholder={defaultColumnLabels.unitPrice}
                       className="text-xs"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <Label className="text-xs">Tax column</Label>
+                    <Label htmlFor="customTaxLabel" className="text-xs">VAT column</Label>
                     <Input
+                      id="customTaxLabel"
                       value={settings.customTaxLabel ?? ""}
                       onChange={(e) => update("customTaxLabel", e.target.value)}
-                      placeholder="Tax / VAT"
+                      placeholder={defaultColumnLabels.tax}
                       className="text-xs"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <Label className="text-xs">Discount column</Label>
+                    <Label htmlFor="customDiscountLabel" className="text-xs">Discount column</Label>
                     <Input
+                      id="customDiscountLabel"
                       value={settings.customDiscountLabel ?? ""}
                       onChange={(e) => update("customDiscountLabel", e.target.value)}
-                      placeholder="Discount"
+                      placeholder={defaultColumnLabels.discount}
                       className="text-xs"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <Label className="text-xs">Line total column</Label>
+                    <Label htmlFor="customAmountLabel" className="text-xs">Line total column</Label>
                     <Input
+                      id="customAmountLabel"
                       value={settings.customAmountLabel ?? ""}
                       onChange={(e) => update("customAmountLabel", e.target.value)}
-                      placeholder="Amount / Total"
+                      placeholder={defaultColumnLabels.amount}
                       className="text-xs"
                     />
                   </div>
 
                   <div className="space-y-1 col-span-2">
-                    <Label className="text-xs">Final total label</Label>
+                    <Label htmlFor="customTotalLabel" className="text-xs">Total label</Label>
                     <Input
+                      id="customTotalLabel"
                       value={settings.customTotalLabel ?? ""}
                       onChange={(e) => update("customTotalLabel", e.target.value)}
-                      placeholder="Total / Net Payable"
+                      placeholder="Total"
                       className="text-xs"
                     />
                   </div>
@@ -1077,6 +1088,9 @@ export function TemplateEditor({
                   <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                     <CreditCard className="size-4 text-primary" />
                     Bank details
+                    <InfoTip label="About bank details">
+                      Printed from Banking → Accounts: the invoice&apos;s payment bank account, else the default in Settings → E-invoicing, else the main bank account.
+                    </InfoTip>
                   </h3>
                   <label htmlFor="tpl-showPaymentInstructions" className="flex items-center gap-2 text-xs cursor-pointer">
                     <Checkbox
@@ -1090,9 +1104,6 @@ export function TemplateEditor({
 
                 {settings.showPaymentInstructions && (
                   <div className="mt-3 space-y-3 pt-3 border-t border-border">
-                    <p className="text-xs text-muted-foreground">
-                      Invoices, quotes and orders print the bank account from Banking → Accounts: the invoice&apos;s payment bank account, else the default in Settings → E-invoicing, else the main bank account.
-                    </p>
                     <div className="space-y-1">
                       <Label htmlFor="paymentInstructions" className="text-xs">Payment note</Label>
                       <textarea
@@ -1111,7 +1122,7 @@ export function TemplateEditor({
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                     <PenTool className="size-4 text-primary" />
-                    Signature & company stamp block
+                    Signature and stamp
                   </h3>
                   <label htmlFor="tpl-showSignatureBlock" className="flex items-center gap-2 text-xs cursor-pointer">
                     <Checkbox
@@ -1119,26 +1130,25 @@ export function TemplateEditor({
                       checked={settings.showSignatureBlock}
                       onCheckedChange={(checked) => update("showSignatureBlock", checked === true)}
                     />
-                    Enable
+                    Show
                   </label>
                 </div>
 
                 {settings.showSignatureBlock && (
                   <div className="mt-3 space-y-4 pt-3 border-t border-border">
                     <div className="space-y-1.5">
-                      <Label className="text-xs">Signature layout</Label>
-                      <ChoiceCardGroup ariaLabel="Signature layout" className="grid-cols-2 gap-2">
+                      <span className="text-xs font-medium text-foreground">Signatures</span>
+                      <ChoiceCardGroup ariaLabel="Signatures" className="grid-cols-2 gap-2">
                         <ChoiceCard
                           selected={settings.signatureLayout === "single"}
                           onSelect={() => update("signatureLayout", "single")}
-                          title="Single signatory"
+                          title="One signature"
                           className="p-3"
                         />
                         <ChoiceCard
                           selected={settings.signatureLayout === "dual"}
                           onSelect={() => update("signatureLayout", "dual")}
-                          title="Dual signatories"
-                          description="Prepared By + Authorized By"
+                          title="Two signatures"
                           className="p-3"
                         />
                       </ChoiceCardGroup>
@@ -1146,8 +1156,9 @@ export function TemplateEditor({
 
                     {settings.signatureLayout === "dual" && (
                       <div className="rounded-lg border border-border/80 bg-surface-muted/30 p-3 space-y-2">
-                        <Label className="text-xs font-semibold">Left signature: Prepared By / Checked By</Label>
+                        <Label htmlFor="secondarySignatureLabel" className="text-xs font-semibold">Left signature label</Label>
                         <Input
+                          id="secondarySignatureLabel"
                           value={settings.secondarySignatureLabel ?? "Prepared By"}
                           onChange={(e) => update("secondarySignatureLabel", e.target.value)}
                           placeholder="Prepared By"
@@ -1156,6 +1167,7 @@ export function TemplateEditor({
                         <div className="flex gap-2">
                           <Input
                             type="file"
+                            aria-label="Left signature image"
                             accept={IMAGE_ACCEPT}
                             onChange={handleImageUpload("secondarySignatureImageUrl")}
                             className="text-xs"
@@ -1175,10 +1187,11 @@ export function TemplateEditor({
                     )}
 
                     <div className="rounded-lg border border-border/80 bg-surface-muted/30 p-3 space-y-2">
-                      <Label className="text-xs font-semibold">
-                        {settings.signatureLayout === "dual" ? "Right signature: Authorized Signatory" : "Authorized signatory"}
+                      <Label htmlFor="signatureLabel" className="text-xs font-semibold">
+                        {settings.signatureLayout === "dual" ? "Right signature label" : "Signature label"}
                       </Label>
                       <Input
+                        id="signatureLabel"
                         value={settings.signatureLabel ?? "Authorized Signatory"}
                         onChange={(e) => update("signatureLabel", e.target.value)}
                         placeholder="Authorized Signatory"
@@ -1187,6 +1200,7 @@ export function TemplateEditor({
                       <div className="flex gap-2">
                         <Input
                           type="file"
+                          aria-label={settings.signatureLayout === "dual" ? "Right signature image" : "Signature image"}
                           accept={IMAGE_ACCEPT}
                           onChange={handleImageUpload("signatureImageUrl")}
                           className="text-xs"
@@ -1214,7 +1228,6 @@ export function TemplateEditor({
             <div className="space-y-6">
               <section className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
                 <h3 className="text-sm font-semibold text-foreground">Columns and sections to show</h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">Control which columns and blocks appear on {typeLabel} PDFs.</p>
 
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
                   <label htmlFor="tpl-showTaxColumn" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1223,7 +1236,7 @@ export function TemplateEditor({
                       checked={settings.showTaxColumn ?? true}
                       onCheckedChange={(checked) => update("showTaxColumn", checked === true)}
                     />
-                    Tax / VAT column
+                    VAT column
                   </label>
 
                   <label htmlFor="tpl-showDiscountColumn" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1250,7 +1263,7 @@ export function TemplateEditor({
                       checked={settings.showCustomerTrn ?? true}
                       onCheckedChange={(checked) => update("showCustomerTrn", checked === true)}
                     />
-                    Client / supplier TRN
+                    Customer or supplier TRN
                   </label>
 
                   <label htmlFor="tpl-showNotes" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1259,7 +1272,7 @@ export function TemplateEditor({
                       checked={settings.showNotes ?? true}
                       onCheckedChange={(checked) => update("showNotes", checked === true)}
                     />
-                    Document notes & remarks
+                    Notes
                   </label>
 
                   <label htmlFor="tpl-showPaymentTerms" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1277,7 +1290,7 @@ export function TemplateEditor({
                       checked={settings.showPageNumbers ?? true}
                       onCheckedChange={(checked) => update("showPageNumbers", checked === true)}
                     />
-                    Page numbers (Page X of Y)
+                    Page numbers
                   </label>
 
                   <label htmlFor="tpl-showCompanyAddress" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1295,7 +1308,7 @@ export function TemplateEditor({
                       checked={settings.showCompanyTrn ?? true}
                       onCheckedChange={(checked) => update("showCompanyTrn", checked === true)}
                     />
-                    Company TRN / tax ID
+                    Company TRN
                   </label>
 
                   <label htmlFor="tpl-showCustomFields" className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
@@ -1304,7 +1317,7 @@ export function TemplateEditor({
                       checked={settings.showCustomFields ?? true}
                       onCheckedChange={(checked) => update("showCustomFields", checked === true)}
                     />
-                    Custom entity fields
+                    Custom fields
                   </label>
                 </div>
               </section>
@@ -1318,13 +1331,12 @@ export function TemplateEditor({
                       id="watermarkText"
                       value={settings.watermarkText ?? ""}
                       onChange={(e) => update("watermarkText", e.target.value)}
-                      placeholder="e.g. DRAFT, COPY, CONFIDENTIAL"
                       className="text-xs"
                     />
                   </div>
 
                   <div>
-                    <span className="text-xs text-muted-foreground">Watermark presets</span>
+                    <span className="text-xs text-muted-foreground">Presets</span>
                     <SegmentedControl
                       ariaLabel="Watermark presets"
                       className="mt-1"
@@ -1346,7 +1358,7 @@ export function TemplateEditor({
                   <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                     Custom HTML
                     <InfoTip label="About custom HTML">
-                      Write the page as HTML with Handlebars placeholders such as {"{{invoiceNumber}}"}. Images must be embedded (data URLs);
+                      Write the page as HTML. Fields such as {"{{invoiceNumber}}"} are filled in from the document. Images must be embedded;
                       web links are blocked when the PDF is made.
                     </InfoTip>
                   </h3>
@@ -1371,7 +1383,7 @@ export function TemplateEditor({
                     Start from a sample
                   </Button>
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">Click a placeholder to insert it where the cursor is.</p>
+                <p className="mt-1 text-xs text-muted-foreground">Click a field to insert it at the cursor.</p>
 
                 <div className="mt-2.5 flex flex-wrap gap-1.5 p-2 rounded-lg bg-surface-muted/40 border border-border">
                   {HTML_VARIABLES.map((v) => (
@@ -1400,7 +1412,6 @@ export function TemplateEditor({
                   rows={16}
                   value={settings.customHtml ?? ""}
                   onChange={(e) => update("customHtml", e.target.value)}
-                  placeholder="<!DOCTYPE html><html><body><h1>{{invoiceNumber}}</h1>...</body></html>"
                   className="mt-3 w-full rounded-md border border-border-strong bg-surface-muted p-3 font-mono text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
                 />
               </section>

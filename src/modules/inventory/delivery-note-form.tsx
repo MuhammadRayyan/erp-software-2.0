@@ -210,19 +210,14 @@ export function DeliveryNoteForm({
             <Label htmlFor="notes">
               Notes
             </Label>
-            <Textarea id="notes" rows={2} placeholder="Delivery notes and transport instructions…" {...register("notes")} />
+            <Textarea id="notes" rows={2} {...register("notes")} />
           </div>
         </div>
       </section>
 
       <section>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold">Items delivered</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Available stock is validated inside the posting transaction.
-            </p>
-          </div>
+          <h2 className="text-base font-semibold">Items delivered</h2>
           <div className="flex gap-2">
             <Button
               type="button"

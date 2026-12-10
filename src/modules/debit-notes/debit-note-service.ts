@@ -172,7 +172,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       `).get(data.purchaseInvoiceId) as { currencyCode: string; exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: string } | undefined
     : undefined;
   if (linkedBill && data.currencyCode && data.currencyCode.toUpperCase() !== linkedBill.currencyCode) {
-    throw new Error(`This Debit Note must use the linked ${linkedBill.currencyCode} purchase invoice currency.`);
+    throw new Error(`This debit note must use the linked ${linkedBill.currencyCode} purchase invoice currency.`);
   }
   const rate = linkedBill
     ? storedRateSnapshot(context.sqlite, linkedBill)
@@ -247,7 +247,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       throw new Error("Choose a posted purchase invoice belonging to this supplier.");
     }
     if (bill.currency_code !== rate.currencyCode) {
-      throw new Error(`This Debit Note must use the linked ${bill.currency_code} purchase invoice currency.`);
+      throw new Error(`This debit note must use the linked ${bill.currency_code} purchase invoice currency.`);
     }
     const debitable = debitableBillAmount(context.sqlite, data.purchaseInvoiceId, noteId);
     if (amounts.totalMinor > debitable) {

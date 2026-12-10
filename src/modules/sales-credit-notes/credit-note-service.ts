@@ -196,7 +196,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, data.sourceInvoiceId)).get();
   if (!invoice || invoice.documentStatus !== "posted" || invoice.customerId !== data.customerId) throw new Error("Choose a posted invoice belonging to this customer.");
   if (input.currencyCode && input.currencyCode.toUpperCase() !== invoice.currencyCode) {
-    throw new Error(`This Credit Note must use the linked ${invoice.currencyCode} invoice currency.`);
+    throw new Error(`This credit note must use the linked ${invoice.currencyCode} invoice currency.`);
   }
   const rate = storedRateSnapshot(context.sqlite, invoice);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true });

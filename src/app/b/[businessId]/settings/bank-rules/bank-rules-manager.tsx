@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useActionPermission } from "@/components/permissions-provider";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
-import { DialogRoot, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { DialogRoot, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { InfoTip } from "@/components/ui/info-tip";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/empty-state";
@@ -26,9 +27,9 @@ type TaxCodeOption = { id: string; name: string; rateBasisPoints: number };
 type BankAccountOption = { id: string; name: string; currency_code: string };
 
 const DIRECTION_OPTIONS = [
-  { value: "money_out", label: "Money out (payment)" },
-  { value: "money_in", label: "Money in (receipt)" },
-  { value: "both", label: "Both (any)" },
+  { value: "money_out", label: "Money out" },
+  { value: "money_in", label: "Money in" },
+  { value: "both", label: "Both" },
 ];
 const MATCH_FIELD_OPTIONS = [
   { value: "description", label: "Description" },
@@ -36,7 +37,7 @@ const MATCH_FIELD_OPTIONS = [
   { value: "any", label: "Description or reference" },
 ];
 const MATCH_TYPE_OPTIONS = [
-  { value: "contains", label: "Contains (substring)" },
+  { value: "contains", label: "Contains" },
   { value: "exact", label: "Exact match" },
   { value: "starts_with", label: "Starts with" },
 ];
@@ -127,7 +128,7 @@ export function BankRulesManager({
       return;
     }
     if (!targetAccountId) {
-      setError("Please choose a target GL account.");
+      setError("Choose an account.");
       return;
     }
 
@@ -215,7 +216,7 @@ export function BankRulesManager({
           description={
             search
               ? undefined
-              : "Bank rules automatically categorize recurring bank statement transactions (utility bills, subscriptions, bank charges, revenue)."
+              : "Rules put repeating bank lines, like utility bills or bank charges, in the right account."
           }
           action={
             search ? undefined : (
@@ -232,11 +233,11 @@ export function BankRulesManager({
               <thead className="bg-surface border-b border-border text-muted-foreground uppercase tracking-wider text-[10px]">
                 <tr>
                   <th className="py-2.5 px-3 font-semibold">Rule name</th>
-                  <th className="py-2.5 px-3 font-semibold">Direction</th>
-                  <th className="py-2.5 px-3 font-semibold">Match criteria</th>
-                  <th className="py-2.5 px-3 font-semibold">Target account</th>
+                  <th className="py-2.5 px-3 font-semibold">Type</th>
+                  <th className="py-2.5 px-3 font-semibold">Match</th>
+                  <th className="py-2.5 px-3 font-semibold">Account</th>
                   <th className="py-2.5 px-3 font-semibold">Tax code</th>
-                  <th className="py-2.5 px-3 font-semibold">Bank scope</th>
+                  <th className="py-2.5 px-3 font-semibold">Bank account</th>
                   <th className="py-2.5 px-3 font-semibold">Status</th>
                   <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
                 </tr>
@@ -257,7 +258,7 @@ export function BankRulesManager({
                         </div>
                         {rule.auto_description && (
                           <p className="text-[10px] text-muted-foreground mt-0.5 line-clamp-1">
-                            Sets desc: &ldquo;{rule.auto_description}&rdquo;
+                            Description: &ldquo;{rule.auto_description}&rdquo;
                           </p>
                         )}
                       </td>
@@ -281,11 +282,11 @@ export function BankRulesManager({
                       </td>
 
                       <td className="py-2.5 px-3">
-                        <span className="capitalize font-medium text-muted-foreground">
-                          {rule.match_field}
+                        <span className="font-medium text-muted-foreground">
+                          {MATCH_FIELD_OPTIONS.find((option) => option.value === rule.match_field)?.label ?? rule.match_field}
                         </span>{" "}
                         <span className="text-[11px] text-muted-foreground/75">
-                          {rule.match_type.replace("_", " ")}
+                          {(MATCH_TYPE_OPTIONS.find((option) => option.value === rule.match_type)?.label ?? rule.match_type).toLowerCase()}
                         </span>{" "}
                         <code className="rounded bg-surface-muted px-1.5 py-0.5 text-foreground font-mono text-[11px] border border-border/60">
                           &ldquo;{rule.match_text}&rdquo;
@@ -359,16 +360,13 @@ export function BankRulesManager({
 
       {/* Create / Edit Rule Modal */}
       <DialogRoot open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="max-w-xl">
+        <DialogContent className="max-w-xl" aria-describedby={undefined}>
           <form onSubmit={handleSave}>
             <div>
               <DialogTitle className="flex items-center gap-2">
                 <Wand2 className="size-5 text-primary" />
                 {editingRule ? "Edit bank rule" : "New bank rule"}
               </DialogTitle>
-              <DialogDescription>
-                Define criteria to automatically categorize incoming or outgoing statement lines.
-              </DialogDescription>
             </div>
 
             <div className="space-y-3.5 py-4 text-xs">
@@ -387,7 +385,6 @@ export function BankRulesManager({
                   id="rule-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. DEWA Electricity Bill, Etisalat Internet, Bank Service Charge"
                   className="h-8.5 text-xs"
                   required
                 />
@@ -397,11 +394,11 @@ export function BankRulesManager({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label htmlFor="rule-direction" className="text-xs font-semibold">
-                    Direction
+                    Type
                   </Label>
                   <Select
                     id="rule-direction"
-                    ariaLabel="Direction"
+                    ariaLabel="Type"
                     size="sm"
                     value={direction}
                     onValueChange={(value) => setDirection(value as BankRuleDirection)}
@@ -411,11 +408,11 @@ export function BankRulesManager({
 
                 <div className="space-y-1">
                   <Label htmlFor="rule-bank-account" className="text-xs font-semibold">
-                    Bank account scope
+                    Bank account
                   </Label>
                   <Select searchable
                     id="rule-bank-account"
-                    ariaLabel="Bank account scope"
+                    ariaLabel="Bank account"
                     size="sm"
                     value={bankAccountId}
                     onValueChange={setBankAccountId}
@@ -427,7 +424,7 @@ export function BankRulesManager({
               {/* Match Criteria */}
               <div className="rounded-md border border-border/70 bg-surface-muted/30 p-3 space-y-2.5">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                  <Filter className="size-3.5 text-primary" /> Matching condition
+                  <Filter className="size-3.5 text-primary" /> Match
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
@@ -457,14 +454,16 @@ export function BankRulesManager({
                 </div>
 
                 <div className="space-y-1">
-                  <Label htmlFor="rule-match-text" className="text-[11px] text-muted-foreground" required>
-                    Pattern text (case-insensitive)
-                  </Label>
+                  <div className="flex items-center gap-1.5">
+                    <Label htmlFor="rule-match-text" className="text-[11px] text-muted-foreground" required>
+                      Text
+                    </Label>
+                    <InfoTip label="About text">Capital letters don&apos;t matter.</InfoTip>
+                  </div>
                   <Input
                     id="rule-match-text"
                     value={matchText}
                     onChange={(e) => setMatchText(e.target.value)}
-                    placeholder="e.g. DEWA, ETISALAT, SALIK, SERVICE CHARGE, AWS"
                     className="h-8 text-xs bg-surface font-mono"
                     required
                   />
@@ -475,11 +474,11 @@ export function BankRulesManager({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label htmlFor="rule-target-account" className="text-xs font-semibold" required>
-                    Target GL account
+                    Account
                   </Label>
                   <Select searchable
                     id="rule-target-account"
-                    ariaLabel="Target GL account"
+                    ariaLabel="Account"
                     size="sm"
                     value={targetAccountId}
                     onValueChange={setTargetAccountId}
@@ -504,14 +503,16 @@ export function BankRulesManager({
 
               {/* Auto Description */}
               <div className="space-y-1">
-                <Label htmlFor="rule-auto-desc" className="text-xs font-semibold">
-                  Auto-generated description (optional)
-                </Label>
+                <div className="flex items-center gap-1.5">
+                  <Label htmlFor="rule-auto-desc" className="text-xs font-semibold">
+                    Description
+                  </Label>
+                  <InfoTip label="About description">Replaces the bank&apos;s description. Leave empty to keep it.</InfoTip>
+                </div>
                 <Input
                   id="rule-auto-desc"
                   value={autoDescription}
                   onChange={(e) => setAutoDescription(e.target.value)}
-                  placeholder="Leave blank to preserve original statement line description"
                   className="h-8.5 text-xs"
                 />
               </div>
@@ -522,7 +523,7 @@ export function BankRulesManager({
                 className="pt-1"
                 checked={isActive}
                 onCheckedChange={(checked) => setIsActive(checked === true)}
-                label="Rule is active and will evaluate imported statement lines"
+                label="Active"
               />
             </div>
 

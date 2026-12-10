@@ -40,7 +40,7 @@ export default async function GeneralLedgerPage({
   return (
     <div className="page-container">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
-      <PageHeader title="General ledger" description="Posted journal lines with natural running balances and direct source voucher links.">
+      <PageHeader title="General ledger">
         <SavedReportToolbar
           businessId={businessId}
           reportType="general_ledger"
@@ -96,7 +96,7 @@ export default async function GeneralLedgerPage({
                 <th>Account</th>
                 <th>Date</th>
                 <th>Entry</th>
-                <th>Source voucher</th>
+                <th>Document</th>
                 <th>Description</th>
                 <th className="text-right!">Debit</th>
                 <th className="text-right!">Credit</th>

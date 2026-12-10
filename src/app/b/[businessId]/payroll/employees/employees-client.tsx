@@ -44,7 +44,6 @@ export function EmployeesClient({ businessId, employees, currency }: EmployeesCl
     <>
       <PageHeader
         title="Employees"
-        description="Your employees, their jobs and salaries."
       >
         <Button
           permission="create"

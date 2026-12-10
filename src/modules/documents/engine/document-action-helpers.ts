@@ -203,7 +203,7 @@ export function exchangeRateToInput(
 }
 
 type StockActionTarget<Schema extends z.ZodType> = {
-  /** Title-case name used in messages, e.g. "Goods Receipt". */
+  /** Lower-case name used in messages, e.g. "goods receipt". */
   label: string;
   /** List path of the document, e.g. `/b/<id>/purchases/goods-receipts`. */
   basePath: string;
@@ -231,7 +231,7 @@ export async function saveStockDocumentAction<Schema extends z.ZodType>(
     return { error: inventoryErrorMessage(error, `The ${target.label} could not be saved.`) };
   }
   revalidateDocumentPaths(target.basePath, documentId, id);
-  redirect(`${target.basePath}/${id}?notice=${intent === "post" ? `${target.label} posted` : "Draft saved"}`);
+  redirect(`${target.basePath}/${id}?notice=${intent === "post" ? `${target.label.charAt(0).toUpperCase()}${target.label.slice(1)} posted` : "Draft saved"}`);
 }
 
 /** Void or delete action for a stock document; requires inventory delete. */

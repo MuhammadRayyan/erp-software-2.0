@@ -71,7 +71,7 @@ export type NoteDocumentFormConfig = {
     maximumInfo: string;
   };
   dateLabel: string;
-  /** Debit notes take a separate VAT tax date. */
+  /** Debit notes take a separate tax date. */
   showTaxDate: boolean;
   /** "header" puts Reference among the header fields; "bottom" under the pricing options. */
   referencePlacement: "header" | "bottom";
@@ -402,7 +402,10 @@ export function NoteDocumentForm({
 
           {config.showTaxDate && (
             <div className="space-y-1.5">
-              <Label htmlFor="taxDate">VAT tax date</Label>
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor="taxDate">Tax date</Label>
+                <InfoTip label="About tax date">The date the VAT is reported. Leave empty to use the document date.</InfoTip>
+              </div>
               <Input
                 id="taxDate"
                 type="date"

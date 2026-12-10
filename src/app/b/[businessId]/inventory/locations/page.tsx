@@ -23,7 +23,6 @@ export default async function InventoryLocationsPage({ params }: { params: Promi
     <div className="page-container">
       <PageHeader
         title="Inventory locations"
-        description="Warehouses, stores, and stock locations."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/inventory/locations/new`}>

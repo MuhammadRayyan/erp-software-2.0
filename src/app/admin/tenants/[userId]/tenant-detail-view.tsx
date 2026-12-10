@@ -94,7 +94,6 @@ function ModulesSection({ details }: { details: TenantDetails }) {
   return (
     <AdminSection
       title="Modules"
-      description="What this account's businesses can use. Turned-off modules are hidden for everyone in them."
       actions={
         <>
           <Button variant="ghost" size="sm" onClick={() => setValue([...moduleKeys])} disabled={pending}>

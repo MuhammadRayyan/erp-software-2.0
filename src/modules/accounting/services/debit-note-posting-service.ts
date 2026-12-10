@@ -15,7 +15,7 @@ type PostedDebitNoteLine = { expenseAccountId: string; taxCodeId: string; projec
 function buildJournalForDebitNote(sqlite: Database.Database, note: PostedDebitNote, noteLines: PostedDebitNoteLine[]) {
   const convertedLines = convertDocumentLinesToBase(noteLines, note.rate).lines;
   const settings = sqlite.prepare(`SELECT accounts_payable_account_id, input_vat_account_id, vat_output_account_id, realized_fx_gain_account_id, realized_fx_loss_account_id FROM business_accounting_settings WHERE id = 'default'`).get() as { accounts_payable_account_id: string; input_vat_account_id: string; vat_output_account_id: string | null; realized_fx_gain_account_id: string | null; realized_fx_loss_account_id: string | null } | undefined;
-  if (!settings?.accounts_payable_account_id) throw new Error("Accounts Payable account is not configured.");
+  if (!settings?.accounts_payable_account_id) throw new Error("Accounts payable account is not configured.");
   if (!settings.input_vat_account_id) throw new Error("Input VAT account is not configured.");
   const taxRows = sqlite.prepare("SELECT id, vat_category, is_recoverable, sales_tax_account_id, purchase_tax_account_id FROM tax_codes").all() as { id: string; vat_category: string | null; is_recoverable: number; sales_tax_account_id: string | null; purchase_tax_account_id: string | null }[];
   const taxById = new Map(taxRows.map((row) => [row.id, row]));
@@ -61,7 +61,7 @@ function buildJournalForDebitNote(sqlite: Database.Database, note: PostedDebitNo
   const adjustment = credits - debits;
   if (adjustment !== 0) {
     if (!settings.realized_fx_gain_account_id || !settings.realized_fx_loss_account_id) {
-      throw new Error("Realized FX Gain/Loss accounts are not configured.");
+      throw new Error("Choose the exchange gain and loss accounts in Settings → Currencies first.");
     }
     lines.push(adjustment > 0
       ? { accountId: settings.realized_fx_loss_account_id, description: `FX difference on ${note.debitNoteNumber}`, debitMinor: adjustment, supplierId: note.supplierId, reference: note.debitNoteNumber }

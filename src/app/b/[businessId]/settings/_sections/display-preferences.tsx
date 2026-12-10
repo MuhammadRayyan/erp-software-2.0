@@ -25,12 +25,12 @@ export function DisplayPreferencesSection({ businessId, userId }: { businessId: 
     <div>
       <PreferencesResetCard businessId={businessId} count={entries.length} />
 
-      <section aria-label="Stored preference keys" className="mt-6">
-        <h2 className="mb-3 text-sm font-medium">Stored preference keys</h2>
+      <section aria-label="Saved preferences" className="mt-6">
+        <h2 className="mb-3 text-sm font-medium">Saved preferences</h2>
         {decoded.length === 0 ? (
           <EmptyState
-            title="No preferences stored yet"
-            description="Toggle columns or KPI cards on list/overview pages — your choices will be synced here automatically."
+            title="No saved preferences"
+            description="Columns and cards you hide on lists and the overview are remembered here."
           />
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border bg-surface-raised">

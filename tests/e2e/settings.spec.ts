@@ -100,7 +100,7 @@ test.describe('Settings Module', () => {
 
     // Update quote prefix
     await page.locator('#salesQuotePrefix').fill('QUO-');
-    await page.getByRole('button', { name: /Save all numbering sequences/i }).click();
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(page.getByText(/Document numbering updated/i)).toBeVisible();
   });
 

@@ -106,7 +106,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
 
     // Switch tabs
     await page.getByRole('radio', { name: /Sales Quote/i }).click();
-    await expect(page.getByText(/present.*estimate or quote/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sales quote email' })).toBeVisible();
 
     // Dynamic variable tokens
     await expect(page.getByRole('button', { name: '{{customer_name}}' })).toBeVisible();
@@ -117,12 +117,12 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await page.getByRole('button', { name: '{{business_name}}' }).click();
 
     // Verify live preview card shows sample interpolation
-    await expect(page.getByText(/Live Sample Preview/i)).toBeVisible();
+    await expect(page.getByText('Preview', { exact: true })).toBeVisible();
     await expect(page.getByText(/Acme Industrial Supplies LLC/i)).toBeVisible();
 
     // Save template
     await page.getByRole('button', { name: /Save Template/i }).click();
-    await expect(page.getByText(/Template saved for/i)).toBeVisible();
+    await expect(page.getByText('Template saved.')).toBeVisible();
   });
 
   test('5. Guided Opening Balances Onboarding Engine', async ({ page }) => {

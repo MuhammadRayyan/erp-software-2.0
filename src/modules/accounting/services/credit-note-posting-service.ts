@@ -47,7 +47,7 @@ function buildJournalForCreditNote(
     } | undefined;
 
   if (!settings?.accounts_receivable_account_id) {
-    throw new Error("Accounts Receivable account is not configured.");
+    throw new Error("Accounts receivable account is not configured.");
   }
 
   const taxes = sqlite.prepare("SELECT id, sales_tax_account_id FROM tax_codes").all() as {
@@ -107,7 +107,7 @@ function buildJournalForCreditNote(
   const adjustment = note.baseCarryingAmountReleased - debitTotal;
   if (adjustment !== 0) {
     if (!settings.realized_fx_gain_account_id || !settings.realized_fx_loss_account_id) {
-      throw new Error("Realized FX Gain/Loss accounts are not configured.");
+      throw new Error("Choose the exchange gain and loss accounts in Settings → Currencies first.");
     }
     if (adjustment > 0) {
       lines.push({

@@ -96,7 +96,7 @@ export default async function NewDeliveryNotePage({
       >
         <ArrowLeft className="size-4" /> Back
       </Link>
-      <PageHeader title="New delivery note" description="Post physical delivery and cost of sales together." />
+      <PageHeader title="New delivery note" />
       <DeliveryNoteForm
         businessId={businessId}
         customers={customers.map(({ id, name }) => ({ id, name }))}

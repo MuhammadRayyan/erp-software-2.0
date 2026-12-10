@@ -257,7 +257,6 @@ export function EmailSettingsClient({
     const stepContent = [
       {
         title: "Who provides your email?",
-        description: "We’ll fill in the server details for you.",
         body: (
           <ChoiceCardGroup ariaLabel="Email provider" className="gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {EMAIL_PROVIDERS.map((option) => (
@@ -275,7 +274,6 @@ export function EmailSettingsClient({
       },
       {
         title: `Sign in to ${provider.id === "other" ? "your mail server" : provider.name}`,
-        description: "These are the details you use to sign in to this mailbox.",
         body: (
           <div className="max-w-xl space-y-4">
             {provider.guidance ? <Callout tone="info">{provider.guidance}</Callout> : null}
@@ -286,7 +284,6 @@ export function EmailSettingsClient({
                 autoComplete="off"
                 value={draft.email}
                 onChange={(e) => update({ email: e.target.value })}
-                placeholder="billing@yourcompany.com"
               />
             </FormField>
             <FormField
@@ -303,7 +300,7 @@ export function EmailSettingsClient({
                   autoComplete="new-password"
                   value={draft.password}
                   onChange={(e) => update({ password: e.target.value })}
-                  placeholder={hasSavedPassword ? "Saved — leave empty to keep" : undefined}
+                  placeholder={hasSavedPassword ? "Saved" : undefined}
                   className="pr-10"
                 />
                 <button
@@ -342,7 +339,6 @@ export function EmailSettingsClient({
                         id="smtp-host"
                         value={draft.host}
                         onChange={(e) => update({ host: e.target.value })}
-                        placeholder="smtp.yourprovider.com"
                       />
                     </FormField>
                     <FormField label="Port" htmlFor="smtp-port" required error={errors.port}>
@@ -409,7 +405,6 @@ export function EmailSettingsClient({
       },
       {
         title: "How should your emails look to customers?",
-        description: "This is what appears in your customer’s inbox.",
         body: (
           <div className="max-w-xl space-y-4">
             <FormField label="Sender name" htmlFor="sender-name" required error={errors.senderName}>
@@ -417,7 +412,6 @@ export function EmailSettingsClient({
                 id="sender-name"
                 value={draft.senderName}
                 onChange={(e) => update({ senderName: e.target.value })}
-                placeholder={businessName}
               />
             </FormField>
             <FormField
@@ -425,14 +419,13 @@ export function EmailSettingsClient({
               htmlFor="reply-to"
               optional
               error={errors.replyTo}
-              info="When a customer clicks Reply, their message goes here instead of to the sending address. Leave empty to receive replies at the sending address."
+              info="Where customer replies go. Leave empty to use the sending address."
             >
               <Input
                 id="reply-to"
                 type="email"
                 value={draft.replyTo}
                 onChange={(e) => update({ replyTo: e.target.value })}
-                placeholder="accounts@yourcompany.com"
               />
             </FormField>
             <div className="rounded-md border border-border bg-surface px-3.5 py-3 text-sm">
@@ -447,7 +440,6 @@ export function EmailSettingsClient({
       },
       {
         title: "Test the connection",
-        description: "We’ll connect, sign in and send a test message.",
         body: (
           <div className="max-w-xl space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -489,7 +481,6 @@ export function EmailSettingsClient({
         steps={STEPS}
         current={step}
         title={stepContent.title}
-        description={stepContent.description}
         onBack={() => setStep((value) => Math.max(0, value - 1))}
         onNext={goNext}
         nextLabel={step === 3 ? "Finish and turn on email" : "Continue"}
@@ -517,7 +508,7 @@ export function EmailSettingsClient({
         </div>
         <h2 className="mt-4 text-lg font-semibold text-foreground">Send documents from your own email</h2>
         <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
-          Connect your business mailbox so invoices, quotes and statements reach customers from your address. It takes about two minutes.
+          Connect your business mailbox so invoices, quotes and statements reach customers from your address.
         </p>
         <Button className="mt-6" onClick={startWizard}>
           Set up email
@@ -593,11 +584,6 @@ export function EmailSettingsClient({
                 <h2 className="text-base font-semibold text-foreground">Email connection</h2>
                 <Badge tone={statusTone}>{statusText}</Badge>
               </div>
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                {settings.isActive
-                  ? "Documents you email are sent from this mailbox."
-                  : "Documents are not sent from this mailbox until you turn it on."}
-              </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">

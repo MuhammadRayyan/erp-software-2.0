@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Eye, ExternalLink, FileText, Mail, Paperclip, PenLine, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
+import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CheckboxField } from "@/components/ui/checkbox-field";
@@ -242,12 +242,11 @@ export function DocumentEmailDialog({
 
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
+      <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto" aria-describedby={undefined}>
         <DialogTitle className="flex items-center gap-2">
           <Mail className="size-4 text-muted-foreground" />
           Email {documentNumber}
         </DialogTitle>
-        <DialogDescription>Check the message, then send. A copy is kept in Sent emails.</DialogDescription>
 
         <div className="mt-4 space-y-4">
           <div className="space-y-1.5">
@@ -270,7 +269,6 @@ export function DocumentEmailDialog({
               id="email-to"
               value={to}
               onChange={(e) => { setTo(e.target.value); clearFieldError("to"); }}
-              placeholder="customer@example.com"
               aria-invalid={Boolean(fieldErrors.to)}
               className={cn(fieldErrors.to && "border-danger")}
             />
@@ -278,8 +276,8 @@ export function DocumentEmailDialog({
           </div>
 
           {showCc ? (
-            <FormField label="Cc" htmlFor="email-cc" error={fieldErrors.cc?.[0]}>
-              <Input id="email-cc" autoFocus value={cc} onChange={(e) => { setCc(e.target.value); clearFieldError("cc"); }} placeholder="Separate addresses with commas" />
+            <FormField label="Cc" htmlFor="email-cc" error={fieldErrors.cc?.[0]} info="Separate addresses with commas.">
+              <Input id="email-cc" autoFocus value={cc} onChange={(e) => { setCc(e.target.value); clearFieldError("cc"); }} />
             </FormField>
           ) : null}
           {showBcc ? (
@@ -287,9 +285,9 @@ export function DocumentEmailDialog({
               label="Bcc"
               htmlFor="email-bcc"
               error={fieldErrors.bcc?.[0]}
-              info="People in Bcc receive the email, but other recipients don't see that they were included."
+              info="Other recipients don't see these addresses. Separate addresses with commas."
             >
-              <Input id="email-bcc" autoFocus value={bcc} onChange={(e) => { setBcc(e.target.value); clearFieldError("bcc"); }} placeholder="Separate addresses with commas" />
+              <Input id="email-bcc" autoFocus value={bcc} onChange={(e) => { setBcc(e.target.value); clearFieldError("bcc"); }} />
             </FormField>
           ) : null}
 
@@ -319,7 +317,6 @@ export function DocumentEmailDialog({
                 ariaLabel="Message"
                 defaultValue={messageHtml}
                 onChange={(html) => { setMessageHtml(html); clearFieldError("messageHtml"); }}
-                placeholder="Write your message…"
                 invalid={Boolean(fieldErrors.messageHtml)}
                 minHeightClass="min-h-56"
               />

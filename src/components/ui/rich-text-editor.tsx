@@ -121,7 +121,7 @@ function LinkMenu({ editor }: { editor: Editor }) {
           <label htmlFor="rte-link-url" className="text-xs font-medium text-foreground">
             Web address or email
           </label>
-          <Input id="rte-link-url" autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" />
+          <Input id="rte-link-url" autoFocus value={url} onChange={(e) => setUrl(e.target.value)} />
           <div className="flex justify-end gap-2">
             {active ? (
               <Button
@@ -276,7 +276,6 @@ function ImageMenu({
               setUrl(e.target.value);
               setError("");
             }}
-            placeholder="https://…/logo.png"
           />
           {error ? <p className="text-xs text-danger">{error}</p> : null}
           <div className="flex justify-end">

@@ -105,6 +105,6 @@ export function DocumentWorkflowPermissions({ status, children }: { status?: str
   const workflow = normalized === "posted" ? "post" : normalized === "sent" || normalized === "issued" || normalized === "active" ? "approve" : undefined;
   const allowed = useActionPermission(workflow);
   return <DocumentWorkflowContext.Provider value={workflow}>
-    {allowed ? children : <p role="status" className="text-sm text-muted-foreground">Posting or approval permission is required to change this document. Ask a business administrator.</p>}
+    {allowed ? children : <p role="status" className="text-sm text-muted-foreground">You don’t have permission to change this document. Ask an administrator.</p>}
   </DocumentWorkflowContext.Provider>;
 }

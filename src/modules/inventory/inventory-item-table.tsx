@@ -252,7 +252,7 @@ export function InventoryItemTable({
             itemLabel="items"
             metrics={[
               { label: "Active", value: String(activeCount), tone: "success" },
-              { label: "Total valuation", value: formatMoney(totalValue, currency), tone: "primary" },
+              { label: "Total value", value: formatMoney(totalValue, currency), tone: "primary" },
             ]}
           />
         )}

@@ -79,7 +79,7 @@ export default async function ModulesPage({ params }: { params: Promise<{ busine
 
   return (
     <div className="page-container">
-      <PageHeader title="Modules directory" description="Quick access and record counts for all functional areas." />
+      <PageHeader title="Modules directory" />
       <div className="mt-5 grid gap-6 md:grid-cols-2 xl:grid-cols-4">
         {sections.map(section => (
           <section key={section.title} className="rounded-xl border border-border bg-surface shadow-sm overflow-hidden flex flex-col">

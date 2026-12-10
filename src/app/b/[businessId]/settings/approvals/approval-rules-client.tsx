@@ -98,7 +98,7 @@ export function ApprovalRulesClient({
             `${APPROVAL_ENTITY_CONFIG[rule.entityType as keyof typeof APPROVAL_ENTITY_CONFIG]?.label ?? rule.entityType} threshold`,
           );
         } catch (err) {
-          toast.error(err instanceof Error ? err.message : "Invalid threshold amount.");
+          toast.error(err instanceof Error ? err.message : "Enter a valid amount.");
           return;
         }
       }
@@ -128,12 +128,9 @@ export function ApprovalRulesClient({
     <div className="space-y-6 max-w-4xl">
       {!isAdmin && (
         <Callout tone="info">
-          Only a business administrator can modify approval rules and thresholds.
+          Only administrators can change approval rules.
         </Callout>
       )}
-      <p className="text-sm text-muted-foreground">
-        These rules apply to every standard user. Someone set to always need approval goes through the queue whatever the amount.
-      </p>
 
       <div className="data-panel divide-y divide-border">
         {rules.map((rule) => {
@@ -151,7 +148,7 @@ export function ApprovalRulesClient({
                     disabled={!isAdmin}
                     checked={rule.isEnabled}
                     onCheckedChange={(checked) => updateLocal(rule.entityType, { isEnabled: checked === true })}
-                    label={`Enable spend threshold (${currency})`}
+                    label={`Needs approval above an amount (${currency})`}
                   />
                   <CheckboxField
                     disabled={!isAdmin}
@@ -159,7 +156,7 @@ export function ApprovalRulesClient({
                     onCheckedChange={(checked) =>
                       updateLocal(rule.entityType, { requireCheckerSeparation: checked === true })
                     }
-                    label="Require different user as checker"
+                    label="Approver must be someone else"
                   />
                 </div>
               </div>
@@ -170,7 +167,7 @@ export function ApprovalRulesClient({
                     type="text"
                     inputMode="decimal"
                     disabled={!isAdmin || !rule.isEnabled}
-                    aria-label={`Spend threshold for ${cfg?.label ?? rule.entityType}`}
+                    aria-label={`Approval amount for ${cfg?.label ?? rule.entityType}`}
                     value={majorAmount}
                     onChange={(e) => {
                       const raw = e.target.value;

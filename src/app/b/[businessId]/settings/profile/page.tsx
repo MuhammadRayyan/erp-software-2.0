@@ -50,7 +50,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ busine
                   businessId={businessId}
                   kind="personal"
                   title="Your email signature"
-                  description={`Added under the emails you send from ${access.business.name}. Leave it empty to use the business signature.`}
+                  description="Added under the emails you send. Leave it empty to use the business signature."
                   initialHtml={getEmailSignatures(businessId, user.id).personal}
                   logoUrl={getBusinessProfile(businessId, user.id).logoUrl}
                 />

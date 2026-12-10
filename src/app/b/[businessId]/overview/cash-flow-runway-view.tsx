@@ -24,7 +24,7 @@ export function CashFlowRunwayView({
 
   return (
     <section
-      aria-label="30-day liquidity forecast"
+      aria-label="Cash forecast, next 30 days"
       className="rounded-xl border border-border bg-surface p-5 shadow-sm mt-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
@@ -32,12 +32,7 @@ export function CashFlowRunwayView({
           <span className="grid size-7 place-items-center rounded-lg bg-primary/10 text-primary">
             <Wallet className="size-4" />
           </span>
-          <div>
-            <h2 className="text-base font-semibold">30-day cash runway forecast</h2>
-            <p className="text-xs text-muted-foreground">
-              Projected cash movement based on open receivables and payables due within 30 days.
-            </p>
-          </div>
+          <h2 className="text-base font-semibold">Cash forecast, next 30 days</h2>
         </div>
         <Link
           href={`/b/${businessId}/reports/cash-flow-forecast`}
@@ -49,14 +44,14 @@ export function CashFlowRunwayView({
 
       {hasDeficitRisk && (
         <Callout tone="danger" icon={AlertTriangle} className="mt-3">
-          <strong>Deficit warning:</strong> Projected cash dips to{" "}
+          <strong>Cash runs short:</strong> your cash is expected to drop to{" "}
           {formatMoney(summary.minimumProjectedCashMinor, currency)} within the next 30 days.
         </Callout>
       )}
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-lg border border-border/70 bg-surface-raised p-3.5">
-          <span className="text-xs text-muted-foreground">Current liquid cash</span>
+          <span className="text-xs text-muted-foreground">Cash now</span>
           <p className="money mt-1 text-lg font-semibold">
             {formatMoney(summary.startingCashMinor, currency)}
           </p>

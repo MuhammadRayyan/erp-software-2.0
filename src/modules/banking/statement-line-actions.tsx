@@ -94,7 +94,6 @@ export function StatementLineActions({
             size="sm"
             disabled={pending}
             className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs font-medium"
-            title={`Auto-categorize with rule: ${matchedRule.name}`}
             onClick={() =>
               run(() => applyBankRuleAction(businessId, accountId, matchedRule.id, lineId))
             }
@@ -129,7 +128,6 @@ export function StatementLineActions({
             asChild
             variant={matchedRule || candidates[0] ? "secondary" : "primary"}
             size="sm"
-            title="Record customer receipt for this deposit"
           >
             <Link href={receiptHref}>
               <Plus className="size-3.5" /> Record receipt
@@ -144,7 +142,6 @@ export function StatementLineActions({
             asChild
             variant={matchedRule || candidates[0] ? "secondary" : "primary"}
             size="sm"
-            title="Record supplier payment for this withdrawal"
           >
             <Link href={paymentHref}>
               <Plus className="size-3.5" /> Record payment

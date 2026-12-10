@@ -54,11 +54,11 @@ export function RetentionSettingsForm({
       setRetentionDays(updated.retentionDays);
       toast.success(
         updated.retentionEnabled
-          ? `Automated retention cleanup on (${updated.retentionDays} days).`
-          : "Automated retention cleanup off. Activity is kept indefinitely.",
+          ? `Old activity is deleted after ${updated.retentionDays} days.`
+          : "Activity is kept until you delete it.",
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update retention policy.");
+      toast.error(err instanceof Error ? err.message : "The setting could not be saved.");
     } finally {
       setSaving(false);
     }
@@ -72,9 +72,9 @@ export function RetentionSettingsForm({
   function handlePrune() {
     const days = saved.retentionDays;
     ask({
-      title: "Purge old activity logs?",
-      description: `Permanently purge all activity logs older than ${days} days? This action cannot be undone.`,
-      confirmLabel: "Purge logs",
+      title: "Delete old activity?",
+      description: `Activity older than ${days} days is deleted permanently. This cannot be undone.`,
+      confirmLabel: "Delete activity",
       tone: "danger",
       onConfirm: async () => {
         setPruning(true);
@@ -82,8 +82,8 @@ export function RetentionSettingsForm({
           const result = await runActivityLogCleanupAction(businessId, days);
           toast.success(
             result.deletedCount > 0
-              ? `Pruned ${result.deletedCount} activity logs older than ${days} days (${result.cutoffDate.slice(0, 10)}).`
-              : `No activity logs older than ${days} days to prune.`,
+              ? `Deleted ${result.deletedCount} activity entries older than ${days} days.`
+              : `No activity older than ${days} days.`,
           );
           setSaved((prev) => ({ ...prev, lastCleanupAt: result.lastCleanupAt, lastCleanupCount: result.deletedCount }));
           await onPruned?.();
@@ -131,7 +131,7 @@ export function RetentionSettingsForm({
           className="gap-1.5 self-start text-danger hover:bg-danger/10 hover:text-danger sm:self-auto"
         >
           <Trash2 className="size-3.5" />
-          Prune expired logs now
+          Delete old activity now
         </Button>
       </section>
 

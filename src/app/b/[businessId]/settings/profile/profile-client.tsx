@@ -9,6 +9,7 @@ import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Badge } from "@/components/ui/badge";
 import { FormError } from "@/components/form-error";
 import { changePasswordAction, updateDisplayNameAction } from "./actions";
@@ -139,9 +140,6 @@ export function ProfileClient({ user, role }: ProfileProps) {
           <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
             <UserRound className="size-4 text-primary" /> Display name
           </h3>
-          <p className="text-sm text-muted-foreground">
-            Update how your name appears on activity logs, document histories, and notifications.
-          </p>
         </div>
 
         {nameError && <FormError message={nameError} />}
@@ -156,14 +154,16 @@ export function ProfileClient({ user, role }: ProfileProps) {
                 setDisplayName(e.target.value);
                 if (nameError) setNameError("");
               }}
-              placeholder="Your full name"
               maxLength={100}
               required
             />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="emailReadonly">Email address</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="emailReadonly">Email address</Label>
+              <InfoTip label="About email address">Ask an administrator to change your email.</InfoTip>
+            </div>
             <Input
               id="emailReadonly"
               value={user.email}
@@ -171,9 +171,6 @@ export function ProfileClient({ user, role }: ProfileProps) {
               readOnly
               className="bg-surface-muted text-muted-foreground cursor-not-allowed"
             />
-            <p className="text-[12px] text-muted-foreground">
-              Email changes are managed through administrator directory settings.
-            </p>
           </div>
 
           <div className="flex items-center gap-3 pt-1">
@@ -195,9 +192,6 @@ export function ProfileClient({ user, role }: ProfileProps) {
           <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
             <KeyRound className="size-4 text-primary" /> Change password
           </h3>
-          <p className="text-sm text-muted-foreground">
-            Ensure your account is protected with a secure password of at least 8 characters.
-          </p>
         </div>
 
         {passwordError && <FormError message={passwordError} />}
@@ -212,14 +206,16 @@ export function ProfileClient({ user, role }: ProfileProps) {
               setCurrentPassword(e.target.value);
               if (passwordError) setPasswordError("");
               }}
-              placeholder="Enter current password"
               maxLength={128}
               required
             />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="newPassword" required>New password</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="newPassword" required>New password</Label>
+              <InfoTip label="About new password">At least 8 characters.</InfoTip>
+            </div>
             <PasswordInput
               id="newPassword"
               value={newPassword}
@@ -227,7 +223,6 @@ export function ProfileClient({ user, role }: ProfileProps) {
               setNewPassword(e.target.value);
               if (passwordError) setPasswordError("");
               }}
-              placeholder="At least 8 characters"
               minLength={8}
               maxLength={128}
               required
@@ -258,7 +253,6 @@ export function ProfileClient({ user, role }: ProfileProps) {
               setConfirmPassword(e.target.value);
               if (passwordError) setPasswordError("");
               }}
-              placeholder="Re-enter new password"
               maxLength={128}
               required
             />
@@ -274,7 +268,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
               id="revokeOthers"
               checked={revokeOthers}
               onCheckedChange={(checked) => setRevokeOthers(checked === true)}
-              label="Sign out of all other active devices and sessions"
+              label="Sign out on all other devices"
             />
           </div>
 
@@ -290,7 +284,7 @@ export function ProfileClient({ user, role }: ProfileProps) {
                 newPassword !== confirmPassword
               }
             >
-              Update password
+              Change password
             </Button>
           </div>
         </form>

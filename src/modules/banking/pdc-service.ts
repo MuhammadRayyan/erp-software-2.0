@@ -110,7 +110,7 @@ function resolvePdcAccounts(sqlite: ReturnType<typeof getBusinessDb>["sqlite"]) 
     .get(pdcPayableId);
 
   if (!hasRec || !hasPay) {
-    throw new Error("PDC clearing accounts (1120 / 2020) are missing or inactive in Chart of Accounts.");
+    throw new Error("The cheque clearing accounts are missing or inactive in the chart of accounts.");
   }
 
   return {

@@ -21,7 +21,6 @@ export default async function EosbCalculatorPage({
     <div className="page-container space-y-6">
       <PageHeader
         title="EOSB calculator"
-        description="Work out end-of-service benefits (EOSB): gratuity and leave encashment under UAE Labour Law."
       />
       <EosbClient
         businessId={businessId}

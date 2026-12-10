@@ -543,7 +543,6 @@ export function DocumentLineTable({
                 "w-full min-w-0 text-xs h-8 px-2",
                 lineError?.description && "border-destructive focus-visible:ring-destructive"
               )}
-              placeholder="Description…"
               {...register(`lines.${index}.description`)}
               onKeyDown={(e) => handleKeyDown(e, "description")}
             />
@@ -661,7 +660,6 @@ export function DocumentLineTable({
               type="number"
               step="any"
               min="0"
-              placeholder="0"
               {...register(`lines.${index}.discountValue`)}
               onKeyDown={(e) => handleKeyDown(e, "discountValue")}
             />

@@ -33,7 +33,7 @@ function describe(sqlite: Database.Database, code: string): BankCurrency {
 export function bankAccountCurrency(sqlite: Database.Database, bankAccountId: string) {
   const row = sqlite.prepare("SELECT currency_code FROM bank_accounts WHERE id = ?")
     .get(bankAccountId) as { currency_code: string } | undefined;
-  if (!row) throw new Error("Bank Account not found.");
+  if (!row) throw new Error("Bank account not found.");
   return describe(sqlite, row.currency_code);
 }
 

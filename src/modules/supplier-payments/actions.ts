@@ -68,7 +68,7 @@ export async function voidSupplierPaymentAction(businessId: string, paymentId: s
     revalidateBusinessDocument(businessId, SECTION, [paymentId], [{ layout: "banking/pdcs" }]);
     return {};
   } catch (error) {
-    return { error: actionErrorMessage(error, "The Supplier Payment could not be reversed.") };
+    return { error: actionErrorMessage(error, "The supplier payment could not be reversed.") };
   }
 }
 
@@ -86,7 +86,7 @@ export async function submitOrPostDraftSupplierPaymentAction(
     revalidateBusinessDocument(businessId, SECTION, [paymentId], [INVOICES, ...APPROVALS_AND_OVERVIEW]);
     return { documentStatus: result.documentStatus };
   } catch (error) {
-    return { error: actionErrorMessage(error, "The Supplier Payment could not be submitted.") };
+    return { error: actionErrorMessage(error, "The supplier payment could not be submitted.") };
   }
 }
 

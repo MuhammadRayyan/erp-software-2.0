@@ -78,7 +78,7 @@ export function createBankTransfer(businessId: string, userId: string, input: Ba
       id: string; currency_code: string; ledger_account_id: string; is_active: number; ledger_active: number;
     }[];
     if (accounts.length !== 2 || accounts.some((account) => !account.is_active || !account.ledger_active)) {
-      throw new Error("Choose two active Bank or Cash accounts.");
+      throw new Error("Choose two active bank or cash accounts.");
     }
     const source = accounts.find((account) => account.id === data.fromBankAccountId)!;
     const destination = accounts.find((account) => account.id === data.toBankAccountId)!;
@@ -123,7 +123,7 @@ export function createBankTransfer(businessId: string, userId: string, input: Ba
         SELECT realized_fx_gain_account_id AS gain, realized_fx_loss_account_id AS loss
         FROM business_accounting_settings WHERE id = 'default'
       `).get() as { gain: string | null; loss: string | null } | undefined;
-      if (!fx?.gain || !fx.loss) throw new Error("Realized FX Gain/Loss accounts are not configured.");
+      if (!fx?.gain || !fx.loss) throw new Error("Choose the exchange gain and loss accounts in Settings → Currencies first.");
       lines.push(realizedFxMinor > 0
         ? { accountId: fx.gain, description: `Realized FX gain on transfer ${transferNumber}`, creditMinor: realizedFxMinor, reference: transferNumber }
         : { accountId: fx.loss, description: `Realized FX loss on transfer ${transferNumber}`, debitMinor: -realizedFxMinor, reference: transferNumber });
@@ -164,12 +164,12 @@ export function voidBankTransfer(businessId: string, userId: string, transferId:
     const transfer = context.sqlite.prepare(`
       SELECT transfer_number, document_status, date FROM bank_transfers WHERE id = ?
     `).get(transferId) as { transfer_number: string; document_status: string; date: string } | undefined;
-    if (!transfer) throw new Error("Bank Transfer not found.");
-    if (transfer.document_status !== "posted") throw new Error("Only a posted Bank Transfer can be voided.");
+    if (!transfer) throw new Error("Transfer not found.");
+    if (transfer.document_status !== "posted") throw new Error("Only a posted transfer can be voided.");
     assertDateNotLocked(context.sqlite, transfer.date, "Bank transfer");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Bank transfer void");
     releaseStatementMatchesForSource(context.sqlite, "bank_transfer", transferId,
-      "Cannot void a Bank Transfer included in a completed reconciliation.");
+      "This transfer is in a completed reconciliation and can’t be voided.");
     reverseTransaction(context.sqlite, {
       originalSourceType: "bank_transfer", originalSourceId: transferId,
       reversalSourceType: "bank_transfer_void", reversalSourceId: transferId,

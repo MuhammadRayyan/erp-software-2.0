@@ -29,7 +29,7 @@ export const invoiceInputSchema = z.object({
   customerId: z.string().uuid("Choose a customer"),
   projectId: projectIdField,
   invoiceDate: z.iso.date("Enter a valid invoice date"),
-  taxDate: z.union([z.literal(""), z.iso.date("Enter a valid VAT tax date")]).optional().default(""),
+  taxDate: z.union([z.literal(""), z.iso.date("Enter a valid tax date")]).optional().default(""),
   supplyEmirate: z.union([z.literal(""), z.enum(emirates)]).optional().default(""),
   /** Payment means (IBT-081): UNCL4461 code such as 30 credit transfer. */
   paymentMeansCode: z.union([z.literal(""), z.enum(PAYMENT_MEANS_CODE_VALUES)]).optional().default(""),

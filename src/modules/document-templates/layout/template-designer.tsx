@@ -461,7 +461,7 @@ function PartOptions({ part, design, set }: { part: PartKey; design: Design; set
               <Field label="Width">
                 <SegmentedControl ariaLabel="Width" size="sm" value={t.width} onValueChange={(width) => set("totals", { width })} options={[{ value: "half", label: "Half" }, { value: "full", label: "Full" }]} />
               </Field>
-              <Field label="Heading bar (optional)">
+              <Field label="Heading bar">
                 <Input value={t.title} maxLength={60} onChange={(event) => set("totals", { title: event.target.value })} />
               </Field>
             </>

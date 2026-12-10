@@ -56,7 +56,7 @@ export default async function CustomerStatementPage({
     <div className="page-container space-y-6">
       <BackLink href={`/b/${businessId}/customers/${customerId}`}>{customer.name}</BackLink>
 
-      <PageHeader title="Customer statement" description={<>{customer.name} · Posted Accounts Receivable activity, aging & running balance</>}>
+      <PageHeader title="Customer statement" description={customer.name}>
         <div className="flex gap-2 print:hidden">
           <Button permission={"export"} asChild variant="primary">
             <Link href={pdfHref} target="_blank">

@@ -55,11 +55,11 @@ export async function saveBankTransactionAction(
 ): Promise<BankingActionResult> {
   const { user } = await requireSavePermission(businessId, "banking", transactionId, intent);
   const parsed = bankTransactionInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the Bank Transaction fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]> };
+  if (!parsed.success) return { error: "Check the bank transaction fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]> };
   let id: string;
   try { id = saveBankTransaction(businessId, user.id, parsed.data, intent, transactionId ?? undefined); }
-  catch (error) { return { error: actionErrorMessage(error, "The Bank Transaction could not be saved.") }; }
-  redirect(`/b/${businessId}/banking/transactions/${id}?notice=${intent === "post" ? "Bank Transaction posted" : "Draft saved"}`);
+  catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be saved.") }; }
+  redirect(`/b/${businessId}/banking/transactions/${id}?notice=${intent === "post" ? "Bank transaction posted" : "Draft saved"}`);
 }
 
 export async function voidBankTransactionAction(businessId: string, transactionId: string) {
@@ -68,7 +68,7 @@ export async function voidBankTransactionAction(businessId: string, transactionI
     voidBankTransaction(businessId, user.id, transactionId);
     revalidatePath(`/b/${businessId}/banking`);
     return {};
-  } catch (error) { return { error: actionErrorMessage(error, "The Bank Transaction could not be voided.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The bank transaction could not be voided.") }; }
 }
 
 export async function createBankTransferAction(businessId: string, input: unknown): Promise<BankingActionResult> {
@@ -77,14 +77,14 @@ export async function createBankTransferAction(businessId: string, input: unknow
   if (!parsed.success) return { error: "Check the transfer fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
   let id: string;
   try { id = createBankTransfer(businessId, user.id, parsed.data); }
-  catch (error) { return { error: actionErrorMessage(error, "The Bank Transfer could not be posted.") }; }
-  redirect(`/b/${businessId}/banking/transfers/${id}?notice=Bank Transfer posted`);
+  catch (error) { return { error: actionErrorMessage(error, "The transfer could not be posted.") }; }
+  redirect(`/b/${businessId}/banking/transfers/${id}?notice=Transfer posted`);
 }
 
 export async function voidBankTransferAction(businessId: string, transferId: string) {
   const { user } = await requirePermission(businessId, "banking", "delete");
   try { voidBankTransfer(businessId, user.id, transferId); return {}; }
-  catch (error) { return { error: actionErrorMessage(error, "The Bank Transfer could not be voided.") }; }
+  catch (error) { return { error: actionErrorMessage(error, "The transfer could not be voided.") }; }
 }
 
 export async function importStatementAction(
@@ -92,7 +92,7 @@ export async function importStatementAction(
 ): Promise<BankingActionResult & { importedCount?: number; duplicateCount?: number }> {
   const { user } = await requirePermission(businessId, "banking", "create");
   const parsedMapping = csvMappingSchema.safeParse(mapping);
-  if (!parsedMapping.success) return { error: "Map Date, Description, and either Amount or Debit/Credit columns." };
+  if (!parsedMapping.success) return { error: "Choose the date, description and amount columns, or both money in and money out." };
   try {
     const result = importBankStatement(businessId, user.id, bankAccountId, fileName, csvText, parsedMapping.data);
     revalidatePath(`/b/${businessId}/banking/accounts/${bankAccountId}`);
@@ -173,7 +173,7 @@ export async function saveBankRuleAction(
     const parsed = bankRuleInputSchema.safeParse(input);
     if (!parsed.success) {
       return {
-        error: "Please check the bank rule form fields.",
+        error: "Check the bank rule fields.",
         fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]>,
       };
     }
@@ -250,7 +250,7 @@ export async function batchApplyBankRulesAction(
     revalidatePath(`/b/${businessId}/banking/accounts/${accountId}`);
     return { appliedCount: result.appliedCount };
   } catch (error) {
-    return { error: actionErrorMessage(error, "Failed to batch auto-categorize statement lines.") };
+    return { error: actionErrorMessage(error, "The bank rules could not be applied.") };
   }
 }
 

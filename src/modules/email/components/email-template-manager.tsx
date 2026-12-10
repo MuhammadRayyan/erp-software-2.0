@@ -108,11 +108,11 @@ export function EmailTemplateManager({
 
   async function handleSave() {
     if (!currentTemplate.subject.trim()) {
-      setError("Subject line cannot be blank.");
+      setError("Enter a subject.");
       return;
     }
     if (!currentTemplate.body.trim()) {
-      setError("Email body cannot be blank.");
+      setError("Enter a message.");
       return;
     }
 
@@ -131,14 +131,14 @@ export function EmailTemplateManager({
       return;
     }
 
-    toast.success(`Template saved for ${currentDef?.name || selectedType}`);
+    toast.success("Template saved.");
     router.refresh();
   }
 
   function handleReset() {
     ask({
       title: `Reset ${currentDef?.name || "email"} template?`,
-      description: `Reset template for "${currentDef?.name}" back to factory default?`,
+      description: "Your changes to this template will be lost.",
       confirmLabel: "Reset template",
       tone: "warning",
       onConfirm: async () => {
@@ -159,7 +159,7 @@ export function EmailTemplateManager({
             }));
           }
 
-          toast.success("Template reset to factory default.");
+          toast.success("Template reset to default.");
           router.refresh();
         } finally {
           setResetting(false);
@@ -188,16 +188,13 @@ export function EmailTemplateManager({
         {/* Left Column: Template Editor (7 cols) */}
         <div className="space-y-5 lg:col-span-7">
           <div className="rounded-xl border border-border bg-surface p-5 shadow-xs space-y-4">
-            <div>
-              <h3 className="text-base font-semibold text-foreground">{currentDef ? sentenceCase(currentDef.name) : ""} email template</h3>
-              <p className="text-xs text-muted-foreground">{currentDef?.description}</p>
-            </div>
+            <h3 className="text-base font-semibold text-foreground">{currentDef ? sentenceCase(currentDef.name) : ""} email</h3>
 
             {/* Variable Insertion Dock */}
             <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <Variable className="size-3.5 text-primary" />
-                <span>Available dynamic tokens (click to insert into {activeFocusField}):</span>
+                <span>Click a field to add it to the {activeFocusField === "body" ? "message" : "subject"}</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {TEMPLATE_VARIABLES.map((v) => (
@@ -216,19 +213,18 @@ export function EmailTemplateManager({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="subject" required>Email subject</Label>
+              <Label htmlFor="subject" required>Subject</Label>
               <Input
                 id="subject"
                 value={currentTemplate.subject}
                 disabled={!canEdit}
                 onChange={(e) => handleSubjectChange(e.target.value)}
                 onFocus={() => setActiveFocusField("subject")}
-                placeholder="Subject line with {{document_number}}, etc."
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="body">Email message body</Label>
+              <Label htmlFor="body" required>Message</Label>
               <Textarea
                 id="body"
                 rows={10}
@@ -236,7 +232,6 @@ export function EmailTemplateManager({
                 disabled={!canEdit}
                 onChange={(e) => handleBodyChange(e.target.value)}
                 onFocus={() => setActiveFocusField("body")}
-                placeholder="Write your email message using dynamic variables…"
                 className="font-mono text-xs leading-relaxed"
               />
             </div>
@@ -267,15 +262,15 @@ export function EmailTemplateManager({
             <div className="flex items-center justify-between border-b border-border bg-surface-muted/30 px-4 py-2.5">
               <div className="flex items-center gap-2">
                 <Eye className="size-3.5 text-primary" />
-                <span className="text-xs font-semibold text-foreground">Live sample preview</span>
+                <span className="text-xs font-semibold text-foreground">Preview</span>
               </div>
-              <span className="text-[11px] text-muted-foreground">Sample data interpolated</span>
+              <span className="text-[11px] text-muted-foreground">Sample data</span>
             </div>
 
             <div className="p-4 space-y-4">
               <div>
                 <span className="text-[10px] uppercase font-semibold text-muted-foreground block mb-0.5">
-                  Subject line:
+                  Subject
                 </span>
                 <div className="rounded-md border border-border bg-surface-muted/30 p-2.5 text-xs font-semibold text-foreground">
                   {sampleInterpolation.subject || "(Empty subject)"}
@@ -284,7 +279,7 @@ export function EmailTemplateManager({
 
               <div>
                 <span className="text-[10px] uppercase font-semibold text-muted-foreground block mb-0.5">
-                  Message body:
+                  Message
                 </span>
                 <div className="rounded-md border border-border bg-surface-muted/20 p-3.5 text-xs text-foreground whitespace-pre-wrap leading-relaxed min-h-[220px]">
                   {sampleInterpolation.body || "(Empty body)"}
@@ -292,7 +287,7 @@ export function EmailTemplateManager({
               </div>
 
               <div className="rounded-lg bg-surface-muted/50 p-2.5 text-[11px] text-muted-foreground border border-border/50">
-                Note: In production sends, attached PDF documents (e.g. {sampleData.documentNumber}.pdf) are attached directly to outbound messages.
+                The document PDF ({sampleData.documentNumber}.pdf) is attached to the email.
               </div>
             </div>
           </div>

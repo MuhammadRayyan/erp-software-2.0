@@ -8,7 +8,7 @@ import {
 import { CashFlowForecastView } from "@/modules/reports/cash-flow-forecast-view";
 
 export const metadata = {
-  title: "Cash flow & liquidity forecast",
+  title: "Cash flow forecast",
 };
 
 export default async function CashFlowForecastPage({
@@ -33,7 +33,7 @@ export default async function CashFlowForecastPage({
   return (
     <div className="page-container space-y-6">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
-      <PageHeader title="Cash flow & liquidity forecast" description={<>Expected cash over the next 30, 60 or 90 days: what&apos;s in the bank, what customers owe you, and the bills you have to pay.</>} />
+      <PageHeader title="Cash flow forecast" />
 
       <CashFlowForecastView
         businessId={businessId}

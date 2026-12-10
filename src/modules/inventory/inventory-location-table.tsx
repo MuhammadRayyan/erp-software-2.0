@@ -207,7 +207,7 @@ export function InventoryLocationTable({
             filteredCount={rows.length}
             totalCount={locations.length}
             itemLabel="locations"
-            metrics={[{ label: "Total valuation", value: formatMoney(totalValue, currency), tone: "primary" }]}
+            metrics={[{ label: "Total value", value: formatMoney(totalValue, currency), tone: "primary" }]}
           />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />

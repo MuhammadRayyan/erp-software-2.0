@@ -40,7 +40,7 @@ export function FinancialSummary({ businessId, userId, currency }: { businessId:
               key={acc.id}
               href={`/b/${businessId}/reports/general-ledger?accountId=${acc.id}`}
               className="flex justify-between text-[13px] py-1.5 hover:bg-surface-muted/80 px-2 -mx-2 rounded transition-colors group"
-              title={`View general ledger for ${acc.name}`}
+              title={`Open the ledger for ${acc.name}`}
             >
               <span className="text-muted-foreground group-hover:text-primary transition-colors">{acc.name}</span>
               <span className="font-medium tabular-nums group-hover:text-primary transition-colors">{formatMoney(acc.balance, currency)}</span>

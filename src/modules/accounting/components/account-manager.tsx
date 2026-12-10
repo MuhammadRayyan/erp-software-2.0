@@ -126,7 +126,7 @@ export function AccountManager({
                           <Link
                             href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}
                             className="tabular font-medium text-primary hover:underline"
-                            title={`View general ledger for ${account.name}`}
+                            title={`Open the ledger for ${account.name}`}
                           >
                             {formatMoney(account.balanceMinor ?? 0, currency)}
                           </Link>
@@ -163,9 +163,8 @@ export function AccountManager({
       </div>
 
       <DialogRoot open={editing !== undefined} onOpenChange={(open) => !open && setEditing(undefined)}>
-        <DialogContent>
+        <DialogContent aria-describedby={undefined}>
           <DialogTitle>{editing ? "Edit account" : "New account"}</DialogTitle>
-          <DialogDescription>Set the account name, type, and reporting subtype.</DialogDescription>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="account-name" required>Name</Label><Input id="account-name" value={values.name} onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))} {...fieldErrorProps("name", errors.name)} />{errors.name && <p className="field-error">{errors.name[0]}</p>}</div>
             <div className="space-y-1.5"><Label htmlFor="account-type" required>Type</Label><Select id="account-type" ariaLabel="Type" value={values.type} disabled={!!editing?.isSystem} onValueChange={(value) => { const type = value as AccountInput["type"]; setValues((current) => ({ ...current, type, subtype: accountSubtypesByType[type][0] })); }} options={ACCOUNT_TYPE_OPTIONS} /></div>
@@ -177,7 +176,7 @@ export function AccountManager({
               onCheckedChange={(checked) =>
                 setValues((current) => ({ ...current, isActive: Boolean(checked) }))
               }
-              label="Active account"
+              label="Active"
             />
           </div>
           {serverError && <FormError message={serverError} />}
@@ -188,7 +187,7 @@ export function AccountManager({
       <DialogRoot open={!!deleting} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
         <DialogContent>
           <DialogTitle>Delete {deleting?.name}?</DialogTitle>
-          <DialogDescription>The account can only be deleted when it is not configured or used by any transaction.</DialogDescription>
+          <DialogDescription>An account can only be deleted if no transaction or setting uses it.</DialogDescription>
           {serverError && <FormError message={serverError} />}
           <div className="mt-5 flex justify-end gap-2"><Button press variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button><Button permission={"delete"} variant="danger" onClick={remove} disabled={pending}>Delete account</Button></div>
         </DialogContent>

@@ -503,7 +503,7 @@ export function recodeSelectedLines(
       (targetAccountId === settings.accounts_receivable_account_id ||
         targetAccountId === settings.accounts_payable_account_id)
     ) {
-      throw new Error("Cannot recode lines directly into Accounts Receivable or Accounts Payable control accounts.");
+      throw new Error("Cannot recode lines directly into accounts receivable or accounts payable control accounts.");
     }
     if (foreignBankLedgers(sqlite, [targetAccountId]).size > 0) {
       throw new Error("Cannot recode lines into a foreign-currency bank account.");

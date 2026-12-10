@@ -132,7 +132,7 @@ export default async function PurchaseInvoiceViewPage({
                   {record.reversalJournal ? (
                     <> (Reversal: <Link href={`/b/${businessId}/accounting/journal/${record.reversalJournal.id}`} className="underline hover:text-danger/80">{record.reversalJournal.entryNumber}</Link>)</>
                   ) : (
-                    " (GL reversal posted)"
+                    " (reversed)"
                   )}
                 </span>
               </>
@@ -143,9 +143,7 @@ export default async function PurchaseInvoiceViewPage({
                   <span className="money text-sm text-muted-foreground">
                     Balance <strong className="font-semibold text-foreground">{formatMoney(record.balanceMinor, currency)}</strong>
                   </span>
-                ) : (
-                  <span className="text-sm text-muted-foreground">No ledger impact</span>
-                )}
+                ) : null}
               </>
             )}
           </div>
@@ -202,7 +200,7 @@ export default async function PurchaseInvoiceViewPage({
         <section aria-label="Currency snapshot" className="mb-5 rounded-lg border border-border bg-surface-raised p-4">
           <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <dt className="text-xs text-muted-foreground">Stored rate</dt>
+              <dt className="text-xs text-muted-foreground">Exchange rate</dt>
               <dd className="money mt-1">1 {currency} = {invoice.exchangeRateToBase} {access.business.currency}</dd>
             </div>
             <div>
@@ -214,11 +212,11 @@ export default async function PurchaseInvoiceViewPage({
               <dd className="mt-1">{invoice.exchangeRateSource}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Base equivalent</dt>
+              <dt className="text-xs text-muted-foreground">Total in {access.business.currency}</dt>
               <dd className="money mt-1 font-semibold">{formatMoney(invoice.baseTotalMinor, access.business.currency)}</dd>
             </div>
           </dl>
-          <p className="mt-3 text-xs text-muted-foreground">Base input VAT {formatMoney(invoice.baseTaxMinor, access.business.currency)} · Inventory purchases remain base historical cost and do not move stock here.</p>
+          <p className="mt-3 text-xs text-muted-foreground">VAT {formatMoney(invoice.baseTaxMinor, access.business.currency)}</p>
         </section>
       )}
 
@@ -239,7 +237,7 @@ export default async function PurchaseInvoiceViewPage({
             <dd className="text-right tabular">{invoice.supplierInvoiceNumber}</dd>
             <dt className="text-muted-foreground">Invoice date</dt>
             <dd className="text-right">{formatDate(invoice.invoiceDate)}</dd>
-            <dt className="text-muted-foreground">VAT tax date</dt>
+            <dt className="text-muted-foreground">Tax date</dt>
             <dd className="text-right">{formatDate(invoice.taxDate)}</dd>
             <dt className="text-muted-foreground">Due date</dt>
             <dd className="text-right">{formatDate(invoice.dueDate)}</dd>

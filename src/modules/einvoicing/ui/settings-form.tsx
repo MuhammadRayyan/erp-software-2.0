@@ -96,7 +96,7 @@ export function EInvoiceSettingsForm({
           checked={values.enabled}
           onCheckedChange={(checked) => setValues((current) => ({ ...current, enabled: Boolean(checked), aspEnvironment: checked ? (current.aspEnvironment === "disabled" ? "mock" : current.aspEnvironment) : current.aspEnvironment }))}
           label="Enable e-invoicing"
-          description="Posted sales invoices and credit notes get an e-invoice snapshot and can be submitted."
+          description="Posted sales invoices and credit notes can be sent as e-invoices."
         />
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5">
@@ -118,7 +118,7 @@ export function EInvoiceSettingsForm({
         </div>
         {leavingTest && <Callout tone="warning">Leaving the mock environment resets its test e-invoices to ready (the attempt log is kept).</Callout>}
         <p className="text-xs text-muted-foreground">
-          Official validator: {validatorInstalled ? <Badge tone="success">installed (PINT AE {CURRENT_PINT_AE_VERSION})</Badge> : <Badge tone="warning">not installed — e-invoices cannot be validated, and a production server does not send them</Badge>}
+          Official validator: {validatorInstalled ? <Badge tone="success">installed (PINT AE {CURRENT_PINT_AE_VERSION})</Badge> : <Badge tone="warning">not installed — e-invoices can’t be checked or sent</Badge>}
         </p>
       </section>
 
@@ -136,7 +136,7 @@ export function EInvoiceSettingsForm({
         <p className="text-xs text-muted-foreground">
           Edit these in <Link className="text-primary hover:underline" href={`/b/${businessId}/settings/business-profile`}>Business profile</Link> and <Link className="text-primary hover:underline" href={`/b/${businessId}/settings/tax`}>VAT settings</Link>.
         </p>
-        {!vatRegistered && <p className="text-sm text-warning">The business is not marked as VAT registered: its documents are not e-invoiced yet (out-of-scope e-invoices for non-registered businesses come later).</p>}
+        {!vatRegistered && <p className="text-sm text-warning">The business is not marked as VAT registered: its documents are not e-invoiced yet.</p>}
         {sellerIssues.length > 0 && (
           <ul className="space-y-1 text-sm">
             {sellerIssues.map((issue) => <li key={issue.ruleId} className="flex gap-2"><span className="text-warning" aria-hidden>●</span>{issue.message}</li>)}
@@ -148,12 +148,12 @@ export function EInvoiceSettingsForm({
             <Select id="einv-reg-type" ariaLabel="Registration type" disabled={!canConfigure} value={values.legalRegistrationType} onValueChange={(value) => set("legalRegistrationType", value)} options={REGISTRATION_TYPE_OPTIONS} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="einv-reg-authority">{values.legalRegistrationType === "PAS" ? "Passport issuing country (ISO code)" : "Issuing authority"}</Label>
-            <Input id="einv-reg-authority" disabled={!canConfigure} maxLength={120} placeholder={values.legalRegistrationType === "PAS" ? "AE" : "Dubai Department of Economy and Tourism"} value={values.legalRegistrationAuthority} onChange={(event) => set("legalRegistrationAuthority", event.target.value)} />
+            <Label htmlFor="einv-reg-authority">{values.legalRegistrationType === "PAS" ? "Passport country (2 letters, e.g. AE)" : "Issuing authority"}</Label>
+            <Input id="einv-reg-authority" disabled={!canConfigure} maxLength={120} value={values.legalRegistrationAuthority} onChange={(event) => set("legalRegistrationAuthority", event.target.value)} />
           </div>
           <div className="space-y-1.5">
             <div className="flex items-center gap-1.5">
-              <Label htmlFor="einv-endpoint">Electronic address override <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Label htmlFor="einv-endpoint">Electronic address override</Label>
               <InfoTip label="About the electronic address">Leave it empty: your e-invoicing address is the first 10 digits of your TRN. Only VAT groups need a different one.</InfoTip>
             </div>
             <Input id="einv-endpoint" disabled={!canConfigure} maxLength={20} placeholder="Derived from the TRN" value={values.endpointIdentifier} onChange={(event) => set("endpointIdentifier", event.target.value)} />

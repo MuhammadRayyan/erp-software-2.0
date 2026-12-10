@@ -21,7 +21,6 @@ export default async function JournalPage({ params }: { params: Promise<{ busine
     <div className="page-container">
       <PageHeader
         title="Journal"
-        description="Balanced ledger entries across modules."
       >
         <Button asChild variant="secondary">
           <Link href={`/b/${businessId}/accounting/find-and-recode`}>

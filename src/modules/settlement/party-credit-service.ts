@@ -440,7 +440,7 @@ function createRefund(businessId: string, userId: string, side: PartySide, input
     const bankCurrencyAmount = bankCurrency.isBase ? null : (side === "customer" ? -amountMinor : amountMinor);
     const settings = accountingSettings(sqlite);
     const controlAccountId = side === "customer" ? settings.accounts_receivable_account_id : settings.accounts_payable_account_id;
-    if (!controlAccountId) throw new Error(`${side === "customer" ? "Accounts Receivable" : "Accounts Payable"} account is not configured.`);
+    if (!controlAccountId) throw new Error(`${side === "customer" ? "Accounts receivable" : "Accounts payable"} account is not configured.`);
 
     const bankBase = convertToBase(amountMinor, rate.currencyMinorUnit, rate.baseMinorUnit, rate.exchangeRateToBase);
     const carrying = proportionalCarryingRelease(amountMinor, state.unallocatedMinor, state.unallocatedBaseMinor);
@@ -448,7 +448,7 @@ function createRefund(businessId: string, userId: string, side: PartySide, input
     // positive difference is a gain. Supplier: the mirror image.
     const realizedFx = side === "customer" ? carrying - bankBase : bankBase - carrying;
     if (realizedFx !== 0 && (!settings.realized_fx_gain_account_id || !settings.realized_fx_loss_account_id)) {
-      throw new Error("Realized FX Gain/Loss accounts are not configured.");
+      throw new Error("Choose the exchange gain and loss accounts in Settings → Currencies first.");
     }
     const id = randomUUID();
     const number = nextRefundNumber(sqlite, refundTable, side === "customer" ? "CRF-" : "SRF-");

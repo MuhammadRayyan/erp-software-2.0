@@ -49,7 +49,7 @@ export function BatchConfirmModal({
 
         <div className="mt-4 rounded-lg border border-border bg-surface-raised p-3 text-xs">
           <p className="text-muted-foreground">
-            Target: <span className="font-semibold text-foreground">{itemCount} {itemLabel}</span>
+            Selected: <span className="font-semibold text-foreground">{itemCount} {itemLabel}</span>
           </p>
         </div>
 

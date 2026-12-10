@@ -3,6 +3,7 @@
 import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/info-tip";
 import { RichTextEditor } from "@/components/ui/rich-text-editor-lazy";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { saveBusinessSignatureAction, savePersonalSignatureAction } from "../email-signature-actions";
@@ -25,7 +26,8 @@ export function SignatureEditorCard({
   businessId: string;
   kind: "business" | "personal";
   title: string;
-  description: string;
+  /** Shown behind an info icon beside the title. */
+  description?: string;
   initialHtml: string | null;
   logoUrl?: string | null;
   readOnly?: boolean;
@@ -56,8 +58,10 @@ export function SignatureEditorCard({
 
   return (
     <section className="rounded-lg border border-border bg-surface-raised p-5 shadow-xs sm:p-6">
-      <h2 className="text-base font-semibold text-foreground">{title}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      <div className="flex items-center gap-1.5">
+        <h2 className="text-base font-semibold text-foreground">{title}</h2>
+        {description ? <InfoTip label={`About ${title.toLowerCase()}`}>{description}</InfoTip> : null}
+      </div>
       <div className="mt-4 max-w-2xl">
         <RichTextEditor
           key={editorKey}
@@ -65,7 +69,6 @@ export function SignatureEditorCard({
           ariaLabel={title}
           defaultValue={saved}
           onChange={setHtml}
-          placeholder={kind === "business" ? "e.g. Accounts team, phone, website" : "e.g. your name, job title, direct phone"}
           minHeightClass="min-h-28"
           disabled={readOnly}
           suggestedImage={logoUrl && /^(https?:\/\/|data:image\/)/i.test(logoUrl) ? { label: "Insert company logo", src: logoUrl } : null}

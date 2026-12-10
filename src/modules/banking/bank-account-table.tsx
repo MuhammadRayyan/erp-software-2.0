@@ -37,7 +37,7 @@ const COLUMN_LABELS: Record<string, string> = {
   bank_name: "Bank",
   account_type: "Account type",
   currency_code: "Currency",
-  book_balance_minor: "Book balance",
+  book_balance_minor: "Balance",
   statement_balance_minor: "Statement balance",
   unreconciled_count: "Unmatched",
   is_active: "Status",
@@ -128,7 +128,7 @@ export function BankAccountTable({
       { accessorKey: "currency_code", header: "Currency", meta: { className: "tabular" } },
       {
         accessorKey: "book_balance_minor",
-        header: "Book balance",
+        header: "Balance",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
           <span className="money font-medium">{formatMoney(row.original.book_balance_minor, row.original.currency_code || baseCurrency)}</span>
@@ -261,7 +261,7 @@ export function BankAccountTable({
             filteredCount={rows.length}
             totalCount={accounts.length}
             itemLabel="accounts"
-            metrics={[{ label: "Total book balance", value: formatMoney(totalBookBalance, baseCurrency), tone: "primary" }]}
+            metrics={[{ label: "Total balance", value: formatMoney(totalBookBalance, baseCurrency), tone: "primary" }]}
           />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />

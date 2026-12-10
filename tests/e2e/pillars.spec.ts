@@ -82,8 +82,8 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await expect(drillBtn).toBeVisible();
   await drillBtn.click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Voucher" })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Net Impact" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Document", exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Net", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).first().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -221,7 +221,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   // Overview widget reflects the maturing cheque
   const chequeUrl = page.url();
   await page.goto(`/b/${f.businessId}/overview`);
-  await expect(page.getByRole("heading", { name: /PDC Maturity Tracker/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Post-dated cheques", exact: true })).toBeVisible();
   await expect(page.getByText(/1,500\.00/).first()).toBeVisible();
 
   // Deposit -> Clear from the list's row menu
@@ -260,12 +260,12 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   const verifiedTrn = generateUaeTrnWithChecksum("10023456789012");
   await page.goto(`/b/${f.businessId}/settings/tax`);
   await page.getByLabel("TRN (15 digits)").fill(verifiedTrn);
-  await expect(page.getByText("Verified checksum", { exact: true })).toBeVisible();
+  await expect(page.getByText("Valid TRN", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(page.getByText("VAT registration settings saved.")).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/tax/vat`);
-  await expect(page.getByText("TRN checksum verified", { exact: true })).toBeVisible();
+  await expect(page.getByText("Valid TRN", { exact: true }).first()).toBeVisible();
   const fafHref = await page.getByRole("link", { name: /Export FTA Audit File/i }).getAttribute("href");
   expect(fafHref).toBeTruthy();
   const fafRes = await page.request.get(fafHref!);
@@ -277,7 +277,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
 
   // 3. Payroll WPS (.SIF) export dialog
   await page.goto(`/b/${f.businessId}/settings/business-profile`);
-  const wpsSummary = page.locator("summary", { hasText: /Payroll & WPS/i });
+  const wpsSummary = page.locator("summary", { hasText: /Payroll \(WPS\)/i });
   if ((await wpsSummary.count()) > 0) {
     await wpsSummary.click();
   }

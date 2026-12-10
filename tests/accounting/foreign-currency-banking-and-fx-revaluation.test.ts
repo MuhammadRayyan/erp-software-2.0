@@ -141,13 +141,13 @@ test("bank accounts keep a currency that is locked once used, on a dedicated led
   assert.throws(() => saveBankAccount(businessId, adminId, {
     name: "Bad USD", accountCode: "", bankName: "", accountNumberMasked: "", currencyCode: "USD",
     ledgerAccountId: settings.bank, isCashAccount: false, isActive: true,
-  }), /default bank ledger|already mapped/);
+  }), /default bank ledger|already used/);
   const account = getBankAccount(businessId, adminId, usdBank.id)!;
   assert.equal(account.currency_code, "USD");
   assert.equal(account.book_balance_minor, 0);
   assert.throws(
     () => saveOpeningBalances(businessId, adminId, "2035-12-31", [{ accountId: usdBank.ledgerAccountId, debitMinor: 100, creditMinor: 0 }]),
-    /Bank Transaction in USD/,
+    /bank transaction in USD/i,
   );
 });
 

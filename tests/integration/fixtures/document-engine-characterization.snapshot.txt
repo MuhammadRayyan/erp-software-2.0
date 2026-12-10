@@ -630,7 +630,7 @@ result: "#272"
 ~ goods_receipt_lines[+1] {"id":"#275","goods_receipt_id":"#272","item_id":"#144","description":"Received B","quantity_micros":60000,"unit_cost_minor":3000,"project_id":null,"purchase_order_line_id":"#268","purchase_invoice_line_id":null,"position":0,"unit_id":"uom_box"}
 ~ goods_receipts[+1] {"id":"#272","receipt_number":"GR-00003","supplier_id":"#138","purchase_order_id":"#265","purchase_invoice_id":null,"date":"2035-03-05","location_id":"#274","reference":"GR-REF","project_id":"#11","notes":"Receipt notes","document_status":"draft","created_by":"<admin>","created_at":"<ts>","updated_at":"<ts>","posted_at":null,"voided_at":null}
 ## PO edit after receipt rejected
-error: A Purchase Order cannot be edited after a Goods Receipt has been created.
+error: A purchase order cannot be edited after a goods receipt has been created.
 ## GR void draft rejected
 error: Only a posted Goods Receipt can be voided.
 ## GR post draft
@@ -639,7 +639,7 @@ result: "#272"
 ~ goods_receipts[+1] {"id":"#272","receipt_number":"GR-00003","supplier_id":"#138","purchase_order_id":"#265","purchase_invoice_id":null,"date":"2035-03-05","location_id":"#274","reference":"GR-REF","project_id":"#11","notes":"Receipt notes","document_status":"posted","created_by":"<admin>","created_at":"<ts>","updated_at":"<ts>","posted_at":"<ts>","voided_at":null}
 + inventory_movements[+1] {"id":"#277","date":"2035-03-05","item_id":"#144","location_id":"#274","movement_type":"goods_receipt","quantity_delta_micros":60000,"unit_cost_micros":30000000,"value_delta_minor":18000,"source_type":"goods_receipt","source_id":"#272","source_line_id":"#276","project_id":"#11","description":"GR-00003","created_at":"<ts>"}
 ## GR over-receipt rejected
-error: This Goods Receipt exceeds the remaining Purchase Order quantity.
+error: This goods receipt exceeds the remaining purchase order quantity.
 ## GR edit posted reposts
 result: "#272"
 ~ goods_receipt_lines[+1] {"id":"#278","goods_receipt_id":"#272","item_id":"#144","description":"Received B","quantity_micros":40000,"unit_cost_minor":3000,"project_id":null,"purchase_order_line_id":"#268","purchase_invoice_line_id":null,"position":0,"unit_id":"uom_box"}
@@ -709,9 +709,9 @@ result: "#292"
 ## DN over invoiced quantity rejected
 error: This Delivery exceeds the remaining invoiced quantity.
 ## DN wrong customer for invoice rejected
-error: Choose a Sales Invoice for the selected customer.
+error: Choose a sales invoice for the selected customer.
 ## DN line link without invoice rejected
-error: Remove Sales Invoice line links or choose the matching Sales Invoice.
+error: Remove sales invoice line links or choose the matching sales invoice.
 ## DN edit posted reposts
 result: "#292"
 ~ delivery_note_lines[+1] {"id":"#301","delivery_note_id":"#292","item_id":"#10","description":"Deliver A","quantity_micros":15000,"project_id":null,"sales_invoice_line_id":"#291","position":0,"unit_id":"uom_pcs"}

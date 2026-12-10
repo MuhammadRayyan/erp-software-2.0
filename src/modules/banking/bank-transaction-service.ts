@@ -34,21 +34,21 @@ function prepareLines(sqlite: Sqlite, data: ReturnType<typeof bankTransactionInp
   const projects = new Set((sqlite.prepare("SELECT id FROM projects WHERE is_active = 1 AND status <> 'cancelled'").all() as { id: string }[]).map((row) => row.id));
   return data.lines.map((line, position): StoredLine => {
     const account = accounts.get(line.accountId);
-    if (!account) throw new Error("A counter account is missing or inactive.");
+    if (!account) throw new Error("An account on a line is missing or inactive.");
     if (account.id === bankLedgerId || ["bank", "cash"].includes(account.subtype)) {
-      throw new Error("Use Bank Transfer when moving money between Bank or Cash accounts.");
+      throw new Error("Use a transfer to move money between bank or cash accounts.");
     }
     if (["accounts_receivable", "accounts_payable"].includes(account.subtype)) {
-      throw new Error("Use a Customer Receipt or Supplier Payment for Accounts Receivable or Payable activity.");
+      throw new Error("Use a receipt or a supplier payment for money customers owe you or you owe suppliers.");
     }
-    if (line.projectId && !projects.has(line.projectId)) throw new Error("The selected Project is missing or cancelled.");
+    if (line.projectId && !projects.has(line.projectId)) throw new Error("The selected project is missing or cancelled.");
     const tax = taxById.get(line.taxCodeId);
     if (!tax) throw new Error("A selected tax code is missing or inactive.");
     const direction = data.type === "money_in" ? "sales" : "purchases";
     if (![direction, "both"].includes(tax.direction)) throw new Error(`The selected tax code cannot be used for ${direction}.`);
     if (!tax.vat_category) throw new Error("The selected tax code needs a VAT category before posting.");
-    if (tax.vat_category === "reverse_charge") throw new Error("Use a Purchase Invoice for supported Reverse-Charge purchases.");
-    if (tax.vat_category === "import") throw new Error("Use a Purchase Invoice for imported goods so Import VAT is self-assessed.");
+    if (tax.vat_category === "reverse_charge") throw new Error("Use a purchase invoice for reverse-charge purchases.");
+    if (tax.vat_category === "import") throw new Error("Use a purchase invoice for imported goods so import VAT is recorded correctly.");
     if (tax.rate_basis_points > 0) {
       if (data.type === "money_out" && tax.is_recoverable && !tax.purchase_tax_account_id) {
         throw new Error("Input VAT account is not configured for the selected tax code.");
@@ -86,13 +86,13 @@ function validateStatementLine(
     bank_account_id: string; amount_minor: number; match_status: string;
     reserved_transaction_id: string | null;
   } | undefined;
-  if (!row || row.bank_account_id !== bankAccountId) throw new Error("Statement line does not belong to this Bank Account.");
+  if (!row || row.bank_account_id !== bankAccountId) throw new Error("This statement line belongs to another bank account.");
   if (row.match_status !== "unmatched") throw new Error("Statement line is no longer unmatched.");
   if (row.reserved_transaction_id && row.reserved_transaction_id !== transactionId) {
     throw new Error("Statement line is already attached to another draft transaction.");
   }
   const expected = type === "money_in" ? totalMinor : -totalMinor;
-  if (row.amount_minor !== expected) throw new Error("Bank Transaction amount and direction must match the statement line.");
+  if (row.amount_minor !== expected) throw new Error("The transaction total and type must match the statement line.");
 }
 
 function insertLines(sqlite: Sqlite, transactionId: string, lines: StoredLine[]) {
@@ -129,13 +129,13 @@ export function saveBankTransaction(
     `).get(data.bankAccountId) as {
       id: string; currency_code: string; ledger_account_id: string; is_active: number; ledger_active: number;
     } | undefined;
-    if (!bank || !bank.is_active || !bank.ledger_active) throw new Error("Choose an active Bank Account.");
+    if (!bank || !bank.is_active || !bank.ledger_active) throw new Error("Choose an active bank account.");
     const bankCurrency = bankAccountCurrency(context.sqlite, bank.id);
     const current = transactionId ? context.sqlite.prepare(`
       SELECT transaction_number, document_status, date FROM bank_transactions WHERE id = ?
     `).get(transactionId) as { transaction_number: string; document_status: string; date: string } | undefined : undefined;
-    if (transactionId && !current) throw new Error("Bank Transaction not found.");
-    if (current && current.document_status !== "draft") throw new Error("Only draft Bank Transactions can be edited.");
+    if (transactionId && !current) throw new Error("Bank transaction not found.");
+    if (current && current.document_status !== "draft") throw new Error("Only draft bank transactions can be edited.");
     if (current) {
       assertDateNotLocked(context.sqlite, current.date, "Bank transaction");
     }
@@ -264,13 +264,13 @@ export function voidBankTransaction(businessId: string, userId: string, transact
       SELECT transaction_number, document_status, statement_line_id, date, tax_date
       FROM bank_transactions WHERE id = ?
     `).get(transactionId) as { transaction_number: string; document_status: string; statement_line_id: string | null; date: string; tax_date: string } | undefined;
-    if (!transaction) throw new Error("Bank Transaction not found.");
-    if (transaction.document_status !== "posted") throw new Error("Only a posted Bank Transaction can be voided.");
+    if (!transaction) throw new Error("Bank transaction not found.");
+    if (transaction.document_status !== "posted") throw new Error("Only a posted bank transaction can be voided.");
     assertDateNotLocked(context.sqlite, transaction.date, "Bank transaction");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Bank transaction void");
     assertVatSourceUnlocked(context.sqlite, "bank_transaction", transactionId, transaction.tax_date);
     releaseStatementMatchesForSource(context.sqlite, "bank_transaction", transactionId,
-      "Cannot void a Bank Transaction included in a completed reconciliation.");
+      "This bank transaction is in a completed reconciliation and can’t be voided.");
     reverseTransaction(context.sqlite, {
       originalSourceType: "bank_transaction", originalSourceId: transactionId,
       reversalSourceType: "bank_transaction_void", reversalSourceId: transactionId,

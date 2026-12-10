@@ -76,7 +76,6 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
     <>
       <PageHeader
         title="Gratuity accruals"
-        description="Each month, brings every employee's end-of-service provision up to date in the books."
       >
         {preview.existing && (
           <Button press permission="delete" variant="secondary" disabled={Boolean(blockedReason)} onClick={confirmReverse}>
@@ -147,20 +146,19 @@ export function GratuityAccrualClient({ businessId, currency, preview, runs, pro
       ) : (
         <EmptyState
           title={`Nothing to accrue for ${preview.period}`}
-          description="Employees need a joining date and basic salary; under the EOSB rules gratuity accrues from one year of service."
+          description="Employees need a joining date and basic salary. Gratuity builds up from one year of service."
         />
       )}
 
       <p className="mt-2 text-xs text-muted-foreground">
-        Final-settlement payslips that pay the End of Service Gratuity item draw down the provision first; only any excess is expensed.
-        Deactivate leavers before running their leaving month so any unused provision is released.
+        Deactivate leavers before running their leaving month so any unused amount is released.
       </p>
 
       <section className="mt-6">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">Accrual history</h2>
           <p className="text-sm text-muted-foreground">
-            Provision: employees {money(provision.subledgerMinor)} · GL {money(provision.glMinor)}
+            Set aside: by employee {money(provision.subledgerMinor)} · in the ledger {money(provision.glMinor)}
             {provision.subledgerMinor !== provision.glMinor && <Badge tone="danger" className="ml-2">Difference {money(provision.subledgerMinor - provision.glMinor)}</Badge>}
           </p>
         </div>

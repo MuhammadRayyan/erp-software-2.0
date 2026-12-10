@@ -35,7 +35,7 @@ export const creditNoteInputSchema = z.object({
   ...documentDiscountShape,
   ...documentSectionsShape,
   date: z.iso.date("Enter a valid credit note date"),
-  taxDate: z.union([z.literal(""), z.iso.date("Enter a valid VAT tax date")]).optional().default(""),
+  taxDate: z.union([z.literal(""), z.iso.date("Enter a valid tax date")]).optional().default(""),
   supplyEmirate: z.union([z.literal(""), z.enum(emirates)]).optional().default(""),
   reference: z.string().trim().max(100).optional().default(""),
   reason: z.string().trim().max(500).optional().default(""),

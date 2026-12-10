@@ -18,7 +18,6 @@ export default async function ProjectsPage({ params }: { params: Promise<{ busin
     <div className="page-container">
       <PageHeader
         title="Projects"
-        description="Track the income, costs and profit of each job or project."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/projects/new`}>
@@ -33,7 +32,7 @@ export default async function ProjectsPage({ params }: { params: Promise<{ busin
         <EmptyState
           icon={<FolderKanban className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No projects yet"
-          description="Create a project to connect customer, sales, purchase, and accounting activity."
+          description="Create a project to track its income and costs."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/projects/new`}>

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "@/lib/toast";
-import { DialogRoot, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { DialogRoot, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,7 +38,6 @@ export function EmployeeDialog({
   const isEdit = Boolean(employee?.id);
   const minorUnit = getCurrencyMinorUnit(currency);
   const amountStep = minorUnit === 0 ? "1" : minorUnit === 3 ? "0.001" : "0.01";
-  const amountPlaceholder = minorToDecimalString(0, currency);
 
   useEffect(() => {
     if (open) {
@@ -131,13 +130,13 @@ export function EmployeeDialog({
         setError(res.error);
         toast.error(res.error);
       } else {
-        toast.success(isEdit ? "Employee updated successfully" : "Employee created successfully");
+        toast.success(isEdit ? "Employee saved." : "Employee created.");
         onOpenChange(false);
         onSaved?.();
       }
     } catch {
-      setError("An unexpected error occurred.");
-      toast.error("Failed to save employee.");
+      setError("The employee could not be saved.");
+      toast.error("The employee could not be saved.");
     } finally {
       setLoading(false);
     }
@@ -145,13 +144,8 @@ export function EmployeeDialog({
 
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogTitle>{isEdit ? "Edit employee" : "New employee"}</DialogTitle>
-        <DialogDescription>
-          {isEdit
-            ? "Update the employee master details and default compensation structure."
-            : "Add a new employee to your master payroll directory."}
-        </DialogDescription>
 
         {error && (
           <div className="mt-3">
@@ -167,7 +161,6 @@ export function EmployeeDialog({
                 id="name"
                 name="name"
                 defaultValue={employee?.name || ""}
-                placeholder="e.g. Mohammed Salem"
                 required
                 aria-invalid={!!fieldErrors.name}
                 onChange={() => fieldErrors.name && setFieldErrors((p) => { const n = { ...p }; delete n.name; return n; })}
@@ -176,12 +169,11 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="code">Employee code / ID</Label>
+              <Label htmlFor="code">Employee code</Label>
               <Input
                 id="code"
                 name="code"
                 defaultValue={employee?.code || ""}
-                placeholder="e.g. EMP-001"
               />
             </div>
 
@@ -196,12 +188,11 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="designation">Designation / role</Label>
+              <Label htmlFor="designation">Job title</Label>
               <Input
                 id="designation"
                 name="designation"
                 defaultValue={employee?.designation || ""}
-                placeholder="e.g. Project Engineer"
               />
             </div>
 
@@ -211,18 +202,16 @@ export function EmployeeDialog({
                 id="department"
                 name="department"
                 defaultValue={employee?.department || ""}
-                placeholder="e.g. Operations / Technical"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="email">Email address</Label>
+              <Label htmlFor="email">Email</Label>
               <Input
                 id="email"
                 name="email"
                 type="email"
                 defaultValue={employee?.email || ""}
-                placeholder="employee@company.ae"
                 aria-invalid={!!fieldErrors.email}
                 onChange={() => fieldErrors.email && setFieldErrors((p) => { const n = { ...p }; delete n.email; return n; })}
               />
@@ -230,31 +219,29 @@ export function EmployeeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="phone">Phone / mobile</Label>
+              <Label htmlFor="phone">Phone</Label>
               <Input
                 id="phone"
                 name="phone"
                 defaultValue={employee?.phone || ""}
-                placeholder="+971 50 123 4567"
               />
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="address">Address / UAE location</Label>
+              <Label htmlFor="address">Address</Label>
               <Input
                 id="address"
                 name="address"
                 defaultValue={employee?.address || ""}
-                placeholder="e.g. Deira, Dubai, UAE"
               />
             </div>
           </div>
 
           <div className="pt-2 border-t border-border">
-            <h4 className="text-sm font-medium text-foreground mb-1">Standard monthly salary structure</h4>
-            <p className="text-xs text-muted-foreground mb-3">
-              Standard monthly amounts in {currency} used for 1-click batch pay runs and EOSB computations.
-            </p>
+            <div className="mb-3 flex items-center gap-1.5">
+              <h4 className="text-sm font-medium text-foreground">Monthly salary</h4>
+              <InfoTip label="About monthly salary">Used for pay runs and end-of-service gratuity.</InfoTip>
+            </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="space-y-1.5">
@@ -266,7 +253,6 @@ export function EmployeeDialog({
                   step={amountStep}
                   min="0"
                   defaultValue={basicAED}
-                  placeholder={amountPlaceholder}
                   aria-invalid={!!fieldErrors.basicSalaryMinor}
                 />
                 {fieldErrors.basicSalaryMinor && <p className="field-error">{fieldErrors.basicSalaryMinor}</p>}
@@ -281,7 +267,6 @@ export function EmployeeDialog({
                   step={amountStep}
                   min="0"
                   defaultValue={housingAED}
-                  placeholder={amountPlaceholder}
                   aria-invalid={!!fieldErrors.housingAllowanceMinor}
                 />
                 {fieldErrors.housingAllowanceMinor && <p className="field-error">{fieldErrors.housingAllowanceMinor}</p>}
@@ -296,7 +281,6 @@ export function EmployeeDialog({
                   step={amountStep}
                   min="0"
                   defaultValue={transportAED}
-                  placeholder={amountPlaceholder}
                   aria-invalid={!!fieldErrors.transportAllowanceMinor}
                 />
                 {fieldErrors.transportAllowanceMinor && <p className="field-error">{fieldErrors.transportAllowanceMinor}</p>}
@@ -311,7 +295,6 @@ export function EmployeeDialog({
                   step={amountStep}
                   min="0"
                   defaultValue={otherAED}
-                  placeholder={amountPlaceholder}
                   aria-invalid={!!fieldErrors.otherAllowancesMinor}
                 />
                 {fieldErrors.otherAllowancesMinor && <p className="field-error">{fieldErrors.otherAllowancesMinor}</p>}
@@ -322,8 +305,8 @@ export function EmployeeDialog({
           <div className="pt-2 border-t border-border space-y-3">
             <div>
               <div className="flex items-center gap-1.5">
-                <h4 className="text-sm font-medium text-foreground">UAE WPS bank details</h4>
-                <InfoTip label="About WPS bank details">Used in the Wage Protection System (.SIF) salary files you upload to your bank.</InfoTip>
+                <h4 className="text-sm font-medium text-foreground">WPS bank details</h4>
+                <InfoTip label="About WPS bank details">Used in the WPS salary file you upload to your bank.</InfoTip>
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -333,7 +316,6 @@ export function EmployeeDialog({
                   id="molPersonId"
                   name="molPersonId"
                   defaultValue={employee?.molPersonId || ""}
-                  placeholder="14-digit person ID"
                 />
               </div>
               <div className="space-y-1.5">
@@ -342,7 +324,6 @@ export function EmployeeDialog({
                   id="bankRoutingCode"
                   name="bankRoutingCode"
                   defaultValue={employee?.bankRoutingCode || ""}
-                  placeholder="e.g. 303100001"
                 />
               </div>
               <div className="space-y-1.5">
@@ -351,7 +332,6 @@ export function EmployeeDialog({
                   id="iban"
                   name="iban"
                   defaultValue={employee?.iban || ""}
-                  placeholder="AE070331234567890123456"
                 />
               </div>
             </div>
@@ -359,7 +339,7 @@ export function EmployeeDialog({
               id="wpsEnabled"
               name="wpsEnabled"
               defaultChecked={employee ? employee.wpsEnabled : true}
-              label="Include employee in WPS (.SIF) salary transfers"
+              label="Include in WPS salary file"
             />
           </div>
 
@@ -368,7 +348,7 @@ export function EmployeeDialog({
             name="isActive"
             className="pt-2"
             defaultChecked={employee ? employee.isActive : true}
-            label="Active employee (included in regular payroll)"
+            label="Active"
           />
 
           <div className="flex justify-end gap-2 pt-4 border-t border-border">

@@ -230,7 +230,7 @@ function AddUserDialog({
                   <SelectAllClear modules={modules} onChange={setCapabilities} />
                 </div>
                 <PermissionEditor value={capabilities} onChange={setCapabilities} modules={modules} />
-                <CheckboxField id="add-user-approval" className="w-fit" checked={alwaysApproval} onCheckedChange={(v) => setAlwaysApproval(v === true)} label="Always needs approval before posting" />
+                <CheckboxField id="add-user-approval" className="w-fit" checked={alwaysApproval} onCheckedChange={(v) => setAlwaysApproval(v === true)} label="Always needs approval" />
               </div>
             )}
 

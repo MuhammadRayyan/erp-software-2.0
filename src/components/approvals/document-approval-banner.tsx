@@ -7,6 +7,7 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
 import { formatDateTime } from "@/core/format";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
@@ -129,10 +130,10 @@ export function DocumentApprovalBanner({
       <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
-          <p className="text-sm font-semibold text-foreground">Pending maker-checker approval</p>
+          <p className="text-sm font-semibold text-foreground">Waiting for approval</p>
           <p className="text-xs text-muted-foreground">
             Submitted by <strong>{approval.requestedByName}</strong> on{" "}
-            {formatDateTime(approval.requestedAt)}. Ledger posting is deferred until approved.
+            {formatDateTime(approval.requestedAt)}. It is posted once approved.
           </p>
         </div>
 
@@ -168,9 +169,10 @@ export function DocumentApprovalBanner({
 
       {showReject && (
         <form onSubmit={onReject} className="flex flex-wrap items-center gap-2 pt-2 border-t border-warning/25" noValidate>
+          <Label htmlFor="approval-reject-reason" className="basis-full" required>Reason</Label>
           <Input
+            id="approval-reject-reason"
             className="flex-1 min-w-55"
-            placeholder="Reason for returning to draft…"
             value={rejectNote}
             onChange={(e) => {
               setRejectNote(e.target.value);

@@ -56,7 +56,7 @@ export default async function SupplierStatementPage({
     <div className="page-container space-y-6">
       <BackLink href={`/b/${businessId}/suppliers/${supplierId}`}>{supplier.name}</BackLink>
 
-      <PageHeader title="Supplier statement" description={<>{supplier.name} · Posted Accounts Payable activity, aging & running balance</>}>
+      <PageHeader title="Supplier statement" description={supplier.name}>
         <div className="flex gap-2 print:hidden">
           <Button permission={"export"} asChild variant="primary">
             <Link href={pdfHref} target="_blank">

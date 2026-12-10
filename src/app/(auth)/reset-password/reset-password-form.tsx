@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { InfoTip } from "@/components/ui/info-tip";
 import { PasswordInput } from "@/components/ui/password-input";
 import { FormError } from "@/components/form-error";
 import { completePasswordResetAction } from "./actions";
@@ -73,12 +74,14 @@ export function ResetPasswordForm({
       {error && <FormError message={error} />}
 
       <div className="space-y-1.5">
-        <Label htmlFor="password">New password</Label>
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor="password">New password</Label>
+          <InfoTip label="About password">At least 8 characters.</InfoTip>
+        </div>
         <PasswordInput
           id="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="Minimum 8 characters"
           autoFocus
           required
         />
@@ -90,7 +93,6 @@ export function ResetPasswordForm({
           id="confirmPassword"
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
-          placeholder="Repeat your new password"
           required
         />
       </div>
@@ -103,7 +105,7 @@ export function ResetPasswordForm({
 
       <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground pt-1">
         <ShieldCheck className="size-3.5 text-success" />
-        <span>All previous active sessions on other devices will be revoked</span>
+        <span>You will be signed out on other devices</span>
       </div>
     </form>
   );

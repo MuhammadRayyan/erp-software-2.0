@@ -193,7 +193,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
       WHERE source_type = 'goods_receipt' AND source_id = ?
     `).all(receiptId) as { item_id: string; location_id: string }[];
     if (!oldMovements.length) {
-      throw new Error("The posted Goods Receipt movements could not be found.");
+      throw new Error("The posted goods receipt movements could not be found.");
     }
     return oldMovements;
   },
@@ -213,7 +213,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
       const nextQuantity = getStockBalance(sqlite, itemId, locationId).quantityMicros
         + (incoming.get(key) ?? 0);
       if (nextQuantity < 0) {
-        throw new Error("Cannot edit this Goods Receipt because some received stock has already been consumed.");
+        throw new Error("Cannot edit this goods receipt because some received stock has already been consumed.");
       }
     }
   },
@@ -221,7 +221,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
   beforeVoidLine(sqlite, line, receipt) {
     const balance = getStockBalance(sqlite, line.item_id, receipt.location_id);
     if (balance.quantityMicros < line.quantity_micros) {
-      throw new Error("Cannot void this Goods Receipt because the stock has already been consumed.");
+      throw new Error("Cannot void this goods receipt because the stock has already been consumed.");
     }
   },
 };

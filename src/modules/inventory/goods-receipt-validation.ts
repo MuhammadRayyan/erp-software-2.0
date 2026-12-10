@@ -33,7 +33,7 @@ export function validateGoodsReceiptSources(
   receiptId?: string,
 ) {
   if (!sqlite.inTransaction) {
-    throw new Error("Goods Receipt source validation must run inside a database transaction.");
+    throw new Error("Goods receipt source validation must run inside a database transaction.");
   }
 
   if (input.purchaseOrderId) {
@@ -43,15 +43,15 @@ export function validateGoodsReceiptSources(
       WHERE id = ?
     `).get(input.purchaseOrderId) as { supplier_id: string; status: string } | undefined;
     if (!order || order.supplier_id !== input.supplierId) {
-      throw new Error("Choose a Purchase Order for the selected supplier.");
+      throw new Error("Choose a purchase order for the selected supplier.");
     }
     if (order.status !== "issued") {
-      throw new Error("Only an issued Purchase Order can be received.");
+      throw new Error("Only an issued purchase order can be received.");
     }
 
     const totals = totalsBySourceLine(input.lines, "purchaseOrderLineId");
     if (totals.size !== input.lines.length && input.lines.some((line) => !line.purchaseOrderLineId)) {
-      throw new Error("Every Goods Receipt line must link to a line on the selected Purchase Order.");
+      throw new Error("Every goods receipt line must link to a line on the selected purchase order.");
     }
     for (const [sourceLineId, nextQuantity] of totals) {
       const orderLine = sqlite.prepare(`
@@ -82,14 +82,14 @@ export function validateGoodsReceiptSources(
         || items.size !== 1
         || !items.has(orderLine.item_id ?? "")
       ) {
-        throw new Error("A Goods Receipt line does not match the linked Purchase Order.");
+        throw new Error("A goods receipt line does not match the linked purchase order.");
       }
       if (orderLine.received_micros + nextQuantity > orderLine.quantity_micros) {
-        throw new Error("This Goods Receipt exceeds the remaining Purchase Order quantity.");
+        throw new Error("This goods receipt exceeds the remaining purchase order quantity.");
       }
     }
   } else if (input.lines.some((line) => line.purchaseOrderLineId)) {
-    throw new Error("Remove Purchase Order line links or choose the matching Purchase Order.");
+    throw new Error("Remove purchase order line links or choose the matching purchase order.");
   }
 
   if (input.purchaseInvoiceId) {
@@ -102,14 +102,14 @@ export function validateGoodsReceiptSources(
       document_status: string;
     } | undefined;
     if (!invoice || invoice.supplier_id !== input.supplierId) {
-      throw new Error("Choose a Purchase Invoice for the selected supplier.");
+      throw new Error("Choose a purchase invoice for the selected supplier.");
     }
     if (invoice.document_status !== "posted") {
-      throw new Error("Only a posted Purchase Invoice can be received.");
+      throw new Error("Only a posted purchase invoice can be received.");
     }
 
     if (input.lines.some((line) => !line.purchaseInvoiceLineId)) {
-      throw new Error("Every Goods Receipt line must link to a line on the selected Purchase Invoice.");
+      throw new Error("Every goods receipt line must link to a line on the selected purchase invoice.");
     }
     for (const [sourceLineId] of totalsBySourceLine(input.lines, "purchaseInvoiceLineId")) {
       const invoiceLine = sqlite.prepare(`
@@ -131,10 +131,10 @@ export function validateGoodsReceiptSources(
         || items.size !== 1
         || !items.has(invoiceLine.item_id ?? "")
       ) {
-        throw new Error("A Goods Receipt line does not match the linked Purchase Invoice.");
+        throw new Error("A goods receipt line does not match the linked purchase invoice.");
       }
     }
   } else if (input.lines.some((line) => line.purchaseInvoiceLineId)) {
-    throw new Error("Remove Purchase Invoice line links or choose the matching Purchase Invoice.");
+    throw new Error("Remove purchase invoice line links or choose the matching purchase invoice.");
   }
 }

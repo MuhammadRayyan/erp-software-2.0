@@ -12,6 +12,7 @@ import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 
 import { Label } from "@/components/ui/label";
+import { InfoTip } from "@/components/ui/info-tip";
 import { getBusinessTodayIso } from "@/core/format";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { savePurchaseInvoiceAction } from "./actions";
@@ -374,7 +375,10 @@ export function PurchaseInvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="taxDate">VAT tax date</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="taxDate">Tax date</Label>
+              <InfoTip label="About tax date">The date the VAT is reported. Leave empty to use the document date.</InfoTip>
+            </div>
             <Input
               id="taxDate"
               type="date"

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "@/lib/toast";
-import { DialogRoot, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { DialogRoot, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,8 +13,8 @@ import { type PayslipItemRecord } from "@/modules/payroll/services/payroll-servi
 import { savePayslipItemAction } from "@/modules/payroll/actions/payroll-actions";
 
 const ITEM_TYPE_OPTIONS = [
-  { value: "earnings", label: "Earnings (addition)" },
-  { value: "deduction", label: "Deduction (subtraction)" },
+  { value: "earnings", label: "Earnings" },
+  { value: "deduction", label: "Deduction" },
 ];
 
 interface ItemDialogProps {
@@ -85,13 +85,13 @@ export function ItemDialog({
         setError(res.error);
         toast.error(res.error);
       } else {
-        toast.success(isEdit ? "Payslip item updated" : "Payslip item created");
+        toast.success(isEdit ? "Payslip item saved." : "Payslip item created.");
         onOpenChange(false);
         onSaved?.();
       }
     } catch {
-      setError("An unexpected error occurred.");
-      toast.error("Failed to save payslip item.");
+      setError("The payslip item could not be saved.");
+      toast.error("The payslip item could not be saved.");
     } finally {
       setLoading(false);
     }
@@ -99,11 +99,8 @@ export function ItemDialog({
 
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg" aria-describedby={undefined}>
         <DialogTitle>{isEdit ? "Edit payslip item" : "New payslip item"}</DialogTitle>
-        <DialogDescription>
-          Predefined earnings or deductions linked to your general ledger chart of accounts.
-        </DialogDescription>
 
         {error && (
           <div className="mt-3">
@@ -118,7 +115,6 @@ export function ItemDialog({
               id="name"
               name="name"
               defaultValue={item?.name || ""}
-              placeholder="e.g. Health Insurance Allowance"
               required
               aria-invalid={!!fieldErrors.name}
               onChange={() => fieldErrors.name && setFieldErrors((p) => { const n = { ...p }; delete n.name; return n; })}
@@ -128,22 +124,22 @@ export function ItemDialog({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="type" required>Item type</Label>
+              <Label htmlFor="type" required>Type</Label>
               <Select
                 id="type"
                 name="type"
-                ariaLabel="Item type"
+                ariaLabel="Type"
                 defaultValue={item?.type || "earnings"}
                 options={ITEM_TYPE_OPTIONS}
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="accountId" required>GL account</Label>
+              <Label htmlFor="accountId" required>Account</Label>
               <Select searchable
                 id="accountId"
                 name="accountId"
-                ariaLabel="GL account"
+                ariaLabel="Account"
                 defaultValue={
                   // Like a native select: an id missing from the list falls back to the first account.
                   [item?.accountId || "acct-salaries-expense-6100"].find((id) => accounts.some((acct) => acct.id === id)) ?? accounts[0]?.id ?? ""
@@ -156,12 +152,11 @@ export function ItemDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="description">Default description / note</Label>
+            <Label htmlFor="description">Description</Label>
             <Input
               id="description"
               name="description"
               defaultValue={item?.description || ""}
-              placeholder="Optional notes shown on payslip line"
             />
           </div>
 
@@ -170,7 +165,7 @@ export function ItemDialog({
             name="isActive"
             className="pt-2"
             defaultChecked={item ? item.isActive : true}
-            label="Active item (visible when generating payslips)"
+            label="Active"
           />
 
           <div className="flex justify-end gap-2 pt-4 border-t border-border">

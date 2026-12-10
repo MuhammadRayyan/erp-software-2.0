@@ -7,6 +7,7 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Select } from "@/components/ui/select";
 import { formatMoney, getBusinessTodayIso } from "@/core/format";
 import { addMinor, minorToInput } from "@/modules/accounting/calculations/money";
@@ -405,29 +406,29 @@ export function PayslipForm({
               id="periodDescription"
               value={periodDescription}
               onChange={(e) => setPeriodDescription(e.target.value)}
-              placeholder="e.g. October 2026"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
           <div className="space-y-1.5">
-            <Label htmlFor="payslipNumber">Payslip # (leave empty for auto-sequence)</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="payslipNumber">Payslip number</Label>
+              <InfoTip label="About payslip number">Leave empty to number it automatically.</InfoTip>
+            </div>
             <Input
               id="payslipNumber"
               value={payslipNumber}
               onChange={(e) => setPayslipNumber(e.target.value)}
-              placeholder="e.g. PS-0001"
             />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="notes">Notes / memo</Label>
+            <Label htmlFor="notes">Notes</Label>
             <Input
               id="notes"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Optional remarks or notes"
             />
           </div>
         </div>
@@ -436,12 +437,9 @@ export function PayslipForm({
       {/* Earnings Table Card */}
       <div className="rounded-lg border border-border bg-surface-raised p-5 space-y-4">
         <div className="flex justify-between items-center">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
-              Earnings & allowances
-            </h3>
-            <p className="text-xs text-muted-foreground">Add salary items, allowances, overtime, or severance.</p>
-          </div>
+          <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
+            Earnings & allowances
+          </h3>
           <Button press
             type="button"
             variant="secondary"
@@ -457,9 +455,9 @@ export function PayslipForm({
           <table className="line-item-table w-full">
             <thead>
               <tr>
-                <th className="w-[26%] min-w-40">Predefined item</th>
+                <th className="w-[26%] min-w-40">Item</th>
                 <th className="min-w-40">Description</th>
-                <th className="w-[26%] min-w-40">GL account</th>
+                <th className="w-[26%] min-w-40">Account</th>
                 <th className="w-32 min-w-28 col-numeric text-right!">Amount ({currency})</th>
                 <th className="w-10 text-center"><span className="sr-only">Actions</span></th>
               </tr>
@@ -468,7 +466,7 @@ export function PayslipForm({
               {earningsLines.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-6 text-center text-xs text-muted-foreground">
-                    No earnings lines added. Click &ldquo;Add Earnings&rdquo; to insert a compensation line.
+                    No earnings yet.
                   </td>
                 </tr>
               ) : (
@@ -487,7 +485,7 @@ export function PayslipForm({
                       <Input
                         value={line.description}
                         onChange={(e) => updateLine(originalIndex, { description: e.target.value })}
-                        placeholder="Description"
+                        aria-label="Earnings description"
                         className="h-8 text-xs"
                       />
                     </td>
@@ -507,6 +505,7 @@ export function PayslipForm({
                         min="0"
                         value={line.amount}
                         onChange={(e) => updateLine(originalIndex, { amount: e.target.value })}
+                        aria-label="Earnings amount"
                         className="money h-8 text-xs text-right font-medium"
                       />
                     </td>
@@ -533,12 +532,9 @@ export function PayslipForm({
       {/* Deductions Table Card */}
       <div className="rounded-lg border border-border bg-surface-raised p-5 space-y-4">
         <div className="flex justify-between items-center">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
-              Deductions & recoveries
-            </h3>
-            <p className="text-xs text-muted-foreground">Salary advance repayments, unpaid absence, or penalty deductions.</p>
-          </div>
+          <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
+            Deductions
+          </h3>
           <Button press
             type="button"
             variant="secondary"
@@ -554,9 +550,9 @@ export function PayslipForm({
           <table className="line-item-table w-full">
             <thead>
               <tr>
-                <th className="w-[26%] min-w-40">Predefined item</th>
+                <th className="w-[26%] min-w-40">Item</th>
                 <th className="min-w-40">Description</th>
-                <th className="w-[26%] min-w-40">GL account</th>
+                <th className="w-[26%] min-w-40">Account</th>
                 <th className="w-32 min-w-28 col-numeric text-right!">Amount ({currency})</th>
                 <th className="w-10 text-center"><span className="sr-only">Actions</span></th>
               </tr>
@@ -565,7 +561,7 @@ export function PayslipForm({
               {deductionLines.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-6 text-center text-xs text-muted-foreground">
-                    No deduction lines added. Click &ldquo;Add Deduction&rdquo; to insert a deduction line.
+                    No deductions yet.
                   </td>
                 </tr>
               ) : (
@@ -584,7 +580,7 @@ export function PayslipForm({
                       <Input
                         value={line.description}
                         onChange={(e) => updateLine(originalIndex, { description: e.target.value })}
-                        placeholder="Description"
+                        aria-label="Deduction description"
                         className="h-8 text-xs"
                       />
                     </td>
@@ -604,6 +600,7 @@ export function PayslipForm({
                         min="0"
                         value={line.amount}
                         onChange={(e) => updateLine(originalIndex, { amount: e.target.value })}
+                        aria-label="Deduction amount"
                         className="money h-8 text-xs text-right font-medium"
                       />
                     </td>
@@ -630,9 +627,7 @@ export function PayslipForm({
       {/* Totals Summary Panel */}
       <div className="rounded-lg border border-border bg-surface-raised p-5">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div className="text-xs text-muted-foreground">
-            Balanced GL posting: debits salary expense accounts, credits payroll payable & advances.
-          </div>
+          <div />
 
           <div className="space-y-1.5 min-w-70">
             <div className="flex justify-between text-sm text-foreground">

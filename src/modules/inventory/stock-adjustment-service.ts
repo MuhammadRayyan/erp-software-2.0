@@ -119,7 +119,7 @@ function postAdjustment(
     inventory_asset_account_id: string;
   } | undefined;
   if (!item?.inventory_asset_account_id) {
-    throw new Error("Inventory Asset account is not configured.");
+    throw new Error("Inventory asset account is not configured.");
   }
   const settings = sqlite.prepare(`
     SELECT inventory_adjustment_account_id
@@ -127,7 +127,7 @@ function postAdjustment(
     WHERE id = 'default'
   `).get() as { inventory_adjustment_account_id: string } | undefined;
   if (!settings?.inventory_adjustment_account_id) {
-    throw new Error("Inventory Adjustment account is not configured.");
+    throw new Error("Inventory adjustment account is not configured.");
   }
 
   const balance = getStockBalance(sqlite, adjustment.itemId, adjustment.locationId);
@@ -262,9 +262,9 @@ export function saveStockAdjustment(
         document_status: InventoryDocumentStatus;
         date: string;
       } | undefined;
-      if (!current) throw new Error("Stock Adjustment not found.");
+      if (!current) throw new Error("Stock adjustment not found.");
       if (current.document_status === "void") {
-        throw new Error("A void Stock Adjustment cannot be edited.");
+        throw new Error("A void stock adjustment cannot be edited.");
       }
       assertDateNotLocked(context.sqlite, current.date, "Stock adjustment");
       number = current.adjustment_number;
@@ -283,7 +283,7 @@ export function saveStockAdjustment(
           WHERE source_type = 'stock_adjustment' AND source_id = ?
         `).get(adjustmentId) as { item_id: string; location_id: string } | undefined;
         if (!oldMovement) {
-          throw new Error("The posted Stock Adjustment movement could not be found.");
+          throw new Error("The posted stock adjustment movement could not be found.");
         }
       }
     } else {
@@ -313,7 +313,7 @@ export function saveStockAdjustment(
         oldMovement.location_id,
       ).quantityMicros + replacementQuantity;
       if (nextOldBalance < 0) {
-        throw new Error("Cannot edit this Stock Adjustment because the stock has already been consumed.");
+        throw new Error("Cannot edit this stock adjustment because the stock has already been consumed.");
       }
     }
 
@@ -420,9 +420,9 @@ export function voidStockAdjustment(
       project_id: string | null;
       document_status: InventoryDocumentStatus;
     } | undefined;
-    if (!adjustment) throw new Error("Stock Adjustment not found.");
+    if (!adjustment) throw new Error("Stock adjustment not found.");
     if (adjustment.document_status !== "posted") {
-      throw new Error("Only a posted Stock Adjustment can be voided.");
+      throw new Error("Only a posted stock adjustment can be voided.");
     }
     assertDateNotLocked(context.sqlite, adjustment.date, "Stock adjustment");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Stock adjustment void");
@@ -450,7 +450,7 @@ export function voidStockAdjustment(
       && getStockBalance(context.sqlite, adjustment.item_id, adjustment.location_id).quantityMicros
         < -reverseQuantity
     ) {
-      throw new Error("Cannot void this Stock Adjustment because the stock has already been consumed.");
+      throw new Error("Cannot void this stock adjustment because the stock has already been consumed.");
     }
     insertInventoryMovement(context.sqlite, {
       date: adjustment.date,
@@ -507,9 +507,9 @@ export function deleteStockAdjustment(
   const adjustment = sqlite
     .prepare("SELECT adjustment_number, document_status, date FROM stock_adjustments WHERE id = ?")
     .get(adjustmentId) as { adjustment_number: string; document_status: string; date: string } | undefined;
-  if (!adjustment) throw new Error("Stock Adjustment not found.");
+  if (!adjustment) throw new Error("Stock adjustment not found.");
   if (adjustment.document_status !== "draft") {
-    throw new Error("Only draft Stock Adjustments can be deleted.");
+    throw new Error("Only draft stock adjustments can be deleted.");
   }
   assertDateNotLocked(sqlite, adjustment.date, "Stock adjustment");
   sqlite.prepare("DELETE FROM stock_adjustments WHERE id = ?").run(adjustmentId);

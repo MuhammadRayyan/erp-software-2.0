@@ -49,7 +49,7 @@ export default async function NewReceiptPage({
         <ArrowLeft className="size-4" /> {selected?.invoiceNumber ?? "Receipts"}
       </Link>
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
-      <PageHeader title="Record receipt" description="Allocate a payment to open invoices; anything left stays as customer credit." />
+      <PageHeader title="Record receipt" />
       <ReceiptForm
         key={query.fresh ?? "new"}
         businessId={businessId}

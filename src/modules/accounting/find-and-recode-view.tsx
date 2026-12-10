@@ -179,7 +179,7 @@ export function FindAndRecodeView({
     let action: any;
     if (modalType === "account") {
       if (!targetAccount) {
-        setModalError("Please choose a target account.");
+        setModalError("Choose the new account.");
         return;
       }
       action = { type: "account", targetAccountId: targetAccount };
@@ -187,7 +187,7 @@ export function FindAndRecodeView({
       action = { type: "project", targetProjectId: targetProject || null };
     } else if (modalType === "taxCode") {
       if (!targetTaxCode) {
-        setModalError("Please choose a target tax code.");
+        setModalError("Choose the new tax code.");
         return;
       }
       action = { type: "taxCode", targetTaxCodeId: targetTaxCode };
@@ -207,7 +207,7 @@ export function FindAndRecodeView({
       if (res.error) {
         setModalError(res.error);
       } else {
-        setActionSuccess(res.message ?? "Transactions successfully recoded.");
+        setActionSuccess(res.message ?? "Lines updated.");
         setSelectedKeys(new Set());
         setModalType(null);
         router.refresh();
@@ -220,9 +220,9 @@ export function FindAndRecodeView({
       case "sales_invoice":
         return <Badge tone="success">Sales invoice</Badge>;
       case "purchase_invoice":
-        return <Badge tone="danger">Purchase bill</Badge>;
+        return <Badge tone="danger">Purchase invoice</Badge>;
       case "bank_transaction":
-        return <Badge tone="info">Bank entry</Badge>;
+        return <Badge tone="info">Bank transaction</Badge>;
       case "manual_journal":
         return <Badge>Manual journal</Badge>;
     }
@@ -278,16 +278,16 @@ export function FindAndRecodeView({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {/* Source Type Filter */}
           <div className="space-y-1">
-            <Label htmlFor="recode-source-type" className="text-xs text-muted-foreground">Source type</Label>
+            <Label htmlFor="recode-source-type" className="text-xs text-muted-foreground">Document type</Label>
             <Combobox
               size="sm"
               id="recode-source-type"
-              ariaLabel="Source type"
+              ariaLabel="Document type"
               searchable={false}
               value={sourceType}
               onValueChange={setSourceType}
               options={[
-                { value: "all", label: "All sources" },
+                { value: "all", label: "All documents" },
                 { value: "sales_invoice", label: "Sales invoices" },
                 { value: "purchase_invoice", label: "Purchase invoices" },
                 { value: "bank_transaction", label: "Bank transactions" },
@@ -527,7 +527,7 @@ export function FindAndRecodeView({
                     {canPost && (
                       <td className="text-center" onClick={(e) => e.stopPropagation()}>
                         {line.isLocked ? (
-                          <span title="Locked by financial period lock date">
+                          <span title="Locked by the lock date">
                             <Lock className="mx-auto size-3.5 text-muted-foreground" />
                           </span>
                         ) : (
@@ -591,12 +591,12 @@ export function FindAndRecodeView({
       <DialogRoot open={modalType !== null} onOpenChange={(open) => !open && setModalType(null)}>
         <DialogContent className="max-w-md">
           <DialogTitle>
-            {modalType === "account" && "Recode general ledger account"}
-            {modalType === "project" && "Assign project tag"}
-            {modalType === "taxCode" && "Recode tax code"}
+            {modalType === "account" && "Change account"}
+            {modalType === "project" && "Assign project"}
+            {modalType === "taxCode" && "Change tax code"}
           </DialogTitle>
           <DialogDescription>
-            Reclassify {selectedLines.length} selected transaction line{selectedLines.length === 1 ? "" : "s"}. Underlying double-entry journal entries will be cleanly synchronized.
+            {selectedLines.length} selected line{selectedLines.length === 1 ? "" : "s"}.
           </DialogDescription>
 
           {modalError && (
@@ -610,20 +610,20 @@ export function FindAndRecodeView({
             {modalType === "account" && (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
-                  <Label htmlFor="recode-target-account" className="text-xs font-semibold">Target GL account</Label>
-                  <InfoTip label="About the target account">Replaces the income or expense account on every selected line.</InfoTip>
+                  <Label htmlFor="recode-target-account" className="text-xs font-semibold">New account</Label>
+                  <InfoTip label="About the new account">Replaces the income or expense account on every selected line.</InfoTip>
                 </div>
                 <Combobox
                   id="recode-target-account"
-                  ariaLabel="Target GL account"
+                  ariaLabel="New account"
                   options={accounts.map((acc) => ({
                     value: acc.id,
-                    label: `${acc.name} — ${acc.type} (${acc.subtype})`,
+                    label: `${acc.name} (${acc.type})`,
                   }))}
                   value={targetAccount}
                   onValueChange={setTargetAccount}
-                  placeholder="Select target account…"
-                  searchPlaceholder="Search GL accounts…"
+                  placeholder="Select account…"
+                  searchPlaceholder="Search accounts…"
                   emptyText="No accounts found."
                 />
               </div>
@@ -632,12 +632,12 @@ export function FindAndRecodeView({
             {modalType === "project" && (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
-                  <Label htmlFor="recode-target-project" className="text-xs font-semibold">Target project</Label>
-                  <InfoTip label="About the target project">Moves the selected lines to this project, so they count in its profitability and job-costing reports.</InfoTip>
+                  <Label htmlFor="recode-target-project" className="text-xs font-semibold">Project</Label>
+                  <InfoTip label="About the project">Moves the selected lines to this project, so they count in its profitability report.</InfoTip>
                 </div>
                 <Combobox
                   id="recode-target-project"
-                  ariaLabel="Target project"
+                  ariaLabel="Project"
                   options={projects.map((p) => ({
                     value: p.id,
                     label: `${p.code} - ${p.name}`,
@@ -645,8 +645,8 @@ export function FindAndRecodeView({
                   value={targetProject}
                   onValueChange={setTargetProject}
                   allowClear
-                  clearLabel="Clear project (untagged)"
-                  placeholder="Clear project (untagged)"
+                  clearLabel="No project"
+                  placeholder="No project"
                   searchPlaceholder="Search projects…"
                   emptyText="No projects found."
                 />
@@ -655,10 +655,10 @@ export function FindAndRecodeView({
 
             {modalType === "taxCode" && (
               <div className="space-y-1.5">
-                <Label htmlFor="recode-target-tax-code" className="text-xs font-semibold">Target tax code</Label>
+                <Label htmlFor="recode-target-tax-code" className="text-xs font-semibold">New tax code</Label>
                 <Combobox
                   id="recode-target-tax-code"
-                  ariaLabel="Target tax code"
+                  ariaLabel="New tax code"
                   options={taxCodes.map((tc) => ({
                     value: tc.id,
                     label: `${tc.name} (${tc.rate_basis_points / 100}%)`,
@@ -670,13 +670,13 @@ export function FindAndRecodeView({
                   emptyText="No tax codes found."
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  The VAT on each selected line, and its VAT ledger entries, will be recalculated.
+                  The VAT on each selected line is recalculated.
                 </p>
               </div>
             )}
 
             <Callout tone="warning">
-              This bulk operation runs atomically. If any document is in a locked period or fails validation, no changes will be made.
+              If any line is in a locked period or can’t be changed, nothing is changed.
             </Callout>
           </div>
 
@@ -687,7 +687,7 @@ export function FindAndRecodeView({
               </Button>
             </DialogClose>
             <Button permission="post" onClick={handleExecuteRecode} loading={isPending}>
-              Apply recode
+              Apply
             </Button>
           </div>
         </DialogContent>

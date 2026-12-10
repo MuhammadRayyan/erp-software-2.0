@@ -11,7 +11,7 @@ export default async function ChartOfAccountsPage({ params }: { params: Promise<
   const accounts = listAccountsWithBalances(businessId, user.id);
   return (
     <div className="page-container">
-      <PageHeader title="Chart of accounts" description="Business-local accounts used by automated postings and financial reports." />
+      <PageHeader title="Chart of accounts" />
       <AccountManager businessId={businessId} accounts={accounts} currency={access.business.currency} />
     </div>
   );

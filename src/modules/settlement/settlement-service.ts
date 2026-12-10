@@ -596,10 +596,10 @@ export function creditAllocationFxLines(
     ? settings?.accounts_receivable_account_id
     : settings?.accounts_payable_account_id;
   if (!controlAccountId) {
-    throw new Error(`${config.partyType === "customer" ? "Accounts Receivable" : "Accounts Payable"} account is not configured.`);
+    throw new Error(`${config.partyType === "customer" ? "Accounts receivable" : "Accounts payable"} account is not configured.`);
   }
   if (!settings?.realized_fx_gain_account_id || !settings.realized_fx_loss_account_id) {
-    throw new Error("Realized FX Gain/Loss accounts are not configured.");
+    throw new Error("Choose the exchange gain and loss accounts in Settings → Currencies first.");
   }
   const amount = Math.abs(input.realizedFxMinor);
   const isGain = config.partyType === "customer" ? input.realizedFxMinor > 0 : input.realizedFxMinor < 0;

@@ -152,7 +152,7 @@ export default async function PurchaseQuoteViewPage({
         <section aria-label="Currency snapshot" className="mb-5 rounded-lg border border-border bg-surface-raised p-4">
           <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <dt className="text-xs text-muted-foreground">Stored rate</dt>
+              <dt className="text-xs text-muted-foreground">Exchange rate</dt>
               <dd className="money mt-1">
                 1 {currency} = {quote.exchangeRateToBase} {access.business.currency}
               </dd>
@@ -166,12 +166,12 @@ export default async function PurchaseQuoteViewPage({
               <dd className="mt-1">{quote.exchangeRateSource}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Base equivalent</dt>
+              <dt className="text-xs text-muted-foreground">Total in {access.business.currency}</dt>
               <dd className="money mt-1 font-semibold">{formatMoney(quote.baseTotalMinor, access.business.currency)}</dd>
             </div>
           </dl>
           <p className="mt-3 text-xs text-muted-foreground">
-            Base VAT {formatMoney(quote.baseTaxMinor, access.business.currency)} · Operational quote commitment snapshot.
+            VAT {formatMoney(quote.baseTaxMinor, access.business.currency)}
           </p>
         </section>
       )}

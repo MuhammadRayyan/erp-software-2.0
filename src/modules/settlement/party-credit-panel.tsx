@@ -53,7 +53,7 @@ const copy = {
     documentLabel: "invoice",
     documentPath: "sales/invoices",
     refundTitle: "Refund customer",
-    refundDescription: "Pays the credit back from a bank or cash account (Dr accounts receivable, Cr bank).",
+    refundDescription: "Pays the credit back to the customer from a bank or cash account.",
     refundDone: "Refund posted.",
     refundButton: "Refund",
   },
@@ -62,7 +62,7 @@ const copy = {
     documentLabel: "purchase invoice",
     documentPath: "purchases/invoices",
     refundTitle: "Record supplier refund",
-    refundDescription: "Records money the supplier paid back into a bank or cash account (Dr bank, Cr accounts payable).",
+    refundDescription: "Records money the supplier paid back into a bank or cash account.",
     refundDone: "Supplier refund recorded.",
     refundButton: "Record refund",
   },
@@ -165,7 +165,7 @@ export function PartyCreditPanel(props: PartyCreditPanelProps) {
         open={voidTarget !== null}
         onOpenChange={(next) => { if (!next) setVoidTarget(null); }}
         title={`Void refund ${voidTarget?.refundNumber ?? ""}?`}
-        description="A reversing journal entry is posted today and the amount returns to the unallocated credit."
+        description="The amount goes back to the unused credit."
         confirmLabel="Void refund"
         tone="danger"
         pending={pending}

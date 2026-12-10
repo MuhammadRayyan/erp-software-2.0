@@ -114,7 +114,7 @@ export default async function SupplierPaymentViewPage({
           </p>
           {String(payment.currency_code) !== access.business.currency && (
             <p className="mt-1 text-sm text-muted-foreground">
-              Bank {formatMoney(Number(payment.base_amount_minor), access.business.currency)} at 1 {String(payment.currency_code)} = {String(payment.exchange_rate_to_base)} {access.business.currency} · Realized FX {formatMoney(Number(payment.realized_fx_amount_minor), access.business.currency)}
+              Bank {formatMoney(Number(payment.base_amount_minor), access.business.currency)} at 1 {String(payment.currency_code)} = {String(payment.exchange_rate_to_base)} {access.business.currency} · Exchange difference {formatMoney(Number(payment.realized_fx_amount_minor), access.business.currency)}
             </p>
           )}
         </>}
@@ -189,8 +189,8 @@ export default async function SupplierPaymentViewPage({
                 <thead>
                   <tr>
                     <th>Purchase invoice</th>
-                    <th className="text-right!">Foreign allocated</th>
-                    <th className="text-right!">Base carrying released</th>
+                    <th className="text-right!">Amount</th>
+                    <th className="text-right!">In {access.business.currency}</th>
                     <th>Status</th>
                   </tr>
                 </thead>
@@ -237,7 +237,7 @@ export default async function SupplierPaymentViewPage({
                     {banking.bank_account_name}
                   </Link>
                 ) : (
-                  banking?.bank_account_name || "GL account not mapped"
+                  banking?.bank_account_name || "No bank account"
                 )}
               </dd>
             </div>

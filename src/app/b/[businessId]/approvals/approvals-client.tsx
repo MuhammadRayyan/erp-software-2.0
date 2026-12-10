@@ -301,7 +301,6 @@ export function ApprovalsClient({
     <div className="page-container space-y-6">
       <PageHeader
         title="Approval queue"
-        description="Documents waiting for someone to approve them before they are issued or posted."
       >
         {isAdmin && (
           <Button asChild variant="secondary">
@@ -341,7 +340,7 @@ export function ApprovalsClient({
             <SearchInput
               value={query}
               onChange={(v) => setFilter("q", v)}
-              placeholder="Search document #, type, or submitter…"
+              placeholder="Search approvals…"
               ariaLabel="Search approval requests"
             />
             <ToolbarSelect
@@ -428,16 +427,15 @@ export function ApprovalsClient({
         }}
       >
         <DialogContent className="max-w-md">
-          <DialogTitle>Reject &amp; Return to Draft</DialogTitle>
+          <DialogTitle>Reject and return to draft</DialogTitle>
           <DialogDescription>
-            Returns {rejectTarget?.entityLabel} {rejectTarget?.entityNumber} to Draft status and sends your feedback back to {rejectTarget?.requestedByName}.
+            {rejectTarget?.entityLabel} {rejectTarget?.entityNumber} goes back to draft, and {rejectTarget?.requestedByName} sees your reason.
           </DialogDescription>
           <form onSubmit={handleRejectSubmit} className="mt-4 space-y-4" noValidate>
             <div className="space-y-1.5">
-              <Label htmlFor="reject-reason" required>Rejection reason / feedback</Label>
+              <Label htmlFor="reject-reason" required>Reason</Label>
               <Input
                 id="reject-reason"
-                placeholder="e.g. Attach supplier quote or verify cost center"
                 value={rejectNote}
                 onChange={(e) => {
                   setRejectNote(e.target.value);

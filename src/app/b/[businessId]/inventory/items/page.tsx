@@ -27,7 +27,6 @@ export default async function InventoryItemsPage({
     <div className="page-container">
       <PageHeader
         title="Inventory items"
-        description="Stock on hand and moving weighted-average valuation."
       >
         <Button press permission="create" asChild variant="secondary">
           <Link href={`/b/${businessId}/inventory/adjustments/new`}>

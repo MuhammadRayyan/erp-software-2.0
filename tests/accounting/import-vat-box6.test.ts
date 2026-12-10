@@ -155,7 +155,7 @@ test("bank transactions refuse import codes so import VAT is never paid as part 
     bankAccountId: bankAccount.id, date: "2036-02-25", taxDate: "2036-02-25", supplyEmirate: "", type: "money_out",
     reference: "IMPORT-BANK", description: "Import by bank", statementLineId: "",
     lines: [{ accountId: settings.expense, taxCodeId: "tax-import-vat-purchases", projectId: "", description: "Import", amount: "105.00" }],
-  }, "post"), /Purchase Invoice for imported goods/);
+  }, "post"), /purchase invoice for imported goods/);
 });
 
 test("the FTA Audit File purchase data carries the import VAT and its GL section balances", () => {

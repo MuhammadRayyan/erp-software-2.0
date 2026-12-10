@@ -200,7 +200,7 @@ test("an old reverse-charge code saved as 'both' is refused on every sales docum
     assert.throws(() => saveBankTransaction(businessId, userId, {
       bankAccountId: (sqlite.prepare("SELECT id FROM bank_accounts WHERE ledger_account_id = ?").pluck().get(BANK) as string), date: "2036-04-01", taxDate: "2036-04-01", supplyEmirate: "dubai", type: "money_in", reference: "", description: "x", statementLineId: "",
       lines: [{ accountId: SALES, taxCodeId: code, projectId: "", description: "x", amount: "105.00" }],
-    } as never, "post"), /Purchase Invoice/, `bank money in ${code}`);
+    } as never, "post"), /purchase invoice/i, `bank money in ${code}`);
   }
   // Purchases: self-assessed — the supplier is owed the net, VAT both ways.
   const billId = savePurchaseInvoice(businessId, userId, { supplierId, supplierInvoiceNumber: "RC-1", invoiceDate: "2036-04-01", taxDate: "2036-04-01", dueDate: "2036-04-01", lines: [billLine("1000.00", "tax-legacy-rc-both")] } as never, "post");

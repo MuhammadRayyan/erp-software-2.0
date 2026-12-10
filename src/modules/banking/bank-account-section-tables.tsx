@@ -231,7 +231,7 @@ export function BankAccountTransactionsTable({
 
   if (rows.length === 0) {
     return (
-      <EmptyState title="No GL activity for this account" description="Post a receipt, supplier payment, bank transaction, or transfer." />
+      <EmptyState title="No transactions yet" />
     );
   }
 

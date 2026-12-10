@@ -74,7 +74,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await page.waitForTimeout(300);
 
     // 7. Test View Switcher Tab (Document View vs. Operational & Ledger)
-    const ledgerTab = page.getByRole('tab', { name: /Operational & Ledger/i });
+    const ledgerTab = page.getByRole('tab', { name: 'Details', exact: true });
     await expect(ledgerTab).toBeVisible();
     await ledgerTab.click();
 
@@ -86,7 +86,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await page.screenshot({ path: 'test-results/visual/02-sales-invoice-operational-ledger.png', fullPage: true });
 
     // Switch back to Document View
-    const docTab = page.getByRole('tab', { name: /Document View \(Paper\)/i });
+    const docTab = page.getByRole('tab', { name: 'Document', exact: true });
     await expect(docTab).toBeVisible();
     await docTab.click();
     await expect(paperSheet).toBeVisible();
@@ -161,7 +161,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
 
     // Select customer
     await selectComboboxOption(page, page.getByLabel(/customer/i).first(), customerName);
-    await page.getByPlaceholder(/description/i).first().fill('Custom Consulting Services');
+    await page.getByLabel('Line 1 description', { exact: true }).fill('Custom Consulting Services');
     await page.getByLabel(/Line 1 quantity/i).fill('10');
     await page.getByLabel(/Line 1 unit price/i).fill('100.00');
 

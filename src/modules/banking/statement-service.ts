@@ -19,8 +19,8 @@ export function importBankStatement(
   const bank = context.sqlite.prepare(`
     SELECT id, currency_code, is_cash_account, is_active FROM bank_accounts WHERE id = ?
   `).get(bankAccountId) as { id: string; currency_code: string; is_cash_account: number; is_active: number } | undefined;
-  if (!bank || !bank.is_active) throw new Error("Bank Account not found or inactive.");
-  if (bank.is_cash_account) throw new Error("Statement import is not available for Cash accounts.");
+  if (!bank || !bank.is_active) throw new Error("Bank account not found or inactive.");
+  if (bank.is_cash_account) throw new Error("Statements can’t be imported into cash accounts.");
   // Statement amounts are in the account's own currency.
   const mapped = mapCsvRows(table, mapping, bankAccountCurrency(context.sqlite, bank.id).minorUnit);
   const importId = randomUUID();

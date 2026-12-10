@@ -87,7 +87,7 @@ function validateForeignBankLines(sqlite: Database.Database, lines: JournalLineI
     if (!currency) continue;
     const amount = line.currencyAmountMinor;
     if (amount === undefined || amount === null) {
-      throw new Error(`This ${currency} bank account can only be posted through Banking, Receipts or Supplier Payments in ${currency}.`);
+      throw new Error(`This ${currency} bank account can only be used through banking, receipts or supplier payments in ${currency}.`);
     }
     if (!Number.isSafeInteger(amount)) throw new Error("Bank currency amount is invalid.");
     const direction = (line.debitMinor ?? 0) > 0 ? 1 : -1;

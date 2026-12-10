@@ -91,7 +91,7 @@ export default async function BankTransactionsReportPage({
     <div className="page-container">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
       
-      <PageHeader title="Bank transactions" description="Money in and out of your bank and cash accounts: receipts, payments, transactions and transfers.">
+      <PageHeader title="Bank transactions">
         <ExportCsvButton 
           filename={`bank-transactions-${getBusinessTodayIso()}.csv`} 
           columns={csvColumns} 

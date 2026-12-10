@@ -241,7 +241,7 @@ export function GoodsReceiptForm({
             <Label htmlFor="notes">
               Notes
             </Label>
-            <Textarea id="notes" rows={2} placeholder="Receiving and storage notes…" {...register("notes")} />
+            <Textarea id="notes" rows={2} {...register("notes")} />
           </div>
         </div>
       </section>

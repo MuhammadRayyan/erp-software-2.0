@@ -50,7 +50,7 @@ export default async function FxRevaluationPage({
   return (
     <div className="page-container space-y-6">
       <BackLink href={`/b/${businessId}/accounting/journal`}>Journal entries</BackLink>
-      <PageHeader title="FX revaluation" description="Revalue open foreign-currency receivables, payables and bank balances at closing rates and post the unrealized gain or loss." />
+      <PageHeader title="FX revaluation" />
       <FxRevaluationWorkspace
         key={date}
         businessId={businessId}

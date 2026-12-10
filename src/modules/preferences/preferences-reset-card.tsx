@@ -49,7 +49,7 @@ export function PreferencesResetCard({ businessId, count }: { businessId: string
       } catch {
         // Ignore storage errors
       }
-      toast.success(`Cleared ${result.deleted} preference key(s).`);
+      toast.success("Display preferences reset.");
       setConfirmed(false);
       router.refresh();
     });
@@ -65,7 +65,7 @@ export function PreferencesResetCard({ businessId, count }: { businessId: string
           <div>
             <h2 className="text-sm font-medium">Reset to defaults</h2>
             <p className="mt-1 max-w-prose text-sm leading-6 text-muted-foreground">
-              Clears every column-visibility toggle and KPI card toggle stored for this account on this business. Your data (invoices, customers, etc.) is not affected. {count > 0 ? `${count} key${count === 1 ? "" : "s"} will be removed.` : "No preferences are currently stored."}
+              Shows all hidden columns and overview cards again. Your data is not affected.
             </p>
           </div>
         </div>

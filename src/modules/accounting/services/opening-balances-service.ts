@@ -107,7 +107,7 @@ export function saveOpeningBalances(
     const foreignBanks = foreignBankLedgers(sqlite, balances.map((line) => line.accountId));
     for (const line of balances) {
       if (foreignBanks.has(line.accountId) && ((line.debitMinor ?? 0) !== 0 || (line.creditMinor ?? 0) !== 0)) {
-        throw new Error(`Record the opening balance of a ${foreignBanks.get(line.accountId)} bank account as a Bank Transaction in ${foreignBanks.get(line.accountId)}.`);
+        throw new Error(`Record the opening balance of a ${foreignBanks.get(line.accountId)} bank account as a bank transaction in ${foreignBanks.get(line.accountId)}.`);
       }
     }
 

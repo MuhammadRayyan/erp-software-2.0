@@ -86,7 +86,7 @@ export function NavCustomizationForm({
       const nextSaved = result.hiddenPaths ?? currentHidden;
       setSavedHidden(nextSaved);
       setHiddenSet(new Set(nextSaved));
-      toast.success("Workspace modules updated.");
+      toast.success("Menu saved.");
       router.refresh();
     } finally {
       setSaving(false);

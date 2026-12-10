@@ -71,8 +71,8 @@ export function AgingReportView({
                 <th>Document</th>
                 <th>Due</th>
                 <th>Age</th>
-                <th className="text-right!">Foreign open</th>
-                <th className="text-right!">Base carrying</th>
+                <th className="text-right!">Open amount</th>
+                <th className="text-right!">In {baseCurrency}</th>
               </tr>
             </thead>
             <tbody>
@@ -100,7 +100,7 @@ export function AgingReportView({
             </tbody>
             <tfoot>
               <tr className="border-t border-border-strong bg-surface font-semibold">
-                <td className="h-11 px-3" colSpan={5}>Total base carrying amount</td>
+                <td className="h-11 px-3" colSpan={5}>Total in {baseCurrency}</td>
                 <td className="money h-11 px-3 text-right">{formatMoney(tieOut.subledgerMinor, baseCurrency)}</td>
               </tr>
             </tfoot>
@@ -109,22 +109,22 @@ export function AgingReportView({
       ) : (
         <EmptyState
           title={side === "receivable" ? "No outstanding receivables" : "No outstanding payables"}
-          description={`Posted ${side === "receivable" ? "invoices" : "purchase invoices"} dated on or before ${formatDate(report.asOfDate)} with a remaining balance appear here.`}
+          description={`Unpaid ${side === "receivable" ? "invoices" : "purchase invoices"} dated on or before ${formatDate(report.asOfDate)} appear here.`}
         />
       )}
 
-      <section className="mt-4" aria-label="General ledger tie-out">
+      <section className="mt-4" aria-label="Check against the ledger">
         <div className={`data-panel overflow-x-auto ${tiedOut ? "" : "shadow-[inset_3px_0_0_var(--danger)]"}`}>
           <table className="data-table min-w-table-md">
             <thead>
               <tr>
-                <th>GL tie-out at {formatDate(report.asOfDate)}</th>
+                <th>Check against the ledger at {formatDate(report.asOfDate)}</th>
                 <th className="text-right!">Amount</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>Aging total ({side === "receivable" ? "receivables subledger" : "payables subledger"})</td>
+                <td>Total of this report</td>
                 <td className="money text-right">{formatMoney(tieOut.subledgerMinor, baseCurrency)}</td>
               </tr>
               <tr>
@@ -134,10 +134,10 @@ export function AgingReportView({
                       href={`/b/${businessId}/reports/general-ledger?accountId=${encodeURIComponent(tieOut.controlAccountId)}&dateTo=${encodeURIComponent(report.asOfDate)}`}
                       className="text-primary hover:underline"
                     >
-                      GL control balance · {tieOut.controlAccountName}
+                      Ledger balance · {tieOut.controlAccountName}
                     </Link>
                   ) : (
-                    "GL control balance (control account not configured)"
+                    "Ledger balance (no account set)"
                   )}
                 </td>
                 <td className="money text-right">{formatMoney(tieOut.glMinor, baseCurrency)}</td>
@@ -145,7 +145,7 @@ export function AgingReportView({
               <tr className={tiedOut ? "font-semibold" : "bg-danger/10 font-semibold text-danger"}>
                 <td>
                   <span className="mr-2">Difference</span>
-                  <Badge tone={tiedOut ? "success" : "danger"}>{tiedOut ? "Tied out" : "Does not tie out"}</Badge>
+                  <Badge tone={tiedOut ? "success" : "danger"}>{tiedOut ? "Matches" : "Does not match"}</Badge>
                 </td>
                 <td className="money text-right">{formatMoney(tieOut.differenceMinor, baseCurrency)}</td>
               </tr>
@@ -154,7 +154,7 @@ export function AgingReportView({
         </div>
         {!tiedOut && (
           <p className="mt-2 text-xs text-muted-foreground">
-            A difference usually means entries posted straight to the control account (manual journals, opening balances or revaluations) that no document in the subledger explains.
+            A difference usually comes from journal entries, opening balances or revaluations recorded straight to this account rather than through invoices and payments.
           </p>
         )}
       </section>

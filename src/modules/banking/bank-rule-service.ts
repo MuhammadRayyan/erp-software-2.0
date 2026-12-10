@@ -39,7 +39,7 @@ export const bankRuleInputSchema = z.object({
   matchType: z.enum(["contains", "exact", "starts_with"]).default("contains"),
   matchText: z.string().trim().min(1, "Enter text to match against").max(200),
   bankAccountId: z.union([z.literal(""), z.string().uuid()]).optional().nullable(),
-  targetAccountId: z.string().min(1, "Choose a target GL account"),
+  targetAccountId: z.string().min(1, "Choose an account"),
   targetTaxCodeId: z.union([z.literal(""), z.string()]).optional().nullable(),
   autoDescription: z.string().trim().max(300).optional().nullable(),
   isActive: z.boolean().optional().default(true),
