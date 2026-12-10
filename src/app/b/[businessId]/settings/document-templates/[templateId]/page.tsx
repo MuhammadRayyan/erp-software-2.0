@@ -4,6 +4,7 @@ import { SettingsShell } from "@/components/settings-shell";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { TemplateEditor } from "@/modules/document-templates/template-editor";
 import { getSampleData } from "@/modules/document-templates/sample-data";
+import { sampleBankDetails } from "@/modules/document-templates/bank-details";
 import { TemplateUsage } from "@/modules/document-templates/components/template-usage";
 import { getDocumentTemplate, TEMPLATE_DOCUMENT_TYPES } from "@/modules/document-templates/template-service";
 
@@ -22,7 +23,7 @@ export default async function EditDocumentTemplatePage({ params }: { params: Pro
   const allTypes = [...TEMPLATE_DOCUMENT_TYPES];
   const previewTypes = template.documentTypes.length ? template.documentTypes : allTypes;
   const profile = getBusinessProfile(businessId, user.id);
-  const sampleData = Object.fromEntries(previewTypes.map((type) => [type, getSampleData(type, access.business.name, profile, access.business.currency)]));
+  const sampleData = Object.fromEntries(previewTypes.map((type) => [type, getSampleData(type, access.business.name, profile, access.business.currency, sampleBankDetails(businessId, user.id, type, profile.legalName || access.business.name))]));
 
   return (
     <SettingsShell businessId={businessId} title={template.name} maxWidth="max-w-7xl" backHref={listHref} backLabel="PDF templates">

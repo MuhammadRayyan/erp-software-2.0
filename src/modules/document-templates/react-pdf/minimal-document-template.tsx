@@ -215,39 +215,39 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
         <PdfContentSections sections={data.contentSections} placement="below" theme={sectionTheme} />
 
         {/* Structured Payment & Bank Remittance Box */}
-        {settings.showPaymentInstructions && (
+        {settings.showPaymentInstructions && (data.bank || settings.paymentInstructions) && (
           <View style={{ marginTop: 14, padding: 8, borderLeftWidth: 2, borderLeftColor: primaryColor, backgroundColor: "#fafafa" }} wrap={false}>
             <Text style={[localStyles.sectionTitle, { color: primaryColor, marginBottom: 3 }]}>Payment & Bank Details</Text>
-            {(settings.bankName || settings.bankIban || settings.bankAccountNumber) && (
+            {(data.bank?.bankName || data.bank?.iban || data.bank?.accountNumber) && (
               <View style={{ marginBottom: 4 }}>
-                {settings.bankName && (
+                {data.bank?.bankName && (
                   <View style={{ flexDirection: "row", marginBottom: 1.5 }}>
                     <Text style={{ width: 85, fontSize: fontScale.subtext, color: "#71717a" }}>Bank Name:</Text>
-                    <Text style={{ fontSize: fontScale.subtext, fontWeight: "heavy", color: "#18181b" }}>{settings.bankName}</Text>
+                    <Text style={{ fontSize: fontScale.subtext, fontWeight: "heavy", color: "#18181b" }}>{data.bank?.bankName}</Text>
                   </View>
                 )}
-                {settings.bankAccountName && (
+                {data.bank?.accountName && (
                   <View style={{ flexDirection: "row", marginBottom: 1.5 }}>
                     <Text style={{ width: 85, fontSize: fontScale.subtext, color: "#71717a" }}>Account Name:</Text>
-                    <Text style={{ fontSize: fontScale.subtext, color: "#18181b" }}>{settings.bankAccountName}</Text>
+                    <Text style={{ fontSize: fontScale.subtext, color: "#18181b" }}>{data.bank?.accountName}</Text>
                   </View>
                 )}
-                {settings.bankAccountNumber && (
+                {data.bank?.accountNumber && (
                   <View style={{ flexDirection: "row", marginBottom: 1.5 }}>
                     <Text style={{ width: 85, fontSize: fontScale.subtext, color: "#71717a" }}>Account No:</Text>
-                    <Text style={{ fontSize: fontScale.subtext, color: "#18181b" }}>{settings.bankAccountNumber}</Text>
+                    <Text style={{ fontSize: fontScale.subtext, color: "#18181b" }}>{data.bank?.accountNumber}</Text>
                   </View>
                 )}
-                {settings.bankIban && (
+                {data.bank?.iban && (
                   <View style={{ flexDirection: "row", marginBottom: 1.5 }}>
                     <Text style={{ width: 85, fontSize: fontScale.subtext, color: "#71717a" }}>IBAN:</Text>
-                    <Text style={{ fontSize: fontScale.subtext, fontWeight: "heavy", color: "#18181b" }}>{settings.bankIban}</Text>
+                    <Text style={{ fontSize: fontScale.subtext, fontWeight: "heavy", color: "#18181b" }}>{data.bank?.iban}</Text>
                   </View>
                 )}
-                {settings.bankSwiftBic && (
+                {data.bank?.swiftBic && (
                   <View style={{ flexDirection: "row", marginBottom: 1.5 }}>
                     <Text style={{ width: 85, fontSize: fontScale.subtext, color: "#71717a" }}>SWIFT / BIC:</Text>
-                    <Text style={{ fontSize: fontScale.subtext, color: "#18181b" }}>{settings.bankSwiftBic}</Text>
+                    <Text style={{ fontSize: fontScale.subtext, color: "#18181b" }}>{data.bank?.swiftBic}</Text>
                   </View>
                 )}
               </View>

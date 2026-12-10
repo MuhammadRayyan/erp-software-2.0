@@ -1,3 +1,4 @@
+import { printedBankDetails } from "./bank-details";
 import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, termsSectionsToPlainText, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/accounting/calculations/document-pricing";
 import { getBusinessDb } from "@/core/db/business";
@@ -684,12 +685,14 @@ export function buildDocumentTemplateData(
   let resolvedCompanyEmail: string | undefined = undefined;
   let resolvedCompanyPhone: string | undefined = undefined;
   let resolvedCompanyWebsite: string | undefined = undefined;
+  let accountHolder = businessName;
 
   try {
     const profile = getBusinessProfile(businessId, userId);
     if (profile) {
       if (profile.tradingName || profile.legalName) {
         resolvedCompanyName = profile.tradingName || profile.legalName;
+        accountHolder = profile.legalName || profile.tradingName;
       }
       const addr = [
         profile.addressLine1,
@@ -766,6 +769,7 @@ export function buildDocumentTemplateData(
     foreignDetail,
     customFields: customFields.length ? customFields : undefined,
     status,
+    bank: printedBankDetails(getBusinessDb(businessId, userId).sqlite, documentType, documentId, (sellerFrozen && snapshotSellerName) || accountHolder),
   };
 
   return {

@@ -15,6 +15,16 @@ interface DocumentTemplateLine {
   customFields?: Array<{ name: string; value: string }>;
 }
 
+/** Where to pay, from a bank account in Banking → Accounts (see bank-details.ts). */
+export interface PrintedBankDetails {
+  bankName?: string;
+  /** The account holder: the business's legal name. */
+  accountName?: string;
+  accountNumber?: string;
+  iban: string;
+  swiftBic?: string;
+}
+
 export interface DocumentTemplateData {
   companyName: string;
   companyAddress?: string;
@@ -60,6 +70,7 @@ export interface DocumentTemplateData {
   foreignDetail?: string;
   customFields?: Array<{ name: string; value: string }>;
   status?: string;
+  bank?: PrintedBankDetails;
 }
 
 export interface DocumentTemplateVariant {

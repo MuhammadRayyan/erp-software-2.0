@@ -310,7 +310,8 @@ test("designer (beta): presets print, parts follow the chosen order, hidden part
   assert.match(html(DESIGN_PRESETS.find((p) => p.key === "totals-in-table")!.design), /<tfoot>.*Total/s);
   // Order and hidden parts.
   const design = parseDesign({ ...DESIGN_PRESETS[0].design, order: ["lines", "header"], hidden: ["subject"] });
-  assert.equal(design.order.length, 10);
+  assert.equal(design.order.length, 11);
+  assert.ok(design.hidden.includes("bank"), "bank details start hidden in designs saved before them");
   assert.ok(design.hidden.includes("note"), "a design saved before the note part keeps it hidden");
   // The note: free text the user shows and places anywhere.
   const withNote = parseDesign({ ...DESIGN_PRESETS[0].design, order: ["note", ...DESIGN_PRESETS[0].design.order.filter((k) => k !== "note")], hidden: [], note: { text: "Valid for <30> days", boxed: true } });

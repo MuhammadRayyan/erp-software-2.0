@@ -21,7 +21,7 @@ export default async function NewBankAccountPage({ params, searchParams }: { par
         businessId={businessId}
         currencies={currencies}
         baseCurrency={access.business.currency}
-        initial={{ name: "", accountCode: "", bankName: "", accountNumberMasked: "", iban: "", currencyCode: access.business.currency, ledgerAccountId: "", isCashAccount: isCash, isActive: true }}
+        initial={{ name: "", accountCode: "", bankName: "", accountNumberMasked: "", iban: "", swiftBic: "", currencyCode: access.business.currency, ledgerAccountId: "", isCashAccount: isCash, isActive: true }}
       />
     </div>
   );
