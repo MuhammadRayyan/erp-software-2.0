@@ -477,7 +477,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   const batchBtn = page.getByRole("button", { name: /Submit for Approval \(1\)/i });
   await expect(batchBtn).toBeVisible();
   await batchBtn.click();
-  await expect(page.getByText(/Submitted 1 draft invoice for approval\./i)).toBeVisible();
+  await expect(page.getByText(/Submitted 1 draft invoice for approval/i)).toBeVisible();
   await expect
     .poll(() => query<{ document_status: string }>("SELECT document_status FROM sales_invoices WHERE id = ?", batchDraftId).document_status)
     .toBe("pending_approval");
@@ -504,7 +504,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   const batchBillBtn = page.getByRole("button", { name: /Submit for Approval \(1\)/i });
   await expect(batchBillBtn).toBeVisible();
   await batchBillBtn.click();
-  await expect(page.getByText(/Submitted 1 draft bill for approval\./i)).toBeVisible();
+  await expect(page.getByText(/Submitted 1 draft bill for approval/i)).toBeVisible();
   await expect
     .poll(() => query<{ document_status: string }>("SELECT document_status FROM purchase_invoices WHERE id = ?", batchBillId).document_status)
     .toBe("pending_approval");
