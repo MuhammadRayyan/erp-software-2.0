@@ -100,6 +100,7 @@ function ToggleItem({ label, checked, onToggle }: { label: string; checked: bool
     <DropdownMenuItem
       role="menuitemcheckbox"
       aria-checked={checked}
+      aria-label={label}
       onSelect={(event) => {
         event.preventDefault();
         onToggle();
