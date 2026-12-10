@@ -169,6 +169,67 @@ test("PDF Customization & Letterhead Studio Suite", async (t) => {
     sqlite.prepare("INSERT INTO business_einvoice_settings (id, default_payment_bank_account_id, created_at, updated_at) VALUES ('default', ?, datetime('now'), datetime('now')) ON CONFLICT(id) DO UPDATE SET default_payment_bank_account_id = excluded.default_payment_bank_account_id").run(bankId);
     assert.equal(getDocumentViewData(businessId, userId, "Apex Group LLC", "AED", "sales-invoice", invoiceId).data.bank?.bankName, "First Abu Dhabi Bank");
 
+    // Edge cases the owner tests with real (partial) data; each must print, never fail.
+    const { printedBankDetails } = await import("../../src/modules/document-templates/bank-details");
+    const { renderLayoutDocument } = await import("../../src/modules/document-templates/layout/layout-html");
+    const bankOf = () => getDocumentViewData(businessId, userId, "Apex Group LLC", "AED", "sales-invoice", invoiceId).data.bank;
+    const pdfOk = async () => {
+      const made = await generateDocumentPdf(businessId, userId, "Apex Group LLC", "AED", "sales-invoice", invoiceId);
+      assert.equal(made.pdf.subarray(0, 4).toString(), "%PDF");
+    };
+    const setDefault = (id: string | null) => sqlite.prepare("UPDATE business_einvoice_settings SET default_payment_bank_account_id = ? WHERE id = 'default'").run(id);
+
+    // No e-invoicing default either: the bank account on the main bank ledger prints.
+    setDefault(null);
+    const MAIN_IBAN = "AE460260001015333439101";
+    const MAIN_SHOWN = "AE46 0260 0010 1533 3439 101";
+    const mainLedger = (sqlite.prepare("SELECT default_bank_account_id AS id FROM business_accounting_settings WHERE id = 'default'").get() as { id: string }).id;
+    let mainId = (sqlite.prepare("SELECT id FROM bank_accounts WHERE ledger_account_id = ?").get(mainLedger) as { id: string } | undefined)?.id;
+    if (!mainId) {
+      sqlite.prepare("UPDATE bank_accounts SET ledger_account_id = ? WHERE id = ?").run(mainLedger, bankId);
+      mainId = bankId;
+    }
+    sqlite.prepare("UPDATE bank_accounts SET iban = ?, is_cash_account = 0, is_active = 1 WHERE id = ?").run(MAIN_IBAN, mainId);
+    if (mainId !== bankId) sqlite.prepare("UPDATE bank_accounts SET iban = NULL WHERE id = ?").run(bankId);
+    assert.equal(bankOf()?.iban, MAIN_SHOWN, "main bank account is the last fallback");
+
+    // No bank name, no SWIFT, no account number: IBAN and account name still print.
+    sqlite.prepare("UPDATE bank_accounts SET bank_name = NULL, swift_bic = NULL, account_number_masked = NULL WHERE id = ?").run(mainId);
+    const partial = bankOf();
+    assert.deepEqual(Object.entries(partial ?? {}).filter(([, value]) => value !== undefined).map(([key]) => key).sort(), ["accountName", "iban"]);
+    await pdfOk();
+
+    // The invoice's payment bank account has no IBAN: the next account with one prints.
+    const noIbanId = saveBankAccount(businessId, userId, { name: "No IBAN account", bankName: "Some Bank", currencyCode: "AED" });
+    sqlite.prepare("UPDATE sales_invoices SET payment_bank_account_id = ? WHERE id = ?").run(noIbanId, invoiceId);
+    assert.equal(bankOf()?.iban, MAIN_SHOWN, "an account without an IBAN is skipped");
+
+    // A cash account never prints as bank details.
+    sqlite.prepare("UPDATE bank_accounts SET iban = 'AE070331234567890123456', is_cash_account = 1 WHERE id = ?").run(noIbanId);
+    assert.equal(bankOf()?.iban, MAIN_SHOWN, "a cash account is skipped");
+    sqlite.prepare("UPDATE bank_accounts SET is_cash_account = 0, iban = NULL WHERE id = ?").run(noIbanId);
+
+    // No bank account with an IBAN anywhere: no bank details, and the PDF still prints.
+    sqlite.prepare("UPDATE bank_accounts SET iban = NULL WHERE id = ?").run(mainId);
+    assert.equal(bankOf(), undefined);
+    await pdfOk();
+
+    // Only sales invoices, quotes and orders print where to pay.
+    sqlite.prepare("UPDATE bank_accounts SET iban = ? WHERE id = ?").run(MAIN_IBAN, mainId);
+    for (const type of ["sales-credit-note", "purchase-invoice", "purchase-order", "debit-note", "delivery-note", "goods-receipt", "customer-receipt"]) {
+      assert.equal(printedBankDetails(sqlite, type, null, "X"), undefined, type);
+    }
+    for (const type of ["sales-invoice", "sales-quote", "sales-order"]) assert.equal(printedBankDetails(sqlite, type, null, "X")?.iban, MAIN_SHOWN, type);
+
+    // Blocks/Designer: no bank and no note → a placeholder that never prints; a note alone prints.
+    const current = getDocumentViewData(businessId, userId, "Apex Group LLC", "AED", "sales-invoice", invoiceId);
+    const page = (bank: typeof current.data.bank, note: string) =>
+      renderLayoutDocument({ root: { props: {} }, content: [{ type: "BankDetails", props: { id: "b" } }] }, { data: { ...current.data, bank }, variant: current.variant, settings: { ...current.settings, paymentInstructions: note } });
+    assert.match(page(undefined, ""), /class="l-empty">Bank details/);
+    assert.ok(page(undefined, "Quote the invoice number").includes("Quote the invoice number"));
+    assert.ok(!page(undefined, "Quote the invoice number").includes("IBAN"));
+    assert.ok(page(current.data.bank, "").includes(MAIN_SHOWN));
+
     const result = await generateDocumentPdf(businessId, userId, "Apex Group LLC", "AED", "sales-invoice", invoiceId);
     assert.ok(result.pdf.byteLength > 1000);
     assert.equal(result.pdf.subarray(0, 4).toString(), "%PDF");
