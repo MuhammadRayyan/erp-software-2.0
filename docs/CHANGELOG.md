@@ -4,7 +4,7 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
-## 2026-12-10 (Audit fixes — business v70, system v11–v12; branch feat/audit-fixes)
+## 2026-12-10 (Audit fixes — business v70, system v11–v12; PR #83, deployed 10 Dec 2026)
 
 - **E-invoicing on PINT AE 1.0.5** (mandatory since 3 Dec 2026). Unsent e-invoices are rebuilt as 1.0.5 from their snapshot; sent ones keep their 1.0.4 XML. The image build and CI fail without the validator. Readiness follows the 1.0.5 rules (service accounting code optional, one credit-note reason, seller TRN on 480/81, `CL` dropped → `TL` by v70). Lock triggers also cover terms, subject and the document discount.
 - **Accounting maths**: amounts follow the currency's decimals (3 for BHD/KWD/OMR); reverse-charge and import codes are purchase-only; a document discount's VAT is split without negative line shares; cash-basis P&L counts refunds; the overview trend shows net-negative months; opening balances refuse AR/AP control accounts; sales invoices and credit notes print the legal name.
@@ -16,6 +16,8 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 - **Code**: receipts and supplier payments share one service, customer and supplier statements one statement service.
 - **Safety**: the deep check and `db:verify-schema` report missing or changed triggers; `npm run data:copy` gives a worktree its own dev data; Find & recode no longer changes the tax code of bank transactions.
 - **Verification fixes** (same branch): read-only accounts get readable refusals everywhere and can still remove members, archive or delete; e-invoice jobs keep running when read-only; conversions keep line discounts; goods receipts from foreign-currency orders cost correctly; oversize fixed discounts are refused; statements show one total per currency; system-DB triggers are in the deep check; e-invoices with an earlier send attempt are never rebuilt.
+- **CI**: the browser-test shards fetch the PINT AE validator before their production build (a production build never sends an unvalidated e-invoice).
+- **Owner decisions recorded** (EINVOICING_PLAN §8): D8 e-invoice jobs keep running for read-only accounts; D9 an e-invoice with any earlier send attempt is never rebuilt in a newer version. Toasts bottom-right and one Approve button (DESIGN_SYSTEM).
 
 ## 2026-12-10 (Re-issue an invoice; Duplicate copies custom fields — business schema v69)
 
