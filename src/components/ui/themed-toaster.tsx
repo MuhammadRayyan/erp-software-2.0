@@ -5,13 +5,13 @@ import { useTheme } from "next-themes";
 import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert } from "lucide-react";
 import { Toaster } from "sonner";
 
-// Neutral app surface; the icon and a thin left accent carry the status colour.
+// Neutral app surface; the icon carries the status colour.
 const toasterVars = {
   "--normal-bg": "var(--surface-raised)",
   "--normal-text": "var(--foreground)",
   "--normal-border": "var(--border-strong)",
   "--border-radius": "10px",
-  "--width": "380px",
+  "--width": "340px",
 } as CSSProperties;
 
 export function ThemedToaster() {
@@ -19,12 +19,12 @@ export function ThemedToaster() {
   return (
     <Toaster
       theme={resolvedTheme === "dark" ? "dark" : "light"}
-      // Top centre, below the 56px header (72px keeps the close button off the header too): the empty middle of the page heading. Bottom-right
-      // covered the row "⋯" menus (and bottom-centre would cover list rows); this also stays clear
-      // of the sticky Save bar and the bulk-action bar at the bottom.
-      position="top-center"
-      offset={{ top: 72 }}
-      mobileOffset={{ top: 72, right: 16, left: 16 }}
+      // Bottom-right, the owner's choice. Toasts there can sit over the row "⋯"
+      // menus at the right edge of lists, so they are narrow, have a close
+      // button and success toasts leave after 4 s (lifetimes in src/lib/toast.ts).
+      position="bottom-right"
+      offset={{ bottom: 20, right: 20 }}
+      mobileOffset={{ bottom: 16, right: 16, left: 16 }}
       // A readable list instead of the collapsed card deck that hides older toasts.
       expand
       visibleToasts={4}

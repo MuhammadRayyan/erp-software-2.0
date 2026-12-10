@@ -18,6 +18,8 @@ import { bankTransactionInputSchema, type BankTransactionInput } from "./bank-tr
 import { emirateLabels, emirates, isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
 import { FormSelect } from "@/components/ui/select";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
+import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
 import { Callout } from "@/components/ui/callout";
@@ -46,6 +48,15 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const form = useForm<BankTransactionInput>({ resolver: zodResolver(bankTransactionInputSchema), defaultValues: initial });
   const { register, control, handleSubmit, setError, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
+  // New transactions keep a recoverable draft per bank account; one matched to a statement line starts fresh.
+  const draftRecovery = useFormDraftRecovery({
+    storageKey: `erp-draft:${businessId}:bank-transaction:${initial.bankAccountId}:new`,
+    enabled: !transactionId && !initial.statementLineId,
+    watch: form.watch,
+    reset: form.reset,
+    isDirty,
+    isSubmitSuccessful,
+  });
   const { fields, append, remove } = useFieldArray({ control, name: "lines" });
   const type = useWatch({ control, name: "type" });
   const watchedLines = useWatch({ control, name: "lines" });
@@ -61,7 +72,9 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   }, 0);
   async function save(values: BankTransactionInput) {
     setServerError("");
+    draftRecovery.clearDraft();
     const result = await saveBankTransactionAction(businessId, transactionId ?? null, intent, values);
+    if (result.error || result.fieldErrors) draftRecovery.preserveDraft(values);
     if (result.fieldErrors) {
       const { lines: _lines, ...headerErrors } = result.fieldErrors;
       void _lines;
@@ -74,6 +87,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const availableTaxCodes = taxCodes.filter((tax) => [type === "money_in" ? "sales" : "purchases", "both"].includes(tax.direction) && !isSelfAssessedVatCategory(tax.vatCategory));
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
     {initial.statementLineId && <Callout tone="info">This transaction is linked to an imported statement line. Its direction and total must remain an exact match.</Callout>}
+    <DraftRecoveryBanner hasDraft={draftRecovery.hasDraft} savedAt={draftRecovery.savedAt} onRestore={draftRecovery.restoreDraft} onDiscard={draftRecovery.discardDraft} />
     {serverError && <FormError message={serverError} />}
     <input type="hidden" {...register("statementLineId")} />
     <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Transaction details</h2><div className="mt-5 grid gap-5 md:grid-cols-3">

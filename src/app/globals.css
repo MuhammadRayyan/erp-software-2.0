@@ -413,24 +413,31 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 .erp-reveal { animation: erp-reveal 150ms ease-out; }
 
-/* Toasts: neutral surface; the icon and a thin left accent carry the status. */
+/* Toasts: neutral surface; the icon carries the status. On arrival they grow
+   out of the corner slightly (the `scale` property composes with the transform
+   sonner animates, so its slide and stacking are untouched). */
+@keyframes erp-toast-pop {
+  from { scale: 0.92; }
+  60% { scale: 1.01; }
+  to { scale: 1; }
+}
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"].erp-toast {
   --erp-toast-drop: 0 10px 28px rgb(15 23 42 / 0.12), 0 1px 3px rgb(15 23 42 / 0.06);
-  --erp-toast-accent: transparent;
   padding: 12px 14px;
   gap: 10px;
   align-items: flex-start;
   font-size: 13px;
   line-height: 1.4;
-  box-shadow: inset 3px 0 0 var(--erp-toast-accent), var(--erp-toast-drop);
+  box-shadow: var(--erp-toast-drop);
+  transform-origin: bottom right;
+  animation: erp-toast-pop 260ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 .dark [data-sonner-toaster] [data-sonner-toast][data-styled="true"].erp-toast {
   --erp-toast-drop: 0 12px 32px rgb(0 0 0 / 0.45);
 }
-[data-sonner-toaster] [data-sonner-toast].erp-toast[data-type="success"] { --erp-toast-accent: var(--success); }
-[data-sonner-toaster] [data-sonner-toast].erp-toast[data-type="error"] { --erp-toast-accent: var(--danger); }
-[data-sonner-toaster] [data-sonner-toast].erp-toast[data-type="warning"] { --erp-toast-accent: var(--warning); }
-[data-sonner-toaster] [data-sonner-toast].erp-toast[data-type="info"] { --erp-toast-accent: var(--info); }
+@media (prefers-reduced-motion: reduce) {
+  [data-sonner-toaster] [data-sonner-toast][data-styled="true"].erp-toast { animation: none; }
+}
 [data-sonner-toaster] [data-sonner-toast].erp-toast [data-icon] { margin: 1px 0 0; width: 18px; height: 18px; flex-shrink: 0; }
 [data-sonner-toaster] [data-sonner-toast].erp-toast [data-title] { font-weight: 600; }
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"].erp-toast [data-description] {

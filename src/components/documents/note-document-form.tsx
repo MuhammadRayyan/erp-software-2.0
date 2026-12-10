@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useForm, useWatch, type Control, type UseFormRegister } from "react-hook-form";
+import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
+import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import type { z } from "zod";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
@@ -175,6 +177,15 @@ export function NoteDocumentForm({
   } = form;
   const extras = useDocumentFormExtras(formExtras);
   useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful);
+  // A new note opened from an invoice starts fresh; an empty new note keeps a recoverable draft.
+  const draftRecovery = useFormDraftRecovery({
+    storageKey: `erp-draft:${businessId}:${config.basePath}:new`,
+    enabled: !noteId && !initial[invoiceField] && !initial[partyField],
+    watch: form.watch,
+    reset: form.reset,
+    isDirty,
+    isSubmitSuccessful,
+  });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: true, lines: initial.lines });
@@ -253,7 +264,9 @@ export function NoteDocumentForm({
       setServerError(`"${missing}" is required.`);
       return;
     }
+    draftRecovery.clearDraft();
     const result = await onSave({ ...values, ...extras.payload() }, intent);
+    if (result.fieldErrors || result.error) draftRecovery.preserveDraft(values);
     applyServerFieldErrors(setError, result.fieldErrors);
     const sectionError = sectionServerError(result.fieldErrors);
     if (sectionError) setServerError(sectionError);
@@ -285,6 +298,14 @@ export function NoteDocumentForm({
     <>
     <DocumentWorkspaceLayout
       serverError={serverError}
+      banner={
+        <DraftRecoveryBanner
+          hasDraft={draftRecovery.hasDraft}
+          savedAt={draftRecovery.savedAt}
+          onRestore={draftRecovery.restoreDraft}
+          onDiscard={draftRecovery.discardDraft}
+        />
+      }
       headerTitle={config.headerTitle}
       header={
         <div className="grid gap-4 md:grid-cols-3">

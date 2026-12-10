@@ -118,6 +118,15 @@ export function OverviewSection({ id, className, children }: { id: string; class
   return className ? <div className={className}>{children}</div> : <>{children}</>;
 }
 
+/** Renders its children only while at least one of the cards is shown (e.g. the
+ *  period picker, which only the period-based cards use). */
+export function OverviewCardGate({ ids, children }: { ids: readonly string[]; children: ReactNode }) {
+  const { cards, isCardVisible } = useOverviewVisibility();
+  const present = new Set(cards.map((card) => card.id));
+  if (!ids.some((id) => present.has(id) && isCardVisible(id))) return null;
+  return <>{children}</>;
+}
+
 /** Card visibility for the KPI grid. */
 export function useOverviewCardVisibility() {
   const { isCardVisible } = useOverviewVisibility();

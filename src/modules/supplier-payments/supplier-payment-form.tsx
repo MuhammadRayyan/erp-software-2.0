@@ -61,6 +61,8 @@ export function SupplierPaymentForm({
       rates={rates}
       cancelHref={`/b/${businessId}/purchases/payments`}
       initial={formInitial}
+      // Only an empty new form keeps a recoverable draft; one opened from an invoice starts fresh.
+      draftStorageKey={initial.supplierId || (initial.purchaseInvoiceId || initial.invoiceId) ? null : `erp-draft:${businessId}:supplier-payment:new`}
       onSubmitAction={async (payload, afterSave = "view") => {
         const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
         const result = await createSupplierPaymentAction(

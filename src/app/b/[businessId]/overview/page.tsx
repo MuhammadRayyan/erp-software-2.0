@@ -26,7 +26,7 @@ import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoice
 import { listSentEmails } from "@/modules/email/email-service";
 import { parseMailboxes } from "@/modules/email/email-driver";
 import { KpiCards, type KpiCardData } from "./kpi-cards";
-import { OverviewCustomization, OverviewCustomizeMenu, OverviewSection } from "./overview-customization";
+import { OverviewCustomization, OverviewCardGate, OverviewCustomizeMenu, OverviewSection } from "./overview-customization";
 import { getPayablesDueSummary } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getNextVatReturn, getUnreconciledStatementSummary } from "@/modules/reports/overview-metrics-service";
 import { OverviewControls, type ServerDateRange } from "./overview-controls";
@@ -37,6 +37,8 @@ import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-servi
 import { isNavPathVisible } from "@/components/app-shell/nav-customization";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+/** KPI cards whose value depends on the selected period. */
+const PERIOD_CARD_IDS = ["posted-sales"] as const;
 
 function decodeServerRange(preferences: Record<string, string>): ServerDateRange | undefined {
   const raw = preferences["overview.range"];
@@ -271,22 +273,20 @@ export default async function OverviewPage({
           >
           <div className="space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <OverviewControls from={from} to={to} serverRange={serverRange} businessId={businessId} />
-              <OverviewCustomizeMenu />
+              {/* Only "Posted sales" depends on the period; the picker goes when that card is hidden. */}
+              <OverviewCardGate ids={PERIOD_CARD_IDS}>
+                <OverviewControls from={from} to={to} serverRange={serverRange} businessId={businessId} />
+              </OverviewCardGate>
+              <div className="ml-auto"><OverviewCustomizeMenu /></div>
             </div>
             {pendingApprovals.length > 0 && <OverviewSection id="approvals-banner">
               <Callout tone="warning" icon={ShieldCheck}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="font-medium text-foreground">
-                      {actionableApprovals.length > 0
-                        ? `${actionableApprovals.length} document(s) awaiting your approval`
-                        : `${pendingApprovals.length} submitted document(s) pending approval`}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Review maker-checker submissions before ledger posting or order issuance.
-                    </p>
-                  </div>
+                  <p className="font-medium text-foreground">
+                    {actionableApprovals.length > 0
+                      ? `${actionableApprovals.length} ${actionableApprovals.length === 1 ? "document" : "documents"} awaiting your approval`
+                      : `${pendingApprovals.length} ${pendingApprovals.length === 1 ? "document" : "documents"} pending approval`}
+                  </p>
                   <Button asChild size="sm">
                     <Link href={`/b/${businessId}/approvals`}>
                       Open approval queue <ArrowRight className="size-3.5" />

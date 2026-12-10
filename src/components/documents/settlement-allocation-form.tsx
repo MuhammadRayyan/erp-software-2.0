@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
+import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
+import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { AlertTriangle, CheckCheck, Coins, FileText, RotateCcw, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -77,6 +79,8 @@ export interface SettlementAllocationFormProps {
   rates: DocumentRateOption[];
   initial: SettlementFormValues;
   cancelHref: string;
+  /** Session draft key for a new, empty form; null/undefined turns draft recovery off. */
+  draftStorageKey?: string | null;
   onSubmitAction: (
     payload: SettlementSubmitPayload,
     afterSave?: "view" | "new",
@@ -153,6 +157,7 @@ export function SettlementAllocationForm({
   rates,
   initial,
   cancelHref,
+  draftStorageKey,
   onSubmitAction,
 }: SettlementAllocationFormProps) {
   const router = useRouter();
@@ -266,6 +271,14 @@ export function SettlementAllocationForm({
     formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
   } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
+  const draftRecovery = useFormDraftRecovery({
+    storageKey: draftStorageKey ?? "erp-draft:disabled",
+    enabled: Boolean(draftStorageKey),
+    watch: form.watch,
+    reset: form.reset,
+    isDirty,
+    isSubmitSuccessful,
+  });
 
   const counterpartyId = useWatch({ control, name: "counterpartyId" }) || "";
   const watchedAmount = useWatch({ control, name: "amount" }) || "";
@@ -400,6 +413,7 @@ export function SettlementAllocationForm({
       return;
     }
 
+    draftRecovery.clearDraft();
     const result = await onSubmitAction({
       counterpartyId: values.counterpartyId,
       bankAccountId: values.bankAccountId,
@@ -425,6 +439,7 @@ export function SettlementAllocationForm({
       }
     }
     if (result.error) setServerError(result.error);
+    if (result.error || result.fieldErrors) draftRecovery.preserveDraft(values);
   }
 
   const today = getBusinessTodayIso();
@@ -432,6 +447,12 @@ export function SettlementAllocationForm({
   return (
     <>
     <form onSubmit={handleSubmit((v) => submit(v, "view"), focusFirstInvalidField)} className="space-y-6 pb-8" noValidate>
+      <DraftRecoveryBanner
+        hasDraft={draftRecovery.hasDraft}
+        savedAt={draftRecovery.savedAt}
+        onRestore={draftRecovery.restoreDraft}
+        onDiscard={draftRecovery.discardDraft}
+      />
       {serverError && <FormError message={serverError} />}
 
       <section className="form-section border-b border-border pb-7">
