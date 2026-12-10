@@ -344,6 +344,17 @@ export function createBusiness(
   } catch (error) {
     closeBusinessConnection(directoryKey);
     rmSync(paths.directory, { recursive: true, force: true });
+    // A registry row without its database file would fail every deep check
+    // (and so every deploy). The audit event stays: the attempt happened.
+    try {
+      const system = getSystemSqlite();
+      system.transaction(() => {
+        system.prepare("DELETE FROM business_memberships WHERE business_id = ?").run(id);
+        system.prepare("DELETE FROM businesses WHERE id = ?").run(id);
+      })();
+    } catch (cleanupError) {
+      console.error("[business] could not remove the registry row of a failed create", cleanupError);
+    }
     throw error;
   }
 

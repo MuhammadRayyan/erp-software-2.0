@@ -53,11 +53,11 @@ Automated service/unit tests run in isolated temporary directories via [scripts/
 | `npm run typecheck` | Generate `.next` route types and check `tsconfig.json` |
 | `npm run typecheck:validate` | Isolated validation typecheck (`tsconfig.validate.json` against `.next-validate`) |
 | `npm run lint` | ESLint across source and test trees |
-| `npm run check:permissions` | Static verification that all 202 business command functions enforce RBAC guards, and that every writer of sales invoices/credit notes calls `assertSourceMutable()` |
+| `npm run check:permissions` | Static verification that all 212 business command functions (and that commands behind a view/export guard refuse read-only accounts) enforce RBAC guards, and that every writer of sales invoices/credit notes calls `assertSourceMutable()` |
 | `npm run check:schema` | Migrate a fresh temporary data directory, seed a business, and fail on any drift between the Drizzle schema and SQLite (tables, columns, indexes, UNIQUE constraints, foreign keys); runs in CI |
 | `npm run db:verify-schema` | The same comparison, plus trigger drift, against the databases under `ERP_DATA_DIR` |
 | `npm run data:copy` | In a git worktree: copy the main checkout's dev data into `./data` and point `.env` at it, so a branch's migrations never touch the shared data |
-| `node scripts/einvoicing/fetch-pint-artefacts.mjs` | Download, hash-check and compile the official PINT AE 1.0.4 Schematron (not committed); enables the validator test |
+| `node scripts/einvoicing/fetch-pint-artefacts.mjs` | Download, hash-check and compile the official PINT AE 1.0.5 Schematron (1.0.4 optional, for old documents) (not committed); enables the validator test |
 | `npx tsx --import ./scripts/server-only-node.mjs scripts/einvoicing/migration-report.ts <db>` | Before/after report of migrating a copy of a business database (identity, units, discarded values) |
 | `npx tsx --import ./scripts/server-only-node.mjs scripts/einvoicing/spike-calculation.ts [count]` | Validate generated invoices from the app's calculator against the official Schematron |
 | `NEXT_DIST_DIR=.next-validate npm run build` | Production validation build without overwriting `.next` or mutating `tsconfig.json` |
