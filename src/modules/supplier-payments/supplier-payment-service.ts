@@ -1,21 +1,21 @@
-import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
-import { createSettlement, voidSettlement, applySettlementCredit, postPendingSettlement, revertPendingSettlementToDraft, submitOrPostDraftSettlement, deleteDraftSettlement, type SettlementConfig } from "@/modules/settlement/settlement-service";
-import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
-import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
+import { type SettlementConfig } from "@/modules/settlement/settlement-service";
+import {
+  applySettlementDocumentCredit,
+  createSettlementDocument,
+  deleteDraftSettlementDocument,
+  listSettlementDocuments,
+  listSettlementDocumentsPaginated,
+  postPendingSettlementDocument,
+  revertSettlementDocumentToDraft,
+  submitOrPostDraftSettlementDocument,
+  voidSettlementDocument,
+  type PaginatedSettlementList,
+  type SettlementDocumentDefinition,
+  type SettlementListFilters,
+} from "@/modules/settlement/settlement-document-service";
+import { getBusinessDb } from "@/core/db/business";
 import { postSupplierPayment } from "@/modules/accounting/services/supplier-payment-posting-service";
 import { supplierPaymentInputSchema, type SupplierPaymentInput, type ApplySupplierPaymentCreditInput } from "./supplier-payment-input";
-import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import type { ListSortDir } from "@/lib/list-query-params";
-import {
-  buildCashDocumentWhere,
-  clampPositiveInt,
-  DEFAULT_LIST_PAGE_SIZE,
-  MAX_LIST_PAGE_SIZE,
-  queryCashDocumentSummary,
-  resolveSortSql,
-  type CashDocumentListSummary,
-} from "@/modules/shared/list-query-helpers";
-
 
 export const supplierPaymentConfig: SettlementConfig = {
   partyType: "supplier",
@@ -53,94 +53,49 @@ export const supplierPaymentConfig: SettlementConfig = {
   postSettlement: (sqlite, { number, partyId, ...rest }) => postSupplierPayment(sqlite, { ...rest, paymentNumber: number, supplierId: partyId }),
 };
 
-const paymentConfig = supplierPaymentConfig;
+/** Supplier payments on the shared settlement commands: purchases permissions, payment approvals and activity wording. */
+const supplierPaymentDocument: SettlementDocumentDefinition<SupplierPaymentInput, ApplySupplierPaymentCreditInput> = {
+  settlement: supplierPaymentConfig,
+  module: "purchases",
+  entityType: "supplier_payment",
+  partyKey: "supplierId",
+  recordNoun: "supplier payment",
+  draftNoun: "supplier payment",
+  fallbackNumber: "Payment",
+  parseInput: (input) => {
+    const data = supplierPaymentInputSchema.parse(input);
+    // A single bill may come as `purchaseInvoiceId` (Record Payment sheet) or `invoiceId`.
+    const effectiveInvoiceId = data.purchaseInvoiceId || data.invoiceId;
+    const allocations = data.allocations && data.allocations.length > 0
+      ? data.allocations
+      : effectiveInvoiceId
+      ? [{ invoiceId: effectiveInvoiceId, amount: data.amount }]
+      : [];
+    return { ...data, allocations };
+  },
+  // Not schema-validated (callers pass typed input), as before the commands were shared.
+  parseCreditInput: (data) => ({ paymentId: data.paymentId, documentId: data.invoiceId, amount: data.amount }),
+  list: {
+    tableName: "supplier_payments",
+    docAlias: "sp",
+    numberCol: "payment_number",
+    partyTable: "suppliers",
+    partyAlias: "s",
+    partyFk: "supplier_id",
+    partyNameCol: "supplier_name",
+  },
+};
 
 export function createSupplierPayment(businessId: string, userId: string, input: SupplierPaymentInput) {
-  assertMutationPermission(businessId, userId, "purchases", "create");
-  const data = supplierPaymentInputSchema.parse(input);
-  const context = getBusinessDb(businessId, userId);
-
-  const preCheck = evaluateApprovalRequirement(businessId, userId, "supplier_payment", 0, context.sqlite);
-  if (!preCheck.requiresApproval && !preCheck.ruleEnabled) {
-    assertMutationPermission(businessId, userId, "purchases", "post");
-  }
-
-  const effectiveInvoiceId = data.purchaseInvoiceId || data.invoiceId;
-  const allocations = data.allocations && data.allocations.length > 0
-    ? data.allocations
-    : effectiveInvoiceId
-    ? [{ invoiceId: effectiveInvoiceId, amount: data.amount }]
-    : [];
-
-  const settlementInput = {
-    ...data,
-    allocations,
-  };
-
-  let result!: ReturnType<typeof createSettlement>;
-  context.sqlite.transaction(() => {
-    result = createSettlement(context.sqlite, paymentConfig, settlementInput, userId, {
-      resolveStatus: (baseAmountMinor) => {
-        const evalResult = evaluateApprovalRequirement(
-          businessId,
-          userId,
-          "supplier_payment",
-          baseAmountMinor,
-          context.sqlite,
-        );
-        if (evalResult.requiresApproval) {
-          return "pending_approval";
-        }
-        assertMutationPermission(businessId, userId, "purchases", "post");
-        return "posted";
-      },
-    });
-
-    if (result.documentStatus === "pending_approval") {
-      recordPendingApprovalInTransaction(context.sqlite, {
-        businessId,
-        userId,
-        entityType: "supplier_payment",
-        entityId: result.id,
-        entityNumber: result.paymentNumber,
-        amountMinor: result.amountMinor,
-        baseAmountMinor: result.baseAmountMinor,
-        currencyCode: result.currencyCode,
-        targetIntent: "post",
-      });
-    }
-  }).immediate();
-
-  const paymentNumber = result.paymentNumber || "Payment";
-
-  recordActivity(businessId, {
-    userId,
-    action: result.documentStatus === "pending_approval" ? "created" : "posted",
-    entityType: "supplier_payment",
-    entityId: result.id,
-    entityNumber: paymentNumber,
-    summary:
-      result.documentStatus === "pending_approval"
-        ? `Submitted supplier payment ${paymentNumber} for approval (${data.currencyCode} ${data.amount})`
-        : `Recorded supplier payment ${paymentNumber} for ${data.currencyCode} ${data.amount}`,
-    details: { supplierId: data.supplierId, amount: data.amount, currency: data.currencyCode, status: result.documentStatus },
-  });
-
-  return result;
+  return createSettlementDocument(businessId, userId, supplierPaymentDocument, input);
 }
 
 export function postPendingSupplierPayment(businessId: string, userId: string, paymentId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "post");
-  const context = getBusinessDb(businessId, userId);
-  runImmediateTransaction(context.sqlite, () => {
-    postPendingSettlement(context.sqlite, paymentConfig, paymentId);
-  });
+  postPendingSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId);
 }
 
 export function revertSupplierPaymentToDraft(businessId: string, userId: string, paymentId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "post");
-  const context = getBusinessDb(businessId, userId);
-  revertPendingSettlementToDraft(context.sqlite, paymentConfig, paymentId);
+  revertSettlementDocumentToDraft(businessId, userId, supplierPaymentDocument, paymentId);
 }
 
 export function submitOrPostDraftSupplierPayment(
@@ -149,96 +104,26 @@ export function submitOrPostDraftSupplierPayment(
   paymentId: string,
   intent: "post" | "submit_approval" = "post",
 ) {
-  assertMutationPermission(businessId, userId, "purchases", "edit");
-  const context = getBusinessDb(businessId, userId);
-  const result = runImmediateTransaction(context.sqlite, () => {
-    const submitted = submitOrPostDraftSettlement(
-      context.sqlite,
-      paymentConfig,
-      paymentId,
-      (baseAmountMinor) => {
-        if (intent === "submit_approval") {
-          return "pending_approval";
-        }
-        const evalResult = evaluateApprovalRequirement(
-          businessId,
-          userId,
-          "supplier_payment",
-          baseAmountMinor,
-          context.sqlite,
-        );
-        if (evalResult.requiresApproval) {
-          return "pending_approval";
-        }
-        assertMutationPermission(businessId, userId, "purchases", "post");
-        return "posted";
-      },
-    );
-
-    if (submitted.documentStatus === "pending_approval") {
-      recordPendingApprovalInTransaction(context.sqlite, {
-        businessId,
-        userId,
-        entityType: "supplier_payment",
-        entityId: submitted.id,
-        entityNumber: submitted.paymentNumber,
-        amountMinor: submitted.amountMinor,
-        baseAmountMinor: submitted.baseAmountMinor,
-        currencyCode: submitted.currencyCode,
-        targetIntent: "post",
-      });
-    }
-    return submitted;
-  });
-
-  recordActivity(businessId, {
-    userId,
-    action: result.documentStatus === "pending_approval" ? "updated" : "posted",
-    entityType: "supplier_payment",
-    entityId: result.id,
-    entityNumber: result.paymentNumber,
-    summary:
-      result.documentStatus === "pending_approval"
-        ? `Submitted draft supplier payment ${result.paymentNumber} for approval`
-        : `Posted draft supplier payment ${result.paymentNumber}`,
-    details: { supplierId: result.partyId, status: result.documentStatus },
-  });
-
-  return result;
+  return submitOrPostDraftSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId, intent);
 }
 
 export function deleteDraftSupplierPayment(businessId: string, userId: string, paymentId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "delete");
-  const context = getBusinessDb(businessId, userId);
-  const deleted = runImmediateTransaction(context.sqlite, () =>
-    deleteDraftSettlement(context.sqlite, paymentConfig, paymentId),
-  );
-
-  recordActivity(businessId, {
-    userId,
-    action: "deleted",
-    entityType: "supplier_payment",
-    entityId: deleted.id,
-    entityNumber: deleted.paymentNumber,
-    summary: `Deleted draft supplier payment ${deleted.paymentNumber}`,
-    details: { supplierId: deleted.partyId },
-  });
+  deleteDraftSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId);
 }
 
-export type SupplierPaymentListFilters = {
-  q?: string;
-  status?: string;
-  /** Inclusive lower bound on payment date (YYYY-MM-DD). Invalid values are ignored. */
-  from?: string;
-  /** Inclusive upper bound on payment date (YYYY-MM-DD). Invalid values are ignored. */
-  to?: string;
-  sort?: string;
-  dir?: ListSortDir;
-  /** Maximum rows to return (server-side LIMIT). Used by the paginated list path. */
-  take?: number;
-  /** Number of rows to skip (server-side OFFSET). Used by the paginated list path. */
-  skip?: number;
-};
+export function voidSupplierPayment(businessId: string, userId: string, paymentId: string) {
+  voidSettlementDocument(businessId, userId, supplierPaymentDocument, paymentId);
+}
+
+export function applySupplierPaymentCredit(
+  businessId: string,
+  userId: string,
+  data: ApplySupplierPaymentCreditInput,
+) {
+  return applySettlementDocumentCredit(businessId, userId, supplierPaymentDocument, data);
+}
+
+export type SupplierPaymentListFilters = SettlementListFilters;
 
 export type SupplierPaymentListRow = {
   id: string;
@@ -261,26 +146,7 @@ export type SupplierPaymentListRow = {
  * Paginated supplier-payment list result. The rows slice contains just the
  * rows for the requested page; `total` is the filtered count across matching rows.
  */
-export type PaginatedSupplierPayments = {
-  rows: SupplierPaymentListRow[];
-  total: number;
-  summary: CashDocumentListSummary;
-  /** 1-indexed page number actually returned (clamped to the last valid page). */
-  page: number;
-  /** Rows per page that were requested. */
-  pageSize: number;
-  /** Total number of pages computed from `total` / `pageSize`. */
-  totalPages: number;
-};
-
-const SUPPLIER_PAYMENT_QUERY_CFG = {
-  tableName: "supplier_payments",
-  docAlias: "sp",
-  numberCol: "payment_number",
-  partyTable: "suppliers",
-  partyAlias: "s",
-  partyFk: "supplier_id",
-} as const;
+export type PaginatedSupplierPayments = PaginatedSettlementList<SupplierPaymentListRow>;
 
 /**
  * Paginated list of supplier payments with SQL search, status/date filtering,
@@ -291,48 +157,11 @@ export function listSupplierPaymentsPaginated(
   userId: string,
   filters: SupplierPaymentListFilters & { page?: number; pageSize?: number } = {},
 ): PaginatedSupplierPayments {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const page = clampPositiveInt(filters.page, 1, Number.MAX_SAFE_INTEGER);
-  const pageSize = clampPositiveInt(filters.pageSize, DEFAULT_LIST_PAGE_SIZE, MAX_LIST_PAGE_SIZE);
-  const summary = queryCashDocumentSummary(sqlite, filters, SUPPLIER_PAYMENT_QUERY_CFG);
-  const total = summary.filteredTotal;
-  const maxPage = Math.max(1, Math.ceil(total / pageSize));
-  const effectivePage = Math.min(page, maxPage);
-  const offset = (effectivePage - 1) * pageSize;
-  const rows = listAllSupplierPayments(businessId, userId, { ...filters, take: pageSize, skip: offset });
-  return { rows, total, summary, page: effectivePage, pageSize, totalPages: maxPage };
+  return listSettlementDocumentsPaginated<SupplierPaymentListRow>(businessId, userId, supplierPaymentDocument, filters);
 }
 
 export function listAllSupplierPayments(businessId: string, userId: string, filters?: SupplierPaymentListFilters): SupplierPaymentListRow[] {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const { where, values } = buildCashDocumentWhere(filters, SUPPLIER_PAYMENT_QUERY_CFG);
-  const sortColumns: Record<string, string> = {
-    payment_number: "sp.payment_number",
-    supplier_name: "s.name",
-    date: "sp.date",
-    bank_account_name: "a.name",
-    reference: "COALESCE(sp.reference, '')",
-    amount_minor: "sp.amount_minor",
-    base_amount_minor: "sp.base_amount_minor",
-    document_status: "sp.document_status",
-  };
-  const orderByClause = resolveSortSql(filters?.sort, filters?.dir, sortColumns, "sp.date DESC, sp.created_at DESC, sp.id DESC");
-  const limitClause = filters?.take !== undefined && Number.isFinite(filters.take) && filters.take >= 0 ? `LIMIT ${Math.floor(filters.take)}` : "";
-  const offsetClause = filters?.skip !== undefined && Number.isFinite(filters.skip) && filters.skip >= 0 ? `OFFSET ${Math.floor(filters.skip)}` : "";
-  const pagination = `${limitClause} ${offsetClause}`.trim();
-  return sqlite.prepare(`
-    SELECT sp.id, sp.payment_number, sp.date, sp.amount_minor, sp.base_amount_minor,
-      sp.currency_code, cur.minor_unit AS currency_minor_unit, sp.reference,
-      sp.document_status, sp.created_at, s.id AS supplier_id, s.name AS supplier_name,
-      a.id AS bank_account_id, COALESCE((SELECT ba.name FROM bank_accounts ba WHERE ba.ledger_account_id = a.id AND ba.is_active = 1 ORDER BY ba.name LIMIT 1), a.name) AS bank_account_name
-    FROM supplier_payments sp
-    INNER JOIN suppliers s ON s.id = sp.supplier_id
-    INNER JOIN accounts a ON a.id = sp.bank_account_id
-    INNER JOIN currencies cur ON cur.code = sp.currency_code
-    ${where}
-    ORDER BY ${orderByClause}
-    ${pagination}
-  `).all(...values) as SupplierPaymentListRow[];
+  return listSettlementDocuments<SupplierPaymentListRow>(businessId, userId, supplierPaymentDocument, filters);
 }
 
 type SupplierPaymentDetailRecord = {
@@ -419,28 +248,6 @@ export function getSupplierPayment(
   return { payment: detailRecord, allocations, journals };
 }
 
-export function voidSupplierPayment(businessId: string, userId: string, paymentId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "delete");
-  const context = getBusinessDb(businessId, userId);
-  const payment = context.sqlite
-    .prepare("SELECT payment_number, supplier_id FROM supplier_payments WHERE id = ?")
-    .get(paymentId) as { payment_number: string; supplier_id: string } | undefined;
-
-  context.sqlite.transaction(() => {
-    voidSettlement(context.sqlite, paymentConfig, paymentId);
-  }).immediate();
-
-  recordActivity(businessId, {
-    userId,
-    action: "voided",
-    entityType: "supplier_payment",
-    entityId: paymentId,
-    entityNumber: payment?.payment_number ?? null,
-    summary: `Voided supplier payment ${payment?.payment_number || paymentId}`,
-    details: { supplierId: payment?.supplier_id },
-  });
-}
-
 export type SupplierUnallocatedPrepayment = {
   paymentId: string;
   paymentNumber: string;
@@ -492,28 +299,6 @@ export function getSupplierUnallocatedCredit(
       unallocatedAmountMinor: Math.max(0, r.amount_minor - r.total_allocated_minor),
     }))
     .filter((r) => r.unallocatedAmountMinor > 0);
-}
-
-export function applySupplierPaymentCredit(
-  businessId: string,
-  userId: string,
-  data: ApplySupplierPaymentCreditInput,
-) {
-  assertMutationPermission(businessId, userId, "purchases", "post");
-  const context = getBusinessDb(businessId, userId);
-  let result!: ReturnType<typeof applySettlementCredit>;
-  context.sqlite.transaction(() => {
-    result = applySettlementCredit(
-      context.sqlite,
-      paymentConfig,
-      {
-        paymentId: data.paymentId,
-        documentId: data.invoiceId,
-        amount: data.amount,
-      },
-    );
-  }).immediate();
-  return result;
 }
 
 export function listSupplierPayments(

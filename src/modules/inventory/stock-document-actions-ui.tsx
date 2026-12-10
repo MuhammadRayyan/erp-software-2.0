@@ -138,7 +138,7 @@ export function StockDocumentViewActions({
       <DialogRoot open={!!confirm} onOpenChange={(open) => !open && setConfirm(null)}>
         <DialogContent>
           <DialogTitle>{confirm === "void" ? `Void ${number}?` : `Delete ${number}?`}</DialogTitle>
-          <DialogDescription>{confirm === "void" ? text.voidDescription : "This permanently removes the non-posting draft."}</DialogDescription>
+          <DialogDescription>{confirm === "void" ? text.voidDescription : "This permanently removes the draft."}</DialogDescription>
           {error && <FormError message={error} />}
           <div className="mt-5 flex justify-end gap-2">
             <Button press variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>

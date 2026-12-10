@@ -116,6 +116,7 @@ test.describe("Sprint 2 browser verification", () => {
     expect(invoiceId && invoiceId !== "new").toBeTruthy();
 
     const batchResp = await page.request.post(`/api/businesses/${f.businessId}/documents/sales-invoice/batch-pdf`, {
+      headers: { origin: new URL(page.url()).origin },
       data: { documentIds: [invoiceId, invoiceId] },
     });
     expect(batchResp.status()).toBe(200);

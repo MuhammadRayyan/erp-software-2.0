@@ -114,7 +114,7 @@ export function ChequeForm({
       setError(result.error ?? "");
       return;
     }
-    toast.success(pdcId ? "Cheque saved." : "Cheque registered.");
+    toast.success(pdcId ? "Cheque saved" : "Cheque registered");
     router.push(`/b/${businessId}/banking/pdcs/${result.id}`);
   }
 
@@ -135,10 +135,10 @@ export function ChequeForm({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="pdc-direction" required>Direction</Label>
+          <Label htmlFor="pdc-direction" required>Received or issued</Label>
           <Select
             id="pdc-direction"
-            ariaLabel="Direction"
+            ariaLabel="Received or issued"
             value={direction}
             onValueChange={(v) => changeDirection(v as PdcDirection)}
             options={[

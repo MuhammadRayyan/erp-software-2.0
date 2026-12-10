@@ -30,7 +30,7 @@ export default async function CreditNotesPage({
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Sales credit notes" description="Customer credits applied to posted sales invoices.">
+      <PageHeader title="Sales credit notes">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/credit-notes/new`}>
             <Plus className="size-4" /> New credit note

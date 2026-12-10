@@ -29,7 +29,7 @@ export const purchaseInvoiceInputSchema = z.object({
   projectId: projectIdField,
   supplierInvoiceNumber: z.string().trim().min(1, "Enter the supplier invoice number").max(100),
   invoiceDate: z.iso.date("Enter a valid invoice date"),
-  taxDate: z.union([z.literal(""), z.iso.date("Enter a valid VAT tax date")]).optional().default(""),
+  taxDate: z.union([z.literal(""), z.iso.date("Enter a valid tax date")]).optional().default(""),
   amountsIncludeTax: amountsIncludeTaxSchema,
   ...documentDiscountShape,
   ...documentSectionsShape,

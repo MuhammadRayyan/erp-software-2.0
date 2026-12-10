@@ -64,25 +64,25 @@ export function SalesOrderViewActions({
         label: "Close order",
         description: "The order remains available for history.",
         run: () => closeSalesOrderAction(businessId, orderId),
-        success: "Sales order closed.",
+        success: "Sales order closed",
       } : undefined}
       cancel={status === "draft" || status === "active" ? {
         label: "Cancel order",
         description: "The order will be retained as cancelled.",
         run: () => cancelSalesOrderAction(businessId, orderId),
-        success: "Sales order cancelled.",
+        success: "Sales order cancelled",
       } : undefined}
       deleteDraft={status === "draft" ? {
         description: "This permanently removes the draft sales order.",
         run: () => deleteSalesOrderAction(businessId, orderId),
-        success: "Draft sales order deleted.",
+        success: "Draft sales order deleted",
       } : undefined}
       issue={status === "draft" && canApprove ? {
         label: "Activate order",
         icon: CheckCircle2,
         permission: "approve",
         run: () => issueSalesOrderAction(businessId, orderId),
-        success: () => "Sales order activated.",
+        success: () => "Sales order activated",
       } : undefined}
       // Only the current, issued revision can be revised, and only while nothing is made from it yet.
       revise={(status === "active" || status === "completed") && !linkedInvoice && canCreate ? {
@@ -90,7 +90,7 @@ export function SalesOrderViewActions({
           const result = await createSalesOrderRevisionAction(businessId, orderId);
           return { error: result.error, id: result.orderId };
         },
-        success: "New order revision created.",
+        success: "New order revision created",
       } : undefined}
       makeCurrent={status === "superseded" && canEdit && canApprove ? () => makeSalesOrderRevisionCurrentAction(businessId, orderId) : undefined}
       extraButtons={showShip ? (
@@ -107,7 +107,7 @@ export function SalesOrderViewActions({
           const result = await convertSalesOrderToInvoiceAction(businessId, orderId);
           return { error: result.error, href: result.invoiceId ? `${b}/sales/invoices/${result.invoiceId}` : undefined };
         },
-        success: "Sales invoice created.",
+        success: "Sales invoice created",
       } : undefined}
     />
   );

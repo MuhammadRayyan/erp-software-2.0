@@ -34,6 +34,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     name: "Payroll Test Admin",
     email: `${testUserId}@example.com`,
     emailVerified: true,
+    isTenantAdmin: true,
     createdAt: new Date(),
     updatedAt: new Date(),
   }).run();

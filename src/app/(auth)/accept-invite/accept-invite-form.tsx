@@ -6,6 +6,7 @@ import { ArrowRight, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { InfoTip } from "@/components/ui/info-tip";
 import { PasswordInput } from "@/components/ui/password-input";
 import { FormError } from "@/components/form-error";
 import { completeInvitationAction } from "./actions";
@@ -33,7 +34,7 @@ export function AcceptInviteForm({
     setError("");
 
     if (!name.trim() || name.trim().length < 2) {
-      setError("Please enter your full name (at least 2 characters).");
+      setError("Enter your full name (at least 2 characters).");
       return;
     }
     if (!password || password.length < 8) {
@@ -100,19 +101,20 @@ export function AcceptInviteForm({
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Sarah Jenkins"
           autoFocus
           required
         />
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="password">Choose password</Label>
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor="password">Password</Label>
+          <InfoTip label="About password">At least 8 characters.</InfoTip>
+        </div>
         <PasswordInput
           id="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="Minimum 8 characters"
           required
         />
       </div>
@@ -123,7 +125,6 @@ export function AcceptInviteForm({
           id="confirmPassword"
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
-          placeholder="Repeat your password"
           required
         />
       </div>

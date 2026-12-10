@@ -60,7 +60,7 @@ export default async function FindAndRecodePage({
   return (
     <div className="page-container space-y-6">
       <BackLink href={`/b/${businessId}/accounting/journal`}>Journal entries</BackLink>
-      <PageHeader title="Find & recode" description="Search transaction lines across sales invoices, purchase bills, bank entries, and journals to bulk reclassify GL accounts, tax codes, or projects." />
+      <PageHeader title="Find & recode" />
 
       <FindAndRecodeView
         businessId={businessId}

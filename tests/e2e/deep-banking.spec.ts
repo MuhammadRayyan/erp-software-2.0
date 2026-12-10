@@ -23,7 +23,7 @@ test.describe('Deep Banking Testing', () => {
     await page.getByLabel(/amount/i).fill('500.00');
     await page.getByRole('button', { name: /post transfer/i }).click();
     
-    await expect(page.getByText('Bank Transfer posted').first()).toBeVisible();
+    await expect(page.getByText('Transfer posted').first()).toBeVisible();
     await expect(page.getByText('Posted').first()).toBeVisible();
 
     // 3. Perform a manual receipt (Money In)
@@ -35,7 +35,7 @@ test.describe('Deep Banking Testing', () => {
     await selectComboboxOption(page, page.locator('#type'), 'money_in');
     await page.locator('input#description').fill('Initial deposit');
     await page.locator('input[name="lines.0.description"]').fill('Line deposit');
-    await selectComboboxByIndex(page, page.getByLabel('Line 1 counter account', { exact: true }), 1);
+    await selectComboboxByIndex(page, page.getByLabel('Line 1 account', { exact: true }), 1);
     await page.locator('input[name="lines.0.amount"]').fill('1000.00');
     await page.getByRole('button', { name: /post transaction/i }).click();
     
@@ -50,7 +50,7 @@ test.describe('Deep Banking Testing', () => {
     await selectComboboxOption(page, page.locator('#type'), 'money_out');
     await page.locator('input#description').fill('Office supplies');
     await page.locator('input[name="lines.0.description"]').fill('Line supplies');
-    await selectComboboxByIndex(page, page.getByLabel('Line 1 counter account', { exact: true }), 2);
+    await selectComboboxByIndex(page, page.getByLabel('Line 1 account', { exact: true }), 2);
     await page.locator('input[name="lines.0.amount"]').fill('100.00');
     await page.getByRole('button', { name: /post transaction/i }).click();
     

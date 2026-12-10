@@ -100,7 +100,7 @@ export function PlatformEmailForm({
     setSaving(false);
     if (result.error) return toast.error(result.error);
     setSmtpPass("");
-    toast.success("Platform email saved.");
+    toast.success("Platform email saved");
     router.refresh();
   }
 
@@ -116,7 +116,6 @@ export function PlatformEmailForm({
   return (
     <AdminSection
       title="Platform email"
-      description="Sends account invites and password resets, and is used by businesses that haven't connected their own email."
       actions={<Badge tone={status.tone}>{status.label}</Badge>}
     >
       <div className="space-y-5">

@@ -10,7 +10,7 @@ const CONFIG: NoteDocumentViewConfig = {
   basePath: "/sales/credit-notes",
   documentType: "Credit note",
   noun: "Credit note",
-  voidDescription: "This retains the credit note and creates a balanced reversing journal entry. A credit note with refund allocations cannot be voided.",
+  voidDescription: "The credit note is kept and an opposite entry cancels it. A credit note with refunds can't be voided.",
 };
 
 export function CreditNoteViewActions({

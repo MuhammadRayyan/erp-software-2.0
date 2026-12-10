@@ -3,7 +3,7 @@ import { journalSourceHref, journalSourceLabel } from "@/modules/accounting/jour
 import { sumMinorRatios } from "@/modules/accounting/calculations/money";
 import { getGeneralLedger } from "./report-service";
 import { getVatTransactionDetail } from "@/modules/tax/vat-report-service";
-import { emirateLabels, type Emirate } from "@/modules/tax/uae-vat-config";
+import { emirateLabels, vatReportBuckets, type Emirate } from "@/modules/tax/uae-vat-config";
 import { validIsoDate } from "@/core/dates";
 
 type DrilldownRow = {
@@ -91,10 +91,10 @@ export function getReportDrilldown(
     if (dateTo) qs.set("dateTo", dateTo);
 
     return {
-      title: `${account.name} — Ledger Drill-Down`,
-      subtitle: `${dateFrom || "Beginning"} to ${dateTo || "Present"} · Accrual GL`,
+      title: account.name,
+      subtitle: `${dateFrom || "Start"} to ${dateTo || "today"}`,
       fullReportHref: `/b/${businessId}/reports/general-ledger?${qs.toString()}`,
-      fullReportLabel: "Open in General Ledger",
+      fullReportLabel: "Open in general ledger",
       openingBalanceMinor,
       totalNetMinor: rows.reduce((sum, r) => sum + r.netMinor, 0),
       rows,
@@ -152,7 +152,7 @@ export function getReportDrilldown(
         sourceLabel: journalSourceLabel(r.source_type),
         sourceHref: journalSourceHref(businessId, r.source_type, r.source_id),
         journalHref: `/b/${businessId}/accounting/journal/${r.journal_entry_id}`,
-        partyOrAccount: r.reference || "Direct Cash Entry",
+        partyOrAccount: r.reference || "Cash entry",
         description: r.description,
         debitMinor: r.debit_minor,
         creditMinor: r.credit_minor,
@@ -206,7 +206,7 @@ export function getReportDrilldown(
           date: first.date,
           documentNumber: first.receipt_number,
           sourceType: "receipt",
-          sourceLabel: "Receipt Allocation",
+          sourceLabel: "Receipt",
           sourceHref: `/b/${businessId}/sales/receipts/${first.receipt_id}`,
           journalHref: null,
           partyOrAccount: first.customer_name,
@@ -263,7 +263,7 @@ export function getReportDrilldown(
           date: first.date,
           documentNumber: first.payment_number,
           sourceType: "supplier_payment",
-          sourceLabel: "Supplier Payment Allocation",
+          sourceLabel: "Supplier payment",
           sourceHref: `/b/${businessId}/purchases/payments/${first.payment_id}`,
           journalHref: null,
           partyOrAccount: first.supplier_name,
@@ -283,10 +283,10 @@ export function getReportDrilldown(
     if (dateTo) qs.set("dateTo", dateTo);
 
     return {
-      title: `${account.name} — Cash Basis Drill-Down`,
-      subtitle: `${dateFrom || "Beginning"} to ${dateTo || "Present"} · Recognized upon payment`,
+      title: `${account.name} (cash basis)`,
+      subtitle: `${dateFrom || "Start"} to ${dateTo || "today"} · counted when paid`,
       fullReportHref: `/b/${businessId}/reports/general-ledger?${qs.toString()}`,
-      fullReportLabel: "Open in General Ledger",
+      fullReportLabel: "Open in general ledger",
       totalNetMinor: rows.reduce((sum, r) => sum + r.netMinor, 0),
       rows,
     };
@@ -335,10 +335,10 @@ export function getReportDrilldown(
     }));
 
     return {
-      title: "Retained Earnings (Current Period Net Income)",
-      subtitle: `Posted Income & Expense activity through ${to === "9999-12-31" ? "Present" : to}`,
+      title: "Retained earnings (profit for the period)",
+      subtitle: `Income and expenses up to ${to === "9999-12-31" ? "today" : to}`,
       fullReportHref: `/b/${businessId}/reports/profit-loss${dateTo ? `?dateTo=${dateTo}` : ""}`,
-      fullReportLabel: "Open Profit & Loss",
+      fullReportLabel: "Open profit & loss",
       totalNetMinor: rows.reduce((sum, r) => sum + r.netMinor, 0),
       rows,
     };
@@ -381,20 +381,20 @@ export function getReportDrilldown(
     }
 
     const label = params.emirate
-      ? `Standard Sales — ${emirateLabels[params.emirate as Emirate] ?? params.emirate}`
+      ? `Standard-rated sales — ${emirateLabels[params.emirate as Emirate] ?? params.emirate}`
       : params.bucket
-      ? `VAT Box — ${params.bucket.replaceAll("_", " ")}`
-      : "VAT Transactions";
+      ? (vatReportBuckets.find((bucket) => bucket.id === params.bucket)?.label ?? params.bucket.replaceAll("_", " "))
+      : "VAT transactions";
 
     return {
       title: label,
-      subtitle: `${rows.length} posted tax entry line(s)`,
+      subtitle: `${rows.length} VAT line(s)`,
       fullReportHref: `/b/${businessId}/reports/vat-transactions?${qs.toString()}`,
-      fullReportLabel: "Open VAT Transaction Detail",
+      fullReportLabel: "Open VAT transaction detail",
       totalNetMinor: rows.reduce((sum, r) => sum + r.netMinor, 0),
       rows,
     };
   }
 
-  throw new Error("Invalid drill-down parameters.");
+  throw new Error("This breakdown could not be loaded.");
 }

@@ -200,7 +200,7 @@ export default async function BalanceSheetReportPage({
     <div className="page-container max-w-6xl">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
 
-      <PageHeader title="Balance sheet" description="Assets, liabilities, and equity with comparative dates and ledger drill-down.">
+      <PageHeader title="Balance sheet">
         <div className="flex flex-wrap items-center gap-2">
           <SavedReportToolbar
             businessId={businessId}
@@ -262,7 +262,7 @@ export default async function BalanceSheetReportPage({
               {renderVarianceCells(totalAssets)}
             </tr>
             <tr>
-              <td className="pt-2 text-lg font-bold">Total Liabilities &amp; Equity</td>
+              <td className="pt-2 text-lg font-bold">Total liabilities &amp; equity</td>
               {totalLiabilitiesAndEquity.map((val, idx) => (
                 <td key={idx} className="money pt-2 text-right text-lg font-bold">
                   {formatMoney(val, access.business.currency)}

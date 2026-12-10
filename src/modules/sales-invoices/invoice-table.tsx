@@ -77,11 +77,11 @@ const CONFIG: InvoiceListTableConfig = {
   statusFilterLabel: (token) => filterLabels[token] ?? token,
   payment: { kind: "receipt", label: "Record receipt" },
   totals: { totalLabel: "Total invoiced", balanceLabel: "Balance due", overdueValue: (count) => `${count} overdue` },
-  postedToast: (count) => `Posted ${count} draft ${count === 1 ? "invoice" : "invoices"} to the general ledger.`,
+  postedToast: (count) => `Posted ${count} ${count === 1 ? "invoice" : "invoices"}.`,
   voidDialog: {
     title: "Void selected invoices",
     description:
-      "Posted invoices among the selection will have their general ledger entries and tax records reversed. Drafts are not affected (delete them separately). Invoices with payment allocations cannot be voided.",
+      "Posted invoices are kept and their amounts are reversed. Drafts are not affected; delete them separately. Invoices with payments against them cannot be voided.",
     confirmLabel: "Void invoices",
     itemLabel: "invoices",
   },

@@ -5,7 +5,7 @@ import { deleteGoodsReceipt, saveGoodsReceipt, voidGoodsReceipt, type InventoryD
 import { saveStockDocumentAction, stockDocumentCommandAction } from "@/modules/documents/engine/document-action-helpers";
 
 const target = (businessId: string) => ({
-  label: "Goods Receipt",
+  label: "goods receipt",
   basePath: `/b/${businessId}/purchases/goods-receipts`,
   schema: goodsReceiptInputSchema,
 });

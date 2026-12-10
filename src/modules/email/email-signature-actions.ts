@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
-import { requireApiAuth } from "@/core/auth/api-auth";
+import { requireActionAuth } from "@/core/auth/api-auth";
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { saveBusinessSignature, saveEmailStyle, savePersonalSignature } from "./email-signature-service";
 
@@ -12,8 +12,7 @@ export type SaveSignatureResult = ActionResult<{ signatureHtml: string | null }>
 
 /** Business signature: anyone who can edit settings. */
 export async function saveBusinessSignatureAction(businessId: string, html: unknown): Promise<SaveSignatureResult> {
-  const req = new Request("http://localhost/api/dummy", { method: "POST" });
-  const { session, error } = await requireApiAuth(req, { businessId, module: "settings", action: "edit" });
+  const { session, error } = await requireActionAuth({ businessId, module: "settings", action: "edit" });
   if (error || !session) return { error: "You don't have permission to change the business signature." };
   const parsed = signatureSchema.safeParse(html);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid signature." };
@@ -28,8 +27,7 @@ export async function saveBusinessSignatureAction(businessId: string, html: unkn
 
 /** Personal signature: every member of the business can set their own. */
 export async function savePersonalSignatureAction(businessId: string, html: unknown): Promise<SaveSignatureResult> {
-  const req = new Request("http://localhost/api/dummy", { method: "POST" });
-  const { session, error } = await requireApiAuth(req, { businessId });
+  const { session, error } = await requireActionAuth({ businessId });
   if (error || !session) return { error: "Sign in again to change your signature." };
   const parsed = signatureSchema.safeParse(html);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid signature." };
@@ -47,8 +45,7 @@ export async function saveEmailStyleAction(
   businessId: string,
   style: unknown,
 ): Promise<ActionResult<{ style: "plain" | "branded" }>> {
-  const req = new Request("http://localhost/api/dummy", { method: "POST" });
-  const { session, error } = await requireApiAuth(req, { businessId, module: "settings", action: "edit" });
+  const { session, error } = await requireActionAuth({ businessId, module: "settings", action: "edit" });
   if (error || !session) return { error: "You don't have permission to change the email style." };
   const parsed = z.enum(["plain", "branded"]).safeParse(style);
   if (!parsed.success) return { error: "Choose plain or branded." };

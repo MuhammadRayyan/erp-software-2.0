@@ -21,12 +21,12 @@ export async function createCustomFieldAction(
   businessId: string,
   input: unknown,
 ): Promise<CustomFieldActionResult> {
-  const { user } = await requirePermission(businessId, "settings", "edit");
-  const parsed = customFieldDefinitionSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: "Check the custom field entries.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
-  }
   try {
+    const { user } = await requirePermission(businessId, "settings", "edit");
+    const parsed = customFieldDefinitionSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: "Check the custom field entries.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
+    }
     createCustomFieldDefinition(businessId, user.id, parsed.data);
   } catch (error) {
     return { error: actionErrorMessage(error, "The custom field could not be created.") };
@@ -40,12 +40,12 @@ export async function updateCustomFieldAction(
   definitionId: string,
   input: unknown,
 ): Promise<CustomFieldActionResult> {
-  const { user } = await requirePermission(businessId, "settings", "edit");
-  const parsed = customFieldDefinitionSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: "Check the custom field entries.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
-  }
   try {
+    const { user } = await requirePermission(businessId, "settings", "edit");
+    const parsed = customFieldDefinitionSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: "Check the custom field entries.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
+    }
     updateCustomFieldDefinition(businessId, user.id, definitionId, parsed.data);
   } catch (error) {
     return { error: actionErrorMessage(error, "The custom field could not be updated.") };
@@ -58,8 +58,8 @@ export async function deleteCustomFieldAction(
   businessId: string,
   definitionId: string,
 ): Promise<CustomFieldActionResult> {
-  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    const { user } = await requirePermission(businessId, "settings", "edit");
     deleteCustomFieldDefinition(businessId, user.id, definitionId);
   } catch (error) {
     return { error: actionErrorMessage(error, "The custom field could not be deleted.") };
@@ -73,8 +73,8 @@ export async function moveCustomFieldAction(
   definitionId: string,
   direction: "up" | "down",
 ): Promise<CustomFieldActionResult> {
-  const { user } = await requirePermission(businessId, "settings", "edit");
   try {
+    const { user } = await requirePermission(businessId, "settings", "edit");
     moveCustomFieldDefinition(businessId, user.id, definitionId, direction);
   } catch (error) {
     return { error: actionErrorMessage(error, "The custom field could not be moved.") };

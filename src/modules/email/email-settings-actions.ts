@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
-import { requireApiAuth } from "@/core/auth/api-auth";
+import { requireActionAuth } from "@/core/auth/api-auth";
 import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
 import { actionErrorMessage } from "@/lib/action-result";
 import {
@@ -48,8 +48,7 @@ const sendTestEmailSchema = z.object({
 });
 
 export async function saveEmailSettingsAction(businessId: string, input: unknown) {
-  const req = new Request("http://localhost/api/dummy", { method: "POST" });
-  const { session, access, error: authError } = await requireApiAuth(req, {
+  const { session, access, error: authError } = await requireActionAuth({
     businessId,
     module: "settings",
   });
@@ -87,8 +86,7 @@ export async function saveEmailSettingsAction(businessId: string, input: unknown
 }
 
 export async function sendTestEmailAction(businessId: string, input: unknown) {
-  const req = new Request("http://localhost/api/dummy", { method: "POST" });
-  const { session, access, error: authError } = await requireApiAuth(req, {
+  const { session, access, error: authError } = await requireActionAuth({
     businessId,
     module: "settings",
   });

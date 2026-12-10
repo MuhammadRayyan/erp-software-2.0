@@ -6,7 +6,7 @@ import test from "node:test";
 
 // Property test (plan 6.3): random invoices and credit notes go through the
 // real posting path (calculator → snapshot → XML) and the official PINT AE
-// 1.0.4 Schematron. EINVOICE_PROPERTY_COUNT raises the number of documents
+// 1.0.5 Schematron. EINVOICE_PROPERTY_COUNT raises the number of documents
 // (default 30; the Phase 0 spike used 250).
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-einv-property-")),
@@ -21,11 +21,11 @@ const { createInvoice } = await import("../../src/modules/sales-invoices/invoice
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { saveEInvoiceSettings } = await import("../../src/modules/einvoicing/settings-service");
 const { getEInvoiceDocumentBySource, parseValidation } = await import("../../src/modules/einvoicing/outbox/document-service");
-const { validatePintAe104, pintAe104ArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/v1.0.4/validator");
+const { validatePintAe, pintArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/validator");
 
 const COUNT = Number(process.env.EINVOICE_PROPERTY_COUNT ?? 30);
 
-test("random documents through the posting path pass the official Schematron", { skip: !pintAe104ArtefactsAvailable() && "PINT AE artefacts not fetched" }, async () => {
+test("random documents through the posting path pass the official Schematron", { skip: !pintArtefactsAvailable("1.0.5") && "PINT AE 1.0.5 artefacts not fetched" }, async () => {
   const seeded = await seedDemoData();
   const businessId = seeded.business.id;
   const adminId = seeded.admin.id;
@@ -82,7 +82,7 @@ test("random documents through the posting path pass the official Schematron", {
         failures.push(`#${n} ${kind}: ${row.status} ${JSON.stringify(parseValidation(row.validation_json).readiness.filter((i) => i.severity === "error"))}`);
         continue;
       }
-      const fatal = validatePintAe104(row.xml_payload!).issues.filter((issue) => issue.flag === "fatal");
+      const fatal = validatePintAe(row.specification_version, row.xml_payload!).issues.filter((issue) => issue.flag === "fatal");
       if (fatal.length) failures.push(`#${n} ${kind} (${size} lines, inclusive=${amountsIncludeTax}): ${fatal.slice(0, 3).map((i) => i.ruleId).join(", ")}`);
     }
   }

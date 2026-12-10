@@ -10,7 +10,7 @@ const CONFIG: NoteDocumentViewConfig = {
   basePath: "/purchases/debit-notes",
   documentType: "Debit note",
   noun: "Debit note",
-  voidDescription: "This retains the debit note and creates a balanced reversing journal entry.",
+  voidDescription: "The debit note is kept and an opposite entry cancels it.",
 };
 
 export function DebitNoteViewActions({

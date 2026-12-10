@@ -187,6 +187,7 @@ All tabular interfaces across the application must use one of three canonical pa
 ### Toasts
 
 - Import `toast` from `@/lib/toast`, not `sonner` (lint enforces this). It sets lifetimes per type (success 4 s, info 5 s, warning 8 s, error 10 s, 10 s minimum with an action) and replaces an identical toast already on screen instead of stacking a copy.
-- Toasts are a readable list (`expand`), top-centre just under the header (clear of row "⋯" menus at the right, the sticky footer and the bulk-action bar), on the normal surface with a coloured icon and thin left accent; no full red or green fills.
+- Toasts are a readable list (`expand`), **bottom-right** (owner's choice, 10 Dec 2026), 340 px wide, on the normal surface with a coloured icon and no coloured edge or fill; they grow out of the corner slightly on arrival (off with reduced motion). Success toasts leave after 4 s because they can sit over the last row "⋯" menus. Short confirmations have no trailing full stop ("Receipt posted").
+- Approving a submitted document is one button everywhere: **Approve** (the queue and the document banner); rejecting asks for a reason.
 - One toast per operation: give long jobs a fixed `id` and go loading → success/error under it; put details (failed documents, links) in `description`, not the title.
 - Prefer inline errors for form validation; use toasts for the outcome of an action.

@@ -7,10 +7,9 @@ import { requireModule } from "@/core/permissions/require-module";
 import { getExpenseAccountOptions } from "@/modules/accounting/services/account-service";
 import { getAccountingSettings } from "@/modules/accounting/services/accounting-settings-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
-import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
-import { getPurchaseInvoice, listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
-import { getDebitableBillAmount } from "@/modules/debit-notes/debit-note-service";
+import { debitNoteLinesFromBill } from "@/modules/documents/engine/document-prefill";
+import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
+import { debitableSourceBill, getDebitableBillAmount } from "@/modules/debit-notes/debit-note-service";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { DebitNoteForm } from "@/modules/debit-notes/debit-note-form";
@@ -34,7 +33,7 @@ export default async function NewDebitNotePage({
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const formDefaults = getFormDefaults(businessId, user.id, "debit-note");
 
-  const sourceInvoice = query.invoiceId ? getPurchaseInvoice(businessId, user.id, query.invoiceId) : null;
+  const sourceInvoice = debitableSourceBill(businessId, user.id, query.invoiceId);
   const suppliers = listActiveSuppliers(businessId, user.id);
   const expenseAccounts = getExpenseAccountOptions(businessId, user.id);
   const taxCodes = getActiveTaxCodes(businessId, user.id).filter(
@@ -42,7 +41,7 @@ export default async function NewDebitNotePage({
   );
   const settings = getAccountingSettings(businessId, user.id);
   const projects = listProjectOptions(businessId, user.id);
-  const allInvoices = listPurchaseInvoices(businessId, user.id);
+  const allInvoices = listPurchaseInvoices(businessId, user.id, { status: "document:posted" });
   // Paid bills can be debited too: the part above the open balance becomes supplier credit.
   const eligibleInvoices = allInvoices
     .filter((inv) => inv.document_status === "posted")
@@ -77,16 +76,7 @@ export default async function NewDebitNotePage({
     settings.defaultPurchaseExpenseAccountId;
 
   const lines = sourceInvoice?.lines.length
-    ? sourceInvoice.lines.map((line) => ({
-        description: line.description,
-        quantity: quantityMicrosToInput(line.quantityMicros),
-        unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
-        discountType: "none" as const,
-        discountValue: "0",
-        expenseAccountId: line.expenseAccountId ?? defaultExpenseAccountId,
-        taxCodeId: line.taxCodeId ?? defaultTaxCode?.id ?? "",
-        projectId: line.projectId ?? "",
-      }))
+    ? debitNoteLinesFromBill(sourceInvoice.lines, sourceInvoice.invoice.currencyCode, documentMinorUnit, defaultExpenseAccountId ?? "", defaultTaxCode?.id ?? "")
     : [
         {
           description: "",
@@ -150,7 +140,7 @@ export default async function NewDebitNotePage({
               (documentCurrency === access.business.currency ? "Base" : "")),
             supplierId: selectedSupplierId,
             projectId: selectedProject?.id ?? "",
-            purchaseInvoiceId: query.invoiceId ?? "",
+            purchaseInvoiceId: sourceInvoice?.invoice.id ?? "",
             amountsIncludeTax: sourceInvoice ? Boolean(sourceInvoice.invoice.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
             ...documentDiscountInputOf(sourceInvoice?.invoice),
             date: today,

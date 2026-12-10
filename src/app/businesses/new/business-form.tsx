@@ -72,7 +72,7 @@ export function BusinessForm() {
     <form onSubmit={handleSubmit(submit, focusFirstInvalidField)} className="space-y-7" noValidate>
       {serverError && <FormError message={serverError} />}
       <section className="border-b border-border pb-7">
-        <h2 className="text-base font-semibold">Business details</h2><p className="mt-1 text-sm text-muted-foreground">Only the name is needed now. Everything can be changed later in Settings.</p>
+        <h2 className="text-base font-semibold">Business details</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="name" required>Business name</Label><Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
           <div className="space-y-1.5"><Label htmlFor="country">Country</Label><FormSelect searchable control={control} name="country" id="country" ariaLabel="Country" options={COUNTRY_OPTIONS} /></div>
@@ -91,15 +91,12 @@ export function BusinessForm() {
           aria-expanded={showDetails}
           className="flex w-full items-center justify-between text-left"
         >
-          <span>
-            <span className="block text-base font-semibold">Address and VAT <span className="text-sm font-normal text-muted-foreground">(optional)</span></span>
-            <span className="mt-1 block text-sm text-muted-foreground">Add them now to skip two setup steps, or later in Settings.</span>
-          </span>
+          <span className="block text-base font-semibold">Address and VAT <span className="text-sm font-normal text-muted-foreground">(optional)</span></span>
           <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", showDetails && "rotate-180")} />
         </button>
         {showDetails ? (
           <div className="mt-5 grid gap-5 sm:grid-cols-2">
-            <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="addressLine1">Address</Label><Input id="addressLine1" placeholder="Building, street" {...register("addressLine1")} /></div>
+            <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="addressLine1">Address</Label><Input id="addressLine1" {...register("addressLine1")} /></div>
             <div className="space-y-1.5"><Label htmlFor="city">City</Label><Input id="city" {...register("city")} /></div>
             <div className="space-y-1.5"><Label htmlFor="emirate" required={vatStatus === "yes"}>Emirate</Label><FormSelect control={control} name="emirate" id="emirate" ariaLabel="Emirate" options={EMIRATE_OPTIONS} ariaDescribedBy={errors.emirate ? fieldErrorId("emirate") : undefined} /><FieldError name="emirate" message={errors.emirate?.message} /></div>
             <div className="space-y-2 sm:col-span-2">

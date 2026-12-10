@@ -73,7 +73,7 @@ export function EmailStylePicker({
     setStyle(next);
     startTransition(async () => {
       const res = await saveEmailStyleAction(businessId, next);
-      if (!res.error) toast.success(next === "plain" ? "Emails will look like normal messages." : "Emails will use the branded layout.");
+      if (!res.error) toast.success(next === "plain" ? "Emails will look like normal messages" : "Emails will use the branded layout");
       else {
         setStyle(previous);
         toast.error("Email style not changed.", { description: res.error });

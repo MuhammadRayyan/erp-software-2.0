@@ -57,7 +57,10 @@ function validateHistory(
   const newestApplied = rows.at(-1)?.version ?? -1;
   if (newestApplied > latestVersion) {
     throw new Error(
-      `${label} schema version ${newestApplied} is newer than this application understands (${latestVersion}).`,
+      `${label} schema version ${newestApplied} is newer than this application understands (${latestVersion}).`
+        + (process.env.NODE_ENV === "production"
+          ? ""
+          : " A newer branch migrated this data: switch to that branch, restore a backup, or give each worktree its own data copy (npm run data:copy)."),
     );
   }
 

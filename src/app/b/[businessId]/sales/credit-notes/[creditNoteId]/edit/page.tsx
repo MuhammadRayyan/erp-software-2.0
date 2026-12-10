@@ -5,6 +5,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
 import { getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
+import { salesTaxCodesForEdit } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { CreditNoteForm } from "@/modules/sales-credit-notes/credit-note-form";
@@ -25,12 +26,12 @@ export default async function EditCreditNotePage({ params }: { params: Promise<{
   if (!record || record.note.documentStatus === "void") notFound();
   const lineFields = getLineCustomFieldsForForm(businessId, user.id, "sales_credit_note_line", record.lines.map((line) => line.id));
   const customers = listCustomers(businessId, user.id);
-  const invoices = listInvoices(businessId, user.id)
+  const invoices = listInvoices(businessId, user.id, { status: "document:posted" })
     .filter((invoice) => invoice.documentStatus === "posted")
     .map((invoice) => ({ ...invoice, balanceMinor: getCreditableInvoiceAmount(businessId, user.id, invoice.id, invoice.id === record.note.sourceInvoiceId ? creditNoteId : undefined) }))
     .filter((invoice) => invoice.balanceMinor > 0 || invoice.id === record.note.sourceInvoiceId);
   const accounts = getSalesAccountOptions(businessId, user.id);
-  const taxes = getActiveTaxCodes(businessId, user.id).filter((code) => code.vatCategory && ["sales", "both"].includes(code.direction));
+  const taxes = salesTaxCodesForEdit(getActiveTaxCodes(businessId, user.id), record.lines.map((line) => line.taxCodeId));
   const projects = listProjectOptions(businessId, user.id);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const minorUnits = new Map(currencySettings.currencies.map((currency) => [currency.code, currency.minor_unit]));

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { MIGRATION_TABLE, createHistoryTable, runMigrations, type SqliteMigration } from "./migrations/runner";
 import { BUSINESS_BASELINE_HISTORY, BUSINESS_BASELINE_SQL, BUSINESS_BASELINE_VERSION } from "./business-baseline.generated";
@@ -177,6 +178,94 @@ function migrateTemplateBankDetails(sqlite: Database.Database) {
   }
 }
 
+/**
+ * v70: PINT AE 1.0.5 (released 2026-11-17, supersedes 1.0.4).
+ *
+ * - The buyer legal registration type `CL` is no longer accepted (ibr-183-ae,
+ *   Change 18). It was offered as "Commercial licence (buyer only)", the same
+ *   document as a commercial/trade licence, so stored CL becomes TL; every
+ *   change is recorded in data_migration_log (nothing else is dropped).
+ * - The e-invoicing settings record the release new documents are built with.
+ * - The e-invoice lock triggers also cover the source fields the e-invoice
+ *   carries that the v53 triggers missed: payment terms (IBT-020), subject
+ *   (IBT-022) and the discount on the total (IBG-20) on the header and lines.
+ * - Unsent e-invoices built under 1.0.4 get a validate job, which regenerates
+ *   them as 1.0.5 from their frozen snapshot (outbox upgradeStaleSpecification).
+ *   Sent ones keep their stored XML.
+ */
+const V70_INVOICE_LOCK_COLUMNS =
+  "invoice_number, customer_id, invoice_date, tax_date, supply_emirate, due_date, reference, document_status, subtotal_minor, tax_minor, total_minor, " +
+  "currency_code, exchange_rate_to_base, base_subtotal_minor, base_tax_minor, base_total_minor, amounts_include_tax, payment_means_code, payment_bank_account_id, " +
+  "einvoice_transaction_flags_json, calculation_version, seller_legal_name, seller_trn, seller_address, customer_legal_name, customer_trn, customer_address, " +
+  "terms, subject, document_discount_type, document_discount_value, document_discount_minor";
+const V70_CREDIT_NOTE_LOCK_COLUMNS =
+  "credit_note_number, customer_id, source_invoice_id, date, tax_date, supply_emirate, reference, reason, document_status, subtotal_minor, tax_minor, total_minor, " +
+  "currency_code, exchange_rate_to_base, base_subtotal_minor, base_tax_minor, base_total_minor, amounts_include_tax, einvoice_reason_code, " +
+  "einvoice_transaction_flags_json, calculation_version, seller_legal_name, seller_trn, seller_address, customer_legal_name, customer_trn, customer_address, " +
+  "terms, document_discount_type, document_discount_value, document_discount_minor";
+const V70_LINE_LOCK_COLUMNS =
+  "description, quantity_micros, unit_price_minor, tax_code_id, item_id, unit_id, net_amount_minor, tax_amount_minor, gross_amount_minor, discount_type, discount_value, position, " +
+  "document_discount_net_minor, document_discount_tax_minor, document_discount_gross_minor";
+const V70_LOCK_MESSAGE = "This document has been submitted as an e-invoice and cannot be changed. Issue a credit note instead.";
+const V70_PINT_AE_VERSION = "1.0.5";
+
+export function migratePintAe105(sqlite: Database.Database) {
+  const now = new Date().toISOString();
+  const log = sqlite.prepare(`
+    INSERT INTO data_migration_log (migration_version, entity_type, entity_id, field, kept_value, dropped_value, note, created_at)
+    VALUES (70, ?, ?, 'legal_registration_type', 'TL', ?, ?, ?)
+  `);
+  for (const [table, entityType] of [["customers", "customer"], ["suppliers", "supplier"]] as const) {
+    const rows = sqlite.prepare(`SELECT id, legal_registration_type AS type FROM ${table} WHERE UPPER(TRIM(legal_registration_type)) = 'CL'`).all() as { id: string; type: string }[];
+    const update = sqlite.prepare(`UPDATE ${table} SET legal_registration_type = 'TL', updated_at = ? WHERE id = ?`);
+    for (const row of rows) {
+      update.run(now, row.id);
+      log.run(entityType, row.id, row.type, "PINT AE 1.0.5 no longer accepts registration type CL (ibr-183-ae); commercial licence recorded as TL. Check the licensing authority.", now);
+    }
+  }
+
+  sqlite.prepare("UPDATE business_einvoice_settings SET specification_version = ?, updated_at = ? WHERE specification_version <> ?").run(V70_PINT_AE_VERSION, now, V70_PINT_AE_VERSION);
+
+  const lockedWhen = (sourceType: string, idExpression: string) =>
+    `WHEN EXISTS (SELECT 1 FROM einvoice_documents d WHERE d.source_type = '${sourceType}' AND d.source_id = ${idExpression} AND d.status IN ('Submitting', 'Submitted', 'Accepted'))`;
+  sqlite.exec(`
+    DROP TRIGGER IF EXISTS sales_invoices_einvoice_locked_update;
+    CREATE TRIGGER sales_invoices_einvoice_locked_update
+      BEFORE UPDATE OF ${V70_INVOICE_LOCK_COLUMNS} ON sales_invoices
+      ${lockedWhen("sales_invoice", "OLD.id")}
+      BEGIN SELECT RAISE(ABORT, '${V70_LOCK_MESSAGE}'); END;
+    DROP TRIGGER IF EXISTS sales_credit_notes_einvoice_locked_update;
+    CREATE TRIGGER sales_credit_notes_einvoice_locked_update
+      BEFORE UPDATE OF ${V70_CREDIT_NOTE_LOCK_COLUMNS} ON sales_credit_notes
+      ${lockedWhen("sales_credit_note", "OLD.id")}
+      BEGIN SELECT RAISE(ABORT, '${V70_LOCK_MESSAGE}'); END;
+    DROP TRIGGER IF EXISTS sales_invoice_lines_einvoice_locked_update;
+    CREATE TRIGGER sales_invoice_lines_einvoice_locked_update
+      BEFORE UPDATE OF ${V70_LINE_LOCK_COLUMNS}, invoice_id ON sales_invoice_lines
+      ${lockedWhen("sales_invoice", "OLD.invoice_id")}
+      BEGIN SELECT RAISE(ABORT, '${V70_LOCK_MESSAGE}'); END;
+    DROP TRIGGER IF EXISTS sales_credit_note_lines_einvoice_locked_update;
+    CREATE TRIGGER sales_credit_note_lines_einvoice_locked_update
+      BEFORE UPDATE OF ${V70_LINE_LOCK_COLUMNS}, credit_note_id ON sales_credit_note_lines
+      ${lockedWhen("sales_credit_note", "OLD.credit_note_id")}
+      BEGIN SELECT RAISE(ABORT, '${V70_LOCK_MESSAGE}'); END;
+  `);
+
+  const stale = sqlite.prepare(`
+    SELECT id FROM einvoice_documents
+    WHERE specification_version <> ? AND canonical_json IS NOT NULL
+      AND (status IN ('NeedsData', 'Ready', 'Queued') OR (status = 'Rejected' AND rejection_stage = 'provider'))
+  `).all(V70_PINT_AE_VERSION) as { id: string }[];
+  const live = sqlite.prepare("SELECT 1 FROM background_jobs WHERE kind = 'einvoice.validate' AND dedupe_key = ? AND status IN ('pending', 'running', 'failed')");
+  const enqueue = sqlite.prepare(`
+    INSERT INTO background_jobs (id, kind, payload_json, dedupe_key, status, run_at, max_attempts, created_at, updated_at)
+    VALUES (?, 'einvoice.validate', ?, ?, 'pending', ?, 8, ?, ?)
+  `);
+  for (const { id } of stale) {
+    if (!live.get(id)) enqueue.run(randomUUID(), JSON.stringify({ documentId: id }), id, now, now, now);
+  }
+}
+
 export const businessMigrations = [
   ...BUSINESS_BASELINE_HISTORY.filter(([version]) => version <= SQUASHED_THROUGH).map(([version, name]) => ({ version, name, up: olderThanBaseline(version) })),
   {
@@ -218,6 +307,11 @@ export const businessMigrations = [
       if (!columns.some((column) => column.name === "replaces_invoice_id")) sqlite.exec("ALTER TABLE sales_invoices ADD COLUMN replaces_invoice_id TEXT");
       sqlite.exec("CREATE INDEX IF NOT EXISTS sales_invoices_replaces_idx ON sales_invoices (replaces_invoice_id) WHERE replaces_invoice_id IS NOT NULL");
     },
+  },
+  {
+    version: 70,
+    name: "pint_ae_1_0_5",
+    up: migratePintAe105,
   },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];

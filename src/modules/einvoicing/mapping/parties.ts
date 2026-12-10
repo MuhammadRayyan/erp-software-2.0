@@ -3,12 +3,11 @@ import { emiratePintCode } from "@/modules/einvoicing/domain/codelists/emirates"
 import { endpointFromTrn, UAE_ENDPOINT_SCHEME } from "@/modules/einvoicing/domain/codelists";
 import type { CanonicalAddress, CanonicalBuyer, CanonicalParty } from "@/modules/einvoicing/domain/canonical";
 import type { EInvoiceSettings } from "@/modules/einvoicing/settings-service";
+import { cleanIdentifier, cleanText } from "@/modules/einvoicing/domain/text";
 import { normalizeTrnInput } from "@/modules/tax/trn-validation";
 
-const clean = (value: string | null | undefined) => {
-  const trimmed = (value ?? "").trim();
-  return trimmed ? trimmed : null;
-};
+/** Single-line text as the e-invoice carries it: XML-illegal characters removed, whitespace collapsed, invisible-only values blank. */
+const clean = (value: string | null | undefined) => cleanText(value);
 
 function address(input: {
   line1: string | null; line2: string | null; city: string | null; subdivision: string | null; postalCode: string | null; countryCode: string | null;
@@ -33,11 +32,11 @@ export function readSellerParty(sqlite: Database.Database, settings: EInvoiceSet
     FROM business_profile WHERE id = 'default'
   `).get() as Record<string, string | null> | undefined;
   const tax = sqlite.prepare("SELECT trn, vat_registered FROM business_tax_settings WHERE id = 'default'").get() as { trn: string | null; vat_registered: number } | undefined;
-  const trn = clean(normalizeTrnInput(tax?.trn)) ;
+  const trn = cleanIdentifier(normalizeTrnInput(tax?.trn));
   const legalName = clean(profile?.legal_name) ?? clean(profile?.trading_name) ?? "";
   const tradingName = clean(profile?.trading_name);
-  const endpointId = clean(settings.endpointIdentifier) ?? endpointFromTrn(trn);
-  const registrationId = clean(profile?.company_registration_number);
+  const endpointId = cleanIdentifier(settings.endpointIdentifier) ?? endpointFromTrn(trn);
+  const registrationId = cleanIdentifier(profile?.company_registration_number);
   return {
     legalName,
     tradingName: tradingName && tradingName !== legalName ? tradingName : null,
@@ -45,7 +44,7 @@ export function readSellerParty(sqlite: Database.Database, settings: EInvoiceSet
     endpoint: endpointId ? { scheme: UAE_ENDPOINT_SCHEME, id: endpointId } : null,
     identifier: null,
     legalRegistration: registrationId
-      ? { id: registrationId, type: clean(settings.legalRegistrationType), authority: clean(settings.legalRegistrationAuthority) }
+      ? { id: registrationId, type: cleanIdentifier(settings.legalRegistrationType)?.toUpperCase() ?? null, authority: clean(settings.legalRegistrationAuthority) }
       : null,
     address: address({
       line1: profile?.address_line_1 ?? null,
@@ -79,12 +78,12 @@ export function readBuyerParty(sqlite: Database.Database, customerId: string): (
 }
 
 export function buyerFromCustomerRow(row: CustomerRow): CanonicalBuyer & { buyerReference: string | null } {
-  const trn = clean(normalizeTrnInput(row.trn));
+  const trn = cleanIdentifier(normalizeTrnInput(row.trn));
   const legalName = clean(row.name) ?? "";
-  const override = clean(row.electronic_address);
+  const override = cleanIdentifier(row.electronic_address);
   const endpointId = override ?? endpointFromTrn(trn);
-  const scheme = override ? clean(row.electronic_address_scheme) ?? UAE_ENDPOINT_SCHEME : UAE_ENDPOINT_SCHEME;
-  const registrationId = clean(row.legal_registration_identifier);
+  const scheme = override ? cleanIdentifier(row.electronic_address_scheme) ?? UAE_ENDPOINT_SCHEME : UAE_ENDPOINT_SCHEME;
+  const registrationId = cleanIdentifier(row.legal_registration_identifier);
   const tradingName = clean(row.name);
   return {
     customerId: row.id,
@@ -95,7 +94,7 @@ export function buyerFromCustomerRow(row: CustomerRow): CanonicalBuyer & { buyer
     // Without a TRN the buyer is identified by its registration number (ibr-135-ae).
     identifier: trn ? null : registrationId,
     legalRegistration: registrationId
-      ? { id: registrationId, type: clean(row.legal_registration_type), authority: clean(row.legal_registration_authority) }
+      ? { id: registrationId, type: cleanIdentifier(row.legal_registration_type)?.toUpperCase() ?? null, authority: clean(row.legal_registration_authority) }
       : null,
     address: address({
       line1: row.address_line_1, line2: row.address_line_2, city: row.city,

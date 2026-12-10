@@ -27,7 +27,7 @@ export default async function TaxSettingsPage({ params }: { params: Promise<{ bu
         <div className="space-y-5">
           {settings.taxLockDate && (
             <Callout tone="warning">
-              VAT-affecting transactions are locked through <strong>{settings.taxLockDate}</strong>.
+              VAT transactions are locked up to <strong>{settings.taxLockDate}</strong>.
             </Callout>
           )}
           <TaxSettingsForm

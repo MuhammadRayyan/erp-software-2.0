@@ -294,6 +294,7 @@ test("Granular Capabilities, Sub-Permissions & Extensibility Suite", async (t) =
     const salesRepEmail = `salesrep.${randomUUID().slice(0, 6)}@acme.local`;
 
     // 1. Invite a standard user with restricted sales permissions: view + create only (no post/approve, no delete)
+    // Link mode: the setup link comes back to the admin (send mode only emails it).
     const inviteRes = await inviteBusinessUser(businessId, adminUserId, {
       email: salesRepEmail,
       role: "standard",
@@ -301,6 +302,7 @@ test("Granular Capabilities, Sub-Permissions & Extensibility Suite", async (t) =
         sales: ["view", "create"],
         reports: ["view"],
       },
+      sendEmail: false,
     });
 
     assert.ok(inviteRes.inviteUrl);

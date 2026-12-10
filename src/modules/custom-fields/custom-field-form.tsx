@@ -22,14 +22,14 @@ import { InfoTip } from "@/components/ui/info-tip";
 const entityTypeLabels: Record<CustomFieldEntityType, string> = {
   customer: "Customers",
   supplier: "Suppliers",
-  sales_invoice: "Sales invoices (header)",
-  sales_quote: "Sales quotes (header)",
-  sales_order: "Sales orders (header)",
-  sales_credit_note: "Credit notes (header)",
-  purchase_quote: "Purchase quotes (header)",
-  purchase_order: "Purchase orders (header)",
-  purchase_invoice: "Purchase invoices (header)",
-  debit_note: "Debit notes (header)",
+  sales_invoice: "Sales invoices",
+  sales_quote: "Sales quotes",
+  sales_order: "Sales orders",
+  sales_credit_note: "Credit notes",
+  purchase_quote: "Purchase quotes",
+  purchase_order: "Purchase orders",
+  purchase_invoice: "Purchase invoices",
+  debit_note: "Debit notes",
   sales_invoice_line: "Sales invoice lines",
   sales_quote_line: "Sales quote lines",
   sales_order_line: "Sales order lines",
@@ -93,8 +93,8 @@ const lineGroups: CustomFieldEntityType[] = [
 ];
 
 const ENTITY_TYPE_OPTIONS = [
-  ...headerGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Parties & document headers" })),
-  ...lineGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Document line items" })),
+  ...headerGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Customers, suppliers and documents" })),
+  ...lineGroups.map((et) => ({ value: et, label: entityTypeLabels[et], description: "Document lines" })),
 ];
 
 const FIELD_TYPE_OPTIONS = [
@@ -159,7 +159,7 @@ export function CustomFieldsManager({
     setErrors(result.fieldErrors ?? {});
     if (result.error) return setServerError(result.error);
     setEditing(undefined);
-    toast.success(editing ? "Custom field updated." : "Custom field created.");
+    toast.success(editing ? "Custom field updated" : "Custom field created");
     router.refresh();
   }
 
@@ -178,7 +178,7 @@ export function CustomFieldsManager({
     setDeletePending(false);
     if (result.error) return toast.error(result.error);
     setDeleting(null);
-    toast.success("Custom field deleted.");
+    toast.success("Custom field deleted");
     router.refresh();
   }
 
@@ -195,8 +195,8 @@ export function CustomFieldsManager({
           value={scopeTab}
           onValueChange={setScopeTab}
           options={[
-            { value: "header", label: `Header & party fields (${headerCount})` },
-            { value: "line", label: `Line item fields (${lineCount})` },
+            { value: "header", label: `Main fields (${headerCount})` },
+            { value: "line", label: `Line fields (${lineCount})` },
           ]}
         />
         <Button permission="edit" onClick={() => open()}>
@@ -290,11 +290,8 @@ export function CustomFieldsManager({
       </div>
 
       <DialogRoot open={editing !== undefined} onOpenChange={(isOpen) => !isOpen && setEditing(undefined)}>
-        <DialogContent>
+        <DialogContent aria-describedby={undefined}>
           <DialogTitle>{editing ? "Edit custom field" : "New custom field"}</DialogTitle>
-          <DialogDescription>
-            Configure header or line-item custom fields and control whether they print on customer/supplier PDFs.
-          </DialogDescription>
           <div className="mt-5 space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
@@ -308,7 +305,7 @@ export function CustomFieldsManager({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="custom-field-name" required>Name</Label>
-              <Input id="custom-field-name" value={values.name} onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))} {...fieldErrorProps("name", errors.name)} placeholder="e.g. Serial Number / Batch / Delivery Ref" />
+              <Input id="custom-field-name" value={values.name} onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))} {...fieldErrorProps("name", errors.name)} />
               {errors.name && <p className="field-error">{errors.name[0]}</p>}
             </div>
             {values.fieldType === "select" && (

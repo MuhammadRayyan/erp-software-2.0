@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import {
   directionAllows,
+  SELF_ASSESSED_ON_SALES_ERROR,
   isSelfAssessedVatCategory,
   emirates,
   type Emirate,
@@ -125,6 +126,9 @@ export function replaceTaxEntries(
     }
     if (!directionAllows(code.direction, document.direction)) {
       throw new Error(`Tax code ${code.name} cannot be used for ${document.direction}.`);
+    }
+    if (document.direction === "sales" && isSelfAssessedVatCategory(code.vat_category)) {
+      throw new Error(SELF_ASSESSED_ON_SALES_ERROR);
     }
     if (document.direction === "sales" && code.vat_category === "standard" && !supplyEmirate) {
       if (settings?.vat_registered) {

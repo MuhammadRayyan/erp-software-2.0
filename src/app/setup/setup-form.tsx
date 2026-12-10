@@ -23,7 +23,7 @@ export function SetupForm({ initialKey = "" }: { initialKey?: string }) {
           <Label htmlFor="setupKey" className="flex items-center gap-1.5 font-medium">
           <KeyRound className="size-3.5 text-primary" /> Setup key
         </Label>
-          <InfoTip label="About the setup key">The one-time key set on the server (SETUP_KEY). It proves you are allowed to set up this installation.</InfoTip>
+          <InfoTip label="About the setup key">The one-time key set on the server (SETUP_KEY). Paste it here to prove you are allowed to set up this installation.</InfoTip>
         </div>
         <Input
           id="setupKey"
@@ -31,7 +31,6 @@ export function SetupForm({ initialKey = "" }: { initialKey?: string }) {
           type="text"
           value={setupKey}
           onChange={(e) => setSetupKey(e.target.value)}
-          placeholder="Paste server SETUP_KEY"
           className="font-mono text-xs"
           required
         />
@@ -39,13 +38,12 @@ export function SetupForm({ initialKey = "" }: { initialKey?: string }) {
 
       <div className="space-y-1.5">
         <Label htmlFor="name" className="flex items-center gap-1.5 font-medium">
-          <UserRound className="size-3.5 text-muted-foreground" /> Super admin full name
+          <UserRound className="size-3.5 text-muted-foreground" /> Full name
         </Label>
         <Input
           id="name"
           name="name"
           type="text"
-          placeholder="e.g. Master Administrator"
           autoComplete="name"
           required
         />
@@ -53,35 +51,36 @@ export function SetupForm({ initialKey = "" }: { initialKey?: string }) {
 
       <div className="space-y-1.5">
         <Label htmlFor="email" className="flex items-center gap-1.5 font-medium">
-          <Mail className="size-3.5 text-muted-foreground" /> Super admin email
+          <Mail className="size-3.5 text-muted-foreground" /> Email
         </Label>
         <Input
           id="email"
           name="email"
           type="email"
-          placeholder="admin@yourcompany.com"
           autoComplete="email"
           required
         />
         <p className="text-[11px] text-muted-foreground">
-          This account will hold platform-level root credentials and cannot be deleted.
+          This becomes the platform owner account. It can’t be deleted.
         </p>
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="password" className="font-medium">Password (min. 8 characters)</Label>
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor="password" className="font-medium">Password</Label>
+          <InfoTip label="About password">At least 8 characters.</InfoTip>
+        </div>
         <PasswordInput
           id="password"
           name="password"
           autoComplete="new-password"
-          placeholder="••••••••••••"
           required
         />
       </div>
 
       <div className="pt-2">
         <Button type="submit" size="lg" className="w-full gap-2" loading={pending}>
-          <ShieldCheck className="size-4" /> Initialize platform super admin <ArrowRight className="size-4" />
+          <ShieldCheck className="size-4" /> Create owner account <ArrowRight className="size-4" />
         </Button>
       </div>
     </form>

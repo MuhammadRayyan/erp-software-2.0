@@ -6,7 +6,6 @@ import {
   DialogRoot,
   DialogContent,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -71,14 +70,11 @@ export function WpsExportDialog({
 
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogTitle className="flex items-center gap-2">
           <FileSpreadsheet className="size-4 text-primary" />
-          Export UAE WPS (.SIF) salary file
+          Export WPS salary file
         </DialogTitle>
-        <DialogDescription>
-          Generates a CBUAE / MOHRE Wage Protection System Salary Information File (.SIF) from posted payslips.
-        </DialogDescription>
 
         <div className="mt-4 space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -92,7 +88,7 @@ export function WpsExportDialog({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="wps-ref">Employer batch reference (optional)</Label>
+              <Label htmlFor="wps-ref">Batch reference</Label>
               <Input
                 id="wps-ref"
                 placeholder={`PAY-${month}`}
@@ -105,7 +101,7 @@ export function WpsExportDialog({
           {loading && (
             <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-raised p-4 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
-              Checking MOHRE & employee bank details for {month}…
+              Checking employee bank details for {month}…
             </div>
           )}
 
@@ -119,7 +115,7 @@ export function WpsExportDialog({
             <div className="space-y-3">
               <div className="grid grid-cols-3 gap-3">
                 <div className="rounded-lg border border-border bg-surface-raised p-3">
-                  <p className="text-xs text-muted-foreground">Employees (EDR)</p>
+                  <p className="text-xs text-muted-foreground">Employees</p>
                   <p className="mt-1 text-lg font-semibold tabular-nums">{preview.summary.edrCount}</p>
                 </div>
                 <div className="rounded-lg border border-border bg-surface-raised p-3">
@@ -132,7 +128,7 @@ export function WpsExportDialog({
                   <p className="text-xs text-muted-foreground">WPS readiness</p>
                   <div className="mt-1">
                     <Badge tone={preview.valid ? "success" : "danger"}>
-                      {preview.valid ? "Ready to export" : `${preview.errors.length} blocking issue(s)`}
+                      {preview.valid ? "Ready to export" : `${preview.errors.length} to fix`}
                     </Badge>
                   </div>
                 </div>
@@ -162,7 +158,7 @@ export function WpsExportDialog({
 
               {preview.valid && preview.rows.length > 0 && (
                 <Callout tone="success" icon={CheckCircle2}>
-                  All {preview.rows.length} posted payslip(s) validated against MOHRE Establishment{" "}
+                  All {preview.rows.length} posted payslip(s) checked for establishment{" "}
                   <span className="font-mono font-semibold">{preview.summary.employerMolId}</span>. File:{" "}
                   <span className="font-mono">{preview.filename}</span>
                 </Callout>

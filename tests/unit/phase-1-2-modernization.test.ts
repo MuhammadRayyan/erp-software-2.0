@@ -97,24 +97,18 @@ test("Phase 1 & 2 Modernization: Mathematical Integrity, Validation & Synchroniz
     );
   });
 
-  await suite.test("2. Schema alignment (Option A): moneySchema and discountValueSchema reject >2 decimal places", () => {
-    // Valid standard amounts (up to 2 decimals)
+  await suite.test("2. Schema alignment: moneySchema and discountValueSchema take up to 4 decimals; the currency decides the rest", () => {
+    // Valid amounts. A 3-decimal currency (BHD/KWD/OMR) needs "1.250"; the service
+    // refuses more decimals than the document's currency has (parseCurrencyAmountToMinor).
     assert.ok(moneySchema.safeParse("10.00").success, "10.00 must pass moneySchema");
     assert.ok(moneySchema.safeParse("10.5").success, "10.5 must pass moneySchema");
     assert.ok(moneySchema.safeParse("10").success, "10 must pass moneySchema");
     assert.ok(moneySchema.safeParse("0.50").success, "0.50 must pass moneySchema");
     assert.ok(moneySchema.safeParse("999999.99").success, "Large 2-decimal amount must pass");
+    assert.ok(moneySchema.safeParse("10.555").success, "10.555 (a BHD amount) must pass moneySchema");
 
-    // Invalid amounts with >2 decimals (Option A enforcement)
-    const result3Decimals = moneySchema.safeParse("10.555");
-    assert.equal(result3Decimals.success, false, "10.555 must fail moneySchema");
-    if (!result3Decimals.success) {
-      assert.ok(
-        result3Decimals.error.issues[0].message.includes("2 decimal places"),
-        "Error message must specify up to 2 decimal places"
-      );
-    }
-
+    const result5Decimals = moneySchema.safeParse("10.55555");
+    assert.equal(result5Decimals.success, false, "10.55555 must fail moneySchema");
     const result6Decimals = moneySchema.safeParse("3.141592");
     assert.equal(result6Decimals.success, false, "3.141592 must fail moneySchema");
 
@@ -123,15 +117,10 @@ test("Phase 1 & 2 Modernization: Mathematical Integrity, Validation & Synchroniz
     assert.ok(discountValueSchema.safeParse("10.5").success, "10.5 must pass discountValueSchema");
     assert.ok(discountValueSchema.safeParse("10").success, "10 must pass discountValueSchema");
     assert.ok(discountValueSchema.safeParse("").success, "Empty string must pass discountValueSchema");
+    assert.ok(discountValueSchema.safeParse("0.125").success, "a BHD fixed discount must pass discountValueSchema");
 
-    const resultDiscount3Decimals = discountValueSchema.safeParse("10.555");
-    assert.equal(resultDiscount3Decimals.success, false, "10.555 must fail discountValueSchema");
-    if (!resultDiscount3Decimals.success) {
-      assert.ok(
-        resultDiscount3Decimals.error.issues[0].message.includes("2 decimal places"),
-        "Discount error message must specify up to 2 decimal places"
-      );
-    }
+    const resultDiscount5Decimals = discountValueSchema.safeParse("10.55555");
+    assert.equal(resultDiscount5Decimals.success, false, "10.55555 must fail discountValueSchema");
   });
 
   await suite.test("3. Reverse Charge VAT: Client preview perfectly synchronizes with server calculation", () => {

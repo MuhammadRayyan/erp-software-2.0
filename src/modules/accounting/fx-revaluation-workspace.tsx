@@ -57,8 +57,8 @@ function FxRevaluationLinesTable({ lines, baseCurrency }: {
     return <div className="rounded-md border border-border bg-surface px-4 py-5 text-sm text-muted-foreground">No open foreign-currency balances on this date.</div>;
   }
   return <div className="data-panel"><table className="data-table min-w-table-xl"><thead><tr>
-    <th>Type</th><th>Document / account</th><th>Party</th><th>GL account</th>
-    <th className="text-right!">Open (foreign)</th><th className="text-right!">Carrying ({baseCurrency})</th>
+    <th>Type</th><th>Document / account</th><th>Customer / supplier</th><th>Account</th>
+    <th className="text-right!">Open amount</th><th className="text-right!">Book value ({baseCurrency})</th>
     <th className="text-right!">Rate</th><th className="text-right!">Revalued ({baseCurrency})</th><th className="text-right!">Gain / (loss)</th>
   </tr></thead><tbody>{lines.map((line) => <tr key={line.key}>
     <td>{KIND_LABELS[line.kind]}</td>
@@ -118,7 +118,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
       const result = await postFxRevaluationAction(businessId, { date: revaluationDate, rates });
       setConfirmPost(false);
       if (result.error) { setError(result.error); return; }
-      toast.success(`Posted ${result.revaluationNumber}; it reverses automatically on the next day.`);
+      toast.success(`Posted ${result.revaluationNumber}; it reverses automatically on the next day`);
       setPreview(null);
       router.push(`/b/${businessId}/accounting/fx-revaluation?date=${revaluationDate}&run=${result.id}`);
       router.refresh();
@@ -131,7 +131,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
     startTransition(async () => {
       const result = await voidFxRevaluationAction(businessId, voidTarget.id);
       if (result.error) { setVoidError(result.error); return; }
-      toast.success(`Voided ${voidTarget.revaluation_number}.`);
+      toast.success(`Voided ${voidTarget.revaluation_number}`);
       setVoidTarget(null);
       router.refresh();
     });
@@ -139,8 +139,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
 
   return <div className="space-y-8">
     <section className="rounded-lg border border-border bg-surface-raised p-5">
-      <h2 className="text-base font-semibold">New revaluation</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Restates open foreign-currency invoices, bills, advances and bank balances at closing rates. One journal posts to Unrealized FX Gain/Loss on the date and reverses on the next day, so realized FX on later settlement is unaffected.</p>
+      <div className="flex items-center gap-1.5"><h2 className="text-base font-semibold">New revaluation</h2><InfoTip label="About revaluation">Restates open foreign-currency invoices, bills, advances and bank balances at closing rates. The entry reverses the next day, so later payments are not affected.</InfoTip></div>
       {error && <div className="mt-4"><FormError message={error} /></div>}
       <div className="mt-5 grid gap-6 lg:grid-cols-[14rem_1fr]">
         <div className="space-y-1.5">
@@ -154,10 +153,10 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
           <p className="text-sm font-medium">Closing rates ({baseCurrency} per unit)</p>
           {rateDefaults.length === 0
             ? <p className="mt-2 text-sm text-muted-foreground">No open foreign-currency balances on this date.</p>
-            : <div className="mt-2 data-panel"><table className="data-table min-w-table-md"><thead><tr><th>Currency</th><th>Latest stored rate</th><th className="text-right!">Closing rate</th></tr></thead><tbody>
+            : <div className="mt-2 data-panel"><table className="data-table min-w-table-md"><thead><tr><th>Currency</th><th>Latest saved rate</th><th className="text-right!">Closing rate</th></tr></thead><tbody>
               {rateDefaults.map((rate) => <tr key={rate.code}>
                 <td><span className="font-medium">{rate.code}</span> <span className="text-muted-foreground">{rate.name}</span></td>
-                <td className="text-sm text-muted-foreground">{rate.rateDate ? `${rate.rateToBase} · ${rate.source} · ${formatDate(rate.rateDate)}` : "No stored rate"}</td>
+                <td className="text-sm text-muted-foreground">{rate.rateDate ? `${rate.rateToBase} · ${rate.source} · ${formatDate(rate.rateDate)}` : "No saved rate"}</td>
                 <td className="text-right"><Input aria-label={`${rate.code} closing rate`} inputMode="decimal" className="ml-auto w-36 text-right tabular" value={rates[rate.code] ?? ""}
                   onChange={(event) => { setRates((current) => ({ ...current, [rate.code]: event.target.value })); setPreview(null); }} /></td>
               </tr>)}
@@ -176,7 +175,7 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
         <p className="text-sm">Net unrealized {preview.netAdjustmentMinor >= 0 ? "gain" : "loss"}: <span className="money font-semibold"><SignedMoney minor={preview.netAdjustmentMinor} currency={baseCurrency} /></span></p>
       </div>
       {preview.missingRates.length > 0 && <FormError message={`Enter a closing rate for ${preview.missingRates.join(", ")}.`} />}
-      {preview.accounts.length > 0 && <div className="data-panel"><table className="data-table min-w-table-md"><thead><tr><th>GL account</th><th className="text-right!">Adjustment (Dr / (Cr))</th></tr></thead><tbody>
+      {preview.accounts.length > 0 && <div className="data-panel"><table className="data-table min-w-table-md"><thead><tr><th>Account</th><th className="text-right!">Adjustment (debit / (credit))</th></tr></thead><tbody>
         {preview.accounts.map((account) => <tr key={account.accountId}><td>{account.accountName}</td><td className="money text-right"><SignedMoney minor={account.adjustmentMinor} currency={baseCurrency} /></td></tr>)}
         <tr><td>{preview.unrealizedAccountName}</td><td className="money text-right"><SignedMoney minor={-preview.netAdjustmentMinor} currency={baseCurrency} /></td></tr>
       </tbody></table></div>}
@@ -213,8 +212,8 @@ export function FxRevaluationWorkspace({ businessId, baseCurrency, date, rateDef
     </section>}
 
     <ConfirmDialog open={confirmPost} onOpenChange={setConfirmPost} tone="primary" pending={pending}
-      title="Post FX revaluation?"
-      description={preview ? `Posts ${adjusted} adjustment${adjusted === 1 ? "" : "s"} on ${formatDate(preview.date)} with a net unrealized ${preview.netAdjustmentMinor >= 0 ? "gain" : "loss"} of ${formatMoney(Math.abs(preview.netAdjustmentMinor), baseCurrency)}, and the reversal on ${formatDate(preview.reversalDate)}.` : undefined}
+      title="Post revaluation?"
+      description={preview ? `Posts ${adjusted} adjustment${adjusted === 1 ? "" : "s"} on ${formatDate(preview.date)} with a net ${preview.netAdjustmentMinor >= 0 ? "gain" : "loss"} of ${formatMoney(Math.abs(preview.netAdjustmentMinor), baseCurrency)}, and the reversal on ${formatDate(preview.reversalDate)}.` : undefined}
       confirmLabel="Post revaluation" onConfirm={post} />
     <ConfirmDialog open={Boolean(voidTarget)} onOpenChange={(open) => { if (!open) setVoidTarget(null); }} pending={pending} error={voidError}
       title={`Void ${voidTarget?.revaluation_number ?? "revaluation"}?`}

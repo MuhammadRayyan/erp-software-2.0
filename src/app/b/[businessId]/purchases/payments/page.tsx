@@ -74,7 +74,6 @@ export default async function SupplierPaymentsPage({
       <LiveRefresh />
       <PageHeader
         title="Supplier payments"
-        description="Posted supplier disbursements and their reversals."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/payments/new`}>
@@ -100,7 +99,7 @@ export default async function SupplierPaymentsPage({
       ) : (
         <EmptyState
           title="No supplier payments yet"
-          description="Record a payment from a posted purchase invoice."
+          description="Record a payment you made to a supplier."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/payments/new`}>

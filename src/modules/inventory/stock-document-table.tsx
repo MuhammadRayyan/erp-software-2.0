@@ -16,7 +16,7 @@ import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatDate, formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
-import { formatQuantityMicros } from "./inventory-valuation";
+import { formatQuantityMicros } from "./inventory-format";
 import { StockDocumentRowActions } from "./stock-document-actions-ui";
 
 /** Common shape of a delivery-note / goods-receipt list row. */
@@ -47,6 +47,8 @@ export type StockDocumentTableConfig<Row extends StockDocumentRow> = {
   partyParam: "customerId" | "supplierId";
   /** Value column header ("COGS" / "Value") and totals label. */
   valueLabel: string;
+  /** CSV header for the value column when it differs from the on-screen label. */
+  csvValueLabel?: string;
   totalLabel: string;
   /** Plural noun, e.g. "delivery notes". */
   plural: string;
@@ -222,7 +224,7 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
               { header: "Date", accessorKey: "date" },
               { header: "Location", accessorKey: "location_code" },
               { header: "Quantity", accessorFn: (r: Row) => formatQuantityMicros(Number(r.quantity_micros)) },
-              { header: config.valueLabel, accessorFn: (r: Row) => minorToDecimalString(Number(r.value_minor || 0), currency) },
+              { header: config.csvValueLabel ?? config.valueLabel, accessorFn: (r: Row) => minorToDecimalString(Number(r.value_minor || 0), currency) },
               { header: "Status", accessorKey: "document_status" },
             ]}
           />

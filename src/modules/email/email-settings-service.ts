@@ -1,9 +1,9 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
-import { getBusinessDb } from "@/core/db/business";
+import { getBusinessDb, getBusinessDbForSystem } from "@/core/db/business";
 import { createNodemailerTransporter, formatMailbox } from "./email-driver";
 import { resolvePublicSmtpHost } from "./smtp-host-guard";
 import { describeSmtpError, type SmtpTestStage } from "./smtp-errors";
-import { isSealedSecret, openSecret, sealSecret } from "@/core/security/secret-box";
+import { isSealedSecret, openSecret, sealSecret, secretOwnerForBusiness } from "@/core/security/secret-box";
 import type {
   BusinessEmailSettings,
   SaveEmailSettingsInput,
@@ -28,7 +28,8 @@ type EmailSettingsRow = {
   updated_at: string;
 };
 
-function mapRow(row: EmailSettingsRow): BusinessEmailSettings {
+function mapRow(row: EmailSettingsRow, businessId: string): BusinessEmailSettings {
+  const password = openSecret(row.smtp_pass, secretOwnerForBusiness(businessId));
   return {
     id: row.id,
     senderName: row.sender_name,
@@ -38,10 +39,11 @@ function mapRow(row: EmailSettingsRow): BusinessEmailSettings {
     smtpPort: row.smtp_port,
     smtpSecure: Boolean(row.smtp_secure),
     smtpUser: row.smtp_user,
-    // Stored encrypted (enc:v1:…). An undecryptable value (secret rotated, backup from
-    // another instance) reads as "no password" so the user is asked to re-enter it.
-    smtpPass: openSecret(row.smtp_pass),
-    hasPassword: Boolean(openSecret(row.smtp_pass)),
+    // Stored encrypted and bound to this business (enc:v2:…). An undecryptable
+    // value (secret rotated, sealed for another business) reads as "no password"
+    // so the user is asked to re-enter it.
+    smtpPass: password,
+    hasPassword: Boolean(password),
     isActive: Boolean(row.is_active),
     lastTestedAt: row.last_tested_at,
     lastTestStatus: (row.last_test_status as BusinessEmailSettings["lastTestStatus"]) ?? null,
@@ -69,8 +71,19 @@ export function sanitizeEmailSettingsForClient(
  * Retrieve current email & SMTP settings for a business.
  * Returns default settings object if none has been configured yet.
  */
-export function getEmailSettings(businessId: string, userId?: string): BusinessEmailSettings {
-  const { sqlite } = getBusinessDb(businessId, userId);
+export function getEmailSettings(businessId: string, userId: string): BusinessEmailSettings {
+  return readEmailSettings(getBusinessDb(businessId, userId).sqlite, businessId);
+}
+
+/**
+ * The same, for mail the platform sends on a business's behalf with no person
+ * signed in to it (invites, password resets).
+ */
+export function getEmailSettingsForSystem(businessId: string): BusinessEmailSettings {
+  return readEmailSettings(getBusinessDbForSystem(businessId).sqlite, businessId);
+}
+
+function readEmailSettings(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], businessId: string): BusinessEmailSettings {
   const now = new Date().toISOString();
 
   let row: EmailSettingsRow | undefined;
@@ -93,12 +106,14 @@ export function getEmailSettings(businessId: string, userId?: string): BusinessE
     // Upgrade a legacy plaintext password to encrypted storage on first read.
     if (row.smtp_pass && !isSealedSecret(row.smtp_pass)) {
       try {
-        sqlite.prepare("UPDATE email_settings SET smtp_pass = ? WHERE id = 'default'").run(sealSecret(row.smtp_pass));
+        sqlite
+          .prepare("UPDATE email_settings SET smtp_pass = ? WHERE id = 'default'")
+          .run(sealSecret(row.smtp_pass, secretOwnerForBusiness(businessId)));
       } catch {
         // Read-only or locked database: retry on the next read.
       }
     }
-    return mapRow(row);
+    return mapRow(row, businessId);
   }
 
   return {
@@ -121,6 +136,14 @@ export function getEmailSettings(businessId: string, userId?: string): BusinessE
   };
 }
 
+/** Same mail server and sign-in name (host compared case-insensitively). */
+function sameMailAccount(a: { host: string | null; user: string | null }, b: { host: string | null; user: string | null }) {
+  return (a.host ?? "").trim().toLowerCase() === (b.host ?? "").trim().toLowerCase()
+    && (a.user ?? "").trim() === (b.user ?? "").trim();
+}
+
+const PASSWORD_AGAIN = "Enter the password again: the mail server or sign-in name changed.";
+
 /**
  * Persist or update email & SMTP settings for a business.
  */
@@ -141,8 +164,16 @@ export function saveEmailSettings(
   const smtpPort = data.smtpPort !== undefined ? (data.smtpPort ? Number(data.smtpPort) : null) : existing.smtpPort;
   const smtpSecure = data.smtpSecure !== undefined ? (data.smtpSecure ? 1 : 0) : (existing.smtpSecure ? 1 : 0);
   const smtpUser = data.smtpUser !== undefined ? data.smtpUser?.trim() || null : existing.smtpUser;
-  // If user passed empty pass or didn't supply pass, preserve existing password
-  const smtpPass = data.smtpPass !== undefined && data.smtpPass !== "" ? data.smtpPass : existing.smtpPass;
+  // An empty or missing password keeps the stored one, but only for the same
+  // mail server and sign-in name: a stored password is never sent to another
+  // server. Whatever is typed is treated as the password itself (never as an
+  // already-sealed value).
+  const typedPass = data.smtpPass !== undefined && data.smtpPass !== null && data.smtpPass !== "" ? data.smtpPass : null;
+  const accountChanged = !sameMailAccount({ host: smtpHost, user: smtpUser }, { host: existing.smtpHost, user: existing.smtpUser });
+  if (!typedPass && accountChanged && existing.hasPassword && smtpUser) {
+    throw new Error(PASSWORD_AGAIN);
+  }
+  const smtpPass = typedPass ?? (accountChanged ? null : existing.smtpPass);
   const isActive = data.isActive !== undefined ? (data.isActive ? 1 : 0) : (existing.isActive ? 1 : 0);
 
   sqlite
@@ -172,7 +203,7 @@ export function saveEmailSettings(
       smtpPort,
       smtpSecure,
       smtpUser,
-      sealSecret(smtpPass),
+      sealSecret(smtpPass, secretOwnerForBusiness(businessId)),
       isActive,
       existing.lastTestedAt,
       existing.lastTestStatus,
@@ -240,7 +271,12 @@ export async function verifyAndSendTestEmail(
   const port = input.smtpPort ? Number(input.smtpPort) : existing.smtpPort;
   const secure = input.smtpSecure !== undefined ? input.smtpSecure : existing.smtpSecure;
   const user = input.smtpUser?.trim() || existing.smtpUser;
-  const pass = (input.smtpPass && input.smtpPass.trim()) || existing.smtpPass;
+  const typedPass = input.smtpPass && input.smtpPass.trim() ? input.smtpPass : null;
+  // The stored password is only ever offered to the server it was saved for.
+  if (!typedPass && existing.hasPassword && user && !sameMailAccount({ host, user }, { host: existing.smtpHost, user: existing.smtpUser })) {
+    return { success: false, error: PASSWORD_AGAIN };
+  }
+  const pass = typedPass ?? (sameMailAccount({ host, user }, { host: existing.smtpHost, user: existing.smtpUser }) ? existing.smtpPass : null);
   const senderEmail = input.senderEmail?.trim() || existing.senderEmail || user;
   const senderName = input.senderName?.trim() || existing.senderName || "UAE Manager";
 

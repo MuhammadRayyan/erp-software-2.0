@@ -19,7 +19,7 @@ import Decimal from "decimal.js";
 import { businessMigrations } from "../../src/core/db/business-migrations";
 import { runMigrations } from "../../src/core/db/migrations/runner";
 import { calculateLines, totalsForLines, type StoredLine } from "../../src/modules/accounting/services/document-line-calculator";
-import { validatePintAe104 } from "../../src/modules/einvoicing/pint-ae/v1.0.4/validator";
+import { validatePintAe } from "../../src/modules/einvoicing/pint-ae/validator";
 
 const COUNT = Number(process.argv[2] ?? 250);
 let seed = Number(process.argv[3] ?? 20261128);
@@ -158,7 +158,7 @@ for (let id = 1; id <= COUNT; id++) {
   const storedVsB = totalsForLines(byStrategy.A).taxMinor - totalsForLines(byStrategy.B).taxMinor;
   for (const strategy of ["A", "B"] as const) {
     const xml = buildXml(id, byStrategy[strategy], scenario.inclusive, (l) => l.taxAmountMinor);
-    const result = validatePintAe104(xml);
+    const result = validatePintAe("1.0.4", xml);
     const rules = [...new Set(result.issues.filter((i) => i.flag === "fatal").map((i) => i.ruleId))];
     if (!sample && !result.valid) sample = `${strategy} #${id}: ${result.issues.filter((i) => i.flag === "fatal").slice(0, 3).map((i) => `${i.ruleId} ${i.message}`).join(" | ")}`;
     outcomes.push({ id, scenario, strategy, valid: result.valid, rules, maxCategoryDelta: Math.max(...deltas), storedVsB });

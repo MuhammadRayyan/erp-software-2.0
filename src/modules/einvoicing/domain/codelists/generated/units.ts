@@ -1,6 +1,6 @@
 // GENERATED FILE — do not edit by hand.
 // Regenerate with: node scripts/einvoicing/generate-codelists.mjs <resources.zip> <spec-version>
-// Source: OpenPeppol PINT AE 1.0.4 resources.zip (sha256 1e8b0bd595c672ac9d6fc886ddd0eb8027cb39a1d26bebdcb1ada37b7eee491f)
+// Source: OpenPeppol PINT AE 1.0.5 resources.zip (sha256 93197ec3f64e644a71ca0753e830a99f859054797d149556970e1e1c1741fbb9)
 // File: trn-invoice/codelist/UNECERec20.gc
 export const UNECE_UNITS = [
   {"code":"10","name":"group"},

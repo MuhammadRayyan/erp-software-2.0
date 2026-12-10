@@ -120,7 +120,7 @@ export default async function PurchaseOrderViewPage({
           </p>
           <div className="mt-3 flex flex-wrap items-baseline gap-4">
             <span className="money text-xl font-semibold">{formatMoney(order.totalMinor, currency)}</span>
-            <span className="text-sm text-muted-foreground">No ledger impact</span>
+            
           </div>
         </>}
       >
@@ -158,7 +158,7 @@ export default async function PurchaseOrderViewPage({
         <section aria-label="Currency snapshot" className="mb-5 rounded-lg border border-border bg-surface-raised p-4">
           <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <dt className="text-xs text-muted-foreground">Commitment rate</dt>
+              <dt className="text-xs text-muted-foreground">Exchange rate</dt>
               <dd className="money mt-1">1 {currency} = {order.exchangeRateToBase} {access.business.currency}</dd>
             </div>
             <div>
@@ -170,11 +170,11 @@ export default async function PurchaseOrderViewPage({
               <dd className="mt-1">{order.exchangeRateSource}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Base commitment</dt>
+              <dt className="text-xs text-muted-foreground">Total in {access.business.currency}</dt>
               <dd className="money mt-1 font-semibold">{formatMoney(order.baseTotalMinor, access.business.currency)}</dd>
             </div>
           </dl>
-          <p className="mt-3 text-xs text-muted-foreground">Operational snapshot only; a later Purchase Invoice uses its own posting and VAT rate.</p>
+          <p className="mt-3 text-xs text-muted-foreground">The purchase invoice uses its own exchange rate.</p>
         </section>
       )}
 

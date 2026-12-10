@@ -39,7 +39,6 @@ export default async function EditPayslipPage({
     <div className="page-container space-y-6">
       <PageHeader
         title={`Edit payslip ${record.payslip.payslipNumber}`}
-        description={`Modify draft payslip for ${record.employee.name}.`}
       />
       <PayslipForm
         businessId={businessId}

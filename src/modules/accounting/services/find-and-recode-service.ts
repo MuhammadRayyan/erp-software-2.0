@@ -503,7 +503,7 @@ export function recodeSelectedLines(
       (targetAccountId === settings.accounts_receivable_account_id ||
         targetAccountId === settings.accounts_payable_account_id)
     ) {
-      throw new Error("Cannot recode lines directly into Accounts Receivable or Accounts Payable control accounts.");
+      throw new Error("Cannot recode lines directly into accounts receivable or accounts payable control accounts.");
     }
     if (foreignBankLedgers(sqlite, [targetAccountId]).size > 0) {
       throw new Error("Cannot recode lines into a foreign-currency bank account.");
@@ -525,6 +525,12 @@ export function recodeSelectedLines(
       | undefined;
     if (!taxCode || !taxCode.is_active) {
       throw new Error("Target tax code does not exist or is inactive.");
+    }
+    // Recomputing VAT on a bank line changes the amount that left the bank and
+    // bypasses the VAT lock and the VAT entries, so it is refused here; the
+    // bank transaction itself is edited instead (backlog: a proper recode).
+    if (payload.lines.some((item) => item.sourceType === "bank_transaction")) {
+      throw new Error("Bank transactions can't be recoded to another tax code. Edit the bank transaction instead.");
     }
   }
 

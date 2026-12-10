@@ -108,7 +108,6 @@ export function LogoField({
           <Input
             id="logoUrl"
             type="url"
-            placeholder="https://example.com/logo.png"
             value={uploaded ? "" : value}
             onChange={(event) => onChange(event.target.value)}
             disabled={disabled}

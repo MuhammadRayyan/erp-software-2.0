@@ -2,25 +2,25 @@ import type { ActionKey, ModuleKey } from "@/core/permissions/module-access";
 
 export const APPROVAL_ENTITY_CONFIG = {
   sales_invoice: {
-    label: "Sales Invoice",
+    label: "Sales invoice",
     module: "sales" as ModuleKey,
     defaultAction: "post" as ActionKey,
     detailUrl: (businessId: string, id: string) => `/b/${businessId}/sales/invoices/${id}`,
   },
   purchase_invoice: {
-    label: "Purchase Invoice",
+    label: "Purchase invoice",
     module: "purchases" as ModuleKey,
     defaultAction: "post" as ActionKey,
     detailUrl: (businessId: string, id: string) => `/b/${businessId}/purchases/invoices/${id}`,
   },
   purchase_order: {
-    label: "Purchase Order",
+    label: "Purchase order",
     module: "purchases" as ModuleKey,
     defaultAction: "approve" as ActionKey,
     detailUrl: (businessId: string, id: string) => `/b/${businessId}/purchases/orders/${id}`,
   },
   supplier_payment: {
-    label: "Supplier Payment",
+    label: "Supplier payment",
     module: "purchases" as ModuleKey,
     defaultAction: "post" as ActionKey,
     detailUrl: (businessId: string, id: string) => `/b/${businessId}/purchases/payments/${id}`,

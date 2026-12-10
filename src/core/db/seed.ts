@@ -66,7 +66,14 @@ function isoOffset(days: number) {
 }
 
 export async function seedDemoData() {
-  const admin = await ensureUser("Demo Administrator", "admin@demo.local");
+  const existingAdmin = getSystemDb().select({ id: users.id }).from(users).where(eq(users.email, "admin@demo.local")).get();
+  let admin = await ensureUser("Demo Administrator", "admin@demo.local");
+  if (!existingAdmin) {
+    // The demo administrator owns the demo account: only account owners create
+    // businesses, and fixtures and tests create many.
+    getSystemDb().update(users).set({ isTenantAdmin: true, maxBusinesses: 1000, maxUsers: 100 }).where(eq(users.id, admin.id)).run();
+    admin = getSystemDb().select().from(users).where(eq(users.id, admin.id)).get()!;
+  }
   const standard = await ensureUser("Demo Standard User", "standard@demo.local");
 
   const business = listBusinessesForUser(admin.id)[0]?.business ?? (() => {

@@ -9,6 +9,7 @@ import {
   getEInvoiceDocument,
   getEInvoiceDocumentBySource,
   isRebuildable,
+  isStaleSpecification,
   JOB_POLL,
   JOB_SUBMIT,
   JOB_VALIDATE,
@@ -16,6 +17,7 @@ import {
   parseValidation,
   recordEInvoiceAtPosting,
   sourceNumber,
+  upgradeStaleSpecification,
   type EInvoiceDocumentRow,
   type EInvoiceStatus,
 } from "./outbox/document-service";
@@ -24,6 +26,7 @@ import { readBuyerParty, readSellerParty } from "./mapping/parties";
 import { buyerIssues, sellerIssues } from "./readiness/rules";
 import { eInvoicingActive, readEInvoiceSettings } from "./settings-service";
 import { eInvoiceLockReason } from "./guard";
+import { CURRENT_PINT_AE_VERSION } from "./pint-ae/versions";
 
 /**
  * User actions on e-invoices and the read models of the document panel and the
@@ -51,8 +54,10 @@ function requireActive(sqlite: ReturnType<typeof context>) {
 /** Queue a Ready (or rejected) document for submission. */
 export function submitEInvoice(businessId: string, userId: string, documentId: string) {
   assertMutationPermission(businessId, userId, "einvoicing", "submit");
-  const { sqlite, row } = requireDocument(businessId, userId, documentId);
+  const { sqlite, row: found } = requireDocument(businessId, userId, documentId);
   requireActive(sqlite);
+  // Built under an older PINT AE release and never sent: regenerate it under the current one first.
+  const row = isStaleSpecification(sqlite, found) ? upgradeStaleSpecification(sqlite, businessId, found.id) ?? found : found;
   if (row.status === "Rejected" && row.rejection_stage !== "provider") {
     throw new Error("This e-invoice was rejected after it was transmitted and cannot be sent again. Correct it with a credit note.");
   }
@@ -234,6 +239,9 @@ export type EInvoicePanelData = {
     schematron: ReturnType<typeof parseValidation>["schematron"];
     fatalRules: { ruleId: string; message: string }[];
     rebuildable: boolean;
+    /** Built under an older PINT AE release and not sent yet: it is regenerated under the current one before sending. */
+    staleSpecification: boolean;
+    currentSpecificationVersion: string;
   } | null;
   attempts: EInvoiceAttempt[];
   can: { view: boolean; submit: boolean; configure: boolean };
@@ -307,6 +315,8 @@ export function getEInvoicePanel(businessId: string, userId: string, sourceType:
       schematron: validation.schematron,
       fatalRules: fatalIssues(validation.schematron).map((issue) => ({ ruleId: issue.ruleId, message: issue.message })),
       rebuildable: isRebuildable(row),
+      staleSpecification: isStaleSpecification(sqlite, row),
+      currentSpecificationVersion: CURRENT_PINT_AE_VERSION,
     },
   };
 }

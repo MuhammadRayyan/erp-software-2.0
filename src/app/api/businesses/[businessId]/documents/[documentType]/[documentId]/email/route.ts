@@ -22,12 +22,9 @@ export async function POST(
   const requiredModule = getDocumentPdfModule(documentType);
   if (!requiredModule) return NextResponse.json({ error: "Unsupported document type" }, { status: 404 });
 
-  // Only the app's own pages may post here.
-  const origin = request.headers.get("origin");
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  if (origin && host && new URL(origin).host !== host) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-
-  const { session, access, error } = await requireApiAuth(request, { businessId, module: requiredModule });
+  // Only the app's own pages may post here (requireApiAuth checks the origin), and
+  // emailing a document sends it outside the business: the same right as its PDF.
+  const { session, access, error } = await requireApiAuth(request, { businessId, module: requiredModule, action: "export", write: true });
   if (error || !session || !access) return error ?? NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const length = Number(request.headers.get("content-length") ?? 0);

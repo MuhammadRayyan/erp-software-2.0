@@ -26,7 +26,6 @@ export function OpeningBalancesForm({
   const router = useRouter();
   const minorUnit = getCurrencyMinorUnit(currency);
   const amountStep = minorUnit === 0 ? "1" : minorUnit === 3 ? "0.001" : "0.01";
-  const amountPlaceholder = minorToDecimalString(0, currency);
   const [openingDate, setOpeningDate] = useState<string>(
     initialData.openingDate || getBusinessTodayIso(),
   );
@@ -84,7 +83,7 @@ export function OpeningBalancesForm({
 
   async function handleSave() {
     if (!openingDate) {
-      setError("Please set the starting balance date.");
+      setError("Choose the opening balances date.");
       return;
     }
 
@@ -101,7 +100,7 @@ export function OpeningBalancesForm({
         };
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Check the entered opening balance amounts.");
+      setError(err instanceof Error ? err.message : "Check the amounts.");
       return;
     }
 
@@ -115,7 +114,7 @@ export function OpeningBalancesForm({
       return;
     }
 
-    toast.success("Opening balances saved successfully.");
+    toast.success("Opening balances saved");
     router.refresh();
   }
 
@@ -174,11 +173,11 @@ export function OpeningBalancesForm({
               <div className="mt-0.5 flex items-center gap-1.5">
                 {isBalanced ? (
                   <span className="text-success font-medium flex items-center gap-1">
-                    <CheckCircle2 className="size-3" /> Fully balanced
+                    <CheckCircle2 className="size-3" /> Balanced
                   </span>
                 ) : (
                   <span className="text-warning font-medium flex items-center gap-1">
-                    <AlertCircle className="size-3" /> Diff: {formatMoney(Math.abs(diffMinor), currency)} ({diffMinor > 0 ? "Debit excess" : "Credit excess"})
+                    <AlertCircle className="size-3" /> Difference: {formatMoney(Math.abs(diffMinor), currency)} ({diffMinor > 0 ? "more debits" : "more credits"})
                   </span>
                 )}
               </div>
@@ -202,18 +201,33 @@ export function OpeningBalancesForm({
                 <table className="data-table min-w-table-md">
                   <thead>
                     <tr>
-                      <th>Account name</th>
+                      <th>Account</th>
                       <th>Subtype</th>
-                      <th className="w-40 text-right!">Opening debit</th>
-                      <th className="w-40 text-right!">Opening credit</th>
+                      <th className="w-40 text-right!">Debit</th>
+                      <th className="w-40 text-right!">Credit</th>
                     </tr>
                   </thead>
                   <tbody>
                     {list.map((acct) => {
                       const row = entries[acct.accountId] || { debit: "", credit: "" };
+                      // Control accounts: customer and supplier balances are entered as invoices
+                      // and bills (an old balance here can still be cleared).
+                      const control = acct.subtype === "accounts_receivable" || acct.subtype === "accounts_payable";
+                      const locked = control && !row.debit.trim() && !row.credit.trim();
                       return (
                         <tr key={acct.accountId}>
-                          <td className="font-medium">{acct.name}</td>
+                          <td className="font-medium">
+                            <span className="inline-flex items-center gap-1.5">
+                              {acct.name}
+                              {control && (
+                                <InfoTip label={`About ${acct.name}`}>
+                                  {acct.subtype === "accounts_receivable"
+                                    ? "Enter what each customer owed as a sales invoice dated on or before the opening date."
+                                    : "Enter what you owed each supplier as a purchase invoice dated on or before the opening date."}
+                                </InfoTip>
+                              )}
+                            </span>
+                          </td>
                           <td className="text-xs text-muted-foreground capitalize">
                             {acct.subtype.replace(/_/g, " ")}
                           </td>
@@ -222,8 +236,9 @@ export function OpeningBalancesForm({
                               type="number"
                               step={amountStep}
                               min="0"
-                              placeholder={amountPlaceholder}
+                              aria-label={`${acct.name} debit`}
                               value={row.debit}
+                              disabled={locked}
                               onChange={(e) => updateRow(acct.accountId, "debit", e.target.value)}
                               className="text-right tabular-nums text-xs h-8"
                             />
@@ -233,8 +248,9 @@ export function OpeningBalancesForm({
                               type="number"
                               step={amountStep}
                               min="0"
-                              placeholder={amountPlaceholder}
+                              aria-label={`${acct.name} credit`}
                               value={row.credit}
+                              disabled={locked}
                               onChange={(e) => updateRow(acct.accountId, "credit", e.target.value)}
                               className="text-right tabular-nums text-xs h-8"
                             />
@@ -254,7 +270,7 @@ export function OpeningBalancesForm({
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           {!isBalanced && (
             <span>
-              Note: unbalanced differences will automatically offset to <strong>Retained earnings / owner equity</strong> upon saving.
+              Any difference goes to <strong>Retained earnings</strong> when you save.
             </span>
           )}
         </div>

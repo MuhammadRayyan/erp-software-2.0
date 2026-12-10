@@ -1,6 +1,6 @@
 // GENERATED FILE — do not edit by hand.
 // Regenerate with: node scripts/einvoicing/generate-codelists.mjs <resources.zip> <spec-version>
-// Source: OpenPeppol PINT AE 1.0.4 resources.zip (sha256 1e8b0bd595c672ac9d6fc886ddd0eb8027cb39a1d26bebdcb1ada37b7eee491f)
+// Source: OpenPeppol PINT AE 1.0.5 resources.zip (sha256 93197ec3f64e644a71ca0753e830a99f859054797d149556970e1e1c1741fbb9)
 // File: trn-invoice/codelist/eas.gc
 export const ELECTRONIC_ADDRESS_SCHEMES = [
   {"code":"0002","name":"System Information et Repertoire des Entreprise et des Etablissements: SIRENE"},
@@ -93,4 +93,5 @@ export const ELECTRONIC_ADDRESS_SCHEMES = [
   {"code":"9953","name":"Holy See (Vatican City State) VAT number"},
   {"code":"9957","name":"French VAT number"},
   {"code":"9959","name":"Employer Identification Number (EIN, USA)"},
+  {"code":"9960","name":"Taiwan Unified Business Number (UBN)"},
 ] as const satisfies readonly { code: string; name: string }[];

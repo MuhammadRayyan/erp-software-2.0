@@ -67,9 +67,16 @@ const LABELS: Record<string, string> = {
   inactive: "Inactive",
 };
 
-/** Human-readable label for a status slug, falling back to the raw value. */
+/**
+ * Human-readable label for a status slug: the one place statuses get their
+ * words (badges, filter chips, the document flow). An unknown slug reads as a
+ * sentence ("on_hold" → "On hold"); text that is already a label is kept.
+ */
 export function statusLabel(status: string): string {
-  return LABELS[status] ?? status;
+  if (LABELS[status]) return LABELS[status];
+  if (!/^[a-z][a-z0-9_]*$/.test(status)) return status;
+  const words = status.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** Single source of truth for document/payment status badges. */

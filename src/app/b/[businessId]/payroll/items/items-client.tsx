@@ -33,7 +33,7 @@ interface ItemsClientProps {
 
 const ITEM_COLUMN_LABELS: Record<string, string> = {
   type: "Type",
-  accountName: "GL account",
+  accountName: "Account",
   description: "Description",
   isActive: "Status",
 };
@@ -88,11 +88,11 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
         if (res.error) {
           toast.error(res.error);
         } else {
-          toast.success(item.isActive ? `${item.name} marked inactive.` : `${item.name} marked active.`);
+          toast.success(item.isActive ? `${item.name} marked inactive` : `${item.name} marked active`);
           router.refresh();
         }
       } catch {
-        toast.error("Failed to update status.");
+        toast.error("The status could not be changed.");
       }
     },
     [businessId, router],
@@ -143,7 +143,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
       },
       {
         accessorKey: "accountName",
-        header: "GL account",
+        header: "Account",
         cell: ({ row }: { row: { original: PayslipItemRecord } }) => (
           <span className="font-medium text-foreground">{row.original.accountName || row.original.accountId}</span>
         ),
@@ -238,7 +238,6 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
     <>
       <PageHeader
         title="Payslip items"
-        description="Earnings and deductions used on payslips, and the accounts they post to."
       >
         <Button
           permission="create"
@@ -255,7 +254,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
         <SearchInput
           value={query}
           onChange={(v) => setFilter("q", v)}
-          placeholder="Search item name, GL account…"
+          placeholder="Search items or accounts…"
           ariaLabel="Search compensation items"
         />
         <ToolbarSelect

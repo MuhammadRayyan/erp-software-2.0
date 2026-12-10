@@ -16,10 +16,10 @@ test.describe('Evaluation Suite F: Banking & Reconciliation', () => {
     await page.waitForTimeout(2000);
 
     // Select money in
-    await selectComboboxOption(page, page.getByLabel(/direction/i), 'Money In');
+    await selectComboboxOption(page, page.getByLabel('Type', { exact: true }), 'Money in');
     
     // Open counter-account combobox and verify AR/AP control accounts are excluded
-    const accountTrigger = page.getByLabel('Line 1 counter account', { exact: true });
+    const accountTrigger = page.getByLabel('Line 1 account', { exact: true });
     await expect(accountTrigger).toBeVisible();
     await accountTrigger.click();
     const popover = page.locator('[data-state="open"] [cmdk-root]:visible').last();

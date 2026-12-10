@@ -94,7 +94,7 @@ export default async function CustomersPage({
         <EmptyState
           icon={<ContactRound className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No customers yet"
-          description="Create your first customer to start billing."
+          description="Add your first customer."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/customers/new`}>

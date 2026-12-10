@@ -1,5 +1,7 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
+
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
@@ -40,16 +42,16 @@ export async function savePurchaseQuoteAction(
   intent: PurchaseQuoteIntent,
   afterSave: "view" | "new" = "view",
 ): Promise<PurchaseQuoteActionResult> {
-  const { user } = await requireSavePermission(businessId, "purchases", quoteId, intent);
-  const parsed = purchaseQuoteInputSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: "Check the purchase quote fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
-  }
   let id: string;
   try {
+    const { user } = await requireSavePermission(businessId, "purchases", quoteId, intent);
+    const parsed = purchaseQuoteInputSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: "Check the purchase quote fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    }
     id = savePurchaseQuote(businessId, user.id, parsed.data, intent, quoteId ?? undefined);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The purchase quote could not be saved.") };
+    return { error: actionErrorMessage(error, "The purchase quote could not be saved."), fieldErrors: actionFieldErrors(error) };
   }
   const notice = intent === "issue" ? "Purchase quote issued" : "Draft saved";
   revalidateDocumentPaths(quotesPath(businessId), quoteId, id);
@@ -60,21 +62,21 @@ export async function savePurchaseQuoteAction(
 }
 
 async function runStatusAction(businessId: string, quoteId: string, action: "close" | "cancel" | "delete") {
-  const { user } = await requirePermission(businessId, "purchases", action === "close" ? "edit" : "delete");
   try {
+    const { user } = await requirePermission(businessId, "purchases", action === "close" ? "edit" : "delete");
     if (action === "close") closePurchaseQuote(businessId, user.id, quoteId);
     else if (action === "cancel") cancelPurchaseQuote(businessId, user.id, quoteId);
     else deletePurchaseQuote(businessId, user.id, quoteId);
     revalidateDocumentPaths(quotesPath(businessId), quoteId);
     return {};
   } catch (error) {
-    return { error: actionErrorMessage(error, "The purchase quote could not be updated.") };
+    return { error: actionErrorMessage(error, "The purchase quote could not be updated."), fieldErrors: actionFieldErrors(error) };
   }
 }
 
 export async function issuePurchaseQuoteAction(businessId: string, quoteId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "approve");
   try {
+    const { user } = await requirePermission(businessId, "purchases", "approve");
     issuePurchaseQuote(businessId, user.id, quoteId);
     revalidateDocumentPaths(quotesPath(businessId), quoteId);
     return {};
@@ -96,8 +98,8 @@ export async function deletePurchaseQuoteAction(businessId: string, quoteId: str
 }
 
 export async function convertPurchaseQuoteToOrderAction(businessId: string, quoteId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "create");
   try {
+    const { user } = await requirePermission(businessId, "purchases", "create");
     const quoteData = getPurchaseQuote(businessId, user.id, quoteId);
     if (!quoteData) return { error: "Purchase quote not found." };
     if (quoteData.quote.documentStatus !== "sent") {
@@ -136,8 +138,8 @@ export async function convertPurchaseQuoteToOrderAction(businessId: string, quot
 }
 
 export async function createPurchaseQuoteRevisionAction(businessId: string, quoteId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "create");
   try {
+    const { user } = await requirePermission(businessId, "purchases", "create");
     const newQuoteId = createPurchaseQuoteRevision(businessId, user.id, quoteId);
     revalidateDocumentPaths(quotesPath(businessId), quoteId, newQuoteId);
     return { quoteId: newQuoteId };
@@ -147,9 +149,11 @@ export async function createPurchaseQuoteRevisionAction(businessId: string, quot
 }
 
 export async function duplicatePurchaseQuoteAction(businessId: string, quoteId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "create");
+  let userId: string;
   let newQuoteId: string;
   try {
+    const { user } = await requirePermission(businessId, "purchases", "create");
+    userId = user.id;
     const quoteData = getPurchaseQuote(businessId, user.id, quoteId);
     if (!quoteData) return { error: "Purchase quote not found." };
     const { quote } = quoteData;
@@ -172,14 +176,14 @@ export async function duplicatePurchaseQuoteAction(businessId: string, quoteId: 
     return { error: actionErrorMessage(error, "The purchase quote could not be duplicated.") };
   }
   revalidateDocumentPaths(quotesPath(businessId), newQuoteId);
-  copyDocumentTemplate(businessId, user.id, "purchase-quote", quoteId, newQuoteId);
-  copyHeaderCustomFields(businessId, user.id, "purchase-quote", quoteId, newQuoteId);
+  copyDocumentTemplate(businessId, userId, "purchase-quote", quoteId, newQuoteId);
+  copyHeaderCustomFields(businessId, userId, "purchase-quote", quoteId, newQuoteId);
   redirect(`${quotesPath(businessId)}/${newQuoteId}?notice=Purchase quote duplicated as draft`);
 }
 
 export async function makePurchaseQuoteRevisionCurrentAction(businessId: string, revisionId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "edit");
   try {
+    const { user } = await requirePermission(businessId, "purchases", "edit");
     makePurchaseQuoteRevisionCurrent(businessId, user.id, revisionId);
     revalidateDocumentPaths(quotesPath(businessId), revisionId);
     return {};

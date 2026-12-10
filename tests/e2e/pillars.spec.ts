@@ -82,8 +82,8 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   await expect(drillBtn).toBeVisible();
   await drillBtn.click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Voucher" })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Net Impact" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Document", exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Net", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).first().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -129,7 +129,7 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   await login(page, "admin");
 
   await page.goto(`/b/${f.businessId}/settings/custom-fields`);
-  await page.getByRole("radio", { name: /Line Item Fields/i }).click();
+  await page.getByRole("radio", { name: /Line fields/i }).click();
 
   // Create showOnPdf = true line custom field on sales_invoice_line
   await page.getByRole("button", { name: "New custom field", exact: true }).first().click();
@@ -221,7 +221,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   // Overview widget reflects the maturing cheque
   const chequeUrl = page.url();
   await page.goto(`/b/${f.businessId}/overview`);
-  await expect(page.getByRole("heading", { name: /PDC Maturity Tracker/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Post-dated cheques", exact: true })).toBeVisible();
   await expect(page.getByText(/1,500\.00/).first()).toBeVisible();
 
   // Deposit -> Clear from the list's row menu
@@ -260,12 +260,12 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   const verifiedTrn = generateUaeTrnWithChecksum("10023456789012");
   await page.goto(`/b/${f.businessId}/settings/tax`);
   await page.getByLabel("TRN (15 digits)").fill(verifiedTrn);
-  await expect(page.getByText("Verified checksum", { exact: true })).toBeVisible();
+  await expect(page.getByText("Valid TRN", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
-  await expect(page.getByText("VAT registration settings saved.")).toBeVisible();
+  await expect(page.getByText("VAT registration settings saved")).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/tax/vat`);
-  await expect(page.getByText("TRN checksum verified", { exact: true })).toBeVisible();
+  await expect(page.getByText("Valid TRN", { exact: true }).first()).toBeVisible();
   const fafHref = await page.getByRole("link", { name: /Export FTA Audit File/i }).getAttribute("href");
   expect(fafHref).toBeTruthy();
   const fafRes = await page.request.get(fafHref!);
@@ -277,7 +277,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
 
   // 3. Payroll WPS (.SIF) export dialog
   await page.goto(`/b/${f.businessId}/settings/business-profile`);
-  const wpsSummary = page.locator("summary", { hasText: /Payroll & WPS/i });
+  const wpsSummary = page.locator("summary", { hasText: /Payroll \(WPS\)/i });
   if ((await wpsSummary.count()) > 0) {
     await wpsSummary.click();
   }
@@ -392,7 +392,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await expect(page).toHaveURL(new RegExp(`/b/${f.businessId}/approvals`));
   const approvalRow = page.locator("table.data-table tbody tr", { hasText: pendingRow.invoice_number });
   await expect(approvalRow).toBeVisible();
-  await approvalRow.getByRole("button", { name: /Approve & Post/i }).click();
+  await approvalRow.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByText(/Submitter notified/i)).toBeVisible();
 
   await expect
@@ -438,7 +438,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await expect(rejApprovalRow).toBeVisible();
   await rejApprovalRow.getByRole("button", { name: "Reject", exact: true }).click();
   const rejectModal = page.getByRole("dialog");
-  await rejectModal.getByLabel("Rejection Reason / Feedback").fill("Clarify delivery terms");
+  await rejectModal.getByRole("textbox", { name: "Reason", exact: true }).fill("Clarify delivery terms");
   await rejectModal.getByRole("button", { name: "Reject to draft", exact: true }).click();
   await expect(page.getByText(/Returned .* to draft/i)).toBeVisible();
 
@@ -477,7 +477,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   const batchBtn = page.getByRole("button", { name: /Submit for Approval \(1\)/i });
   await expect(batchBtn).toBeVisible();
   await batchBtn.click();
-  await expect(page.getByText(/Submitted 1 draft invoice for approval\./i)).toBeVisible();
+  await expect(page.getByText(/Submitted 1 draft invoice for approval/i)).toBeVisible();
   await expect
     .poll(() => query<{ document_status: string }>("SELECT document_status FROM sales_invoices WHERE id = ?", batchDraftId).document_status)
     .toBe("pending_approval");
@@ -504,7 +504,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   const batchBillBtn = page.getByRole("button", { name: /Submit for Approval \(1\)/i });
   await expect(batchBillBtn).toBeVisible();
   await batchBillBtn.click();
-  await expect(page.getByText(/Submitted 1 draft bill for approval\./i)).toBeVisible();
+  await expect(page.getByText(/Submitted 1 draft bill for approval/i)).toBeVisible();
   await expect
     .poll(() => query<{ document_status: string }>("SELECT document_status FROM purchase_invoices WHERE id = ?", batchBillId).document_status)
     .toBe("pending_approval");

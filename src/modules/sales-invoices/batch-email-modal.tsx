@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Mail, Send, TriangleAlert } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
+import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { CheckboxField } from "@/components/ui/checkbox-field";
@@ -92,12 +92,11 @@ export function BatchEmailModal({
 
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl" aria-describedby={undefined}>
         <DialogTitle className="flex items-center gap-2">
           <Mail className="size-4 text-muted-foreground" />
           Email {invoices.length} {plural(invoices.length)}
         </DialogTitle>
-        <DialogDescription>Each customer gets their invoice using your invoice email template and signature.</DialogDescription>
 
         <div className="mt-4 space-y-4">
           {missingEmailCount > 0 && (
@@ -137,7 +136,6 @@ export function BatchEmailModal({
               id="batch-note"
               value={customNote}
               onChange={(e) => setCustomNote(e.target.value)}
-              placeholder="e.g. Kindly arrange payment by the due date."
               rows={3}
             />
           </div>

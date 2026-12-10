@@ -12,6 +12,7 @@ import {
   createBusiness,
   deleteBusiness,
   renameBusiness,
+  unarchiveBusiness,
 } from "@/core/businesses/business-service";
 
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
@@ -22,7 +23,7 @@ export async function createBusinessAction(input: unknown): Promise<ActionResult
   if (!parsed.success) return { error: "Check the highlighted fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
   const { addressLine1, city, emirate, vatStatus, trn, vatEffectiveDate, ...basics } = parsed.data;
   try {
-    const business = createBusiness(basics, user.id, { enforceQuota: true });
+    const business = createBusiness(basics, user.id);
     // Optional details from the form: saved straight away so the setup checklist starts ahead.
     // The business exists either way; a failure here only means filling these in Settings later.
     try {
@@ -71,18 +72,30 @@ export async function archiveBusinessAction(businessId: string): Promise<ActionR
     archiveBusiness(businessId, user.id);
     revalidatePath("/businesses");
     return {};
-  } catch {
-    return { error: "Could not archive business" };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not archive business") };
   }
 }
 
-export async function deleteBusinessAction(businessId: string): Promise<ActionResult> {
+export async function unarchiveBusinessAction(businessId: string): Promise<ActionResult> {
   const user = await requireUser();
   try {
-    deleteBusiness(businessId, user.id);
+    unarchiveBusiness(businessId, user.id);
     revalidatePath("/businesses");
     return {};
-  } catch {
-    return { error: "Could not delete business" };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not unarchive business") };
+  }
+}
+
+/** Permanent: the typed name must match the business name. */
+export async function deleteBusinessAction(businessId: string, confirmName: string): Promise<ActionResult> {
+  const user = await requireUser();
+  try {
+    deleteBusiness(businessId, user.id, typeof confirmName === "string" ? confirmName : "");
+    revalidatePath("/businesses");
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not delete business") };
   }
 }

@@ -1,5 +1,7 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
+
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
@@ -25,38 +27,40 @@ export async function saveDebitNoteAction(
   input: unknown,
   intent: "draft" | "post"
 ): Promise<DebitNoteActionResult> {
-  const { user } = await requireSavePermission(businessId, "purchases", noteId, intent);
-  const parsed = debitNoteInputSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: "Check the debit note fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
-  }
   let id: string;
   try {
+    const { user } = await requireSavePermission(businessId, "purchases", noteId, intent);
+    const parsed = debitNoteInputSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: "Check the debit note fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    }
     id = saveDebitNote(businessId, user.id, parsed.data, intent, noteId ?? undefined);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The debit note could not be saved.") };
+    return { error: actionErrorMessage(error, "The debit note could not be saved."), fieldErrors: actionFieldErrors(error) };
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId, id]);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: intent === "post" ? "Debit note posted" : "Draft saved" }));
 }
 
 export async function duplicateDebitNoteAction(businessId: string, noteId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "create");
+  let userId: string;
   let id: string;
   try {
+    const { user } = await requirePermission(businessId, "purchases", "create");
+    userId = user.id;
     id = duplicateDebitNote(businessId, user.id, noteId);
   } catch (error) {
     return { error: actionErrorMessage(error, "The debit note could not be duplicated.") };
   }
   revalidateBusinessDocument(businessId, SECTION, [id]);
-  copyDocumentTemplate(businessId, user.id, "debit-note", noteId, id);
-  copyHeaderCustomFields(businessId, user.id, "debit-note", noteId, id);
+  copyDocumentTemplate(businessId, userId, "debit-note", noteId, id);
+  copyHeaderCustomFields(businessId, userId, "debit-note", noteId, id);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Debit note duplicated as draft" }));
 }
 
 export async function deleteDebitNoteAction(businessId: string, noteId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "delete");
   try {
+    const { user } = await requirePermission(businessId, "purchases", "delete");
     deleteDebitNote(businessId, user.id, noteId);
     revalidateBusinessDocument(businessId, SECTION);
     return {};
@@ -66,8 +70,8 @@ export async function deleteDebitNoteAction(businessId: string, noteId: string) 
 }
 
 export async function voidDebitNoteAction(businessId: string, noteId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "delete");
   try {
+    const { user } = await requirePermission(businessId, "purchases", "delete");
     voidDebitNote(businessId, user.id, noteId);
     revalidateBusinessDocument(businessId, SECTION, [noteId]);
     return {};
@@ -78,8 +82,8 @@ export async function voidDebitNoteAction(businessId: string, noteId: string) {
 
 /** Posts a draft debit note from its page. */
 export async function postDraftDebitNoteAction(businessId: string, noteId: string): Promise<{ error?: string }> {
-  const { user } = await requirePermission(businessId, "purchases", "post");
   try {
+    const { user } = await requirePermission(businessId, "purchases", "post");
     postDraftDebitNote(businessId, user.id, noteId);
   } catch (error) {
     return { error: actionErrorMessage(error, "The debit note could not be posted.") };

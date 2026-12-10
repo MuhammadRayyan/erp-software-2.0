@@ -111,7 +111,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         {/* Card 1: Starting Cash */}
         <div className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground uppercase">Current liquid cash</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase">Cash now</span>
             <Wallet className="size-4 text-success" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight text-foreground">
@@ -126,7 +126,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         {/* Card 2: Projected Inflows */}
         <div className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground uppercase">Projected inflows</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase">Money coming in</span>
             <ArrowDownRight className="size-4 text-success" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight text-success">
@@ -146,7 +146,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         {/* Card 3: Projected Outflows */}
         <div className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground uppercase">Committed outflows</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase">Money going out</span>
             <ArrowUpRight className="size-4 text-danger" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight text-danger">
@@ -166,7 +166,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         {/* Card 4: Projected Closing Cash */}
         <div className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground uppercase">Day +{summary.horizonDays} Closing</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase">Cash in {summary.horizonDays} days</span>
             <LineChart className="size-4 text-primary" />
           </div>
           <div className={`mt-2 text-2xl font-bold tracking-tight ${
@@ -175,7 +175,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
             {formatMoney(summary.projectedClosingCashMinor, currency)}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
-            Net shift:{" "}
+            Change:{" "}
             <span className={summary.netCashFlowMinor >= 0 ? "text-success font-semibold" : "text-danger font-semibold"}>
               {summary.netCashFlowMinor >= 0 ? "+" : ""}{formatMoney(summary.netCashFlowMinor, currency)}
             </span>
@@ -191,7 +191,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
             : "bg-surface shadow-2xs"
         }`}>
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground uppercase">Liquidity health</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase">Outlook</span>
             {summary.runwayStatus === "deficit" ? (
               <ShieldAlert className="size-4 text-danger" />
             ) : summary.runwayStatus === "caution" ? (
@@ -202,11 +202,11 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
           </div>
           <div className="mt-2 text-lg font-bold">
             {summary.runwayStatus === "deficit" ? (
-              <span className="text-danger">Deficit risk</span>
+              <span className="text-danger">Cash runs short</span>
             ) : summary.runwayStatus === "caution" ? (
-              <span className="text-warning">Low buffer</span>
+              <span className="text-warning">Running low</span>
             ) : (
-              <span className="text-success">Fully funded</span>
+              <span className="text-success">Enough cash</span>
             )}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
@@ -223,15 +223,12 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
       <div className="rounded-xl border border-border bg-surface p-4 shadow-2xs">
         <div className="mb-3 flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-semibold text-foreground">Projected daily liquidity trajectory</h3>
-            <p className="text-xs text-muted-foreground">
-              Day-by-day closing cash balance over the next {summary.horizonDays} days
-            </p>
+            <h3 className="text-sm font-semibold text-foreground">Cash by day, next {summary.horizonDays} days</h3>
           </div>
           {summary.deficitDaysCount > 0 && (
             <div className="flex items-center gap-1.5 rounded-full bg-danger/10 px-3 py-1 text-xs font-medium text-danger">
               <AlertTriangle className="size-3.5" />
-              <span>{summary.deficitDaysCount} deficit day{summary.deficitDaysCount === 1 ? "" : "s"} projected</span>
+              <span>{summary.deficitDaysCount} day{summary.deficitDaysCount === 1 ? "" : "s"} below zero</span>
             </div>
           )}
         </div>
@@ -326,10 +323,10 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
         onSelect={(key) => setActiveTab(key as typeof activeTab)}
         itemClassName="text-sm"
         items={[
-          { key: "timeline", label: <><Calendar className="size-4" /><span>Daily forecast ledger</span><span className="ml-1 rounded-full bg-surface-raised px-2 py-0.5 text-xs font-normal">{dailyLedger.length} days</span></> },
-          { key: "inflows", label: <><ArrowDownRight className="size-4 text-success" /><span>Expected inflows</span><span className="ml-1 rounded-full bg-success/10 px-2 py-0.5 text-xs text-success font-medium">{inflows.length}</span></> },
-          { key: "outflows", label: <><ArrowUpRight className="size-4 text-danger" /><span>Expected outflows</span><span className="ml-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs text-danger font-medium">{outflows.length}</span></> },
-          { key: "accounts", label: <><Landmark className="size-4 text-primary" /><span>Liquid accounts</span><span className="ml-1 rounded-full bg-surface-raised px-2 py-0.5 text-xs font-normal">{accounts.length}</span></> },
+          { key: "timeline", label: <><Calendar className="size-4" /><span>By day</span><span className="ml-1 rounded-full bg-surface-raised px-2 py-0.5 text-xs font-normal">{dailyLedger.length} days</span></> },
+          { key: "inflows", label: <><ArrowDownRight className="size-4 text-success" /><span>Money in</span><span className="ml-1 rounded-full bg-success/10 px-2 py-0.5 text-xs text-success font-medium">{inflows.length}</span></> },
+          { key: "outflows", label: <><ArrowUpRight className="size-4 text-danger" /><span>Money out</span><span className="ml-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs text-danger font-medium">{outflows.length}</span></> },
+          { key: "accounts", label: <><Landmark className="size-4 text-primary" /><span>Bank and cash accounts</span><span className="ml-1 rounded-full bg-surface-raised px-2 py-0.5 text-xs font-normal">{accounts.length}</span></> },
         ]}
       />
 
@@ -437,7 +434,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                   <th>Invoice date</th>
                   <th>Due date</th>
                   <th>Bucket / days</th>
-                  <th className="text-right!">Foreign open</th>
+                  <th className="text-right!">Open amount</th>
                   <th className="text-right!">Base open ({currency})</th>
                 </tr>
               </thead>
@@ -500,10 +497,10 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                 <tr>
                   <th>Supplier</th>
                   <th>Internal #</th>
-                  <th>Supplier inv #</th>
+                  <th>Supplier invoice no.</th>
                   <th>Due date</th>
                   <th>Bucket / days</th>
-                  <th className="text-right!">Foreign open</th>
+                  <th className="text-right!">Open amount</th>
                   <th className="text-right!">Base open ({currency})</th>
                 </tr>
               </thead>
@@ -561,7 +558,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
               <tr>
                 <th>Account name</th>
                 <th>Type</th>
-                <th>Bank institution</th>
+                <th>Bank</th>
                 <th>Account number</th>
                 <th>Currency</th>
                 <th className="text-right!">Current liquid balance ({currency})</th>

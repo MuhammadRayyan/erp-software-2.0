@@ -77,7 +77,7 @@ function controlAccounts(sqlite: Sqlite) {
     SELECT accounts_receivable_account_id AS ar, accounts_payable_account_id AS ap
     FROM business_accounting_settings WHERE id = 'default'
   `).get() as { ar: string | null; ap: string | null } | undefined;
-  if (!settings?.ar || !settings.ap) throw new Error("Accounts Receivable and Payable must be configured.");
+  if (!settings?.ar || !settings.ap) throw new Error("Accounts receivable and accounts payable must be set up.");
   return { ar: settings.ar, ap: settings.ap };
 }
 

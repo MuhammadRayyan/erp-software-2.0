@@ -74,7 +74,7 @@ function postDelivery(
       WHERE id = ?
     `).get(line.itemId) as ItemAccounts | undefined;
     if (!item?.inventory_asset_account_id) {
-      throw new Error("Inventory Asset account is not configured.");
+      throw new Error("Inventory asset account is not configured.");
     }
     if (!item.cost_of_sales_account_id) {
       throw new Error(`Cost of Sales account is not configured for ${item.name}.`);

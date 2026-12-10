@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/core/auth/api-auth";
+import { actionErrorMessage } from "@/lib/action-result";
 import { getEInvoiceXml } from "@/modules/einvoicing/einvoice-service";
 
 export const runtime = "nodejs";
@@ -22,7 +23,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    const messageText = error instanceof Error ? error.message : "Download failed";
-    return NextResponse.json({ error: messageText }, { status: /not found|no XML/i.test(messageText) ? 404 : 500 });
+    const raw = error instanceof Error ? error.message : "";
+    return NextResponse.json({ error: actionErrorMessage(error, "The XML could not be downloaded.") }, { status: /not found|no XML/i.test(raw) ? 404 : 500 });
   }
 }

@@ -130,11 +130,11 @@ test("an administrator can delete a terms & conditions section", () => {
 
 test("the business's default payment term is used for new documents, end-of-month terms included", () => {
   sqlite.prepare("UPDATE payment_terms SET is_default = 0").run();
-  assert.equal(defaultPaymentTermDays(businessId, "2035-05-10"), null);
+  assert.equal(defaultPaymentTermDays(businessId, adminId, "2035-05-10"), null);
   const now = new Date().toISOString();
   sqlite.prepare("INSERT INTO payment_terms (id, name, days, is_eom, is_default, is_active, created_at, updated_at) VALUES ('qa-term', 'QA Net 15', 15, 0, 1, 1, ?, ?)").run(now, now);
-  assert.equal(defaultPaymentTermDays(businessId, "2035-05-10"), 15);
+  assert.equal(defaultPaymentTermDays(businessId, adminId, "2035-05-10"), 15);
   sqlite.prepare("UPDATE payment_terms SET is_eom = 1 WHERE id = 'qa-term'").run();
-  assert.equal(defaultPaymentTermDays(businessId, "2035-05-10"), 21 + 15, "end of May (21 days away) + 15");
+  assert.equal(defaultPaymentTermDays(businessId, adminId, "2035-05-10"), 21 + 15, "end of May (21 days away) + 15");
 });
 

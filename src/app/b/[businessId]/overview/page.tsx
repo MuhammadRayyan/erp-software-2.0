@@ -11,7 +11,7 @@ import { getPdcMaturitySummary } from "@/modules/banking/pdc-service";
 import { listApprovalRequests } from "@/modules/approvals/approval-service";
 import { requireUser } from "@/core/auth/session";
 import { getBusinessForUser } from "@/core/businesses/business-service";
-import { formatDate, formatDateTime, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { countLabel, formatDate, formatDateTime, formatMoney, getBusinessTodayIso } from "@/core/format";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { listPreferences } from "@/modules/preferences/preference-service";
 import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
@@ -26,7 +26,7 @@ import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoice
 import { listSentEmails } from "@/modules/email/email-service";
 import { parseMailboxes } from "@/modules/email/email-driver";
 import { KpiCards, type KpiCardData } from "./kpi-cards";
-import { OverviewCustomization, OverviewCustomizeMenu, OverviewSection } from "./overview-customization";
+import { OverviewCustomization, OverviewCardGate, OverviewCustomizeMenu, OverviewSection } from "./overview-customization";
 import { getPayablesDueSummary } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getNextVatReturn, getUnreconciledStatementSummary } from "@/modules/reports/overview-metrics-service";
 import { OverviewControls, type ServerDateRange } from "./overview-controls";
@@ -37,6 +37,8 @@ import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-servi
 import { isNavPathVisible } from "@/components/app-shell/nav-customization";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+/** KPI cards whose value depends on the selected period. */
+const PERIOD_CARD_IDS = ["posted-sales"] as const;
 
 function decodeServerRange(preferences: Record<string, string>): ServerDateRange | undefined {
   const raw = preferences["overview.range"];
@@ -106,9 +108,9 @@ export default async function OverviewPage({
           icon: "sales",
           label: "Posted sales",
           value: formatMoney(invoiceMetrics?.postedSalesBaseMinor ?? 0, currency),
-          note: `${invoiceMetrics?.postedSalesCount ?? 0} posted invoices`,
+          note: countLabel(invoiceMetrics?.postedSalesCount ?? 0, "posted invoice"),
           caption: periodLabel,
-          tooltip: "Total of posted sales invoices in the selected period (base currency).",
+          tooltip: "Sales invoices dated in the selected period.",
           href: `/b/${businessId}/sales/invoices`,
         },
         {
@@ -116,9 +118,9 @@ export default async function OverviewPage({
           icon: "receivables",
           label: "Outstanding receivables",
           value: formatMoney(invoiceMetrics?.outstandingBaseMinor ?? 0, currency),
-          note: `${invoiceMetrics?.openCount ?? 0} open invoices`,
+          note: countLabel(invoiceMetrics?.openCount ?? 0, "open invoice"),
           caption: "as of today",
-          tooltip: "Unsettled receivable balances across all posted invoices, regardless of the selected period.",
+          tooltip: "Unpaid amounts on all invoices, whatever the period.",
           href: `/b/${businessId}/sales/invoices?status=unpaid`,
         },
         {
@@ -126,9 +128,9 @@ export default async function OverviewPage({
           icon: "overdue",
           label: "Overdue",
           value: formatMoney(invoiceMetrics?.overdueBaseMinor ?? 0, currency),
-          note: `${invoiceMetrics?.overdueCount ?? 0} overdue invoices`,
+          note: countLabel(invoiceMetrics?.overdueCount ?? 0, "overdue invoice"),
           caption: "as of today",
-          tooltip: "Posted invoices past their due date that still have an open balance.",
+          tooltip: "Invoices past their due date that are not fully paid.",
           href: `/b/${businessId}/sales/invoices?status=overdue`,
         },
         {
@@ -138,7 +140,7 @@ export default async function OverviewPage({
           value: formatMoney(bankBalance ?? 0, currency),
           note: "Bank and cash balance",
           caption: "as of today",
-          tooltip: "Sum of posted bank and cash account balances from the general ledger.",
+          tooltip: "Total of your bank and cash account balances.",
           href: `/b/${businessId}/banking/accounts`,
         },
       ]
@@ -157,10 +159,10 @@ export default async function OverviewPage({
       label: "Bills due (7 days)",
       value: formatMoney(payablesDue.dueBaseMinor, currency),
       note: payablesDue.overdueCount > 0
-        ? `${payablesDue.dueCount} bills · ${payablesDue.overdueCount} overdue`
-        : `${payablesDue.dueCount} ${payablesDue.dueCount === 1 ? "bill" : "bills"} due`,
+        ? `${countLabel(payablesDue.dueCount, "bill")} · ${payablesDue.overdueCount} overdue`
+        : `${countLabel(payablesDue.dueCount, "bill")} due`,
       caption: "as of today",
-      tooltip: "Open posted bills due within the next 7 days, including overdue bills (base currency).",
+      tooltip: "Unpaid bills due in the next 7 days, including overdue bills.",
       href: `/b/${businessId}/purchases/invoices?status=unpaid`,
       attention: payablesDue.overdueCount > 0,
     }] : []),
@@ -170,10 +172,10 @@ export default async function OverviewPage({
       label: "Next VAT return",
       value: formatMoney(nextVat.netVatMinor, currency),
       note: nextVat.daysUntilDue < 0
-        ? `${nextVat.periodReference} · overdue by ${-nextVat.daysUntilDue} days`
-        : `${nextVat.periodReference} · due in ${nextVat.daysUntilDue} days`,
+        ? `${nextVat.periodReference} · overdue by ${countLabel(-nextVat.daysUntilDue, "day")}`
+        : `${nextVat.periodReference} · due in ${countLabel(nextVat.daysUntilDue, "day")}`,
       caption: `due ${formatDate(nextVat.filingDueDate)}`,
-      tooltip: "Net VAT payable (output less recoverable input) for the earliest open VAT period.",
+      tooltip: "VAT to pay (VAT on sales less VAT you can claim back) for the earliest open VAT period.",
       href: `/b/${businessId}/tax/vat/periods/${nextVat.periodId}`,
       attention: nextVat.daysUntilDue <= 7,
     } : {
@@ -191,7 +193,7 @@ export default async function OverviewPage({
       label: "Unreconciled bank lines",
       value: String(unreconciled.count),
       note: unreconciled.count === 1 ? "statement line to match" : "statement lines to match",
-      tooltip: "Imported bank statement lines that are not yet matched to a book entry.",
+      tooltip: "Imported bank statement lines not yet matched.",
       href: unreconciled.busiestAccountId
         ? `/b/${businessId}/banking/accounts/${unreconciled.busiestAccountId}?section=reconciliation`
         : `/b/${businessId}/banking/accounts`,
@@ -206,7 +208,7 @@ export default async function OverviewPage({
       value: String(actionableApprovals.length),
       note: actionableApprovals.length === 1 ? "document awaiting you" : "documents awaiting you",
       caption: pendingApprovals.length > actionableApprovals.length ? `${pendingApprovals.length} pending in total` : undefined,
-      tooltip: "Maker-checker submissions you can approve.",
+      tooltip: "Documents waiting for your approval.",
       href: `/b/${businessId}/approvals`,
       attention: actionableApprovals.length > 0,
     }] : []),
@@ -247,7 +249,7 @@ export default async function OverviewPage({
     ...(canViewReports ? [{ id: "financial-summary", label: "Financial summary" }] : []),
     ...(canViewSales ? [{ id: "recent-invoices", label: "Recent invoices" }] : []),
     ...(showEmailsWidget ? [{ id: "recent-emails", label: "Recent emails" }] : []),
-    ...(showPdcsNav && hasActivePdcs ? [{ id: "pdc-tracker", label: "PDC maturity tracker" }] : []),
+    ...(showPdcsNav && hasActivePdcs ? [{ id: "pdc-tracker", label: "Post-dated cheques" }] : []),
   ];
   const columnSnapshots = decodeColumnSnapshots(preferences);
 
@@ -271,22 +273,20 @@ export default async function OverviewPage({
           >
           <div className="space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <OverviewControls from={from} to={to} serverRange={serverRange} businessId={businessId} />
-              <OverviewCustomizeMenu />
+              {/* Only "Posted sales" depends on the period; the picker goes when that card is hidden. */}
+              <OverviewCardGate ids={PERIOD_CARD_IDS}>
+                <OverviewControls from={from} to={to} serverRange={serverRange} businessId={businessId} />
+              </OverviewCardGate>
+              <div className="ml-auto"><OverviewCustomizeMenu /></div>
             </div>
             {pendingApprovals.length > 0 && <OverviewSection id="approvals-banner">
               <Callout tone="warning" icon={ShieldCheck}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="font-medium text-foreground">
-                      {actionableApprovals.length > 0
-                        ? `${actionableApprovals.length} document(s) awaiting your approval`
-                        : `${pendingApprovals.length} submitted document(s) pending approval`}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Review maker-checker submissions before ledger posting or order issuance.
-                    </p>
-                  </div>
+                  <p className="font-medium text-foreground">
+                    {actionableApprovals.length > 0
+                      ? `${actionableApprovals.length} ${actionableApprovals.length === 1 ? "document" : "documents"} awaiting your approval`
+                      : `${pendingApprovals.length} ${pendingApprovals.length === 1 ? "document" : "documents"} pending approval`}
+                  </p>
                   <Button asChild size="sm">
                     <Link href={`/b/${businessId}/approvals`}>
                       Open approval queue <ArrowRight className="size-3.5" />
@@ -391,7 +391,7 @@ export default async function OverviewPage({
                 <OverviewSection id="pdc-tracker"><section className="data-panel">
                   <div className="flex h-12 items-center justify-between border-b border-border px-4">
                     <h2 className="flex items-center gap-2 font-semibold">
-                      <Landmark className="size-4 text-primary" /> PDC maturity tracker
+                      <Landmark className="size-4 text-primary" /> Post-dated cheques
                     </h2>
                     <Link href={`/b/${businessId}/banking/pdcs`} className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                       All cheques <ArrowRight className="size-3.5" />
@@ -407,9 +407,9 @@ export default async function OverviewPage({
                       <p className="money mt-0.5 text-base font-semibold">{formatMoney(pdcSummary.heldPayableMinor, currency)}</p>
                     </div>
                     <div>
-                      <p className="text-xs text-muted-foreground">Maturing ≤ 30d / overdue</p>
+                      <p className="text-xs text-muted-foreground">Due in 30 days / overdue</p>
                       <p className="mt-0.5 text-base font-semibold tabular-nums">
-                        {pdcSummary.dueSoonCount} maturing · <span className={pdcSummary.overdueCount > 0 ? "text-danger" : ""}>{pdcSummary.overdueCount} overdue</span>
+                        {pdcSummary.dueSoonCount} due soon · <span className={pdcSummary.overdueCount > 0 ? "text-danger" : ""}>{pdcSummary.overdueCount} overdue</span>
                       </p>
                     </div>
                   </div>
@@ -419,8 +419,8 @@ export default async function OverviewPage({
                         <thead>
                           <tr>
                             <th>Number</th>
-                            <th>Direction</th>
-                            <th>Party</th>
+                            <th>Type</th>
+                            <th>Customer / supplier</th>
                             <th>Cheque date</th>
                             <th className="text-right!">Amount</th>
                             <th>Status</th>
@@ -430,7 +430,7 @@ export default async function OverviewPage({
                           {pdcSummary.upcomingCheques.map((pdc) => (
                             <tr key={pdc.id}>
                               <td className="font-mono text-xs"><Link href={`/b/${businessId}/banking/pdcs/${pdc.id}`} className="text-primary hover:underline">{pdc.pdcNumber}</Link></td>
-                              <td className="capitalize text-xs">{pdc.direction}</td>
+                              <td className="text-xs">{pdc.direction === "receivable" ? "To receive" : "To pay"}</td>
                               <td>{pdc.customerName || pdc.supplierName || "—"}</td>
                               <td className={pdc.maturityDate < pdcSummary.today ? "text-danger font-medium" : ""}>{formatDate(pdc.maturityDate)}</td>
                               <td className="money text-right">{formatMoney(pdc.amountMinor, pdc.currencyCode)}</td>

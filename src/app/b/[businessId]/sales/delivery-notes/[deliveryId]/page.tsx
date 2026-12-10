@@ -100,7 +100,7 @@ export default async function DeliveryNoteViewPage({
             {formatDate(String(d.date))} · {String(d.location_code)} {String(d.location_name)}
           </p>
           <p className="money mt-3 text-xl font-semibold">
-            COGS {formatMoney(total, access.business.currency)}
+            Cost of sales {formatMoney(total, access.business.currency)}
           </p>
         </>}
       >
@@ -170,7 +170,7 @@ export default async function DeliveryNoteViewPage({
                   <th>Item</th>
                   <th>Description</th>
                   <th className="text-right!">Quantity</th>
-                  <th className="text-right!">COGS</th>
+                  <th className="text-right!">Cost of sales</th>
                 </tr>
               </thead>
               <tbody>

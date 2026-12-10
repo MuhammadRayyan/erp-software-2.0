@@ -37,11 +37,11 @@ export function PayslipActionsBar({
       if (res.error) {
         toast.error(res.error);
       } else {
-        toast.success("Payslip successfully posted to general ledger.");
+        toast.success("Payslip posted");
         router.refresh();
       }
     } catch {
-      toast.error("Failed to post payslip.");
+      toast.error("The payslip could not be posted.");
     } finally {
       setLoading(false);
     }
@@ -51,7 +51,7 @@ export function PayslipActionsBar({
     ask({
       title: "Void payslip?",
       description:
-        "Are you sure you want to void this payslip? This will reverse the general ledger journal entry.",
+        "Its journal entry is reversed. This cannot be undone.",
       confirmLabel: "Void payslip",
       tone: "danger",
       onConfirm: async () => {
@@ -61,7 +61,7 @@ export function PayslipActionsBar({
           if (res.error) {
             throw new Error(res.error);
           }
-          toast.success("Payslip voided and ledger reversed.");
+          toast.success("Payslip voided");
           router.refresh();
         } finally {
           setLoading(false);
@@ -86,7 +86,7 @@ export function PayslipActionsBar({
                 href={`/b/${businessId}/accounting/journal/${journalEntryId}`}
                 className="text-xs text-primary hover:underline ml-2"
               >
-                View general ledger entry
+                View journal entry
               </Link>
             )}
           </>

@@ -31,7 +31,7 @@ interface EmployeeTableProps {
 }
 
 const columnLabels: Record<string, string> = {
-  designation: "Designation & dept",
+  designation: "Job title & department",
   joiningDate: "Joining date",
   basicSalaryMinor: "Basic salary",
   totalStandard: "Total standard pay",
@@ -122,7 +122,7 @@ export function EmployeeTable({
     },
     {
       accessorKey: "designation",
-      header: "Designation & dept",
+      header: "Job title & department",
       meta: { wrap: true },
       cell: ({ row }: any) => {
         const emp = row.original;
@@ -270,7 +270,7 @@ export function EmployeeTable({
         <SearchInput
           value={query}
           onChange={(val) => setFilter("q", val)}
-          placeholder="Search by name, code, designation…"
+          placeholder="Search name, code or job title…"
           ariaLabel="Search employees"
         />
         <ToolbarSelect

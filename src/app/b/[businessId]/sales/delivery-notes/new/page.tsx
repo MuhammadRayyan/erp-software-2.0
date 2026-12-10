@@ -30,7 +30,7 @@ export default async function NewDeliveryNotePage({
   const locations = listInventoryLocations(businessId, user.id, true);
   const defaultLocation = getDefaultInventoryLocation(businessId, user.id);
   const customers = listCustomers(businessId, user.id);
-  const invoices = listInvoices(businessId, user.id).filter((row) => row.documentStatus === "posted");
+  const invoices = listInvoices(businessId, user.id, { status: "document:posted" }).filter((row) => row.documentStatus === "posted");
   const projects = listProjectOptions(businessId, user.id);
 
   const sourceRows = query.invoiceId ? getDeliverySourceLines(businessId, user.id, query.invoiceId) : [];
@@ -96,7 +96,7 @@ export default async function NewDeliveryNotePage({
       >
         <ArrowLeft className="size-4" /> Back
       </Link>
-      <PageHeader title="New delivery note" description="Post physical delivery and cost of sales together." />
+      <PageHeader title="New delivery note" />
       <DeliveryNoteForm
         businessId={businessId}
         customers={customers.map(({ id, name }) => ({ id, name }))}

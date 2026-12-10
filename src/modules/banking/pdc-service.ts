@@ -1,3 +1,4 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { randomUUID } from "node:crypto";
 import { addDaysIso, isDateOnly } from "@/core/dates";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
@@ -110,7 +111,7 @@ function resolvePdcAccounts(sqlite: ReturnType<typeof getBusinessDb>["sqlite"]) 
     .get(pdcPayableId);
 
   if (!hasRec || !hasPay) {
-    throw new Error("PDC clearing accounts (1120 / 2020) are missing or inactive in Chart of Accounts.");
+    throw new Error("The cheque clearing accounts are missing or inactive in the chart of accounts.");
   }
 
   return {
@@ -347,6 +348,7 @@ export function createPdc(businessId: string, userId: string, rawInput: PdcInput
 
   sqlite.transaction(() => {
     const { bankAccount, amountMinor, linkedInvoiceId } = resolveChequeInput(sqlite, input);
+    assertDocumentCapacity(businessId, sqlite, "post_dated_cheques");
     const pdcNumber = allocateNumber(sqlite, "pdc");
 
     sqlite
@@ -493,7 +495,7 @@ export function clearPdc(
 
   sqlite.transaction(() => {
     if (!hasLegacyPdcJournal(sqlite, pdcId)) {
-      const settlement = settleClearedPdc(sqlite, userId, pdc, clearDate);
+      const settlement = settleClearedPdc(businessId, sqlite, userId, pdc, clearDate);
       sqlite
         .prepare(`UPDATE post_dated_cheques SET ${pdc.direction === "receivable" ? "receipt_id" : "supplier_payment_id"} = ? WHERE id = ?`)
         .run(settlement.id, pdcId);
@@ -771,6 +773,7 @@ function assertIsoDate(value: string, label: string) {
 }
 
 function settleClearedPdc(
+  businessId: string,
   sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
   userId: string,
   pdc: {
@@ -816,7 +819,11 @@ function settleClearedPdc(
     allocations,
     reference: `${pdc.pdc_number} / Cheque ${pdc.cheque_number}`,
     description: `Cleared cheque ${pdc.pdc_number}`,
-  }, userId) as { id: string; paymentNumber: string };
+  }, userId, {
+    // The receipt / payment is a document of its own: a trial account's cap on
+    // receipts and supplier payments applies to it as to one entered by hand.
+    capBusinessId: businessId,
+  }) as { id: string; paymentNumber: string };
 }
 
 /** The cheque whose clearing created this receipt / supplier payment, for linking back to it. */

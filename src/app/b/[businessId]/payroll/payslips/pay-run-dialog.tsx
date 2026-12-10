@@ -6,7 +6,6 @@ import {
   DialogRoot,
   DialogContent,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
@@ -111,14 +110,14 @@ export function PayRunDialog({
         toast.error(res.error);
       } else {
         toast.success(
-          `Generated ${res.createdCount ?? 0} payslips${shouldPost ? " and posted to general ledger" : " as drafts"}.`
+          `Created ${res.createdCount ?? 0} payslips${shouldPost ? " and posted them" : " as drafts"}`
         );
         onOpenChange(false);
         onGenerated?.();
       }
     } catch {
-      setError("Failed to execute pay run.");
-      toast.error("Failed to execute pay run.");
+      setError("The pay run could not be completed.");
+      toast.error("The pay run could not be completed.");
     } finally {
       setLoading(false);
     }
@@ -126,11 +125,8 @@ export function PayRunDialog({
 
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogTitle>Generate monthly pay run</DialogTitle>
-        <DialogDescription>
-          Generate regular monthly payslips for active employees from their predefined compensation structures in one click.
-        </DialogDescription>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" aria-describedby={undefined}>
+        <DialogTitle>Monthly pay run</DialogTitle>
 
         {error && (
           <div className="mt-3">
@@ -160,7 +156,6 @@ export function PayRunDialog({
                 id="periodDescription"
                 name="periodDescription"
                 defaultValue={currentMonth}
-                placeholder="e.g. October 2026"
                 required
                 aria-invalid={!!fieldErrors.periodDescription}
                 onChange={() =>
@@ -174,13 +169,13 @@ export function PayRunDialog({
 
           <div className="space-y-2 pt-2 border-t border-border">
             <div className="flex justify-between items-center">
-              <Label className="text-sm font-medium">Select employees ({selectedIds.length} of {activeEmployees.length})</Label>
+              <Label className="text-sm font-medium">Employees ({selectedIds.length} of {activeEmployees.length})</Label>
             </div>
 
             <div className="data-panel max-h-56 overflow-y-auto">
               {activeEmployees.length === 0 ? (
                 <div className="p-4 text-center text-sm text-muted-foreground">
-                  No active employees found. Please add or activate employees first.
+                  No active employees.
                 </div>
               ) : (
                 <table className="data-table w-full" data-density={density}>
@@ -194,7 +189,7 @@ export function PayRunDialog({
                         />
                       </th>
                       <th>Employee</th>
-                      <th>Designation & dept</th>
+                      <th>Job title</th>
                       <th className="col-numeric text-right!">Monthly pay</th>
                     </tr>
                   </thead>
@@ -251,7 +246,7 @@ export function PayRunDialog({
             checked={canPost && autoPost}
             disabled={!canPost}
             onCheckedChange={(checked) => setAutoPost(checked === true)}
-            label="Automatically post to general ledger (credits 2200 Payroll Payable, debits 6100 Salaries Expense)"
+            label="Post the payslips"
           />
 
           <div className="flex justify-end gap-2 pt-4 border-t border-border">
@@ -264,7 +259,7 @@ export function PayRunDialog({
               Cancel
             </Button>
             <Button permission={canPost && autoPost ? ["create", "post"] : "create"} type="submit" loading={loading} disabled={selectedIds.length === 0}>
-              {`Generate ${selectedIds.length} Payslips`}
+              {`Create ${selectedIds.length} payslips`}
             </Button>
           </div>
         </form>

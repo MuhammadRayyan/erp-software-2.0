@@ -41,7 +41,7 @@ export function DocumentPaperSheet({
   const taxLabel = settings.customTaxLabel || "Tax";
   const amountLabel = settings.customAmountLabel || "Amount";
 
-  const watermark = documentWatermark(data.status, settings.watermarkText);
+  const watermark = documentWatermark(data.status, settings.watermarkText, data.trial);
 
   const logoDims =
     settings.logoSize === "small"
@@ -75,7 +75,7 @@ export function DocumentPaperSheet({
       {watermark && (
         <div className="absolute inset-0 z-0 flex items-center justify-center pointer-events-none select-none overflow-hidden">
           <span
-            className="text-7xl sm:text-8xl font-black uppercase tracking-widest -rotate-30 select-none opacity-10"
+            className="whitespace-pre-line text-center text-7xl sm:text-8xl font-black uppercase tracking-widest -rotate-30 select-none opacity-10"
             style={{ color: data.status === "superseded" || data.status === "void" ? "#ef4444" : primaryColor }}
           >
             {watermark}

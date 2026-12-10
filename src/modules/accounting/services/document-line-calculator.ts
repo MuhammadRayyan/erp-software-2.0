@@ -4,7 +4,8 @@ import { addMinor, multiplyMoneyByQuantity, parseQuantityToMicros, calculateDisc
 import { documentSectionColumns } from "@/modules/document-sections/sections";
 import { NO_DOCUMENT_DISCOUNT, normalizeDocumentDiscount, priceDocumentLines, type DocumentDiscount, type PricingLine } from "@/modules/accounting/calculations/document-pricing";
 import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
-import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
+import { isSelfAssessedVatCategory, selfAssessedOnSalesLineError } from "@/modules/tax/uae-vat-config";
+import { FieldInputError } from "@/lib/action-result";
 import { randomUUID } from "node:crypto";
 import { allocateCategoryVat, type VatGroupInfo } from "@/modules/accounting/calculations/category-vat";
 
@@ -63,6 +64,21 @@ export function calculationVersionFor(current: { documentStatus: string; calcula
 }
 
 /**
+ * Version for a credit or debit note: an issued note keeps its own; a draft or
+ * new note against an invoice or bill rounds VAT the way that document did, so
+ * crediting it in full gives exactly its total (an invoice from before
+ * per-category rounding would otherwise be over-credited by a fil).
+ */
+export function calculationVersionForNote(
+  current: { documentStatus: string; calculationVersion?: number | null } | null | undefined,
+  source: { calculationVersion?: number | null } | null | undefined,
+): CalculationVersion {
+  if (current && current.documentStatus !== "draft" && current.documentStatus !== "pending_approval") return calculationVersionFor(current);
+  if (source) return source.calculationVersion === 1 ? 1 : 2;
+  return CURRENT_CALCULATION_VERSION;
+}
+
+/**
  * Re-applies calculation-version-2 VAT to stored lines (e.g. after Find & Recode
  * changes a tax code). Mutates and returns the lines.
  */
@@ -96,8 +112,8 @@ export function calculateLines(
   const accountIds = new Set(accounts.map((account) => account.id));
 
   const taxCodeRows = sqlite
-    .prepare("SELECT id, rate_basis_points, direction, vat_category FROM tax_codes WHERE is_active = 1")
-    .all() as { id: string; rate_basis_points: number; direction: string; vat_category: string | null }[];
+    .prepare("SELECT id, name, rate_basis_points, direction, vat_category FROM tax_codes WHERE is_active = 1")
+    .all() as { id: string; name: string; rate_basis_points: number; direction: string; vat_category: string | null }[];
   const taxCodeById = new Map(taxCodeRows.map((taxCode) => [taxCode.id, taxCode]));
 
   const itemRows = config.supportItems
@@ -113,7 +129,12 @@ export function calculateLines(
     }
     const accountId = item?.account_id ?? line[config.accountFieldOnLine];
     if (config.requireAccount !== false && !accountIds.has(accountId) && !(config.supportItems && item)) {
-      throw new Error("Cannot save document because a line has no active account.");
+      // A debit note's stock line arrives on the bill's inventory account: debit notes
+      // don't return stock, so that line needs an expense account.
+      throw new FieldInputError(
+        `lines.${position}.${config.accountFieldOnLine}`,
+        `Line ${position + 1}: choose an ${config.accountTypeFilter === "income" ? "income" : "expense"} account.`,
+      );
     }
     const taxCode = taxCodeById.get(line.taxCodeId);
     if (!taxCode) throw new Error("Cannot save document because a line has no active tax code.");
@@ -121,6 +142,9 @@ export function calculateLines(
       throw new Error(`The selected tax code cannot be used for ${config.taxDirection === "sales" ? "Sales" : "Purchases"}.`);
     }
     if (!taxCode.vat_category) throw new Error("The selected tax code needs a VAT category before posting.");
+    if (config.taxDirection === "sales" && isSelfAssessedVatCategory(taxCode.vat_category)) {
+      throw new FieldInputError(`lines.${position}.taxCodeId`, selfAssessedOnSalesLineError(position + 1, taxCode.name));
+    }
 
     const quantityMicros = parseQuantityToMicros(line.quantity);
     const unitPriceMinor = parseCurrencyAmountToMinor(line.unitPrice, minorUnit, "Unit price");
@@ -129,8 +153,8 @@ export function calculateLines(
     const baseMinor = lineTotalMinor - calculateDiscount(lineTotalMinor, line.discountType || "none", line.discountValue || "0", minorUnit);
     // Reverse charge and (on purchases) imported goods: VAT is self-assessed,
     // so the supplier is owed the net only.
-    const selfAssessed = taxCode.vat_category === "reverse_charge"
-      || (config.taxDirection === "purchases" && isSelfAssessedVatCategory(taxCode.vat_category));
+    // (Sales never get here with one: refused above.)
+    const selfAssessed = config.taxDirection === "purchases" && isSelfAssessedVatCategory(taxCode.vat_category);
     pricing.push({ baseMinor, rateBasisPoints: taxCode.rate_basis_points, selfAssessed, groupKey: `${taxCode.vat_category}|${taxCode.rate_basis_points}|${selfAssessed ? "self" : "charged"}` });
 
     const id = randomUUID();

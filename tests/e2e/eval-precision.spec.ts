@@ -21,7 +21,7 @@ test.describe('Evaluation Suite G: Precision & Edge Cases', () => {
     // Adjust Stock with huge quantity
     await page.goto(`/b/${businessId}/inventory/adjustments/new`);
     await selectComboboxOption(page, page.getByLabel(/inventory item/i), itemName);
-    await page.getByLabel(/quantity change/i).fill('9999999999999'); // huge
+    await page.getByRole('textbox', { name: /quantity change/i }).fill('9999999999999'); // huge
     await selectComboboxOption(page, page.getByLabel(/reason/i), 'Opening Balance');
     await page.getByLabel(/unit cost/i).fill('10.00');
     

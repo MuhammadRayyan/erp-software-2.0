@@ -17,7 +17,7 @@ export function getBankTransactionHistory(
     .get(bankAccountId) as { ledger_account_id: string } | undefined;
   // Register amounts are in the account's own currency; base_amount_minor is the
   // GL (base-currency) movement, which differs for a foreign-currency account.
-  if (!bank) throw new Error("Bank Account not found.");
+  if (!bank) throw new Error("Bank account not found.");
   const conditions = ["je.status = 'posted'", "jl.account_id = ?"];
   const values: (string | number)[] = [bank.ledger_account_id];
   const dateFrom = validIsoDate(filters.dateFrom);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Lock, Unlock, ShieldCheck } from "lucide-react";
+import { Lock, Unlock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -32,7 +32,7 @@ export function FinancialLockForm({
       setError(res.error);
       return;
     }
-    toast.success(newDate ? `Financial period closed through ${newDate}.` : "Financial lock date cleared.");
+    toast.success(newDate ? `Financial period closed through ${newDate}` : "Financial lock date cleared");
     router.refresh();
   }
 
@@ -48,14 +48,11 @@ export function FinancialLockForm({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-semibold">Ledger lock status</h2>
+                <h2 className="text-base font-semibold">Lock date</h2>
                 <Badge tone={isLocked ? "warning" : "neutral"}>
                   {isLocked ? `Locked through ${currentLockDate}` : "Open (no lock date)"}
                 </Badge>
               </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Prevents accidental additions or modifications to finalized accounting periods.
-              </p>
             </div>
           </div>
         </div>
@@ -63,7 +60,7 @@ export function FinancialLockForm({
         <div className="mt-6 border-t border-border pt-6">
           <div className="max-w-md space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="lock-date" required>Financial lock date</Label>
+              <Label htmlFor="lock-date" required>Lock date</Label>
               <Input
                 id="lock-date"
                 type="date"
@@ -72,7 +69,7 @@ export function FinancialLockForm({
                 className="w-full"
               />
               <p className="text-xs text-muted-foreground">
-                Any transactions dated on or prior to this date cannot be created, posted, updated, or voided.
+                Nothing dated on or before this date can be added, changed or voided.
               </p>
             </div>
 
@@ -103,15 +100,6 @@ export function FinancialLockForm({
         </div>
       </div>
 
-      <div className="rounded-lg border border-border bg-surface-muted/30 p-4 text-xs text-muted-foreground space-y-2">
-        <div className="flex items-center gap-2 font-medium text-foreground">
-          <ShieldCheck className="size-4 text-primary" /> Accounting audit best practices
-        </div>
-        <p>
-          In accordance with standard GAAP / IFRS accounting controls, set a lock date at the end of each closed fiscal month or annual audit period.
-          This ensures historical financial statements, tax filings, and general ledger reports remain frozen and verifiable.
-        </p>
-      </div>
     </div>
   );
 }

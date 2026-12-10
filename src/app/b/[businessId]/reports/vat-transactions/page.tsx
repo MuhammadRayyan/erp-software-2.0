@@ -23,7 +23,7 @@ import { journalSourceHref } from "@/modules/accounting/journal-source";
 import { Select } from "@/components/ui/select";
 
 const VAT_SOURCE_OPTIONS = [
-  { value: "", label: "All sources" },
+  { value: "", label: "All documents" },
   { value: "sales_invoice", label: "Sales invoice" },
   { value: "sales_credit_note", label: "Sales credit note" },
   { value: "purchase_invoice", label: "Purchase invoice" },
@@ -56,7 +56,7 @@ export default async function VatTransactionsPage({
 
   return <div className="page-container">
     <BackLink href={backHref}>Back</BackLink>
-    <PageHeader title="VAT transaction detail" description="Posted source tax detail with preserved classifications and drill-down totals.">
+    <PageHeader title="VAT transaction detail">
       <div className="flex flex-wrap items-center gap-2">
         <SavedReportToolbar
           businessId={businessId}
@@ -82,17 +82,17 @@ export default async function VatTransactionsPage({
         <div className="space-y-1"><Label htmlFor="dateTo">Tax date to</Label><Input id="dateTo" name="dateTo" type="date" defaultValue={query.dateTo ?? ""} /></div>
         <div className="space-y-1"><Label htmlFor="taxCodeId">Tax code</Label><Select searchable key={query.taxCodeId ?? ""} id="taxCodeId" name="taxCodeId" ariaLabel="Tax code" defaultValue={query.taxCodeId ?? ""} options={[{ value: "", label: "All tax codes" }, ...options.taxCodes.map((code) => ({ value: code.id, label: code.name }))]} /></div>
         <div className="space-y-1"><Label htmlFor="category">Category</Label><Select key={query.category ?? ""} id="category" name="category" ariaLabel="Category" defaultValue={query.category ?? ""} options={[{ value: "", label: "All categories" }, ...vatCategories.map((category) => ({ value: category, label: vatCategoryLabels[category] }))]} /></div>
-        <div className="space-y-1"><Label htmlFor="direction">Direction</Label><Select key={query.direction ?? ""} id="direction" name="direction" ariaLabel="Direction" defaultValue={query.direction ?? ""} options={[{ value: "", label: "Sales and purchases" }, ...(["sales", "purchases"] as const).map((direction) => ({ value: direction, label: taxDirectionLabels[direction] }))]} /></div>
-        <div className="space-y-1"><Label htmlFor="emirate">Supply emirate</Label><Select key={query.emirate ?? ""} id="emirate" name="emirate" ariaLabel="Supply emirate" defaultValue={query.emirate ?? ""} options={[{ value: "", label: "All Emirates" }, ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] }))]} /></div>
-        <div className="space-y-1"><Label htmlFor="sourceType">Source type</Label><Select key={query.sourceType ?? ""} id="sourceType" name="sourceType" ariaLabel="Source type" defaultValue={query.sourceType ?? ""} options={VAT_SOURCE_OPTIONS} /></div>
-        <div className="space-y-1 sm:col-span-2 lg:col-span-3"><Label htmlFor="party">Customer / supplier</Label><Input id="party" name="party" defaultValue={query.party ?? ""} placeholder="Search party name" /></div>
+        <div className="space-y-1"><Label htmlFor="direction">Sales or purchases</Label><Select key={query.direction ?? ""} id="direction" name="direction" ariaLabel="Sales or purchases" defaultValue={query.direction ?? ""} options={[{ value: "", label: "Sales and purchases" }, ...(["sales", "purchases"] as const).map((direction) => ({ value: direction, label: taxDirectionLabels[direction] }))]} /></div>
+        <div className="space-y-1"><Label htmlFor="emirate">Emirate</Label><Select key={query.emirate ?? ""} id="emirate" name="emirate" ariaLabel="Emirate" defaultValue={query.emirate ?? ""} options={[{ value: "", label: "All emirates" }, ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] }))]} /></div>
+        <div className="space-y-1"><Label htmlFor="sourceType">Document type</Label><Select key={query.sourceType ?? ""} id="sourceType" name="sourceType" ariaLabel="Document type" defaultValue={query.sourceType ?? ""} options={VAT_SOURCE_OPTIONS} /></div>
+        <div className="space-y-1 sm:col-span-2 lg:col-span-3"><Label htmlFor="party">Customer / supplier</Label><Input id="party" name="party" defaultValue={query.party ?? ""} /></div>
         <div className="flex items-end gap-2"><Button press={false} type="submit" className="flex-1"><Search className="size-4" /> Apply filters</Button><Button asChild type="button" variant="ghost"><Link href={`/b/${businessId}/reports/vat-transactions`}><X className="size-4" /> Clear</Link></Button></div>
       </div>
     </form>
 
     <div className="data-panel overflow-x-auto">
       <table className="data-table min-w-table-2xl">
-        <thead><tr><th>Tax date</th><th>Document</th><th>Party</th><th>Tax code</th><th>Category</th><th>Emirate</th><th className="text-right!">Net</th><th className="text-right!">VAT</th><th className="text-right!">Recoverable</th></tr></thead>
+        <thead><tr><th>Tax date</th><th>Document</th><th>Customer / supplier</th><th>Tax code</th><th>Category</th><th>Emirate</th><th className="text-right!">Net</th><th className="text-right!">VAT</th><th className="text-right!">Claimable</th></tr></thead>
         <tbody>{rows.length ? rows.map((row) => <tr key={row.id}>
           <td>{row.tax_date}</td>
           <td className="font-medium"><Link className="text-primary hover:underline" href={sourceHref(businessId, row.source_type, row.source_id)}>{row.source_number}</Link></td>
@@ -103,7 +103,7 @@ export default async function VatTransactionsPage({
           <td className="money text-right">{formatMoney(row.net_amount_minor, access.business.currency)}</td>
           <td className="money text-right">{formatMoney(row.vat_amount_minor, access.business.currency)}</td>
           <td className="money text-right">{formatMoney(row.recoverable_vat_minor, access.business.currency)}</td>
-        </tr>) : <tr><td colSpan={9} className="py-8 text-center text-muted-foreground">No posted tax-detail rows match these filters.</td></tr>}</tbody>
+        </tr>) : <tr><td colSpan={9} className="py-8 text-center text-muted-foreground">No VAT transactions match these filters.</td></tr>}</tbody>
       </table>
     </div>
   </div>;

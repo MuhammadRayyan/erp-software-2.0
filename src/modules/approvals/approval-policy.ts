@@ -291,7 +291,7 @@ export function recordPendingApprovalInTransaction(
     requesterUserId: params.userId,
     requesterName: access.user.name || access.user.email,
     requireCheckerSeparation,
-    documentLabel: cfg.label,
+    documentLabel: cfg.label.toLowerCase(),
     entityType: params.entityType,
     entityId: params.entityId,
     entityNumber: params.entityNumber,

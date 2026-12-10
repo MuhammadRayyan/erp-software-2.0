@@ -1,4 +1,4 @@
-import { assertBusinessAdministrator, assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { assertAccountWritable, assertBusinessAdministrator, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
@@ -381,6 +381,7 @@ export function createDocumentTemplate(
   input: { name: string; copyFromId?: string | null; documentTypes?: readonly string[]; designType?: "standard" | "designer" | "blocks" },
 ): string {
   assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
+  assertAccountWritable(businessId, userId);
   const name = cleanName(input.name);
   const { sqlite } = getBusinessDb(businessId, userId);
   const source = requireRow(sqlite, input.copyFromId || BUILTIN_TEMPLATE_ID);
@@ -403,6 +404,7 @@ export function createDocumentTemplate(
 
 export function renameDocumentTemplate(businessId: string, userId: string, templateId: string, name: string) {
   assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
+  assertAccountWritable(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
   requireEditable(sqlite, templateId, businessId, userId);
   sqlite.prepare("UPDATE document_templates SET name = ?, updated_at = ? WHERE id = ?").run(cleanName(name), new Date().toISOString(), templateId);
@@ -414,6 +416,7 @@ export function renameDocumentTemplate(businessId: string, userId: string, templ
  */
 export function setTemplateDocumentTypes(businessId: string, userId: string, templateId: string, documentTypes: readonly string[]) {
   assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
+  assertAccountWritable(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
   requireEditable(sqlite, templateId, businessId, userId);
   const types = cleanTypes(documentTypes);
@@ -433,6 +436,7 @@ export function setTemplateDocumentTypes(businessId: string, userId: string, tem
 
 export function saveDocumentTemplateSettings(businessId: string, userId: string, templateId: string, settings: unknown) {
   assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
+  assertAccountWritable(businessId, userId);
   const parsed = templateSettingsSchema.parse(settings);
   const { sqlite } = getBusinessDb(businessId, userId);
   requireEditable(sqlite, templateId, businessId, userId);
@@ -447,6 +451,7 @@ export function saveDocumentTemplateSettings(businessId: string, userId: string,
  */
 export function deleteDocumentTemplate(businessId: string, userId: string, templateId: string): { documentsReset: number } {
   assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
+  assertAccountWritable(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
   requireEditable(sqlite, templateId, businessId, userId);
   let documentsReset = 0;

@@ -92,6 +92,14 @@ function bucketFor(asOf: string, dueDate: string): AgingBucket {
 
 type RawRow = Omit<AgingRow, "age_days" | "age_bucket" | "unpaid_minor" | "overdue_minor" | "total_minor">;
 
+/** One block per customer or supplier (by name), oldest due first within it. */
+function byPartyThenDue(a: RawRow, b: RawRow): number {
+  return a.party_name.localeCompare(b.party_name, undefined, { sensitivity: "base" })
+    || a.party_id.localeCompare(b.party_id)
+    || a.due_date.localeCompare(b.due_date)
+    || a.document_number.localeCompare(b.document_number);
+}
+
 function finish(asOf: string, rows: RawRow[]): Pick<AgingReport, "rows" | "bucketTotals"> {
   const bucketTotals = Object.fromEntries(agingBucketOrder.map((bucket) => [bucket, 0])) as Record<AgingBucket, number>;
   const result = rows.map((row): AgingRow => {
@@ -214,7 +222,7 @@ export function getReceivablesAging(
 
   const open = rows
     .filter((row) => row.document_kind === "invoice" ? row.foreign_open_minor > 0 : row.foreign_open_minor < 0 || row.base_carrying_minor !== 0)
-    .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.document_number.localeCompare(b.document_number));
+    .sort(byPartyThenDue);
   const finished = finish(asOf, open);
   const subledger = finished.rows.reduce((sum, row) => sum + row.base_carrying_minor, 0);
   return { asOfDate: asOf, ...finished, tieOut: tieOut(subledger, controlBalance(sqlite, "accounts_receivable_account_id", asOf, "debit")) };
@@ -291,7 +299,7 @@ export function getPayablesAging(
 
   const open = rows
     .filter((row) => row.document_kind === "invoice" ? row.foreign_open_minor > 0 : row.foreign_open_minor < 0 || row.base_carrying_minor !== 0)
-    .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.document_number.localeCompare(b.document_number));
+    .sort(byPartyThenDue);
   const finished = finish(asOf, open);
   const subledger = finished.rows.reduce((sum, row) => sum + row.base_carrying_minor, 0);
   return { asOfDate: asOf, ...finished, tieOut: tieOut(subledger, controlBalance(sqlite, "accounts_payable_account_id", asOf, "credit")) };

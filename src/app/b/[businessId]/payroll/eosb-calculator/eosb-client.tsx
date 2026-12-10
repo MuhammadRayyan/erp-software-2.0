@@ -59,7 +59,7 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
     setCalcError(null);
 
     if (!joiningDate || !terminationDate) {
-      setCalcError("Please enter both joining date and termination date.");
+      setCalcError("Enter the joining date and the last working day.");
       return;
     }
 
@@ -74,7 +74,7 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
       return;
     }
     if (basicMinor <= 0) {
-      setCalcError("Please enter a valid basic salary amount greater than zero.");
+      setCalcError("Enter a basic salary greater than zero.");
       return;
     }
 
@@ -111,10 +111,7 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
       <div className="lg:col-span-5 rounded-lg border border-border bg-surface-raised p-5 space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <Calculator className="size-5 text-primary" />
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">Calculation parameters</h3>
-            <p className="text-xs text-muted-foreground">UAE Federal Decree-Law No. 33 of 2021</p>
-          </div>
+          <h3 className="text-sm font-semibold text-foreground">Details</h3>
         </div>
 
         {calcError && (
@@ -125,14 +122,14 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
 
         <form onSubmit={handleCalculate} className="space-y-3.5">
           <div className="space-y-1.5">
-            <Label htmlFor="employee">Select employee (optional pre-fill)</Label>
+            <Label htmlFor="employee">Employee</Label>
             <Select searchable
               id="employee"
-              ariaLabel="Select employee (optional pre-fill)"
+              ariaLabel="Employee"
               value={selectedEmpId}
               onValueChange={handleEmployeeSelect}
               options={[
-                { value: "", label: "-- Choose employee to auto-fill --" },
+                { value: "", label: "Choose an employee to fill in" },
                 ...employees.map((e) => ({ value: e.id, label: `${e.name} ${e.code ? `(${e.code})` : ""}` })),
               ]}
             />
@@ -176,7 +173,6 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
               min="0"
               value={basicSalaryAED}
               onChange={(e) => setBasicSalaryAED(e.target.value)}
-              placeholder="e.g. 10000.00"
               required
               className="h-8 text-xs font-medium"
             />
@@ -184,36 +180,38 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div className="space-y-1.5">
-              <Label htmlFor="unpaidLeave" className="text-xs">Unpaid leave days</Label>
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor="unpaidLeave" className="text-xs">Unpaid leave days</Label>
+                <InfoTip label="About unpaid leave days">Not counted as service.</InfoTip>
+              </div>
               <Input
                 id="unpaidLeave"
                 type="number"
                 min="0"
                 value={unpaidLeaveDays}
                 onChange={(e) => setUnpaidLeaveDays(e.target.value)}
-                placeholder="0"
                 className="h-8 text-xs"
               />
-              <p className="text-[10px] text-muted-foreground">Excluded from service period</p>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="unusedLeave" className="text-xs">Unused leave days</Label>
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor="unusedLeave" className="text-xs">Unused leave days</Label>
+                <InfoTip label="About unused leave days">Paid out with the final settlement.</InfoTip>
+              </div>
               <Input
                 id="unusedLeave"
                 type="number"
                 min="0"
                 value={unusedLeaveDays}
                 onChange={(e) => setUnusedLeaveDays(e.target.value)}
-                placeholder="0"
                 className="h-8 text-xs"
               />
-              <p className="text-[10px] text-muted-foreground">Article 29 leave encashment</p>
             </div>
           </div>
 
           <Button type="submit" className="w-full mt-2 h-9">
-            Calculate statutory EOSB
+            Calculate gratuity
           </Button>
         </form>
       </div>
@@ -269,15 +267,15 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
                 <table className="data-table w-full" data-density={density}>
                   <thead>
                     <tr>
-                      <th>Tier / statutory component</th>
-                      <th>Service basis</th>
+                      <th>Part</th>
+                      <th>Based on</th>
                       <th className="col-numeric text-right!">Amount</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr>
                       <td>
-                        <div className="font-medium text-foreground">First 5 years (tier 1)</div>
+                        <div className="font-medium text-foreground">First 5 years</div>
                         <div className="text-xs text-muted-foreground">
                           Service up to 5 years computed at 21 days&apos; basic wage per year
                         </div>
@@ -293,7 +291,7 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
                     {calculation.yearsOfService > 5 && (
                       <tr>
                         <td>
-                          <div className="font-medium text-foreground">Additional service (tier 2)</div>
+                          <div className="font-medium text-foreground">After 5 years</div>
                           <div className="text-xs text-muted-foreground">
                             Service exceeding 5 years computed at 30 days&apos; basic wage per year
                           </div>
@@ -310,7 +308,7 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
                     {calculation.unusedLeaveDays > 0 && (
                       <tr>
                         <td>
-                          <div className="font-medium text-foreground">Article 29 annual leave encashment</div>
+                          <div className="font-medium text-foreground">Unused annual leave</div>
                           <div className="text-xs text-muted-foreground">
                             {calculation.unusedLeaveDays} days unused leave balance
                           </div>
@@ -371,8 +369,7 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
         ) : (
           <EmptyState
             icon={<ShieldCheck className="mx-auto mb-3 size-8 text-muted-foreground" aria-hidden />}
-            title="UAE labor law compliance engine"
-            description="Enter employee joining and end dates on the left to compute Article 51 severance gratuity and Article 29 leave encashment with zero manual guesswork."
+            title="Enter the dates to calculate gratuity"
           />
         )}
       </div>

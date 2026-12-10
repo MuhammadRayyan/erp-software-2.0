@@ -5,6 +5,7 @@ import type { Control, FieldValues } from "react-hook-form";
 import { useWatch } from "react-hook-form";
 import { calculateDiscount, multiplyMoneyByQuantity, parseQuantityToMicros } from "@/modules/accounting/calculations/money";
 import {
+  documentDiscountTooLargeMessage,
   NO_DOCUMENT_DISCOUNT,
   normalizeDocumentDiscount,
   priceDocumentLines,
@@ -66,6 +67,19 @@ function safePrice(lines: PricingLine[], options: Parameters<typeof priceDocumen
 export function previewDocumentLine(line: PreviewLine | undefined, taxCodes: DocumentLineTaxOption[], minorUnit: number, amountsIncludeTax = false): DocumentLinePreview {
   const [row] = safePrice([pricingLine(line, taxCodes, minorUnit)], { amountsIncludeTax, calculationVersion: 1, discount: NO_DOCUMENT_DISCOUNT, minorUnit }).lines;
   return { netMinor: row.netAmountMinor, taxMinor: row.taxAmountMinor, grossMinor: row.grossAmountMinor };
+}
+
+/**
+ * The form-side check of a fixed discount on the total (the server refuses the
+ * same): null when it fits the lines' amounts after their own discounts.
+ */
+export function documentDiscountError(
+  values: { lines?: PreviewLine[] | null; documentDiscountType?: unknown; documentDiscountValue?: unknown },
+  minorUnit: number,
+): string | null {
+  const discount = normalizeDocumentDiscount(values.documentDiscountType, values.documentDiscountValue);
+  const baseTotalMinor = (values.lines ?? []).reduce((sum, line) => sum + pricingLine(line, [], minorUnit).baseMinor, 0);
+  return documentDiscountTooLargeMessage(baseTotalMinor, discount, minorUnit);
 }
 
 export type DocumentTotals = {

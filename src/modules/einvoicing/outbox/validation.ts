@@ -1,5 +1,6 @@
-import { pintAe104ArtefactsAvailable } from "@/modules/einvoicing/pint-ae/v1.0.4/artefacts-path";
-import type { ValidationIssue, ValidationResult } from "@/modules/einvoicing/pint-ae/v1.0.4/validator";
+import { pintArtefactsAvailable } from "@/modules/einvoicing/pint-ae/artefacts-path";
+import type { ValidationIssue, ValidationResult } from "@/modules/einvoicing/pint-ae/validator";
+import { VALIDATABLE_SPEC_VERSIONS } from "@/modules/einvoicing/pint-ae/versions";
 
 /**
  * Official Schematron validation of a generated payload (plan 6.2 step 5).
@@ -23,19 +24,19 @@ export function pendingSchematron(specificationVersion: string, payloadHash: str
 }
 
 export function validatorAvailable(specificationVersion: string) {
-  return specificationVersion === "1.0.4" && pintAe104ArtefactsAvailable();
+  return (VALIDATABLE_SPEC_VERSIONS as readonly string[]).includes(specificationVersion) && pintArtefactsAvailable(specificationVersion);
 }
 
 export async function runSchematron(specificationVersion: string, xml: string, payloadHash: string, now = new Date()): Promise<SchematronRecord> {
   const base = { specificationVersion, payloadHash, checkedAt: now.toISOString() };
   if (!validatorAvailable(specificationVersion)) {
-    return { ...base, status: "unavailable", issues: [], message: "The official PINT AE validator is not installed on this server (run scripts/einvoicing/fetch-pint-artefacts.mjs)." };
+    return { ...base, status: "unavailable", issues: [], message: `The official PINT AE ${specificationVersion} validator is not installed on this server (run scripts/einvoicing/fetch-pint-artefacts.mjs).` };
   }
   try {
     let result: ValidationResult;
     if (process.env.ERP_EINVOICE_VALIDATION === "inline") {
-      const { validatePintAe104 } = await import("@/modules/einvoicing/pint-ae/v1.0.4/validator");
-      result = validatePintAe104(xml);
+      const { validatePintAe } = await import("@/modules/einvoicing/pint-ae/validator");
+      result = validatePintAe(specificationVersion, xml);
     } else {
       const { runInWorker } = await import("@/core/workers/run-in-worker");
       result = await runInWorker<ValidationResult>("einvoice.worker", "einvoice.validate", { specificationVersion, xml }, { timeoutMs: 2 * 60_000 });

@@ -28,7 +28,6 @@ export default async function GoodsReceiptsPage({
       <LiveRefresh />
       <PageHeader
         title="Goods receipts"
-        description="Supplier receipts update physical stock valuation."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/goods-receipts/new`}>

@@ -79,16 +79,16 @@ function validateLedger(
     SELECT id, subtype FROM accounts
     WHERE id = ? AND is_active = 1 AND type = 'asset' AND subtype IN ('bank', 'cash')
   `).get(ledgerAccountId) as { id: string; subtype: "bank" | "cash" } | undefined;
-  if (!ledger) throw new Error("Choose an active Asset ledger account with Bank or Cash subtype.");
+  if (!ledger) throw new Error("Choose an active bank or cash account from the chart of accounts.");
   if (isCashAccount !== (ledger.subtype === "cash")) {
     throw new Error(isCashAccount
-      ? "A cash account must map to a Cash ledger account."
-      : "A bank account must map to a Bank ledger account.");
+      ? "A cash account must use a cash account from the chart of accounts."
+      : "A bank account must use a bank account from the chart of accounts.");
   }
   const duplicate = sqlite.prepare(`
     SELECT id FROM bank_accounts WHERE ledger_account_id = ?${excludeBankAccountId ? " AND id <> ?" : ""}
   `).get(...(excludeBankAccountId ? [ledgerAccountId, excludeBankAccountId] : [ledgerAccountId]));
-  if (duplicate) throw new Error("This ledger account is already mapped to another Bank Account.");
+  if (duplicate) throw new Error("This ledger account is already used by another bank account.");
 }
 
 /**
@@ -161,7 +161,7 @@ export function saveBankAccount(
   const current = bankAccountId
     ? context.sqlite.prepare("SELECT id, name, ledger_account_id, currency_code, is_cash_account FROM bank_accounts WHERE id = ?").get(bankAccountId) as { id: string; name: string; ledger_account_id: string; currency_code: string; is_cash_account: number } | undefined
     : undefined;
-  if (bankAccountId && !current) throw new Error("Bank Account not found.");
+  if (bankAccountId && !current) throw new Error("Bank account not found.");
   // The type (bank or cash) is chosen when the account is created and never changes.
   if (current) data.isCashAccount = Boolean(current.is_cash_account);
   if (options.requireIban && !data.isCashAccount && !data.iban) throw new Error("Enter the IBAN.");
@@ -194,7 +194,7 @@ export function saveBankAccount(
   ).get(ledgerId));
   if (current && current.currency_code !== data.currencyCode
     && (hasBankingActivity() || ledgerHasEntries(current.ledger_account_id))) {
-    throw new Error("The currency cannot change once the Bank Account has transactions.");
+    throw new Error("The currency cannot change once the bank account has transactions.");
   }
   if (data.currencyCode !== base.code) {
     // Every entry on a foreign-currency bank ledger must carry its bank-currency
@@ -211,12 +211,12 @@ export function saveBankAccount(
     }
     const ledgerIsNew = !current || current.ledger_account_id !== data.ledgerAccountId || current.currency_code !== data.currencyCode;
     if (ledgerIsNew && ledgerHasEntries(data.ledgerAccountId)) {
-      throw new Error(`A ${data.currencyCode} Bank Account needs a GL account with no existing entries.`);
+      throw new Error(`A ${data.currencyCode} bank account needs its own ledger account with no entries yet.`);
     }
   }
   if (current) {
     if (current.ledger_account_id !== data.ledgerAccountId && hasBankingActivity()) {
-      throw new Error("The mapped GL account cannot change after banking activity exists.");
+      throw new Error("The ledger account can’t change once the bank account has transactions.");
     }
     context.sqlite.prepare(`
       UPDATE bank_accounts SET name = ?, account_code = ?, bank_name = ?,

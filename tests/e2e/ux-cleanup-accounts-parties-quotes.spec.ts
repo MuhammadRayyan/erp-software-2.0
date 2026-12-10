@@ -143,7 +143,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     const businessId = demoBusinessId();
     await page.goto(`/b/${businessId}/banking/accounts`);
     await expect(page.getByRole("heading", { name: "Accounts", exact: true })).toBeVisible();
-    await expect(page.getByText("Bank and cash accounts")).toBeVisible();
+    await expect(page.getByText("Bank and cash accounts")).toHaveCount(0);
     for (const gone of ["Post-Dated Cheques", "Liquidity Forecast", "Transfer"]) {
       await expect(page.locator("main").getByRole("link", { name: gone, exact: true })).toHaveCount(0);
     }

@@ -16,11 +16,14 @@ type FinancialChartsProps = {
 export function FinancialCharts({ businessId, currency, trend, aging }: FinancialChartsProps) {
   const [hoveredMonth, setHoveredMonth] = useState<MonthlyFinancialTrend | null>(null);
 
-  // Compute scale max for trend chart
+  // Compute scale max for trend chart. A month can be negative (credit notes
+  // above that month's sales); its bar is drawn by size, hatched.
   const maxAmount = Math.max(
     1,
-    ...trend.map((m) => Math.max(m.revenueMinor, m.expensesMinor)),
+    ...trend.map((m) => Math.max(Math.abs(m.revenueMinor), Math.abs(m.expensesMinor))),
   );
+  const barHeight = (amount: number) => (amount !== 0 ? Math.max(4, Math.round((Math.abs(amount) / maxAmount) * 100)) : 0);
+  const negativeBar = "bg-[repeating-linear-gradient(45deg,currentColor_0_2px,transparent_2px_5px)] opacity-70";
 
   const totalRevenue = trend.reduce((sum, m) => sum + m.revenueMinor, 0);
   const totalExpenses = trend.reduce((sum, m) => sum + m.expensesMinor, 0);
@@ -78,8 +81,8 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
         <div className="mt-6 flex-1 flex flex-col justify-end">
           <div className="h-44 flex items-end justify-between gap-2 sm:gap-4 px-2">
             {trend.map((m) => {
-              const revHeight = m.revenueMinor > 0 ? Math.max(4, Math.round((m.revenueMinor / maxAmount) * 100)) : 0;
-              const expHeight = m.expensesMinor > 0 ? Math.max(4, Math.round((m.expensesMinor / maxAmount) * 100)) : 0;
+              const revHeight = barHeight(m.revenueMinor);
+              const expHeight = barHeight(m.expensesMinor);
               const isHovered = hoveredMonth?.month === m.month;
 
               return (
@@ -105,17 +108,17 @@ export function FinancialCharts({ businessId, currency, trend, aging }: Financia
                     {/* Revenue Bar */}
                     <div
                       style={{ height: `${revHeight}%` }}
-                      className={`w-full max-w-[18px] rounded-t-xs bg-success/85 transition-all group-hover:bg-success ${
-                        isHovered ? "ring-2 ring-success/40" : ""
-                      }`}
+                      className={`w-full max-w-[18px] rounded-t-xs transition-all ${
+                        m.revenueMinor < 0 ? `text-success ${negativeBar}` : "bg-success/85 group-hover:bg-success"
+                      } ${isHovered ? "ring-2 ring-success/40" : ""}`}
                       title={`Revenue: ${formatMoney(m.revenueMinor, currency)}`}
                     />
                     {/* Expenses Bar */}
                     <div
                       style={{ height: `${expHeight}%` }}
-                      className={`w-full max-w-[18px] rounded-t-xs bg-danger/85 transition-all group-hover:bg-danger ${
-                        isHovered ? "ring-2 ring-danger/40" : ""
-                      }`}
+                      className={`w-full max-w-[18px] rounded-t-xs transition-all ${
+                        m.expensesMinor < 0 ? `text-danger ${negativeBar}` : "bg-danger/85 group-hover:bg-danger"
+                      } ${isHovered ? "ring-2 ring-danger/40" : ""}`}
                       title={`Expenses: ${formatMoney(m.expensesMinor, currency)}`}
                     />
                   </div>

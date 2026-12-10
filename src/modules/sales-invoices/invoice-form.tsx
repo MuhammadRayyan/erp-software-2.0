@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 
 import { Label } from "@/components/ui/label";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import {
@@ -39,6 +39,7 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { documentDiscountError } from "@/components/documents/document-calculations";
 import { addDaysIso, isDateOnly } from "@/core/dates";
 
 type CustomerOption = { id: string; name: string; defaultCurrencyCode: string | null; paymentTermsDays: number; creditLimitMinor: number | null };
@@ -120,10 +121,11 @@ export function InvoiceForm({
   });
   const { register, control, handleSubmit, reset, watch, setError, setValue, getValues, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   const customDirty = haveCustomFieldValuesChanged(initialCustomValues, customValues);
-  useUnsavedChanges((isDirty || customDirty) && !isSubmitSuccessful);
+  const keepsDraft = !invoiceId && !onDefaultSave && !isPrefilled;
+  useUnsavedChanges((isDirty || customDirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
   const draftRecovery = useFormDraftRecovery({
     storageKey: `erp-draft:${businessId}:sales-invoice:new`,
-    enabled: !invoiceId && !onDefaultSave && !isPrefilled,
+    enabled: keepsDraft,
     watch,
     reset,
     isDirty,
@@ -228,7 +230,7 @@ export function InvoiceForm({
       return;
     }
     setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
-    setValue(`lines.${index}.unitPrice`, minorToCurrencyInput(item.salesPriceMinor ?? 0, minorUnit), { shouldDirty: true, shouldTouch: true });
+    setValue(`lines.${index}.unitPrice`, itemPriceInput(item.salesPriceMinor ?? 0, minorUnit), { shouldDirty: true, shouldTouch: true });
     setValue(`lines.${index}.salesAccountId`, item.salesAccountId, { shouldDirty: true });
   }
 
@@ -237,6 +239,11 @@ export function InvoiceForm({
     const missingCustomField = firstMissingRequiredCustomField(customFields, customValues);
     if (missingCustomField) {
       setServerError(`"${missingCustomField}" is required.`);
+      return;
+    }
+    const discountError = documentDiscountError(values, minorUnit);
+    if (discountError) {
+      setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
 

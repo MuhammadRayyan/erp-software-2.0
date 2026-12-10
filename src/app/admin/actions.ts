@@ -1,24 +1,23 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
 import { addPlatformAdmin, removePlatformAdmin, resendPlatformAdminInvite } from "@/core/admin/platform-admin-service";
 import { savePlatformEmail, testPlatformEmail, type PlatformEmailInput } from "@/core/admin/platform-email-service";
 import {
   createTenantAccount,
   resendAccountInvite,
+  setBusinessSuspension,
   sendAccountPasswordReset,
   resetTenantPassword,
+  setAccountReadOnly,
   toggleTenantSuspension,
+  updateAccountPlan,
   updateTenantModules,
   updateTenantQuotas,
   type CreateTenantInput,
 } from "@/core/admin/tenant-service";
 import { requireSuperAdminForAction } from "@/core/auth/session";
-import { unarchiveBusiness } from "@/core/businesses/business-service";
-import { getSystemDb, getSystemSqlite } from "@/core/db/system";
-import { businesses, systemLogs } from "@/core/db/system-schema";
+import { deleteBusiness, unarchiveBusiness } from "@/core/businesses/business-service";
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 
 
@@ -38,13 +37,13 @@ export async function createTenantAction(
 export async function updateTenantQuotasAction(
   tenantUserId: string,
   quotas: { maxBusinesses: number; maxUsers: number }
-): Promise<ActionResult> {
+): Promise<ActionResult<{ belowUsage: { businesses: number; teamMembers: number } | null }>> {
   try {
     const superAdmin = await requireSuperAdminForAction();
-    updateTenantQuotas(tenantUserId, quotas, superAdmin.id);
+    const result = updateTenantQuotas(tenantUserId, quotas, superAdmin.id);
     revalidatePath("/admin");
     revalidatePath(`/admin/tenants/${tenantUserId}`);
-    return {};
+    return { belowUsage: result.belowUsage };
   } catch (err) {
     return { error: actionErrorMessage(err, "Failed to update tenant quotas.") };
   }
@@ -84,56 +83,43 @@ export async function toggleBusinessSuspensionAction(
   businessId: string,
   targetStatus: "active" | "suspended"
 ): Promise<ActionResult<{ newStatus: "active" | "suspended" }>> {
-  let superAdmin: Awaited<ReturnType<typeof requireSuperAdminForAction>>;
   try {
-    superAdmin = await requireSuperAdminForAction();
-  } catch (err) {
-    return { error: actionErrorMessage(err, "Not allowed.") };
-  }
-
-  if (!businessId) {
-    return { error: "Business ID is required." };
-  }
-  if (targetStatus !== "active" && targetStatus !== "suspended") {
-    return { error: "Invalid business target status." };
-  }
-
-  const db = getSystemDb();
-  const existing = db.select().from(businesses).where(eq(businesses.id, businessId)).get();
-  if (!existing) {
-    return { error: "Target business was not found." };
-  }
-
-  const now = new Date().toISOString();
-
-  try {
-    getSystemSqlite().transaction(() => {
-      db.update(businesses)
-        .set({ status: targetStatus, updatedAt: now })
-        .where(eq(businesses.id, businessId))
-        .run();
-
-      db.insert(systemLogs)
-        .values({
-          id: crypto.randomUUID(),
-          level: targetStatus === "suspended" ? "warn" : "info",
-          message: `Business '${existing.name}' status changed to '${targetStatus}' by Super-Admin ${superAdmin.email}`,
-          businessId,
-          userId: superAdmin.id,
-          createdAt: now,
-        })
-        .run();
-    })();
+    const superAdmin = await requireSuperAdminForAction();
+    const result = setBusinessSuspension(businessId, targetStatus, superAdmin.id);
+    revalidatePath("/admin");
+    revalidatePath("/businesses");
+    revalidatePath(`/b/${businessId}`);
+    return { newStatus: result.newStatus };
   } catch (err) {
     return { error: actionErrorMessage(err, "Failed to update business status.") };
   }
+}
 
-  revalidatePath("/admin");
-  revalidatePath("/super-admin");
-  revalidatePath("/businesses");
-  revalidatePath(`/b/${businessId}`);
+export async function updateAccountPlanAction(
+  tenantUserId: string,
+  input: { planKey: string; trialLastDay?: string | null },
+): Promise<ActionResult<{ belowUsage: { businesses: number; teamMembers: number } | null; readOnly: boolean }>> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    const result = updateAccountPlan(tenantUserId, input, superAdmin.id);
+    revalidatePath("/admin");
+    revalidatePath(`/admin/tenants/${tenantUserId}`);
+    return { belowUsage: result.belowUsage, readOnly: result.state.readOnly };
+  } catch (err) {
+    return { error: actionErrorMessage(err, "Could not change the plan.") };
+  }
+}
 
-  return { newStatus: targetStatus };
+export async function setAccountReadOnlyAction(tenantUserId: string, readOnly: boolean): Promise<ActionResult<{ readOnly: boolean; trialEnded: boolean }>> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    const state = setAccountReadOnly(tenantUserId, readOnly, superAdmin.id);
+    revalidatePath("/admin");
+    revalidatePath(`/admin/tenants/${tenantUserId}`);
+    return { readOnly: state.readOnly, trialEnded: state.readOnlyReason === "trial_ended" };
+  } catch (err) {
+    return { error: actionErrorMessage(err, "Could not change the account.") };
+  }
 }
 
 export async function updateTenantModulesAction(tenantUserId: string, modules: string[]): Promise<ActionResult> {
@@ -152,22 +138,24 @@ export async function unarchiveBusinessAction(businessId: string): Promise<Actio
   try {
     const superAdmin = await requireSuperAdminForAction();
     unarchiveBusiness(businessId, superAdmin.id);
-    getSystemDb()
-      .insert(systemLogs)
-      .values({
-        id: crypto.randomUUID(),
-        level: "info",
-        message: `Business restored from archive by ${superAdmin.email}`,
-        businessId,
-        userId: superAdmin.id,
-        createdAt: new Date().toISOString(),
-      })
-      .run();
     revalidatePath("/admin");
     revalidatePath("/businesses");
     return {};
   } catch (err) {
-    return { error: actionErrorMessage(err, "Could not restore business.") };
+    return { error: actionErrorMessage(err, "Could not unarchive the business.") };
+  }
+}
+
+/** Permanently delete an archived business (typed-name confirmation). */
+export async function deleteArchivedBusinessAction(businessId: string, confirmName: string): Promise<ActionResult> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    deleteBusiness(businessId, superAdmin.id, confirmName);
+    revalidatePath("/admin");
+    revalidatePath("/businesses");
+    return {};
+  } catch (err) {
+    return { error: actionErrorMessage(err, "Could not delete the business.") };
   }
 }
 

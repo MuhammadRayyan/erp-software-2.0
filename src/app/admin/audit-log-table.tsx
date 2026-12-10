@@ -1,60 +1,117 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ListToolbar, SearchInput, StatusFilterSelect } from "@/components/list-toolbar";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ListToolbar, ToolbarSelect } from "@/components/list-toolbar";
+import { ListPagination, type PaginationInfo } from "@/components/list-pagination";
 import { ListTableCard } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/core/format";
+import { AUDIT_ACTIONS, type AuditEventRow } from "@/core/admin/audit-actions";
 
-export type AuditLogRow = {
-  id: string;
-  level: "debug" | "info" | "warn" | "error";
-  message: string;
-  userId: string | null;
-  businessId: string | null;
-  createdAt: string;
-  actorName?: string | null;
-  actorEmail?: string | null;
-  businessName?: string | null;
-};
-
-const LEVEL_OPTIONS = [
-  { value: "", label: "All levels" },
-  { value: "info", label: "Info" },
-  { value: "warn", label: "Warning" },
-  { value: "error", label: "Error" },
+const ACTION_GROUPS = [
+  { value: "business.", label: "Businesses" },
+  { value: "member.", label: "Team members" },
+  { value: "account.", label: "Accounts" },
+  { value: "platform_admin.", label: "Platform admins" },
+  { value: "platform.", label: "Platform settings" },
+  { value: "activity_log.", label: "Activity log" },
 ];
 
-const LEVEL_BADGE = {
-  debug: { tone: "neutral", label: "Debug" },
-  info: { tone: "info", label: "Info" },
-  warn: { tone: "warning", label: "Warning" },
-  error: { tone: "danger", label: "Error" },
-} as const;
+const ACTION_OPTIONS = [
+  { value: "", label: "All actions" },
+  ...ACTION_GROUPS.map((group) => ({ value: group.value, label: `All: ${group.label.toLowerCase()}`, group: group.label })),
+  ...Object.entries(AUDIT_ACTIONS).map(([value, label]) => ({
+    value,
+    label,
+    group: ACTION_GROUPS.find((group) => value.startsWith(group.value))?.label,
+  })),
+];
 
-export function AuditLogTable({ logs }: { logs: AuditLogRow[] }) {
-  const [query, setQuery] = useState("");
-  const [level, setLevel] = useState("");
+function text(value: unknown) {
+  return typeof value === "string" || typeof value === "number" ? String(value) : null;
+}
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return logs.filter(
-      (l) =>
-        (!level || l.level === level) &&
-        (!q || [l.message, l.actorName ?? "", l.actorEmail ?? "", l.businessName ?? ""].some((v) => v.toLowerCase().includes(q))),
-    );
-  }, [logs, query, level]);
+/** One short line about what changed, from the event's details. */
+function describe(row: AuditEventRow): string | null {
+  const m = row.metadata ?? {};
+  const from = (m.from ?? {}) as Record<string, unknown>;
+  const to = (m.to ?? {}) as Record<string, unknown>;
+  switch (row.action) {
+    case "business.renamed":
+      return `“${text(m.from)}” to “${text(m.to)}”`;
+    case "account.limits_changed": {
+      const below = m.belowUsage ? " · below what the account uses" : "";
+      return `Businesses ${text(from.maxBusinesses)} → ${text(to.maxBusinesses)}, team members ${text(from.maxUsers)} → ${text(to.maxUsers)}${below}`;
+    }
+    case "account.modules_changed":
+      return `Modules: ${Array.isArray(m.to) ? (m.to as string[]).join(", ") : "all"}`;
+    case "member.access_changed":
+      return `${row.targetName ?? ""} · ${text(from.role)} → ${text(to.role)}`.replace(/^ · /, "");
+    case "member.invited":
+      return m.refused ? `${row.targetName ?? ""} · not added` : row.targetName;
+    case "member.suspended":
+    case "member.reactivated": {
+      const count = Array.isArray(m.businessIds) ? m.businessIds.length : 1;
+      return `${row.targetName ?? ""}${count > 1 ? ` · ${count} businesses` : ""}`;
+    }
+    case "activity_log.purged":
+      return `${text(m.deletedCount)} entries older than ${text(m.retentionDays)} days`;
+    case "business.backup_imported":
+      return m.originalBusinessName ? `From “${text(m.originalBusinessName)}”` : null;
+    default:
+      return row.targetType === "user" ? row.targetName : null;
+  }
+}
+
+export function AuditLogTable({
+  rows,
+  pagination,
+  businesses,
+  actors,
+}: {
+  rows: AuditEventRow[];
+  pagination: PaginationInfo;
+  businesses: { id: string; name: string }[];
+  actors: { id: string; name: string; email: string | null }[];
+}) {
+  const router = useRouter();
+  const pathname = usePathname() ?? "/admin/audit";
+  const searchParams = useSearchParams();
+  const business = searchParams.get("business") ?? "";
+  const actor = searchParams.get("actor") ?? "";
+  const action = searchParams.get("action") ?? "";
+  const filtered = Boolean(business || actor || action);
+
+  const setParam = (key: string, value: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value) params.set(key, value);
+    else params.delete(key);
+    params.delete("page");
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
 
   return (
     <div>
       <ListToolbar>
-        <SearchInput value={query} onChange={setQuery} placeholder="Search events, people, businesses…" />
-        <StatusFilterSelect value={level} onChange={setLevel} options={LEVEL_OPTIONS} ariaLabel="Filter by level" />
+        <ToolbarSelect
+          value={business}
+          onChange={(value) => setParam("business", value)}
+          ariaLabel="Business"
+          options={[{ value: "", label: "All businesses" }, ...businesses.map((b) => ({ value: b.id, label: b.name }))]}
+        />
+        <ToolbarSelect
+          value={actor}
+          onChange={(value) => setParam("actor", value)}
+          ariaLabel="Person"
+          options={[{ value: "", label: "Everyone" }, ...actors.map((a) => ({ value: a.id, label: a.name || a.email || a.id }))]}
+        />
+        <ToolbarSelect value={action} onChange={(value) => setParam("action", value)} ariaLabel="Action" options={ACTION_OPTIONS} />
       </ListToolbar>
       <ListTableCard>
-        {filtered.length === 0 ? (
+        {rows.length === 0 ? (
           <div className="px-4 py-12 text-center text-sm text-muted-foreground">
-            {logs.length === 0 ? "No events yet." : "No events match your filters."}
+            {filtered ? "No events match your filters." : "No events yet."}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -62,39 +119,42 @@ export function AuditLogTable({ logs }: { logs: AuditLogRow[] }) {
               <thead>
                 <tr>
                   <th className="w-44">Time</th>
-                  <th className="w-28">Level</th>
-                  <th>Event</th>
-                  <th className="w-48">By</th>
+                  <th className="w-56">Action</th>
+                  <th>Details</th>
+                  <th className="w-52">By</th>
                   <th className="w-48">Business</th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((log) => {
-                  const badge = LEVEL_BADGE[log.level] ?? LEVEL_BADGE.info;
-                  return (
-                    <tr key={log.id}>
-                      <td className="whitespace-nowrap text-muted-foreground tabular-nums">{formatDateTime(log.createdAt)}</td>
-                      <td><Badge tone={badge.tone}>{badge.label}</Badge></td>
-                      <td className="col-wrap py-2">{log.message}</td>
-                      <td className="col-wrap py-2">
-                        {log.actorName ? (
-                          <>
-                            <p className="text-foreground">{log.actorName}</p>
-                            <p className="text-xs text-muted-foreground">{log.actorEmail}</p>
-                          </>
-                        ) : (
-                          <span className="text-muted-foreground">System</span>
-                        )}
-                      </td>
-                      <td className="col-wrap text-muted-foreground">{log.businessName ?? "—"}</td>
-                    </tr>
-                  );
-                })}
+                {rows.map((row) => (
+                  <tr key={row.id}>
+                    <td className="whitespace-nowrap text-muted-foreground tabular-nums">{formatDateTime(row.at)}</td>
+                    <td className="col-wrap py-2 text-foreground">{row.actionLabel}</td>
+                    <td className="col-wrap py-2 text-muted-foreground">{describe(row) ?? "—"}</td>
+                    <td className="col-wrap py-2">
+                      {row.actorUserId ? (
+                        <>
+                          <p className="flex flex-wrap items-center gap-1.5 text-foreground">
+                            {row.actorName ?? "Deleted user"}
+                            {row.actorKind === "platform_admin" ? <Badge tone="info">Platform admin</Badge> : null}
+                          </p>
+                          <p className="text-xs text-muted-foreground">{row.actorEmail}</p>
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">System</span>
+                      )}
+                    </td>
+                    <td className="col-wrap text-muted-foreground">{row.businessName ?? "—"}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         )}
       </ListTableCard>
+      {pagination.total > 0 ? (
+        <ListPagination pathname={pathname} searchParams={new URLSearchParams(searchParams.toString())} info={pagination} className="mt-3" />
+      ) : null}
     </div>
   );
 }

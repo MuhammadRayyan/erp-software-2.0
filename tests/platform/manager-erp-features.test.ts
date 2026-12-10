@@ -181,7 +181,7 @@ test("Manager.io & Modern ERP Feature Suite", async (suite) => {
   });
 
   await suite.test("4.A Payment Terms Presets and Due Date Calculations", () => {
-    const terms = listPaymentTerms(businessId);
+    const terms = listPaymentTerms(businessId, userId);
     assert.ok(terms.length >= 5, "Expected seeded payment terms");
     assert.ok(terms.some((t) => t.name.includes("Net 30") && t.is_default === 1));
 
@@ -213,12 +213,12 @@ test("Manager.io & Modern ERP Feature Suite", async (suite) => {
 
     // Set as default
     setDefaultPaymentTerm(businessId, userId, customTerm.id);
-    const refreshed = listPaymentTerms(businessId).find((t) => t.id === customTerm.id);
+    const refreshed = listPaymentTerms(businessId, userId).find((t) => t.id === customTerm.id);
     assert.equal(refreshed?.is_default, 1);
   });
 
   await suite.test("4.C Email Templates & Dynamic Variable Token Interpolation", () => {
-    const templates = listEmailTemplates(businessId);
+    const templates = listEmailTemplates(businessId, userId);
     assert.ok(templates.length >= 7, "Expected seeded email templates");
     assert.ok(templates.some((t) => t.document_type === "sales_invoice" || t.document_type === "sales-invoice"));
     assert.ok(templates.some((t) => t.document_type === "sales_quote" || t.document_type === "sales-quote"));

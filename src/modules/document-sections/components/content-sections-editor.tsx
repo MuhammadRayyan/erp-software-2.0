@@ -12,7 +12,7 @@ import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { isRichDocEmpty } from "../rich-text";
 import { SECTION_LIMITS, type ContentSection, type SectionPlacement, type TableSection, type TextSection } from "../sections";
-import { RichDocField } from "./rich-doc-field";
+import { RichDocField } from "./rich-doc-field-lazy";
 import { SectionTableEditor, newTableColumn, newTableRow } from "./section-table-editor";
 import { newSectionId } from "../section-ids";
 import { Label } from "@/components/ui/label";
@@ -222,7 +222,7 @@ export function ContentSectionCards({
     const moved = { ...current, placement: current.placement === "above" ? "below" : "above" } as ContentSection;
     // Lands next to the line items: last of the sections above, first of those below.
     onChange(moved.placement === "above" ? [...others, moved] : [moved, ...others]);
-    toast.success(moved.placement === "above" ? "Moved above the line items." : "Moved below the line items.");
+    toast.success(moved.placement === "above" ? "Moved above the line items" : "Moved below the line items");
   }
 
   function duplicate(id: string) {

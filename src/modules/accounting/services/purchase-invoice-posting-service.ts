@@ -13,7 +13,7 @@ type PostedPurchaseInvoiceLine = { expenseAccountId: string; taxCodeId: string; 
 function buildJournalForPurchaseInvoice(sqlite: Database.Database, invoice: PostedPurchaseInvoice, invoiceLines: PostedPurchaseInvoiceLine[]) {
   const convertedLines = convertDocumentLinesToBase(invoiceLines, invoice.rate).lines;
   const settings = sqlite.prepare(`SELECT accounts_payable_account_id, input_vat_account_id, vat_output_account_id FROM business_accounting_settings WHERE id = 'default'`).get() as { accounts_payable_account_id: string; input_vat_account_id: string; vat_output_account_id: string | null } | undefined;
-  if (!settings?.accounts_payable_account_id) throw new Error("Accounts Payable account is not configured.");
+  if (!settings?.accounts_payable_account_id) throw new Error("Accounts payable account is not configured.");
   if (!settings.input_vat_account_id) throw new Error("Input VAT account is not configured.");
   const taxRows = sqlite.prepare("SELECT id, vat_category, is_recoverable, sales_tax_account_id, purchase_tax_account_id FROM tax_codes").all() as { id: string; vat_category: string | null; is_recoverable: number; sales_tax_account_id: string | null; purchase_tax_account_id: string | null }[];
   const taxById = new Map(taxRows.map((row) => [row.id, row]));
@@ -22,7 +22,7 @@ function buildJournalForPurchaseInvoice(sqlite: Database.Database, invoice: Post
   const taxCredits = new Map<string, number>();
   const importCredits = new Map<string, number>();
   for (const line of convertedLines) {
-    if (!line.expenseAccountId) throw new Error("Purchase invoice line has no expense or Inventory Asset account.");
+    if (!line.expenseAccountId) throw new Error("Purchase invoice line has no expense or inventory asset account.");
     const taxCode = taxById.get(line.taxCodeId);
     const nonRecoverableTax = taxCode?.is_recoverable ? 0 : line.baseTaxAmountMinor;
     addProjectAmount(expenseDebits, line.expenseAccountId, line.itemId ? null : line.projectId ?? null, line.baseNetAmountMinor + nonRecoverableTax);

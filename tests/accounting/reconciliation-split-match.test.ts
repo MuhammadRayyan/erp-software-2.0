@@ -48,7 +48,7 @@ test("one deposit can clear several receipts, and only when they add up exactly"
 
   assert.throws(
     () => confirmStatementMatches(businessId, adminId, lineId, [{ sourceType: "receipt", sourceId: a.id }]),
-    /does not match/,
+    /doesn’t match/,
   );
   confirmStatementMatches(businessId, adminId, lineId, [
     { sourceType: "receipt", sourceId: a.id },

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getSystemDb } from "@/core/db/system";
 import { platformSettings } from "@/core/db/system-schema";
-import { openSecret } from "@/core/security/secret-box";
+import { PLATFORM_SECRET_OWNER, openSecret } from "@/core/security/secret-box";
 
 /**
  * The platform's own outgoing mailbox (e.g. no-reply@yourdomain.com), used for
@@ -17,7 +17,7 @@ export interface StoredPlatformEmail {
   smtpPort: number;
   smtpSecure: boolean;
   smtpUser: string;
-  /** Sealed (enc:v1:…). */
+  /** Sealed (enc:v2:…, or enc:v1:… before owner binding). */
   smtpPass: string | null;
   senderName: string;
   senderEmail: string;
@@ -44,7 +44,7 @@ export function getPlatformSmtpConfig() {
     smtpPort: stored.smtpPort,
     smtpSecure: stored.smtpSecure,
     smtpUser: stored.smtpUser || null,
-    smtpPass: openSecret(stored.smtpPass),
+    smtpPass: openSecret(stored.smtpPass, PLATFORM_SECRET_OWNER),
     senderName: stored.senderName,
     senderEmail: stored.senderEmail,
   };

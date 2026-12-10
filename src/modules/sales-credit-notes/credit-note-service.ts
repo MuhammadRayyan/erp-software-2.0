@@ -1,3 +1,5 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
+import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
@@ -15,7 +17,7 @@ import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input
 import { convertDocumentLinesToBase, convertToBase, minorToCurrencyInput,  proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
 import { storedRateSnapshot } from "@/modules/currency/validation";
-import { calculateLines, calculationVersionFor, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionForNote, totalsForLines, type StoredLine, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections } from "@/modules/accounting/services/document-line-calculator";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
@@ -83,6 +85,19 @@ export function creditableInvoiceAmount(sqlite: ReturnType<typeof getBusinessDb>
 
 export function getCreditableInvoiceAmount(businessId: string, userId: string, invoiceId: string, excludeNoteId?: string) {
   return creditableInvoiceAmount(getBusinessDb(businessId, userId).sqlite, invoiceId, excludeNoteId);
+}
+
+/**
+ * The invoice a new credit note may be made from (`?invoiceId=`): posted and
+ * with something left to credit. A draft or void invoice, or one already
+ * fully credited, is no source: the form would be filled while its invoice
+ * picker (posted invoices only) stays empty.
+ */
+export function creditableSourceInvoice(businessId: string, userId: string, invoiceId: string | undefined) {
+  if (!invoiceId) return null;
+  const source = getInvoice(businessId, userId, invoiceId);
+  if (!source || source.invoice.documentStatus !== "posted") return null;
+  return getCreditableInvoiceAmount(businessId, userId, source.invoice.id) > 0 ? source : null;
 }
 
 
@@ -191,12 +206,12 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
   if (existingNote?.documentStatus === "posted") {
     assertDateNotLocked(context.sqlite, existingNote.date, "Sales credit note");
   }
-  // Issued credit notes keep their VAT rounding method (D3); drafts and new notes use the current one.
-  const calculationVersion = calculationVersionFor(existingNote);
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, data.sourceInvoiceId)).get();
   if (!invoice || invoice.documentStatus !== "posted" || invoice.customerId !== data.customerId) throw new Error("Choose a posted invoice belonging to this customer.");
+  // Issued credit notes keep their VAT rounding method (D3); drafts and new notes round as their invoice did.
+  const calculationVersion = calculationVersionForNote(existingNote, invoice);
   if (input.currencyCode && input.currencyCode.toUpperCase() !== invoice.currencyCode) {
-    throw new Error(`This Credit Note must use the linked ${invoice.currencyCode} invoice currency.`);
+    throw new Error(`This credit note must use the linked ${invoice.currencyCode} invoice currency.`);
   }
   const rate = storedRateSnapshot(context.sqlite, invoice);
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId), customerId: data.customerId, customerFacing: true });
@@ -295,6 +310,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       }
     } else {
       // D1: a credit note takes its fiscal number only when posted.
+      assertDocumentCapacity(businessId, context.sqlite, "sales_credit_notes");
       number = allocateNumber(context.sqlite, shouldPost ? "creditNote" : "creditNoteDraft");
       context.sqlite.prepare(`
         INSERT INTO sales_credit_notes (
@@ -325,7 +341,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
         customerLegalName || null, customerTrn || null, customerAddress || null,
         userId, now, now
       );
-      context.sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = ?, draft_number = ? WHERE id = ?").run(data.einvoiceReasonCode || null, shouldPost ? null : number, id);
+      context.sqlite.prepare("UPDATE sales_credit_notes SET einvoice_reason_code = ?, draft_number = ?, calculation_version = ? WHERE id = ?").run(data.einvoiceReasonCode || null, shouldPost ? null : number, calculationVersion, id);
     }
     saveDocumentDiscountHeader(context.sqlite, "sales_credit_notes", id, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
     saveDocumentSections(context.sqlite, "sales_credit_notes", id, data);

@@ -40,10 +40,9 @@ export function NewVatPeriodForm({ businessId }: { businessId: string }) {
   }
 
   return <section className="rounded-lg border border-border bg-surface-raised p-4">
-    <h2 className="font-semibold">New explicit VAT period</h2>
-    <p className="mt-1 text-sm text-muted-foreground">Enter the period assigned to the business. No monthly or quarterly cadence is assumed.</p>
+    <h2 className="font-semibold">New VAT period</h2>
     <div className="mt-4 grid gap-3 md:grid-cols-4">
-      <div className="space-y-1"><Label htmlFor="vat-period-reference" required>Reference</Label><Input id="vat-period-reference" value={values.periodReference} onChange={(event) => setValues((current) => ({ ...current, periodReference: event.target.value }))} placeholder="Apr–Jun 2026" /></div>
+      <div className="space-y-1"><Label htmlFor="vat-period-reference" required>Reference</Label><Input id="vat-period-reference" value={values.periodReference} onChange={(event) => setValues((current) => ({ ...current, periodReference: event.target.value }))} /></div>
       <div className="space-y-1"><Label htmlFor="vat-period-start" required>Start</Label><Input id="vat-period-start" type="date" value={values.startDate} onChange={(event) => setValues((current) => ({ ...current, startDate: event.target.value }))} /></div>
       <div className="space-y-1"><Label htmlFor="vat-period-end" required>End</Label><Input id="vat-period-end" type="date" value={values.endDate} onChange={(event) => setValues((current) => ({ ...current, endDate: event.target.value, filingDueDate: isDateOnly(event.target.value) ? addDaysIso(event.target.value, 28) : "" }))} /></div>
       <div className="space-y-1"><Label htmlFor="vat-period-due" required>Filing due</Label><Input id="vat-period-due" type="date" value={values.filingDueDate} onChange={(event) => setValues((current) => ({ ...current, filingDueDate: event.target.value }))} /></div>
@@ -72,21 +71,21 @@ export function VatWorkflowControls({ businessId, periodId, status, isAdmin }: {
   }
 
   return <section className="rounded-lg border border-border bg-surface-raised p-4">
-    <h2 className="font-semibold">Period workflow</h2>
-    <p className="mt-1 text-sm text-muted-foreground">Finalization saves a snapshot and applies the VAT lock. Filing is recorded only as an external event.</p>
+    <h2 className="font-semibold">Period status</h2>
+    <p className="mt-1 text-sm text-muted-foreground">Finalizing locks VAT transactions in this period.</p>
     <div className="mt-4 flex flex-wrap gap-2">
-      {(["open", "reopened"].includes(status)) && <Button press type="button" variant="secondary" disabled={pending} onClick={() => run(() => prepareVatPeriodAction(businessId, periodId), "Period marked prepared.")}>Mark prepared</Button>}
-      {(["open", "prepared", "reopened"].includes(status)) && isAdmin && <Button type="button" disabled={pending} onClick={() => run(() => finalizeVatPeriodAction(businessId, periodId), "VAT period finalized and locked.")}>Finalize period</Button>}
+      {(["open", "reopened"].includes(status)) && <Button press type="button" variant="secondary" disabled={pending} onClick={() => run(() => prepareVatPeriodAction(businessId, periodId), "Period marked prepared")}>Mark prepared</Button>}
+      {(["open", "prepared", "reopened"].includes(status)) && isAdmin && <Button type="button" disabled={pending} onClick={() => run(() => finalizeVatPeriodAction(businessId, periodId), "VAT period finalized and locked")}>Finalize period</Button>}
     </div>
-    {!isAdmin && <p className="mt-3 text-xs text-muted-foreground">Administrator access is required to finalize, reopen, file externally, or add manual adjustments.</p>}
-    {(["finalized", "filed_externally"].includes(status)) && isAdmin && <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto] md:items-end"><div className="space-y-1"><Label htmlFor="vat-reopen-reason" required>Required reopening reason</Label><Input id="vat-reopen-reason" value={reason} onChange={(event) => setReason(event.target.value)} /></div><Button press type="button" variant="secondary" disabled={pending} onClick={() => run(() => reopenVatPeriodAction(businessId, periodId, { reason }), "VAT period reopened.")}>Reopen period</Button></div>}
+    {!isAdmin && <p className="mt-3 text-xs text-muted-foreground">Only administrators can finalize, reopen or mark a period as filed, or add adjustments.</p>}
+    {(["finalized", "filed_externally"].includes(status)) && isAdmin && <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto] md:items-end"><div className="space-y-1"><Label htmlFor="vat-reopen-reason" required>Reason for reopening</Label><Input id="vat-reopen-reason" value={reason} onChange={(event) => setReason(event.target.value)} /></div><Button press type="button" variant="secondary" disabled={pending} onClick={() => run(() => reopenVatPeriodAction(businessId, periodId, { reason }), "VAT period reopened")}>Reopen period</Button></div>}
     {status === "finalized" && isAdmin && <div className="mt-5 border-t border-border pt-4">
       <h3 className="text-sm font-medium">Mark as filed externally</h3>
-      <p className="mt-1 text-xs text-muted-foreground">This records filing performed outside this ERP. It does not submit anything to the FTA or EmaraTax.</p>
+      <p className="mt-1 text-xs text-muted-foreground">This only records that you filed on EmaraTax. Nothing is sent to the FTA.</p>
       <div className="mt-3 grid gap-3 md:grid-cols-[180px_1fr_auto] md:items-end">
-        <div className="space-y-1"><Label htmlFor="vat-filed-at" required>External filing date</Label><Input id="vat-filed-at" type="date" value={filedAt} onChange={(event) => setFiledAt(event.target.value)} /></div>
-        <div className="space-y-1"><Label htmlFor="vat-filing-reference">External filing reference <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="vat-filing-reference" value={reference} onChange={(event) => setReference(event.target.value)} /></div>
-        <Button type="button" disabled={pending} onClick={() => run(() => fileVatPeriodExternallyAction(businessId, periodId, { filedAt, filingReference: reference }), "External filing record saved.")}>Mark as filed externally</Button>
+        <div className="space-y-1"><Label htmlFor="vat-filed-at" required>Filing date</Label><Input id="vat-filed-at" type="date" value={filedAt} onChange={(event) => setFiledAt(event.target.value)} /></div>
+        <div className="space-y-1"><Label htmlFor="vat-filing-reference">Filing reference</Label><Input id="vat-filing-reference" value={reference} onChange={(event) => setReference(event.target.value)} /></div>
+        <Button type="button" disabled={pending} onClick={() => run(() => fileVatPeriodExternallyAction(businessId, periodId, { filedAt, filingReference: reference }), "Period marked as filed")}>Mark as filed externally</Button>
       </div>
     </div>}
     {error && <p role="alert" className="field-error mt-3">{error}</p>}
@@ -106,20 +105,19 @@ export function VatAdjustmentForm({ businessId, periodId, disabled }: { business
     const result = await addVatAdjustmentAction(businessId, periodId, values);
     setPending(false);
     if (result.error) return setError(result.error);
-    toast.success("VAT adjustment added with audit metadata.");
+    toast.success("VAT adjustment added with audit metadata");
     setValues({ reportBucket: "output_vat_adjustment", amount: "0.00", vatAmount: "0.00", reason: "", reference: "" });
     router.refresh();
   }
 
   return <section className="rounded-lg border border-border bg-surface-raised p-4">
     <h2 className="font-semibold">Manual VAT adjustment</h2>
-    <p className="mt-1 text-sm text-muted-foreground">Calculated figures remain unchanged; adjustments are shown separately in Return Total.</p>
     <div className="mt-4 grid gap-3 md:grid-cols-5">
       <div className="space-y-1"><Label htmlFor="vat-adjustment-type" required>Adjustment type</Label><Select id="vat-adjustment-type" ariaLabel="Adjustment type" value={values.reportBucket} onValueChange={(value) => setValues((current) => ({ ...current, reportBucket: value }))} options={ADJUSTMENT_TYPE_OPTIONS} /></div>
       <div className="space-y-1"><Label htmlFor="vat-adjustment-net" required>Net amount</Label><Input id="vat-adjustment-net" value={values.amount} onChange={(event) => setValues((current) => ({ ...current, amount: event.target.value }))} inputMode="decimal" /></div>
       <div className="space-y-1"><Label htmlFor="vat-adjustment-vat" required>VAT amount</Label><Input id="vat-adjustment-vat" value={values.vatAmount} onChange={(event) => setValues((current) => ({ ...current, vatAmount: event.target.value }))} inputMode="decimal" /></div>
-      <div className="space-y-1"><Label htmlFor="vat-adjustment-reason" required>Required reason</Label><Input id="vat-adjustment-reason" value={values.reason} onChange={(event) => setValues((current) => ({ ...current, reason: event.target.value }))} /></div>
-      <div className="space-y-1"><Label htmlFor="vat-adjustment-reference">Reference <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="vat-adjustment-reference" value={values.reference} onChange={(event) => setValues((current) => ({ ...current, reference: event.target.value }))} /></div>
+      <div className="space-y-1"><Label htmlFor="vat-adjustment-reason" required>Reason</Label><Input id="vat-adjustment-reason" value={values.reason} onChange={(event) => setValues((current) => ({ ...current, reason: event.target.value }))} /></div>
+      <div className="space-y-1"><Label htmlFor="vat-adjustment-reference">Reference</Label><Input id="vat-adjustment-reference" value={values.reference} onChange={(event) => setValues((current) => ({ ...current, reference: event.target.value }))} /></div>
     </div>
     {error && <p role="alert" className="field-error mt-3">{error}</p>}
     <div className="mt-3 flex justify-end"><Button press type="button" variant="secondary" disabled={pending} onClick={add}>Add adjustment</Button></div>

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentSession } from "@/core/auth/session";
+import { checkSameOriginRequest } from "@/core/auth/api-auth";
 import { logger } from "@/core/logger";
 import { businessIdFromPath } from "@/core/logging/server-log";
 
@@ -25,6 +26,8 @@ function allowed(userId: string): boolean {
 
 /** POST /api/client-errors — a page crashed in the signed-in person's browser. */
 export async function POST(request: Request) {
+  // Only the app's own pages report errors; other sites cannot fill the log.
+  if (checkSameOriginRequest(request)) return new NextResponse(null, { status: 204 });
   const session = await getCurrentSession();
   if (!session) return new NextResponse(null, { status: 204 });
   const parsed = body.safeParse(await request.json().catch(() => null));

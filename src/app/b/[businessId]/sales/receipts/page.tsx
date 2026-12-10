@@ -68,7 +68,7 @@ export default async function ReceiptsPage({
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Receipts" description="Posted customer collections and their reversals.">
+      <PageHeader title="Receipts">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/receipts/new`}>
             <Plus className="size-4" /> Record receipt
@@ -93,7 +93,7 @@ export default async function ReceiptsPage({
       ) : (
         <EmptyState
           title="No receipts yet"
-          description="Record a customer collection from a posted invoice."
+          description="Record a payment you received from a customer."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/receipts/new`}>

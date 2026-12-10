@@ -237,4 +237,105 @@ export const systemMigrations = [
       }
     },
   },
+  {
+    version: 11,
+    name: "audit_events_and_membership_status",
+    up(sqlite) {
+      // 1. Append-only audit trail for security-relevant actions. No foreign keys:
+      //    events outlive the businesses and people they mention.
+      sqlite.exec(`
+        CREATE TABLE IF NOT EXISTS "audit_events" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "at" TEXT NOT NULL,
+          "actor_user_id" TEXT,
+          "actor_kind" TEXT NOT NULL CHECK ("actor_kind" IN ('user', 'platform_admin', 'system')),
+          "business_id" TEXT,
+          "action" TEXT NOT NULL,
+          "target_type" TEXT,
+          "target_id" TEXT,
+          "ip" TEXT,
+          "metadata_json" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS "audit_events_at_idx" ON "audit_events" ("at");
+        CREATE INDEX IF NOT EXISTS "audit_events_business_idx" ON "audit_events" ("business_id", "at");
+        CREATE INDEX IF NOT EXISTS "audit_events_actor_idx" ON "audit_events" ("actor_user_id", "at");
+        CREATE INDEX IF NOT EXISTS "audit_events_action_idx" ON "audit_events" ("action", "at");
+        CREATE TRIGGER IF NOT EXISTS "audit_events_no_update"
+        BEFORE UPDATE ON "audit_events"
+        BEGIN
+          SELECT RAISE(ABORT, 'AUDIT_EVENTS_APPEND_ONLY: audit events cannot be changed.');
+        END;
+        CREATE TRIGGER IF NOT EXISTS "audit_events_no_delete"
+        BEFORE DELETE ON "audit_events"
+        BEGIN
+          SELECT RAISE(ABORT, 'AUDIT_EVENTS_APPEND_ONLY: audit events cannot be deleted.');
+        END;
+      `);
+
+      // 2. Suspension by a business administrator lives on the membership;
+      //    "user".status is the platform admin's account-wide switch only.
+      const membershipCols = (sqlite.prepare(`PRAGMA table_info("business_memberships")`).all() as { name: string }[]).map((c) => c.name);
+      if (!membershipCols.includes("status")) {
+        sqlite.exec(`ALTER TABLE "business_memberships" ADD COLUMN "status" TEXT NOT NULL DEFAULT 'active' CHECK ("status" IN ('active', 'suspended'));`);
+      }
+
+      // Existing account-wide suspensions: a business administrator could only
+      // suspend team members (never account owners or platform admins), so a
+      // suspended team member whose latest platform-admin status change was a
+      // reactivation was suspended since by a business admin. Move that
+      // suspension to every membership they have (the same reach it had) and
+      // clear the account-wide flag. Owners, platform admins, team members the
+      // platform admin suspended, and team members with no platform status
+      // line at all (system logs are pruned after 90 days, so who suspended
+      // them is unknown) keep the account-wide suspension: the safer side,
+      // which the platform admin can lift.
+      const suspended = sqlite
+        .prepare(`SELECT "id", "email" FROM "user" WHERE "status" = 'suspended' AND "is_super_admin" = 0 AND "is_tenant_admin" = 0`)
+        .all() as { id: string; email: string }[];
+      const latestPlatformChange = sqlite.prepare(`
+        SELECT "message" FROM "system_logs"
+        WHERE "message" LIKE ? ESCAPE '\\' AND "message" LIKE '%status changed to %'
+        ORDER BY "created_at" DESC LIMIT 1
+      `);
+      const suspendMemberships = sqlite.prepare(`UPDATE "business_memberships" SET "status" = 'suspended' WHERE "user_id" = ?`);
+      const reactivateUser = sqlite.prepare(`UPDATE "user" SET "status" = 'active' WHERE "id" = ?`);
+      for (const user of suspended) {
+        const pattern = `%(${user.email.replace(/[\\%_]/g, (c) => `\\${c}`)})%`;
+        const latest = latestPlatformChange.get(pattern) as { message: string } | undefined;
+        if (!latest || latest.message.includes("status changed to 'suspended'")) continue;
+        suspendMemberships.run(user.id);
+        reactivateUser.run(user.id);
+      }
+
+      // 3. Everyone who owns a business is an account owner (v6 did the same for
+      //    owners at that time); quota and module limits apply to account owners only.
+      sqlite.exec(`
+        UPDATE "user" SET "is_tenant_admin" = 1
+        WHERE "is_super_admin" = 0 AND "is_tenant_admin" = 0
+          AND "id" IN (SELECT DISTINCT "owner_user_id" FROM "businesses" WHERE "owner_user_id" IS NOT NULL AND "status" != 'trash');
+      `);
+    },
+  },
+  {
+    version: 12,
+    name: "account_plans_and_trials",
+    up(sqlite) {
+      // SaaS groundwork: the account holder's plan, trial end and account
+      // status sit on the user row next to the existing limits (max_businesses,
+      // max_users, allowed_modules_json), named so they can move to an
+      // accounts table later unchanged. Every existing account becomes
+      // Custom / active: its limits and modules stay exactly as they were.
+      const cols = (sqlite.prepare(`PRAGMA table_info("user")`).all() as { name: string }[]).map((c) => c.name);
+      if (!cols.includes("plan_key")) {
+        sqlite.exec(`ALTER TABLE "user" ADD COLUMN "plan_key" TEXT NOT NULL DEFAULT 'custom' CHECK ("plan_key" IN ('trial', 'solo', 'business', 'plus', 'custom'));`);
+      }
+      if (!cols.includes("trial_ends_at")) {
+        // The instant the trial ends (ISO, UTC): midnight after its last day in Asia/Dubai.
+        sqlite.exec(`ALTER TABLE "user" ADD COLUMN "trial_ends_at" TEXT;`);
+      }
+      if (!cols.includes("account_status")) {
+        sqlite.exec(`ALTER TABLE "user" ADD COLUMN "account_status" TEXT NOT NULL DEFAULT 'active' CHECK ("account_status" IN ('active', 'trialing', 'read_only'));`);
+      }
+    },
+  },
 ] satisfies readonly SqliteMigration[];

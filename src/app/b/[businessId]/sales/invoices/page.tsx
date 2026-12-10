@@ -115,7 +115,7 @@ export default async function InvoiceListPage({
         <EmptyState
           icon={<ReceiptText className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No sales invoices yet"
-          description="Create a draft or post your first receivable."
+          description="Create your first sales invoice."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/invoices/new`}>

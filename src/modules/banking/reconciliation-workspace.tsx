@@ -350,7 +350,7 @@ export function ReconciliationWorkspace({
             </table>
           </div>
         ) : (
-          <div className="rounded-md border border-border bg-surface px-4 py-5 text-sm text-muted-foreground">No matched statement lines through this date.</div>
+          <div className="rounded-md border border-border bg-surface px-4 py-5 text-sm text-muted-foreground">No matched statement lines up to this date.</div>
         )}
       </section>
     </div>

@@ -15,7 +15,7 @@ import { toast } from "@/lib/toast";
 import { richDocFirstLine } from "../rich-text";
 import type { TermsSectionOption } from "../terms-options";
 import { SECTION_LIMITS, type DocumentTermsSection } from "../sections";
-import { RichDocField } from "./rich-doc-field";
+import { RichDocField } from "./rich-doc-field-lazy";
 import { newSectionId } from "../section-ids";
 import { Label } from "@/components/ui/label";
 

@@ -12,10 +12,16 @@ export const quantitySchema = z
   .regex(/^\d{1,8}(?:\.\d{1,4})?$/, "Enter a quantity with up to 4 decimals")
   .refine((value) => Number(value) > 0, "Quantity must be greater than zero");
 
+/**
+ * Money as typed. The decimals a currency allows (0 for JPY, 2 for AED, 3 for
+ * BHD/KWD/OMR) are checked by the service once the document's currency is
+ * known (`parseCurrencyAmountToMinor`); the schema accepts up to 4 decimals
+ * (the largest ISO 4217 minor unit).
+ */
 export const moneySchema = z
   .string()
   .trim()
-  .regex(/^\d{1,10}(?:\.\d{1,2})?$/, "Enter an amount with up to 2 decimal places");
+  .regex(/^\d{1,10}(?:\.\d{1,4})?$/, "Enter a valid amount");
 
 /** Positive money input (settlement amounts, receipt/payment totals). */
 export const positiveMoneySchema = moneySchema.refine(
@@ -42,7 +48,9 @@ export const discountValueSchema = z
     z
       .string()
       .trim()
-      .regex(/^\d{1,10}(?:\.\d{1,2})?$/, "Discount must be a positive number with up to 2 decimal places"),
+      // A percentage takes up to 2 decimals and a fixed amount the currency's
+      // decimals; both are checked when the document's currency is known.
+      .regex(/^\d{1,10}(?:\.\d{1,4})?$/, "Discount must be a positive number"),
   ])
   .transform((val) => (val === "" ? "0" : val))
   .default("0");

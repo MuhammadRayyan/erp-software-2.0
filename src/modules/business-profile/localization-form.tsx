@@ -84,7 +84,7 @@ export function LocalizationForm({
       toast.error(res.error);
     } else {
       setSaved(values);
-      toast.success("Regional and localization settings updated.");
+      toast.success("Regional and localization settings updated");
     }
   }
 

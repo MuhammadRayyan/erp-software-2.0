@@ -16,7 +16,7 @@ import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
-import { formatQuantityMicros, formatUnitCostMicros } from "./inventory-valuation";
+import { formatQuantityMicros, formatUnitCostMicros } from "./inventory-format";
 import { InventoryItemRowActions } from "./inventory-item-row-actions";
 
 export type InventoryItemRow = {
@@ -252,7 +252,7 @@ export function InventoryItemTable({
             itemLabel="items"
             metrics={[
               { label: "Active", value: String(activeCount), tone: "success" },
-              { label: "Total valuation", value: formatMoney(totalValue, currency), tone: "primary" },
+              { label: "Total value", value: formatMoney(totalValue, currency), tone: "primary" },
             ]}
           />
         )}

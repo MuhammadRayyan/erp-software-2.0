@@ -39,7 +39,7 @@ export function useBatchRunner() {
             : `Could not ${verb} ${label(result.failedCount)}.`;
           toast.error(title, lines.length > 0 ? { description: shown + more } : undefined);
         } else if (result.successCount > 0) {
-          toast.success(`${done} ${label(result.successCount)}.`);
+          toast.success(`${done} ${label(result.successCount)}`);
         }
       } catch {
         toast.error(`Could not ${verb} the selected ${noun.many}. Try again.`);

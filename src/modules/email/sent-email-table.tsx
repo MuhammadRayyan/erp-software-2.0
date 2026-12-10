@@ -193,7 +193,7 @@ export function SentEmailTable({
   return (
     <>
       <ListToolbar>
-        <SearchInput value={query} onChange={(val) => setFilter("q", val)} placeholder="Search subject, recipient, or document…" ariaLabel="Search sent emails" />
+        <SearchInput value={query} onChange={(val) => setFilter("q", val)} placeholder="Search sent emails…" ariaLabel="Search sent emails" />
         <ToolbarSelect
           value={status}
           onChange={(val) => setFilter("status", val)}

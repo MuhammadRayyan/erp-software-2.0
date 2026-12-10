@@ -43,6 +43,8 @@ function seedUser(label: string, options: { withPassword?: boolean; isSuperAdmin
 }
 
 const businessInput = (name: string) => ({ name, country: "AE", currency: "AED", financialYearStartMonth: 1 });
+const userIdByEmail = (email: string) =>
+  (getSystemSqlite().prepare("SELECT id FROM user WHERE email = ?").get(email) as { id: string }).id;
 
 test("an admin cannot obtain credential links for accounts outside their business", async (t) => {
   const victim = seedUser("victim", { withPassword: true });
@@ -52,7 +54,9 @@ test("an admin cannot obtain credential links for accounts outside their busines
 
   await t.test("adding another tenant's owner never returns a usable link", async () => {
     const invited = await inviteBusinessUser(attackerBusiness.id, attacker.id, { email: victim.email, sendEmail: false });
-    assert.notEqual(invited.status, "invited");
+    // The reply is the same as for a brand-new email (it never says the account exists)…
+    assert.equal(invited.status, "invited");
+    // …and never carries a credential token for someone else's account.
     assert.ok(!invited.inviteUrl?.includes("token="), "no credential token handed to the admin");
 
     assert.throws(
@@ -68,9 +72,10 @@ test("an admin cannot obtain credential links for accounts outside their busines
     assert.match(pending.inviteUrl ?? "", /token=/, "home business still gets its own invite link");
 
     const reinvited = await inviteBusinessUser(attackerBusiness.id, attacker.id, { email: pending.email, sendEmail: false });
-    assert.equal(reinvited.inviteUrl, undefined);
-    assert.throws(() => createInvitationLinkForUser(attackerBusiness.id, attacker.id, pending.userId), /other businesses/);
-    const resent = await resendInvitation(attackerBusiness.id, attacker.id, pending.userId);
+    assert.ok(!reinvited.inviteUrl?.includes("token="), "only the sign-in link, never the pending invitee's setup token");
+    const pendingUserId = userIdByEmail(pending.email);
+    assert.throws(() => createInvitationLinkForUser(attackerBusiness.id, attacker.id, pendingUserId), /other businesses/);
+    const resent = await resendInvitation(attackerBusiness.id, attacker.id, pendingUserId);
     assert.equal(resent.inviteUrl, undefined);
   });
 

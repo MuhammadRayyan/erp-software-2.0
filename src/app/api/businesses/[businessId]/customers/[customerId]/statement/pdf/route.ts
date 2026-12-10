@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { actionErrorMessage } from "@/lib/action-result";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
@@ -7,6 +8,7 @@ import { renderStatementPdf } from "@/modules/document-templates/template-regist
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { getCustomer } from "@/modules/customers/customer-service";
 import { getCustomerStatement, getCustomerAging } from "@/modules/reports/customer-statement-service";
+import { statementAgings, statementCompanyName, statementPdfFigures, statementTotalsByCurrency } from "@/modules/reports/statement-summary";
 import type { StatementTemplateData } from "@/modules/document-templates/react-pdf/statement-template";
 
 export const runtime = "nodejs";
@@ -33,10 +35,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
   });
 
   const asOfDate = to || getBusinessTodayIso();
-  const aging = getCustomerAging(businessId, session.user.id, customerId, asOfDate, currency);
-  
-  // Calculate total outstanding from the last row's running balance, or 0 if none
-  const totalOutstanding = rows.length > 0 ? rows[rows.length - 1].balanceMinor : 0;
+  // One total and one aging per currency: amounts in different currencies are never added.
+  const totals = statementTotalsByCurrency(rows);
+  const agings = statementAgings(totals, (code) => getCustomerAging(businessId, session.user.id, customerId, asOfDate, code), currency);
 
   const periodLabel = from && to
     ? `${formatDate(from)} – ${formatDate(to)}`
@@ -44,13 +45,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
       ? `From ${formatDate(from)}`
       : to
         ? `Up to ${formatDate(to)}`
-        : `All Time (as of ${formatDate(asOfDate)})`;
+        : `All time (as of ${formatDate(asOfDate)})`;
 
   try {
+    const profile = getBusinessProfile(businessId, session.user.id);
     const data: StatementTemplateData = {
-      companyName: access.business.name,
+      companyName: statementCompanyName(profile, access.business.name),
       // The business profile logo, used when the template has no logo of its own.
-      logoUrl: getBusinessProfile(businessId, session.user.id).logoUrl || undefined,
+      logoUrl: profile.logoUrl || undefined,
       customerName: customer.name,
       customerAddress: formatPartyAddress(customer) || undefined,
       customerTrn: customer.trn || undefined,
@@ -67,15 +69,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
         credit: row.credit_minor ? formatMoney(row.credit_minor, row.currency_code) : "",
         balance: formatMoney(row.balanceMinor, row.currency_code),
       })),
-      totalOutstanding: formatMoney(totalOutstanding, aging.currencyCode),
-      aging: {
-        current: formatMoney(aging.currentMinor, aging.currencyCode),
-        days30: formatMoney(aging.days30Minor, aging.currencyCode),
-        days60: formatMoney(aging.days60Minor, aging.currencyCode),
-        days90: formatMoney(aging.days90Minor, aging.currencyCode),
-        days90Plus: formatMoney(aging.days90PlusMinor, aging.currencyCode),
-        total: formatMoney(aging.totalMinor, aging.currencyCode),
-      },
+      ...statementPdfFigures(totals, agings),
     };
 
     const pdf = await renderStatementPdf(businessId, session.user.id, data);
@@ -88,6 +82,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
       },
     });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "PDF generation failed" }, { status: 500 });
+    return NextResponse.json({ error: actionErrorMessage(error, "PDF generation failed") }, { status: 500 });
   }
 }

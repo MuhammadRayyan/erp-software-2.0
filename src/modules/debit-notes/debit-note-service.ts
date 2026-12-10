@@ -1,3 +1,5 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
+import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "crypto";
@@ -9,7 +11,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { DebitNoteInput } from "./debit-note-input";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
-import { calculateLines, calculationVersionFor, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
+import { calculateLines, calculationVersionForNote, totalsForLines, documentDiscountLineFields, documentDiscountOf, saveDocumentDiscountHeader, saveDocumentSections, type StoredLine } from "@/modules/accounting/services/document-line-calculator";
 import { resolveRateSnapshot, storedRateSnapshot } from "@/modules/currency/validation";
 import { convertDocumentLinesToBase, convertToBase, proportionalCarryingRelease } from "@/modules/currency/conversion";
 import { noteCreditInUse } from "@/modules/settlement/party-credit-service";
@@ -90,6 +92,18 @@ function billOpenStateExcludingNote(sqlite: ReturnType<typeof getBusinessDb>["sq
 export function getDebitableBillAmount(businessId: string, userId: string, purchaseInvoiceId: string, excludeNoteId?: string) {
   return debitableBillAmount(getBusinessDb(businessId, userId).sqlite, purchaseInvoiceId, excludeNoteId);
 }
+
+/**
+ * The bill a new debit note may be made from (`?invoiceId=`): posted and with
+ * something left to debit. A draft or void bill is no source: the form would
+ * be filled while its bill picker (posted bills only) stays empty.
+ */
+export function debitableSourceBill(businessId: string, userId: string, purchaseInvoiceId: string | undefined) {
+  if (!purchaseInvoiceId) return null;
+  const source = getPurchaseInvoice(businessId, userId, purchaseInvoiceId);
+  if (!source || source.invoice.documentStatus !== "posted") return null;
+  return getDebitableBillAmount(businessId, userId, source.invoice.id) > 0 ? source : null;
+}
 export type DebitNoteIntent = "draft" | "post";
 
 /** List all debit notes for a business, newest first, with optional date range. */
@@ -157,8 +171,6 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   if (existingNote?.documentStatus === "posted") {
     assertDateNotLocked(context.sqlite, existingNote.debitNoteDate, "Debit note");
   }
-  // Posted debit notes keep their VAT rounding method (D3); drafts and new notes use the current one.
-  const calculationVersion = calculationVersionFor(existingNote);
   const status = intent === "post" ? "posted" : "draft";
 
   const taxDate = data.taxDate || data.date;
@@ -167,12 +179,14 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
   const linkedBill = data.purchaseInvoiceId
     ? context.sqlite.prepare(`
         SELECT currency_code AS currencyCode, exchange_rate_to_base AS exchangeRateToBase,
-          exchange_rate_date AS exchangeRateDate, exchange_rate_source AS exchangeRateSource
+          exchange_rate_date AS exchangeRateDate, exchange_rate_source AS exchangeRateSource, calculation_version AS calculationVersion
         FROM purchase_invoices WHERE id = ?
-      `).get(data.purchaseInvoiceId) as { currencyCode: string; exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: string } | undefined
+      `).get(data.purchaseInvoiceId) as { currencyCode: string; exchangeRateToBase: string; exchangeRateDate: string; exchangeRateSource: string; calculationVersion: number } | undefined
     : undefined;
+  // Posted debit notes keep their VAT rounding method (D3); drafts and new notes round as their bill did.
+  const calculationVersion = calculationVersionForNote(existingNote, linkedBill);
   if (linkedBill && data.currencyCode && data.currencyCode.toUpperCase() !== linkedBill.currencyCode) {
-    throw new Error(`This Debit Note must use the linked ${linkedBill.currencyCode} purchase invoice currency.`);
+    throw new Error(`This debit note must use the linked ${linkedBill.currencyCode} purchase invoice currency.`);
   }
   const rate = linkedBill
     ? storedRateSnapshot(context.sqlite, linkedBill)
@@ -247,7 +261,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       throw new Error("Choose a posted purchase invoice belonging to this supplier.");
     }
     if (bill.currency_code !== rate.currencyCode) {
-      throw new Error(`This Debit Note must use the linked ${bill.currency_code} purchase invoice currency.`);
+      throw new Error(`This debit note must use the linked ${bill.currency_code} purchase invoice currency.`);
     }
     const debitable = debitableBillAmount(context.sqlite, data.purchaseInvoiceId, noteId);
     if (amounts.totalMinor > debitable) {
@@ -318,6 +332,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
       context.sqlite.prepare("UPDATE debit_notes SET calculation_version = ? WHERE id = ?").run(calculationVersion, noteId);
     } else {
       // D1: the debit note number is allocated at posting; a draft carries a draft reference.
+      assertDocumentCapacity(businessId, context.sqlite, "debit_notes");
       number = allocateDocumentNumber(context.sqlite, "debitNote", shouldPost);
       context.sqlite.prepare(`
         INSERT INTO debit_notes (
@@ -333,6 +348,7 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
  (data.purchaseInvoiceId || null) as string | null, data.amountsIncludeTax ? 1 : 0, data.date, taxDate, (data.reference ?? null) as string | null, // fix ref
  status, amounts.subtotalMinor, amounts.taxMinor, amounts.totalMinor, rate.currencyCode, rate.exchangeRateToBase, rate.exchangeRateDate, rate.exchangeRateSource, base.baseSubtotalMinor, base.baseTaxMinor, baseReleasedMinor, userId, now, now);
       if (!shouldPost) context.sqlite.prepare("UPDATE debit_notes SET draft_number = ? WHERE id = ?").run(number, id);
+      context.sqlite.prepare("UPDATE debit_notes SET calculation_version = ? WHERE id = ?").run(calculationVersion, id);
     }
     
     saveDocumentDiscountHeader(context.sqlite, "debit_notes", id, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));

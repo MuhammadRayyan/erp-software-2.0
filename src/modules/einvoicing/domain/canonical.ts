@@ -34,7 +34,7 @@ export type CanonicalAddress = {
 
 type CanonicalLegalRegistration = {
   id: string;
-  /** BTAE-15 / BTAE-16: TL, EID, PAS, CD (buyer also CL). */
+  /** BTAE-15 / BTAE-16: TL, EID, PAS, CD (PINT AE 1.0.5 dropped the buyer-only CL, ibr-183-ae). */
   type: string | null;
   /** BTAE-11 / BTAE-12 issuing authority; for PAS the ISO issuing country (BTAE-18 / BTAE-19). */
   authority: string | null;
@@ -148,12 +148,16 @@ export type CanonicalDocument = {
   buyerReference: string | null;
   /** IBT-013: the customer's PO number (sales_invoices.reference). */
   orderReference: string | null;
-  /** IBT-022 */
+  /** IBT-022: the invoice subject, or the credit note's reason text. */
   note: string | null;
   seller: CanonicalParty;
   buyer: CanonicalBuyer;
-  /** IBG-16 payment instructions (invoices). */
-  payment: { meansCode: string; accountId: string | null; accountName: string | null } | null;
+  /**
+   * IBG-16 payment instructions (invoices): IBT-081 means, IBT-084 IBAN,
+   * IBT-085 account holder, IBT-086 SWIFT/BIC (absent on snapshots built
+   * before PINT AE 1.0.5 support). The bank account is the one the PDF prints.
+   */
+  payment: { meansCode: string; accountId: string | null; accountName: string | null; financialInstitutionId?: string | null } | null;
   /** IBT-020 */
   paymentTerms: string | null;
   /** Credit notes: BTAE-03 reason and IBG-03 preceding invoice. */

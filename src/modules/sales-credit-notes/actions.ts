@@ -1,5 +1,7 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
+
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
@@ -25,38 +27,40 @@ export async function saveCreditNoteAction(
   input: unknown,
   intent: CreditNoteIntent
 ): Promise<CreditNoteActionResult> {
-  const { user } = await requireSavePermission(businessId, "sales", noteId, intent);
-  const parsed = creditNoteInputSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: "Check the credit note fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
-  }
   let id: string;
   try {
+    const { user } = await requireSavePermission(businessId, "sales", noteId, intent);
+    const parsed = creditNoteInputSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: "Check the credit note fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    }
     id = saveCreditNote(businessId, user.id, parsed.data, intent, noteId ?? undefined);
   } catch (error) {
-    return { error: actionErrorMessage(error, "The credit note could not be saved.") };
+    return { error: actionErrorMessage(error, "The credit note could not be saved."), fieldErrors: actionFieldErrors(error) };
   }
   revalidateBusinessDocument(businessId, SECTION, [noteId, id]);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: intent === "post" ? "Credit note posted" : "Draft saved" }));
 }
 
 export async function duplicateCreditNoteAction(businessId: string, noteId: string) {
-  const { user } = await requirePermission(businessId, "sales", "create");
+  let userId: string;
   let id: string;
   try {
+    const { user } = await requirePermission(businessId, "sales", "create");
+    userId = user.id;
     id = duplicateCreditNote(businessId, user.id, noteId);
   } catch (error) {
     return { error: actionErrorMessage(error, "The credit note could not be duplicated.") };
   }
   revalidateBusinessDocument(businessId, SECTION, [id]);
-  copyDocumentTemplate(businessId, user.id, "sales-credit-note", noteId, id);
-  copyHeaderCustomFields(businessId, user.id, "sales-credit-note", noteId, id);
+  copyDocumentTemplate(businessId, userId, "sales-credit-note", noteId, id);
+  copyHeaderCustomFields(businessId, userId, "sales-credit-note", noteId, id);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Credit note duplicated as draft" }));
 }
 
 export async function deleteCreditNoteAction(businessId: string, noteId: string) {
-  const { user } = await requirePermission(businessId, "sales", "delete");
   try {
+    const { user } = await requirePermission(businessId, "sales", "delete");
     deleteCreditNote(businessId, user.id, noteId);
     revalidateBusinessDocument(businessId, SECTION);
     return {};
@@ -66,8 +70,8 @@ export async function deleteCreditNoteAction(businessId: string, noteId: string)
 }
 
 export async function voidCreditNoteAction(businessId: string, noteId: string) {
-  const { user } = await requirePermission(businessId, "sales", "delete");
   try {
+    const { user } = await requirePermission(businessId, "sales", "delete");
     voidCreditNote(businessId, user.id, noteId);
     revalidateBusinessDocument(businessId, SECTION, [noteId]);
     return {};
@@ -78,8 +82,8 @@ export async function voidCreditNoteAction(businessId: string, noteId: string) {
 
 /** Posts a draft credit note from its page. */
 export async function postDraftCreditNoteAction(businessId: string, noteId: string): Promise<{ error?: string }> {
-  const { user } = await requirePermission(businessId, "sales", "post");
   try {
+    const { user } = await requirePermission(businessId, "sales", "post");
     postDraftCreditNote(businessId, user.id, noteId);
   } catch (error) {
     return { error: actionErrorMessage(error, "The credit note could not be posted.") };

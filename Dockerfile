@@ -29,14 +29,15 @@ COPY . .
 
 ENV NODE_ENV=production
 
-# Official PINT AE 1.0.4 validation artefacts (OpenPeppol), hash-verified and
-# compiled for Saxon-JS. They are fetched at build time rather than committed
-# (redistribution terms, docs/EINVOICING_PLAN.md 6.5). A failed download does not
-# fail the build: the app then reports "validator not installed" and only the
-# mock provider accepts unvalidated documents.
+# Official PINT AE validation artefacts (OpenPeppol), hash-verified and compiled
+# for Saxon-JS. They are fetched at build time rather than committed
+# (redistribution terms, docs/EINVOICING_PLAN.md 6.5). The build FAILS when the
+# current release (1.0.5) cannot be downloaded, fails its pinned SHA-256 or does
+# not compile: an image must never ship without the validator. The retired
+# 1.0.4 artefacts are optional (a warning only).
 RUN mkdir -p /app/pint-artefacts \
-    && (ERP_PINT_ARTEFACTS_DIR=/app/pint-artefacts node scripts/einvoicing/fetch-pint-artefacts.mjs \
-        || echo "WARNING: PINT AE validation artefacts could not be fetched; e-invoice validation is unavailable in this image.")
+    && ERP_PINT_ARTEFACTS_DIR=/app/pint-artefacts node scripts/einvoicing/fetch-pint-artefacts.mjs \
+    && ERP_PINT_ARTEFACTS_DIR=/app/pint-artefacts node scripts/einvoicing/fetch-pint-artefacts.mjs --check --version 1.0.5
 
 RUN npm run build:ops \
     && node .ops/ops.cjs release-info > .ops/release.json \

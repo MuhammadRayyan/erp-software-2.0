@@ -12,8 +12,9 @@ import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 
 import { Label } from "@/components/ui/label";
+import { InfoTip } from "@/components/ui/info-tip";
 import { getBusinessTodayIso } from "@/core/format";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { itemPriceInput } from "@/modules/currency/conversion";
 import { savePurchaseInvoiceAction } from "./actions";
 import {
   purchaseInvoiceInputSchema,
@@ -42,6 +43,7 @@ import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
+import { documentDiscountError } from "@/components/documents/document-calculations";
 import { addDaysIso, isDateOnly } from "@/core/dates";
 
 type AccountOption = { id: string; name: string };
@@ -136,10 +138,11 @@ export function PurchaseInvoiceForm({
     formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
   } = form;
   const extras = useDocumentFormExtras(formExtras);
-  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful);
+  const keepsDraft = !invoiceId && !isPrefilled;
+  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful, { draftKept: keepsDraft });
   const draftRecovery = useFormDraftRecovery({
     storageKey: `erp-draft:${businessId}:purchase-invoice:new`,
-    enabled: !invoiceId && !isPrefilled,
+    enabled: keepsDraft,
     watch,
     reset,
     isDirty,
@@ -208,7 +211,7 @@ export function PurchaseInvoiceForm({
     setValue(`lines.${index}.description`, item.name, { shouldDirty: true, shouldTouch: true });
     setValue(
       `lines.${index}.unitPrice`,
-      minorToCurrencyInput(item.purchasePriceMinor ?? 0, minorUnit),
+      itemPriceInput(item.purchasePriceMinor ?? 0, minorUnit),
       { shouldDirty: true, shouldTouch: true },
     );
     setValue(
@@ -223,6 +226,11 @@ export function PurchaseInvoiceForm({
     const missing = extras.missingRequired();
     if (missing) {
       setServerError(`"${missing}" is required.`);
+      return;
+    }
+    const discountError = documentDiscountError(values, minorUnit);
+    if (discountError) {
+      setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
       return;
     }
     draftRecovery.clearDraft();
@@ -374,7 +382,10 @@ export function PurchaseInvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="taxDate">VAT tax date</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="taxDate">Tax date</Label>
+              <InfoTip label="About tax date">The date the VAT is reported. Leave empty to use the document date.</InfoTip>
+            </div>
             <Input
               id="taxDate"
               type="date"

@@ -19,6 +19,7 @@
     "db:check": "tsx --env-file=.env --import ./scripts/server-only-node.mjs scripts/check-db.ts",
     "db:seed": "tsx --env-file=.env --import ./scripts/server-only-node.mjs scripts/seed.ts",
     "db:verify-schema": "tsx --env-file=.env --import ./scripts/server-only-node.mjs scripts/verify-schema-sync.ts",
+    "data:copy": "node scripts/copy-dev-data.mjs",
     "test": "node --import tsx --import ./scripts/server-only-node.mjs --import ./scripts/test-isolation.mjs --test-force-exit --test \"tests/unit/**/*.test.ts\" \"tests/accounting/**/*.test.ts\" \"tests/platform/**/*.test.ts\" \"tests/integration/**/*.test.ts\"",
     "test:unit": "node --import tsx --import ./scripts/server-only-node.mjs --import ./scripts/test-isolation.mjs --test-force-exit --test \"tests/unit/**/*.test.ts\"",
     "test:accounting": "node --import tsx --import ./scripts/server-only-node.mjs --import ./scripts/test-isolation.mjs --test-force-exit --test \"tests/accounting/**/*.test.ts\"",

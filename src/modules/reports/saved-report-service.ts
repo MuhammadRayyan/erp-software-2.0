@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getBusinessDb } from "@/core/db/business";
-import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { assertAccountWritable, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 
 const savedReportTypes = [
@@ -136,6 +136,7 @@ export function saveCustomReportView(
   existingId?: string,
 ): SavedReportRecord {
   assertMutationPermission(businessId, userId, "reports", "view");
+  assertAccountWritable(businessId, userId);
   const data = savedReportInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
@@ -193,6 +194,7 @@ export function deleteCustomReportView(
   id: string,
 ): void {
   assertMutationPermission(businessId, userId, "reports", "view");
+  assertAccountWritable(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
   const existing = sqlite
     .prepare("SELECT created_by FROM saved_reports WHERE id = ?")

@@ -79,7 +79,7 @@ for (const purchase of [false, true]) {
     // Record receipt/payment opens the quick side sheet; this flow continues on the full form.
     await page.getByRole("button", { name: purchase ? "Record payment" : "Record receipt", exact: true }).first().click();
     await page.getByRole("dialog").getByRole("link", { name: "Open full form" }).click();
-    await selectComboboxOption(page, page.getByLabel(/bank \/ cash account/i), f.bankAccountId);
+    await selectComboboxOption(page, page.getByRole("combobox", { name: purchase ? "Paid from" : "Paid into", exact: true }), f.bankAccountId);
     await page.getByLabel(/^Amount (paid|received)/).fill("200.00");
     await page.getByRole("button", { name: purchase ? "Post payment" : "Post receipt", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${area}/${purchase ? "payments" : "receipts"}/[a-f0-9-]{36}(?:\\?.*)?$`));
@@ -126,7 +126,10 @@ test("a valid direct Server Action payload works for a creator and is denied for
   await page.context().clearCookies();
   await login(page, "salesviewer");
   const denied = await post("Acceptance RPC denied");
-  expect([403, 500]).toContain(denied.status());
+  // Refused either as an HTTP error or, since guards run inside the action's
+  // try, as a normal response carrying the action's { error } result.
+  if (denied.status() === 200) expect(await denied.text()).toMatch(/permission|not permitted|not allowed/i);
+  else expect([403, 500]).toContain(denied.status());
   expect(query<{ n: number }>("SELECT COUNT(*) n FROM customers WHERE name=?", "Acceptance RPC denied").n).toBe(0);
 });
 

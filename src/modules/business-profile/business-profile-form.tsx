@@ -192,7 +192,7 @@ function ProfileSection({
       toast.error(message);
     } else {
       onSaved(patch);
-      toast.success("Business profile updated.");
+      toast.success("Business profile updated");
     }
   }
 
@@ -200,7 +200,7 @@ function ProfileSection({
     <form onSubmit={handleSubmit} className="space-y-8 max-w-4xl">
       {!isAdmin && (
         <Callout tone="info">
-          Read-only view — only business administrators can modify company profile and branding settings.
+          Only administrators can change the business profile.
         </Callout>
       )}
       {children}
@@ -241,42 +241,38 @@ function SectionCard({ icon: Icon, title, children }: { icon: typeof Building2; 
 
 function DetailsFields({ values, set, disabled }: FieldsProps) {
   return (
-    <SectionCard icon={Building2} title="Legal & brand identity">
+    <SectionCard icon={Building2} title="Names and registration">
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField label="Trading / brand name" htmlFor="tradingName">
+        <FormField label="Trading name" htmlFor="tradingName">
           <Input
             id="tradingName"
-            placeholder="e.g. Acme Global"
             value={values.tradingName}
             onChange={(e) => set({ tradingName: e.target.value })}
             disabled={disabled}
           />
         </FormField>
 
-        <FormField label="Legal registered name" htmlFor="legalName">
+        <FormField label="Legal name" htmlFor="legalName">
           <Input
             id="legalName"
-            placeholder="e.g. Acme Trading FZ-LLC"
             value={values.legalName}
             onChange={(e) => set({ legalName: e.target.value })}
             disabled={disabled}
           />
         </FormField>
 
-        <FormField label="Tax registration number (TRN / VAT ID)" htmlFor="taxId">
+        <FormField label="TRN" htmlFor="taxId" info="Your VAT registration number (15 digits in the UAE). It prints on tax invoices.">
           <Input
             id="taxId"
-            placeholder="e.g. 100234567800003"
             value={values.taxId}
             onChange={(e) => set({ taxId: e.target.value })}
             disabled={disabled}
           />
         </FormField>
 
-        <FormField label="Trade license / registration number" htmlFor="companyRegistrationNumber">
+        <FormField label="Trade licence number" htmlFor="companyRegistrationNumber">
           <Input
             id="companyRegistrationNumber"
-            placeholder="e.g. CN-1234567"
             value={values.companyRegistrationNumber}
             onChange={(e) => set({ companyRegistrationNumber: e.target.value })}
             disabled={disabled}
@@ -285,13 +281,12 @@ function DetailsFields({ values, set, disabled }: FieldsProps) {
 
         <details className="sm:col-span-2 group rounded-md border border-border/70 bg-surface px-4 py-3">
           <summary className="cursor-pointer text-xs font-semibold text-muted-foreground hover:text-foreground select-none">
-            UAE Payroll &amp; WPS Identifiers <span className="font-normal">(optional — used for MOHRE Wage Protection SIF files)</span>
+            Payroll (WPS) details <span className="font-normal">(for salary files sent to the bank)</span>
           </summary>
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
             <FormField label="MOL / MOHRE establishment ID (13 digits)" htmlFor="molEstablishmentId">
               <Input
                 id="molEstablishmentId"
-                placeholder="e.g. 1234567890123"
                 value={values.molEstablishmentId}
                 onChange={(e) => set({ molEstablishmentId: e.target.value })}
                 disabled={disabled}
@@ -301,7 +296,6 @@ function DetailsFields({ values, set, disabled }: FieldsProps) {
             <FormField label="WPS bank routing code (9 digits)" htmlFor="wpsBankRoutingCode">
               <Input
                 id="wpsBankRoutingCode"
-                placeholder="e.g. 303100001"
                 value={values.wpsBankRoutingCode}
                 onChange={(e) => set({ wpsBankRoutingCode: e.target.value })}
                 disabled={disabled}
@@ -318,34 +312,31 @@ function ContactFields({ values, set, disabled }: FieldsProps) {
   const isUae = values.countryCode === "AE";
   return (
     <>
-      <SectionCard icon={Mail} title="Contact information">
+      <SectionCard icon={Mail} title="Contact">
         <div className="grid gap-4 sm:grid-cols-3">
-          <FormField label="Official business email" htmlFor="email">
+          <FormField label="Email" htmlFor="email">
             <Input
               id="email"
               type="email"
-              placeholder="billing@example.com"
               value={values.email}
               onChange={(e) => set({ email: e.target.value })}
               disabled={disabled}
             />
           </FormField>
 
-          <FormField label="Phone number" htmlFor="phone">
+          <FormField label="Phone" htmlFor="phone">
             <Input
               id="phone"
               type="tel"
-              placeholder="+971 4 123 4567"
               value={values.phone}
               onChange={(e) => set({ phone: e.target.value })}
               disabled={disabled}
             />
           </FormField>
 
-          <FormField label="Website URL" htmlFor="website">
+          <FormField label="Website" htmlFor="website">
             <Input
               id="website"
-              placeholder="https://example.com"
               value={values.website}
               onChange={(e) => set({ website: e.target.value })}
               disabled={disabled}
@@ -359,17 +350,15 @@ function ContactFields({ values, set, disabled }: FieldsProps) {
           <FormField label="Address line 1" htmlFor="addressLine1" className="sm:col-span-2">
             <Input
               id="addressLine1"
-              placeholder="Building, suite, street name"
               value={values.addressLine1}
               onChange={(e) => set({ addressLine1: e.target.value })}
               disabled={disabled}
             />
           </FormField>
 
-          <FormField label="Address line 2 (optional)" htmlFor="addressLine2" className="sm:col-span-2">
+          <FormField label="Address line 2" htmlFor="addressLine2" className="sm:col-span-2">
             <Input
               id="addressLine2"
-              placeholder="Floor, area, landmark"
               value={values.addressLine2}
               onChange={(e) => set({ addressLine2: e.target.value })}
               disabled={disabled}
@@ -379,7 +368,6 @@ function ContactFields({ values, set, disabled }: FieldsProps) {
           <FormField label="City" htmlFor="city">
             <Input
               id="city"
-              placeholder="e.g. Dubai"
               value={values.city}
               onChange={(e) => set({ city: e.target.value })}
               disabled={disabled}
@@ -409,7 +397,6 @@ function ContactFields({ values, set, disabled }: FieldsProps) {
           <FormField label="Postal code / P.O. Box" htmlFor="postalCode">
             <Input
               id="postalCode"
-              placeholder="e.g. P.O. Box 12345"
               value={values.postalCode}
               onChange={(e) => set({ postalCode: e.target.value })}
               disabled={disabled}
@@ -449,7 +436,7 @@ function BrandingFields({ values, set, disabled, baseCurrency }: FieldsProps & {
         <summary className="flex cursor-pointer items-center justify-between px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground select-none list-none [&::-webkit-details-marker]:hidden">
           <div className="flex items-center gap-2">
             <span className="transition-transform group-open:rotate-90 text-xs">▸</span>
-            <span>Live document letterhead preview</span>
+            <span>Letterhead preview</span>
           </div>
           <span className="text-xs font-normal normal-case text-muted-foreground">
             {displayName} · {baseCurrency}

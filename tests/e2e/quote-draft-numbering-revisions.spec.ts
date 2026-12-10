@@ -48,7 +48,7 @@ test.describe("Quote draft numbering and revisions", () => {
     await page.goto(r1Url);
     await expect(page.getByRole("button", { name: "New Revision" })).toHaveCount(0);
     await page.getByRole("button", { name: "Make current" }).click();
-    await expect(page.getByText(`${base}-R1 is now the current revision.`)).toBeVisible();
+    await expect(page.getByText(`${base}-R1 is now the current revision`)).toBeVisible();
     await expect(page.getByRole("button", { name: "Make current" })).toHaveCount(0);
 
     // R2 now points back to R1 as the current quote, not the newest revision.

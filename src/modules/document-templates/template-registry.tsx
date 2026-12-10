@@ -1,3 +1,4 @@
+import { isTrialBusiness } from "@/core/permissions/account-state";
 
 import { renderReactPdf } from "./react-pdf/render";
 import { ModernDocumentTemplate } from "./react-pdf/modern-document-template";
@@ -22,6 +23,8 @@ export async function renderDocumentPdf(
 ): Promise<Buffer> {
   const base = overrideSettings ? { ...defaultSettings, ...overrideSettings } : getTemplateSettings(businessId, userId, documentType);
   const settings = templateSettingsSchema.parse(base);
+  // Trial accounts' PDFs say TRIAL whichever design prints them (previews with sample data too).
+  data = { ...data, trial: data.trial ?? (isTrialBusiness(businessId) || undefined) };
 
   if (settings.templateType === "custom-html" && settings.customHtml) {
     return renderHtmlTemplate(settings.customHtml, data, settings);
@@ -51,7 +54,8 @@ export async function renderStatementPdf(
   data: StatementTemplateData,
 ): Promise<Buffer> {
   const settings = getTemplateSettings(businessId, userId, "sales-invoice");
-  
+  data = { ...data, trial: data.trial ?? (isTrialBusiness(businessId) || undefined) };
+
   // For statement we just use the classic layout
   return renderReactPdf(<ClassicStatementDocument data={data} settings={settings} />);
 }

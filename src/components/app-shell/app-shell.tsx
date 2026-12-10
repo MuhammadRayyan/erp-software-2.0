@@ -403,7 +403,7 @@ export function AppShell({
               <Button asChild variant="ghost" size="sm" className="inline-flex h-8 gap-1 px-2 text-xs">
                 <Link
                   href={`/b/${business.id}/approvals`}
-                  title="Pending maker-checker approvals"
+                  title="Waiting for approval"
                   aria-label={`${pendingApprovalsCount} pending approvals`}
                 >
                   <ShieldCheck className="size-4 text-warning" />

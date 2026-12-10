@@ -25,20 +25,20 @@ const { saveEInvoiceSettings } = await import("../../src/modules/einvoicing/sett
 const { getEInvoiceDocumentBySource, parseValidation, JOB_SUBMIT, JOB_POLL, JOB_VALIDATE } = await import("../../src/modules/einvoicing/outbox/document-service");
 const { handleSubmitJob, handlePollJob, handleValidateJob } = await import("../../src/modules/einvoicing/outbox/processor");
 const { submitEInvoice, retryEInvoice, recheckEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister, getEInvoicePanel, eInvoiceStatusesForList, getEInvoiceXml, submitAllReadyEInvoices } = await import("../../src/modules/einvoicing/einvoice-service");
-const { validatePintAe104, pintAe104ArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/v1.0.4/validator");
+const { validatePintAe, pintArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/validator");
 const { SourceLockedError } = await import("../../src/modules/documents/source-mutability");
 
-const HAS_VALIDATOR = pintAe104ArtefactsAvailable();
+const HAS_VALIDATOR = pintArtefactsAvailable("1.0.5");
 /** Optional UBL 2.1 XSD check: set ERP_UBL_XSD_DIR to the folder holding maindoc/UBL-Invoice-2.1.xsd and have xmllint installed. */
 const XSD_DIR = process.env.ERP_UBL_XSD_DIR;
 const HAS_XSD = Boolean(XSD_DIR && existsSync(path.join(XSD_DIR, "maindoc", "UBL-Invoice-2.1.xsd")));
 const scratch = mkdtempSync(path.join(tmpdir(), "einv-xml-"));
 
-function assertOfficiallyValid(xml: string, label: string) {
-  if (HAS_VALIDATOR) {
-    const result = validatePintAe104(xml);
+function assertOfficiallyValid(xml: string, label: string, version = "1.0.5") {
+  if (pintArtefactsAvailable(version)) {
+    const result = validatePintAe(version, xml);
     const fatal = result.issues.filter((issue) => issue.flag === "fatal");
-    assert.deepEqual(fatal.map((issue) => `${issue.ruleId}: ${issue.message}`), [], `${label}: official PINT AE 1.0.4 Schematron`);
+    assert.deepEqual(fatal.map((issue) => `${issue.ruleId}: ${issue.message}`), [], `${label}: official PINT AE ${version} Schematron`);
   }
   if (HAS_XSD) {
     const file = path.join(scratch, `${label.replace(/\W+/g, "_")}.xml`);
@@ -117,8 +117,12 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
   }
   const later = (minutes: number) => new Date(Date.now() + minutes * 60_000);
 
-  await t.test("the committed golden XML passes the official Schematron", () => {
-    assertOfficiallyValid(readFileSync(path.join(import.meta.dirname, "..", "unit", "fixtures", "einvoicing", "golden-invoice-1.0.4.xml"), "utf8"), "golden invoice");
+  await t.test("the committed golden XML files pass the official Schematron of their release", () => {
+    const fixtures = path.join(import.meta.dirname, "..", "unit", "fixtures", "einvoicing");
+    assertOfficiallyValid(readFileSync(path.join(fixtures, "golden-invoice-1.0.4.xml"), "utf8"), "golden invoice 1.0.4", "1.0.4");
+    for (const name of ["golden-invoice-1.0.5.xml", "golden-credit-note-1.0.5.xml"]) {
+      assertOfficiallyValid(readFileSync(path.join(fixtures, name), "utf8"), name);
+    }
   });
 
   await t.test("disabled e-invoicing creates no e-invoice rows", () => {
@@ -232,13 +236,22 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
   });
 
   await t.test("readiness catches item, unit, tax-code, credit-note and payment gaps", () => {
+    // PINT AE 1.0.5: a service without a service accounting code is only a warning (ibr-185-ae removed).
     const bareService = item("Unclassified service", "S");
     const id = post([{ itemId: bareService, description: "Service", unitPrice: "10.00" }], { paymentMeansCode: "30", paymentBankAccountId: "" });
-    const rules = parseValidation(doc(id).validation_json).readiness.filter((i) => i.severity === "error").map((i) => i.ruleId);
-    assert.ok(rules.includes("LINE_SERVICE_CODE"));
+    const readiness = parseValidation(doc(id).validation_json).readiness;
+    assert.ok(readiness.some((i) => i.ruleId === "LINE_SERVICE_CODE" && i.severity === "warning"));
+    assert.ok(!readiness.some((i) => i.ruleId === "LINE_SERVICE_CODE" && i.severity === "error"));
+    assert.equal(doc(id).status, "Ready");
+    const bareGoods = item("Unclassified goods", "G");
+    const goods = post([{ itemId: bareGoods, description: "Goods", unitPrice: "10.00" }]);
+    assert.ok(parseValidation(doc(goods).validation_json).readiness.some((i) => i.ruleId === "LINE_HS_CODE" && i.severity === "error"));
+    // The PDF falls back to the main bank account; so does the e-invoice. Without any IBAN the credit transfer has no account.
     sqlite.prepare("UPDATE business_einvoice_settings SET default_payment_bank_account_id = NULL").run();
+    sqlite.prepare("UPDATE bank_accounts SET iban = NULL WHERE is_cash_account = 0").run();
     recheckEInvoice(businessId, adminId, "sales_invoice", id);
     assert.ok(parseValidation(doc(id).validation_json).readiness.some((i) => i.ruleId === "PAYMENT_ACCOUNT"));
+    sqlite.prepare("UPDATE bank_accounts SET iban = 'AE070331234567890123456' WHERE id = ?").run(bank);
     enable();
 
     sqlite.prepare("UPDATE tax_codes SET exemption_reason_code = NULL WHERE id = ?").run(exempt);
@@ -549,15 +562,15 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
 
     // Send-all only takes Ready documents.
     const ready = post([{ unitPrice: "62.00" }]);
-    const needsData = post([{ unitPrice: "63.00", itemId: support }], { paymentMeansCode: "", paymentBankAccountId: "" });
-    sqlite.prepare("UPDATE inventory_items SET service_accounting_code = NULL WHERE id = ?").run(support);
+    const needsData = post([{ unitPrice: "63.00", itemId: laptop }], { paymentMeansCode: "", paymentBankAccountId: "" });
+    sqlite.prepare("UPDATE inventory_items SET hs_code = NULL WHERE id = ?").run(laptop);
     recheckEInvoice(businessId, adminId, "sales_invoice", needsData);
     assert.equal(doc(needsData).status, "NeedsData");
     const readyCount = (sqlite.prepare("SELECT COUNT(*) AS n FROM einvoice_documents WHERE status = 'Ready'").get() as { n: number }).n;
     assert.equal(submitAllReadyEInvoices(businessId, adminId), readyCount);
     assert.equal(doc(ready).status, "Queued");
     assert.equal(doc(needsData).status, "NeedsData");
-    sqlite.prepare("UPDATE inventory_items SET service_accounting_code = '998313' WHERE id = ?").run(support);
+    sqlite.prepare("UPDATE inventory_items SET hs_code = '847130' WHERE id = ?").run(laptop);
     await drain();
 
     // Switching the customer to a consumer makes a re-checked e-invoice not applicable; switching back restores it.

@@ -1,5 +1,6 @@
 import Handlebars from "handlebars";
 import { withHtmlPdfPage } from "./browser-pool";
+import { documentWatermark, withWatermarkHtml } from "../document-watermark";
 
 const HTML_RENDER_TIMEOUT_MS = 15_000;
 
@@ -13,9 +14,18 @@ export async function renderHtmlTemplate(
   data: unknown,
   settings: unknown,
 ): Promise<Buffer> {
+  return renderHtmlPage(composeHtmlTemplate(htmlTemplate, data, settings), settings);
+}
+
+/**
+ * The page a custom HTML design prints: the template filled in, plus the
+ * TRIAL watermark for a trial account (which the template cannot leave out).
+ */
+export function composeHtmlTemplate(htmlTemplate: string, data: unknown, settings: unknown): string {
   const template = Handlebars.compile(htmlTemplate);
-  const html = template({ ...(typeof data === "object" && data !== null ? data : {}), settings });
-  return renderHtmlPage(html, settings);
+  const record = typeof data === "object" && data !== null ? (data as { status?: string; trial?: boolean }) : {};
+  const html = template({ ...record, settings });
+  return record.trial ? withWatermarkHtml(html, documentWatermark(record.status, undefined, true)) : html;
 }
 
 /**

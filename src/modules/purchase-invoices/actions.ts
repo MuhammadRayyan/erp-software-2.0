@@ -1,5 +1,7 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
+
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
@@ -40,15 +42,20 @@ export async function savePurchaseInvoiceAction(
   intent: PurchaseInvoiceIntent,
   afterSave: "view" | "new" = "view",
 ): Promise<PurchaseInvoiceActionResult> {
-  const { user } = await requireSavePermission(businessId, "purchases", invoiceId, intent);
-  const parsed = purchaseInvoiceInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the purchase invoice fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+  let userId: string;
   let id: string;
-  try { id = savePurchaseInvoice(businessId, user.id, parsed.data, intent, invoiceId ?? undefined); }
-  catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be saved.") }; }
-  const saved = getPurchaseInvoice(businessId, user.id, id);
+  let appliedPrepayment: boolean;
+  try {
+    const { user } = await requireSavePermission(businessId, "purchases", invoiceId, intent);
+    userId = user.id;
+    const parsed = purchaseInvoiceInputSchema.safeParse(input);
+    if (!parsed.success) return { error: "Check the purchase invoice fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    appliedPrepayment = Boolean(parsed.data.applyAvailablePrepayment);
+    id = savePurchaseInvoice(businessId, user.id, parsed.data, intent, invoiceId ?? undefined);
+  } catch (error) { return { error: actionErrorMessage(error, "The purchase invoice could not be saved."), fieldErrors: actionFieldErrors(error) }; }
+  const saved = getPurchaseInvoice(businessId, userId, id);
   const notice = savedDocumentNotice(saved?.invoice.documentStatus, {
-    posted: parsed.data.applyAvailablePrepayment ? "Purchase invoice posted & prepayment applied" : "Purchase invoice posted",
+    posted: appliedPrepayment ? "Purchase invoice posted & prepayment applied" : "Purchase invoice posted",
     draft: "Draft saved",
   });
   revalidateBusinessDocument(businessId, SECTION, [id], APPROVALS_AND_OVERVIEW);
@@ -60,22 +67,24 @@ export async function savePurchaseInvoiceAction(
 }
 
 export async function duplicatePurchaseInvoiceAction(businessId: string, invoiceId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "create");
+  let userId: string;
   let id: string;
   try {
+    const { user } = await requirePermission(businessId, "purchases", "create");
+    userId = user.id;
     id = duplicatePurchaseInvoice(businessId, user.id, invoiceId);
   } catch (error) {
     return { error: actionErrorMessage(error, "The purchase invoice could not be duplicated.") };
   }
   revalidateBusinessDocument(businessId, SECTION, [id]);
-  copyDocumentTemplate(businessId, user.id, "purchase-invoice", invoiceId, id);
-  copyHeaderCustomFields(businessId, user.id, "purchase-invoice", invoiceId, id);
+  copyDocumentTemplate(businessId, userId, "purchase-invoice", invoiceId, id);
+  copyHeaderCustomFields(businessId, userId, "purchase-invoice", invoiceId, id);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Purchase invoice duplicated as draft" }));
 }
 
 export async function deletePurchaseInvoiceAction(businessId: string, invoiceId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "delete");
   try {
+    const { user } = await requirePermission(businessId, "purchases", "delete");
     deletePurchaseInvoice(businessId, user.id, invoiceId);
     revalidateBusinessDocument(businessId, SECTION);
     return {};
@@ -85,8 +94,8 @@ export async function deletePurchaseInvoiceAction(businessId: string, invoiceId:
 }
 
 export async function voidPurchaseInvoiceAction(businessId: string, invoiceId: string) {
-  const { user } = await requirePermission(businessId, "purchases", "delete");
   try {
+    const { user } = await requirePermission(businessId, "purchases", "delete");
     voidPurchaseInvoice(businessId, user.id, invoiceId);
     // The list is revalidated too (it shows the voided status).
     revalidateBusinessDocument(businessId, SECTION, [invoiceId]);
@@ -101,11 +110,11 @@ export async function postPurchaseInvoiceAction(
   invoiceId: string,
   intent: "post" | "submit_approval" = "post",
 ): Promise<{ error?: string; documentStatus?: "draft" | "pending_approval" | "posted" | "void" }> {
-  const { user, access } = await requirePermission(businessId, "purchases", "edit");
-  if (intent !== "submit_approval" && !access.requiresApproval) {
-    await requirePermission(businessId, "purchases", "post");
-  }
   try {
+    const { user, access } = await requirePermission(businessId, "purchases", "edit");
+    if (intent !== "submit_approval" && !access.requiresApproval) {
+      await requirePermission(businessId, "purchases", "post");
+    }
     const documentStatus = postPurchaseInvoiceDoc(businessId, user.id, invoiceId, intent);
     revalidateBusinessDocument(businessId, SECTION, [invoiceId], APPROVALS_AND_OVERVIEW);
     return { documentStatus };

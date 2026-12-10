@@ -45,6 +45,12 @@ function planFor(context: Db, invoice: typeof salesInvoices.$inferSelect): Reiss
   if (allocatedForInvoice(context.sqlite, invoice.id) > 0) {
     return { method: "blocked", why: "This invoice has receipts or credit notes against it. Remove them first, or correct it with a credit note." };
   }
+  // A queued e-invoice has not been sent yet: cancelling the submission lets the invoice be voided
+  // instead of being sent and then credited (the customer would receive both).
+  const eInvoiceStatus = (context.sqlite.prepare("SELECT status FROM einvoice_documents WHERE source_type = 'sales_invoice' AND source_id = ?").get(invoice.id) as { status: string } | undefined)?.status;
+  if (eInvoiceStatus === "Queued") {
+    return { method: "blocked", why: "This invoice's e-invoice is queued for sending. Cancel the submission in E-invoicing first, then re-issue it." };
+  }
   const voidBlocker =
     (context.sqlite.prepare("SELECT 1 FROM delivery_notes WHERE sales_invoice_id = ? AND document_status != 'void' LIMIT 1").get(invoice.id)
       ? "It has delivery notes."

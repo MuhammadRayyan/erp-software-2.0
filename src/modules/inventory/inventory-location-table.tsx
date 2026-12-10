@@ -17,7 +17,7 @@ import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useTableDensity } from "@/components/use-table-density";
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
-import { formatQuantityMicros } from "./inventory-valuation";
+import { formatQuantityMicros } from "./inventory-format";
 import { InventoryLocationRowActions } from "./inventory-location-row-actions";
 
 export type InventoryLocationRow = {
@@ -207,7 +207,7 @@ export function InventoryLocationTable({
             filteredCount={rows.length}
             totalCount={locations.length}
             itemLabel="locations"
-            metrics={[{ label: "Total valuation", value: formatMoney(totalValue, currency), tone: "primary" }]}
+            metrics={[{ label: "Total value", value: formatMoney(totalValue, currency), tone: "primary" }]}
           />
         )}
         <ClientListPagination info={paginationInfo} onPageChange={setPage} onPageSizeChange={setPageSize} />

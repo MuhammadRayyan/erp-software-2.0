@@ -114,13 +114,10 @@ export default async function DebitNoteViewPage({
             </Link>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Debit Note date: {formatDate(note.debitNoteDate)}
+            Date: {formatDate(note.debitNoteDate)}
           </p>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <span className="money text-xl font-semibold">{formatMoney(note.totalMinor, currency, currencyMinorUnit)}</span>
-            {note.documentStatus !== "posted" && (
-              <span className="text-sm text-muted-foreground">No ledger impact</span>
-            )}
           </div>
         </>}
       >
@@ -154,7 +151,7 @@ export default async function DebitNoteViewPage({
           <section aria-label="Currency snapshot" className="mb-5 rounded-lg border border-border bg-surface-raised p-4">
             <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <dt className="text-xs text-muted-foreground">Stored rate</dt>
+                <dt className="text-xs text-muted-foreground">Exchange rate</dt>
                 <dd className="money mt-1">1 {currency} = {note.exchangeRateToBase} {access.business.currency}</dd>
               </div>
               <div>
@@ -166,7 +163,7 @@ export default async function DebitNoteViewPage({
                 <dd className="mt-1">{note.exchangeRateSource}</dd>
               </div>
               <div>
-                <dt className="text-xs text-muted-foreground">Base equivalent</dt>
+                <dt className="text-xs text-muted-foreground">Total in {access.business.currency}</dt>
                 <dd className="money mt-1 font-semibold">{formatMoney(note.baseTotalMinor, access.business.currency)}</dd>
               </div>
             </dl>
@@ -186,7 +183,7 @@ export default async function DebitNoteViewPage({
             <dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm sm:justify-self-end">
               <dt className="text-muted-foreground">Debit note date</dt>
               <dd className="text-right">{formatDate(note.debitNoteDate)}</dd>
-              <dt className="text-muted-foreground">VAT tax date</dt>
+              <dt className="text-muted-foreground">Tax date</dt>
               <dd className="text-right">{formatDate(note.taxDate)}</dd>
               <dt className="text-muted-foreground">Reference</dt>
               <dd className="text-right">{note.reference || "-"}</dd>

@@ -29,10 +29,10 @@ test("Tenant boundaries: business creation, suspension, archive, module limits, 
   const sa = await createRootSuperAdmin({ name: "Root", email: "root@x.test", password: "password123", setupKey: "tenant-boundaries-key" });
   const t1 = await T.createTenantAccount({ name: "Tenant One", email: "t1@x.test", password: "password123", maxBusinesses: 3, maxUsers: 10 }, sa.userId);
   const t2 = await T.createTenantAccount({ name: "Tenant Two", email: "t2@x.test", password: "password123", maxBusinesses: 2, maxUsers: 5 }, sa.userId);
-  const b1 = B.createBusiness(basics("T1 Main"), t1.id, { enforceQuota: true });
-  const b1b = B.createBusiness(basics("T1 Branch"), t1.id, { enforceQuota: true });
-  const b1c = B.createBusiness(basics("T1 Third"), t1.id, { enforceQuota: true });
-  const b2 = B.createBusiness(basics("T2 Main"), t2.id, { enforceQuota: true });
+  const b1 = B.createBusiness(basics("T1 Main"), t1.id);
+  const b1b = B.createBusiness(basics("T1 Branch"), t1.id);
+  const b1c = B.createBusiness(basics("T1 Third"), t1.id);
+  const b2 = B.createBusiness(basics("T2 Main"), t2.id);
   const staff = await M.createAndAddBusinessUser(b1.id, t1.id, { name: "Staff", email: "staff@x.test", password: "password123", role: "standard", modules: ["sales", "payroll"] });
   const subAdmin = await M.createAndAddBusinessUser(b1.id, t1.id, { name: "Sub Admin", email: "sub@x.test", password: "password123", role: "administrator" });
 
@@ -42,8 +42,8 @@ test("Tenant boundaries: business creation, suspension, archive, module limits, 
   });
 
   await t.test("team members cannot create or import businesses; owners and platform admin can", () => {
-    assert.throws(() => B.createBusiness(basics("Side"), staff.userId, { enforceQuota: true }), /Only the account owner/);
-    assert.throws(() => B.createBusiness(basics("Side"), subAdmin.userId, { enforceQuota: true }), /Only the account owner/);
+    assert.throws(() => B.createBusiness(basics("Side"), staff.userId), /Only the account owner/);
+    assert.throws(() => B.createBusiness(basics("Side"), subAdmin.userId), /Only the account owner/);
     assert.throws(() => B.assertBusinessQuota(staff.userId), /Only the account owner/);
     assert.doesNotThrow(() => B.assertBusinessQuota(sa.userId));
     const row = getSystemSqlite().prepare("select is_tenant_admin from user where id=?").get(staff.userId) as { is_tenant_admin: number };
@@ -78,11 +78,18 @@ test("Tenant boundaries: business creation, suspension, archive, module limits, 
     getSystemSqlite().prepare("update businesses set status='active' where id=?").run(b1c.id);
   });
 
-  await t.test("only the owner archives; only the platform admin restores", () => {
+  // Changed with audit fix 1: owners can now see and unarchive their archived businesses
+  // (before, only the platform admin could, and the owner lost track of them).
+  await t.test("only the owner (or the platform admin) archives and unarchives", () => {
     assert.throws(() => B.archiveBusiness(b1.id, subAdmin.userId), /Only the business owner/);
     B.archiveBusiness(b1c.id, t1.id);
     assert.equal(P.getBusinessAccess(b1c.id, t1.id), null);
-    assert.throws(() => B.unarchiveBusiness(b1c.id, t1.id), /PERMISSION_DENIED/);
+    assert.deepEqual(B.listArchivedBusinessesForOwner(t1.id).map((b) => b.id), [b1c.id]);
+    assert.throws(() => B.unarchiveBusiness(b1c.id, subAdmin.userId), /Only the business owner/);
+    assert.throws(() => B.unarchiveBusiness(b1c.id, t2.id), /Only the business owner/);
+    B.unarchiveBusiness(b1c.id, t1.id);
+    assert.ok(P.getBusinessAccess(b1c.id, t1.id));
+    B.archiveBusiness(b1c.id, t1.id);
     B.unarchiveBusiness(b1c.id, sa.userId);
     assert.ok(P.getBusinessAccess(b1c.id, t1.id));
   });
@@ -109,7 +116,7 @@ test("Tenant boundaries: business creation, suspension, archive, module limits, 
 
   await t.test("modules can be limited when the account is created", async () => {
     const t3 = await T.createTenantAccount({ name: "Car Co", email: "car@x.test", password: "password123", maxBusinesses: 1, maxUsers: 2, modules: ["sales", "inventory"] }, sa.userId);
-    const b3 = B.createBusiness(basics("Cars"), t3.id, { enforceQuota: true });
+    const b3 = B.createBusiness(basics("Cars"), t3.id);
     assert.deepEqual(P.getBusinessAccess(b3.id, t3.id)!.modules, ["sales", "inventory", "settings"]);
   });
 
@@ -133,8 +140,15 @@ test("Tenant boundaries: business creation, suspension, archive, module limits, 
     assert.equal(created, undefined, "nothing is created when a business is refused");
   });
 
-  await t.test("the platform admin's email cannot be invited into a business", async () => {
-    await assert.rejects(M.inviteBusinessUser(b2.id, t2.id, { email: "root@x.test", sendEmail: false }), /can't be added/);
+  // Changed with audit fix 10: the reply no longer reveals that the email belongs to a
+  // platform admin (it used to throw "can't be added"); the admin is still never added.
+  await t.test("the platform admin's email is never added to a business, and the reply doesn't say why", async () => {
+    const res = await M.inviteBusinessUser(b2.id, t2.id, { email: "root@x.test", sendEmail: false });
+    assert.equal(res.status, "invited");
+    assert.ok(!res.inviteUrl?.includes("token="));
+    assert.equal(P.getBusinessAccess(b2.id, sa.userId)?.membership.id.startsWith("super-admin-"), true, "no membership row");
+    const memberships = getSystemSqlite().prepare("select count(*) n from business_memberships where user_id=?").get(sa.userId) as { n: number };
+    assert.equal(memberships.n, 0);
   });
 
   await t.test("new account by invite: no password until they accept the link", async () => {
@@ -232,14 +246,21 @@ test("Audit regressions: account takeover paths, invite links, owner suspension,
 
   const root = getSystemSqlite().prepare("select id from user where is_super_admin=1 limit 1").get() as { id: string };
   const ownerA = await T.createTenantAccount({ name: "Owner A", email: "rega@x.test", password: "password123", maxBusinesses: 2, maxUsers: 5 }, root.id);
-  const bizA = B.createBusiness(basics("Reg A"), ownerA.id, { enforceQuota: true });
+  const bizA = B.createBusiness(basics("Reg A"), ownerA.id);
   const newOwner = await T.createTenantAccount({ name: "New Owner", email: "newowner@x.test", sendInvite: true, maxBusinesses: 1, maxUsers: 1 }, root.id);
 
-  await t.test("another account can't get a sign-in link for, or suspend, an account owner", async () => {
+  // Changed with audit fix 5: suspension by a business admin is now per membership, so
+  // suspending another account's owner here is allowed and only closes this business.
+  await t.test("another account can't get a sign-in link for an account owner, nor suspend their account", async () => {
     const res = await M.inviteBusinessUser(bizA.id, ownerA.id, { email: "newowner@x.test", sendEmail: false });
-    assert.equal(res.inviteUrl, undefined, "setup link for an account owner is email-only");
+    assert.ok(!res.inviteUrl?.includes("token="), "setup link for an account owner is email-only");
     assert.throws(() => M.createInvitationLinkForUser(bizA.id, ownerA.id, newOwner.id), /email address/);
-    assert.throws(() => M.toggleUserSuspension(bizA.id, ownerA.id, newOwner.id, "suspended"), /owns their own account/);
+    M.toggleUserSuspension(bizA.id, ownerA.id, newOwner.id, "suspended");
+    const status = getSystemSqlite().prepare("select status from user where id=?").get(newOwner.id) as { status: string };
+    assert.equal(status.status, "active", "their account stays active");
+    assert.equal(P.getBusinessAccess(bizA.id, newOwner.id), null, "but this business is closed to them");
+    M.toggleUserSuspension(bizA.id, ownerA.id, newOwner.id, "active");
+    assert.ok(P.getBusinessAccess(bizA.id, newOwner.id));
   });
 
   await t.test("set a password works for an invited account and kills its invite link", async () => {
@@ -281,19 +302,20 @@ test("Audit regressions: account takeover paths, invite links, owner suspension,
   });
 
   await t.test("legacy business without an owner can only be archived by the platform admin", () => {
-    const legacy = B.createBusiness(basics("Legacy"), ownerA.id, { enforceQuota: true });
+    const legacy = B.createBusiness(basics("Legacy"), ownerA.id);
     getSystemSqlite().prepare("update businesses set owner_user_id=NULL where id=?").run(legacy.id);
     assert.throws(() => B.archiveBusiness(legacy.id, ownerA.id), /Only the business owner/);
     B.archiveBusiness(legacy.id, root.id);
   });
 
-  await t.test("archived businesses don't count against the business limit", () => {
+  // Reversed with audit fix 1: archiving used to free a slot, so the limit could be bypassed.
+  await t.test("archived businesses still count against the business limit", () => {
     const usage = B.getAccountUsage(ownerA.id)!;
     assert.equal(usage.businesses, 1);
     B.archiveBusiness(bizA.id, ownerA.id);
-    assert.equal(B.getAccountUsage(ownerA.id)!.businesses, 0);
-    assert.doesNotThrow(() => B.assertBusinessQuota(ownerA.id));
-    B.unarchiveBusiness(bizA.id, root.id);
+    assert.equal(B.getAccountUsage(ownerA.id)!.businesses, 1);
+    assert.equal(B.getAccountUsage(ownerA.id)!.archivedBusinesses, 1);
+    B.unarchiveBusiness(bizA.id, ownerA.id);
   });
 
   await t.test("administrator invites store no Standard permissions; Standard needs a module", async () => {

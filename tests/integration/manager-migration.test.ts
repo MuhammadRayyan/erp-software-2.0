@@ -105,6 +105,9 @@ test("Manager.io Universal Migration & Contracting Architecture Suite", { skip: 
     name: "Migration Test Admin",
     email: "migration-test@uaemanager.internal",
     emailVerified: true,
+    // Only account owners create (or import) businesses.
+    isTenantAdmin: true,
+    maxBusinesses: 50,
     createdAt: new Date(),
     updatedAt: new Date(),
   }).onConflictDoNothing().run();
@@ -539,6 +542,9 @@ test("Manager.io import posts synthetic documents through the real posting servi
     name: "Synthetic Migration Admin",
     email: "synthetic-migration@uaemanager.internal",
     emailVerified: true,
+    // Only account owners create (or import) businesses.
+    isTenantAdmin: true,
+    maxBusinesses: 50,
     createdAt: new Date(),
     updatedAt: new Date(),
   }).onConflictDoNothing().run();

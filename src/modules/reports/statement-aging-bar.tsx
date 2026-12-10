@@ -6,10 +6,13 @@ import { cn } from "@/lib/cn";
 export function StatementAgingBar({
   aging,
   partyType = "customer",
+  showCurrency = false,
   className,
 }: {
   aging: AgingBuckets;
   partyType?: "customer" | "supplier";
+  /** Several currencies on one statement: name the currency in the heading. */
+  showCurrency?: boolean;
   className?: string;
 }) {
   const currency = aging.currencyCode;
@@ -48,7 +51,7 @@ export function StatementAgingBar({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
         <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase text-muted-foreground">
           <Clock className="size-3.5 text-primary" aria-hidden />
-          <span>Aging analysis ({isCustomer ? "Receivables" : "Payables"})</span>
+          <span>Aging analysis ({isCustomer ? "Receivables" : "Payables"}{showCurrency ? `, ${currency}` : ""})</span>
         </div>
         <span className="text-xs text-muted-foreground">
           As of <span className="font-medium text-foreground">{formatDate(aging.asOfDate)}</span>
