@@ -1,3 +1,4 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { findDocumentByReference, UNLINKABLE_ORDER_STATUSES } from "@/modules/documents/engine/document-sql";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
@@ -659,6 +660,7 @@ export function savePurchaseInvoice(
       context.sqlite.prepare("UPDATE purchase_invoices SET calculation_version = ? WHERE id = ?").run(calculationVersion, invoiceId);
     } else {
       // D1: the internal number is allocated at posting; drafts and bills awaiting approval carry a draft reference.
+      assertDocumentCapacity(businessId, context.sqlite, "purchase_invoices");
       internalNumber = allocateDocumentNumber(context.sqlite, "purchaseInvoice", shouldPost);
       recordedNumber = internalNumber;
       assertSupplierInvoiceNumberAvailable(context.sqlite, data.supplierId, data.supplierInvoiceNumber);
@@ -785,7 +787,7 @@ export function savePurchaseInvoice(
     }
   });
 
-  const formattedTotal = (amounts.totalMinor / (10 ** rate.currencyMinorUnit)).toFixed(2);
+  const formattedTotal = minorToCurrencyInput(amounts.totalMinor, rate.currencyMinorUnit);
   if (beforeSnapshot) {
     const change = describeAmendment(beforeSnapshot, {
       date: data.invoiceDate,

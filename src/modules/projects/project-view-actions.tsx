@@ -23,7 +23,7 @@ export function ProjectViewActions({ businessId, projectId }: { businessId: stri
     const result = await deleteProjectAction(businessId, projectId);
     setPending(false);
     if (result.error) return setError(result.error);
-    toast.success("Project deleted.");
+    toast.success("Project deleted");
     router.push(`/b/${businessId}/projects`);
   }
   return <>

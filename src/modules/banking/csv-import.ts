@@ -33,7 +33,7 @@ function delimiterFor(firstLine: string) {
 export function parseCsv(text: string): CsvTable {
   if (!text.trim()) throw new Error("The CSV file is empty.");
   if (Buffer.byteLength(text, "utf8") > MAX_STATEMENT_FILE_BYTES) {
-    throw new Error("CSV files may not exceed 2 MB in Phase 5.");
+    throw new Error("CSV files can be up to 2 MB.");
   }
   const normalized = text.replace(/^\uFEFF/, "");
   const delimiter = delimiterFor(normalized.split(/\r?\n/, 1)[0]);
@@ -106,24 +106,24 @@ export function mapCsvRows(table: CsvTable, mappingInput: unknown, minorUnit = 2
   const mapping = csvMappingSchema.parse(mappingInput);
   const indexes = Object.fromEntries(Object.entries(mapping).map(([key, header]) => [key, header ? table.headers.indexOf(header) : -1])) as Record<keyof CsvMapping, number>;
   for (const required of ["date", "description"] as const) {
-    if (indexes[required] < 0) throw new Error(`Mapped ${required} column was not found in the CSV.`);
+    if (indexes[required] < 0) throw new Error(`The ${required} column was not found in the CSV.`);
   }
-  if (mapping.amount && indexes.amount < 0) throw new Error("Mapped Amount column was not found in the CSV.");
-  if (!mapping.amount && (indexes.debit < 0 || indexes.credit < 0)) throw new Error("Mapped Debit or Credit column was not found in the CSV.");
+  if (mapping.amount && indexes.amount < 0) throw new Error("The amount column was not found in the CSV.");
+  if (!mapping.amount && (indexes.debit < 0 || indexes.credit < 0)) throw new Error("The debit or credit column was not found in the CSV.");
   const rows = table.rows.map((row, index): ParsedStatementRow => {
     const transactionDate = parseDate(row[indexes.date]);
     const valueDate = indexes.valueDate >= 0 && row[indexes.valueDate] ? parseDate(row[indexes.valueDate]) : null;
     const description = row[indexes.description].trim();
-    if (!description) throw new Error(`Row ${index + 2}: Description is required.`);
+    if (!description) throw new Error(`Row ${index + 2}: the description is empty.`);
     let amountMinor: number;
     if (indexes.amount >= 0) amountMinor = parseStatementAmount(row[indexes.amount], `Row ${index + 2} amount`, minorUnit);
     else {
       const debit = Math.abs(parseStatementAmount(row[indexes.debit], `Row ${index + 2} debit`, minorUnit));
       const credit = Math.abs(parseStatementAmount(row[indexes.credit], `Row ${index + 2} credit`, minorUnit));
-      if (debit > 0 && credit > 0) throw new Error(`Row ${index + 2}: Enter either Debit or Credit, not both.`);
+      if (debit > 0 && credit > 0) throw new Error(`Row ${index + 2}: enter a debit or a credit, not both.`);
       amountMinor = credit - debit;
     }
-    if (amountMinor === 0) throw new Error(`Row ${index + 2}: Amount cannot be zero.`);
+    if (amountMinor === 0) throw new Error(`Row ${index + 2}: the amount can’t be zero.`);
     return {
       transactionDate, valueDate, description,
       reference: indexes.reference >= 0 ? row[indexes.reference].trim() || null : null,

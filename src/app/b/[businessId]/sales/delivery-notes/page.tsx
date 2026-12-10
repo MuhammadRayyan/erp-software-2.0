@@ -26,7 +26,7 @@ export default async function DeliveryNotesPage({
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="Delivery notes" description="Customer deliveries and moving-average cost of sales.">
+      <PageHeader title="Delivery notes">
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/sales/delivery-notes/new`}>
             <Plus className="size-4" /> New delivery note

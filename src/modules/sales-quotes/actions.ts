@@ -1,5 +1,7 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
+
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
@@ -31,12 +33,13 @@ export async function saveSalesQuoteAction(
   intent: SalesQuoteIntent,
   afterSave: "view" | "new" | "email" = "view",
 ): Promise<SalesQuoteActionResult> {
-  const { user } = await requireSavePermission(businessId, "sales", quoteId, intent);
-  const parsed = salesQuoteInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the sales quote fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
   let id: string;
-  try { id = saveSalesQuote(businessId, user.id, parsed.data, intent, quoteId ?? undefined); }
-  catch (error) { return { error: actionErrorMessage(error, "The sales quote could not be saved.") }; }
+  try {
+    const { user } = await requireSavePermission(businessId, "sales", quoteId, intent);
+    const parsed = salesQuoteInputSchema.safeParse(input);
+    if (!parsed.success) return { error: "Check the sales quote fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    id = saveSalesQuote(businessId, user.id, parsed.data, intent, quoteId ?? undefined);
+  } catch (error) { return { error: actionErrorMessage(error, "The sales quote could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   const notice = intent === "issue" ? "Sales quote issued" : "Draft saved";
   revalidateDocumentPaths(quotesPath(businessId), quoteId, id);
   if (!quoteId && afterSave === "new") {
@@ -49,14 +52,14 @@ export async function saveSalesQuoteAction(
 }
 
 async function runStatusAction(businessId: string, quoteId: string, action: "close" | "cancel" | "delete") {
-  const { user } = await requirePermission(businessId, "sales", action === "close" ? "edit" : "delete");
   try {
+    const { user } = await requirePermission(businessId, "sales", action === "close" ? "edit" : "delete");
     if (action === "close") closeSalesQuote(businessId, user.id, quoteId);
     else if (action === "cancel") cancelSalesQuote(businessId, user.id, quoteId);
     else deleteSalesQuote(businessId, user.id, quoteId);
     revalidateDocumentPaths(quotesPath(businessId), quoteId);
     return {};
-  } catch (error) { return { error: actionErrorMessage(error, "The sales quote could not be updated.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The sales quote could not be updated."), fieldErrors: actionFieldErrors(error) }; }
 }
 
 export async function issueSalesQuoteAction(businessId: string, quoteId: string) {
@@ -79,17 +82,12 @@ export async function cancelSalesQuoteAction(businessId: string, quoteId: string
 }
 
 export async function deleteSalesQuoteAction(businessId: string, quoteId: string) {
-  try {
-    await requirePermission(businessId, "sales", "delete");
-    return runStatusAction(businessId, quoteId, "delete");
-  } catch (error) {
-    return { error: actionErrorMessage(error, "The sales quote could not be deleted.") };
-  }
+  return runStatusAction(businessId, quoteId, "delete");
 }
 
 export async function convertSalesQuoteToOrderAction(businessId: string, quoteId: string) {
-  const { user } = await requirePermission(businessId, "sales", "create");
   try {
+    const { user } = await requirePermission(businessId, "sales", "create");
     const quoteData = getSalesQuote(businessId, user.id, quoteId);
     if (!quoteData) return { error: "Quote not found." };
     if (quoteData.quote.documentStatus !== "sent") {
@@ -110,6 +108,9 @@ export async function convertSalesQuoteToOrderAction(businessId: string, quoteId
       expectedDate: "",
       reference: quote.quoteNumber,
       salesQuoteId: quoteId,
+      // Notes from before sections (v60) still print; carried over as a purchase quote's are.
+      notes: quote.notes || "",
+      terms: quote.terms || "",
       ...exchangeRateToInput(quote, "Manual"),
       lines: pricedLinesToInput(quoteData.lines, quote.currencyCode),
     }, "draft");
@@ -126,8 +127,8 @@ export async function convertSalesQuoteToOrderAction(businessId: string, quoteId
 }
 
 export async function createSalesQuoteRevisionAction(businessId: string, quoteId: string) {
-  const { user } = await requirePermission(businessId, "sales", "create");
   try {
+    const { user } = await requirePermission(businessId, "sales", "create");
     const newQuoteId = createSalesQuoteRevision(businessId, user.id, quoteId);
     revalidateDocumentPaths(quotesPath(businessId), quoteId, newQuoteId);
     return { quoteId: newQuoteId };
@@ -137,9 +138,11 @@ export async function createSalesQuoteRevisionAction(businessId: string, quoteId
 }
 
 export async function duplicateSalesQuoteAction(businessId: string, quoteId: string) {
-  const { user } = await requirePermission(businessId, "sales", "create");
+  let userId: string;
   let newQuoteId: string;
   try {
+    const { user } = await requirePermission(businessId, "sales", "create");
+    userId = user.id;
     const quoteData = getSalesQuote(businessId, user.id, quoteId);
     if (!quoteData) return { error: "Sales quote not found." };
     const { quote } = quoteData;
@@ -153,6 +156,8 @@ export async function duplicateSalesQuoteAction(businessId: string, quoteId: str
       date: getBusinessTodayIso(),
       expectedDate: "",
       reference: quote.reference || "",
+      notes: quote.notes || "",
+      terms: quote.terms || "",
       ...exchangeRateToInput(quote, "Base"),
       lines: pricedLinesToInput(quoteData.lines, quote.currencyCode, { minorUnit, customFields: true }),
     }, "draft");
@@ -160,14 +165,14 @@ export async function duplicateSalesQuoteAction(businessId: string, quoteId: str
     return { error: actionErrorMessage(error, "The sales quote could not be duplicated.") };
   }
   revalidateDocumentPaths(quotesPath(businessId), newQuoteId);
-  copyDocumentTemplate(businessId, user.id, "sales-quote", quoteId, newQuoteId);
-  copyHeaderCustomFields(businessId, user.id, "sales-quote", quoteId, newQuoteId);
+  copyDocumentTemplate(businessId, userId, "sales-quote", quoteId, newQuoteId);
+  copyHeaderCustomFields(businessId, userId, "sales-quote", quoteId, newQuoteId);
   redirect(`${quotesPath(businessId)}/${newQuoteId}?notice=Sales quote duplicated as draft`);
 }
 
 export async function makeSalesQuoteRevisionCurrentAction(businessId: string, revisionId: string) {
-  const { user } = await requirePermission(businessId, "sales", "edit");
   try {
+    const { user } = await requirePermission(businessId, "sales", "edit");
     makeSalesQuoteRevisionCurrent(businessId, user.id, revisionId);
     revalidateDocumentPaths(quotesPath(businessId), revisionId);
     return {};

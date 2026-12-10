@@ -41,10 +41,10 @@ function sideOf(value: unknown): PartySide {
 
 export async function applyPartyCreditAction(businessId: string, sideInput: PartySide, input: unknown): Promise<PartyCreditActionResult> {
   const side = sideOf(sideInput);
-  const { user } = await requirePermission(businessId, moduleOf(side), "post");
-  const parsed = applyPartyCreditInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the amount and document.", fieldErrors: formatZodFieldErrors(parsed.error) };
   try {
+    const { user } = await requirePermission(businessId, moduleOf(side), "post");
+    const parsed = applyPartyCreditInputSchema.safeParse(input);
+    if (!parsed.success) return { error: "Check the amount and document.", fieldErrors: formatZodFieldErrors(parsed.error) };
     applyPartyCredit(businessId, user.id, side, parsed.data);
   } catch (error) {
     return failure(error, "The credit could not be applied.");
@@ -55,10 +55,10 @@ export async function applyPartyCreditAction(businessId: string, sideInput: Part
 
 export async function createPartyRefundAction(businessId: string, sideInput: PartySide, input: unknown): Promise<PartyCreditActionResult> {
   const side = sideOf(sideInput);
-  const { user } = await requirePermission(businessId, moduleOf(side), "post");
-  const parsed = partyRefundInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the refund fields.", fieldErrors: formatZodFieldErrors(parsed.error) };
   try {
+    const { user } = await requirePermission(businessId, moduleOf(side), "post");
+    const parsed = partyRefundInputSchema.safeParse(input);
+    if (!parsed.success) return { error: "Check the refund fields.", fieldErrors: formatZodFieldErrors(parsed.error) };
     if (side === "customer") createCustomerRefund(businessId, user.id, parsed.data);
     else createSupplierRefund(businessId, user.id, parsed.data);
   } catch (error) {
@@ -71,8 +71,8 @@ export async function createPartyRefundAction(businessId: string, sideInput: Par
 
 export async function voidPartyRefundAction(businessId: string, sideInput: PartySide, refundId: string): Promise<PartyCreditActionResult> {
   const side = sideOf(sideInput);
-  const { user } = await requirePermission(businessId, moduleOf(side), "delete");
   try {
+    const { user } = await requirePermission(businessId, moduleOf(side), "delete");
     if (side === "customer") voidCustomerRefund(businessId, user.id, refundId);
     else voidSupplierRefund(businessId, user.id, refundId);
   } catch (error) {
@@ -92,8 +92,8 @@ export async function removeCreditAllocationAction(
   const side = sideOf(sideInput);
   const kind = creditSourceKindSchema.safeParse(kindInput);
   if (!kind.success) return { error: "Unknown credit source." };
-  const { user } = await requirePermission(businessId, moduleOf(side), "post");
   try {
+    const { user } = await requirePermission(businessId, moduleOf(side), "post");
     removeCreditAllocation(businessId, user.id, side, kind.data, allocationId);
   } catch (error) {
     return failure(error, "The allocation could not be removed.");

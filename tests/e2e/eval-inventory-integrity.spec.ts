@@ -54,7 +54,7 @@ test.describe('Evaluation Suite A: Inventory Integrity', () => {
     await page.goto(`/b/${businessId}/inventory/adjustments/new`);
     await page.waitForTimeout(2000);
     await selectComboboxOption(page, page.getByLabel(/inventory item/i), itemName);
-    await page.getByLabel(/quantity change/i).fill('10');
+    await page.getByRole('textbox', { name: /quantity change/i }).fill('10');
     await selectComboboxOption(page, page.getByLabel(/reason/i), 'Stock count correction'); // Not Opening Balance
     await page.getByRole('button', { name: /post adjustment/i }).click();
 

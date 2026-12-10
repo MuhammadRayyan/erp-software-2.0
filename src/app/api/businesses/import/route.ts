@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     assertBusinessQuota(user.id);
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Business limit reached." },
+      { error: actionErrorMessage(error, "Business limit reached.") },
       { status: 403 },
     );
   }

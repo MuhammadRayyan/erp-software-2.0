@@ -57,7 +57,7 @@ test("without a VAT date the invoice's VAT date is its date; a credit note follo
 });
 
 test("files added to a document email are sent with it, logged by name only, and refused over the limit", async () => {
-  const limit = await getEmailAttachmentLimit(businessId);
+  const limit = await getEmailAttachmentLimit(businessId, userId);
   assert.deepEqual(limit, { maxBytes: 20 * 1024 * 1024, source: "default" });
 
   const invoiceId = invoices.createInvoice(businessId, userId, { customerId, invoiceDate: "2026-12-03", dueDate: "2026-12-31", currencyCode: "AED", lines: [invoiceLine] } as never, "post");

@@ -2,11 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { cancelJobs, enqueueOrExpediteJob } from "@/core/jobs/job-queue";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import type { CanonicalDocument } from "@/modules/einvoicing/domain/canonical";
+import { parseCanonical, type CanonicalDocument } from "@/modules/einvoicing/domain/canonical";
 import { reportingDueDate } from "@/modules/einvoicing/domain/deadline";
 import { notApplicableReason } from "@/modules/einvoicing/mapping/applicability";
 import { buildCanonicalDocument, type EInvoiceSourceType } from "@/modules/einvoicing/mapping/build-canonical";
-import { generateXml } from "@/modules/einvoicing/pint-ae/registry";
+import { CURRENT_PINT_AE_VERSION, generateXml } from "@/modules/einvoicing/pint-ae/registry";
 import { documentIssues, hasBlockingIssues, type ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
 import { eInvoicingActive, readEInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { pendingSchematron, type SchematronRecord } from "./validation";
@@ -184,7 +184,7 @@ function buildAndStore(
   const uuid = existing?.uuid ?? randomUUID();
   const { document, context } = buildCanonicalDocument(sqlite, { sourceType: input.sourceType, sourceId: input.sourceId, uuid, settings, now: input.now });
   const reason = notApplicableReason(document, context);
-  const readiness = reason ? [] : documentIssues(document, { calculationVersion: context.calculationVersion });
+  const readiness = reason ? [] : documentIssues(document, context);
   let status: EInvoiceStatus;
   let xml: string | null = null;
   let hash: string | null = null;
@@ -281,4 +281,98 @@ export function recordEInvoiceAtPosting(
 /** Voiding the source of an unsent e-invoice makes it not applicable (the guard blocks voiding a sent one). */
 export function recordSourceVoided(sqlite: Database.Database, input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string }) {
   return recordEInvoiceAtPosting(sqlite, { ...input, reason: "amended" });
+}
+
+type UpgradeCheckRow = Pick<EInvoiceDocumentRow, "id" | "specification_version" | "status" | "rejection_stage" | "canonical_json" | "attempt_count" | "environment">;
+
+/**
+ * True when the document may already be at the provider of its environment:
+ * an attempt was recorded for it there (a row is written before every
+ * provider call), or its attempt counter says so. Attempts made in another
+ * environment (mock or sandbox, before a switch reset the document) never
+ * reached this provider.
+ */
+function hasEarlierAttempt(sqlite: Database.Database, row: UpgradeCheckRow) {
+  if (row.attempt_count > 0) return true;
+  return Boolean(sqlite.prepare(`
+    SELECT 1 FROM einvoice_submissions
+    WHERE document_id = ? AND (provider_environment IS NULL OR provider_environment = ? OR ? IS NULL)
+    LIMIT 1
+  `).get(row.id, row.environment ?? null, row.environment ?? null));
+}
+
+/**
+ * Whether the payload may be regenerated under a new PINT AE release: its
+ * status says it never left the app (Failed is excluded: the attempt may have
+ * reached the provider) and no attempt was ever made for it in its
+ * environment. A new payload changes the hash and with it the idempotency key,
+ * so a document that may already be at the provider (for example one held
+ * after a restore while it was Failed or Submitting, then released) keeps its
+ * stored version and is resent unchanged.
+ */
+function upgradable(sqlite: Database.Database, row: UpgradeCheckRow) {
+  const unsentStatus = row.status === "NeedsData" || row.status === "Ready" || row.status === "Queued" || (row.status === "Rejected" && row.rejection_stage === "provider");
+  return unsentStatus && !hasEarlierAttempt(sqlite, row);
+}
+
+/** True when the document was built under an older PINT AE release and was never sent. */
+export function isStaleSpecification(sqlite: Database.Database, row: UpgradeCheckRow) {
+  return row.specification_version !== CURRENT_PINT_AE_VERSION && Boolean(row.canonical_json) && upgradable(sqlite, row);
+}
+
+/**
+ * Regenerates an unsent e-invoice built under an older PINT AE release (1.0.4)
+ * as the current one (1.0.5), from its frozen canonical snapshot (never from
+ * live master data), and re-runs the readiness rules of the new release. The
+ * status is kept (Ready, Queued) unless the new rules find missing data
+ * (NeedsData; a queued submission is then cancelled). Sent documents keep
+ * their stored XML: the database refuses to change it.
+ *
+ * Called by the validate and submit jobs, by Send, and for every stale
+ * document by the jobs business schema v70 queues. Returns the current row.
+ */
+export function upgradeStaleSpecification(sqlite: Database.Database, businessId: string, documentId: string, now = new Date()): EInvoiceDocumentRow | undefined {
+  return sqlite.transaction(() => {
+    const row = getEInvoiceDocument(sqlite, documentId);
+    if (!row || !isStaleSpecification(sqlite, row)) return row;
+    let canonical: CanonicalDocument | null;
+    try {
+      canonical = parseCanonical(row.canonical_json);
+    } catch {
+      canonical = null;
+    }
+    if (!canonical) return row;
+    const document: CanonicalDocument = { ...canonical, specificationVersion: CURRENT_PINT_AE_VERSION };
+    const precedingId = document.creditNote?.precedingInvoice?.id;
+    const precedingEInvoiceStatus = precedingId
+      ? (sqlite.prepare("SELECT status FROM einvoice_documents WHERE source_type = 'sales_invoice' AND source_id = ?").get(precedingId) as { status: string } | undefined)?.status ?? null
+      : undefined;
+    const readiness = documentIssues(document, { calculationVersion: document.source.calculationVersion, precedingEInvoiceStatus });
+    const blocked = hasBlockingIssues(readiness);
+    const xml = blocked ? null : generateXml(document);
+    const hash = xml ? payloadHash(xml) : null;
+    const schematron = hash ? pendingSchematron(document.specificationVersion, hash) : null;
+    // Queued stays queued; Ready, NeedsData and a provider-stage rejection become Ready.
+    const status: EInvoiceStatus = blocked ? "NeedsData" : row.status === "Queued" ? "Queued" : "Ready";
+    const nowIso = now.toISOString();
+    const changed = sqlite.prepare(`
+      UPDATE einvoice_documents SET specification_version = ?, canonical_json = ?, xml_payload = ?, payload_hash = ?, validation_json = ?,
+        status = ?, rejection_stage = NULL, validated_at = NULL, last_error = NULL, updated_at = ?
+      WHERE id = ? AND status = ? AND specification_version = ?
+    `).run(
+      document.specificationVersion, JSON.stringify(document), xml, hash, JSON.stringify({ readiness, schematron } satisfies ValidationRecord),
+      status, nowIso, row.id, row.status, row.specification_version,
+    ).changes;
+    if (!changed) return getEInvoiceDocument(sqlite, documentId);
+    if (status === "NeedsData") cancelJobs(sqlite, [JOB_SUBMIT, JOB_POLL], row.id, "Cancelled: missing data under the new PINT AE release", now);
+    else enqueueOrExpediteJob(sqlite, { kind: JOB_VALIDATE, dedupeKey: row.id, payload: { documentId: row.id } }, now);
+    // A queued document always has a live submit job (one may have been lost with an old queue).
+    if (status === "Queued") enqueueOrExpediteJob(sqlite, { kind: JOB_SUBMIT, dedupeKey: row.id, payload: { documentId: row.id } }, now);
+    logEInvoiceActivity(
+      sqlite, businessId, SYSTEM_ACTOR, row, "upgraded",
+      `rebuilt from its snapshot as PINT AE ${document.specificationVersion} (was ${row.specification_version})${status === "NeedsData" ? "; needs data under the new rules" : ""}`,
+      { from: row.specification_version, to: document.specificationVersion, status },
+    );
+    return getEInvoiceDocument(sqlite, documentId);
+  }).immediate();
 }

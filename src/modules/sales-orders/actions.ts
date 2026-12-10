@@ -1,5 +1,6 @@
 "use server";
 
+import { actionFieldErrors } from "@/lib/action-result";
 
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
@@ -30,30 +31,31 @@ export type SalesOrderActionResult = { error?: string; fieldErrors?: Record<stri
 const ordersPath = (businessId: string) => `/b/${businessId}/sales/orders`;
 
 export async function saveSalesOrderAction(businessId: string, orderId: string | null, input: unknown, intent: SalesOrderIntent): Promise<SalesOrderActionResult> {
-  const { user } = await requireSavePermission(businessId, "sales", orderId, intent);
-  const parsed = salesOrderInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the sales order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
   let id: string;
-  try { id = saveSalesOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined); }
-  catch (error) { return { error: actionErrorMessage(error, "The sales order could not be saved.") }; }
+  try {
+    const { user } = await requireSavePermission(businessId, "sales", orderId, intent);
+    const parsed = salesOrderInputSchema.safeParse(input);
+    if (!parsed.success) return { error: "Check the sales order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    id = saveSalesOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined);
+  } catch (error) { return { error: actionErrorMessage(error, "The sales order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   revalidateDocumentPaths(ordersPath(businessId), orderId, id);
   redirect(`${ordersPath(businessId)}/${id}?notice=${intent === "issue" ? "Sales order issued" : "Draft saved"}`);
 }
 
 async function runStatusAction(businessId: string, orderId: string, action: "close" | "cancel" | "delete") {
-  const { user } = await requirePermission(businessId, "sales", action === "close" ? "edit" : "delete");
   try {
+    const { user } = await requirePermission(businessId, "sales", action === "close" ? "edit" : "delete");
     if (action === "close") closeSalesOrder(businessId, user.id, orderId);
     else if (action === "cancel") cancelSalesOrder(businessId, user.id, orderId);
     else deleteSalesOrder(businessId, user.id, orderId);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
     return {};
-  } catch (error) { return { error: actionErrorMessage(error, "The sales order could not be updated.") }; }
+  } catch (error) { return { error: actionErrorMessage(error, "The sales order could not be updated."), fieldErrors: actionFieldErrors(error) }; }
 }
 
 export async function issueSalesOrderAction(businessId: string, orderId: string) {
-  const { user } = await requirePermission(businessId, "sales", "approve");
   try {
+    const { user } = await requirePermission(businessId, "sales", "approve");
     issueSalesOrder(businessId, user.id, orderId);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
     return {};
@@ -76,8 +78,8 @@ export async function deleteSalesOrderAction(businessId: string, orderId: string
 
 
 export async function convertSalesOrderToInvoiceAction(businessId: string, orderId: string) {
-  const { user } = await requirePermission(businessId, "sales", "create");
   try {
+    const { user } = await requirePermission(businessId, "sales", "create");
     const orderData = getSalesOrder(businessId, user.id, orderId);
     if (!orderData) return { error: "Order not found." };
     if (orderData.order.documentStatus !== "active") {
@@ -123,8 +125,8 @@ export async function convertSalesOrderToInvoiceAction(businessId: string, order
 }
 
 export async function createSalesOrderRevisionAction(businessId: string, orderId: string) {
-  const { user } = await requirePermission(businessId, "sales", "create");
   try {
+    const { user } = await requirePermission(businessId, "sales", "create");
     const newOrderId = createSalesOrderRevision(businessId, user.id, orderId);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
     return { orderId: newOrderId };
@@ -134,9 +136,11 @@ export async function createSalesOrderRevisionAction(businessId: string, orderId
 }
 
 export async function duplicateSalesOrderAction(businessId: string, orderId: string) {
-  const { user } = await requirePermission(businessId, "sales", "create");
+  let userId: string;
   let newOrderId: string;
   try {
+    const { user } = await requirePermission(businessId, "sales", "create");
+    userId = user.id;
     const orderData = getSalesOrder(businessId, user.id, orderId);
     if (!orderData) return { error: "Sales order not found." };
     const { order } = orderData;
@@ -160,14 +164,14 @@ export async function duplicateSalesOrderAction(businessId: string, orderId: str
     return { error: actionErrorMessage(error, "The sales order could not be duplicated.") };
   }
   revalidateDocumentPaths(ordersPath(businessId), newOrderId);
-  copyDocumentTemplate(businessId, user.id, "sales-order", orderId, newOrderId);
-  copyHeaderCustomFields(businessId, user.id, "sales-order", orderId, newOrderId);
+  copyDocumentTemplate(businessId, userId, "sales-order", orderId, newOrderId);
+  copyHeaderCustomFields(businessId, userId, "sales-order", orderId, newOrderId);
   redirect(`${ordersPath(businessId)}/${newOrderId}?notice=Sales order duplicated as draft`);
 }
 
 export async function makeSalesOrderRevisionCurrentAction(businessId: string, revisionId: string) {
-  const { user } = await requirePermission(businessId, "sales", "edit");
   try {
+    const { user } = await requirePermission(businessId, "sales", "edit");
     makeSalesOrderRevisionCurrent(businessId, user.id, revisionId);
     revalidateDocumentPaths(ordersPath(businessId), revisionId);
     return {};

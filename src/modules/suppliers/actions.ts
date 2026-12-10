@@ -22,14 +22,15 @@ export async function createSupplierAction(
   input: unknown,
   customFieldValues?: unknown,
 ): Promise<SupplierActionResult> {
-  const { user } = await requirePermission(businessId, "purchases", "create");
-  const parsed = supplierInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the supplier fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
-  const parsedCustomFields = customFieldValuesSchema.safeParse(customFieldValues);
-  if (!parsedCustomFields.success) return { error: "Check the supplier fields." };
   let supplierId: string;
-  try { supplierId = createSupplier(businessId, user.id, parsed.data, parsedCustomFields.data); }
-  catch (error) { return { error: actionErrorMessage(error, "The supplier could not be created.") }; }
+  try {
+    const { user } = await requirePermission(businessId, "purchases", "create");
+    const parsed = supplierInputSchema.safeParse(input);
+    if (!parsed.success) return { error: "Check the supplier fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
+    const parsedCustomFields = customFieldValuesSchema.safeParse(customFieldValues);
+    if (!parsedCustomFields.success) return { error: "Check the supplier fields." };
+    supplierId = createSupplier(businessId, user.id, parsed.data, parsedCustomFields.data);
+  } catch (error) { return { error: actionErrorMessage(error, "The supplier could not be created.") }; }
   revalidatePath(`/b/${businessId}/suppliers`);
   revalidatePath(`/b/${businessId}/suppliers/${supplierId}`);
   redirect(`/b/${businessId}/suppliers/${supplierId}?notice=Supplier created`);
@@ -41,13 +42,14 @@ export async function updateSupplierAction(
   input: unknown,
   customFieldValues?: unknown,
 ): Promise<SupplierActionResult> {
-  const { user } = await requirePermission(businessId, "purchases", "edit");
-  const parsed = supplierInputSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check the supplier fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
-  const parsedCustomFields = customFieldValuesSchema.safeParse(customFieldValues);
-  if (!parsedCustomFields.success) return { error: "Check the supplier fields." };
-  try { updateSupplier(businessId, user.id, supplierId, parsed.data, parsedCustomFields.data); }
-  catch (error) { return { error: actionErrorMessage(error, "The supplier could not be updated.") }; }
+  try {
+    const { user } = await requirePermission(businessId, "purchases", "edit");
+    const parsed = supplierInputSchema.safeParse(input);
+    if (!parsed.success) return { error: "Check the supplier fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
+    const parsedCustomFields = customFieldValuesSchema.safeParse(customFieldValues);
+    if (!parsedCustomFields.success) return { error: "Check the supplier fields." };
+    updateSupplier(businessId, user.id, supplierId, parsed.data, parsedCustomFields.data);
+  } catch (error) { return { error: actionErrorMessage(error, "The supplier could not be updated.") }; }
   revalidatePath(`/b/${businessId}/suppliers`);
   revalidatePath(`/b/${businessId}/suppliers/${supplierId}`);
   redirect(`/b/${businessId}/suppliers/${supplierId}?notice=Supplier updated`);

@@ -136,7 +136,7 @@ export function calculateDiscount(
     try {
       rateBasisPoints = parseScaledDecimal(discountValue, 2, "Discount percentage");
     } catch {
-      throw new Error("Invalid discount percentage.");
+      throw new Error("Invalid discount percentage: enter 0 to 100 with up to 2 decimal places.");
     }
     if (rateBasisPoints < 0n || rateBasisPoints > 10_000n) {
       throw new Error("Invalid discount percentage.");

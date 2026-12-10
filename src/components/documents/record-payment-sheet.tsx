@@ -269,9 +269,8 @@ export function RecordPaymentSheet({
                     {errors.exchangeRateToBase ? <FormError message={errors.exchangeRateToBase} /> : null}
                   </div>
                 ) : null}
-                <FormField label="Reference" htmlFor="record-payment-reference" optional>
+                <FormField label="Reference" htmlFor="record-payment-reference" info="Cheque or transfer number.">
                   <Input id="record-payment-reference" value={values.reference} maxLength={100}
-                    placeholder="Cheque or transfer number"
                     onChange={(event) => update("reference", event.target.value)} />
                 </FormField>
                 {serverError ? <FormError message={serverError} /> : null}

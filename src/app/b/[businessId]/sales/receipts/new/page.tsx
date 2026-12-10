@@ -32,7 +32,7 @@ export default async function NewReceiptPage({
   const query = await searchParams;
   const { user, access } = await requireModule(businessId, "sales");
   const customers = listCustomers(businessId, user.id);
-  const outstanding = listInvoices(businessId, user.id).filter(
+  const outstanding = listInvoices(businessId, user.id, { status: "payment:open" }).filter(
     (invoice) => invoice.documentStatus === "posted" && invoice.balanceMinor > 0,
   );
   const selected = outstanding.find((invoice) => invoice.id === query.invoiceId);
@@ -49,7 +49,7 @@ export default async function NewReceiptPage({
         <ArrowLeft className="size-4" /> {selected?.invoiceNumber ?? "Receipts"}
       </Link>
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
-      <PageHeader title="Record receipt" description="Allocate a payment to open invoices; anything left stays as customer credit." />
+      <PageHeader title="Record receipt" />
       <ReceiptForm
         key={query.fresh ?? "new"}
         businessId={businessId}

@@ -90,7 +90,7 @@ export function ChequeActions({ businessId, pdc, variant }: { businessId: string
       delete: "deleted",
       edit: "saved",
     };
-    toast.success(`${pdc.pdcNumber} ${done[open]}.`);
+    toast.success(`${pdc.pdcNumber} ${done[open]}`);
     setOpen(null);
     if (open === "delete" && variant === "buttons") router.push(`/b/${businessId}/banking/pdcs`);
     else router.refresh();

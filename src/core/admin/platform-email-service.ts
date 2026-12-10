@@ -1,9 +1,9 @@
-import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getSystemDb, getSystemSqlite } from "@/core/db/system";
-import { platformSettings, systemLogs, users } from "@/core/db/system-schema";
-import { sealSecret, openSecret } from "@/core/security/secret-box";
+import { platformSettings, users } from "@/core/db/system-schema";
+import { PLATFORM_SECRET_OWNER, sealSecret, openSecret } from "@/core/security/secret-box";
+import { recordAuditEvent } from "./audit-service";
 import { createNodemailerTransporter } from "@/modules/email/email-driver";
 import { formatMailbox } from "@/modules/email/mailbox-utils";
 import { PLATFORM_EMAIL_KEY, readStoredPlatformEmail, type StoredPlatformEmail } from "@/modules/email/platform-email-store";
@@ -94,7 +94,7 @@ function resolvePassword(
     existing.smtpPort === input.smtpPort &&
     existing.smtpUser.toLowerCase() === input.smtpUser.toLowerCase();
   if (!sameServer) throw new Error("Enter the password again: the mail server or sign-in name changed.");
-  return openSecret(existing.smtpPass);
+  return openSecret(existing.smtpPass, PLATFORM_SECRET_OWNER);
 }
 
 export function savePlatformEmail(rawInput: PlatformEmailInput, adminUserId: string) {
@@ -108,7 +108,7 @@ export function savePlatformEmail(rawInput: PlatformEmailInput, adminUserId: str
     smtpPort: input.smtpPort,
     smtpSecure: input.smtpSecure,
     smtpUser: input.smtpUser,
-    smtpPass: password ? sealSecret(password) : null,
+    smtpPass: password ? sealSecret(password, PLATFORM_SECRET_OWNER) : null,
     senderName: input.senderName,
     senderEmail: input.senderEmail,
     isActive: input.isActive,
@@ -123,15 +123,22 @@ export function savePlatformEmail(rawInput: PlatformEmailInput, adminUserId: str
         set: { value: JSON.stringify(value), updatedAt: now, updatedByUserId: adminUserId },
       })
       .run();
-    db.insert(systemLogs)
-      .values({
-        id: crypto.randomUUID(),
-        level: "info",
-        message: `Platform email set to ${input.senderEmail} via ${input.smtpHost}:${input.smtpPort} (${input.isActive ? "on" : "off"}) by ${admin.email}`,
-        userId: adminUserId,
-        createdAt: now,
-      })
-      .run();
+    recordAuditEvent({
+      action: "platform.settings_changed",
+      actorUserId: adminUserId,
+      actorKind: "platform_admin",
+      targetType: "platform_setting",
+      targetId: PLATFORM_EMAIL_KEY,
+      metadata: {
+        setting: "Platform email",
+        senderEmail: input.senderEmail,
+        smtpHost: input.smtpHost,
+        smtpPort: input.smtpPort,
+        isActive: input.isActive,
+        passwordChanged: Boolean(input.smtpPass),
+        by: admin.email,
+      },
+    });
   })();
   return getPlatformEmailView();
 }

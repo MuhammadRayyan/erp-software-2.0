@@ -18,7 +18,7 @@ function newBusiness() {
   const userId = `setup-user-${randomUUID().slice(0, 8)}`;
   getSystemDb()
     .insert(users)
-    .values({ id: userId, name: "Setup Admin", email: `${userId}@example.com`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() })
+    .values({ id: userId, name: "Setup Admin", email: `${userId}@example.com`, emailVerified: true, isTenantAdmin: true, createdAt: new Date(), updatedAt: new Date() })
     .run();
   const { id } = createBusiness({ name: "Setup Test LLC", country: "AE", currency: "AED", financialYearStartMonth: 1 }, userId);
   return { businessId: id, userId };

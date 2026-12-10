@@ -1,11 +1,11 @@
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { getBusinessAccess, hasActionPermission } from "@/core/permissions/permissions";
-import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { assertAccountWritable, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getEmailDriver, joinMailboxes } from "./email-driver";
-import { openSecret } from "@/core/security/secret-box";
+import { openSecret, secretOwnerForBusiness } from "@/core/security/secret-box";
 import type {
   EmailRecipient,
   SendEmailInput,
@@ -84,6 +84,8 @@ export async function sendEmail(
   input: SendEmailInput,
 ): Promise<SendEmailResult> {
   assertMutationPermission(businessId, userId, getDocumentPdfModule(input.relatedEntityType?.replace(/_/g, "-") ?? "") ?? "settings", "export");
+  // Sending is a change (it leaves the business and is logged): refused on a read-only account.
+  assertAccountWritable(businessId, userId);
   if (input.to.length === 0) throw new Error("At least one recipient is required.");
   if (!input.subject.trim()) throw new Error("Email subject is required.");
   if (!input.bodyHtml.trim()) throw new Error("Email body is required.");
@@ -192,7 +194,7 @@ export async function sendEmail(
           smtpPort: settingsRow.smtp_port,
           smtpSecure: Boolean(settingsRow.smtp_secure),
           smtpUser: settingsRow.smtp_user,
-          smtpPass: openSecret(settingsRow.smtp_pass),
+          smtpPass: openSecret(settingsRow.smtp_pass, secretOwnerForBusiness(businessId)),
           isActive: Boolean(settingsRow.is_active),
         }
       : null,

@@ -44,7 +44,7 @@ function AddAdminDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
     const data = result.data;
     close();
     router.refresh();
-    if (data.promoted && !data.link) return toast.success(`${email.trim()} is now a platform admin.`);
+    if (data.promoted && !data.link) return toast.success(`${email.trim()} is now a platform admin`);
     if (!data.emailSent && data.link) {
       return setLinkResult({
         title: "Admin added, email not sent",
@@ -52,7 +52,7 @@ function AddAdminDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
         link: data.link,
       });
     }
-    toast.success(`Invite sent to ${email.trim()}.`);
+    toast.success(`Invite sent to ${email.trim()}`);
   }
 
   return (
@@ -91,7 +91,7 @@ export function AdminsClient({ admins, currentUserId }: { admins: PlatformAdminR
   async function resend(a: PlatformAdminRow) {
     const result = await resendPlatformAdminInviteAction(a.id);
     if (result.error || !result.data) return toast.error(result.error ?? "Could not send the invite.");
-    if (result.data.emailSent) return toast.success(`Invite sent to ${a.email}.`);
+    if (result.data.emailSent) return toast.success(`Invite sent to ${a.email}`);
     setLinkResult({
       title: "Email not sent",
       description: `${result.data.emailError ?? "Platform email isn't working."} Copy this link and send it to ${a.name} yourself.`,
@@ -106,7 +106,7 @@ export function AdminsClient({ admins, currentUserId }: { admins: PlatformAdminR
     const result = await removePlatformAdminAction(removing.id);
     setPending(false);
     if (result.error) return setError(result.error);
-    toast.success(`${removing.name} is no longer a platform admin.`);
+    toast.success(`${removing.name} is no longer a platform admin`);
     setRemoving(null);
     router.refresh();
   }

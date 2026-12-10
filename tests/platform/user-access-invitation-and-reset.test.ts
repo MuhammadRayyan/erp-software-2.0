@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getSystemDb, getSystemSqlite } from "../../src/core/db/system";
 import {
   authAccounts,
@@ -98,10 +98,12 @@ test("User Access Control, Invitation Lifecycle, Password Reset & Email Suite", 
   // TEST 1: Invite New User with Email, Role, and Selected Modules
   // -------------------------------------------------------------
   await t.test("1. Invite New User: creates unverified user and returns setup link", async () => {
+    // Link mode returns the setup link; send mode only emails it (audit fix 10).
     const inviteRes = await inviteBusinessUser(businessId, adminUserId, {
       email: sarahEmail,
       role: "standard",
       modules: ["sales", "banking"],
+      sendEmail: false,
     });
 
     assert.equal(inviteRes.status, "invited");
@@ -260,7 +262,9 @@ test("User Access Control, Invitation Lifecycle, Password Reset & Email Suite", 
   // -------------------------------------------------------------
   // TEST 6: Inviting an Already Registered User into another Business
   // -------------------------------------------------------------
-  await t.test("6. Invite Registered User: immediately adds with status 'registered'", async () => {
+  // Changed with audit fix 10: the reply says "invited" for every email (it used to say
+  // "registered", revealing that the email had an account); access is still immediate.
+  await t.test("6. Invite Registered User: immediately adds them, but the reply doesn't say they were registered", async () => {
     const business2 = createBusiness(
       {
         name: "Branch Logistics Ltd",
@@ -276,8 +280,9 @@ test("User Access Control, Invitation Lifecycle, Password Reset & Email Suite", 
       role: "administrator",
     });
 
-    assert.equal(inviteRes.status, "registered");
+    assert.equal(inviteRes.status, "invited");
     assert.equal(inviteRes.email, sarahEmail);
+    assert.equal(inviteRes.inviteUrl, undefined);
 
     const list2 = listBusinessUsers(business2.id, adminUserId);
     const sarahEntry2 = list2.find((u) => u.user.id === sarahUserId);
@@ -437,12 +442,12 @@ test("User Access Control, Invitation Lifecycle, Password Reset & Email Suite", 
     const userAEmail = `user.a.${randomUUID().slice(0, 6)}@testcorp.com`;
     const userBEmail = `user.b.${randomUUID().slice(0, 6)}@testcorp.com`;
 
-    const inviteA = await inviteBusinessUser(businessId, adminUserId, { email: userAEmail });
+    const inviteA = await inviteBusinessUser(businessId, adminUserId, { email: userAEmail, sendEmail: false });
     assert.ok(inviteA.inviteUrl);
     const tokenA = (inviteA.inviteUrl.match(/token=([a-f0-9]+)/) || [])[1];
     assert.ok(tokenA);
 
-    const inviteB = await inviteBusinessUser(businessId, adminUserId, { email: userBEmail });
+    const inviteB = await inviteBusinessUser(businessId, adminUserId, { email: userBEmail, sendEmail: false });
     assert.ok(inviteB.inviteUrl);
     const tokenB = (inviteB.inviteUrl.match(/token=([a-f0-9]+)/) || [])[1];
     assert.ok(tokenB);
@@ -477,11 +482,11 @@ test("User Access Control, Invitation Lifecycle, Password Reset & Email Suite", 
   // -------------------------------------------------------------
   await t.test("12. Duplicate Invite: provides specific pending invitation guidance", async () => {
     const pendingEmail = `pending.${randomUUID().slice(0, 6)}@testcorp.com`;
-    await inviteBusinessUser(businessId, adminUserId, { email: pendingEmail });
+    await inviteBusinessUser(businessId, adminUserId, { email: pendingEmail, sendEmail: false });
 
     await assert.rejects(
       async () => {
-        await inviteBusinessUser(businessId, adminUserId, { email: pendingEmail });
+        await inviteBusinessUser(businessId, adminUserId, { email: pendingEmail, sendEmail: false });
       },
       /pending invitation to this business\. You can resend their invitation from the team list/
     );
@@ -503,7 +508,7 @@ test("User Access Control, Invitation Lifecycle, Password Reset & Email Suite", 
 
     // 3. Suspended user (does not leak suspension status)
     const suspendedEmail = `suspended.${randomUUID().slice(0, 6)}@testcorp.com`;
-    const suspUser = await inviteBusinessUser(businessId, adminUserId, { email: suspendedEmail });
+    const suspUser = await inviteBusinessUser(businessId, adminUserId, { email: suspendedEmail, sendEmail: false });
     toggleUserSuspension(businessId, adminUserId, suspUser.userId, "suspended");
 
     const resSuspended = await requestPasswordResetAction(suspendedEmail);
@@ -526,6 +531,7 @@ test("User Access Control, Invitation Lifecycle, Password Reset & Email Suite", 
     const coAdminRes = await inviteBusinessUser(businessId, adminUserId, {
       email: coAdminEmail,
       role: "administrator",
+      sendEmail: false,
     });
     const coAdminToken = (coAdminRes.inviteUrl?.match(/token=([a-f0-9]+)/) || [])[1];
     await completeInvitation(coAdminToken, "Co-Admin User", "coAdminPassword123!");
@@ -565,7 +571,7 @@ test("User Access Control, Invitation Lifecycle, Password Reset & Email Suite", 
   // -------------------------------------------------------------
   await t.test("15. Suspended User Safeguards: Suspended users cannot verify or complete password reset and reset does not un-suspend", async () => {
     const victimEmail = `victim.${randomUUID().slice(0, 6)}@testcorp.com`;
-    const victimInvite = await inviteBusinessUser(businessId, adminUserId, { email: victimEmail });
+    const victimInvite = await inviteBusinessUser(businessId, adminUserId, { email: victimEmail, sendEmail: false });
     const victimToken = (victimInvite.inviteUrl?.match(/token=([a-f0-9]+)/) || [])[1];
     await completeInvitation(victimToken, "Victim User", "victimPassword123!");
 
@@ -588,9 +594,9 @@ test("User Access Control, Invitation Lifecycle, Password Reset & Email Suite", 
       /suspended/
     );
 
-    // Verify account remains suspended
-    const userRow = db.select().from(users).where(eq(users.id, victimInvite.userId)).get();
-    assert.equal(userRow?.status, "suspended", "Account must remain suspended");
+    // Verify the suspension remains (a business admin's suspension is on the membership, audit fix 5)
+    const memberRow = db.select().from(memberships).where(and(eq(memberships.userId, victimInvite.userId), eq(memberships.businessId, businessId))).get();
+    assert.equal(memberRow?.status, "suspended", "Membership must remain suspended");
 
     // Suspended user attempts to verify invitation link
     const invLink = generateInvitationLink(victimInvite.userId, businessId, victimEmail);
@@ -665,7 +671,7 @@ test("User Access Control, Invitation Lifecycle, Password Reset & Email Suite", 
   // -------------------------------------------------------------
   await t.test("18. Resend Invitation Guard: rejects for registered users and preserves registered status", async () => {
     const regEmail = `registered.user.${randomUUID().slice(0, 6)}@testcorp.com`;
-    const regRes = await inviteBusinessUser(businessId, adminUserId, { email: regEmail });
+    const regRes = await inviteBusinessUser(businessId, adminUserId, { email: regEmail, sendEmail: false });
     const regToken = (regRes.inviteUrl?.match(/token=([a-f0-9]+)/) || [])[1];
     await completeInvitation(regToken, "Registered User", "strongPass1234#");
 

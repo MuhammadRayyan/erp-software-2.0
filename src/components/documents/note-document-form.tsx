@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useFieldArray, useForm, useWatch, type Control, type UseFormRegister } from "react-hook-form";
+import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
+import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import type { z } from "zod";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
@@ -24,6 +26,7 @@ import { useDocumentFormExtras } from "@/modules/documents/use-document-form-ext
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
+import { documentDiscountError } from "@/components/documents/document-calculations";
 import { formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
@@ -69,7 +72,7 @@ export type NoteDocumentFormConfig = {
     maximumInfo: string;
   };
   dateLabel: string;
-  /** Debit notes take a separate VAT tax date. */
+  /** Debit notes take a separate tax date. */
   showTaxDate: boolean;
   /** "header" puts Reference among the header fields; "bottom" under the pricing options. */
   referencePlacement: "header" | "bottom";
@@ -175,6 +178,15 @@ export function NoteDocumentForm({
   } = form;
   const extras = useDocumentFormExtras(formExtras);
   useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful);
+  // A new note opened from an invoice starts fresh; an empty new note keeps a recoverable draft.
+  const draftRecovery = useFormDraftRecovery({
+    storageKey: `erp-draft:${businessId}:${config.basePath}:new`,
+    enabled: !noteId && !initial[invoiceField] && !initial[partyField],
+    watch: form.watch,
+    reset: form.reset,
+    isDirty,
+    isSubmitSuccessful,
+  });
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: true, lines: initial.lines });
@@ -253,7 +265,14 @@ export function NoteDocumentForm({
       setServerError(`"${missing}" is required.`);
       return;
     }
+    const discountError = documentDiscountError(values, minorUnit);
+    if (discountError) {
+      setError("documentDiscountValue", { message: discountError }, { shouldFocus: true });
+      return;
+    }
+    draftRecovery.clearDraft();
     const result = await onSave({ ...values, ...extras.payload() }, intent);
+    if (result.fieldErrors || result.error) draftRecovery.preserveDraft(values);
     applyServerFieldErrors(setError, result.fieldErrors);
     const sectionError = sectionServerError(result.fieldErrors);
     if (sectionError) setServerError(sectionError);
@@ -285,6 +304,14 @@ export function NoteDocumentForm({
     <>
     <DocumentWorkspaceLayout
       serverError={serverError}
+      banner={
+        <DraftRecoveryBanner
+          hasDraft={draftRecovery.hasDraft}
+          savedAt={draftRecovery.savedAt}
+          onRestore={draftRecovery.restoreDraft}
+          onDiscard={draftRecovery.discardDraft}
+        />
+      }
       headerTitle={config.headerTitle}
       header={
         <div className="grid gap-4 md:grid-cols-3">
@@ -381,7 +408,10 @@ export function NoteDocumentForm({
 
           {config.showTaxDate && (
             <div className="space-y-1.5">
-              <Label htmlFor="taxDate">VAT tax date</Label>
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor="taxDate">Tax date</Label>
+                <InfoTip label="About tax date">The date the VAT is reported. Leave empty to use the document date.</InfoTip>
+              </div>
               <Input
                 id="taxDate"
                 type="date"

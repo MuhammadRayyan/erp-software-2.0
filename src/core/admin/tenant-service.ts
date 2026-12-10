@@ -14,6 +14,18 @@ import {
   users,
 } from "@/core/db/system-schema";
 import { moduleKeys, parseAllowedModules, parseModules, type ModuleKey } from "@/core/permissions/permissions";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { recordAdminViewIfDue, recordAuditEvent, recordAuditEventOrLog } from "./audit-service";
+import { noteJobEnqueued } from "@/core/jobs/runner";
+import {
+  MAX_TRIAL_DAYS,
+  PLAN_KEYS,
+  planOf,
+  planUserFields,
+  resolveAccountState,
+  type AccountState,
+  type PlanKey,
+} from "./plans";
 
 export function getBusinessStorageBytes(directoryKey: string): number {
   try {
@@ -54,6 +66,10 @@ export const createTenantSchema = z
     maxUsers: z.coerce.number().int().min(1, "Max sub-users must be at least 1.").default(5),
     /** Omitted or every module = no limit. */
     modules: z.array(z.string()).optional(),
+    /** Custom (default) keeps the limits and modules above; any other plan sets them. */
+    plan: z.enum(PLAN_KEYS).default("custom"),
+    /** Trial only: its length in days, today (Asia/Dubai) being day one. */
+    trialDays: z.coerce.number().int().min(1, "A trial lasts at least 1 day.").max(MAX_TRIAL_DAYS, `A trial lasts at most ${MAX_TRIAL_DAYS} days.`).optional(),
   })
   .refine((v) => v.sendInvite || (v.password?.length ?? 0) >= 8, {
     message: "Password must be at least 8 characters.",
@@ -80,6 +96,8 @@ export type TenantSummaryRow = {
   allowedModuleCount: number | null;
   /** Created with an invite and hasn't set a password yet. */
   invited: boolean;
+  /** Plan state (system v12): plan, trial end, read-only. */
+  plan: AccountState;
 };
 
 export type AdminBusinessSummaryRow = {
@@ -287,6 +305,7 @@ function buildTenantSummaryRows(
       storageFormatted: formatBytes(storageBytes),
       allowedModuleCount: u.allowedModulesJson ? parseAllowedModules(u.allowedModulesJson).length : null,
       invited: !snapshot.userIdsWithPassword.has(u.id),
+      plan: resolveAccountState(u),
     };
   });
 }
@@ -436,6 +455,8 @@ export type TenantDetails = {
     allowedModules: ModuleKey[] | null;
     /** Hasn't set a password yet. */
     invited: boolean;
+    /** Plan state (system v12): plan, trial end, read-only. */
+    plan: AccountState;
   };
   businesses: {
     id: string;
@@ -512,7 +533,8 @@ export function getTenantDetails(tenantUserId: string): TenantDetails | null {
           userId: u.id,
           name: u.name,
           email: u.email,
-          status: (u.status as "active" | "suspended") || "active",
+          // Suspended account-wide (platform admin) or in this business (its admins).
+          status: u.status === "suspended" || m.status === "suspended" ? "suspended" : "active",
           businessId: b.id,
           businessName: b.name,
           role: m.role,
@@ -536,6 +558,7 @@ export function getTenantDetails(tenantUserId: string): TenantDetails | null {
       createdByUserId: user.createdByUserId ?? null,
       allowedModules: user.allowedModulesJson ? parseAllowedModules(user.allowedModulesJson) : null,
       invited: !db.select().from(authAccounts).where(eq(authAccounts.userId, user.id)).all().some((a) => Boolean(a.password)),
+      plan: resolveAccountState(user),
     },
     businesses: businessList,
     subUsers,
@@ -564,18 +587,29 @@ export async function createTenantAccount(
   const userId = crypto.randomUUID();
   const now = Date.now();
   const isoNow = new Date().toISOString();
-  const allowed = input.modules ? moduleKeys.filter((m) => m === "settings" || input.modules!.includes(m)) : [...moduleKeys];
-  const allowedJson = allowed.length === moduleKeys.length ? null : JSON.stringify(allowed);
+  // A plan other than Custom sets the limits and modules itself.
+  const planFields = planUserFields(input.plan, { trialDays: input.trialDays }, now);
+  const requested = input.modules ? moduleKeys.filter((m) => m === "settings" || input.modules!.includes(m)) : [...moduleKeys];
+  const allowedJson = "allowedModulesJson" in planFields
+    ? planFields.allowedModulesJson ?? null
+    : requested.length === moduleKeys.length ? null : JSON.stringify(requested);
+  const allowed = allowedJson ? parseAllowedModules(allowedJson) : [...moduleKeys];
+  const maxBusinesses = planFields.maxBusinesses ?? input.maxBusinesses;
+  const maxUsers = planFields.maxUsers ?? input.maxUsers;
 
   sqlite.transaction(() => {
     sqlite
       .prepare(`
         INSERT INTO user (
           id, name, email, emailVerified, createdAt, updatedAt,
-          is_super_admin, status, max_businesses, max_users, is_tenant_admin, created_by_user_id, allowed_modules_json
-        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?, ?, 1, ?, ?)
+          is_super_admin, status, max_businesses, max_users, is_tenant_admin, created_by_user_id, allowed_modules_json,
+          plan_key, trial_ends_at, account_status
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?, ?, 1, ?, ?, ?, ?, ?)
       `)
-      .run(userId, input.name, input.email, hashedPassword ? 1 : 0, now, now, input.maxBusinesses, input.maxUsers, superAdminUserId, allowedJson);
+      .run(
+        userId, input.name, input.email, hashedPassword ? 1 : 0, now, now, maxBusinesses, maxUsers, superAdminUserId, allowedJson,
+        planFields.planKey, planFields.trialEndsAt, planFields.accountStatus,
+      );
 
     if (hashedPassword) {
       sqlite
@@ -590,14 +624,24 @@ export async function createTenantAccount(
       .prepare(`INSERT OR IGNORE INTO user_settings (user_id, theme_font, theme_size) VALUES (?, 'inter', 'normal')`)
       .run(userId);
 
-    sqlite
-      .prepare(`INSERT INTO system_logs (id, level, message, user_id, created_at) VALUES (?, 'info', ?, ?, ?)`)
-      .run(
-        crypto.randomUUID(),
-        `Created account '${input.name}' (${input.email}): ${input.maxBusinesses} businesses, ${input.maxUsers} team members, modules ${allowedJson ? allowed.join(", ") : "all"}. ${input.sendInvite ? "Invite emailed" : "Password set"} by ${superAdmin.email}`,
-        superAdminUserId,
-        isoNow
-      );
+    recordAuditEvent({
+      action: "account.created",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: userId,
+      at: isoNow,
+      metadata: {
+        targetEmail: input.email,
+        name: input.name,
+        maxBusinesses,
+        maxUsers,
+        modules: allowedJson ? allowed : "all",
+        invite: input.sendInvite,
+        plan: planFields.planKey,
+        ...(planFields.trialEndsAt ? { trialEndsAt: planFields.trialEndsAt } : {}),
+      },
+    });
   })();
 
   let invite: { link: string; emailSent: boolean; emailError?: string } | undefined;
@@ -607,8 +651,10 @@ export async function createTenantAccount(
     id: userId,
     name: input.name,
     email: input.email,
-    maxBusinesses: input.maxBusinesses,
-    maxUsers: input.maxUsers,
+    maxBusinesses,
+    maxUsers,
+    plan: planFields.planKey,
+    trialEndsAt: planFields.trialEndsAt,
     status: "active" as const,
     invite,
   };
@@ -634,15 +680,14 @@ export async function resendAccountInvite(tenantUserId: string, superAdminUserId
   if (!target) throw new Error("Account not found.");
   if (userHasPassword(target.id)) throw new Error("This person has already set their password. Send a reset link instead.");
   const result = await sendAccountInvite(tenantUserId);
-  db.insert(systemLogs)
-    .values({
-      id: crypto.randomUUID(),
-      level: "info",
-      message: `Invite ${result.emailSent ? "emailed" : "link created (email failed)"} for '${target.name}' (${target.email}) by ${superAdmin.email}`,
-      userId: superAdminUserId,
-      createdAt: new Date().toISOString(),
-    })
-    .run();
+  recordAuditEventOrLog({
+    action: "account.invite_sent",
+    actorUserId: superAdminUserId,
+    actorKind: "platform_admin",
+    targetType: "user",
+    targetId: target.id,
+    metadata: { targetEmail: target.email, emailSent: result.emailSent },
+  });
   return result;
 }
 
@@ -658,18 +703,53 @@ export async function sendAccountPasswordReset(tenantUserId: string, superAdminU
   const sent = isPlatformEmailLive()
     ? await sendPasswordResetEmail({ to: target.email, userName: target.name, resetToken: token })
     : { success: false, error: EMAIL_NOT_SET_UP, actionUrl: `${getAppBaseUrl()}/reset-password?token=${encodeURIComponent(token)}` };
-  db.insert(systemLogs)
-    .values({
-      id: crypto.randomUUID(),
-      level: "info",
-      message: `Password reset link ${sent.success ? "emailed" : "created (email failed)"} for '${target.name}' (${target.email}) by ${superAdmin.email}`,
-      userId: superAdminUserId,
-      createdAt: new Date().toISOString(),
-    })
-    .run();
+  recordAuditEventOrLog({
+    action: "account.password_reset_sent",
+    actorUserId: superAdminUserId,
+    actorKind: "platform_admin",
+    targetType: "user",
+    targetId: target.id,
+    metadata: { targetEmail: target.email, emailSent: sent.success },
+  });
   return { link: sent.actionUrl, emailSent: sent.success, emailError: sent.error, kind: "reset" as const };
 }
 
+/** Account owners only: limits and modules apply to the businesses an owner holds. */
+function requireAccountOwner(tenantUserId: string) {
+  const tenant = getSystemDb().select().from(users).where(eq(users.id, tenantUserId)).get();
+  if (!tenant) throw new Error("Account holder not found.");
+  if (tenant.isSuperAdmin) throw new Error("Platform admins have no limits.");
+  if (!tenant.isTenantAdmin) throw new Error("Limits and modules apply to account owners only. This person is a team member.");
+  return tenant;
+}
+
+/** Limits and modules are set by hand only on the Custom plan; the other plans set them. */
+function requireCustomPlan(tenant: typeof users.$inferSelect) {
+  const plan = planOf(tenant.planKey);
+  if (plan.key !== "custom") throw new Error(`The ${plan.label} plan sets the limits and modules. Choose Custom to set them by hand.`);
+}
+
+/** Businesses (archived included) and distinct team members an owner holds. */
+export function getOwnerUsage(ownerUserId: string) {
+  const sqlite = getSystemSqlite();
+  const businessCount = (sqlite
+    .prepare(`SELECT COUNT(*) AS n FROM "businesses" WHERE "owner_user_id" = ? AND "status" != 'trash'`)
+    .get(ownerUserId) as { n: number }).n;
+  const teamCount = (sqlite
+    .prepare(`
+      SELECT COUNT(DISTINCT m."user_id") AS n FROM "business_memberships" m
+      JOIN "businesses" b ON b."id" = m."business_id"
+      WHERE b."owner_user_id" = ? AND b."status" != 'trash' AND m."user_id" != ?
+    `)
+    .get(ownerUserId, ownerUserId) as { n: number }).n;
+  return { businesses: businessCount, teamMembers: teamCount };
+}
+
+/**
+ * Sets an account owner's limits. A limit below what the account already uses
+ * is allowed (nothing is removed; they just can't add more) but reported in
+ * `belowUsage` and recorded in the audit event.
+ */
 export function updateTenantQuotas(
   tenantUserId: string,
   quotas: { maxBusinesses: number; maxUsers: number },
@@ -681,16 +761,19 @@ export function updateTenantQuotas(
     throw new Error("PERMISSION_DENIED: Only super-administrators can update account limits.");
   }
 
-  const tenant = db.select().from(users).where(eq(users.id, tenantUserId)).get();
-  if (!tenant) {
-    throw new Error("Account holder not found.");
-  }
+  const tenant = requireAccountOwner(tenantUserId);
+  requireCustomPlan(tenant);
 
-  const maxBusinesses = Math.max(1, Math.floor(quotas.maxBusinesses));
-  const maxUsers = Math.max(1, Math.floor(quotas.maxUsers));
+  if (!Number.isFinite(quotas.maxBusinesses) || !Number.isFinite(quotas.maxUsers)) {
+    throw new Error("Enter whole numbers for the limits.");
+  }
+  const maxBusinesses = Math.min(1000, Math.max(1, Math.floor(quotas.maxBusinesses)));
+  const maxUsers = Math.min(10000, Math.max(1, Math.floor(quotas.maxUsers)));
   const now = new Date().toISOString();
 
-  getSystemSqlite().transaction(() => {
+  const result = getSystemSqlite().transaction(() => {
+    const usage = getOwnerUsage(tenantUserId);
+    const belowUsage = usage.businesses > maxBusinesses || usage.teamMembers > maxUsers ? usage : null;
     db.update(users)
       .set({
         maxBusinesses,
@@ -700,18 +783,24 @@ export function updateTenantQuotas(
       .where(eq(users.id, tenantUserId))
       .run();
 
-    db.insert(systemLogs)
-      .values({
-        id: crypto.randomUUID(),
-        level: "info",
-        message: `Updated quotas for tenant '${tenant.name}' (${tenant.email}): max businesses = ${maxBusinesses}, max users = ${maxUsers}. Modified by ${superAdmin.email}`,
-        userId: superAdminUserId,
-        createdAt: now,
-      })
-      .run();
-  })();
+    recordAuditEvent({
+      action: "account.limits_changed",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: tenantUserId,
+      at: now,
+      metadata: {
+        targetEmail: tenant.email,
+        from: { maxBusinesses: tenant.maxBusinesses, maxUsers: tenant.maxUsers },
+        to: { maxBusinesses, maxUsers },
+        ...(belowUsage ? { belowUsage } : {}),
+      },
+    });
+    return { belowUsage };
+  }).immediate();
 
-  return { success: true, maxBusinesses, maxUsers };
+  return { success: true, maxBusinesses, maxUsers, belowUsage: result.belowUsage };
 }
 
 export function toggleTenantSuspension(
@@ -751,16 +840,16 @@ export function toggleTenantSuspension(
       db.delete(sessions).where(eq(sessions.userId, tenantUserId)).run();
     }
 
-    // 3. Record audit log
-    db.insert(systemLogs)
-      .values({
-        id: crypto.randomUUID(),
-        level: targetStatus === "suspended" ? "warn" : "info",
-        message: `Tenant account '${target.name}' (${target.email}) status changed to '${targetStatus}' by Super-Admin ${superAdmin.email}. Active sessions revoked: ${targetStatus === "suspended"}`,
-        userId: superAdminUserId,
-        createdAt: now,
-      })
-      .run();
+    // 3. Record audit event
+    recordAuditEvent({
+      action: targetStatus === "suspended" ? "account.suspended" : "account.reactivated",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: tenantUserId,
+      at: now,
+      metadata: { targetEmail: target.email, sessionsRevoked: targetStatus === "suspended" },
+    });
   })();
 
   return { success: true, newStatus: targetStatus };
@@ -812,15 +901,15 @@ export async function resetTenantPassword(
     // Revoke all existing sessions so tenant must sign in with new credentials
     db.delete(sessions).where(eq(sessions.userId, tenantUserId)).run();
 
-    db.insert(systemLogs)
-      .values({
-        id: crypto.randomUUID(),
-        level: "warn",
-        message: `Password reset for tenant '${target.name}' (${target.email}) by Super-Admin ${superAdmin.email}. Existing sessions revoked.`,
-        userId: superAdminUserId,
-        createdAt: now,
-      })
-      .run();
+    recordAuditEvent({
+      action: "account.password_reset",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: tenantUserId,
+      at: now,
+      metadata: { targetEmail: target.email, sessionsRevoked: true },
+    });
   })();
   revokeUserSignInLinks(tenantUserId);
 
@@ -872,9 +961,10 @@ export function updateTenantModules(tenantUserId: string, modules: string[], sup
   if (!superAdmin || !superAdmin.isSuperAdmin) {
     throw new Error("PERMISSION_DENIED: Only the platform admin can change module access.");
   }
-  const tenant = db.select().from(users).where(eq(users.id, tenantUserId)).get();
-  if (!tenant) throw new Error("Account not found.");
-  if (tenant.isSuperAdmin) throw new Error("The platform admin always has every module.");
+  const existing = db.select().from(users).where(eq(users.id, tenantUserId)).get();
+  if (existing?.isSuperAdmin) throw new Error("The platform admin always has every module.");
+  const tenant = requireAccountOwner(tenantUserId);
+  requireCustomPlan(tenant);
 
   const allowed = moduleKeys.filter((m) => m === "settings" || modules.includes(m));
   const stored = allowed.length === moduleKeys.length ? null : JSON.stringify(allowed);
@@ -882,41 +972,192 @@ export function updateTenantModules(tenantUserId: string, modules: string[], sup
 
   getSystemSqlite().transaction(() => {
     db.update(users).set({ allowedModulesJson: stored, updatedAt: new Date(now) }).where(eq(users.id, tenantUserId)).run();
-    db.insert(systemLogs)
-      .values({
-        id: crypto.randomUUID(),
-        level: "info",
-        message: `Module access for '${tenant.name}' (${tenant.email}) set to ${stored ? allowed.join(", ") : "all modules"} by ${superAdmin.email}`,
-        userId: superAdminUserId,
-        createdAt: now,
-      })
-      .run();
+    recordAuditEvent({
+      action: "account.modules_changed",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: tenantUserId,
+      at: now,
+      metadata: {
+        targetEmail: tenant.email,
+        from: tenant.allowedModulesJson ? parseAllowedModules(tenant.allowedModulesJson) : "all",
+        to: stored ? allowed : "all",
+      },
+    });
   })();
 
   return { success: true, allowedModules: stored ? allowed : null };
 }
 
-const superAdminVisitCache = new Map<string, number>();
-
-/** Record that the platform admin opened a tenant's business (at most once an hour per business). */
-export function recordSuperAdminBusinessVisit(businessId: string, businessName: string, superAdmin: { id: string; email: string }) {
-  const key = `${superAdmin.id}:${businessId}`;
-  const now = Date.now();
-  if ((superAdminVisitCache.get(key) ?? 0) > now - 60 * 60 * 1000) return;
-  superAdminVisitCache.set(key, now);
+/**
+ * Records that a platform admin opened a business they are not a member of:
+ * in the audit trail and in the business's own activity log, where its owner
+ * sees it. At most once per admin and business every 30 minutes, throttled in
+ * the database (so restarts and several processes don't repeat it). Opening
+ * the business never fails because of this; a failed write is logged loudly.
+ */
+export function recordSuperAdminBusinessVisit(
+  businessId: string,
+  businessName: string,
+  superAdmin: { id: string; email: string },
+  options?: { ip?: string | null; now?: number },
+) {
+  let recorded = false;
   try {
-    getSystemDb()
-      .insert(systemLogs)
-      .values({
-        id: crypto.randomUUID(),
-        level: "info",
-        message: `Platform admin ${superAdmin.email} opened business '${businessName}'`,
-        businessId,
-        userId: superAdmin.id,
-        createdAt: new Date(now).toISOString(),
-      })
-      .run();
-  } catch {
-    // Logging must never block opening the business.
+    recorded = recordAdminViewIfDue({ adminUserId: superAdmin.id, businessId, ip: options?.ip, now: options?.now });
+  } catch (error) {
+    console.error(`[audit] AUDIT_WRITE_FAILED: platform admin ${superAdmin.email} opened business '${businessName}'`, error);
+    return false;
+  }
+  if (!recorded) return false;
+  const entry = recordActivity(businessId, {
+    userId: superAdmin.id,
+    action: "viewed",
+    entityType: "platform_admin_access",
+    entityId: businessId,
+    summary: "Platform admin viewed this business",
+    details: { platformAdminEmail: superAdmin.email },
+    ipAddress: options?.ip && options.ip !== "unknown" ? options.ip : null,
+    createdAt: options?.now ? new Date(options.now).toISOString() : undefined,
+  });
+  if (!entry) {
+    console.error(`[audit] Could not add the platform admin visit to the activity log of business ${businessId}.`);
+  }
+  return true;
+}
+
+/** Suspend or reactivate one business (platform admin). */
+export function setBusinessSuspension(businessId: string, targetStatus: "active" | "suspended", superAdminUserId: string) {
+  const db = getSystemDb();
+  const superAdmin = db.select().from(users).where(eq(users.id, superAdminUserId)).get();
+  if (!superAdmin?.isSuperAdmin || superAdmin.status !== "active") {
+    throw new Error("PERMISSION_DENIED: Only the platform admin can suspend businesses.");
+  }
+  if (targetStatus !== "active" && targetStatus !== "suspended") throw new Error("Invalid business target status.");
+  const existing = db.select().from(businesses).where(eq(businesses.id, businessId)).get();
+  if (!existing || existing.status === "trash") throw new Error("Target business was not found.");
+  const now = new Date().toISOString();
+  getSystemSqlite().transaction(() => {
+    db.update(businesses).set({ status: targetStatus, updatedAt: now }).where(eq(businesses.id, businessId)).run();
+    recordAuditEvent({
+      action: targetStatus === "suspended" ? "business.suspended" : "business.reactivated",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      businessId,
+      targetType: "business",
+      targetId: businessId,
+      at: now,
+      metadata: { businessName: existing.name },
+    });
+  }).immediate();
+  return { newStatus: targetStatus };
+}
+
+// ------------------------------------------------------------------ plans and trials (system v12)
+
+function requirePlatformAdmin(superAdminUserId: string) {
+  const admin = getSystemDb().select().from(users).where(eq(users.id, superAdminUserId)).get();
+  if (!admin?.isSuperAdmin || admin.status !== "active") {
+    throw new Error("PERMISSION_DENIED: Only the platform admin can change an account's plan.");
   }
 }
+
+/** Queued background work of an account that may run again starts without waiting for the next scan. */
+function wakeAccountJobs(ownerUserId: string) {
+  const owned = getSystemDb().select({ id: businesses.id }).from(businesses).where(eq(businesses.ownerUserId, ownerUserId)).all();
+  for (const business of owned) noteJobEnqueued(business.id);
+}
+
+function planSnapshot(row: typeof users.$inferSelect) {
+  return {
+    plan: row.planKey,
+    accountStatus: row.accountStatus,
+    trialEndsAt: row.trialEndsAt,
+    maxBusinesses: row.maxBusinesses,
+    maxUsers: row.maxUsers,
+    modules: row.allowedModulesJson ? parseAllowedModules(row.allowedModulesJson) : "all",
+  };
+}
+
+/**
+ * Puts an account on a plan. Any plan but Custom sets the limits and modules
+ * (nothing already there is removed; a limit below usage only stops adding
+ * more). Custom keeps the current limits for hand editing. On a trial,
+ * `trialLastDay` (YYYY-MM-DD, Asia/Dubai, inclusive) sets or extends the end;
+ * without it the trial runs `trialDays` (default 14) from today. Changing only
+ * a trial's last day is recorded as `account.trial_changed`.
+ */
+export function updateAccountPlan(
+  tenantUserId: string,
+  input: { planKey: string; trialLastDay?: string | null; trialDays?: number | null },
+  superAdminUserId: string,
+  now: number = Date.now(),
+) {
+  requirePlatformAdmin(superAdminUserId);
+  const tenant = requireAccountOwner(tenantUserId);
+  if (!(PLAN_KEYS as readonly string[]).includes(input.planKey)) throw new Error("Choose a plan.");
+  const planKey = input.planKey as PlanKey;
+  const trialLastDay = planKey === "trial"
+    ? input.trialLastDay || (tenant.planKey === "trial" && tenant.trialEndsAt && !input.trialDays ? resolveAccountState(tenant, now).trialLastDay : null)
+    : null;
+  const fields = planUserFields(planKey, { trialLastDay, trialDays: input.trialDays, currentStatus: tenant.accountStatus }, now);
+  const iso = new Date(now).toISOString();
+  const onlyTrialDate = tenant.planKey === "trial" && planKey === "trial";
+
+  const result = getSystemSqlite().transaction(() => {
+    const usage = getOwnerUsage(tenantUserId);
+    const maxBusinesses = fields.maxBusinesses ?? tenant.maxBusinesses;
+    const maxUsers = fields.maxUsers ?? tenant.maxUsers;
+    const belowUsage = usage.businesses > maxBusinesses || usage.teamMembers > maxUsers ? usage : null;
+    getSystemDb().update(users).set({ ...fields, updatedAt: new Date(now) }).where(eq(users.id, tenantUserId)).run();
+    const after = getSystemDb().select().from(users).where(eq(users.id, tenantUserId)).get()!;
+    recordAuditEvent({
+      action: onlyTrialDate ? "account.trial_changed" : "account.plan_changed",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: tenantUserId,
+      at: iso,
+      metadata: {
+        targetEmail: tenant.email,
+        from: planSnapshot(tenant),
+        to: planSnapshot(after),
+        ...(belowUsage ? { belowUsage } : {}),
+      },
+    });
+    return { belowUsage, state: resolveAccountState(after, now) };
+  }).immediate();
+
+  if (!result.state.readOnly) wakeAccountJobs(tenantUserId);
+  return result;
+}
+
+/**
+ * Switches an account to read-only (every business of it: view, reports, PDFs
+ * and backups only) or back. Back means "trialing" on a trial and "active"
+ * otherwise; a trial whose last day has passed stays read-only until it is
+ * extended (the returned state says so).
+ */
+export function setAccountReadOnly(tenantUserId: string, readOnly: boolean, superAdminUserId: string, now: number = Date.now()) {
+  requirePlatformAdmin(superAdminUserId);
+  const tenant = requireAccountOwner(tenantUserId);
+  const accountStatus = readOnly ? "read_only" : tenant.planKey === "trial" ? "trialing" : "active";
+  const iso = new Date(now).toISOString();
+  const state = getSystemSqlite().transaction(() => {
+    getSystemDb().update(users).set({ accountStatus, updatedAt: new Date(now) }).where(eq(users.id, tenantUserId)).run();
+    recordAuditEvent({
+      action: readOnly ? "account.read_only" : "account.writable",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: tenantUserId,
+      at: iso,
+      metadata: { targetEmail: tenant.email, from: tenant.accountStatus, to: accountStatus },
+    });
+    return resolveAccountState({ ...tenant, accountStatus }, now);
+  }).immediate();
+  if (!state.readOnly) wakeAccountJobs(tenantUserId);
+  return state;
+}
+

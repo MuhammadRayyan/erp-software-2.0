@@ -107,7 +107,7 @@ export function saveOpeningBalances(
     const foreignBanks = foreignBankLedgers(sqlite, balances.map((line) => line.accountId));
     for (const line of balances) {
       if (foreignBanks.has(line.accountId) && ((line.debitMinor ?? 0) !== 0 || (line.creditMinor ?? 0) !== 0)) {
-        throw new Error(`Record the opening balance of a ${foreignBanks.get(line.accountId)} bank account as a Bank Transaction in ${foreignBanks.get(line.accountId)}.`);
+        throw new Error(`Record the opening balance of a ${foreignBanks.get(line.accountId)} bank account as a bank transaction in ${foreignBanks.get(line.accountId)}.`);
       }
     }
 
@@ -122,6 +122,7 @@ export function saveOpeningBalances(
       }
     }
     const activeLines = balances.filter((b) => (b.debitMinor ?? 0) > 0 || (b.creditMinor ?? 0) > 0);
+    assertNoControlAccountBalances(sqlite, activeLines.map((line) => line.accountId));
 
     // Calculate totals
     const totalDebit = activeLines.reduce((sum, l) => sum + (l.debitMinor || 0), 0);
@@ -182,6 +183,37 @@ export function saveOpeningBalances(
       );
     });
   })();
+}
+
+/**
+ * Accounts receivable and payable are control accounts: their balance must be
+ * the sum of open customer / supplier documents, or the aging never ties out.
+ * An opening balance there has no customer or supplier, so it is refused;
+ * opening customer and supplier balances are entered as invoices and bills.
+ */
+export function controlAccountKind(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], accountId: string): "receivable" | "payable" | null {
+  const row = sqlite.prepare(`
+    SELECT a.subtype,
+      (SELECT accounts_receivable_account_id FROM business_accounting_settings WHERE id = 'default') AS ar,
+      (SELECT accounts_payable_account_id FROM business_accounting_settings WHERE id = 'default') AS ap
+    FROM accounts a WHERE a.id = ?
+  `).get(accountId) as { subtype: string; ar: string | null; ap: string | null } | undefined;
+  if (!row) return null;
+  if (row.subtype === "accounts_receivable" || row.ar === accountId) return "receivable";
+  if (row.subtype === "accounts_payable" || row.ap === accountId) return "payable";
+  return null;
+}
+
+function assertNoControlAccountBalances(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], accountIds: string[]) {
+  for (const accountId of accountIds) {
+    const kind = controlAccountKind(sqlite, accountId);
+    if (kind === "receivable") {
+      throw new Error("Accounts receivable cannot take an opening balance. Enter what each customer owed as a sales invoice dated on or before the opening date.");
+    }
+    if (kind === "payable") {
+      throw new Error("Accounts payable cannot take an opening balance. Enter what you owed each supplier as a purchase invoice dated on or before the opening date.");
+    }
+  }
 }
 
 export const OPENING_BALANCE_EQUITY_ACCOUNT_ID = "acct-opening-balance-equity";

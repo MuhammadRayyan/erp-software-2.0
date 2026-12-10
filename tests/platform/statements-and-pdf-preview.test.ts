@@ -141,7 +141,7 @@ test("Customer & Supplier Statements, Accounting Parity & PDF Export", async (t)
     assert.equal(rangeStmt.length, 2, "Filtered statement must include opening balance row and subsequent transactions");
     assert.equal(rangeStmt[0].entry_number, "OPENING");
     assert.equal(rangeStmt[0].source_type, "opening_balance");
-    assert.equal(rangeStmt[0].description, "Balance Brought Forward");
+    assert.equal(rangeStmt[0].description, "Balance brought forward");
     assert.equal(rangeStmt[0].balanceMinor, 300_000, "Opening balance before Sep 6 must equal 5,000 - 2,000 = 3,000");
     assert.equal(rangeStmt[1].source_type, "sales_credit_note");
     assert.equal(rangeStmt[1].credit_minor, 50_000);
@@ -173,15 +173,16 @@ test("Customer & Supplier Statements, Accounting Parity & PDF Export", async (t)
         credit: r.credit_minor ? (r.credit_minor / 100).toFixed(2) : "",
         balance: (r.balanceMinor / 100).toFixed(2),
       })),
-      totalOutstanding: "AED 2,500.00",
-      aging: {
+      totalOutstanding: ["AED 2,500.00"],
+      aging: [{
+        currencyCode: "AED",
         current: "AED 0.00",
         days30: "AED 2,500.00",
         days60: "AED 0.00",
         days90: "AED 0.00",
         days90Plus: "AED 0.00",
         total: "AED 2,500.00",
-      },
+      }],
     });
     assert.ok(customerPdf.length > 500);
     assert.equal(customerPdf.subarray(0, 4).toString(), "%PDF");
@@ -292,7 +293,7 @@ test("Customer & Supplier Statements, Accounting Parity & PDF Export", async (t)
     assert.equal(rangeStmt.length, 2, "Filtered statement must include opening balance row and subsequent transactions");
     assert.equal(rangeStmt[0].entry_number, "OPENING");
     assert.equal(rangeStmt[0].source_type, "opening_balance");
-    assert.equal(rangeStmt[0].description, "Balance Brought Forward");
+    assert.equal(rangeStmt[0].description, "Balance brought forward");
     assert.equal(rangeStmt[0].balanceMinor, 600_000, "Opening balance before Sep 5 must equal 10,000 - 4,000 = 6,000");
     assert.equal(rangeStmt[1].source_type, "debit_note");
     assert.equal(rangeStmt[1].debit_minor, 100_000);
@@ -327,15 +328,16 @@ test("Customer & Supplier Statements, Accounting Parity & PDF Export", async (t)
         credit: r.credit_minor ? (r.credit_minor / 100).toFixed(2) : "",
         balance: (r.balanceMinor / 100).toFixed(2),
       })),
-      totalOutstanding: "AED 5,000.00",
-      aging: {
+      totalOutstanding: ["AED 5,000.00"],
+      aging: [{
+        currencyCode: "AED",
         current: "AED 0.00",
         days30: "AED 0.00",
         days60: "AED 5,000.00",
         days90: "AED 0.00",
         days90Plus: "AED 0.00",
         total: "AED 5,000.00",
-      },
+      }],
     });
     assert.ok(supplierPdf.length > 500);
     assert.equal(supplierPdf.subarray(0, 4).toString(), "%PDF");

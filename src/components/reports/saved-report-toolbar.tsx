@@ -6,7 +6,7 @@ import { Bookmark, BookmarkCheck, Plus, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
-import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
+import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -64,7 +64,7 @@ export function SavedReportToolbar({
 
   async function handleSave() {
     if (!name.trim()) {
-      toast.error("Please enter a name for this saved view.");
+      toast.error("Enter a name for this view.");
       return;
     }
     setSaving(true);
@@ -77,10 +77,10 @@ export function SavedReportToolbar({
     });
     setSaving(false);
     if (res.error || !res.data) {
-      toast.error(res.error || "Could not save report view.");
+      toast.error(res.error || "The view could not be saved.");
       return;
     }
-    toast.success(`Saved report view "${res.data.name}".`);
+    toast.success(`View "${res.data.name}" saved`);
     setSaveOpen(false);
     setName("");
     setDescription("");
@@ -96,7 +96,7 @@ export function SavedReportToolbar({
       toast.error(res.error);
       return;
     }
-    toast.success(`Deleted saved view "${activeView.name}".`);
+    toast.success(`View "${activeView.name}" deleted`);
     router.push(basePath);
     router.refresh();
   }
@@ -128,7 +128,7 @@ export function SavedReportToolbar({
           size="sm"
           disabled={deleting}
           onClick={handleDeleteActive}
-          title="Delete active saved view"
+          title="Delete this saved view"
           className="text-danger hover:text-danger hover:bg-danger/10"
         >
           <Trash2 className="size-3.5" />
@@ -140,11 +140,8 @@ export function SavedReportToolbar({
       </Button>
 
       <DialogRoot open={saveOpen} onOpenChange={setSaveOpen}>
-        <DialogContent className="max-w-md">
-          <DialogTitle>Save custom report view</DialogTitle>
-          <DialogDescription>
-            Save the current date range, basis, comparison periods, and filters so your team can reopen this view in one click.
-          </DialogDescription>
+        <DialogContent className="max-w-md" aria-describedby={undefined}>
+          <DialogTitle>Save view</DialogTitle>
           <div className="mt-4 space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="saved-report-name" required>View name</Label>
@@ -152,19 +149,17 @@ export function SavedReportToolbar({
                 id="saved-report-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Q4 YoY Cash Basis Comparison"
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="saved-report-desc">Description <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Label htmlFor="saved-report-desc">Description</Label>
               <Input
                 id="saved-report-desc"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Notes on filters or audience"
               />
             </div>
-            <CheckboxField checked={isShared} onCheckedChange={(checked) => setIsShared(checked === true)} label="Share this view with other users in this business" />
+            <CheckboxField checked={isShared} onCheckedChange={(checked) => setIsShared(checked === true)} label="Share with other users" />
           </div>
           <div className="mt-5 flex justify-end gap-2">
             <Button press type="button" variant="ghost" onClick={() => setSaveOpen(false)}>

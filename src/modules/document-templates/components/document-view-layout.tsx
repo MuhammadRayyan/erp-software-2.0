@@ -86,14 +86,12 @@ export function DocumentViewLayout({
           <TabsList aria-label="Document view modes" className="max-w-full overflow-x-auto no-scrollbar">
             <TabsTrigger value="document" className="gap-2">
               <FileText className="size-3.5" />
-              <span className="sm:hidden">Document</span>
-              <span className="hidden sm:inline">Document view (paper)</span>
+              <span>Document</span>
             </TabsTrigger>
             {children && (
               <TabsTrigger value="operations" className="gap-2">
                 <Layers className="size-3.5" />
-                <span className="sm:hidden">Ledger</span>
-                <span className="hidden sm:inline">Operational & ledger</span>
+                <span>Details</span>
               </TabsTrigger>
             )}
             {extraTabs.map((tab) => (
@@ -142,7 +140,7 @@ export function DocumentViewLayout({
           </div>
         </div>
       ) : (
-        /* Operational Details View */
+        /* Details view */
         <div className="space-y-6">{children}</div>
       )}
     </div>

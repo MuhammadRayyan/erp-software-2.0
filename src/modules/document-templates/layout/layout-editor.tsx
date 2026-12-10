@@ -158,7 +158,7 @@ const BLOCK_FIELDS: Record<string, { label: string; fields: Fields; defaultProps
   Totals: {
     label: "Totals",
     fields: {
-      title: { type: "text", label: "Heading bar text (optional)" },
+      title: { type: "text", label: "Heading bar text" },
       subtotalLabel: { type: "text", label: "Subtotal label" },
       taxLabel: { type: "text", label: "VAT label" },
       totalLabel: { type: "text", label: "Total label" },

@@ -125,9 +125,9 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
 
     await page.goto(`/b/${f.businessId}/sales/receipts/new`);
     await selectComboboxByIndex(page, page.getByLabel(/^Customer\*?$/), 1);
-    await expect(page.getByRole("button", { name: /Auto-Allocate FIFO/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pay oldest first" })).toBeVisible();
     await page.getByLabel(/^Amount received/).fill("140.00");
-    await page.getByRole("button", { name: /Auto-Allocate FIFO/i }).click();
+    await page.getByRole("button", { name: "Pay oldest first" }).click();
 
     await expect(page.getByText("Allocated to Invoices")).toBeVisible();
     await expect(page.locator("text=140.00").first()).toBeVisible();
@@ -294,7 +294,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
 
     // 4. Virtualized Combobox (>40 options) and DocumentLineTable checkbox onKeyDown on secondary business
     await page.goto(`/b/${f.secondaryBusinessId}/settings/custom-fields`);
-    await page.getByRole("radio", { name: /Line Item Fields/i }).click();
+    await page.getByRole("radio", { name: /Line fields/i }).click();
     await page.getByRole("button", { name: /New Custom Field/i }).first().click();
     await selectComboboxOption(page, page.locator("#custom-field-entity"), "sales_invoice_line");
     await selectComboboxOption(page, page.locator("#custom-field-type"), "checkbox");
@@ -334,7 +334,7 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await expect(saveAppearanceBtn).toBeVisible();
     await expect(saveAppearanceBtn).toBeEnabled();
     await saveAppearanceBtn.click();
-    await expect(page.getByText("Appearance saved.")).toBeVisible();
+    await expect(page.getByText("Appearance saved")).toBeVisible();
 
     // 6. Template Studio blob: PDF <object> preview loads under production CSP (object-src 'self' blob:)
     await login(page, "admin");

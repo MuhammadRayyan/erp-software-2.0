@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, KeyRound, Mail, MoreHorizontal, PauseCircle, PlayCircle } from "lucide-react";
+import { Check, Copy, Eye, KeyRound, Mail, MoreHorizontal, PauseCircle, Pencil, PlayCircle } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -21,6 +21,7 @@ import {
   resendAccountInviteAction,
   resetTenantPasswordAction,
   sendAccountPasswordResetAction,
+  setAccountReadOnlyAction,
   toggleTenantSuspensionAction,
 } from "./actions";
 
@@ -129,7 +130,7 @@ function SetPasswordDialog({
     const result = await resetTenantPasswordAction(account.id, password);
     setPending(false);
     if (result.error) return setError(result.error);
-    toast.success(`Password set for ${account.name}. They've been signed out everywhere.`);
+    toast.success(`Password set for ${account.name}. They've been signed out everywhere`);
     setPassword("");
     onOpenChange(false);
     router.refresh();
@@ -166,9 +167,17 @@ function SetPasswordDialog({
   );
 }
 
-export type AccountRef = { id: string; name: string; email: string; status: "active" | "suspended"; invited: boolean };
+export type AccountRef = {
+  id: string;
+  name: string;
+  email: string;
+  status: "active" | "suspended";
+  invited: boolean;
+  /** System v12 account status: read_only is the platform admin's switch. */
+  accountStatus: "active" | "trialing" | "read_only";
+};
 
-/** Menu for an account: email a sign-in link, set a password, suspend or reactivate. */
+/** Menu for an account: email a sign-in link, set a password, make read-only or active, suspend or reactivate. */
 export function AccountActionsMenu({ account, trigger }: { account: AccountRef; trigger?: React.ReactNode }) {
   const router = useRouter();
   const [setPasswordOpen, setSetPasswordOpen] = useState(false);
@@ -178,6 +187,21 @@ export function AccountActionsMenu({ account, trigger }: { account: AccountRef; 
   const [linkResult, setLinkResult] = useState<{ title: string; description: string; link: string } | null>(null);
   const [sending, setSending] = useState(false);
   const suspending = account.status === "active";
+  const [readOnlyOpen, setReadOnlyOpen] = useState(false);
+  const makingReadOnly = account.accountStatus !== "read_only";
+
+  async function switchReadOnly() {
+    setPending(true);
+    setError("");
+    const result = await setAccountReadOnlyAction(account.id, makingReadOnly);
+    setPending(false);
+    if (result.error) return setError(result.error);
+    if (makingReadOnly) toast.success(`${account.name} is read-only`);
+    else if (result.trialEnded) toast.warning("The trial has ended, so the account stays read-only. Set a later last day in Plan.");
+    else toast.success(`${account.name} is active`);
+    setReadOnlyOpen(false);
+    router.refresh();
+  }
 
   async function sendLink() {
     if (sending) return;
@@ -186,7 +210,7 @@ export function AccountActionsMenu({ account, trigger }: { account: AccountRef; 
     if (result.error || !result.data) return toast.error(result.error ?? "Could not send the email.");
     const label = result.data.kind === "invite" || account.invited ? "Invite" : "Reset link";
     if (result.data.emailSent) {
-      toast.success(`${label} sent to ${account.email}.`);
+      toast.success(`${label} sent to ${account.email}`);
     } else {
       setLinkResult({
         title: "Email not sent",
@@ -208,7 +232,7 @@ export function AccountActionsMenu({ account, trigger }: { account: AccountRef; 
     const result = await toggleTenantSuspensionAction(account.id, suspending ? "suspended" : "active");
     setPending(false);
     if (result.error) return setError(result.error);
-    toast.success(suspending ? `${account.name} suspended.` : `${account.name} reactivated.`);
+    toast.success(suspending ? `${account.name} suspended` : `${account.name} reactivated`);
     setConfirmOpen(false);
     router.refresh();
   }
@@ -231,6 +255,10 @@ export function AccountActionsMenu({ account, trigger }: { account: AccountRef; 
             <KeyRound className="size-4" /> Set a password
           </DropdownMenuItem>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setReadOnlyOpen(true)}>
+            {makingReadOnly ? <Eye className="size-4" /> : <Pencil className="size-4" />}
+            {makingReadOnly ? "Make read-only" : "Make active"}
+          </DropdownMenuItem>
           <DropdownMenuItem
             className={suspending ? "text-danger focus:text-danger" : undefined}
             onSelect={() => setConfirmOpen(true)}
@@ -242,6 +270,26 @@ export function AccountActionsMenu({ account, trigger }: { account: AccountRef; 
       </DropdownMenu>
 
       <SetPasswordDialog account={account} open={setPasswordOpen} onOpenChange={setSetPasswordOpen} />
+      <ConfirmDialog
+        open={readOnlyOpen}
+        onOpenChange={(next) => {
+          if (!pending) {
+            setReadOnlyOpen(next);
+            setError("");
+          }
+        }}
+        title={makingReadOnly ? `Make ${account.name} read-only?` : `Make ${account.name} active?`}
+        description={
+          makingReadOnly
+            ? "They and their team can still open their businesses, run reports and download PDFs and backups, but can't change anything."
+            : "They and their team can make changes again."
+        }
+        confirmLabel={makingReadOnly ? "Make read-only" : "Make active"}
+        tone="primary"
+        pending={pending}
+        error={error}
+        onConfirm={switchReadOnly}
+      />
       <LinkResultDialog result={linkResult} onClose={() => setLinkResult(null)} />
       <ConfirmDialog
         open={confirmOpen}

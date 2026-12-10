@@ -22,14 +22,14 @@ export function postSupplierPayment(
     realized_fx_gain_account_id: string | null;
     realized_fx_loss_account_id: string | null;
   } | undefined;
-  if (!settings?.accounts_payable_account_id) throw new Error("Accounts Payable account is not configured.");
+  if (!settings?.accounts_payable_account_id) throw new Error("Accounts payable account is not configured.");
   const bank = sqlite.prepare(`
     SELECT id FROM accounts WHERE id = ? AND is_active = 1 AND subtype IN ('bank', 'cash')
   `).get(payment.bankAccountId);
   if (!bank) throw new Error("Choose an active Bank or Cash account.");
   if (payment.realizedFxAmountMinor !== 0
     && (!settings.realized_fx_gain_account_id || !settings.realized_fx_loss_account_id)) {
-    throw new Error("Realized FX Gain/Loss accounts are not configured.");
+    throw new Error("Choose the exchange gain and loss accounts in Settings → Currencies first.");
   }
 
   const lines: JournalLineInput[] = [

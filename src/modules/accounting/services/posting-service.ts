@@ -31,6 +31,10 @@ type PostTransactionInput = {
 };
 
 function validateLines(sqlite: Database.Database, lines: JournalLineInput[]) {
+  // Every amount is zero (a 100% discount, zero prices): say so, not how journals work.
+  if (lines.every((line) => !(line.debitMinor ?? 0) && !(line.creditMinor ?? 0))) {
+    throw new Error("There is nothing to post: the document's total is zero.");
+  }
   if (lines.length < 2) throw new Error("A journal entry needs at least two lines.");
   const accountIds = [...new Set(lines.map((line) => line.accountId))];
   const placeholders = accountIds.map(() => "?").join(", ");
@@ -87,7 +91,7 @@ function validateForeignBankLines(sqlite: Database.Database, lines: JournalLineI
     if (!currency) continue;
     const amount = line.currencyAmountMinor;
     if (amount === undefined || amount === null) {
-      throw new Error(`This ${currency} bank account can only be posted through Banking, Receipts or Supplier Payments in ${currency}.`);
+      throw new Error(`This ${currency} bank account can only be used through banking, receipts or supplier payments in ${currency}.`);
     }
     if (!Number.isSafeInteger(amount)) throw new Error("Bank currency amount is invalid.");
     const direction = (line.debitMinor ?? 0) > 0 ? 1 : -1;

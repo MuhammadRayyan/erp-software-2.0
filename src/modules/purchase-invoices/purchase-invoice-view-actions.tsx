@@ -52,8 +52,8 @@ export function PurchaseInvoiceViewActions({
       broadcastLiveRefresh();
       toast.success(
         result.documentStatus === "pending_approval"
-          ? "Purchase bill submitted for approval."
-          : "Purchase bill posted to ledger.",
+          ? "Purchase invoice submitted for approval"
+          : "Purchase invoice posted",
       );
       router.refresh();
     } catch (err) {
@@ -76,21 +76,21 @@ export function PurchaseInvoiceViewActions({
       }}
       onVoid={canVoid ? {
         label: "Void",
-        description: "This retains the bill and creates a balanced reversing journal. Bills with payment allocations cannot be voided.",
+        description: "The purchase invoice is kept and its amounts are reversed. A purchase invoice with payments against it cannot be voided.",
         action: async () => {
           const result = await voidPurchaseInvoiceAction(businessId, invoiceId);
           if (result.error) throw new Error(result.error);
-          toast.success("Purchase invoice voided with a reversing journal.");
+          toast.success("Purchase invoice voided");
           router.refresh();
         }
       } : undefined}
       onDelete={documentStatus === "draft" ? {
         label: "Delete draft",
-        description: "This permanently removes the non-posting draft.",
+        description: "This permanently removes the draft.",
         action: async () => {
           const result = await deletePurchaseInvoiceAction(businessId, invoiceId);
           if (result.error) throw new Error(result.error);
-          toast.success("Draft purchase invoice deleted.");
+          toast.success("Draft purchase invoice deleted");
           router.push(`/b/${businessId}/purchases/invoices`);
         }
       } : undefined}

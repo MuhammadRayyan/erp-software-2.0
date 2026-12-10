@@ -19,7 +19,7 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
     // Fill custom invoice prefix and padding
     await page.locator('#prefix').fill('AUTOINV-');
     await page.locator('#padding').fill('5');
-    await page.getByRole('button', { name: /save all numbering sequences/i }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByText(/document numbering updated/i).first()).toBeVisible({ timeout: 10000 });
 
     // ── B. Business Profile & Branding Reactivity ───────────────────────────
@@ -100,6 +100,8 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     // Check preview PDF endpoint directly
     const previewRes = await page.request.post(`/api/businesses/${businessId}/document-templates/preview-pdf`, {
+      // State-changing API routes accept only the app's own origin (a browser fetch sends it).
+      headers: { origin: new URL(page.url()).origin },
       data: {
         documentType: 'sales-invoice',
         variant: 'modern',

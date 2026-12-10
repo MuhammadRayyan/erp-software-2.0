@@ -84,7 +84,7 @@ export function NoteDocumentViewActions({
           action: async () => {
             const result = await voidNote();
             if (result.error) throw new Error(result.error);
-            toast.success(`${config.noun} voided.`);
+            toast.success(`${config.noun} voided`);
             router.refresh();
           }
         } : undefined}
@@ -94,7 +94,7 @@ export function NoteDocumentViewActions({
           action: async () => {
             const result = await deleteDraft();
             if (result.error) throw new Error(result.error);
-            toast.success(`Draft ${lowerNoun} deleted.`);
+            toast.success(`Draft ${lowerNoun} deleted`);
             router.push(listHref);
           }
         } : undefined}

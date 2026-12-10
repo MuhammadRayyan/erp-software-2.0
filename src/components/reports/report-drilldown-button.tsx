@@ -88,16 +88,14 @@ export function ReportDrilldownButton({
       </button>
 
       <DialogRoot open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-4xl max-h-[85vh] flex flex-col">
-          <DialogTitle>{result?.title ?? "Transaction drill-down"}</DialogTitle>
-          <DialogDescription>
-            {result?.subtitle ?? "Inspecting underlying ledger postings and source vouchers."}
-          </DialogDescription>
+        <DialogContent className="max-w-4xl max-h-[85vh] flex flex-col" {...(result?.subtitle ? {} : { "aria-describedby": undefined })}>
+          <DialogTitle>{result?.title ?? "Transactions"}</DialogTitle>
+          {result?.subtitle ? <DialogDescription>{result.subtitle}</DialogDescription> : null}
 
           <div className="mt-4 flex-1 overflow-y-auto">
             {loading ? (
               <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-                <LoaderCircle className="size-4 animate-spin" /> Loading underlying transactions…
+                <LoaderCircle className="size-4 animate-spin" /> Loading transactions…
               </div>
             ) : error ? (
               <Callout tone="danger" role="alert" className="text-danger">
@@ -109,13 +107,13 @@ export function ReportDrilldownButton({
                   <thead>
                     <tr>
                       <th>Date</th>
-                      <th>Voucher</th>
+                      <th>Document</th>
                       <th>Type</th>
-                      <th>Party / ref</th>
+                      <th>Contact / reference</th>
                       <th>Description</th>
                       <th className="text-right!">{isVat ? "Net" : "Debit"}</th>
                       <th className="text-right!">{isVat ? "VAT" : "Credit"}</th>
-                      <th className="text-right!">Net impact</th>
+                      <th className="text-right!">Net</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -173,7 +171,7 @@ export function ReportDrilldownButton({
               <div className="rounded-lg border border-border bg-surface py-10 text-center">
                 <Search className="mx-auto mb-2 size-6 text-muted-foreground/60" />
                 <p className="font-medium">No transactions found</p>
-                <p className="mt-1 text-sm text-muted-foreground">No posted entries match this period and account.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Nothing was recorded for this account in this period.</p>
               </div>
             )}
           </div>

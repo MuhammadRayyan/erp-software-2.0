@@ -289,4 +289,58 @@ test("Find & Recode / Bulk Transaction Editor Engine", async (t) => {
       "Should reject recoding directly into control accounts",
     );
   });
+
+  await t.test("6. Bank transaction lines cannot change tax code (amount, VAT lock and VAT entries stay intact)", async () => {
+    const { saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
+    const bankSettings = sqlite.prepare(`
+      SELECT default_bank_account_id AS bank, default_purchase_expense_account_id AS expense
+      FROM business_accounting_settings WHERE id = 'default'
+    `).get() as { bank: string; expense: string };
+    const { ensureDefaultDemoBankAccounts } = await import("../../src/modules/banking/bank-account-service");
+    ensureDefaultDemoBankAccounts(businessId, userId);
+    const bankAccount = sqlite.prepare("SELECT id FROM bank_accounts WHERE ledger_account_id = ?").get(bankSettings.bank) as { id: string };
+    assert.ok(bankAccount, "the default bank account exists");
+    const standard = sqlite.prepare(
+      "SELECT id FROM tax_codes WHERE vat_category = 'standard' AND rate_basis_points = 500 AND direction IN ('purchases', 'both') AND is_active = 1 LIMIT 1",
+    ).get() as { id: string };
+    const transactionId = saveBankTransaction(businessId, userId, {
+      bankAccountId: bankAccount.id, date: "2026-03-10", taxDate: "2026-03-10", supplyEmirate: "", type: "money_out",
+      reference: "RECODE-BANK", description: "Spend with VAT", statementLineId: "",
+      lines: [{ accountId: bankSettings.expense, taxCodeId: standard.id, projectId: "", description: "Supplies", amount: "105.00" }],
+    }, "post");
+    const before = {
+      header: sqlite.prepare("SELECT total_minor FROM bank_transactions WHERE id = ?").get(transactionId),
+      lines: sqlite.prepare("SELECT tax_code_id, net_amount_minor, tax_amount_minor, gross_amount_minor FROM bank_transaction_lines WHERE bank_transaction_id = ?").all(transactionId),
+      tax: sqlite.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(vat_amount_minor), 0) AS vat FROM tax_entries WHERE source_id = ?").get(transactionId),
+    };
+
+    const bankLine = findRecodableLines(businessId, userId, { sourceType: "bank_transaction" }).find((line) => line.sourceId === transactionId);
+    assert.ok(bankLine, "the posted bank line is listed for recoding");
+
+    // Alone, and mixed with a sales line: both refused, and nothing in the batch changes.
+    const salesLine = findRecodableLines(businessId, userId, { sourceType: "sales_invoice" })[0];
+    for (const lines of [[bankLine], [salesLine, bankLine]]) {
+      assert.throws(
+        () => recodeSelectedLines(businessId, userId, {
+          lines: lines.map((line) => ({ lineId: line.lineId, sourceType: line.sourceType, sourceId: line.sourceId })),
+          action: { type: "taxCode", targetTaxCodeId: zeroTax.id },
+        }),
+        /Bank transactions can't be recoded to another tax code/,
+      );
+    }
+    assert.deepEqual({
+      header: sqlite.prepare("SELECT total_minor FROM bank_transactions WHERE id = ?").get(transactionId),
+      lines: sqlite.prepare("SELECT tax_code_id, net_amount_minor, tax_amount_minor, gross_amount_minor FROM bank_transaction_lines WHERE bank_transaction_id = ?").all(transactionId),
+      tax: sqlite.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(vat_amount_minor), 0) AS vat FROM tax_entries WHERE source_id = ?").get(transactionId),
+    }, before);
+
+    // Account and project recodes of bank lines still work.
+    const otherExpense = sqlite.prepare("SELECT id FROM accounts WHERE name = 'Cloud Storage Expenses'").get() as { id: string };
+    recodeSelectedLines(businessId, userId, {
+      lines: [{ lineId: bankLine.lineId, sourceType: bankLine.sourceType, sourceId: bankLine.sourceId }],
+      action: { type: "account", targetAccountId: otherExpense.id },
+    });
+    const recoded = sqlite.prepare("SELECT account_id, gross_amount_minor FROM bank_transaction_lines WHERE bank_transaction_id = ?").get(transactionId) as { account_id: string; gross_amount_minor: number };
+    assert.deepEqual(recoded, { account_id: otherExpense.id, gross_amount_minor: 10_500 });
+  });
 });

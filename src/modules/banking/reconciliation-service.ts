@@ -22,8 +22,8 @@ export function startReconciliation(
   const { sqlite } = getBusinessDb(businessId, userId);
   const account = sqlite.prepare("SELECT id, is_cash_account FROM bank_accounts WHERE id = ? AND is_active = 1")
     .get(bankAccountId) as { id: string; is_cash_account: number } | undefined;
-  if (!account) throw new Error("Bank Account not found or inactive.");
-  if (account.is_cash_account) throw new Error("Statement reconciliation is not available for Cash accounts.");
+  if (!account) throw new Error("Bank account not found or inactive.");
+  if (account.is_cash_account) throw new Error("Cash accounts can’t be reconciled.");
   const id = randomUUID();
   const now = new Date().toISOString();
   sqlite.prepare(`
@@ -144,7 +144,7 @@ export function completeReconciliation(
     const snapshot = getReconciliationSnapshot(businessId, userId, reconciliationId, bankAccountId);
     if (!snapshot) throw new Error("Reconciliation not found.");
     if (snapshot.reconciliation.status !== "draft") throw new Error("Only a draft reconciliation can be completed.");
-    if (snapshot.differenceMinor !== 0) throw new Error("Reconciliation can only be completed when Difference is zero.");
+    if (snapshot.differenceMinor !== 0) throw new Error("The reconciliation can only be completed when the difference is zero.");
     const now = new Date().toISOString();
     const insert = context.sqlite.prepare(`
       INSERT OR IGNORE INTO bank_reconciliation_items (

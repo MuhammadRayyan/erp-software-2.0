@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { actionErrorMessage } from "@/lib/action-result";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { generateDocumentPdf } from "@/modules/document-templates/pdf-service";
@@ -40,7 +41,7 @@ export async function GET(
     });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "PDF generation failed" },
+      { error: actionErrorMessage(error, "PDF generation failed") },
       { status: error instanceof Error && error.message.includes("not found") ? 404 : 500 }
     );
   }

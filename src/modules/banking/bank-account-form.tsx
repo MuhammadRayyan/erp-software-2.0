@@ -69,7 +69,7 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
         <p className="text-xs text-muted-foreground">{currencyLocked
           ? "The currency cannot change once the account has transactions."
           : currencyCode && currencyCode !== baseCurrency
-            ? `Amounts are kept in ${currencyCode}; the ledger stays in ${baseCurrency}.`
+            ? `Kept in ${currencyCode} and converted to ${baseCurrency} for reports.`
             : "Fixed once the account has transactions."}</p>
         <FieldError name="currencyCode" message={errors.currencyCode?.message} /></div>
     </div></section>

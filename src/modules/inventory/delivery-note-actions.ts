@@ -5,7 +5,7 @@ import { deleteDeliveryNote, saveDeliveryNote, voidDeliveryNote, type InventoryD
 import { saveStockDocumentAction, stockDocumentCommandAction } from "@/modules/documents/engine/document-action-helpers";
 
 const target = (businessId: string) => ({
-  label: "Delivery Note",
+  label: "delivery note",
   basePath: `/b/${businessId}/sales/delivery-notes`,
   schema: deliveryNoteInputSchema,
 });

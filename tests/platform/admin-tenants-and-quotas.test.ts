@@ -152,8 +152,7 @@ test("Admin Control Panel, Tenant Lifecycle, Quotas & Safety Safeguards Suite", 
         currency: "AED",
         financialYearStartMonth: 1,
       },
-      testTenantId,
-      { enforceQuota: true }
+      testTenantId
     );
     assert.ok(b1.id);
 
@@ -169,8 +168,7 @@ test("Admin Control Panel, Tenant Lifecycle, Quotas & Safety Safeguards Suite", 
         currency: "AED",
         financialYearStartMonth: 1,
       },
-      testTenantId,
-      { enforceQuota: true }
+      testTenantId
     );
     assert.ok(b2.id);
 
@@ -184,8 +182,7 @@ test("Admin Control Panel, Tenant Lifecycle, Quotas & Safety Safeguards Suite", 
             currency: "AED",
             financialYearStartMonth: 1,
           },
-          testTenantId,
-          { enforceQuota: true }
+          testTenantId
         );
       },
       /reached your limit of/,
@@ -201,8 +198,7 @@ test("Admin Control Panel, Tenant Lifecycle, Quotas & Safety Safeguards Suite", 
           currency: "USD",
           financialYearStartMonth: 1,
         },
-        superAdminId,
-        { enforceQuota: true }
+        superAdminId
       );
     });
   });
@@ -222,8 +218,7 @@ test("Admin Control Panel, Tenant Lifecycle, Quotas & Safety Safeguards Suite", 
           currency: "AED",
           financialYearStartMonth: 1,
         },
-        testTenantId,
-        { enforceQuota: true }
+        testTenantId
       );
     });
   });

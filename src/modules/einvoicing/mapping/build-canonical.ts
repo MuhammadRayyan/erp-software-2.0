@@ -10,7 +10,9 @@ import {
   type CanonicalVatBreakdown,
   type DocumentTypeCode,
 } from "@/modules/einvoicing/domain/canonical";
+import { cleanIdentifier, cleanMultilineText, cleanText, truncateText } from "@/modules/einvoicing/domain/text";
 import type { EInvoiceSettings } from "@/modules/einvoicing/settings-service";
+import { printedBankDetails } from "@/modules/document-templates/bank-details";
 import type { VatCategory } from "@/modules/tax/uae-vat-config";
 import { readBuyerParty, readSellerParty } from "./parties";
 
@@ -27,14 +29,18 @@ export type BuildContext = {
   /** Stored header totals, for the consistency check. */
   storedTotals: { subtotalMinor: number; taxMinor: number; totalMinor: number };
   transactionFlagsJson: string | null;
+  /** The draft reference the document had before posting (D1); never the fiscal number. */
+  draftNumber: string | null;
+  /** Credit notes: e-invoice status of the corrected invoice (null when it has none). */
+  precedingEInvoiceStatus: string | null;
 };
 
 type HeaderRow = {
   id: string; number: string; customer_id: string; issue_date: string; tax_date: string; due_date: string | null;
   reference: string | null; currency_code: string; exchange_rate_to_base: string; document_status: string;
   subtotal_minor: number; tax_minor: number; total_minor: number; amounts_include_tax: number; calculation_version: number;
-  terms: string | null; einvoice_transaction_flags_json: string | null;
-  payment_means_code?: string | null; payment_bank_account_id?: string | null;
+  terms: string | null; einvoice_transaction_flags_json: string | null; draft_number: string | null;
+  payment_means_code?: string | null; payment_bank_account_id?: string | null; subject?: string | null;
   einvoice_reason_code?: string | null; reason?: string | null; source_invoice_id?: string | null;
 };
 
@@ -57,14 +63,14 @@ function readHeader(sqlite: Database.Database, sourceType: EInvoiceSourceType, s
     return sqlite.prepare(`
       SELECT id, invoice_number AS number, customer_id, invoice_date AS issue_date, tax_date, due_date, reference, currency_code,
         exchange_rate_to_base, document_status, subtotal_minor, tax_minor, total_minor, amounts_include_tax, calculation_version,
-        terms, einvoice_transaction_flags_json, payment_means_code, payment_bank_account_id
+        terms, einvoice_transaction_flags_json, payment_means_code, payment_bank_account_id, subject, draft_number
       FROM sales_invoices WHERE id = ?
     `).get(sourceId) as HeaderRow | undefined;
   }
   return sqlite.prepare(`
     SELECT id, credit_note_number AS number, customer_id, date AS issue_date, tax_date, NULL AS due_date, reference, currency_code,
       exchange_rate_to_base, document_status, subtotal_minor, tax_minor, total_minor, amounts_include_tax, calculation_version,
-      terms, einvoice_transaction_flags_json, einvoice_reason_code, reason, source_invoice_id
+      terms, einvoice_transaction_flags_json, einvoice_reason_code, reason, source_invoice_id, draft_number
     FROM sales_credit_notes WHERE id = ?
   `).get(sourceId) as HeaderRow | undefined;
 }
@@ -108,14 +114,16 @@ export function linePricing(line: Pick<LineRow, "quantity_micros" | "unit_price_
   return { netPrice, allowanceMinor: allowanceMinor.toNumber() };
 }
 
+/** IBT-153: the item's name, else the first non-blank line of the description (at most 200 characters). */
 function itemName(line: LineRow) {
-  return (line.item_name?.trim() || line.description.split(/\r?\n/)[0]?.trim() || "").slice(0, 200);
+  const firstLine = (line.description ?? "").split(/\r?\n/).map((part) => cleanText(part)).find(Boolean);
+  return truncateText(cleanText(line.item_name) ?? firstLine ?? "", 200);
 }
 
 function vatOf(line: LineRow) {
   const category = pintVatCategory(line.vat_category);
   const rated = category === "S" || category === "Z" || category === "AE";
-  const exemptionReasonCode = category === "E" ? line.exemption_reason_code ?? null : null;
+  const exemptionReasonCode = category === "E" ? cleanIdentifier(line.exemption_reason_code) : null;
   return {
     category: category ?? "O",
     rate: rated ? new Decimal(line.rate_basis_points ?? 0).div(100).toFixed(2) : null,
@@ -160,8 +168,8 @@ export function buildCanonicalDocument(
       id: String(index + 1),
       sourceLineId: row.id,
       quantity: storedQuantityToDecimal(row.quantity_micros),
-      unitCode: row.unece_code ?? null,
-      unitLabel: row.unit_code ?? row.unit_name ?? null,
+      unitCode: cleanIdentifier(row.unece_code),
+      unitLabel: cleanText(row.unit_code) ?? cleanText(row.unit_name),
       netAmount: amount(before.net),
       netPrice,
       grossPrice: netPrice,
@@ -169,11 +177,11 @@ export function buildCanonicalDocument(
       allowance: allowanceMinor > 0 ? { amount: amount(allowanceMinor), reasonCode: "95", reason: "Discount" } : null,
       item: {
         name: itemName(row),
-        description: row.description.trim(),
-        sellerItemId: row.item_sku?.trim() || null,
+        description: cleanMultilineText(row.description) ?? "",
+        sellerItemId: cleanText(row.item_sku),
         type: itemType,
-        hsCode: itemType === "G" || itemType === "B" ? row.hs_code?.trim() || null : null,
-        serviceAccountingCode: itemType === "S" || itemType === "B" ? row.service_accounting_code?.trim() || null : null,
+        hsCode: itemType === "G" || itemType === "B" ? cleanIdentifier(row.hs_code) : null,
+        serviceAccountingCode: itemType === "S" || itemType === "B" ? cleanIdentifier(row.service_accounting_code) : null,
         itemId: row.item_id,
       },
       vat,
@@ -223,17 +231,19 @@ export function buildCanonicalDocument(
 
   let payment: CanonicalDocument["payment"] = null;
   if (isInvoice) {
-    const meansCode = header.payment_means_code || input.settings.defaultPaymentMeansCode || null;
-    const bankAccountId = header.payment_bank_account_id || input.settings.defaultPaymentBankAccountId || null;
-    const bank = bankAccountId
-      ? sqlite.prepare("SELECT name, iban FROM bank_accounts WHERE id = ?").get(bankAccountId) as { name: string; iban: string | null } | undefined
-      : undefined;
+    const meansCode = cleanIdentifier(header.payment_means_code) ?? cleanIdentifier(input.settings.defaultPaymentMeansCode);
     if (meansCode) {
+      // The bank account the PDF prints (Banking → Accounts, v68): the invoice's
+      // payment account, else the e-invoicing default, else the main bank
+      // account; the account holder is the seller's legal name. IBT-084 is the
+      // payee account for credit transfers (ibr-192-ae).
+      const bank = meansCode === "30" ? printedBankDetails(sqlite, "sales-invoice", header.id, seller.legalName) : undefined;
+      const iban = bank?.iban?.replace(/\s+/g, "") || null;
       payment = {
         meansCode,
-        // IBT-084 is the payee account for credit transfers (ibr-192-ae).
-        accountId: meansCode === "30" ? bank?.iban?.replace(/\s+/g, "") || null : null,
-        accountName: meansCode === "30" && bank?.iban ? bank.name : null,
+        accountId: iban,
+        accountName: iban ? seller.legalName || null : null,
+        financialInstitutionId: iban ? cleanIdentifier(bank?.swiftBic) : null,
       };
     }
   }
@@ -243,10 +253,12 @@ export function buildCanonicalDocument(
     const preceding = header.source_invoice_id
       ? sqlite.prepare("SELECT id, invoice_number, invoice_date FROM sales_invoices WHERE id = ?").get(header.source_invoice_id) as { id: string; invoice_number: string; invoice_date: string } | undefined
       : undefined;
+    const reasonCode = cleanIdentifier(header.einvoice_reason_code);
     creditNote = {
-      reasonCode: header.einvoice_reason_code || null,
-      reasonText: header.reason?.trim() || null,
-      precedingInvoice: preceding ? { id: preceding.id, number: preceding.invoice_number, issueDate: preceding.invoice_date } : null,
+      reasonCode,
+      reasonText: cleanText(header.reason),
+      // A volume discount (VD) spans invoices: the preceding invoice MUST NOT be given (ibr-055-ae).
+      precedingInvoice: preceding && reasonCode !== "VD" ? { id: preceding.id, number: preceding.invoice_number, issueDate: preceding.invoice_date } : null,
     };
   }
 
@@ -255,7 +267,7 @@ export function buildCanonicalDocument(
     specificationVersion: input.settings.specificationVersion,
     documentKind: isInvoice ? "invoice" : "credit_note",
     typeCode,
-    number: header.number,
+    number: cleanIdentifier(header.number) ?? "",
     uuid: input.uuid,
     issueDate: header.issue_date,
     vatPointDate: isInvoice && header.tax_date && header.tax_date < header.issue_date ? header.tax_date : null,
@@ -265,12 +277,13 @@ export function buildCanonicalDocument(
     fx: null,
     transactionFlags: transactionFlagString(parseTransactionFlags(header.einvoice_transaction_flags_json)),
     buyerReference,
-    orderReference: header.reference?.trim() || null,
-    note: null,
+    orderReference: cleanText(header.reference),
+    // IBT-022 (at most one note, ibr-sr-51): the invoice subject, or the credit note's reason text.
+    note: isInvoice ? cleanText(header.subject) : creditNote?.reasonText ?? null,
     seller,
     buyer,
     payment,
-    paymentTerms: header.terms?.trim() || null,
+    paymentTerms: cleanMultilineText(header.terms),
     creditNote,
     vatBreakdown,
     ...(allowances.length ? { allowances } : {}),
@@ -301,6 +314,10 @@ export function buildCanonicalDocument(
       calculationVersion: header.calculation_version,
       storedTotals: { subtotalMinor: header.subtotal_minor, taxMinor: header.tax_minor, totalMinor: header.total_minor },
       transactionFlagsJson: header.einvoice_transaction_flags_json,
+      draftNumber: cleanIdentifier(header.draft_number),
+      precedingEInvoiceStatus: !isInvoice && header.source_invoice_id
+        ? (sqlite.prepare("SELECT status FROM einvoice_documents WHERE source_type = 'sales_invoice' AND source_id = ?").get(header.source_invoice_id) as { status: string } | undefined)?.status ?? null
+        : null,
     },
   };
 }

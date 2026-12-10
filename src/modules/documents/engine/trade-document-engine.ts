@@ -1,3 +1,4 @@
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { documentSectionColumns } from "@/modules/document-sections/sections";
 import { addDaysIso } from "@/core/dates";
 import { assignLineUnitsSql, type LineTable } from "@/modules/units-of-measure/line-units";
@@ -340,6 +341,7 @@ export function saveTradeDocument(
       finalStatus = nextStatus(config, null, effectiveIntent);
       // A draft gets a draft reference; the number is assigned when it is issued.
       const issuedNow = finalStatus === config.statuses.open;
+      assertDocumentCapacity(businessId, sqlite, config.table);
       number = allocateDocumentNumber(sqlite, config.numbering, issuedNow);
       if (config.approval && finalStatus === config.statuses.open) assertMutationPermission(businessId, userId, config.module, "approve");
       if (resolvedSourceId) assertSourceLinkable(sqlite, config, resolvedSourceId);
@@ -581,6 +583,8 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
   config.assertRevisable?.(sqlite, sourceDocumentId);
   const linked = config.liveDownstream?.(sqlite, sourceDocumentId);
   if (linked) throw new Error(`${label(config)} ${number} is linked to ${linked}. Cancel or delete it before creating a revision.`);
+  // A revision is a new row of the same type: it counts toward the plan's cap.
+  assertDocumentCapacity(businessId, sqlite, config.table);
   const newId = createDocumentRevision(sqlite, config.revision, userId, sourceDocumentId);
   const documentType = config.entityType.replace(/_/g, "-");
   recordDocumentTemplateInTransaction(sqlite, documentType, newId, [{ documentType, documentId: sourceDocumentId }]);

@@ -15,13 +15,13 @@ import {
   authAccounts,
   businesses,
   memberships,
-  sessions,
   users,
   userSettings,
   verifications,
 } from "@/core/db/system-schema";
 import { getSystemDb, getSystemSqlite } from "@/core/db/system";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { recordAuditEvent, recordAuditEventOrLog, withAuditEvent } from "@/core/admin/audit-service";
 import {
   createPasswordResetToken,
   generateInvitationLink,
@@ -89,7 +89,8 @@ export function listBusinessUsers(businessId: string, adminUserId: string) {
   return rows.map(({ user, membership }) => {
     let invitationStatus: UserInvitationStatus = "registered";
 
-    if (user.status === "suspended") {
+    // Suspended account-wide by the platform admin, or here by a business admin.
+    if (user.status === "suspended" || membership.status === "suspended") {
       invitationStatus = "suspended";
     } else if (!user.emailVerified || userIdsWithPendingInvite.has(user.id) || !userIdsWithAccountPassword.has(user.id)) {
       invitationStatus = "invited";
@@ -191,10 +192,15 @@ function resolveExtraBusinessIds(businessId: string, adminUserId: string, reques
   return extra;
 }
 
-function assertInvitableUser(target: { isSuperAdmin: boolean } | undefined, adminUserId: string) {
-  if (!target?.isSuperAdmin) return;
+/** Platform admins are never added to a business by a business admin. */
+function isInvitableUser(target: { isSuperAdmin: boolean } | undefined, adminUserId: string) {
+  if (!target?.isSuperAdmin) return true;
   const caller = getSystemDb().select({ isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, adminUserId)).get();
-  if (!caller?.isSuperAdmin) throw new Error("This email address can't be added to a business.");
+  return Boolean(caller?.isSuperAdmin);
+}
+
+function assertInvitableUser(target: { isSuperAdmin: boolean } | undefined, adminUserId: string) {
+  if (!isInvitableUser(target, adminUserId)) throw new Error("This email address can't be added to a business.");
 }
 
 function checkUserQuota(businessId: string, adminUserId: string, targetUserId: string) {
@@ -274,13 +280,37 @@ export async function inviteBusinessUser(
 
   let user = db.select().from(users).where(eq(users.email, normalized)).get();
   const userExisted = Boolean(user);
-  assertInvitableUser(user, adminUserId);
+  const business = db.select().from(businesses).where(eq(businesses.id, businessId)).get();
+  const signInUrl = `${getAppBaseUrl()}/login?redirect=${encodeURIComponent(`/b/${businessId}/overview`)}`;
 
+  const invitable = isInvitableUser(user, adminUserId);
   // If user does not exist, check quota with placeholder or create user record
-  const targetUserId = user ? user.id : randomUUID();
+  const targetUserId = user && invitable ? user.id : randomUUID();
 
-  // Enforce sub-user quota
+  // Enforce sub-user quota (before anything else, so a full team answers the same for every email)
   checkUserQuota(businessId, adminUserId, targetUserId);
+
+  // The reply never says whether the email already had an account (or is a
+  // platform admin's): every case returns the same shape. A platform admin's
+  // email is quietly not added; the attempt is kept in the audit trail.
+  if (!invitable) {
+    recordAuditEvent({
+      action: "member.invited",
+      actorUserId: adminUserId,
+      businessId,
+      targetType: "user",
+      targetId: user?.id ?? null,
+      metadata: { targetEmail: normalized, role, refused: "platform_admin" },
+    });
+    return {
+      // Same shape as a real invite; this id is never stored.
+      userId: targetUserId,
+      email: normalized,
+      status: "invited" as const,
+      inviteUrl: shouldSendEmail ? undefined : signInUrl,
+      emailDelivery: { success: true } as { success: boolean; error?: string },
+    };
+  }
 
   if (!user) {
     const defaultName = normalized.split("@")[0] || "Team Member";
@@ -343,6 +373,7 @@ export async function inviteBusinessUser(
     db.insert(memberships)
       .values({ id: membershipId, businessId, userId: memberUserId, role, modulesJson, requiresApproval, createdAt: grantedAt })
       .run();
+    const grantedExtra: string[] = [];
     for (const extraId of extraBusinessIds) {
       const already = db
         .select({ id: memberships.id })
@@ -353,8 +384,17 @@ export async function inviteBusinessUser(
       db.insert(memberships)
         .values({ id: randomUUID(), businessId: extraId, userId: memberUserId, role, modulesJson, requiresApproval, createdAt: grantedAt })
         .run();
+      grantedExtra.push(extraId);
     }
-  })();
+    recordAuditEvent({
+      action: "member.invited",
+      actorUserId: adminUserId,
+      businessId,
+      targetType: "user",
+      targetId: memberUserId,
+      metadata: { targetEmail: normalized, role, modules: safeModules, alsoBusinessIds: grantedExtra, newAccount: !userExisted },
+    });
+  }).immediate();
   for (const extraId of extraBusinessIds) {
     recordActivity(extraId, {
       userId: adminUserId,
@@ -367,7 +407,6 @@ export async function inviteBusinessUser(
     });
   }
 
-  const business = db.select().from(businesses).where(eq(businesses.id, businessId)).get();
   const adminUser = db.select().from(users).where(eq(users.id, adminUserId)).get();
   const businessName = business?.name || "Business Workspace";
 
@@ -379,9 +418,10 @@ export async function inviteBusinessUser(
   let emailDeliveryResult: { success: boolean; error?: string } = { success: true };
 
   if (isRegistered) {
-    // Already registered in the platform: workspace overview URL
-    inviteUrl = `${getAppBaseUrl()}/b/${businessId}/overview`;
-    if (shouldSendEmail) {
+    // Already registered: they sign in as usual. The link mode gets the sign-in
+    // link, so the reply looks like any other invite.
+    inviteUrl = shouldSendEmail ? undefined : signInUrl;
+    if (shouldSendEmail || !inviteUrl) {
       const emailRes = await sendAccessGrantedEmail({
         to: user.email,
         userName: user.name,
@@ -389,15 +429,17 @@ export async function inviteBusinessUser(
         businessName,
         role: role === "administrator" ? "Administrator" : "Standard User",
       });
-      emailDeliveryResult = { success: emailRes.success, error: emailRes.error };
+      emailDeliveryResult = emailRes.error ? { success: emailRes.success, error: emailRes.error } : { success: emailRes.success };
     }
   } else {
     // New or unverified user: generate setup invitation link
     const generatedUrl = generateInvitationLink(user.id, businessId, user.email);
-    // Only hand the setup link back to the admin for accounts this business manages.
-    inviteUrl =
-      !userExisted || canIssueDirectCredentialLink(businessId, adminUserId, user.id) ? generatedUrl : undefined;
-    if (shouldSendEmail || !inviteUrl) {
+    // A setup link goes back to the admin only in link mode, and only for
+    // accounts this business manages; anyone else gets it by email and the
+    // admin gets the sign-in link (same reply shape either way).
+    const issuable = !userExisted || canIssueDirectCredentialLink(businessId, adminUserId, user.id);
+    inviteUrl = shouldSendEmail ? undefined : issuable ? generatedUrl : signInUrl;
+    if (shouldSendEmail || !issuable) {
       const token = (generatedUrl.match(/token=([a-f0-9]+)/) || [])[1];
       const emailRes = await sendInvitationEmail({
         to: user.email,
@@ -406,7 +448,7 @@ export async function inviteBusinessUser(
         inviterName: adminUser?.name || "Your team administrator",
         inviteToken: token,
       });
-      emailDeliveryResult = { success: emailRes.success, error: emailRes.error };
+      emailDeliveryResult = emailRes.error ? { success: emailRes.success, error: emailRes.error } : { success: emailRes.success };
     }
   }
 
@@ -416,17 +458,12 @@ export async function inviteBusinessUser(
     entityType: "user_access",
     entityId: user.id,
     entityNumber: user.name,
-    summary: isRegistered
-      ? `Added registered team member ${user.name} (${user.email}) as ${role}`
-      : shouldSendEmail
-        ? `Sent invitation to ${user.email} as ${role} with link`
-        : `Created invitation link for ${user.email} as ${role}`,
+    summary: shouldSendEmail ? `Invited ${user.email} as ${role}` : `Created an invite link for ${user.email} as ${role}`,
     details: {
       targetUserId: user.id,
       targetEmail: user.email,
       role,
       modules: safeModules,
-      isRegistered,
       emailDispatched: shouldSendEmail,
     },
   });
@@ -434,10 +471,11 @@ export async function inviteBusinessUser(
   return {
     userId: user.id,
     email: user.email,
-    name: user.name,
-    status: isRegistered ? ("registered" as const) : ("invited" as const),
+    status: "invited" as const,
     inviteUrl,
-    emailDelivery: emailDeliveryResult,
+    // In link mode the admin asked for a link, not an email: any email sent to
+    // an account elsewhere is a side effect and not reported.
+    emailDelivery: shouldSendEmail ? emailDeliveryResult : { success: true },
   };
 }
 
@@ -451,16 +489,15 @@ export async function resendInvitation(businessId: string, adminUserId: string, 
   const db = getSystemDb();
   const target = db.select().from(users).where(eq(users.id, targetUserId)).get();
   if (!target) throw new Error("User account was not found.");
-  if (target.status === "suspended") {
-    throw new Error("Cannot resend invitation to a suspended account. Reactivate the user first.");
-  }
-
   const membership = db
     .select()
     .from(memberships)
     .where(and(eq(memberships.businessId, businessId), eq(memberships.userId, targetUserId)))
     .get();
   if (!membership) throw new Error("User is not a member of this business.");
+  if (target.status === "suspended" || membership.status === "suspended") {
+    throw new Error("Cannot resend invitation to a suspended account. Reactivate the user first.");
+  }
 
   const existingAccount = db.select().from(authAccounts).where(eq(authAccounts.userId, target.id)).get();
   const isRegistered = Boolean(target.emailVerified && existingAccount?.password);
@@ -491,6 +528,14 @@ export async function resendInvitation(businessId: string, adminUserId: string, 
     summary: `Resent invitation email to ${target.email}`,
     details: { targetUserId: target.id, targetEmail: target.email },
   });
+  recordAuditEventOrLog({
+    action: "member.invite_resent",
+    actorUserId: adminUserId,
+    businessId,
+    targetType: "user",
+    targetId: target.id,
+    metadata: { targetEmail: target.email, emailSent: emailRes.success },
+  });
 
   return {
     success: true,
@@ -508,16 +553,15 @@ export function createInvitationLinkForUser(businessId: string, adminUserId: str
   const db = getSystemDb();
   const target = db.select().from(users).where(eq(users.id, targetUserId)).get();
   if (!target) throw new Error("User account was not found.");
-  if (target.status === "suspended") {
-    throw new Error("Cannot create invitation link for a suspended account. Reactivate the user first.");
-  }
-
   const membership = db
     .select()
     .from(memberships)
     .where(and(eq(memberships.businessId, businessId), eq(memberships.userId, targetUserId)))
     .get();
   if (!membership) throw new Error("User is not a member of this business.");
+  if (target.status === "suspended" || membership.status === "suspended") {
+    throw new Error("Cannot create invitation link for a suspended account. Reactivate the user first.");
+  }
 
   const existingAccount = db.select().from(authAccounts).where(eq(authAccounts.userId, target.id)).get();
   const isRegistered = Boolean(target.emailVerified && existingAccount?.password);
@@ -526,7 +570,10 @@ export function createInvitationLinkForUser(businessId: string, adminUserId: str
   }
   if (!canIssueDirectCredentialLink(businessId, adminUserId, target.id)) throw new Error(DIRECT_LINK_DENIED);
 
-  const inviteUrl = generateInvitationLink(target.id, businessId, target.email);
+  const inviteUrl = withAuditEvent(
+    { action: "member.invite_link_created", actorUserId: adminUserId, businessId, targetType: "user", targetId: target.id, metadata: { targetEmail: target.email } },
+    () => generateInvitationLink(target.id, businessId, target.email),
+  );
 
   recordActivity(businessId, {
     userId: adminUserId,
@@ -569,7 +616,7 @@ export async function sendPasswordResetForUser(businessId: string, adminUserId: 
   if (target.isSuperAdmin && !caller?.isSuperAdmin) {
     throw new Error("Cannot issue password reset for a Super-Administrator account.");
   }
-  if (target.status === "suspended") {
+  if (target.status === "suspended" || membership.status === "suspended") {
     throw new Error("Cannot send password reset to a suspended account. Reactivate the user first.");
   }
 
@@ -589,6 +636,14 @@ export async function sendPasswordResetForUser(businessId: string, adminUserId: 
     entityNumber: target.email,
     summary: `Sent password reset email to ${target.email}`,
     details: { targetUserId: target.id, targetEmail: target.email },
+  });
+  recordAuditEventOrLog({
+    action: "member.password_reset_sent",
+    actorUserId: adminUserId,
+    businessId,
+    targetType: "user",
+    targetId: target.id,
+    metadata: { targetEmail: target.email, emailSent: emailRes.success },
   });
 
   return {
@@ -623,12 +678,15 @@ export function createPasswordResetLinkForUser(businessId: string, adminUserId: 
   if (target.isSuperAdmin && !caller?.isSuperAdmin) {
     throw new Error("Cannot generate password reset link for a Super-Administrator account.");
   }
-  if (target.status === "suspended") {
+  if (target.status === "suspended" || membership.status === "suspended") {
     throw new Error("Cannot create password reset link for a suspended account. Reactivate the user first.");
   }
   if (!canIssueDirectCredentialLink(businessId, adminUserId, target.id)) throw new Error(DIRECT_LINK_DENIED);
 
-  const { link } = generatePasswordResetLink(target.email, businessId);
+  const { link } = withAuditEvent(
+    { action: "member.password_reset_link_created", actorUserId: adminUserId, businessId, targetType: "user", targetId: target.id, metadata: { targetEmail: target.email } },
+    () => generatePasswordResetLink(target.email, businessId),
+  );
 
   recordActivity(businessId, {
     userId: adminUserId,
@@ -648,7 +706,12 @@ export function createPasswordResetLinkForUser(businessId: string, adminUserId: 
 
 
 /**
- * Suspend or reactivate user access to the workspace.
+ * Suspend or reactivate a team member. This is a business-level suspension: it
+ * applies to their membership in this business and in the account's other
+ * businesses (same owner) that the caller administers — the same reach the
+ * Users page has always shown. Their account itself (sign-in, other accounts'
+ * businesses) is untouched: account-wide suspension belongs to the platform
+ * admin, and a business admin can never lift it.
  */
 export function toggleUserSuspension(
   businessId: string,
@@ -656,7 +719,9 @@ export function toggleUserSuspension(
   targetUserId: string,
   status: "active" | "suspended"
 ) {
-  requireBusinessAdministratorAccess(businessId, adminUserId);
+  // Suspending someone takes access away, so it works on a read-only account too; reactivating does not.
+  requireBusinessAdministratorAccess(businessId, adminUserId, { allowReadOnly: status === "suspended" });
+  if (status !== "active" && status !== "suspended") throw new Error("Invalid status.");
 
   if (targetUserId === adminUserId) {
     throw new Error("You cannot suspend your own administrator account.");
@@ -672,7 +737,7 @@ export function toggleUserSuspension(
 
   const caller = db.select({ isSuperAdmin: users.isSuperAdmin }).from(users).where(eq(users.id, adminUserId)).get();
   const currentBusiness = db.select().from(businesses).where(eq(businesses.id, businessId)).get();
-  if (targetUserId === currentBusiness?.ownerUserId && !caller?.isSuperAdmin) {
+  if (targetUserId === currentBusiness?.ownerUserId) {
     throw new Error("The business workspace owner cannot be suspended.");
   }
 
@@ -681,52 +746,69 @@ export function toggleUserSuspension(
   if (target.isSuperAdmin && !caller?.isSuperAdmin) {
     throw new Error("Super-Administrator accounts cannot be suspended from a business workspace.");
   }
-  // Suspension is account-wide; another account's owner can only be removed from this business.
-  if (target.isTenantAdmin && !caller?.isSuperAdmin) {
-    throw new Error("This person owns their own account. Remove them from this business instead.");
+  if (status === "active" && target.status === "suspended") {
+    throw new Error("The platform admin suspended this account. Only they can reactivate it.");
   }
 
-  const otherMemberships = db
-    .select({ businessId: memberships.businessId })
-    .from(memberships)
-    .where(and(eq(memberships.userId, targetUserId), ne(memberships.businessId, businessId)))
-    .all();
-  if (otherMemberships.length > 0 && !caller?.isSuperAdmin) {
-    const callerAdminBizIds = new Set(
-      db
-        .select({ businessId: memberships.businessId })
-        .from(memberships)
-        .where(and(eq(memberships.userId, adminUserId), eq(memberships.role, "administrator")))
-        .all()
-        .map((m) => m.businessId)
-    );
-    const hasUnadministeredBusiness = otherMemberships.some((m) => !callerAdminBizIds.has(m.businessId));
-    if (hasUnadministeredBusiness) {
-      throw new Error("Cannot globally suspend a user who belongs to other businesses. Remove them from this workspace instead.");
-    }
+  // This business, plus the account's other businesses the caller administers,
+  // archived ones included: unarchiving must not hand the person access back.
+  // (getBusinessAccess skips archived businesses, so membership is read directly.)
+  const ownerId = currentBusiness?.ownerUserId;
+  const accountBusinesses = ownerId
+    ? db.select({ id: businesses.id, status: businesses.status, archived: businesses.archived }).from(businesses).where(and(eq(businesses.ownerUserId, ownerId), ne(businesses.status, "trash"))).all()
+    : [];
+  const archivedIds = new Set(accountBusinesses.filter((b) => b.archived).map((b) => b.id));
+  const callerRoles = new Map(
+    db.select({ businessId: memberships.businessId, role: memberships.role, status: memberships.status })
+      .from(memberships)
+      .where(eq(memberships.userId, adminUserId))
+      .all()
+      .map((m) => [m.businessId, m]),
+  );
+  const scope = new Set([businessId]);
+  for (const other of accountBusinesses) {
+    if (other.id === businessId || other.status !== "active") continue;
+    const callerMembership = callerRoles.get(other.id);
+    const administers =
+      Boolean(caller?.isSuperAdmin) ||
+      ownerId === adminUserId ||
+      (callerMembership?.role === "administrator" && callerMembership.status === "active");
+    if (administers) scope.add(other.id);
   }
+  const targetMemberships = db
+    .select({ businessId: memberships.businessId, status: memberships.status })
+    .from(memberships)
+    .where(and(eq(memberships.userId, targetUserId), inArray(memberships.businessId, [...scope])))
+    .all();
+  const changed = targetMemberships.filter((m) => m.status !== status).map((m) => m.businessId);
 
   getSystemSqlite().transaction(() => {
-    db.update(users)
-      .set({ status, updatedAt: new Date() })
-      .where(eq(users.id, targetUserId))
+    db.update(memberships)
+      .set({ status })
+      .where(and(eq(memberships.userId, targetUserId), inArray(memberships.businessId, targetMemberships.map((m) => m.businessId))))
       .run();
+    recordAuditEvent({
+      action: status === "suspended" ? "member.suspended" : "member.reactivated",
+      actorUserId: adminUserId,
+      businessId,
+      targetType: "user",
+      targetId: targetUserId,
+      metadata: { targetEmail: target.email, businessIds: targetMemberships.map((m) => m.businessId), changedBusinessIds: changed },
+    });
+  }).immediate();
 
-    if (status === "suspended") {
-      // Terminate any active sessions immediately
-      db.delete(sessions).where(eq(sessions.userId, targetUserId)).run();
-    }
-  })();
-
-  recordActivity(businessId, {
-    userId: adminUserId,
-    action: "settings_changed",
-    entityType: "user_access",
-    entityId: targetUserId,
-    entityNumber: target.name,
-    summary: `Changed account status to '${status}' for ${target.name} (${target.email})`,
-    details: { targetUserId, newStatus: status },
-  });
+  // Archived businesses cannot be opened, so their activity log waits; the audit event above names them.
+  for (const affected of targetMemberships.filter((m) => !archivedIds.has(m.businessId))) {
+    recordActivity(affected.businessId, {
+      userId: adminUserId,
+      action: "settings_changed",
+      entityType: "user_access",
+      entityId: targetUserId,
+      entityNumber: target.name,
+      summary: `${status === "suspended" ? "Suspended" : "Reactivated"} ${target.name} (${target.email})`,
+      details: { targetUserId, newStatus: status },
+    });
+  }
 
   return { success: true, newStatus: status };
 }
@@ -735,7 +817,8 @@ export function toggleUserSuspension(
  * Remove user membership from the business.
  */
 export function removeBusinessUser(businessId: string, adminUserId: string, membershipId: string) {
-  requireBusinessAdministratorAccess(businessId, adminUserId);
+  // Taking access away works on a read-only account too.
+  requireBusinessAdministratorAccess(businessId, adminUserId, { allowReadOnly: true });
 
   const db = getSystemDb();
   const currentBusiness = db.select().from(businesses).where(eq(businesses.id, businessId)).get();
@@ -758,6 +841,14 @@ export function removeBusinessUser(businessId: string, adminUserId: string, memb
   getSystemSqlite().transaction(() => {
     // 1. Delete membership
     db.delete(memberships).where(eq(memberships.id, membershipId)).run();
+    recordAuditEvent({
+      action: "member.removed",
+      actorUserId: adminUserId,
+      businessId,
+      targetType: "user",
+      targetId: target.userId,
+      metadata: { targetEmail: targetUser?.email ?? null, role: target.role },
+    });
 
     // 2. If target user has no other memberships and was never verified/registered, clean up unverified stub
     const remainingMemberships = db
@@ -856,13 +947,29 @@ export function updateMembership(
         ? Boolean(requiresApproval)
         : Boolean(target.requiresApproval);
 
-  getSystemDb()
-    .update(memberships)
-    .set({ role, modulesJson, requiresApproval: nextRequiresApproval })
-    .where(eq(memberships.id, membershipId))
-    .run();
-
   const targetUser = getSystemDb().select().from(users).where(eq(users.id, target.userId)).get();
+  withAuditEvent(
+    {
+      action: "member.access_changed",
+      actorUserId: adminUserId,
+      businessId,
+      targetType: "user",
+      targetId: target.userId,
+      metadata: {
+        targetEmail: targetUser?.email ?? null,
+        from: { role: target.role, modules: parseModules(target.role, target.modulesJson), requiresApproval: Boolean(target.requiresApproval) },
+        to: { role, modules: safeModules, requiresApproval: nextRequiresApproval },
+      },
+    },
+    () => {
+      getSystemDb()
+        .update(memberships)
+        .set({ role, modulesJson, requiresApproval: nextRequiresApproval })
+        .where(eq(memberships.id, membershipId))
+        .run();
+    },
+  );
+
   recordActivity(businessId, {
     userId: adminUserId,
     action: "settings_changed",
@@ -982,17 +1089,23 @@ export async function createAndAddBusinessUser(
     modulesJson = JSON.stringify(safeModules);
   }
 
-  db.insert(memberships)
-    .values({
-      id: randomUUID(),
-      businessId,
-      userId: user.id,
-      role,
-      modulesJson,
-      requiresApproval: role === "administrator" ? false : Boolean(input.requiresApproval),
-      createdAt: new Date().toISOString(),
-    })
-    .run();
+  const addedUser = user;
+  withAuditEvent(
+    { action: "member.added", actorUserId: adminUserId, businessId, targetType: "user", targetId: addedUser.id, metadata: { targetEmail: addedUser.email, role, modules: safeModules } },
+    () => {
+      db.insert(memberships)
+        .values({
+          id: randomUUID(),
+          businessId,
+          userId: addedUser.id,
+          role,
+          modulesJson,
+          requiresApproval: role === "administrator" ? false : Boolean(input.requiresApproval),
+          createdAt: new Date().toISOString(),
+        })
+        .run();
+    },
+  );
 
   recordActivity(businessId, {
     userId: adminUserId,

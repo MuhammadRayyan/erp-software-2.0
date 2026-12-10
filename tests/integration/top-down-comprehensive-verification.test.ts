@@ -189,7 +189,7 @@ test("Top-Down Verification: Settings Changes Trigger Downstream Business Logic 
     days: 45,
     is_default: false,
   });
-  const allTerms = listPaymentTerms(businessId);
+  const allTerms = listPaymentTerms(businessId, adminId);
   assert.ok(allTerms.some((t) => t.id === newTerm.id));
   const calculatedDue = calculateDueDate("2026-05-10", newTerm);
   // May 10 -> EOM is May 31 + 45 days -> July 15, 2026

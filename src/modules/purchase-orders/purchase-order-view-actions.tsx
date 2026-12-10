@@ -46,18 +46,18 @@ export function PurchaseOrderViewActions({
         label: "Close order",
         description: "The order remains available for history.",
         run: () => closePurchaseOrderAction(businessId, orderId),
-        success: "Purchase order closed.",
+        success: "Purchase order closed",
       } : undefined}
       cancel={status === "draft" || status === "issued" ? {
         label: "Cancel order",
         description: "The order will be retained as cancelled.",
         run: () => cancelPurchaseOrderAction(businessId, orderId),
-        success: "Purchase order cancelled.",
+        success: "Purchase order cancelled",
       } : undefined}
       deleteDraft={status === "draft" ? {
         description: "This permanently removes the draft purchase order.",
         run: () => deletePurchaseOrderAction(businessId, orderId),
-        success: "Draft purchase order deleted.",
+        success: "Draft purchase order deleted",
       } : undefined}
       // Under an approval policy (or without approve rights) a draft is submitted instead of issued.
       issue={status === "draft" && (mustSubmitForApproval ? canEdit : canApprove) ? {
@@ -65,7 +65,7 @@ export function PurchaseOrderViewActions({
         icon: Send,
         permission: mustSubmitForApproval ? "edit" : "approve",
         run: () => issuePurchaseOrderAction(businessId, orderId, mustSubmitForApproval ? "submit_approval" : "issue"),
-        success: (result) => (result.status === "pending_approval" ? "Purchase order submitted for approval." : "Purchase order issued."),
+        success: (result) => (result.status === "pending_approval" ? "Purchase order submitted for approval" : "Purchase order issued"),
       } : undefined}
       // Only the current, issued revision can be revised, and only while nothing is made from it yet.
       revise={(status === "issued" || status === "closed") && !linkedInvoice && canCreate ? {
@@ -73,7 +73,7 @@ export function PurchaseOrderViewActions({
           const result = await createPurchaseOrderRevisionAction(businessId, orderId);
           return { error: result.error, id: result.orderId };
         },
-        success: "New order revision created.",
+        success: "New order revision created",
       } : undefined}
       makeCurrent={status === "superseded" && canEdit && canApprove ? () => makePurchaseOrderRevisionCurrentAction(businessId, orderId) : undefined}
       extraButtons={showReceive ? (

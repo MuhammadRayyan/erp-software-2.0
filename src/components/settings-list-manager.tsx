@@ -112,7 +112,7 @@ export function SettingsListManager<T, D>({
       setError(result.error);
       return;
     }
-    toast.success(editing.id ? `${capitalized} updated.` : `${capitalized} added.`);
+    toast.success(editing.id ? `${capitalized} updated` : `${capitalized} added`);
     setEditing(null);
     router.refresh();
   }

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "@/components/ui/link";
 import {
   Archive,
+  ArchiveRestore,
   ArrowRight,
   Building2,
   Download,
@@ -25,11 +26,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   archiveBusinessAction,
   deleteBusinessAction,
   renameBusinessAction,
+  unarchiveBusinessAction,
 } from "./actions";
+import { DeleteBusinessDialog } from "./delete-business-dialog";
 
 export type BusinessCard = {
   id: string;
@@ -41,12 +45,20 @@ export type BusinessCard = {
   isOwner: boolean;
 };
 
+export type ArchivedBusinessCard = {
+  id: string;
+  name: string;
+  country: string;
+  currency: string;
+  archivedOn: string;
+};
+
 function BusinessMenu({ business }: { business: BusinessCard }) {
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [name, setName] = useState(business.name);
-  const [pendingAction, setPendingAction] = useState<"rename" | "archive" | "delete" | null>(null);
+  const [pendingAction, setPendingAction] = useState<"rename" | "archive" | null>(null);
   const admin = business.role === "administrator";
   if (!admin) return null;
 
@@ -58,7 +70,7 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
       const result = await renameBusinessAction(business.id, name.trim());
       if (result.error) return toast.error(result.error);
       setRenameOpen(false);
-      toast.success("Business renamed.");
+      toast.success("Business renamed");
     } catch {
       toast.error("Could not rename the business. Try again.");
     } finally {
@@ -73,7 +85,7 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
       const result = await archiveBusinessAction(business.id);
       if (result.error) return toast.error(result.error);
       setArchiveOpen(false);
-      toast.success("Business archived.");
+      toast.success("Business archived");
     } catch {
       toast.error("Could not archive the business. Try again.");
     } finally {
@@ -81,20 +93,6 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
     }
   }
 
-  async function remove() {
-    if (pendingAction) return;
-    setPendingAction("delete");
-    try {
-      const result = await deleteBusinessAction(business.id);
-      if (result.error) return toast.error(result.error);
-      setDeleteOpen(false);
-      toast.success("Business and its local files were deleted.");
-    } catch {
-      toast.error("Could not delete the business. Try again.");
-    } finally {
-      setPendingAction(null);
-    }
-  }
 
   return (
     <>
@@ -181,7 +179,7 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
         <DialogContent>
           <DialogTitle>Archive {business.name}?</DialogTitle>
           <DialogDescription>
-            Archiving hides the business for everyone. Its data is kept, and the platform administrator can restore it.
+            It&apos;s hidden for everyone and still counts toward your business limit. You can unarchive it from Archived.
           </DialogDescription>
           <div className="mt-5 flex justify-end gap-2">
             <Button press variant="secondary" disabled={pendingAction === "archive"} onClick={() => setArchiveOpen(false)}>
@@ -194,33 +192,121 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
         </DialogContent>
       </DialogRoot>
 
-      <DialogRoot
+      <DeleteBusinessDialog
+        business={business}
         open={deleteOpen}
-        onOpenChange={(open) => {
-          if (!pendingAction) setDeleteOpen(open);
-        }}
-      >
-        <DialogContent>
-          <DialogTitle>Delete {business.name}?</DialogTitle>
-          <DialogDescription>
-            This permanently removes the business database and attachments from local storage. Export a backup first if
-            you may need it again.
-          </DialogDescription>
-          <div className="mt-5 flex justify-end gap-2">
-            <Button press variant="secondary" disabled={pendingAction === "delete"} onClick={() => setDeleteOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="danger" onClick={remove} loading={pendingAction === "delete"}>
-              Delete business
-            </Button>
-          </div>
-        </DialogContent>
-      </DialogRoot>
+        onOpenChange={setDeleteOpen}
+        onDelete={deleteBusinessAction}
+        onDeleted={() => toast.success("Business deleted")}
+      />
     </>
   );
 }
 
-export function BusinessList({ businesses, canCreate }: { businesses: BusinessCard[]; canCreate: boolean }) {
+function ArchivedBusinessMenu({ business }: { business: ArchivedBusinessCard }) {
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  async function unarchive() {
+    if (pending) return;
+    setPending(true);
+    try {
+      const result = await unarchiveBusinessAction(business.id);
+      if (result.error) return toast.error(result.error);
+      toast.success(`${business.name} unarchived`);
+    } catch {
+      toast.error("Could not unarchive the business. Try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" className="size-8" disabled={pending} aria-label={`Actions for ${business.name}`}>
+            <MoreHorizontal className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => void unarchive()}>
+            <ArchiveRestore className="size-4" /> Unarchive
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => setDeleteOpen(true)}>
+            <Trash2 className="size-4" /> Delete permanently
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DeleteBusinessDialog
+        business={business}
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        onDelete={deleteBusinessAction}
+        onDeleted={() => toast.success("Business deleted")}
+      />
+    </>
+  );
+}
+
+function ArchivedBusinessList({ businesses }: { businesses: ArchivedBusinessCard[] }) {
+  if (businesses.length === 0) {
+    return <div className="rounded-lg border border-border bg-surface py-10 text-center text-sm text-muted-foreground">No archived businesses.</div>;
+  }
+  return (
+    <div className="grid gap-2.5">
+      {businesses.map((business) => (
+        <article
+          key={business.id}
+          className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="grid size-9 shrink-0 place-items-center rounded-md border border-border/80 bg-surface text-muted-foreground">
+              <Archive className="size-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold tracking-tight text-foreground">{business.name}</span>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                {business.country} · {business.currency} · Archived {business.archivedOn}
+              </p>
+            </div>
+          </div>
+          <ArchivedBusinessMenu business={business} />
+        </article>
+      ))}
+    </div>
+  );
+}
+
+export function BusinessList({
+  businesses,
+  archived = [],
+  canCreate,
+}: {
+  businesses: BusinessCard[];
+  archived?: ArchivedBusinessCard[];
+  canCreate: boolean;
+}) {
+  // The Archived tab appears once the owner has archived something.
+  if (archived.length === 0) return <ActiveBusinessList businesses={businesses} canCreate={canCreate} />;
+  return (
+    <Tabs defaultValue="active">
+      <TabsList aria-label="Businesses" className="mb-4">
+        <TabsTrigger value="active">Active</TabsTrigger>
+        <TabsTrigger value="archived">Archived ({archived.length})</TabsTrigger>
+      </TabsList>
+      <TabsContent value="active">
+        <ActiveBusinessList businesses={businesses} canCreate={canCreate} />
+      </TabsContent>
+      <TabsContent value="archived">
+        <ArchivedBusinessList businesses={archived} />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCard[]; canCreate: boolean }) {
   const [query, setQuery] = useState("");
 
   const filtered = useMemo(

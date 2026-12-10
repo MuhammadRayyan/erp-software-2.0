@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { actionErrorMessage } from "@/lib/action-result";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { createStreamingZipStream, deduplicateArchiveFilename } from "@/lib/streaming-zip";
@@ -75,7 +76,7 @@ export async function POST(
     });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Batch PDF generation failed" },
+      { error: actionErrorMessage(error, "Batch PDF generation failed") },
       { status: 500 }
     );
   }

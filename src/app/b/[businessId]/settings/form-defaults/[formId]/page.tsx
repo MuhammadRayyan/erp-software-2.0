@@ -3,6 +3,7 @@ import { requireModule } from "@/core/permissions/require-module";
 import { SettingsShell } from "@/components/settings-shell";
 import { getExpenseAccountOptions, getSalesAccountOptions } from "@/modules/accounting/services/account-service";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
+import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
 import { getFormDefaults, isFormType } from "@/modules/form-defaults/form-defaults-service";
 import { FORM_DEFAULT_FIELDS } from "@/modules/form-defaults/form-default-fields";
 import { FormDefaultsEditor } from "@/modules/form-defaults/form-defaults-editor";
@@ -21,7 +22,7 @@ export default async function FormDefaultsDetailPage({
   const direction = fields.prices?.taxDirection;
   const taxCodes = direction
     ? getActiveTaxCodes(businessId, user.id)
-        .filter((code) => code.direction === direction || code.direction === "both")
+        .filter((code) => taxCodeUsableFor(code, direction))
         .map((code) => ({ value: code.id, label: code.name }))
     : [];
   const accounts = (
@@ -32,7 +33,7 @@ export default async function FormDefaultsDetailPage({
         : []
   ).map((account) => ({ value: account.id, label: account.name }));
   const paymentTerms = fields.paymentTerm
-    ? listPaymentTerms(businessId)
+    ? listPaymentTerms(businessId, user.id)
         .filter((term) => term.is_active)
         .map((term) => ({ value: term.id, label: term.name }))
     : [];

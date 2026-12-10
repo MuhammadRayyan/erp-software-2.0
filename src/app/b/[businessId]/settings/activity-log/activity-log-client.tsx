@@ -58,6 +58,7 @@ const ACTION_OPTIONS = [
     label: action[0].toUpperCase() + action.slice(1),
   })),
   { value: "settings_changed", label: "Settings changed" },
+  { value: "viewed", label: "Viewed" },
 ];
 
 const DATE_RANGE_OPTIONS = [
@@ -92,9 +93,10 @@ const ENTITY_TYPE_OPTIONS = [
   { value: "financial_lock", label: "Financial lock", description: "Accounting & operations" },
   { value: "user_access", label: "User access", description: "Accounting & operations" },
   { value: "business_profile", label: "Business profile", description: "Accounting & operations" },
-  { value: "tax_settings", label: "Tax Settings", description: "Accounting & operations" },
+  { value: "tax_settings", label: "Tax settings", description: "Accounting & operations" },
   { value: "custom_field", label: "Custom fields", description: "Accounting & operations" },
   { value: "activity_log_retention", label: "Retention policy", description: "Accounting & operations" },
+  { value: "platform_admin_access", label: "Platform admin", description: "Accounting & operations" },
 ];
 
 const ACTION_BADGES: Record<string, { tone: "neutral" | "info" | "warning" | "success" | "danger"; icon: typeof CheckCircle2; label: string }> = {
@@ -107,6 +109,7 @@ const ACTION_BADGES: Record<string, { tone: "neutral" | "info" | "warning" | "su
   imported: { tone: "neutral", icon: Upload, label: "Imported" },
   settings_changed: { tone: "neutral", icon: Settings, label: "Setting" },
   updated: { tone: "warning", icon: RefreshCw, label: "Updated" },
+  viewed: { tone: "info", icon: Shield, label: "Viewed" },
 };
 
 function getActionBadge(action: string) {
@@ -227,11 +230,15 @@ function getEntityDisplayName(entityType: string) {
     case "business_profile":
       return "Business profile";
     case "tax_settings":
-      return "Tax Settings";
+      return "Tax settings";
     case "custom_field":
       return "Custom field";
     case "activity_log_retention":
       return "Retention policy";
+    case "platform_admin_access":
+      return "Platform admin";
+    case "email_settings":
+      return "Email settings";
     default:
       return entityType
         .split("_")
@@ -277,7 +284,6 @@ export function ActivityLogClient({
   initialFilters,
   usersList,
   initialRetentionSettings,
-  currentUserId,
   isAdmin,
 }: ActivityLogClientProps) {
   const [data, setData] = useState<ListActivityLogsResult>(initialData);
@@ -423,14 +429,14 @@ export function ActivityLogClient({
             {data.metrics.totalCount.toLocaleString()}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            {isAdmin ? "Across all workspace users" : "Your recorded actions"}
+            {isAdmin ? "All users" : "Your actions"}
           </p>
         </div>
 
         <div className="rounded-lg border border-border bg-surface-raised p-4 transition-all">
           <div className="flex items-center gap-2 text-muted-foreground">
             <CheckCircle2 className="size-4 text-success" />
-            <span className="text-xs font-medium uppercase tracking-wider">Postings</span>
+            <span className="text-xs font-medium uppercase tracking-wider">Posted</span>
           </div>
           <p className="mt-2 text-2xl font-bold tracking-tight text-success">
             {data.metrics.postedCount.toLocaleString()}
@@ -478,7 +484,7 @@ export function ActivityLogClient({
             {isAdmin ? data.metrics.uniqueUsersCount : data.metrics.settingsCount}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            {isAdmin ? "Team members logging actions" : "Configuration updates"}
+            {isAdmin ? "Team members with activity" : "Settings changes"}
           </p>
         </div>
       </div>
@@ -486,12 +492,7 @@ export function ActivityLogClient({
       {/* Role notice banner if standard user */}
       {!isAdmin && (
         <Callout tone="info" icon={Shield}>
-          <p className="font-medium text-foreground">
-            Personal audit view ({usersList.find((u) => u.id === currentUserId)?.name || "Your account"})
-          </p>
-          <p className="text-xs text-muted-foreground">
-            You are viewing your personal activity history. Administrator accounts can inspect organization-wide activity across all users.
-          </p>
+          <p className="text-sm text-foreground">Only your own activity is shown.</p>
         </Callout>
       )}
 

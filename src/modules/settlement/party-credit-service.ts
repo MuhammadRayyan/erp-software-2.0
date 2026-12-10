@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import type Database from "better-sqlite3";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessDb } from "@/core/db/business";
@@ -440,7 +441,7 @@ function createRefund(businessId: string, userId: string, side: PartySide, input
     const bankCurrencyAmount = bankCurrency.isBase ? null : (side === "customer" ? -amountMinor : amountMinor);
     const settings = accountingSettings(sqlite);
     const controlAccountId = side === "customer" ? settings.accounts_receivable_account_id : settings.accounts_payable_account_id;
-    if (!controlAccountId) throw new Error(`${side === "customer" ? "Accounts Receivable" : "Accounts Payable"} account is not configured.`);
+    if (!controlAccountId) throw new Error(`${side === "customer" ? "Accounts receivable" : "Accounts payable"} account is not configured.`);
 
     const bankBase = convertToBase(amountMinor, rate.currencyMinorUnit, rate.baseMinorUnit, rate.exchangeRateToBase);
     const carrying = proportionalCarryingRelease(amountMinor, state.unallocatedMinor, state.unallocatedBaseMinor);
@@ -448,7 +449,7 @@ function createRefund(businessId: string, userId: string, side: PartySide, input
     // positive difference is a gain. Supplier: the mirror image.
     const realizedFx = side === "customer" ? carrying - bankBase : bankBase - carrying;
     if (realizedFx !== 0 && (!settings.realized_fx_gain_account_id || !settings.realized_fx_loss_account_id)) {
-      throw new Error("Realized FX Gain/Loss accounts are not configured.");
+      throw new Error("Choose the exchange gain and loss accounts in Settings → Currencies first.");
     }
     const id = randomUUID();
     const number = nextRefundNumber(sqlite, refundTable, side === "customer" ? "CRF-" : "SRF-");
@@ -470,6 +471,7 @@ function createRefund(businessId: string, userId: string, side: PartySide, input
       lines.push({ accountId: settings.realized_fx_loss_account_id!, description: `Realized FX loss on ${number}`, debitMinor: -realizedFx, reference: number });
     }
 
+    assertDocumentCapacity(businessId, sqlite, refundTable);
     sqlite.prepare(`
       INSERT INTO ${refundTable} (
         id, refund_number, ${t.partyColumn}, ${t.refundNoteColumn}, ${t.refundPaymentColumn}, date, bank_account_id, amount_minor,
@@ -810,15 +812,18 @@ export function getPartyCreditOverview(businessId: string, userId: string, side:
 
 /**
  * Bank and cash accounts a refund in this currency can go through: base
- * currency accounts and foreign accounts held in the same currency.
+ * currency accounts and foreign accounts held in the same currency. Named as
+ * on the Banking screens (the bank account's name, else the ledger account's).
  */
 function refundBankAccounts(sqlite: Database.Database, currencyCode: string) {
   return sqlite.prepare(`
-    SELECT a.id, a.name FROM accounts a
+    SELECT DISTINCT a.id,
+      COALESCE((SELECT named.name FROM bank_accounts named WHERE named.ledger_account_id = a.id AND named.is_active = 1 ORDER BY named.name LIMIT 1), a.name) AS name
+    FROM accounts a
     LEFT JOIN bank_accounts ba ON ba.ledger_account_id = a.id
     WHERE a.is_active = 1 AND a.subtype IN ('bank', 'cash')
       AND (ba.currency_code IS NULL OR ba.currency_code = ? OR ba.currency_code = (SELECT base_currency_code FROM business_currency_settings WHERE id = 'default'))
-    ORDER BY a.name
+    ORDER BY 2
   `).all(currencyCode) as { id: string; name: string }[];
 }
 

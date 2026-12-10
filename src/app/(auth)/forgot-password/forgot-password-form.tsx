@@ -21,7 +21,7 @@ export function ForgotPasswordForm() {
     setError("");
 
     if (!email.trim() || !email.includes("@")) {
-      setError("Please enter a valid email address.");
+      setError("Enter a valid email address.");
       return;
     }
 
@@ -68,7 +68,7 @@ export function ForgotPasswordForm() {
           Forgot your password?
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Enter your account email and we&apos;ll send you instructions to reset your password.
+          We&apos;ll email you a link to reset it.
         </p>
       </div>
 
@@ -81,7 +81,6 @@ export function ForgotPasswordForm() {
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="colleague@company.com"
           autoFocus
           required
         />

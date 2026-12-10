@@ -29,7 +29,7 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
 
     // Verify KPI ribbon cards
     await expect(page.locator('span.uppercase', { hasText: 'Total Events' })).toBeVisible();
-    await expect(page.locator('span.uppercase', { hasText: 'Postings' })).toBeVisible();
+    await expect(page.locator('span.uppercase', { hasText: 'Posted' })).toBeVisible();
     await expect(page.locator('span.uppercase', { hasText: 'Created' })).toBeVisible();
     await expect(page.locator('span.uppercase', { hasText: 'Voided' })).toBeVisible();
 
@@ -86,18 +86,18 @@ test.describe('Activity & Audit Log Browser Verification Suite', () => {
     await saveBtn.click();
 
     // Verify toast or feedback
-    await expect(page.getByText(/Automated retention cleanup/i).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Old activity is deleted after|Activity is kept until/i).first()).toBeVisible({ timeout: 10000 });
 
     // Prune expired logs now, through the confirm dialog
-    const pruneBtn = page.getByRole('button', { name: /Prune expired logs now/i });
+    const pruneBtn = page.getByRole('button', { name: /Delete old activity now/i });
     await expect(pruneBtn).toBeVisible();
     await pruneBtn.click();
-    const confirm = page.getByRole('alertdialog').filter({ hasText: 'Permanently purge' });
+    const confirm = page.getByRole('alertdialog').filter({ hasText: 'deleted permanently' });
     await expect(confirm).toBeVisible();
-    await confirm.getByRole('button', { name: 'Purge logs' }).click();
+    await confirm.getByRole('button', { name: 'Delete activity' }).click();
 
     // Verify toast notification appears after pruning
-    await expect(page.getByText(/activity logs older than/i).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/older than \d+ days/i).first()).toBeVisible({ timeout: 10000 });
   });
 
   test('3. Verify Document Type and Action Filtering with Event Cards', async ({ page }) => {

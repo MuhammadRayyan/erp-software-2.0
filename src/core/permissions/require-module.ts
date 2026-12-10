@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { requireUser } from "@/core/auth/session";
+import { READ_ONLY_ACTIONS } from "@/core/admin/plans";
 import {
+  accountReadOnlyError,
   getBusinessAccess,
   hasActionPermission,
   type ModuleKey,
@@ -79,6 +81,9 @@ export async function requirePermission(
   }
 
   const allowed = hasActionPermission(businessId, userId, targetModule, action);
+  // A read-only account (trial ended, or switched by the platform admin) gets
+  // the account's own message, as domain commands give it.
+  if (!allowed && access.readOnly && !READ_ONLY_ACTIONS.includes(action)) throw accountReadOnlyError(access.account);
   if (!allowed) {
     throw new Error(
       `PERMISSION_DENIED: Action '${action}' on module '${targetModule}' is not permitted.`

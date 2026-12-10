@@ -1,7 +1,9 @@
 /**
  * Characterization ("golden master") test for the six non-invoice trade
  * documents: sales quotes, sales orders, purchase quotes, purchase orders,
- * delivery notes and goods receipts.
+ * delivery notes and goods receipts; then receipts and supplier payments
+ * (create, approval, revert, submit, delete, void, apply credit, lists, detail)
+ * and the customer / supplier statement, aging and totals read models.
  *
  * It drives every service command (create, edit, issue, close, cancel, delete,
  * revise, convert via source links, post, void) including the error paths, and
@@ -22,6 +24,7 @@
  *     --test tests/integration/document-engine-characterization.test.ts
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -52,6 +55,17 @@ const pq = await import("../../src/modules/purchase-quotes/purchase-quote-servic
 const po = await import("../../src/modules/purchase-orders/purchase-order-service");
 const dn = await import("../../src/modules/inventory/delivery-note-service");
 const gr = await import("../../src/modules/inventory/goods-receipt-service");
+const rc = await import("../../src/modules/receipts/receipt-service");
+const sp = await import("../../src/modules/supplier-payments/supplier-payment-service");
+const cst = await import("../../src/modules/reports/customer-statement-service");
+const sst = await import("../../src/modules/reports/supplier-statement-service");
+const { saveApprovalRules } = await import("../../src/modules/approvals/approval-policy");
+const { createCustomerRefund, createSupplierRefund } = await import("../../src/modules/settlement/party-credit-service");
+const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
+const { saveDebitNote } = await import("../../src/modules/debit-notes/debit-note-service");
+const { getSystemDb } = await import("../../src/core/db/system");
+const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
+const { users, memberships } = await import("../../src/core/db/system-schema");
 
 const seeded = await seedDemoData();
 const businessId = seeded.business.id;
@@ -109,6 +123,12 @@ const purchaseInvoiceId = savePurchaseInvoice(businessId, adminId, {
 }, "post");
 const purchaseInvoiceLineId = (sqlite.prepare("SELECT id FROM purchase_invoice_lines WHERE purchase_invoice_id = ?").get(purchaseInvoiceId) as { id: string }).id;
 
+// Receipts / supplier payments use the default bank and a non-admin purchases
+// user (the seeded standard user has sales only), added to the business when
+// the settlement scenario starts so earlier approval notifications stay as they were.
+const bankId = (sqlite.prepare("SELECT default_bank_account_id AS id FROM business_accounting_settings WHERE id = 'default'").get() as { id: string }).id;
+const clerkId = randomUUID();
+
 // ---------------------------------------------------------------------------
 // Transcript machinery
 // ---------------------------------------------------------------------------
@@ -120,6 +140,7 @@ function normalize(text: string) {
   return text
     .replaceAll(adminId, "<admin>")
     .replaceAll(standardId, "<standard>")
+    .replaceAll(clerkId, "<clerk>")
     .replace(UUID, (id) => {
       const key = id.toLowerCase();
       if (!tokens.has(key)) tokens.set(key, `#${tokens.size + 1}`);
@@ -487,6 +508,269 @@ function runScenario() {
   step("GR to input", () => gr.goodsReceiptToInput(gr.getGoodsReceipt(businessId, adminId, gr1)!));
   step("GR list", () => gr.listGoodsReceipts(businessId, adminId));
   step("GR list filtered", () => gr.listGoodsReceipts(businessId, adminId, { supplierId, from: D(6), to: D(6) }));
+
+  runSettlementScenario();
+  runStatementScenario();
+}
+
+// ---- Receipts and supplier payments ----------------------------------------
+const usd = (date: string, value = "3.672500") => ({ currencyCode: "USD", exchangeRateToBase: value, exchangeRateDate: date, exchangeRateSource: "CBUAE" as const });
+function settlementInvoice(party: string, date: string, due: string, amount: string, extra: Record<string, unknown> = {}) {
+  return createInvoice(businessId, adminId, {
+    ...rate(date), customerId: party, invoiceDate: date, taxDate: date, dueDate: due, supplyEmirate: "dubai", ...extra,
+    lines: [{ description: `Service ${amount}`, quantity: "1", unitPrice: amount, salesAccountId: settings.sales, taxCodeId: salesVat }],
+  }, "post");
+}
+function settlementBill(party: string, date: string, due: string, amount: string, number: string, extra: Record<string, unknown> = {}) {
+  return savePurchaseInvoice(businessId, adminId, {
+    ...rate(date), supplierId: party, supplierInvoiceNumber: number, invoiceDate: date, taxDate: date, dueDate: due, ...extra,
+    lines: [{ description: `Supplies ${amount}`, quantity: "1", unitPrice: amount, expenseAccountId: settings.expense, taxCodeId: purchaseVat }],
+  }, "post");
+}
+
+/**
+ * The per-party payment lists name the settled invoices with GROUP_CONCAT and
+ * pick one `invoice_id` without an ORDER BY, so with several allocations the
+ * order follows the random allocation ids. Sort the names; mark the id.
+ */
+function stableAllocationList<Row extends { invoice_id: string | null }>(rows: Row[], numberKey: keyof Row & string) {
+  return rows.map((row) => {
+    const numbers = String(row[numberKey]).split(", ");
+    return { ...row, [numberKey]: [...numbers].sort().join(", "), invoice_id: numbers.length > 1 ? "<one of them>" : row.invoice_id };
+  });
+}
+
+function runSettlementScenario() {
+  // System-database rows only; not part of the transcript.
+  getSystemDb().insert(users).values({
+    id: clerkId, name: "Characterization Purchases Clerk", email: "clerk@characterization.local", emailVerified: true, createdAt: new Date(), updatedAt: new Date(),
+  }).run();
+  getSystemDb().insert(memberships).values({
+    id: randomUUID(), businessId, userId: clerkId, role: "standard", modulesJson: JSON.stringify(["purchases"]), createdAt: new Date().toISOString(),
+  }).run();
+  step("RC/SP USD rates", () => {
+    saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: D(14), rateToBase: "3.672500", source: "CBUAE", sourceReference: "characterization" });
+    saveExchangeRate(businessId, adminId, { currencyCode: "USD", rateDate: D(17), rateToBase: "3.700000", source: "CBUAE", sourceReference: "characterization" });
+  });
+  step("RC/SP approval rules", () => saveApprovalRules(businessId, adminId, [
+    { entityType: "receipt", isEnabled: true, thresholdMinor: 100_000, requireCheckerSeparation: true },
+    { entityType: "supplier_payment", isEnabled: true, thresholdMinor: 100_000, requireCheckerSeparation: true },
+  ]));
+
+  // ---- Receipts -----------------------------------------------------------
+  const si1 = step("RC invoice 1", () => settlementInvoice(customerId, D(13), D(14), "1000.00"))!;
+  const si2 = step("RC invoice 2", () => settlementInvoice(customerId, D(14), D(28), "400.00", { reference: "CHAR-SI-2" }))!;
+  const si3 = step("RC invoice USD", () => settlementInvoice(customerId, D(14), D(20), "200.00", usd(D(14))))!;
+  const rc1 = step("RC create allocated (admin)", () => rc.createReceipt(businessId, adminId, {
+    ...rate(D(15)), customerId, date: D(15), bankAccountId: bankId, amount: "600.00", reference: "RC-1", description: "Part payment",
+    allocations: [{ invoiceId: si1, amount: "600.00" }],
+  }))!;
+  step("RC create via invoiceId only", () => rc.createReceipt(businessId, adminId, {
+    ...rate(D(15)), customerId, invoiceId: si2, date: D(15), bankAccountId: bankId, amount: "100.00",
+  }));
+  const rc3 = step("RC create overpayment keeps credit", () => rc.createReceipt(businessId, adminId, {
+    ...rate(D(16)), customerId, date: D(16), bankAccountId: bankId, amount: "700.00", reference: "RC-OVER",
+    allocations: [{ invoiceId: si1, amount: "450.00" }],
+  }))!;
+  const rc4 = step("RC create advance (no allocation)", () => rc.createReceipt(businessId, adminId, {
+    ...rate(D(16)), customerId, date: D(16), bankAccountId: bankId, amount: "250.00", reference: "RC-ADV",
+  }))!;
+  step("RC create USD at another rate", () => rc.createReceipt(businessId, adminId, {
+    ...usd(D(17), "3.700000"), customerId, date: D(17), bankAccountId: bankId, amount: "100.00", allocations: [{ invoiceId: si3, amount: "100.00" }],
+  }));
+  step("RC over-allocation rejected", () => rc.createReceipt(businessId, adminId, {
+    ...rate(D(17)), customerId, date: D(17), bankAccountId: bankId, amount: "5000.00", allocations: [{ invoiceId: si2, amount: "5000.00" }],
+  }));
+  step("RC currency mismatch rejected", () => rc.createReceipt(businessId, adminId, {
+    ...rate(D(17)), customerId, date: D(17), bankAccountId: bankId, amount: "10.00", allocations: [{ invoiceId: si3, amount: "10.00" }],
+  }));
+  step("RC wrong customer invoice rejected", () => rc.createReceipt(businessId, adminId, {
+    ...rate(D(17)), customerId: customer2Id, date: D(17), bankAccountId: bankId, amount: "10.00", allocations: [{ invoiceId: si2, amount: "10.00" }],
+  }));
+  step("RC invalid schema rejected", () => rc.createReceipt(businessId, adminId, { customerId: "nope", date: D(17), bankAccountId: bankId, amount: "1.00" } as never));
+  const rc5 = step("RC standard user over threshold goes to approval", () => rc.createReceipt(businessId, standardId, {
+    ...rate(D(18)), customerId, date: D(18), bankAccountId: bankId, amount: "1500.00", reference: "RC-PENDING",
+  }))!;
+  step("RC standard user under threshold posts", () => rc.createReceipt(businessId, standardId, {
+    ...rate(D(18)), customerId, date: D(18), bankAccountId: bankId, amount: "20.00", allocations: [{ invoiceId: si2, amount: "20.00" }],
+  }));
+  step("RC clerk denied", () => rc.createReceipt(businessId, clerkId, { ...rate(D(18)), customerId, date: D(18), bankAccountId: bankId, amount: "1.00" }));
+  step("RC post pending", () => rc.postPendingReceipt(businessId, adminId, rc5.id));
+  step("RC post pending twice rejected", () => rc.postPendingReceipt(businessId, adminId, rc5.id));
+  const rc6 = step("RC standard user pending 2", () => rc.createReceipt(businessId, standardId, {
+    ...rate(D(19)), customerId, date: D(19), bankAccountId: bankId, amount: "1200.00", allocations: [{ invoiceId: si2, amount: "200.00" }],
+  }))!;
+  step("RC revert pending to draft", () => rc.revertReceiptToDraft(businessId, adminId, rc6.id));
+  step("RC revert draft rejected", () => rc.revertReceiptToDraft(businessId, adminId, rc6.id));
+  step("RC submit draft for approval", () => rc.submitOrPostDraftReceipt(businessId, adminId, rc6.id, "submit_approval"));
+  step("RC revert again", () => rc.revertReceiptToDraft(businessId, adminId, rc6.id));
+  step("RC standard user posts draft over threshold goes to approval", () => rc.submitOrPostDraftReceipt(businessId, standardId, rc6.id));
+  step("RC revert third time", () => rc.revertReceiptToDraft(businessId, adminId, rc6.id));
+  step("RC post draft (admin)", () => rc.submitOrPostDraftReceipt(businessId, adminId, rc6.id));
+  step("RC post posted rejected", () => rc.submitOrPostDraftReceipt(businessId, adminId, rc6.id));
+  const rc7 = step("RC standard user pending 3", () => rc.createReceipt(businessId, standardId, {
+    ...rate(D(19)), customerId, date: D(19), bankAccountId: bankId, amount: "1100.00",
+  }))!;
+  step("RC delete pending rejected", () => rc.deleteDraftReceipt(businessId, adminId, rc7.id));
+  step("RC revert 3 to draft", () => rc.revertReceiptToDraft(businessId, adminId, rc7.id));
+  step("RC delete draft", () => rc.deleteDraftReceipt(businessId, adminId, rc7.id));
+  step("RC delete posted rejected", () => rc.deleteDraftReceipt(businessId, adminId, rc1.id));
+  step("RC apply credit", () => rc.applyReceiptCredit(businessId, adminId, { receiptId: rc3.id, invoiceId: si2, amount: "80.00" }));
+  step("RC apply credit over balance rejected", () => rc.applyReceiptCredit(businessId, adminId, { receiptId: rc4.id, invoiceId: si2, amount: "240.00" }));
+  step("RC apply credit invalid schema rejected", () => rc.applyReceiptCredit(businessId, adminId, { receiptId: "x", invoiceId: si2, amount: "1.00" }));
+  step("RC apply credit clerk denied", () => rc.applyReceiptCredit(businessId, clerkId, { receiptId: rc4.id, invoiceId: si2, amount: "1.00" }));
+  step("RC refund part of advance", () => createCustomerRefund(businessId, adminId, { sourceKind: "payment", sourceId: rc4.id, date: D(20), bankAccountId: bankId, amount: "50.00", reference: "RF-1" }));
+  step("RC void refunded rejected", () => rc.voidReceipt(businessId, adminId, rc4.id));
+  step("RC void", () => rc.voidReceipt(businessId, adminId, rc1.id));
+  step("RC void twice rejected", () => rc.voidReceipt(businessId, adminId, rc1.id));
+  step("RC void missing", () => rc.voidReceipt(businessId, adminId, "00000000-0000-4000-8000-000000000010"));
+  step("RC list filtered", () => rc.listReceipts(businessId, adminId, { q: "characterization", from: D(1), to: D(31), sort: "amount_minor", dir: "desc" }));
+  step("RC list status", () => rc.listReceipts(businessId, adminId, { status: "void", q: "characterization" }));
+  step("RC list paginated", () => rc.listReceiptsPaginated(businessId, adminId, { q: "characterization", page: 2, pageSize: 3, sort: "receipt_number", dir: "asc" }));
+  step("RC get", () => rc.getReceipt(businessId, adminId, rc3.id));
+  step("RC get void", () => rc.getReceipt(businessId, adminId, rc1.id));
+  step("RC get missing", () => rc.getReceipt(businessId, adminId, "00000000-0000-4000-8000-000000000011"));
+  step("RC unallocated credit", () => rc.getCustomerUnallocatedCredit(businessId, adminId, customerId));
+  step("RC list for customer", () => stableAllocationList(rc.listReceiptsForCustomer(businessId, adminId, customerId), "invoice_number"));
+
+  // ---- Supplier payments --------------------------------------------------
+  const pi1 = step("SP bill 1", () => settlementBill(supplierId, D(13), D(14), "1000.00", "CHAR-B1"))!;
+  const pi2 = step("SP bill 2", () => settlementBill(supplierId, D(14), D(28), "400.00", "CHAR-B2", { reference: "CHAR-PI-2" }))!;
+  const pi3 = step("SP bill USD", () => settlementBill(supplierId, D(14), D(20), "200.00", "CHAR-B3", usd(D(14))))!;
+  const sp1 = step("SP create allocated (admin)", () => sp.createSupplierPayment(businessId, adminId, {
+    ...rate(D(15)), supplierId, date: D(15), bankAccountId: bankId, amount: "600.00", reference: "SP-1", description: "Part payment",
+    allocations: [{ invoiceId: pi1, amount: "600.00" }],
+  }))!;
+  step("SP create via purchaseInvoiceId only", () => sp.createSupplierPayment(businessId, adminId, {
+    ...rate(D(15)), supplierId, purchaseInvoiceId: pi2, date: D(15), bankAccountId: bankId, amount: "100.00",
+  }));
+  step("SP create via invoiceId only", () => sp.createSupplierPayment(businessId, adminId, {
+    ...rate(D(15)), supplierId, invoiceId: pi2, date: D(15), bankAccountId: bankId, amount: "10.00",
+  }));
+  const sp3 = step("SP create overpayment keeps credit", () => sp.createSupplierPayment(businessId, adminId, {
+    ...rate(D(16)), supplierId, date: D(16), bankAccountId: bankId, amount: "700.00", reference: "SP-OVER",
+    allocations: [{ invoiceId: pi1, amount: "350.00" }],
+  }))!;
+  const sp4 = step("SP create advance (no allocation)", () => sp.createSupplierPayment(businessId, adminId, {
+    ...rate(D(16)), supplierId, date: D(16), bankAccountId: bankId, amount: "250.00", reference: "SP-ADV",
+  }))!;
+  step("SP create USD at another rate", () => sp.createSupplierPayment(businessId, adminId, {
+    ...usd(D(17), "3.700000"), supplierId, date: D(17), bankAccountId: bankId, amount: "100.00", allocations: [{ invoiceId: pi3, amount: "100.00" }],
+  }));
+  step("SP over-allocation rejected", () => sp.createSupplierPayment(businessId, adminId, {
+    ...rate(D(17)), supplierId, date: D(17), bankAccountId: bankId, amount: "5000.00", allocations: [{ invoiceId: pi2, amount: "5000.00" }],
+  }));
+  step("SP currency mismatch rejected", () => sp.createSupplierPayment(businessId, adminId, {
+    ...rate(D(17)), supplierId, date: D(17), bankAccountId: bankId, amount: "10.00", allocations: [{ invoiceId: pi3, amount: "10.00" }],
+  }));
+  step("SP invalid schema rejected", () => sp.createSupplierPayment(businessId, adminId, { supplierId: "nope", date: D(17), bankAccountId: bankId, amount: "1.00" } as never));
+  step("SP standard user denied", () => sp.createSupplierPayment(businessId, standardId, { ...rate(D(18)), supplierId, date: D(18), bankAccountId: bankId, amount: "1.00" }));
+  const sp5 = step("SP clerk over threshold goes to approval", () => sp.createSupplierPayment(businessId, clerkId, {
+    ...rate(D(18)), supplierId, date: D(18), bankAccountId: bankId, amount: "1500.00", reference: "SP-PENDING",
+  }))!;
+  step("SP clerk under threshold posts", () => sp.createSupplierPayment(businessId, clerkId, {
+    ...rate(D(18)), supplierId, date: D(18), bankAccountId: bankId, amount: "20.00", allocations: [{ invoiceId: pi2, amount: "20.00" }],
+  }));
+  step("SP post pending", () => sp.postPendingSupplierPayment(businessId, adminId, sp5.id));
+  step("SP post pending twice rejected", () => sp.postPendingSupplierPayment(businessId, adminId, sp5.id));
+  const sp6 = step("SP clerk pending 2", () => sp.createSupplierPayment(businessId, clerkId, {
+    ...rate(D(19)), supplierId, date: D(19), bankAccountId: bankId, amount: "1200.00", allocations: [{ invoiceId: pi2, amount: "200.00" }],
+  }))!;
+  step("SP revert pending to draft", () => sp.revertSupplierPaymentToDraft(businessId, adminId, sp6.id));
+  step("SP revert draft rejected", () => sp.revertSupplierPaymentToDraft(businessId, adminId, sp6.id));
+  step("SP submit draft for approval", () => sp.submitOrPostDraftSupplierPayment(businessId, adminId, sp6.id, "submit_approval"));
+  step("SP revert again", () => sp.revertSupplierPaymentToDraft(businessId, adminId, sp6.id));
+  step("SP clerk posts draft over threshold goes to approval", () => sp.submitOrPostDraftSupplierPayment(businessId, clerkId, sp6.id));
+  step("SP revert third time", () => sp.revertSupplierPaymentToDraft(businessId, adminId, sp6.id));
+  step("SP post draft (admin)", () => sp.submitOrPostDraftSupplierPayment(businessId, adminId, sp6.id));
+  step("SP post posted rejected", () => sp.submitOrPostDraftSupplierPayment(businessId, adminId, sp6.id));
+  const sp7 = step("SP clerk pending 3", () => sp.createSupplierPayment(businessId, clerkId, {
+    ...rate(D(19)), supplierId, date: D(19), bankAccountId: bankId, amount: "1100.00",
+  }))!;
+  step("SP delete pending rejected", () => sp.deleteDraftSupplierPayment(businessId, adminId, sp7.id));
+  step("SP revert 3 to draft", () => sp.revertSupplierPaymentToDraft(businessId, adminId, sp7.id));
+  step("SP delete draft", () => sp.deleteDraftSupplierPayment(businessId, adminId, sp7.id));
+  step("SP delete posted rejected", () => sp.deleteDraftSupplierPayment(businessId, adminId, sp1.id));
+  step("SP apply credit", () => sp.applySupplierPaymentCredit(businessId, adminId, { paymentId: sp3.id, invoiceId: pi2, amount: "60.00" }));
+  step("SP apply credit over balance rejected", () => sp.applySupplierPaymentCredit(businessId, adminId, { paymentId: sp4.id, invoiceId: pi2, amount: "240.00" }));
+  step("SP apply credit standard denied", () => sp.applySupplierPaymentCredit(businessId, standardId, { paymentId: sp4.id, invoiceId: pi2, amount: "1.00" }));
+  step("SP refund part of advance", () => createSupplierRefund(businessId, adminId, { sourceKind: "payment", sourceId: sp4.id, date: D(20), bankAccountId: bankId, amount: "50.00", reference: "SRF-1" }));
+  step("SP void refunded rejected", () => sp.voidSupplierPayment(businessId, adminId, sp4.id));
+  step("SP void", () => sp.voidSupplierPayment(businessId, adminId, sp1.id));
+  step("SP void twice rejected", () => sp.voidSupplierPayment(businessId, adminId, sp1.id));
+  step("SP void missing", () => sp.voidSupplierPayment(businessId, adminId, "00000000-0000-4000-8000-000000000012"));
+  step("SP list filtered", () => sp.listAllSupplierPayments(businessId, adminId, { q: "characterization", from: D(1), to: D(31), sort: "amount_minor", dir: "desc" }));
+  step("SP list status", () => sp.listAllSupplierPayments(businessId, adminId, { status: "void", q: "characterization" }));
+  step("SP list paginated", () => sp.listSupplierPaymentsPaginated(businessId, adminId, { q: "characterization", page: 2, pageSize: 3, sort: "payment_number", dir: "asc" }));
+  step("SP get", () => sp.getSupplierPayment(businessId, adminId, sp3.id));
+  step("SP get void", () => sp.getSupplierPayment(businessId, adminId, sp1.id));
+  step("SP get missing", () => sp.getSupplierPayment(businessId, adminId, "00000000-0000-4000-8000-000000000013"));
+  step("SP unallocated credit", () => sp.getSupplierUnallocatedCredit(businessId, adminId, supplierId));
+  step("SP list for supplier", () => stableAllocationList(sp.listSupplierPayments(businessId, adminId, supplierId), "internal_number"));
+}
+
+// ---- Customer and supplier statements (read-only) -------------------------
+function runStatementScenario() {
+  const si4 = step("ST invoice for credit note", () => settlementInvoice(customerId, D(21), D(22), "300.00"))!;
+  step("ST credit note", () => saveCreditNote(businessId, adminId, {
+    ...rate(D(22)), customerId, sourceInvoiceId: si4, date: D(22), reason: "Return",
+    lines: [{ description: "Return", quantity: "1", unitPrice: "100.00", salesAccountId: settings.sales, taxCodeId: salesVat }],
+  } as never, "post"));
+  const pi4 = step("ST bill for debit note", () => settlementBill(supplierId, D(21), D(22), "300.00", "CHAR-B4"))!;
+  step("ST debit note", () => saveDebitNote(businessId, adminId, {
+    ...rate(D(22)), supplierId, purchaseInvoiceId: pi4, date: D(22), taxDate: D(22),
+    lines: [{ description: "Return", quantity: "1", unitPrice: "100.00", expenseAccountId: settings.expense, taxCodeId: purchaseVat }],
+  } as never, "post"));
+
+  // Customer 2 / supplier 2: documents due in every aging bucket as of 2035-06-30,
+  // part-paid, plus an unallocated advance that the aging deducts from the newest bucket.
+  const agingDue = ["2035-03-25", "2035-04-15", "2035-05-15", "2035-06-10", "2035-07-15"];
+  const c2Invoices = agingDue.map((due, index) => step(`ST customer 2 invoice due ${due}`, () => settlementInvoice(customer2Id, D(20), due, `${(index + 1) * 100}.00`))!);
+  step("ST customer 2 part payment", () => rc.createReceipt(businessId, adminId, { ...rate(D(23)), customerId: customer2Id, date: D(23), bankAccountId: bankId, amount: "50.00", allocations: [{ invoiceId: c2Invoices[1], amount: "50.00" }] }));
+  step("ST customer 2 advance", () => rc.createReceipt(businessId, adminId, { ...rate(D(23)), customerId: customer2Id, date: D(23), bankAccountId: bankId, amount: "700.00" }));
+  const supplier2Id = step("ST supplier 2", () => createSupplier(businessId, adminId, { name: "Characterization Aging Supplier", isActive: true }))!;
+  const s2Bills = agingDue.map((due, index) => step(`ST supplier 2 bill due ${due}`, () => settlementBill(supplier2Id, D(20), due, `${(index + 1) * 100}.00`, `CHAR-AGE-${index}`))!);
+  step("ST supplier 2 part payment", () => sp.createSupplierPayment(businessId, adminId, { ...rate(D(23)), supplierId: supplier2Id, date: D(23), bankAccountId: bankId, amount: "50.00", allocations: [{ invoiceId: s2Bills[1], amount: "50.00" }] }));
+  step("ST supplier 2 advance", () => sp.createSupplierPayment(businessId, adminId, { ...rate(D(23)), supplierId: supplier2Id, date: D(23), bankAccountId: bankId, amount: "700.00" }));
+
+  step("ST customer all", () => cst.getCustomerStatement(businessId, adminId, customerId));
+  step("ST customer currency string", () => cst.getCustomerStatement(businessId, adminId, customerId, "usd"));
+  step("ST customer to date", () => cst.getCustomerStatement(businessId, adminId, customerId, { toDate: D(16) }));
+  step("ST customer from/to", () => cst.getCustomerStatement(businessId, adminId, customerId, { fromDate: D(16), toDate: D(20) }));
+  step("ST customer from with currency", () => cst.getCustomerStatement(businessId, adminId, customerId, { fromDate: D(18), currencyCode: "aed" }));
+  step("ST customer from with absent currency", () => cst.getCustomerStatement(businessId, adminId, customerId, { fromDate: D(18), currencyCode: "EUR" }));
+  const customer3Id = step("ST customer without documents", () => createCustomer(businessId, adminId, { name: "Characterization Empty Customer", isActive: true, defaultCurrencyCode: "USD" } as never))!;
+  step("ST customer without documents from date", () => cst.getCustomerStatement(businessId, adminId, customer3Id, { fromDate: D(18) }));
+  step("ST customer without documents aging", () => cst.getCustomerAging(businessId, adminId, customer3Id, D(18)));
+  step("ST customer 2 statement", () => cst.getCustomerStatement(businessId, adminId, customer2Id, { fromDate: D(21) }));
+  step("ST customer 2 aging", () => cst.getCustomerAging(businessId, adminId, customer2Id, "2035-06-30"));
+  step("ST customer 2 aging before advance", () => cst.getCustomerAging(businessId, adminId, customer2Id, "2035-03-22"));
+  step("ST customer 2 aging later", () => cst.getCustomerAging(businessId, adminId, customer2Id, "2035-09-30"));
+  step("ST customer aging", () => cst.getCustomerAging(businessId, adminId, customerId, "2035-06-30"));
+  step("ST customer aging mid", () => cst.getCustomerAging(businessId, adminId, customerId, "2035-04-20", "aed"));
+  step("ST customer aging USD", () => cst.getCustomerAging(businessId, adminId, customerId, "2035-05-10", "USD"));
+  step("ST customer aging before documents", () => cst.getCustomerAging(businessId, adminId, customerId, D(1)));
+  step("ST customer aging other customer", () => cst.getCustomerAging(businessId, adminId, customer2Id, D(1)));
+  step("ST customer summary", () => cst.getCustomerAccountingSummary(businessId, adminId, customerId));
+
+  step("ST supplier all", () => sst.getSupplierStatement(businessId, adminId, supplierId));
+  step("ST supplier currency string", () => sst.getSupplierStatement(businessId, adminId, supplierId, "usd"));
+  step("ST supplier to date", () => sst.getSupplierStatement(businessId, adminId, supplierId, { toDate: D(16) }));
+  step("ST supplier from/to", () => sst.getSupplierStatement(businessId, adminId, supplierId, { fromDate: D(16), toDate: D(20) }));
+  step("ST supplier from with currency", () => sst.getSupplierStatement(businessId, adminId, supplierId, { fromDate: D(18), currencyCode: "aed" }));
+  step("ST supplier from with absent currency", () => sst.getSupplierStatement(businessId, adminId, supplierId, { fromDate: D(18), currencyCode: "EUR" }));
+  const supplier3Id = step("ST supplier without documents", () => createSupplier(businessId, adminId, { name: "Characterization Empty Supplier", isActive: true }))!;
+  step("ST supplier without documents from date", () => sst.getSupplierStatement(businessId, adminId, supplier3Id, { fromDate: D(18) }));
+  step("ST supplier 2 statement", () => sst.getSupplierStatement(businessId, adminId, supplier2Id, { fromDate: D(21) }));
+  step("ST supplier 2 aging", () => sst.getSupplierAging(businessId, adminId, supplier2Id, "2035-06-30"));
+  step("ST supplier 2 aging before advance", () => sst.getSupplierAging(businessId, adminId, supplier2Id, "2035-03-22"));
+  step("ST supplier 2 aging later", () => sst.getSupplierAging(businessId, adminId, supplier2Id, "2035-09-30"));
+  step("ST supplier aging", () => sst.getSupplierAging(businessId, adminId, supplierId, "2035-06-30"));
+  step("ST supplier aging mid", () => sst.getSupplierAging(businessId, adminId, supplierId, "2035-04-20", "aed"));
+  step("ST supplier aging USD", () => sst.getSupplierAging(businessId, adminId, supplierId, "2035-05-10", "USD"));
+  step("ST supplier aging before documents", () => sst.getSupplierAging(businessId, adminId, supplierId, D(1)));
+  step("ST supplier aging other supplier", () => sst.getSupplierAging(businessId, adminId, supplier3Id, D(1)));
+  step("ST supplier summary", () => sst.getSupplierAccountingSummary(businessId, adminId, supplierId));
 }
 
 test("non-invoice trade documents keep their exact behaviour (characterization)", () => {

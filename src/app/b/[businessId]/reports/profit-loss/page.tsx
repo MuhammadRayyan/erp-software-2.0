@@ -190,7 +190,7 @@ export default async function ProfitAndLossReportPage({
     <div className="page-container max-w-6xl">
       <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
 
-      <PageHeader title="Profit & loss" description="Income vs expenses with comparative periods and click-to-drill-down ledger inspection.">
+      <PageHeader title="Profit & loss">
         <div className="flex flex-wrap items-center gap-2">
           <SavedReportToolbar
             businessId={businessId}

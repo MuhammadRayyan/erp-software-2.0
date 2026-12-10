@@ -1,7 +1,8 @@
 import Decimal from "decimal.js";
-import { countries } from "@/modules/einvoicing/domain/codelists";
+import { countries, creditNoteReasons, exemptionReasons, unitCodes } from "@/modules/einvoicing/domain/codelists";
 import { EMIRATE_PINT_CODES } from "@/modules/einvoicing/domain/codelists/emirates";
 import type { CanonicalDocument, CanonicalLine, CanonicalParty } from "@/modules/einvoicing/domain/canonical";
+import { isBlankText } from "@/modules/einvoicing/domain/text";
 import { meetsPintAeTrnRule } from "@/modules/tax/trn-validation";
 
 /**
@@ -9,7 +10,8 @@ import { meetsPintAeTrnRule } from "@/modules/tax/trn-validation";
  * stable rule ids and field paths, shared by the forms (customer, item, tax
  * code, invoice), the mapper at posting and the register. Each rule names the
  * official Schematron rule it pre-empts, so a validator failure can be mapped
- * back to the same message.
+ * back to the same message. Rules follow PINT AE 1.0.5 (released
+ * 2026-11-17).
  *
  * `error` issues make a document NeedsData. `warning` issues never block.
  */
@@ -28,16 +30,19 @@ export type ReadinessIssue = {
 };
 
 const AE_SUBDIVISIONS = new Set(Object.values(EMIRATE_PINT_CODES));
-const SELLER_REGISTRATION_TYPES = new Set(["TL", "EID", "PAS", "CD"]);
-const BUYER_REGISTRATION_TYPES = new Set(["TL", "CL", "EID", "PAS", "CD"]);
+/** BTAE-15 / BTAE-16 (ibr-173-ae, ibr-183-ae). 1.0.5 no longer accepts the buyer-only `CL`. */
+const REGISTRATION_TYPES = new Set(["TL", "EID", "PAS", "CD"]);
 /** Predefined buyer endpoints Phase 1 supports: "buyer not on UAE e-invoicing". */
 export const SUPPORTED_PREDEFINED_ENDPOINTS = new Set(["9900000098"]);
+/** Predefined buyer endpoints on which 1.0.5 waives the registration type and authority (ibr-180/183/101-ae, Change 20). */
+const REGISTRATION_TYPE_OPTIONAL_ENDPOINTS = new Set(["9900000098", "9900000099"]);
 
 function issue(ruleId: string, field: string, message: string, specRules: string[], fix: ReadinessIssue["fix"], severity: ReadinessSeverity = "error"): ReadinessIssue {
   return { ruleId, field, severity, message, specRules, fix };
 }
 
-const blank = (value: string | null | undefined) => !value || !value.trim();
+/** Empty, spaces, or only invisible characters (zero-width, bidi marks). */
+const blank = (value: string | null | undefined) => isBlankText(value);
 
 function addressIssues(party: CanonicalParty, role: "seller" | "buyer", fix: ReadinessIssue["fix"]): ReadinessIssue[] {
   const label = role === "seller" ? "Business" : "Customer";
@@ -51,6 +56,7 @@ function addressIssues(party: CanonicalParty, role: "seller" | "buyer", fix: Rea
     found.push(issue(`${prefix}_ADDRESS_COUNTRY`, `${role}.address.countryCode`, `${label} country is missing.`, spec, fix));
   }
   if (address.countryCode === "AE") {
+    // 1.0.5 checks the emirate on the seller and buyer addresses too (ibr-128-ae, Change 2).
     if (blank(address.subdivision) || !AE_SUBDIVISIONS.has(address.subdivision!)) {
       found.push(issue(`${prefix}_EMIRATE`, `${role}.address.subdivision`, `${label} emirate is missing (required for UAE addresses).`, [...spec, "ibr-128-ae"], fix));
     }
@@ -65,13 +71,20 @@ function registrationIssues(party: CanonicalParty, role: "seller" | "buyer", fix
   if (!reg) return [];
   const label = role === "seller" ? "Business" : "Customer";
   const prefix = role.toUpperCase();
-  const allowed = role === "seller" ? SELLER_REGISTRATION_TYPES : BUYER_REGISTRATION_TYPES;
   const found: ReadinessIssue[] = [];
-  if (!reg.type || !allowed.has(reg.type)) {
-    found.push(issue(`${prefix}_REGISTRATION_TYPE`, `${role}.legalRegistration.type`, `${label} registration type is missing (trade licence, Emirates ID, passport${role === "buyer" ? ", commercial licence" : ""} or cabinet decision).`, role === "seller" ? ["ibr-181-ae", "ibr-173-ae"] : ["ibr-180-ae", "ibr-183-ae"], fix));
+  // A buyer on 9900000098/9900000099 may omit the type and the licensing authority (1.0.5, Change 20).
+  const waived = role === "buyer" && party.endpoint !== null && REGISTRATION_TYPE_OPTIONAL_ENDPOINTS.has(party.endpoint.id);
+  const typeSpec = role === "seller" ? ["ibr-181-ae", "ibr-173-ae"] : ["ibr-180-ae", "ibr-183-ae"];
+  if (reg.type === "CL") {
+    found.push(issue(`${prefix}_REGISTRATION_TYPE`, `${role}.legalRegistration.type`, `${label} registration type "Commercial licence (CL)" is no longer accepted on e-invoices: choose Commercial / trade licence.`, typeSpec, fix));
+  } else if (reg.type && !REGISTRATION_TYPES.has(reg.type)) {
+    found.push(issue(`${prefix}_REGISTRATION_TYPE`, `${role}.legalRegistration.type`, `${label} registration type "${reg.type}" is not valid (trade licence, Emirates ID, passport or cabinet decision).`, typeSpec, fix));
+  } else if (!reg.type) {
+    if (!waived) found.push(issue(`${prefix}_REGISTRATION_TYPE`, `${role}.legalRegistration.type`, `${label} registration type is missing (trade licence, Emirates ID, passport or cabinet decision).`, typeSpec, fix));
   } else if (reg.type === "TL" && blank(reg.authority)) {
-    found.push(issue(`${prefix}_REGISTRATION_AUTHORITY`, `${role}.legalRegistration.authority`, `${label} trade licence issuing authority is missing.`, role === "seller" ? ["ibr-172-ae"] : ["ibr-101-ae"], fix));
+    if (!waived) found.push(issue(`${prefix}_REGISTRATION_AUTHORITY`, `${role}.legalRegistration.authority`, `${label} trade licence issuing authority is missing.`, role === "seller" ? ["ibr-172-ae"] : ["ibr-101-ae"], fix));
   } else if (reg.type === "PAS" && (blank(reg.authority) || !countries.has(reg.authority!.trim().toUpperCase()))) {
+    // Still required on predefined endpoints (ibr-010-ae is not waived).
     found.push(issue(`${prefix}_PASSPORT_COUNTRY`, `${role}.legalRegistration.authority`, `${label} passport issuing country must be an ISO country code (for example AE, IN, GB).`, role === "seller" ? ["ibr-012-ae", "ibr-013-ae"] : ["ibr-010-ae", "ibr-011-ae"], fix));
   }
   return found;
@@ -80,9 +93,10 @@ function registrationIssues(party: CanonicalParty, role: "seller" | "buyer", fix
 /** Seller (business) checks: shown on the e-invoicing settings page and applied at posting. */
 export function sellerIssues(seller: CanonicalParty): ReadinessIssue[] {
   const found: ReadinessIssue[] = [];
-  if (blank(seller.legalName)) found.push(issue("SELLER_NAME", "seller.legalName", "Business legal name is missing.", ["ibr-020"], { target: "business-profile" }));
+  if (blank(seller.legalName)) found.push(issue("SELLER_NAME", "seller.legalName", "Business legal name is missing.", ["ibr-006"], { target: "business-profile" }));
+  // 1.0.5: a seller tax identifier on every document, out-of-scope (480/81) ones included (ibr-177-ae, Change 19).
   if (!meetsPintAeTrnRule(seller.trn)) {
-    found.push(issue("SELLER_TRN", "seller.trn", "Business TRN must be 15 digits, start with 1 and end with 03.", ["ibr-132-ae", "ibr-134-ae"], { target: "tax-settings" }));
+    found.push(issue("SELLER_TRN", "seller.trn", "Business TRN must be 15 digits, start with 1 and end with 03.", ["ibr-132-ae", "ibr-134-ae", "ibr-177-ae"], { target: "tax-settings" }));
   }
   if (!seller.endpoint) found.push(issue("SELLER_ENDPOINT", "seller.endpoint", "Business electronic address could not be derived from the TRN.", ["ibr-150-ae"], { target: "tax-settings" }));
   if (!seller.legalRegistration || blank(seller.legalRegistration.id)) {
@@ -98,17 +112,21 @@ export function sellerIssues(seller: CanonicalParty): ReadinessIssue[] {
 export function buyerIssues(buyer: CanonicalParty, options: { customerId?: string | null; outOfScope?: boolean } = {}): ReadinessIssue[] {
   const fix = { target: "customer" as const, id: options.customerId ?? null };
   const found: ReadinessIssue[] = [];
-  if (blank(buyer.legalName)) found.push(issue("BUYER_NAME", "buyer.legalName", "Customer name is missing.", ["ibr-021"], fix));
+  if (blank(buyer.legalName)) found.push(issue("BUYER_NAME", "buyer.legalName", "Customer name is missing.", ["ibr-007"], fix));
   if (buyer.trn && !meetsPintAeTrnRule(buyer.trn)) {
     found.push(issue("BUYER_TRN", "buyer.trn", "Customer TRN must be 15 digits, start with 1 and end with 03.", ["ibr-132-ae"], fix));
   }
+  const hasRegistration = Boolean(buyer.legalRegistration && !blank(buyer.legalRegistration.id));
   if (!buyer.endpoint) {
     found.push(issue("BUYER_ENDPOINT", "buyer.endpoint", "Customer has no TRN or TIN No. Add the TRN, or mark the customer as not on UAE e-invoicing (9900000098).", ["ibt-049"], fix));
   } else if (!/^1\d{9}$/.test(buyer.endpoint.id) && !buyer.trn && blank(buyer.identifier)) {
     found.push(issue("BUYER_IDENTIFIER", "buyer.identifier", "Customer without a UAE e-invoicing address needs a TRN or a registration number.", ["ibr-135-ae"], fix));
   }
-  if (options.outOfScope && (!buyer.legalRegistration || blank(buyer.legalRegistration.id))) {
+  if (options.outOfScope && !hasRegistration) {
     found.push(issue("BUYER_REGISTRATION", "buyer.legalRegistration.id", "Out-of-scope documents need the customer's registration (trade licence) number.", ["ibr-136-ae"], fix));
+  } else if (buyer.endpoint?.scheme === "0235" && !/^[19]\d{9}$/.test(buyer.endpoint.id) && !hasRegistration) {
+    // 1.0.5 tests IBT-047 itself and only exempts ten-digit addresses (ibr-149-ae, Change 3).
+    found.push(issue("BUYER_REGISTRATION", "buyer.legalRegistration.id", "Customer's electronic address is not a UAE TIN: add the customer's registration (trade licence) number.", ["ibr-149-ae"], fix));
   }
   found.push(...registrationIssues(buyer, "buyer", fix));
   found.push(...addressIssues(buyer, "buyer", fix));
@@ -126,13 +144,16 @@ export function lineIssues(line: Pick<CanonicalLine, "id" | "unitCode" | "unitLa
   }
   if (!line.unitCode) {
     found.push(issue("LINE_UNIT_CODE", `${at}.unitCode`, `${lineLabel}: unit "${line.unitLabel ?? "?"}" has no e-invoice (UN/ECE) code.`, ["ibt-130"], { target: "unit" }));
+  } else if (!unitCodes.has(line.unitCode)) {
+    found.push(issue("LINE_UNIT_CODE", `${at}.unitCode`, `${lineLabel}: unit "${line.unitLabel ?? "?"}" has code "${line.unitCode}", which is not a UN/ECE unit code.`, ["ibr-cl-23"], { target: "unit" }));
   }
   const type = line.item.type;
   if ((type === "G" || type === "B") && blank(line.item.hsCode)) {
     found.push(issue("LINE_HS_CODE", `${at}.item.hsCode`, `${lineLabel}: goods need an HS code on the item.`, type === "G" ? ["ibr-184-ae"] : ["ibr-186-ae"], itemFix));
   }
+  // Optional since 1.0.5 (ibr-185-ae removed, ibr-186-ae no longer requires it); the code is still sent when the item has one.
   if ((type === "S" || type === "B") && blank(line.item.serviceAccountingCode)) {
-    found.push(issue("LINE_SERVICE_CODE", `${at}.item.serviceAccountingCode`, `${lineLabel}: services need a service accounting code (SAC) on the item.`, type === "S" ? ["ibr-185-ae"] : ["ibr-186-ae"], itemFix));
+    found.push(issue("LINE_SERVICE_CODE", `${at}.item.serviceAccountingCode`, `${lineLabel}: no service accounting code (SAC) on the item (optional).`, ["btae-17"], itemFix, "warning"));
   }
   if (!line.item.itemId) {
     found.push(issue("LINE_ITEM_TYPE", `${at}.item.type`, `${lineLabel} has no item, so its type (goods or services) is not reported.`, ["btae-13"], { target: "document" }, "warning"));
@@ -141,19 +162,27 @@ export function lineIssues(line: Pick<CanonicalLine, "id" | "unitCode" | "unitLa
     found.push(issue("LINE_STANDARD_RATE", `${at}.vat.rate`, `${lineLabel}: the standard VAT rate must be 5%.`, ["ibr-190-ae"], { target: "tax-code" }));
   }
   if (line.vat.category === "E" && blank(line.vat.exemptionReasonCode)) {
-    found.push(issue("LINE_EXEMPTION_REASON", `${at}.vat.exemptionReasonCode`, `${lineLabel}: the exempt tax code needs an exemption reason (DL8.46.x).`, ["ibr-167-ae"], { target: "tax-code" }));
+    found.push(issue("LINE_EXEMPTION_REASON", `${at}.vat.exemptionReasonCode`, `${lineLabel}: the exempt tax code needs an exemption reason (DL8.46.x).`, ["ibr-167-ae", "ibr-168-ae"], { target: "tax-code" }));
+  } else if (line.vat.category === "E" && !exemptionReasons.has(line.vat.exemptionReasonCode)) {
+    found.push(issue("LINE_EXEMPTION_REASON", `${at}.vat.exemptionReasonCode`, `${lineLabel}: exemption reason "${line.vat.exemptionReasonCode}" is not a UAE exemption reason (DL8.46.1 to DL8.46.4).`, ["ibr-167-ae"], { target: "tax-code" }));
   }
   return found;
 }
 
+/** Facts about the source that are not in the snapshot (see BuildContext). */
+type DocumentContext = { calculationVersion: number; draftNumber?: string | null; precedingEInvoiceStatus?: string | null };
+
 /** Every readiness issue of a built canonical document. */
-export function documentIssues(doc: CanonicalDocument, context: { calculationVersion: number }): ReadinessIssue[] {
+export function documentIssues(doc: CanonicalDocument, context: DocumentContext): ReadinessIssue[] {
   const outOfScope = doc.typeCode === "480" || doc.typeCode === "81";
   const found: ReadinessIssue[] = [
-    ...sellerIssues(doc.seller).filter((entry) => !(outOfScope && entry.ruleId === "SELLER_TRN" && !doc.seller.trn)),
+    ...sellerIssues(doc.seller),
     ...buyerIssues(doc.buyer, { customerId: doc.buyer.customerId, outOfScope }),
     ...doc.lines.flatMap((line, index) => lineIssues(line, index)),
   ];
+  if (blank(doc.number) || (context.draftNumber && doc.number === context.draftNumber)) {
+    found.push(issue("DOCUMENT_NUMBER", "number", "The document has no fiscal number yet (it still carries its draft reference).", ["ibr-002"], { target: "document" }));
+  }
   if (doc.lines.length === 0) found.push(issue("DOCUMENT_LINES", "lines", "The document has no lines.", ["ibr-016"], { target: "document" }));
   if (doc.documentKind === "invoice") {
     if (!doc.payment) {
@@ -165,9 +194,16 @@ export function documentIssues(doc: CanonicalDocument, context: { calculationVer
   if (doc.creditNote) {
     if (blank(doc.creditNote.reasonCode)) {
       found.push(issue("CREDIT_REASON", "creditNote.reasonCode", "Choose a credit reason code on the credit note.", ["ibr-158-ae", "ibr-001-ae"], { target: "document" }));
+    } else if (!creditNoteReasons.has(doc.creditNote.reasonCode)) {
+      // One code from the list: a combined or unknown value would be a second reason (ibr-198-ae) or an invalid one.
+      found.push(issue("CREDIT_REASON", "creditNote.reasonCode", `Credit reason "${doc.creditNote.reasonCode}" is not a single PINT AE credit reason code.`, ["ibr-001-ae", "ibr-198-ae"], { target: "document" }));
     }
     if (!doc.creditNote.precedingInvoice && doc.creditNote.reasonCode !== "VD") {
       found.push(issue("CREDIT_PRECEDING_INVOICE", "creditNote.precedingInvoice", "The credit note must reference the invoice it corrects.", ["ibr-055-ae"], { target: "document" }));
+    }
+    if (doc.creditNote.precedingInvoice && context.precedingEInvoiceStatus !== undefined
+      && (context.precedingEInvoiceStatus === null || ["NotApplicable", "NeedsData", "Ready"].includes(context.precedingEInvoiceStatus))) {
+      found.push(issue("CREDIT_PRECEDING_NOT_EINVOICED", "creditNote.precedingInvoice", `Invoice ${doc.creditNote.precedingInvoice.number} has not been sent as an e-invoice, so the customer may not have it electronically.`, ["ibg-03"], { target: "document" }, "warning"));
     }
   }
   // Documents calculated before category VAT (calculation version 1) can be

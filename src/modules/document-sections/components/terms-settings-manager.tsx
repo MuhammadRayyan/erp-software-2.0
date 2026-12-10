@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { richDocFirstLine, type RichDoc } from "../rich-text";
 import type { TermsSectionSetting } from "../terms-settings-service";
 import { batchSetTermsSectionSettingsActiveAction, deleteTermsSectionSettingAction, moveTermsSectionSettingAction, saveTermsSectionSettingAction } from "../actions";
-import { RichDocField } from "./rich-doc-field";
+import { RichDocField } from "./rich-doc-field-lazy";
 
 type Draft = { key: string; name: string; defaultBody: RichDoc | null; defaultOn: boolean };
 

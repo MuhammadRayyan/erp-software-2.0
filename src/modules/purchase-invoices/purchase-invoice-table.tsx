@@ -61,7 +61,7 @@ const CONFIG: InvoiceListTableConfig = {
   voidDialog: {
     title: "Void selected bills",
     description:
-      "Posted bills among the selection will have their general ledger entries reversed. Drafts are not affected (delete them separately). Bills with payment allocations cannot be voided.",
+      "Posted purchase invoices are kept and their amounts are reversed. Drafts are not affected; delete them separately. Purchase invoices with payments against them cannot be voided.",
     confirmLabel: "Void bills",
     itemLabel: "purchase bills",
   },

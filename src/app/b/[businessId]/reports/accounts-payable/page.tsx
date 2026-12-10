@@ -21,7 +21,7 @@ export default async function AccountsPayablePage({
   const minorUnits = new Map(settings.currencies.map((currency) => [currency.code, currency.minor_unit]));
   return <div className="page-container">
     <BackLink href={`/b/${businessId}/reports`}>Reports</BackLink>
-    <PageHeader title="Accounts payable" description={<>Aged as of {formatDate(report.asOfDate)}. Foreign open amounts stay in document currency; carrying amounts and totals are shown in {access.business.currency}.</>} />
+    <PageHeader title="Accounts payable" description={<>As of {formatDate(report.asOfDate)}. Totals in {access.business.currency}.</>} />
     <AgingReportView businessId={businessId} side="payable" report={report} baseCurrency={access.business.currency} minorUnits={minorUnits} />
   </div>;
 }

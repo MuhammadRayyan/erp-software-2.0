@@ -16,12 +16,12 @@ export function validateDeliveryNoteSource(
   deliveryId?: string,
 ) {
   if (!sqlite.inTransaction) {
-    throw new Error("Delivery Note source validation must run inside a database transaction.");
+    throw new Error("Delivery note source validation must run inside a database transaction.");
   }
 
   if (!input.salesInvoiceId) {
     if (input.lines.some((line) => line.salesInvoiceLineId)) {
-      throw new Error("Remove Sales Invoice line links or choose the matching Sales Invoice.");
+      throw new Error("Remove sales invoice line links or choose the matching sales invoice.");
     }
     return;
   }
@@ -35,13 +35,13 @@ export function validateDeliveryNoteSource(
     document_status: string;
   } | undefined;
   if (!invoice || invoice.customer_id !== input.customerId) {
-    throw new Error("Choose a Sales Invoice for the selected customer.");
+    throw new Error("Choose a sales invoice for the selected customer.");
   }
   if (invoice.document_status !== "posted") {
-    throw new Error("Only a posted Sales Invoice can be delivered.");
+    throw new Error("Only a posted sales invoice can be delivered.");
   }
   if (input.lines.some((line) => !line.salesInvoiceLineId)) {
-    throw new Error("Every Delivery Note line must link to a line on the selected Sales Invoice.");
+    throw new Error("Every delivery note line must link to a line on the selected sales invoice.");
   }
 
   const totals = new Map<string, number>();
@@ -79,7 +79,7 @@ export function validateDeliveryNoteSource(
       || items.size !== 1
       || !items.has(invoiceLine.item_id ?? "")
     ) {
-      throw new Error("A Delivery Note line does not match the linked Sales Invoice.");
+      throw new Error("A delivery note line does not match the linked sales invoice.");
     }
     if (invoiceLine.delivered_micros + nextQuantity > invoiceLine.quantity_micros) {
       throw new Error("This Delivery exceeds the remaining invoiced quantity.");

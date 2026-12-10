@@ -1,10 +1,11 @@
 import crypto, { randomUUID } from "node:crypto";
-import { eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like } from "drizzle-orm";
 import { hashPassword } from "better-auth/crypto";
 import { getSystemDb, getSystemSqlite } from "@/core/db/system";
 import {
   authAccounts,
   businesses,
+  memberships,
   sessions,
   users,
   userSettings,
@@ -142,6 +143,17 @@ export function generateInvitationLink(userId: string, businessId: string | null
 /**
  * Verify validity of an invitation token.
  */
+/** A link issued by a business is dead while that business has suspended the person. */
+function membershipSuspended(userId: string, businessId: string | null | undefined) {
+  if (!businessId) return false;
+  const row = getSystemDb()
+    .select({ status: memberships.status })
+    .from(memberships)
+    .where(and(eq(memberships.businessId, businessId), eq(memberships.userId, userId)))
+    .get();
+  return row?.status === "suspended";
+}
+
 export function verifyInvitationToken(token: string) {
   if (!token?.trim()) {
     return { valid: false, error: "Invitation token is required." };
@@ -167,7 +179,7 @@ export function verifyInvitationToken(token: string) {
     if (!user) {
       return { valid: false, error: "The associated user account was not found." };
     }
-    if (user.status === "suspended") {
+    if (user.status === "suspended" || membershipSuspended(user.id, payload.businessId)) {
       return { valid: false, error: "This account has been suspended. Please contact your system administrator." };
     }
 
@@ -407,7 +419,7 @@ export function verifyPasswordResetToken(token: string) {
     if (!user) {
       return { valid: false, error: "User account no longer exists." };
     }
-    if (user.status === "suspended") {
+    if (user.status === "suspended" || membershipSuspended(user.id, payload.businessId)) {
       return { valid: false, error: "This account has been suspended. Please contact your system administrator." };
     }
 

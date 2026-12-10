@@ -39,7 +39,7 @@ function requiredSettings(sqlite: Database.Database) {
       }
     | undefined;
   if (!settings) {
-    throw new Error("Cannot post invoice because Accounts Receivable is not configured.");
+    throw new Error("Cannot post invoice because accounts receivable is not configured.");
   }
   return settings;
 }

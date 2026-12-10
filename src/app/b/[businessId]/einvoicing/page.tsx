@@ -52,7 +52,7 @@ export default async function EInvoiceRegisterPage({
   return (
     <div className="page-container">
       <LiveRefresh />
-      <PageHeader title="E-invoicing" description="Every posted sales invoice and credit note with its e-invoice status and reporting deadline (14 business days).">
+      <PageHeader title="E-invoicing">
         <RegisterBulkActions businessId={businessId} canSubmit={canSubmit && active} readyCount={counts.Ready ?? 0} needsDataCount={counts.NeedsData ?? 0} />
         <Button asChild variant="secondary">
           <Link href={`/b/${businessId}/settings/einvoicing`}><Settings className="size-4" /> Settings</Link>

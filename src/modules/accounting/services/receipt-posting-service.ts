@@ -23,7 +23,7 @@ export function postReceipt(
     realized_fx_loss_account_id: string | null;
   } | undefined;
   if (!settings?.accounts_receivable_account_id) {
-    throw new Error("Cannot post receipt because Accounts Receivable is not configured.");
+    throw new Error("Cannot post receipt because accounts receivable is not configured.");
   }
   const bankAccount = sqlite.prepare(`
     SELECT id FROM accounts WHERE id = ? AND is_active = 1 AND subtype IN ('bank', 'cash')
@@ -31,7 +31,7 @@ export function postReceipt(
   if (!bankAccount) throw new Error("Choose an active Bank or Cash account.");
   if (receipt.realizedFxAmountMinor !== 0
     && (!settings.realized_fx_gain_account_id || !settings.realized_fx_loss_account_id)) {
-    throw new Error("Realized FX Gain/Loss accounts are not configured.");
+    throw new Error("Choose the exchange gain and loss accounts in Settings → Currencies first.");
   }
 
   const lines: JournalLineInput[] = [

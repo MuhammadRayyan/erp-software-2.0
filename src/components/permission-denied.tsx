@@ -7,12 +7,42 @@ export function PermissionDenied({
   action,
   returnHref = "/businesses",
   returnLabel = "Return to businesses",
+  readOnlyMessage,
+  planExcluded = false,
 }: {
   module?: string;
   action?: string;
   returnHref?: string;
   returnLabel?: string;
+  /** The account is read-only (trial ended or switched by the platform admin): say that instead. */
+  readOnlyMessage?: string;
+  /** The account's plan leaves the module out (not the person's role): say that instead. */
+  planExcluded?: boolean;
 }) {
+  if (planExcluded) {
+    return (
+      <div className="page-container">
+        <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
+          <h1 className="text-xl font-semibold">Not in your plan</h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            Your plan does not include {moduleName(module)}. Ask your platform administrator to change the plan.
+          </p>
+          <Button asChild className="mt-5"><Link href={returnHref}>{returnLabel}</Link></Button>
+        </div>
+      </div>
+    );
+  }
+  if (readOnlyMessage) {
+    return (
+      <div className="page-container">
+        <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
+          <h1 className="text-xl font-semibold">Read-only</h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">{readOnlyMessage}</p>
+          <Button asChild className="mt-5"><Link href={returnHref}>{returnLabel}</Link></Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="page-container">
       <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
@@ -27,4 +57,10 @@ export function PermissionDenied({
       </div>
     </div>
   );
+}
+
+/** "einvoicing" → "e-invoicing"; "sales,purchases" → "sales or purchases". */
+function moduleName(module: string | undefined) {
+  if (!module) return "this module";
+  return module.split(",").map((key) => (key === "einvoicing" ? "e-invoicing" : key)).join(" or ");
 }

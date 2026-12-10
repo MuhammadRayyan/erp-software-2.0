@@ -95,14 +95,18 @@ test("sales invoice, tax-inclusive: a fixed discount is gross and the total drop
   assert.deepEqual([cleared.document_discount_type, cleared.document_discount_minor, cleared.total_minor], ["none", 0, 10_500]);
 });
 
-test("a percentage over 100 is refused, and a fixed amount above the total is capped", () => {
+test("a percentage over 100 is refused, and so is a fixed amount above the total (never capped to a zero total)", () => {
   assert.throws(() => invoices.createInvoice(businessId, userId, {
     customerId, invoiceDate: today, dueDate: today, currencyCode: "AED",
     documentDiscountType: "percentage", documentDiscountValue: "120", lines: [salesLine("100")],
   } as never, "draft"), /Invalid discount percentage/);
-  const id = invoices.createInvoice(businessId, userId, {
+  assert.throws(() => invoices.createInvoice(businessId, userId, {
     customerId, invoiceDate: today, dueDate: today, currencyCode: "AED",
     documentDiscountType: "fixed", documentDiscountValue: "500", lines: [salesLine("100")],
+  } as never, "draft"), /The discount on the total can't be more than the lines it comes off \(100\.00\)/);
+  const id = invoices.createInvoice(businessId, userId, {
+    customerId, invoiceDate: today, dueDate: today, currencyCode: "AED",
+    documentDiscountType: "fixed", documentDiscountValue: "100", lines: [salesLine("100")],
   } as never, "draft");
   assert.deepEqual([header("sales_invoices", id).document_discount_minor, header("sales_invoices", id).total_minor], [10_000, 0]);
 });

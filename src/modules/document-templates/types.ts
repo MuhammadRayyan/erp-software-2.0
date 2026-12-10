@@ -70,6 +70,8 @@ export interface DocumentTemplateData {
   foreignDetail?: string;
   customFields?: Array<{ name: string; value: string }>;
   status?: string;
+  /** The business is on a trial plan: its PDFs print a TRIAL watermark. */
+  trial?: boolean;
   bank?: PrintedBankDetails;
 }
 

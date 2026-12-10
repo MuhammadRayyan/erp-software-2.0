@@ -12,6 +12,7 @@ import { BULLET_GLYPHS, bulletStyleOf, type RichBlock, type RichDoc, type RichIn
 import { resolveColumnWidths, tableTotalRow, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
+import { documentWatermark, watermarkOverlayHtml } from "../document-watermark";
 
 /** What a block draws from: the document, its labels, and the template's look. */
 export type LayoutContext = {
@@ -437,7 +438,9 @@ export function renderLayoutDocument(layout: LayoutData, ctx: LayoutContext, opt
   const pt = (value: number | undefined) => `${value ?? 40}pt`;
   // On screen the page margins are padding; in the PDF Chromium applies them.
   const padding = options.pagePadding ? `padding:${pt(ctx.settings.marginTop)} ${pt(ctx.settings.marginRight)} ${pt(ctx.settings.marginBottom)} ${pt(ctx.settings.marginLeft)};` : "";
-  return `<!doctype html><html><head><meta charset="utf-8"><style>${layoutCss(ctx.settings)}</style></head><body style="margin:0;background:#fff"><div class="l-page${options.forPrint === false ? "" : " l-print"}" style="${padding}">${body}</div></body></html>`;
+  // Trial accounts: TRIAL across the page (Designer and Blocks designs alike).
+  const watermark = ctx.data.trial ? watermarkOverlayHtml(documentWatermark(ctx.data.status, undefined, true)!) : "";
+  return `<!doctype html><html><head><meta charset="utf-8"><style>${layoutCss(ctx.settings)}</style></head><body style="margin:0;background:#fff"><div class="l-page${options.forPrint === false ? "" : " l-print"}" style="${padding}">${body}</div>${watermark}</body></html>`;
 }
 
 /** Parses a stored layout; anything unusable becomes the starting layout. */

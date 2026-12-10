@@ -180,7 +180,7 @@ export function notifyApproversInTransaction(
     insertNotification(sqlite, {
       recipientUserId: approver.userId,
       type: "approval_requested",
-      title: `Approval Required: ${params.entityNumber}`,
+      title: `Approval required: ${params.entityNumber}`,
       message: `${params.requesterName} submitted ${params.documentLabel} ${params.entityNumber} (${params.amountFormatted}) for approval.`,
       entityType: params.entityType,
       entityId: params.entityId,

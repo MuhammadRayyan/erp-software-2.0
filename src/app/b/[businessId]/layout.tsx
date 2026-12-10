@@ -1,7 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import Link from "@/components/ui/link";
-import { AlertTriangle, ArrowLeft, Eye } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Eye, Lock } from "lucide-react";
+import { accountBannerText, accountReadOnlyMessage } from "@/core/admin/plans";
 import { eq } from "drizzle-orm";
 import { getSystemDb } from "@/core/db/system";
 import { users } from "@/core/db/system-schema";
@@ -10,6 +11,7 @@ import { AppShell } from "@/components/app-shell/app-shell";
 import { requireUser } from "@/core/auth/session";
 import { touchBusiness } from "@/core/businesses/business-service";
 import { recordSuperAdminBusinessVisit } from "@/core/admin/tenant-service";
+import { clientIpFromHeaders } from "@/core/auth/client-ip";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { moduleForBusinessPath } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
@@ -67,7 +69,8 @@ export default async function BusinessLayout({ children, params }: { children: R
   // Platform admin opening someone else's business (not as a member): show a bar and log the visit.
   const viewingAsAdmin = isSuper && !access.isOwner && access.membership.id.startsWith("super-admin-");
   if (viewingAsAdmin) {
-    recordSuperAdminBusinessVisit(businessId, access.business.name, { id: user.id, email: user.email });
+    // Recorded in the audit trail and in this business's activity log (once per 30 minutes).
+    recordSuperAdminBusinessVisit(businessId, access.business.name, { id: user.id, email: user.email }, { ip: clientIpFromHeaders(headersList) });
   }
   const owner = viewingAsAdmin && access.business.ownerUserId
     ? getSystemDb().select({ id: users.id, name: users.name }).from(users).where(eq(users.id, access.business.ownerUserId)).get()
@@ -75,6 +78,9 @@ export default async function BusinessLayout({ children, params }: { children: R
   const adminView = viewingAsAdmin || (isSuspended && isSuper)
     ? { ownerId: owner?.id ?? access.business.ownerUserId ?? null, ownerName: owner?.name ?? null }
     : null;
+
+  // Trial or read-only account: one slim line under the header (the platform admin sees it too).
+  const accountBanner = isSuspended ? null : accountBannerText(access.account);
 
   const unreadNotificationsCount = getUnreadNotificationCount(businessId, user.id);
   const pendingApprovalsCount = getPendingApprovalCount(businessId, user.id);
@@ -128,13 +134,34 @@ export default async function BusinessLayout({ children, params }: { children: R
           </Link>
         </div>
       )}
+      {accountBanner && (
+        <div
+          role="status"
+          className={cn(
+            "flex items-center gap-2 border-b px-4 py-1.5 text-xs",
+            access.account.readOnly ? "border-warning/30 bg-warning/10 text-warning" : "border-info/25 bg-info/8 text-foreground",
+          )}
+        >
+          {access.account.readOnly && <Lock className="size-3.5 shrink-0" />}
+          <span className="truncate">{accountBanner}</span>
+        </div>
+      )}
       <PermissionsProvider
         capabilities={access.capabilities}
         isAdministrator={access.membership.role === "administrator"}
         isSuperAdmin={isSuper}
         requiresApproval={access.requiresApproval}
+        readOnly={access.readOnly}
       >
-        {canOpenForm ? children : <PermissionDenied module={requirement?.module} action={routeAction ?? undefined} returnHref={`/b/${businessId}/overview`} returnLabel="Return to overview" />}
+        {canOpenForm ? children : (
+          <PermissionDenied
+            module={requirement?.module}
+            action={routeAction ?? undefined}
+            returnHref={`/b/${businessId}/overview`}
+            returnLabel="Return to overview"
+            readOnlyMessage={access.readOnly ? accountReadOnlyMessage(access.account) : undefined}
+          />
+        )}
       </PermissionsProvider>
     </AppShell>
   );

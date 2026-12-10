@@ -17,13 +17,12 @@ export function AmendedBadge({ journals }: { journals: AmendmentJournal[] }) {
   );
 }
 
-/** Earlier postings of an amended document, on the Operational & Ledger tab. */
+/** Earlier postings of an amended document, on the Details tab. */
 export function PostingHistory({ businessId, journals }: { businessId: string; journals: AmendmentJournal[] }) {
   if (!journals.length) return null;
   return (
     <section aria-label="Posting history" className="rounded-lg border border-border bg-surface-raised p-4">
       <h2 className="text-sm font-semibold">Posting history</h2>
-      <p className="mt-0.5 text-xs text-muted-foreground">This document was amended after posting. Each amendment reversed the earlier journal and posted a new one.</p>
       <div className="mt-3 overflow-x-auto rounded-md border border-border">
         <table className="data-table min-w-table-sm">
           <thead><tr><th>Journal entry</th><th>What it was</th><th>Posted</th></tr></thead>

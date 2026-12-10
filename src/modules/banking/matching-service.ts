@@ -153,7 +153,7 @@ export function confirmStatementMatches(
     let total = 0;
     for (const source of unique) {
       const movement = getMovement(context.sqlite, source.sourceType, source.sourceId, line.bank_account_id);
-      if (!movement) throw new Error("A selected transaction no longer exists, is void, or uses another Bank Account.");
+      if (!movement) throw new Error("A selected transaction no longer exists, is void, or uses another bank account.");
       const taken = context.sqlite.prepare(`
         SELECT 1 FROM bank_statement_match_items
         WHERE bank_account_id = ? AND source_type = ? AND source_id = ? LIMIT 1
@@ -163,7 +163,7 @@ export function confirmStatementMatches(
     }
     if (total !== line.amount_minor) {
       throw new Error(unique.length === 1
-        ? "The selected transaction amount or direction does not match this statement line."
+        ? "The selected transaction’s amount or type doesn’t match this statement line."
         : "The selected transactions must add up exactly to the statement line amount.");
     }
     const single = unique.length === 1 ? unique[0] : null;
@@ -257,7 +257,7 @@ export function resetStatementLine(businessId: string, userId: string, statement
     ensureNotReconciled(sqlite, statementLineId);
     const line = sqlite.prepare("SELECT match_status FROM bank_statement_lines WHERE id = ?").get(statementLineId) as { match_status: string } | undefined;
     if (!line) throw new Error("Statement line not found.");
-    if (line.match_status === "created") throw new Error("Void the created Bank Transaction before resetting this line.");
+    if (line.match_status === "created") throw new Error("Void the bank transaction created from this line before resetting it.");
     unmatchLine(sqlite, statementLineId);
   }).immediate();
 }

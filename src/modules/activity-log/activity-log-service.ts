@@ -7,6 +7,7 @@ import { getSystemDb } from "@/core/db/system";
 import { users } from "@/core/db/system-schema";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { listBusinessUsers } from "@/core/permissions/membership-service";
+import { recordAuditEvent, reportAuditWriteFailure } from "@/core/admin/audit-service";
 
 type ActivityAction =
   | "created"
@@ -110,9 +111,11 @@ function resolveUserInfo(userId: string, userName?: string, userEmail?: string):
 }
 
 /**
- * Records an activity/audit log entry.
- * Safe to call inside or outside transactions. Errors are caught and logged so
- * primary operations are never blocked by logging failures.
+ * Records an activity log entry (the business's own history, shown to its
+ * administrators). Safe to call inside or outside transactions. A failure
+ * never blocks the operation being logged, but it is reported loudly (console
+ * and the platform's error log). Security-relevant actions are also recorded
+ * in the append-only audit trail (core/admin/audit-service), which does block.
  */
 export function recordActivity(
   businessId: string,
@@ -166,7 +169,11 @@ export function recordActivity(
       createdAt,
     };
   } catch (error) {
-    console.error("[ActivityLog] Failed to record activity:", error);
+    reportAuditWriteFailure(`ACTIVITY_LOG_WRITE_FAILED: could not record "${input.summary.slice(0, 120)}"`, {
+      businessId,
+      userId: input.userId,
+      error,
+    });
     return null;
   }
 }
@@ -512,38 +519,52 @@ export function runActivityLogCleanup(
   const cutoffDate = new Date(cutoffTime).toISOString();
   const now = new Date().toISOString();
 
-  const deleteResult = sqlite
-    .prepare(`
-      DELETE FROM activity_logs
-      WHERE business_id = ? AND created_at < ? AND entity_type <> 'business_profile'
-    `)
-    .run(businessId, cutoffDate);
-
-  const deletedCount = deleteResult.changes;
-
-  // Update settings record with cleanup timestamp and count
-  const existing = sqlite
-    .prepare("SELECT id FROM activity_log_settings WHERE business_id = ?")
-    .get(businessId) as { id: string } | undefined;
-
-  if (existing) {
-    sqlite
+  // The purge and its audit event go together: if the event cannot be stored
+  // in the platform's append-only audit trail, nothing is deleted.
+  const deletedCount = sqlite.transaction(() => {
+    const deleteResult = sqlite
       .prepare(`
-        UPDATE activity_log_settings
-        SET last_cleanup_at = ?, last_cleanup_count = ?, updated_at = ?
-        WHERE business_id = ?
+        DELETE FROM activity_logs
+        WHERE business_id = ? AND created_at < ? AND entity_type <> 'business_profile'
       `)
-      .run(now, deletedCount, now, businessId);
-  } else {
-    sqlite
-      .prepare(`
-        INSERT INTO activity_log_settings (
-          id, business_id, retention_enabled, retention_days,
-          last_cleanup_at, last_cleanup_count, created_at, updated_at
-        ) VALUES (?, ?, 0, ?, ?, ?, ?, ?)
-      `)
-      .run(randomUUID(), businessId, days, now, deletedCount, now, now);
-  }
+      .run(businessId, cutoffDate);
+    const removed = deleteResult.changes;
+
+    // Update settings record with cleanup timestamp and count
+    const existing = sqlite
+      .prepare("SELECT id FROM activity_log_settings WHERE business_id = ?")
+      .get(businessId) as { id: string } | undefined;
+
+    if (existing) {
+      sqlite
+        .prepare(`
+          UPDATE activity_log_settings
+          SET last_cleanup_at = ?, last_cleanup_count = ?, updated_at = ?
+          WHERE business_id = ?
+        `)
+        .run(now, removed, now, businessId);
+    } else {
+      sqlite
+        .prepare(`
+          INSERT INTO activity_log_settings (
+            id, business_id, retention_enabled, retention_days,
+            last_cleanup_at, last_cleanup_count, created_at, updated_at
+          ) VALUES (?, ?, 0, ?, ?, ?, ?, ?)
+        `)
+        .run(randomUUID(), businessId, days, now, removed, now, now);
+    }
+
+    recordAuditEvent({
+      action: "activity_log.purged",
+      actorUserId: requestingUserId,
+      businessId,
+      targetType: "activity_log",
+      targetId: businessId,
+      at: now,
+      metadata: { deletedCount: removed, cutoffDate, retentionDays: days, overrideDays: overrideDays ?? null },
+    });
+    return removed;
+  }).immediate();
 
   if (deletedCount > 0) {
     recordActivity(businessId, {

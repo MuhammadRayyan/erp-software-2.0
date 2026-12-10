@@ -32,7 +32,7 @@ export default async function NewSupplierPaymentPage({
   const query = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const suppliers = listActiveSuppliers(businessId, user.id);
-  const outstanding = listPurchaseInvoices(businessId, user.id).filter(
+  const outstanding = listPurchaseInvoices(businessId, user.id, { status: "payment:open" }).filter(
     (invoice) => invoice.document_status === "posted" && invoice.balanceMinor > 0,
   );
   const selected = outstanding.find((invoice) => invoice.id === query.invoiceId);
@@ -52,7 +52,7 @@ export default async function NewSupplierPaymentPage({
         <ArrowLeft className="size-4" /> {selected?.internal_number ?? "Purchase invoices"}
       </Link>
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
-      <PageHeader title="Record supplier payment" description="Pay one or more supplier bills; anything left stays as supplier credit." />
+      <PageHeader title="Record supplier payment" />
       <SupplierPaymentForm
         key={query.fresh ?? "new"}
         businessId={businessId}

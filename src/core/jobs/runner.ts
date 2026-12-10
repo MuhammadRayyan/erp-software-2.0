@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
-import { openBusinessDatabase } from "@/core/db/business";
+import { businessJobMode, openBusinessDatabase, READ_ONLY_ACCOUNT_JOB_KINDS } from "@/core/db/business";
 import { getBusinessPaths } from "@/core/db/paths";
 import { getSystemDb } from "@/core/db/system";
 import { businesses } from "@/core/db/system-schema";
@@ -21,6 +21,11 @@ import { claimDueJobs, completeJob, failJob, nextDueAt, type ClaimedJob } from "
  *   restarts), which does not migrate or keep the file open.
  * - Several Node processes may run it: claims use a lease in an IMMEDIATE
  *   transaction, so a job runs once; an expired lease is picked up again.
+ * - The same rules as opening a business apply: nothing runs for an archived
+ *   or suspended business, or one whose owner's account is suspended. Its jobs
+ *   stay queued (not failed) and run after it is restored, picked up by the
+ *   next scan. A read-only account runs only the e-invoicing jobs
+ *   (`READ_ONLY_ACCOUNT_JOB_KINDS`); its other jobs wait the same way.
  */
 type JobContext = { sqlite: Database.Database; businessId: string; job: ClaimedJob };
 export type JobHandler = (context: JobContext) => Promise<void> | void;
@@ -66,14 +71,15 @@ export function noteJobEnqueued(businessId: string, runAt: string | number | Dat
 function scanAllBusinesses() {
   state().lastScan = Date.now();
   for (const business of getSystemDb().select().from(businesses).all()) {
-    if (business.status === "trash") continue;
+    const mode = businessJobMode(business);
+    if (mode === "none") continue;
     const file = getBusinessPaths(business.directoryKey).database;
     if (!existsSync(file)) continue;
     let sqlite: Database.Database | null = null;
     try {
       sqlite = new Database(file, { readonly: true, fileMustExist: true });
       const hasTable = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'background_jobs'").get();
-      const due = hasTable ? nextDueAt(sqlite) : null;
+      const due = hasTable ? nextDueAt(sqlite, mode === "read_only" ? READ_ONLY_ACCOUNT_JOB_KINDS : undefined) : null;
       if (due) noteJobEnqueued(business.id, due);
     } catch {
       // Unreadable or locked file: picked up on the next scan.
@@ -85,11 +91,15 @@ function scanAllBusinesses() {
 
 async function runBusiness(businessId: string) {
   const business = getSystemDb().select().from(businesses).where(eq(businesses.id, businessId)).get();
-  if (!business || business.status === "trash") return;
+  // Not claimed, so not failed: the jobs wait until the business may run again.
+  const mode = business ? businessJobMode(business) : "none";
+  if (!business || mode === "none") return;
   const { sqlite } = openBusinessDatabase(business.directoryKey);
   const { owner, handlers } = state();
-  // Only claim kinds this process can run (handlers register at startup).
-  const jobs = claimDueJobs(sqlite, owner, { limit: 10, kinds: [...handlers.keys()] });
+  // Only claim kinds this process can run (handlers register at startup) and,
+  // for a read-only account, only the e-invoicing jobs.
+  const kinds = [...handlers.keys()].filter((kind) => mode === "all" || READ_ONLY_ACCOUNT_JOB_KINDS.includes(kind));
+  const jobs = claimDueJobs(sqlite, owner, { limit: 10, kinds });
   for (const job of jobs) {
     const handler = handlers.get(job.kind);
     try {
@@ -100,7 +110,7 @@ async function runBusiness(businessId: string) {
       failJob(sqlite, job, owner, error);
     }
   }
-  const next = nextDueAt(sqlite);
+  const next = nextDueAt(sqlite, mode === "read_only" ? READ_ONLY_ACCOUNT_JOB_KINDS : undefined);
   if (next) noteJobEnqueued(businessId, next);
 }
 

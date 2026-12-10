@@ -1,12 +1,12 @@
 import { PageHeader } from "@/components/page-header";
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
+import { taxCodeUsableFor } from "@/modules/tax/uae-vat-config";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
-import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { minorToCurrencyInput } from "@/modules/currency/conversion";
+import { orderLinesFromQuote } from "@/modules/documents/engine/document-prefill";
 import { getSalesQuote, listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { SalesOrderForm } from "@/modules/sales-orders/sales-order-form";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -36,7 +36,7 @@ export default async function NewOrderPage({
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
   const customers = listCustomers(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
-    (tax) => ["sales", "both"].includes(tax.direction) && tax.vatCategory,
+    (tax) => taxCodeUsableFor(tax, "sales") && tax.vatCategory,
   );
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
@@ -61,16 +61,7 @@ export default async function NewOrderPage({
     currencySettings.currencies.find((c) => c.code === documentCurrency)?.minor_unit ?? 2;
 
   const lines = sourceQuote?.lines.length
-    ? sourceQuote.lines.map((line) => ({
-        itemId: line.itemId ?? "",
-        description: line.description,
-        quantity: quantityMicrosToInput(line.quantityMicros),
-        unitPrice: minorToCurrencyInput(line.unitPriceMinor, documentMinorUnit),
-        discountType: line.discountType ?? "none",
-        discountValue: line.discountValue ?? "0",
-        taxCodeId: line.taxCodeId ?? defaultTax,
-        projectId: line.projectId ?? "",
-      }))
+    ? orderLinesFromQuote(sourceQuote.lines, documentCurrency, documentMinorUnit, defaultTax)
     : [
         {
           itemId: "",

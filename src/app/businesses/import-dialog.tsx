@@ -114,7 +114,7 @@ export function ImportDialog() {
         }
       }
     } catch {
-      setError("Unable to inspect backup file. Verify connection and try again.");
+      setError("The backup file could not be read. Try again.");
       setInspection(null);
     } finally {
       setInspecting(false);
@@ -141,7 +141,7 @@ export function ImportDialog() {
       result = (await response.json()) as ImportResult;
     } catch {
       setPending(false);
-      setError("The backup upload was interrupted. Check your server connection and try again.");
+      setError("The upload was interrupted. Check your connection and try again.");
       return;
     }
     setPending(false);
@@ -153,7 +153,7 @@ export function ImportDialog() {
     toast.success(
       result.source === "manager.io"
         ? "Manager.io business workspace migrated successfully!"
-        : "Business imported as a separate copy.",
+        : "Business imported as a separate copy",
     );
     if (result.businessId) router.push(`/b/${result.businessId}/overview`);
   }
@@ -178,13 +178,13 @@ export function ImportDialog() {
       <DialogContent className="max-w-xl">
         <DialogTitle>Import business backup</DialogTitle>
         <DialogDescription>
-          Restore an existing UAE Manager (<code className="text-xs">.erpbackup</code>) or migrate a Manager.io (<code className="text-xs">.manager</code>) backup into a fresh workspace.
+          A UAE Manager backup (<code className="text-xs">.erpbackup</code>) or a Manager.io backup (<code className="text-xs">.manager</code>) becomes a new business.
         </DialogDescription>
         <form ref={formRef} onSubmit={submit} className="mt-5 space-y-4">
           <div className="rounded-lg border border-dashed border-border-strong bg-surface p-4">
             <div className="flex items-center gap-2 mb-2 text-primary font-medium text-sm">
               <FileArchive className="size-5" />
-              <span>Select backup archive</span>
+              <span>Backup file</span>
             </div>
             <Label htmlFor="backup" className="sr-only">Backup file</Label>
             <Input
@@ -197,7 +197,7 @@ export function ImportDialog() {
               required
             />
             <p className="mt-2 text-xs text-muted-foreground">
-              Supports native <span className="font-semibold text-foreground">.erpbackup</span> and Manager.io <span className="font-semibold text-foreground">.manager</span> SQLite archives up to 50 MB.
+              Up to 50 MB.
             </p>
           </div>
 
@@ -247,7 +247,7 @@ export function ImportDialog() {
                   <FolderKanban className="size-3.5 text-muted-foreground" />
                   <div>
                     <div className="font-bold text-foreground">{inspection.summary.projectsCount}</div>
-                    <div className="text-[10px] text-muted-foreground">Job cards / prj</div>
+                    <div className="text-[10px] text-muted-foreground">Projects</div>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
@@ -326,28 +326,27 @@ export function ImportDialog() {
                     selected={documentStatus === "posted"}
                     onSelect={() => setDocumentStatus("posted")}
                     icon={<FileCheck2 />}
-                    title="Active ledger mode"
-                    description="Recommended: invoices & bills imported as posted with active balances & payment links."
+                    title="Posted (recommended)"
+                    description="Invoices and bills arrive posted, with their balances and payments."
                     className="p-2.5"
                   />
                   <ChoiceCard
                     selected={documentStatus === "draft"}
                     onSelect={() => setDocumentStatus("draft")}
                     icon={<Receipt />}
-                    title="Draft review mode"
-                    description="All documents imported as drafts for manual review before posting."
+                    title="Drafts"
+                    description="Everything arrives as a draft for you to check and post."
                     className="p-2.5"
                   />
                 </ChoiceCardGroup>
               </div>
 
               <div className="pt-2">
-                <Label htmlFor="businessNameOverride" className="text-xs font-medium">New workspace name</Label>
+                <Label htmlFor="businessNameOverride" className="text-xs font-medium">Business name</Label>
                 <Input
                   id="businessNameOverride"
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
-                  placeholder="Enter workspace name"
                   className="mt-1 text-sm"
                 />
               </div>
@@ -359,7 +358,7 @@ export function ImportDialog() {
             <Callout tone="success" icon={CheckCircle2}>
               <p className="font-medium text-success">UAE Manager backup verified</p>
               <p className="mt-2 text-xs text-muted-foreground">
-                Original workspace: <span className="font-semibold text-foreground">{inspection.manifest.originalBusinessName}</span>
+                Original business: <span className="font-semibold text-foreground">{inspection.manifest.originalBusinessName}</span>
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 Exported: {formatDate(inspection.manifest.exportedAt)}

@@ -20,7 +20,7 @@ export default async function BankAccountsPage({ params }: { params: Promise<{ b
 
   return (
     <div className="page-container">
-      <PageHeader title="Accounts" description="Bank and cash accounts">
+      <PageHeader title="Accounts">
         <NewAccountMenu businessId={businessId} />
       </PageHeader>
 

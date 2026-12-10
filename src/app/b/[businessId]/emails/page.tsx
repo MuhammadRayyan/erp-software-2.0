@@ -19,7 +19,6 @@ export default async function SentEmailsPage({ params }: { params: Promise<{ bus
     <div className="page-container">
       <PageHeader
         title="Sent emails"
-        description="Dispatched document emails and delivery logs."
       />
       {emails.length ? (
         <SentEmailTable

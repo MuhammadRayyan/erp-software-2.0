@@ -11,6 +11,7 @@ import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { InfoTip } from "@/components/ui/info-tip";
 import { saveStockAdjustmentAction } from "./stock-adjustment-actions";
 import {
   stockAdjustmentInputSchema,
@@ -151,11 +152,13 @@ export function StockAdjustmentForm({
             <FieldError name="itemId" message={errors.itemId?.message} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="quantityChange" required>Quantity change</Label>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="quantityChange" required>Quantity change</Label>
+              <InfoTip label="About quantity change">Positive adds stock, negative removes it, e.g. 5 or -2.</InfoTip>
+            </div>
             <Input
               id="quantityChange"
               inputMode="decimal"
-              placeholder="+5 or -2"
               {...register("quantityChange")}
               {...fieldErrorProps("quantityChange", errors.quantityChange)}
             />
@@ -219,7 +222,7 @@ export function StockAdjustmentForm({
             <Label htmlFor="notes">
               Notes
             </Label>
-            <Textarea id="notes" rows={2} placeholder="Reason for inventory adjustment / discrepancy notes…" {...register("notes")} {...fieldErrorProps("notes", errors.notes)} />
+            <Textarea id="notes" rows={2} {...register("notes")} {...fieldErrorProps("notes", errors.notes)} />
             <FieldError name="notes" message={errors.notes?.message} />
           </div>
         </div>

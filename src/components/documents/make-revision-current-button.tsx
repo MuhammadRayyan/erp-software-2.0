@@ -20,7 +20,7 @@ export function MakeRevisionCurrentButton({ documentNumber, action }: { document
         return;
       }
       broadcastLiveRefresh();
-      toast.success(`${documentNumber} is now the current revision.`);
+      toast.success(`${documentNumber} is now the current revision`);
       router.refresh();
     } finally {
       setPending(false);

@@ -30,7 +30,6 @@ export default async function DebitNoteListPage({
       <LiveRefresh />
       <PageHeader
         title="Debit notes"
-        description="Draft, post, and track supplier debit notes."
       >
         <Button permission="create" asChild>
           <Link href={`/b/${businessId}/purchases/debit-notes/new`}>
@@ -44,7 +43,7 @@ export default async function DebitNoteListPage({
         <EmptyState
           icon={<ReceiptText className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No debit notes yet"
-          description="Create a draft or post your first supplier debit note."
+          description="Create your first debit note."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/debit-notes/new`}>

@@ -53,7 +53,7 @@ test("signatures: personal wins over business, business over the default sign-of
   const userId = `sig-user-${randomUUID().slice(0, 8)}`;
   getSystemDb()
     .insert(users)
-    .values({ id: userId, name: "Sig User", email: `${userId}@example.com`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() })
+    .values({ id: userId, name: "Sig User", email: `${userId}@example.com`, emailVerified: true, isTenantAdmin: true, createdAt: new Date(), updatedAt: new Date() })
     .run();
   const business = createBusiness({ name: "Signature Test LLC", country: "AE", currency: "AED", financialYearStartMonth: 1 }, userId);
 
@@ -100,7 +100,7 @@ test("sent emails record Bcc recipients", async () => {
   const userId = `bcc-user-${randomUUID().slice(0, 8)}`;
   getSystemDb()
     .insert(users)
-    .values({ id: userId, name: "Bcc User", email: `${userId}@example.com`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() })
+    .values({ id: userId, name: "Bcc User", email: `${userId}@example.com`, emailVerified: true, isTenantAdmin: true, createdAt: new Date(), updatedAt: new Date() })
     .run();
   const business = createBusiness({ name: "Bcc Test LLC", country: "AE", currency: "AED", financialYearStartMonth: 1 }, userId);
   const result = await sendEmail(business.id, userId, {
@@ -178,7 +178,7 @@ test("plain style looks like a normal email; branded keeps the frame; style is s
   const userId = `style-user-${randomUUID().slice(0, 8)}`;
   getSystemDb()
     .insert(users)
-    .values({ id: userId, name: "Style User", email: `${userId}@example.com`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() })
+    .values({ id: userId, name: "Style User", email: `${userId}@example.com`, emailVerified: true, isTenantAdmin: true, createdAt: new Date(), updatedAt: new Date() })
     .run();
   const business = createBusiness({ name: "Style Test LLC", country: "AE", currency: "AED", financialYearStartMonth: 1 }, userId);
   assert.equal(getEmailStyle(business.id, userId), "plain", "plain is the default");

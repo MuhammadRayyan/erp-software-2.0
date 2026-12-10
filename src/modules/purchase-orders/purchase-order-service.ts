@@ -70,7 +70,7 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
       throw new Error("This purchase order is pending approval. Withdraw or reject it to draft before editing.");
     }
     if (sqlite.prepare("SELECT 1 FROM goods_receipts WHERE purchase_order_id = ? LIMIT 1").get(orderId)) {
-      throw new Error("A Purchase Order cannot be edited after a Goods Receipt has been created.");
+      throw new Error("A purchase order cannot be edited after a goods receipt has been created.");
     }
   },
   assertRevisable(sqlite, orderId) {

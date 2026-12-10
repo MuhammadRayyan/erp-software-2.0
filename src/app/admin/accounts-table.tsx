@@ -7,6 +7,8 @@ import { ListToolbar, SearchInput, StatusFilterSelect } from "@/components/list-
 import { ListTableCard } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { moduleKeys } from "@/core/permissions/module-access";
+import { formatDate } from "@/core/format";
+import { planOf } from "@/core/admin/plans";
 import type { TenantSummaryRow } from "@/core/admin/tenant-service";
 import { AccountActionsMenu } from "./account-actions";
 
@@ -14,19 +16,30 @@ const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
   { value: "active", label: "Active" },
   { value: "invited", label: "Invited" },
+  { value: "read_only", label: "Read-only" },
   { value: "suspended", label: "Suspended" },
 ];
 
-function statusOf(row: TenantSummaryRow): "active" | "invited" | "suspended" {
+function statusOf(row: TenantSummaryRow): "active" | "invited" | "read_only" | "suspended" {
   if (row.status === "suspended") return "suspended";
+  if (row.plan.readOnly) return "read_only";
   return row.invited ? "invited" : "active";
 }
 
 const STATUS_BADGE = {
   active: { tone: "success", label: "Active" },
   invited: { tone: "info", label: "Invited" },
+  read_only: { tone: "warning", label: "Read-only" },
   suspended: { tone: "warning", label: "Suspended" },
 } as const;
+
+/** "Trial · ends 23 Dec 2026", "Trial · ended 11 Dec 2026", or the plan name. */
+function planText(plan: TenantSummaryRow["plan"]) {
+  const label = planOf(plan.planKey).label;
+  if (!plan.isTrial || !plan.trialLastDay) return label;
+  const day = formatDate(plan.trialLastDay, "DD MMM YYYY");
+  return `${label} · ${plan.readOnlyReason === "trial_ended" ? "ended" : "ends"} ${day}`;
+}
 
 function usage(used: number, max: number) {
   return (
@@ -65,11 +78,12 @@ export function AccountsTable({ rows }: { rows: TenantSummaryRow[] }) {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="data-table min-w-table-lg">
+            <table className="data-table min-w-table-xl">
               <thead>
                 <tr>
                   <th>Account</th>
                   <th>Status</th>
+                  <th>Plan</th>
                   <th className="col-numeric">Businesses</th>
                   <th className="col-numeric">Team members</th>
                   <th>Modules</th>
@@ -89,6 +103,7 @@ export function AccountsTable({ rows }: { rows: TenantSummaryRow[] }) {
                     <td>
                       <Badge tone={STATUS_BADGE[statusOf(row)].tone}>{STATUS_BADGE[statusOf(row)].label}</Badge>
                     </td>
+                    <td className="whitespace-nowrap text-muted-foreground">{planText(row.plan)}</td>
                     <td className="col-numeric">{usage(row.businessCount, row.maxBusinesses)}</td>
                     <td className="col-numeric">{usage(row.subUsersCount, row.maxUsers)}</td>
                     <td className="text-muted-foreground">
@@ -96,7 +111,7 @@ export function AccountsTable({ rows }: { rows: TenantSummaryRow[] }) {
                     </td>
                     <td className="col-numeric text-muted-foreground">{row.storageFormatted}</td>
                     <td onClick={(e) => e.stopPropagation()} data-no-row-click>
-                      <AccountActionsMenu account={{ id: row.id, name: row.name, email: row.email, status: row.status, invited: row.invited }} />
+                      <AccountActionsMenu account={{ id: row.id, name: row.name, email: row.email, status: row.status, invited: row.invited, accountStatus: row.plan.status }} />
                     </td>
                   </tr>
                 ))}

@@ -103,8 +103,8 @@ export function InvoiceViewActions({
       broadcastLiveRefresh();
       toast.success(
         result.documentStatus === "pending_approval"
-          ? "Invoice submitted for approval."
-          : "Invoice posted to ledger.",
+          ? "Invoice submitted for approval"
+          : "Invoice posted",
       );
       router.refresh();
     } catch (err) {
@@ -129,21 +129,21 @@ export function InvoiceViewActions({
         }}
         onVoid={canVoid ? {
           label: "Void",
-          description: "This retains the invoice and creates a balanced reversing journal entry. An invoice with receipt allocations cannot be voided.",
+          description: "The invoice is kept and its amounts are reversed. An invoice with payments against it cannot be voided.",
           action: async () => {
             const result = await voidInvoiceAction(businessId, invoiceId);
             if (result.error) throw new Error(result.error);
-            toast.success("Invoice voided with a reversing journal entry.");
+            toast.success("Invoice voided");
             router.refresh();
           }
         } : undefined}
         onDelete={documentStatus === "draft" ? {
           label: "Delete draft",
-          description: "This permanently removes the draft. Drafts have no ledger impact.",
+          description: "This permanently removes the draft.",
           action: async () => {
             const result = await deleteInvoiceAction(businessId, invoiceId);
             if (result.error) throw new Error(result.error);
-            toast.success("Draft invoice deleted.");
+            toast.success("Draft invoice deleted");
             router.push(`/b/${businessId}/sales/invoices`);
           }
         } : undefined}
@@ -218,7 +218,7 @@ export function InvoiceViewActions({
           setCancelPending(false);
           if (result.error) { setCancelError(result.error); return; }
           setCancelOpen(false);
-          toast.success("Credit note issued for the full invoice.");
+          toast.success("Credit note issued for the full invoice");
           broadcastLiveRefresh();
           router.push(`/b/${businessId}/sales/credit-notes/${result.creditNoteId}`);
         }}

@@ -38,7 +38,6 @@ export default async function TrialBalancePage({
             {balanced ? "Balanced" : "Out of balance"}
           </Badge>
         }
-        description="Net account balances from all posted entries through the selected date. Click any balance to drill down."
       >
         <SavedReportToolbar
           businessId={businessId}

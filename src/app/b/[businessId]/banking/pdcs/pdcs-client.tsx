@@ -31,7 +31,7 @@ interface PdcsClientProps {
 
 const PDC_COLUMN_LABELS: Record<string, string> = {
   chequeType: "Cheque type",
-  direction: "Direction",
+  direction: "Received / issued",
   chequeNumber: "Cheque #",
   party: "Party",
   bankAccountName: "Bank account",
@@ -124,16 +124,16 @@ export function PdcsClient({
       },
       {
         accessorKey: "direction",
-        header: "Direction",
+        header: "Received / issued",
         cell: ({ row }: { row: { original: PdcRecord } }) => (
           <span className="inline-flex items-center gap-1 text-xs font-medium">
             {row.original.direction === "receivable" ? (
               <>
-                <ArrowDownLeft className="size-3.5 text-success" /> Receivable
+                <ArrowDownLeft className="size-3.5 text-success" /> Received
               </>
             ) : (
               <>
-                <ArrowUpRight className="size-3.5 text-warning-foreground" /> Payable
+                <ArrowUpRight className="size-3.5 text-warning-foreground" /> Issued
               </>
             )}
           </span>
@@ -291,11 +291,11 @@ export function PdcsClient({
         <ToolbarSelect
           value={directionFilter}
           onChange={(v) => setFilter("direction", v)}
-          ariaLabel="Filter by direction"
+          ariaLabel="Filter by received or issued"
           options={[
-            { value: "", label: "All directions" },
-            { value: "receivable", label: "Receivable (customer)" },
-            { value: "payable", label: "Payable (supplier)" },
+            { value: "", label: "Received and issued" },
+            { value: "receivable", label: "Received" },
+            { value: "payable", label: "Issued" },
           ]}
         />
         <DateRangeFilter
@@ -352,7 +352,7 @@ export function PdcsClient({
           )}
           {directionFilter && (
             <FilterChip onRemove={() => setFilter("direction", "")}>
-              Direction: {directionFilter === "receivable" ? "Receivable" : "Payable"}
+              {directionFilter === "receivable" ? "Received" : "Issued"}
             </FilterChip>
           )}
           {fromDate && <FilterChip onRemove={() => setFilter("from", "")}>From: {formatDate(fromDate)}</FilterChip>}

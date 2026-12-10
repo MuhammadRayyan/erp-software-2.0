@@ -200,8 +200,8 @@ test("Super-Admin Lifecycle, Resilience, Trigger Deletion Shield & Workspace Sus
     const now = Date.now();
     sqlite
       .prepare(`
-        INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt, is_super_admin)
-        VALUES (?, 'Tenant User', 'tenant@company.local', 1, ?, ?, 0)
+        INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt, is_super_admin, is_tenant_admin)
+        VALUES (?, 'Tenant User', 'tenant@company.local', 1, ?, ?, 0, 1)
       `)
       .run(tenantUserId, now, now);
 

@@ -9,7 +9,7 @@ const positiveMoney = z.string().trim()
 export const bankTransactionInputSchema = z.object({
   bankAccountId: z.string().uuid("Choose a Bank Account"),
   date: z.iso.date("Enter a valid transaction date"),
-  taxDate: z.union([z.literal(""), z.iso.date("Enter a valid VAT tax date")]).optional().default(""),
+  taxDate: z.union([z.literal(""), z.iso.date("Enter a valid tax date")]).optional().default(""),
   supplyEmirate: z.union([z.literal(""), z.enum(emirates)]).optional().default(""),
   type: z.enum(["money_in", "money_out"]),
   reference: z.string().trim().max(100).optional().default(""),

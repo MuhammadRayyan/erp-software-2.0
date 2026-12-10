@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { actionErrorMessage } from "@/lib/action-result";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { generateFtaAuditFile } from "@/modules/tax/faf-service";
 
@@ -40,7 +41,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
     });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to generate FTA Audit File" },
+      { error: actionErrorMessage(error, "Failed to generate FTA Audit File") },
       { status: 400 },
     );
   }

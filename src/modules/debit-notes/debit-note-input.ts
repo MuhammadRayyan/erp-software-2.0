@@ -34,7 +34,7 @@ export const debitNoteInputSchema = z.object({
   ...documentDiscountShape,
   ...documentSectionsShape,
   date: z.iso.date("Enter a valid debit note date"),
-  taxDate: z.union([z.literal(""), z.iso.date("Enter a valid VAT tax date")]).optional().default(""),
+  taxDate: z.union([z.literal(""), z.iso.date("Enter a valid tax date")]).optional().default(""),
   reference: z.string().trim().max(100).optional().default(""),
   lines: z.array(debitNoteLineSchema).min(1, "Add at least one line").max(100),
 });

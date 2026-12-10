@@ -1,7 +1,7 @@
 # E-Invoicing (UAE PINT AE) — Phase 0 and Phase 1 Plan
 
-Status: Phase 0 complete (2026-11-28), including D3 (category-level VAT) and the quality changes applied across modules; verified by the owner and released to production. Release-check fixes (schema v51–v52) released 2026-11-29. **Phase 1 (mock provider, schema v53)**: built 2026-11-29, UI rework 2026-11-30; tested by the owner on the dev server and released to production 2026-11-30. The code has since moved on (business schema v64 as of 2026-12-08); Phase 2–4 in section 7 are not started. What was built and where it departs from this plan: section 6.6; verification checklist: 6.7. Written 2026-11-27.
-Sources: OpenPeppol PINT AE 1.0.4 spec pages and `resources.zip`, MoF E-Invoicing Guidelines v1.0 (23 Feb 2026), Ministerial Decision 243/2025, a code trace of this repo, and the removed module at `git show 5cf329e^:src/modules/einvoicing/`.
+Status: Phase 0 complete (2026-11-28), including D3 (category-level VAT) and the quality changes applied across modules; verified by the owner and released to production. Release-check fixes (schema v51–v52) released 2026-11-29. **Phase 1 (mock provider, schema v53)**: built 2026-11-29, UI rework 2026-11-30; tested by the owner on the dev server and released to production 2026-11-30. The code has since moved on (business schema v64 as of 2026-12-08); Phase 2–4 in section 7 are not started. **PINT AE 1.0.5 upgrade (business schema v70)**: built 2026-12-10, section 6.8; awaiting the owner's test. What was built and where it departs from this plan: section 6.6; verification checklist: 6.7. Written 2026-11-27.
+Sources: OpenPeppol PINT AE 1.0.4 and 1.0.5 spec pages and `resources.zip` files, the [PINT AE 1.0.5 release notes](https://docs.peppol.eu/poac/ae/v1.0.5/pint-ae/specialized-release-notes/), MoF E-Invoicing Guidelines v1.0 (23 Feb 2026), Ministerial Decisions 243/2025 and 197/2026, a code trace of this repo, and the removed module at `git show 5cf329e^:src/modules/einvoicing/`.
 
 **How to use this plan.** This is a direction, not a set of hard rules. Before implementing any step, re-check the current code and the current spec, research how the step is best done for this app and its future, and choose the better approach if one is found. Where the implementation departs from this plan, update the plan and note why. The parts that are fixed are the recorded owner decisions in section 8 and the legal requirements of the spec; column names, file layout, step order and technical choices are proposals.
 
@@ -36,9 +36,9 @@ Worth carrying over as ideas (re-typed into the new structure, not restored as f
 
 ---
 
-## 2. What PINT AE needs from us (target: 1.0.4)
+## 2. What PINT AE needs from us (target: 1.0.5; 1.0.4 until 2026-12-10)
 
-> **Correction (2026-11-28).** No PINT AE 1.0.5 is published. docs.peppol.eu (including `/poac/ae/upcoming/`) serves 1.0.4, released 2026-06-02; its `resources.zip` has sha256 `1e8b0bd5…e491f`. Phase 0 targets 1.0.4. A later release is a new `pint-ae/vX.Y.Z/` folder plus regenerated code lists (principle 7).
+> **Update (2026-12-10).** PINT AE **1.0.5** was released on 2026-11-17 ([release notes](https://docs.peppol.eu/poac/ae/v1.0.5/pint-ae/specialized-release-notes/); `https://docs.peppol.eu/poac/ae/v1.0.5/pint-ae/resources.zip`, sha256 `93197ec3…41fbb9`). The app generates 1.0.5 since business schema v70 (section 6.8). The earlier note here ("no 1.0.5 is published", 2026-11-28) was true then and is superseded. 1.0.4 (released 2026-06-02, sha256 `1e8b0bd5…e491f`) has no versioned URL; on 2026-12-10 the unversioned `…/poac/ae/pint-ae/resources.zip` still served it. The date from which receivers refuse 1.0.4 was reported to us as 2026-12-03; we found no official statement of it.
 
 Identifiers: CustomizationID `urn:peppol:pint:billing-1@ae-1`, ProfileID `urn:peppol:bis:billing`, UBL 2.1. Type codes: 380 tax invoice, 381 tax credit note, 480 / 81 out-of-scope invoice / credit note.
 
@@ -100,7 +100,7 @@ Identifiers: CustomizationID `urn:peppol:pint:billing-1@ae-1`, ProfileID `urn:pe
 - **Payment means**: 1, 10 cash, 20 cheque, 21 draft, 30 credit transfer, 49 direct debit, 54 credit card, 55 debit card, 68 online service.
 - **Flag consequences**: free zone needs a beneficiary id; margin scheme forces category N; summary invoice needs an invoicing period; disclosed agent needs the principal's TRN; e-commerce and export need a deliver-to address (export: country not AE).
 - **Arithmetic** (enforced by Schematron):
-  - line net = quantity × (net price ÷ base quantity) + charges − allowances, compared after rounding to 2 decimals with no tolerance (ibr-147-ae, 1.0.4);
+  - line net = quantity × (net price ÷ base quantity) + charges − allowances: 1.0.4 compared after floating-point rounding with no tolerance; 1.0.5 calculates with exact decimals and accepts ±0.02, as do the allowance/charge percentage checks ibr-131-ae and ibr-146-ae (Change 24). Our mapper is exact either way;
   - IBT-106 = Σ line net, IBT-110 = Σ category tax, IBT-112 = IBT-109 + IBT-110, all exact at 2 decimals;
   - category tax = category taxable × rate ÷ 100, ±0.02;
   - unit price and quantity decimals are unrestricted; exchange rate max 6 decimals.
@@ -110,7 +110,7 @@ Identifiers: CustomizationID `urn:peppol:pint:billing-1@ae-1`, ProfileID `urn:pe
 - **Item type** (BTAE-13) is `CommodityClassification/CommodityCode`; goods (G) need an HS code (`ItemClassificationCode listID="HS"`), whose length is not enforced (ibr-187-ae is `true()`).
 - **Price** (ibr-126-ae): every line needs IBT-148 gross price and IBT-149 base quantity, i.e. a price `AllowanceCharge` with `BaseAmount`, even when the price discount is 0.
 - **Tax invoice content** (ibr-151-ae): a 380/381 document may not consist of E/O lines only.
-- **Code list quirk**: `Aligned-TaxCategoryCodes.gc` spells the margin-scheme code with a Greek capital Nu; the generator normalises it to Latin N.
+- **Code list quirk**: the 1.0.4 `Aligned-TaxCategoryCodes.gc` spelt the margin-scheme code with a Greek capital Nu (fixed to Latin N in 1.0.5, Change 4); `generate-codelists.mjs` still normalises it.
 
 ---
 
@@ -409,9 +409,9 @@ As built (2026-11-29); see 6.6.
 | Rejection semantics | steps 6, 8 | **Default implemented (6.6):** provider-stage rejection editable, exchange/reporting locked. Confirm with the ASP in Phase 2. |
 | Out-of-scope documents (480/81) | steps 2, 4 | **Implemented:** all-E/O documents use 480/81. Non-VAT-registered businesses: still open (not supported yet). |
 | B2C evidence | step 3 | **Phase 1:** the customer type is enough; revisit if users need a per-invoice override. |
-| MD 197/2026 system-failure duties | step 12 | Notification duties when the system or ASP is down. |
+| MD 197/2026 system-failure duties | step 12 | **Closed (2026-12-10):** MD 197/2026 removes the definition of system failure and repeals Article 12 of MD 243/2025, so there is no duty to report a system or ASP outage to the FTA ([MD 197/2026](https://mof.gov.ae/wp-content/uploads/2026/10/Ministerial-Decision-No.-197-of-2026-–-Amending-Certain-Provisions-of-Ministerial-Decision-No.-243-of-2025-on-the-Electronic-Invoicing-System_En.pdf); [MoF news](https://mof.gov.ae/en/news/ministry-of-finance-amends-electronic-invoicing-regulations-to-ease-the-burden-on-businesses/)). Nothing to build. |
 | Line unit override | step 9 | Every line takes the item's unit or the default (all document types since v50); add a per-line choice only if users need it. |
-| Item type of free-text lines | Phase 2 | BTAE-13 is not required by the 1.0.4 Schematron; check the MoF mandatory-field list (still unread, section 9) on whether every line must state goods/services. Phase 1 omits it for lines without an item (warning only). |
+| Item type of free-text lines | Phase 2 | BTAE-13 is not required by the 1.0.4 or 1.0.5 Schematron; check the MoF mandatory-field list (still unread, section 9) on whether every line must state goods/services. Phase 1 omits it for lines without an item (warning only). |
 | Public holidays in the deadline | Phase 2 | The 14-business-day date counts Mon–Fri only. |
 
 ### 6.6 Phase 1 implementation record (2026-11-29)
@@ -438,7 +438,7 @@ Built on `feat/einvoicing-phase-1`; one migration, **v53** (`einvoicing_phase1_o
 - **Out-of-scope documents (6.5):** 480/81 is used when every line is exempt or out of scope (a 380/381 may not consist only of E/O lines, ibr-151-ae); such documents need the buyer's registration number (ibr-136-ae). Businesses that are not VAT registered are "not supported yet".
 - **B2C (6.5):** `einvoice_party_kind = consumer` is enough for Phase 1; no per-invoice override.
 - **Unsupported scope** (foreign currency, transaction flags, reverse charge, exports and predefined endpoints `…97`/`…99`) gives `NotApplicable` with a reason starting "Not supported yet", listed in the register.
-- **Artefacts (6.5):** fetched and hash-verified during the Docker image build into `/app/pint-artefacts` (`ERP_PINT_ARTEFACTS_DIR`), and in CI before the tests; never committed. A failed download does not fail the build in Phase 1 (mock only); make it fail in Phase 2.
+- **Artefacts (6.5):** fetched and hash-verified during the Docker image build into `/app/pint-artefacts` (`ERP_PINT_ARTEFACTS_DIR`), and in CI before the tests; never committed. Since 2026-12-10 (6.8) a missing or mismatching current release **fails** the image build and the CI job.
 
 **UI rework (2026-11-30)**, after the owner's first dev-server test:
 - The e-invoice moved from a panel above the document into an **E-invoice tab** next to *Document View* and *Operational & Ledger* (generic `extraTabs` on `DocumentViewLayout`; the open tab is kept in `?tab=`). The header shows a small "E-invoice: <status>" badge that opens the tab, and a one-line notice only when the user has to act (missing data, rejected, retries used up, on hold, overdue).
@@ -474,9 +474,85 @@ Built on `feat/einvoicing-phase-1`; one migration, **v53** (`einvoicing_phase1_o
 - [ ] Turning e-invoicing off (or leaving Mock) resets mock-sent documents to Ready (activity log says how many) and unlocks them.
 - [ ] Activity log of an invoice shows the e-invoice events (built, queued, submitted/accepted, rejected, failed, retried).
 
+### 6.8 PINT AE 1.0.5 upgrade (2026-12-10, business schema v70)
+
+PINT AE 1.0.5 ([release notes](https://docs.peppol.eu/poac/ae/v1.0.5/pint-ae/specialized-release-notes/), released 2026-11-17, 34 numbered changes, 16 of which change validation outcomes) replaces 1.0.4 as the version every new or rebuilt e-invoice is generated with. Each change was checked against the notes **and** by diffing the 1.0.4 and 1.0.5 Schematron and code lists; the rule changes that matter to us are pinned by tests that run the official 1.0.5 Schematron.
+
+**Versions.** `pint-ae/versions.ts` holds `CURRENT_PINT_AE_VERSION = "1.0.5"` and the versions that can still be validated (1.0.5, 1.0.4). The registry keeps the 1.0.4 generator **retired**: `generateXml()` refuses it unless `allowRetired` is passed, so it can only reproduce an old snapshot (golden test, audit) and never produce a new payload. The validator is shared (`pint-ae/validator.ts`) and always uses the artefacts of the version the payload was built for. The business setting `specification_version` is now only a record (v70 sets it to 1.0.5; the app always uses the build's current version).
+
+**What happens to existing e-invoices**
+
+| Status when the app is upgraded | Treatment |
+|---|---|
+| NotApplicable | Nothing (no payload). |
+| NeedsData (with a snapshot), Ready, Queued, Rejected at the provider stage | v70 queues an `einvoice.validate` job for each. The job (and also *Send*, the submit job and *Release*) calls `upgradeStaleSpecification()`: the **frozen canonical snapshot** is re-run through the 1.0.5 readiness rules and regenerated as 1.0.5 XML (new payload hash, same UUID), never rebuilt from live master data. Queued stays Queued (its submit job is re-created if missing); a snapshot that fails the new rules becomes NeedsData and its submission is cancelled. Logged as `einvoice_upgraded`. Documents that were NeedsData only because of the old SAC rule become Ready. |
+| Failed (retrying) | Kept as 1.0.4: the attempt may have reached the provider, and a new payload would get a new idempotency key (a second transmission). The retry resends the same payload; if a provider refuses it at the provider stage it becomes upgradable. |
+| Submitting, Submitted, Accepted, Rejected after transmission | Kept as 1.0.4 with their stored XML. For Submitting, Submitted and Accepted the v48 trigger refuses any change to `xml_payload`, `canonical_json` or `specification_version` (tested); a document rejected after transmission is protected by code (`upgradable()` skips it), not by the trigger. |
+| Held (restored copy) | Untouched until released. On release it is upgraded before sending **only if it was never sent before** (see D9); a document released from Failed or Submitting keeps its stored version. A restore sanitises after migrating, so the v70 jobs are cancelled with the rest. |
+
+**Rule (D9):** `upgradable()` never rebuilds a document that has any earlier submission attempt in its own environment (`attempt_count > 0` or an `einvoice_submissions` row): a new payload would change the hash and idempotency key of a document the provider may already hold. Attempts made in the mock or sandbox environment don't count, because switching environments resets the document to Ready.
+
+**Rule-by-rule status**
+
+| Change | What 1.0.5 changes | Effect on our documents | Status |
+|---|---|---|---|
+| 1, 21 | BTAE-06 removed; frequency of billing in IBT-008 (`InvoicePeriod/DescriptionCode`) | We never emit it (continuous supplies are "not supported yet") | No change; Phase 2 backlog |
+| 2 | ibr-128-ae (emirate code) now checked on seller, buyer and deliver-to addresses | Readiness already requires a valid emirate on both parties; no deliver-to address is emitted | Spec reference added; tested |
+| 3 | ibr-149-ae tests IBT-047, exempts only ten-digit addresses starting 1 or 9 | A customer with a 0235 address override that is not a TIN needs its registration number | New readiness check (`BUYER_REGISTRATION`, ibr-149-ae); Schematron test |
+| 4 | AETaxCat: Latin N | Code lists regenerated from the 1.0.5 zip | Done (normaliser kept) |
+| 5 | ibr-122-ae: 480/81 accept only E and O | Our 480/81 are only built when every line is E/O, and allowances follow the line categories | Tested (480 with Z is refused by the Schematron) |
+| 6 | ibr-185-ae removed; ibr-186-ae needs only the HS code | A service without a SAC was NeedsData | `LINE_SERVICE_CODE` is now a **warning**; the SAC is still sent when the item has one; "both" still needs HS |
+| 7 | AE-GoodsType adds DL8.48.8.3 | Reverse charge is "not supported yet" | Phase 2 backlog |
+| 8 | Reverse-charge allowance/charge rate > 0 | Reverse charge not supported | Phase 2 backlog |
+| 13 | ibr-168/169-ae test the exemption reason **code** IBT-196/198 on exempt allowances/charges | **Our 1.0.4 output failed this** for a discount on the total over exempt lines | Fixed in the 1.0.5 generator (exemption code and text on E allowances); Schematron test shows 1.0.4 output failing and 1.0.5 passing |
+| 14 | ibr-123/145-ae: exactly one line VAT category with an ID | We always emit one | Tested |
+| 15 | ibr-132-ae also on IBT-063 and BTAE-14 | Neither is emitted | No change |
+| 16, 25 | Processor errors removed | — | No change |
+| 17 | ibr-198-ae: at most one credit note reason (BTAE-03) | The generator emits one; readiness refuses a stored value that is not exactly one listed code (e.g. `A,VD`) | Readiness check + Schematron test |
+| 18 | ibr-183-ae drops `CL`; only TIN addresses exempt | `CL` was offered as "Commercial licence (buyer only)" | Removed from the list and forms; v70 moves stored CL to TL (logged in `data_migration_log`); readiness refuses CL with an explicit message, so it never reaches XML |
+| 19 | ibr-177-ae: seller tax identifier on every document | 480/81 documents without a seller TRN passed before | `SELLER_TRN` now applies to 480/81 too |
+| 20 | ibr-180/183/101-ae waived for 9900000098/99 | Buyers "not on UAE e-invoicing" needed a type and authority | Readiness waives type and TL authority on those addresses (a CL or invalid value is still refused; the passport country is still required) |
+| 24 | ibr-147/131/146-ae: exact decimals, ±0.02 | Our amounts are exact | Boundary test (121.61–121.64 pass, 121.60/121.65 fail); 150-line random test |
+| 34 | IBG-39 1..1, BTAE-08 0..1, IBT-095/102 1..1 | Already emitted that way | No change |
+| PINT General 1.1.4 | ibr-079 (no empty elements) now enforced; currency-precision checks; new ibr-sr-64..70; EAS adds 9960 | — | The writer never emits an empty element or aggregate; code lists regenerated |
+
+**Fields added recently: mapped or deliberately not**
+
+| Field | E-invoice | Test |
+|---|---|---|
+| Discount on the total (v59) | IBG-20 allowance per VAT category (reason 95), IBT-107; E allowances carry IBT-196 | Posting-path scenarios with line + total discounts, tax-inclusive, S/Z/E/O, 480 |
+| Subject (v63) | IBT-022 note (credit notes: the reason text) | Posting path |
+| Content sections (v60) | Not sent (PDF layout content) | Posting path asserts absence |
+| Terms / terms sections (v60) | The plain-text terms go to IBT-020, cut at 1,000 characters (emoji-safe) | Unit + posting path |
+| Units of measure | IBT-130 UN/ECE code; an unknown code is a readiness error | Unit |
+| Payment means, bank account, SWIFT/BIC (v68) | IBT-081/084; IBT-085 is the seller's legal name; IBT-086 the SWIFT/BIC; the account is the one the PDF prints (`printedBankDetails`: invoice → e-invoicing default → main bank) | Posting path |
+| Re-issue (v69) | Ready: void → NotApplicable, the replacement gets its own e-invoice and UUID. **Queued: blocked** ("cancel the submission first"; was a credit note). Submitting/Accepted: full credit note DL8.61.1.A referencing the original | Posting path |
+| Duplicate / custom fields (v69) | Header and line custom fields and internal notes are not sent; a duplicate gets its own e-invoice when posted | Posting path |
+| Draft numbers (D1) | Only the fiscal number is sent; a number equal to the draft reference is a readiness error | Unit + posting path |
+
+**Safeguards added after adversarial tests**
+
+- Text: every snapshot string drops characters XML 1.0 forbids (C0 controls, U+FFFE/FFFF, lone surrogates), collapses line breaks in single-line fields, trims, and treats values made only of invisible characters (zero-width, BOM, bidi marks) as blank, so readiness reports them; identifiers lose embedded invisible characters. The writer skips empty elements and aggregates.
+- Lock triggers (v70) also cover `terms`, `subject` and the discount on the total (header and line shares) once an e-invoice is sent.
+- A cached "validator not installed" result is re-run as soon as the validator is present; the mock may skip the validator only outside a production build.
+- A document lease: a second worker cannot re-enter `Submitting` while another holds it (it retries later instead of finishing the job).
+- Credit notes with reason VD omit the preceding-invoice reference (ibr-055-ae). Credit notes for an invoice that was never e-invoiced get a warning.
+- Artefacts: the 1.0.5 zip is fetched from its **versioned** URL with pinned SHA-256s; the Docker build and CI fail when it is missing or mismatched (`--check` verifies the installed SEF files too); 1.0.4 is optional.
+
+**Legal timeline (checked 2026-12-10).** Businesses with revenue of AED 50m or more: appoint an ASP by 30 Oct 2026 (extended from 31 Jul 2026), live 1 Jan 2027; below AED 50m: appoint by 31 Mar 2027, live 1 Jul 2027 ([BDO](https://www.bdo.global/en-gb/insights/tax/indirect-tax/united-arab-emirates-appointment-deadline-for-e-invoicing-accredited-services-providers-extended), [Sovos](https://sovos.com/regulatory-updates/global-vat/uae-e-invoicing-service-provider-appointment-deadline-for-phase-1-businesses-extended/)); government entities: live 1 Oct 2027 ([Deloitte](https://www.deloitte.com/middle-east/en/services/tax/perspectives/release-of-uae-einvoicing-legislation.html)). Penalties: Cabinet Decision 173/2026 replaces 106/2025 ([Crowe](https://www.crowe.com/ae/news/new-violations-and-administrative-penalties), [Sovos](https://sovos.com/regulatory-updates/global-vat/uae-issues-new-e-invoicing-penalties-under-cabinet-decision-no-173-of-2026/)). MoF guidelines: v2.0 dated 26 Oct 2026 is on the MoF site; v2.1 (25 Nov 2026) is reported by [RTC Suite](https://rtcsuite.com/uae-e-invoicing-guidelines-v2-1-key-november-2026-updates-ahead-of-the-2027-mandate/) but we did not read the MoF text (section 9).
+
+**Tests (new):** `tests/unit/einvoicing-pint-105.test.ts` (golden 1.0.5 invoice and credit note, registry, code lists, Schematron rule tests for changes 3, 5, 6, 13, 17, 18, 19, 20, 24, edge amounts, hostile text incl. well-formedness, readiness rules), `tests/accounting/einvoicing-105-adversarial.test.ts` (upgrade of every status, Send on a stale document, v70 data migration and triggers, field mapping, hostile text and numbers through posting, identity cases, credit notes, amend/void/re-issue per status, Schematron failure never sent, missing validator dev vs production, retries and idempotency, off/on, restored backup, concurrent runners), `tests/platform/einvoicing-artefacts.test.ts` (fetch script failure modes, `--check`, Dockerfile and CI steps). Updated: phase 1, property and infrastructure tests run the 1.0.5 Schematron.
+
 ## 7. Later phases (outline only)
 
-- **Phase 2**: one real ASP sandbox adapter, status polling (self-hosted installs may have no public webhook URL), provider onboarding fields, exports and free-zone flags, document-level allowances.
+- **Phase 2**: one real ASP sandbox adapter, status polling (self-hosted installs may have no public webhook URL), provider onboarding fields, exports and free-zone flags. Backlog collected so far:
+  - **Provider**: compare two ASPs with free sandboxes (D7); only fully accredited providers may operate (MD 168/2026); add the adapter behind `providers/types.ts`, allow `sandbox`/`production` in the settings schema, store `asp_credentials` encrypted, confirm idempotency (same key → same answer), the rejection stages (6.5), whether status comes by polling or webhook, and whether a resent 1.0.4 payload (Failed before the upgrade) is refused at the provider stage.
+  - **Transaction types now "not supported yet"**: exports (9900000099, deliver-to address whose emirate is checked by ibr-128-ae since 1.0.5), free zone, deemed supply (9900000097: 1.0.5 does *not* waive BTAE-16 for it), continuous supplies (frequency of billing in IBT-008 `DescriptionCode`, `OTH` needs IBT-022, ibr-160-ae), summary invoices, disclosed agent (BTAE-14 checked by ibr-132-ae since 1.0.5).
+  - **Reverse charge**: BTAE-09 from the AE-GoodsType list (generate it; 1.0.5 adds DL8.48.8.3), document-level allowance/charge rate > 0 (aligned-ibrp-ae-06/07).
+  - **Foreign currency (D5)**: BTAE-04, IBT-111 and BTAE-20, with BTAE-10/08 in AED (1.0.5 corrected the examples, Change 26).
+  - **Non-VAT-registered sellers**: IBT-032 tax registration identifier (TIN), allowed by ibr-177-ae; two `PartyTaxScheme` groups (ibr-178-ae, ibr-sr-70).
+  - **IBT-020**: send structured payment terms ("Net 30") instead of the terms-and-conditions text when the app has them.
+  - Re-read the MoF guidelines v2.1 and the mandatory-field list against section 2.1; public holidays in the deadline; drop the optional 1.0.4 artefacts once no Failed 1.0.4 document remains.
 - **Phase 3**: inbound supplier invoices (existing inbound tables), matching to purchase invoices.
 - **Phase 4**: production cut-over checklist, archive export of XML for the retention period, reverse charge, margin scheme, self-billing.
 
@@ -484,7 +560,7 @@ Built on `feat/einvoicing-phase-1`; one migration, **v53** (`einvoicing_phase1_o
 
 ## 8. Decisions needed from the owner
 
-Owner's answers recorded 2026-11-28.
+Owner's answers recorded 2026-11-28; D8–D9 on 2026-12-10.
 
 | # | Decision | Outcome |
 |---|---|---|
@@ -495,6 +571,8 @@ Owner's answers recorded 2026-11-28.
 | D5 | Foreign-currency invoices in Phase 1 | **Decided: no.** Phase 1 is AED only; a foreign-currency document gets `NotApplicable`/"not supported yet". The canonical model still carries the FX block so Phase 2 needs no schema change |
 | D6 | Should posted-invoice amendments require approval again | **Decided: yes** when the total or tax changes |
 | D7 | ASP shortlist for Phase 2 (affects adapter shape only) | **Decided:** compare two with free sandboxes before Phase 2 |
+| D8 | Read-only accounts (trial ended or switched by the platform admin) and e-invoicing | **Decided 2026-12-10:** e-invoice jobs (validate, submit, poll) keep running so invoices already posted are still reported; every other job and every write pauses |
+| D9 | Rebuilding an e-invoice in a newer PINT AE version | **Decided 2026-12-10:** only when it was never sent; a document with any earlier attempt in its environment keeps its stored version (no second transmission) |
 
 ### D1 detail: draft series and numbering at posting
 
@@ -521,9 +599,9 @@ Implementation notes for step 0.4:
 
 | Topic | Step | What to find out |
 |---|---|---|
-| 1.0.5 effective date | 1.4 | **Answered:** no 1.0.5 is published; target 1.0.4 |
+| 1.0.5 effective date | 1.4 | **Answered 2026-12-10:** 1.0.5 released 2026-11-17 and implemented (6.8). The reported cut-off for 1.0.4 (2026-12-03) is not confirmed by an official source; it does not matter to us because every unsent document is regenerated as 1.0.5. |
 | MoF "Mandatory Fields" document and Decision 244/2025 | 0.2 | Not read; cross-check against section 2.1 |
-| Decision 197/2026 | 0.4 | **Answered:** 14 business days; tax-group transactions excluded for 24 months from 2027-01-01. System-failure duties still to read |
+| Decision 197/2026 | 0.4 | **Answered:** 14 business days; tax-group transactions excluded for 24 months from 2027-01-01; the system-failure definition and Article 12 (reporting an outage) are repealed; e-invoice data no longer has to be stored in the UAE (Article 11). |
 | Rejection semantics | 1.6 | Which rejections happen before FTA reporting (document may be edited and resent with the same number) and which after (credit note required) |
 | Buyer subdivision for non-AE addresses | Phase 2 | IBT-054 is mandatory; expected value for foreign buyers |
 | Tax-group endpoint | 0.1 | **Answered:** the member's own TRN (MoF guidelines §1); `endpoint_identifier` override kept for exceptions |
@@ -546,7 +624,7 @@ Implementation notes for step 0.4:
 - New units, tax codes and items must carry their codes (UN/ECE unit, exemption reason, item type/HS, service accounting code for services) at creation.
 - Any new path that posts, amends or voids a sales invoice or credit note must call `recordEInvoiceAtPosting()` / `recordSourceVoided()` inside its transaction, like the existing ones.
 - Never read party or business identity from master data when rendering or transmitting a posted document; use the snapshot.
-- New PINT version: add `pint-ae/vX.Y.Z/`, regenerate code lists (`scripts/einvoicing/generate-codelists.mjs`), pin the new zip hash in `scripts/einvoicing/fetch-pint-artefacts.mjs`, run the golden suite, switch the default in settings. Existing documents keep their version.
+- New PINT version (done for 1.0.5, section 6.8): add `pint-ae/vX.Y.Z/xml-generator.ts` and its registry entry (mark the old one `retired`), set `CURRENT_PINT_AE_VERSION` and `VALIDATABLE_SPEC_VERSIONS` in `pint-ae/versions.ts`, pin the **versioned** zip URL and hashes in `scripts/einvoicing/fetch-pint-artefacts.mjs` (the old version becomes optional), regenerate code lists (`scripts/einvoicing/generate-codelists.mjs <zip> <version>`), add golden files and Schematron rule tests, update the readiness rules for changed rules, and add a business migration that queues `einvoice.validate` for unsent documents (they are regenerated from their snapshot). Sent documents keep their version and XML.
 - Calculation changes need a new `calculation_version` (see `document-line-calculator.ts`) so issued documents are never recomputed; form previews must use the same shared rule (`accounting/calculations/category-vat.ts`).
 - Sales invoice and credit note numbers come from the draft series until posting; never assume a draft carries its fiscal number.
 - Party addresses are structured; build display text with `formatPartyAddress()` / `partyAddressLines()`, never by concatenating columns.

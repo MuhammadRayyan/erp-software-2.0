@@ -117,8 +117,8 @@ export function ProfitLossFilterForm({
       <Button type="submit" variant="secondary">Update</Button>
       <span className="ml-auto hidden text-xs text-muted-foreground self-center xl:inline">
         {selectedBasis === "cash"
-          ? "Cash basis: recognized upon payment"
-          : "Accrual basis: recognized when issued"}
+          ? "Cash basis: counted when paid"
+          : "Accrual basis: counted when invoiced"}
       </span>
     </form>
   );
