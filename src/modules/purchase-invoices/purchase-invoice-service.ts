@@ -41,6 +41,7 @@ import { getSupplierUnallocatedCredit, supplierPaymentConfig, type SupplierUnall
 import { applySettlementCredit } from "@/modules/settlement/settlement-service";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { getCustomFieldValuesForEntities, saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
+import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 import { addDaysIso, validIsoDate } from "@/core/dates";
 
@@ -684,6 +685,11 @@ export function savePurchaseInvoice(
       "purchase_invoice_line",
       lines.map((l) => ({ lineId: l.id, customFields: l.customFields })),
       oldLineIds,
+    );
+    saveDocumentExtrasInTransaction(
+      context.sqlite,
+      { documentType: "purchase-invoice", documentId: id, customFieldEntity: "purchase_invoice", sources: [{ documentType: "purchase-order", documentId: data.purchaseOrderId }] },
+      data,
     );
     if (!invoiceId && effectiveOrderId) {
       const parentOrder = context.sqlite.prepare(

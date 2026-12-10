@@ -36,6 +36,8 @@ import {
 } from "@/components/documents";
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
+import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { FieldError } from "@/components/ui/field-error";
@@ -77,8 +79,11 @@ export function PurchaseInvoiceForm({
   initial,
   lineCustomFields = [],
   termsOptions = [],
+  formExtras,
 }: {
   termsOptions?: TermsSectionOption[];
+  /** PDF template choices and header custom fields (getDocumentFormExtras). */
+  formExtras?: DocumentFormExtras;
   businessId: string;
   invoiceId?: string;
   isPrefilled?: boolean;
@@ -130,7 +135,8 @@ export function PurchaseInvoiceForm({
     getValues,
     formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
   } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
+  const extras = useDocumentFormExtras(formExtras);
+  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful);
   const draftRecovery = useFormDraftRecovery({
     storageKey: `erp-draft:${businessId}:purchase-invoice:new`,
     enabled: !invoiceId && !isPrefilled,
@@ -214,11 +220,16 @@ export function PurchaseInvoiceForm({
 
   async function save(values: PurchaseInvoiceInput, intent: PurchaseInvoiceIntent, afterSave: "view" | "new" = "view") {
     setServerError("");
+    const missing = extras.missingRequired();
+    if (missing) {
+      setServerError(`"${missing}" is required.`);
+      return;
+    }
     draftRecovery.clearDraft();
     const result = await savePurchaseInvoiceAction(
       businessId,
       invoiceId ?? null,
-      values,
+      { ...values, ...extras.payload() },
       intent,
       afterSave,
     );
@@ -413,6 +424,8 @@ export function PurchaseInvoiceForm({
             </Label>
             <Input id="reference" {...register("reference")} />
           </div>
+
+          {extras.headerFields}
         </div>
       }
       beforeLines={sectionSlots.beforeLines}

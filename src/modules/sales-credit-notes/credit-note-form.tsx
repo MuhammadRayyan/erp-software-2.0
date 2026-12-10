@@ -4,6 +4,8 @@ import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/docu
 import { FormSelect } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
+import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { CREDIT_NOTE_REASON_CODES } from "@/modules/einvoicing/domain/codelists";
 import { CustomerEInvoiceNotice } from "@/modules/einvoicing/ui/customer-readiness-notice";
@@ -83,8 +85,12 @@ export function CreditNoteForm({
   currency,
   initial,
   termsOptions = [],
+  formExtras,
+  lineCustomFields,
 }: {
   termsOptions?: TermsSectionOption[];
+  formExtras?: DocumentFormExtras;
+  lineCustomFields?: CustomFieldInputDefinition[];
   businessId: string;
   noteId?: string;
   documentStatus?: CreditNoteStatus;
@@ -111,6 +117,8 @@ export function CreditNoteForm({
       currency={currency}
       initial={initial}
       termsOptions={termsOptions}
+      formExtras={formExtras}
+      lineCustomFields={lineCustomFields}
       partyNotice={(customerId) => <CustomerEInvoiceNotice businessId={businessId} customerId={customerId} />}
       extraBottomFields={({ register, control }) => (
         <>

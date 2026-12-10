@@ -191,6 +191,7 @@ export default async function PurchaseInvoiceViewPage({
         settings={viewBundle.settings}
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
+        templatePicker={viewBundle.templatePicker}
         documentNumber={invoice.internalNumber}
       >
         <DocumentFlowStepper steps={flowSteps} />

@@ -1,6 +1,8 @@
 "use client";
 
 import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/documents/note-document-form";
+import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
+import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { saveDebitNoteAction } from "./actions";
 import { debitNoteInputSchema, type DebitNoteInput } from "./debit-note-input";
@@ -70,8 +72,12 @@ export function DebitNoteForm({
   currency,
   initial,
   termsOptions = [],
+  formExtras,
+  lineCustomFields,
 }: {
   termsOptions?: TermsSectionOption[];
+  formExtras?: DocumentFormExtras;
+  lineCustomFields?: CustomFieldInputDefinition[];
   businessId: string;
   noteId?: string;
   documentStatus?: DebitNoteStatus;
@@ -99,6 +105,8 @@ export function DebitNoteForm({
       currency={currency}
       initial={initial}
       termsOptions={termsOptions}
+      formExtras={formExtras}
+      lineCustomFields={lineCustomFields}
       onSave={(values, intent) => saveDebitNoteAction(businessId, noteId ?? null, values, intent)}
     />
   );

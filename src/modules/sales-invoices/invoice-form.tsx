@@ -438,6 +438,15 @@ export function InvoiceForm({
             <Input id="subject" {...register("subject")} {...fieldErrorProps("subject", errors.subject)} />
             <FieldError name="subject" message={errors.subject?.message} />
           </div>
+
+          {customFields.length > 0 && (
+            <CustomFieldInputs
+              definitions={customFields}
+              values={customValues}
+              onChange={(definitionId, value) => setCustomValues((current) => ({ ...current, [definitionId]: value }))}
+              className="contents"
+            />
+          )}
         </div>
       }
       beforeLines={sectionSlots.beforeLines}
@@ -505,18 +514,6 @@ export function InvoiceForm({
             }
           />
 
-          {customFields.length > 0 && (
-            <div className="form-section">
-              <h3 className="text-sm font-semibold">Custom fields</h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">Fields defined in Settings → Custom fields.</p>
-              <CustomFieldInputs
-                definitions={customFields}
-                values={customValues}
-                onChange={(definitionId, value) => setCustomValues((current) => ({ ...current, [definitionId]: value }))}
-                className="mt-4 grid gap-4 sm:grid-cols-2"
-              />
-            </div>
-          )}
         </>
       }
       bottomRight={

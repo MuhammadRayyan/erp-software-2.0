@@ -4,6 +4,66 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-09 (Shared PDF templates — business schema v67)
+
+Step 1 of the PDF template plan (`reports/PDF templates — restart plan and sample analysis.md`, local).
+
+- **One list of templates for all documents** (Settings → PDF templates, *Templates* tab), modelled on Manager.io themes and Xero branding themes.
+  - The built-in **Standard** template is locked; it can be cloned, not edited.
+  - *New template* clones Standard or any template under a new name and opens the editor.
+  - Each template has a row menu: Edit, Clone, Rename, Delete.
+  - Each template is used for all documents or only the types ticked under *Used for* (for example a template only for invoices and credit notes).
+- **Editing on its own page** (`/settings/document-templates/<template>`), with a *Preview and wording for* switch.
+  - The look is shared by every document type the template is used for.
+  - The title and column labels are set per document type inside the template.
+- **Defaults tab**: one default for all documents, and optionally a different one per document type. New documents take their type's default.
+- **Every document records its template when it is created**, so changing a default or a template's use later does not change existing documents. The template carries over:
+  - quote → order → invoice and purchase quote → order → bill;
+  - invoice → credit note and bill → debit note;
+  - revisions and duplicates.
+  It carries over only when the template is used for the new document's type; otherwise the new document gets its type's default.
+- **On a document page** a *Template* picker sits next to the zoom controls. It appears when two or more templates can be used for that document, posted documents included. The paper view, Download PDF, the batch ZIP and email attachments all use it, and the change is recorded in the activity log. The forms have no template field.
+- **Deleting a template**, or no longer using it for a type, moves its documents to their type's default.
+- **Custom fields**:
+  - Header fields can now be defined for quotes, sales orders, credit notes, purchase quotes, purchase orders, purchase invoices and debit notes. Before, only sales invoices, customers and suppliers had them.
+  - Credit and debit notes get line fields.
+  - Header fields sit in the form's header next to Reference and Subject; the sales invoice's fields moved there from a separate box.
+  - All of them print on PDFs when "Show on PDF" is ticked. Before, header fields printed only on sales invoices.
+- **Who can change templates**: anyone who can open Settings can create and clone templates and edit, rename or delete the ones they created. Administrators can change any template. Other people's templates can be used and cloned, not changed. The Defaults tab stays administrator-only. Templates record `created_by`; designs that existed before have none, so only administrators change them.
+- **Layout (beta)**, a new layout choice next to Modern, Classic and Minimal, which stay as they are:
+  - The page is built from blocks in rows of one to three columns, edited with [Puck](https://github.com/puckeditor/puck) (MIT): drag blocks from the list onto the page and set each block's options on the right.
+  - Blocks: logo, our details, title, number and dates, customer/supplier box, subject, custom fields, document sections, line items, totals, terms, text, signature, space or line.
+  - Options per block include heading bars and colours, label style ("Label : value"), table header colours and borders, numbered rows and the amount in words.
+  - One HTML renderer draws each block in the editor, on the document page (paper view) and in the PDF, through Chromium, so all three match.
+- **Designer (beta)**, a second trial editor next to Layout (beta):
+  - Pick one of five designs from a gallery: Modern, Two boxes, Bordered, Totals in table and Compact. Three of them follow the sample quotes and invoice.
+  - Click a part of the page (header, customer and details, subject, sections, line items, totals, terms, signature and footer) to change only that part's options. Header, parties and footer arrangements are picked from small sketches.
+  - Parts move with ↑ ↓ and hide with the eye.
+  - It prints through the same HTML renderer as Layout (beta).
+- **Layout (beta) editor improvements**:
+  - Clicking a block in the list adds it after the selected block.
+  - The page is drawn in an A4 frame with Puck's own zoom, and a *Full screen* mode has its own Save button.
+  - The outline names rows (Header row, Customer row, Footer row) and their columns (Left, Middle, Right).
+  - Selecting a block no longer scrolls the whole settings page.
+  - New block: "Your details box".
+- **New template asks for a design type**: *Standard* (the Modern, Classic and Minimal settings), *Designer (beta)* or *Blocks (beta)*. Every business can make all three. *Clone* in a row's menu copies an existing template as before. "Layout (beta)" is now called "Blocks (beta)".
+- **Designer (beta)**:
+  - *Undo* and *Redo* buttons, plus Ctrl+Z and Ctrl+Shift+Z. Each click is one step, and typing in one box counts as one step.
+  - A *Note* part holds free text. It is hidden until you show it, moves like any other part, and can be bold or boxed. Designs saved before keep it hidden.
+  - *Edit as blocks* opens the same page in Blocks (beta) for free editing. The design is kept, so switching the design type back restores it.
+- **Blocks (beta)**: *Presets* starts the page from any of the five Designer designs, or from the starting layout. Text blocks can have a box around them.
+- **Totals inside the line items table**, under the amounts (tax invoice style). Available in Designer (beta) and as a Line items option.
+- The template toolbar stays visible under the app header while scrolling.
+- **Editor toolbar**: *Used for*, *Preview as*, *Presets* (the starting points and *Reset to the built-in design*) and *Save template* sit in one toolbar row.
+- **Faster PDFs**: the image installs Debian's `chromium-headless-shell` instead of the full `chromium` and launches it in `"shell"` mode. In a 1-CPU, 3 GB container a one-page invoice took about 195 ms instead of 520 ms, and idle memory was 189 MB instead of 356 MB.
+- **Schema v67**:
+  - `document_templates` is rebuilt as id, name, `is_builtin`, `document_types` (JSON, `[]` = all), settings and dates. The built-in row has id `standard` and is protected by a trigger.
+  - New `document_template_defaults` (`*` or a document type → template) and `document_template_choices` (document → template).
+  - Existing designs keep their look:
+    - The shared sales invoice design becomes *My design*, used for all documents and the default.
+    - A type's own design becomes *<Type> design*, limited to that type and its default.
+    - Titles and labels move into that type's wording.
+
 ## 2026-12-09 (Settings consolidation — system schema v10)
 
 - **Settings hub**: one card per settings page (14, was 28). Tabs inside a page (Business profile → Details / Contact & address / Branding / Regional formats; Email → Connection / Style & signature / Templates, …) are no longer separate hub cards. Four groups: Business · Accounting & tax · Documents & email · Account & system. No card subtitles, group descriptions or page subtitles; the search box just says "Search settings".

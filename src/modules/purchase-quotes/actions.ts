@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { purchaseQuoteInputSchema } from "./purchase-quote-input";
 import {
@@ -170,6 +171,7 @@ export async function duplicatePurchaseQuoteAction(businessId: string, quoteId: 
     return { error: actionErrorMessage(error, "The purchase quote could not be duplicated.") };
   }
   revalidateDocumentPaths(quotesPath(businessId), newQuoteId);
+  copyDocumentTemplate(businessId, user.id, "purchase-quote", quoteId, newQuoteId);
   redirect(`${quotesPath(businessId)}/${newQuoteId}?notice=Purchase quote duplicated as draft`);
 }
 

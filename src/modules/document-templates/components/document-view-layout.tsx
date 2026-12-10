@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { DocumentPaperSheet } from "./document-paper-sheet";
+import { DocumentTemplatePicker, type DocumentTemplatePickerData } from "./document-template-picker";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import type { TemplateSettings } from "../template-settings";
 
@@ -39,6 +40,8 @@ export interface DocumentViewLayoutProps {
   children?: React.ReactNode;
   defaultView?: "document" | "operations";
   extraTabs?: DocumentViewTab[];
+  /** The document's PDF template choice (shown when its type has two or more templates). */
+  templatePicker?: DocumentTemplatePickerData;
 }
 
 const ZOOM_OPTIONS = [
@@ -54,6 +57,7 @@ export function DocumentViewLayout({
   children,
   defaultView = "document",
   extraTabs = [],
+  templatePicker,
 }: DocumentViewLayoutProps) {
   // The open tab lives in the URL (?tab=…): header badges link straight to a tab and a reload keeps it.
   const searchParams = useSearchParams();
@@ -103,7 +107,8 @@ export function DocumentViewLayout({
         </Tabs>
 
         {activeTab === "document" && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            {templatePicker ? <DocumentTemplatePicker picker={templatePicker} /> : null}
             {/* Zoom Controls */}
             <SegmentedControl
               ariaLabel="Zoom"

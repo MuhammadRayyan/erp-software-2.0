@@ -20,6 +20,9 @@ import {
   useDocumentColumnVisibility,
 } from "@/components/documents";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { useDocumentFormExtras } from "@/modules/documents/use-document-form-extras";
+import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
+import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { applyServerFieldErrors, fieldErrorId, fieldErrorProps, focusFirstInvalidField } from "@/lib/form-errors";
 import { formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { sectionFormError, sectionServerError, useDocumentSectionSlots } from "@/modules/document-sections/components/document-section-slots";
@@ -112,6 +115,8 @@ export function NoteDocumentForm({
   termsOptions = [],
   partyNotice,
   extraBottomFields,
+  formExtras,
+  lineCustomFields = [],
   onSave,
 }: {
   config: NoteDocumentFormConfig;
@@ -131,6 +136,9 @@ export function NoteDocumentForm({
   partyNotice?: (partyId: string) => ReactNode;
   /** Extra fields after Reference in the bottom section (credit notes: reason and e-invoice reason code). */
   extraBottomFields?: (form: { register: UseFormRegister<any>; control: Control<any> }) => ReactNode;
+  /** PDF template choices and header custom fields (getDocumentFormExtras). */
+  formExtras?: DocumentFormExtras;
+  lineCustomFields?: CustomFieldInputDefinition[];
   onSave: (values: any, intent: "draft" | "post") => Promise<{ error?: string; fieldErrors?: Record<string, string[]> }>;
 }) {
   const router = useRouter();
@@ -165,7 +173,8 @@ export function NoteDocumentForm({
     getValues,
     formState: { errors, isSubmitting, isDirty, isSubmitSuccessful },
   } = form;
-  useUnsavedChanges(isDirty && !isSubmitSuccessful);
+  const extras = useDocumentFormExtras(formExtras);
+  useUnsavedChanges((isDirty || extras.dirty) && !isSubmitSuccessful);
   const { fields, append, remove, insert, move } = useFieldArray({ control, name: "lines" });
   const sectionSlots = useDocumentSectionSlots({ control, setValue, termsOptions });
   const colVis = useDocumentColumnVisibility({ lineTaxCodes: true, lines: initial.lines });
@@ -239,7 +248,12 @@ export function NoteDocumentForm({
 
   async function save(values: any, intent: "draft" | "post") {
     setServerError("");
-    const result = await onSave(values, intent);
+    const missing = extras.missingRequired();
+    if (missing) {
+      setServerError(`"${missing}" is required.`);
+      return;
+    }
+    const result = await onSave({ ...values, ...extras.payload() }, intent);
     applyServerFieldErrors(setError, result.fieldErrors);
     const sectionError = sectionServerError(result.fieldErrors);
     if (sectionError) setServerError(sectionError);
@@ -403,6 +417,8 @@ export function NoteDocumentForm({
 
           {config.referencePlacement === "header" && referenceField}
 
+          {extras.headerFields}
+
           {currencyCode !== currency && (
             <div className="md:col-span-3">
               <span className="inline-flex items-center rounded-md border border-border bg-surface-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground">
@@ -433,6 +449,7 @@ export function NoteDocumentForm({
               [config.account.field]: defaultAccount,
               taxCodeId: globalTaxCodeId,
               projectId: "",
+              customFields: {},
               ...custom,
             })
           }
@@ -449,6 +466,7 @@ export function NoteDocumentForm({
           projects={eligibleProjects}
           currencyCode={currencyCode}
           minorUnit={minorUnit}
+          lineCustomFields={lineCustomFields}
           {...colVis.tableProps}
         />
       }

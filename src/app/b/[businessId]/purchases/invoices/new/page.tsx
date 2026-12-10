@@ -24,6 +24,7 @@ import { getBusinessTodayIso } from "@/core/format";
 import { addDaysIso } from "@/core/dates";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
 
 export default async function NewPurchaseInvoicePage({
   params,
@@ -128,7 +129,8 @@ export default async function NewPurchaseInvoicePage({
       />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New purchase invoice" />
-      <PurchaseInvoiceForm termsOptions={termsOptions}
+      <PurchaseInvoiceForm
+        formExtras={getDocumentFormExtras(businessId, user.id, "purchase-invoice", null)} termsOptions={termsOptions}
         key={query.fresh ?? "new"}
         businessId={businessId}
         isPrefilled={Boolean(query.quoteId || query.orderId || query.supplierId || query.projectId)}

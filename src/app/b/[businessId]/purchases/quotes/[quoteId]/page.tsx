@@ -143,6 +143,7 @@ export default async function PurchaseQuoteViewPage({
         settings={viewBundle.settings}
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
+        templatePicker={viewBundle.templatePicker}
         documentNumber={quote.quoteNumber}
       >
         <DocumentFlowStepper steps={flowSteps} />

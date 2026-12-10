@@ -115,6 +115,7 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
         settings={viewBundle.settings}
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
+        templatePicker={viewBundle.templatePicker}
         documentNumber={order.orderNumber}
       >
         <DocumentFlowStepper steps={flowSteps} />

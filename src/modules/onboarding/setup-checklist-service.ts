@@ -93,7 +93,7 @@ export function getSetupChecklist(businessId: string, userId: string, now = new 
       title: "Choose how your PDFs look",
       description: "Colours, logo position and wording.",
       path: "/settings/document-templates",
-      done: count(sqlite, "SELECT COUNT(*) AS n FROM document_templates") > 0,
+      done: count(sqlite, "SELECT COUNT(*) AS n FROM document_templates WHERE is_builtin = 0") > 0,
     },
     {
       key: "customer",

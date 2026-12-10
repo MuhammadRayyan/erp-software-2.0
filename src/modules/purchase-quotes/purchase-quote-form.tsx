@@ -10,6 +10,7 @@ import {
 } from "@/components/documents/trade-document-form";
 import type { DocumentCurrencyOption, DocumentRateOption } from "@/modules/currency/document-currency-fields";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
+import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { savePurchaseQuoteAction } from "./actions";
 import { purchaseQuoteInputSchema, type PurchaseQuoteInput } from "./purchase-quote-input";
@@ -46,6 +47,7 @@ export function PurchaseQuoteForm({
   initial: PurchaseQuoteInput;
   lineCustomFields?: CustomFieldInputDefinition[];
   termsOptions?: TermsSectionOption[];
+  formExtras?: DocumentFormExtras;
 }) {
   return (
     <TradeDocumentForm

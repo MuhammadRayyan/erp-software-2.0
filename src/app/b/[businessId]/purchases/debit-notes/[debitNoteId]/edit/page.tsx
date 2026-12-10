@@ -18,6 +18,7 @@ import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { getDocumentFormExtras, getLineCustomFieldsForForm } from "@/modules/documents/document-form-extras";
 
 export default async function EditDebitNotePage({
   params,
@@ -39,6 +40,7 @@ export default async function EditDebitNotePage({
       </div>
     );
   }
+  const lineFields = getLineCustomFieldsForForm(businessId, user.id, "debit_note_line", record.lines.map((line) => line.id));
 
   const suppliers = listActiveSuppliers(businessId, user.id);
   const expenseAccounts = getExpenseAccountOptions(businessId, user.id);
@@ -63,7 +65,8 @@ export default async function EditDebitNotePage({
         ]}
       />
       <PageHeader title="Edit debit note" />
-      <DebitNoteForm termsOptions={termsOptions}
+      <DebitNoteForm
+        formExtras={getDocumentFormExtras(businessId, user.id, "debit-note", debitNoteId)} lineCustomFields={lineFields.definitions} termsOptions={termsOptions}
         businessId={businessId}
         noteId={debitNoteId}
         documentStatus={record.note.documentStatus}
@@ -113,6 +116,7 @@ export default async function EditDebitNotePage({
             expenseAccountId: line.expenseAccountId,
             taxCodeId: line.taxCodeId,
             projectId: line.projectId ?? "",
+            customFields: lineFields.valuesFor(line.id),
           })),
         }}
       />

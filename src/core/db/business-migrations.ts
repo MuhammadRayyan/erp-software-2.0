@@ -35,6 +35,117 @@ const CURRENCY_TRIGGER_TABLES = [
   ["posted_supplier_payment_currency_immutable", "supplier_payments"],
 ] as const;
 
+/** Display names used when existing per-type designs become named templates (v67). */
+const V67_TYPE_NAMES: Record<string, string> = {
+  "sales-invoice": "Sales invoice",
+  "sales-quote": "Sales quote",
+  "sales-order": "Sales order",
+  "sales-credit-note": "Credit note",
+  "delivery-note": "Delivery note",
+  "purchase-quote": "Purchase quote",
+  "purchase-order": "Purchase order",
+  "purchase-invoice": "Purchase invoice",
+  "debit-note": "Debit note",
+  "goods-receipt": "Goods receipt",
+};
+const V67_WORDING_KEYS = [
+  "customDocumentTitle", "customPartyLabel", "customDescriptionLabel", "customQuantityLabel", "customUnitPriceLabel",
+  "customDiscountLabel", "customAmountLabel", "customTaxLabel", "customTotalLabel",
+];
+
+/** Moves a v66 design's title and labels into its document type's wording. */
+function v67Settings(settingsJson: string | null, documentType: string): string | null {
+  if (!settingsJson) return settingsJson;
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(settingsJson) as Record<string, unknown>;
+  } catch {
+    return settingsJson;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const wording: Record<string, unknown> = {};
+  for (const key of V67_WORDING_KEYS) {
+    if (typeof parsed[key] === "string" && parsed[key]) wording[key] = parsed[key];
+    delete parsed[key];
+  }
+  parsed.typeWording = Object.keys(wording).length ? { [documentType]: wording } : {};
+  return JSON.stringify(parsed);
+}
+
+/**
+ * v67: PDF templates are shared by all document types. One locked built-in
+ * "Standard" template; custom templates can be limited to some document types
+ * (document_types, JSON; [] = all). created_by is the user who may change
+ * it besides administrators (null: administrators only). Defaults: one for all documents ("*") and
+ * optional per-type overrides. Each document records its template.
+ *
+ * Existing designs keep their look: the shared Sales invoice design becomes
+ * "My design" (all documents, the default) and a type's own design becomes
+ * "<Type> design", limited to that type and its default.
+ */
+export function migrateNamedDocumentTemplates(sqlite: Database.Database) {
+  const columns = (sqlite.prepare("PRAGMA table_info(document_templates)").all() as { name: string }[]).map((c) => c.name);
+  if (columns.includes("is_builtin")) return;
+  const legacy = sqlite.prepare("SELECT id, document_type, settings_json, custom_html, updated_at FROM document_templates").all() as {
+    id: string; document_type: string; settings_json: string | null; custom_html: string | null; updated_at: string;
+  }[];
+  const now = new Date().toISOString();
+  sqlite.exec(`
+    DROP TABLE document_templates;
+    CREATE TABLE document_templates (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      is_builtin INTEGER NOT NULL DEFAULT 0 CHECK (is_builtin IN (0, 1)),
+      document_types TEXT NOT NULL DEFAULT '[]',
+      created_by TEXT,
+      settings_json TEXT,
+      custom_html TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX document_template_name_idx ON document_templates(name);
+    CREATE TRIGGER document_templates_builtin_locked
+      BEFORE DELETE ON document_templates WHEN OLD.is_builtin = 1
+      BEGIN SELECT RAISE(ABORT, 'The built-in template cannot be deleted'); END;
+    CREATE TABLE document_template_defaults (
+      document_type TEXT PRIMARY KEY NOT NULL,
+      template_id TEXT NOT NULL REFERENCES document_templates(id) ON DELETE CASCADE,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX document_template_default_template_idx ON document_template_defaults(template_id);
+    CREATE TABLE document_template_choices (
+      document_type TEXT NOT NULL,
+      document_id TEXT NOT NULL,
+      template_id TEXT NOT NULL REFERENCES document_templates(id) ON DELETE CASCADE,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (document_type, document_id)
+    );
+    CREATE INDEX document_template_choice_template_idx ON document_template_choices(template_id);
+  `);
+  const insert = sqlite.prepare(
+    "INSERT INTO document_templates (id, name, is_builtin, document_types, settings_json, custom_html, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+  const setDefault = sqlite.prepare("INSERT INTO document_template_defaults (document_type, template_id, updated_at) VALUES (?, ?, ?)");
+  insert.run("standard", "Standard", 1, "[]", null, null, now, now);
+  for (const row of legacy) {
+    // Only designs saved for a known document type (others came from a tampered URL).
+    if (!V67_TYPE_NAMES[row.document_type]) continue;
+    const shared = row.document_type === "sales-invoice";
+    const label = V67_TYPE_NAMES[row.document_type] ?? row.document_type;
+    insert.run(
+      row.id,
+      shared ? "My design" : `${label} design`,
+      0,
+      shared ? "[]" : JSON.stringify([row.document_type]),
+      v67Settings(row.settings_json, row.document_type),
+      row.custom_html,
+      row.updated_at,
+      row.updated_at,
+    );
+    setDefault.run(shared ? "*" : row.document_type, row.id, now);
+  }
+}
+
 export const businessMigrations = [
   ...BUSINESS_BASELINE_HISTORY.filter(([version]) => version <= SQUASHED_THROUGH).map(([version, name]) => ({ version, name, up: olderThanBaseline(version) })),
   {
@@ -54,6 +165,11 @@ export const businessMigrations = [
     BEGIN SELECT RAISE(ABORT, 'Posted document currency and exchange rate are immutable'); END`);
       }
     },
+  },
+  {
+    version: 67,
+    name: "named_document_templates",
+    up: migrateNamedDocumentTemplates,
   },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];

@@ -15,7 +15,7 @@ function assertCustomFieldWritePermission(businessId: string, userId: string, en
   assertMutationPermission(
     businessId,
     userId,
-    entityType === "supplier" || entityType.startsWith("purchase_")
+    entityType === "supplier" || entityType.startsWith("purchase_") || entityType.startsWith("debit_note")
       ? "purchases"
       : "sales",
     "edit",

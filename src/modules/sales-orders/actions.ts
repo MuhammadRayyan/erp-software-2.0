@@ -2,6 +2,7 @@
 
 
 import { redirect } from "next/navigation";
+import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { salesOrderInputSchema } from "./sales-order-input";
 import { cancelSalesOrder, closeSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, type SalesOrderIntent } from "./sales-order-service";
@@ -158,6 +159,7 @@ export async function duplicateSalesOrderAction(businessId: string, orderId: str
     return { error: actionErrorMessage(error, "The sales order could not be duplicated.") };
   }
   revalidateDocumentPaths(ordersPath(businessId), newOrderId);
+  copyDocumentTemplate(businessId, user.id, "sales-order", orderId, newOrderId);
   redirect(`${ordersPath(businessId)}/${newOrderId}?notice=Sales order duplicated as draft`);
 }
 

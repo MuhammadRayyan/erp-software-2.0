@@ -118,6 +118,7 @@ export default async function GoodsReceiptViewPage({
         settings={viewBundle.settings}
         variant={viewBundle.variant}
         pdfUrl={viewBundle.pdfUrl}
+        templatePicker={viewBundle.templatePicker}
         documentNumber={String(r.receipt_number)}
       >
         <article className="rounded-lg border border-border bg-surface-raised p-5 sm:p-7">
