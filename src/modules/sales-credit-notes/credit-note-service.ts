@@ -22,7 +22,7 @@ import { assertSourceMutable } from "@/modules/documents/source-mutability";
 import { recordEInvoiceAtPosting, recordSourceVoided } from "@/modules/einvoicing/outbox/document-service";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
-import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
+import { customFieldValuesForEntitiesInDb, saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 
@@ -398,6 +398,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
 function creditNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], record: NonNullable<ReturnType<typeof getCreditNote>>, dates: { date: string; taxDate: string }) {
   const { note, lines } = record;
   const rate = storedRateSnapshot(sqlite, note);
+  const lineCustomFields = customFieldValuesForEntitiesInDb(sqlite, "sales_credit_note_line", lines.map((line) => line.id));
   const input = {
     currencyCode: rate.currencyCode,
     exchangeRateToBase: rate.exchangeRateToBase,
@@ -427,6 +428,7 @@ function creditNoteInputOf(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], r
       salesAccountId: line.salesAccountId,
       taxCodeId: line.taxCodeId,
       projectId: line.projectId ?? "",
+      customFields: lineCustomFields.get(line.id) ?? {},
     })),
   };
   return input as CreditNoteInput;
@@ -513,7 +515,7 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
  * path for invoices that may not be voided once reported as e-invoices.
  * Returns the new credit note id.
  */
-export function cancelInvoiceWithCreditNote(businessId: string, userId: string, invoiceId: string) {
+export function cancelInvoiceWithCreditNote(businessId: string, userId: string, invoiceId: string, options: { reason?: string } = {}) {
   assertMutationPermission(businessId, userId, "sales", "post");
   const context = getBusinessDb(businessId, userId);
   const invoice = context.db.select().from(salesInvoices).where(eq(salesInvoices.id, invoiceId)).get();
@@ -541,7 +543,7 @@ export function cancelInvoiceWithCreditNote(businessId: string, userId: string, 
     taxDate: today,
     supplyEmirate: invoice.supplyEmirate ?? "",
     reference: invoice.invoiceNumber,
-    reason: `Cancellation of invoice ${invoice.invoiceNumber}`,
+    reason: `Cancellation of invoice ${invoice.invoiceNumber}${options.reason?.trim() ? `: ${options.reason.trim()}` : ""}`,
     einvoiceReasonCode: "DL8.61.1.A",
     lines: lines.map((line) => ({
       itemId: line.itemId ?? "",

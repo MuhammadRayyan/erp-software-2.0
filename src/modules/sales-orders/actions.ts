@@ -3,6 +3,7 @@
 
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
+import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { salesOrderInputSchema } from "./sales-order-input";
 import { cancelSalesOrder, closeSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, type SalesOrderIntent } from "./sales-order-service";
@@ -160,6 +161,7 @@ export async function duplicateSalesOrderAction(businessId: string, orderId: str
   }
   revalidateDocumentPaths(ordersPath(businessId), newOrderId);
   copyDocumentTemplate(businessId, user.id, "sales-order", orderId, newOrderId);
+  copyHeaderCustomFields(businessId, user.id, "sales-order", orderId, newOrderId);
   redirect(`${ordersPath(businessId)}/${newOrderId}?notice=Sales order duplicated as draft`);
 }
 

@@ -207,6 +207,18 @@ export const businessMigrations = [
     name: "bank_account_swift_and_template_bank_details",
     up: migrateTemplateBankDetails,
   },
+  {
+    version: 69,
+    name: "sales_invoice_void_reason_and_replaces",
+    // Re-issue: a voided invoice keeps why it was voided, and its replacement
+    // points back to it.
+    up: (sqlite: Database.Database) => {
+      const columns = sqlite.prepare("PRAGMA table_info(sales_invoices)").all() as { name: string }[];
+      if (!columns.some((column) => column.name === "void_reason")) sqlite.exec("ALTER TABLE sales_invoices ADD COLUMN void_reason TEXT");
+      if (!columns.some((column) => column.name === "replaces_invoice_id")) sqlite.exec("ALTER TABLE sales_invoices ADD COLUMN replaces_invoice_id TEXT");
+      sqlite.exec("CREATE INDEX IF NOT EXISTS sales_invoices_replaces_idx ON sales_invoices (replaces_invoice_id) WHERE replaces_invoice_id IS NOT NULL");
+    },
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 

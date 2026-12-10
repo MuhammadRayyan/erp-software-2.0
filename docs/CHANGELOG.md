@@ -4,6 +4,20 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-10 (Re-issue an invoice; Duplicate copies custom fields — business schema v69)
+
+- **Re-issue** (sales invoice → *More*), for the rare invoice a customer could not accept, for example one rejected on their procurement portal, which then refuses the same number again.
+  - It asks for a reason, then **voids** the invoice (keeping the reason) and opens a **draft copy** that gets the next invoice number when posted.
+  - The copy keeps the customer, lines, sections, custom fields, PDF template and the sales order and quote.
+  - When the invoice can't be voided, it is **cancelled with a full credit note** instead, and the dialog says why. This happens when its period or VAT period is locked, its e-invoice was reported, or it has delivery notes.
+  - Both invoices show the link: "Re-issued as INV-006 · reason" and "Replaces INV-005".
+  - Everything happens in one step: if the copy can't be made, the original is left as it was.
+  - Not offered for an invoice that has receipts or credit notes against it.
+- **Duplicate copies custom fields** on every document type (quotes, orders, invoices, credit notes, debit notes, sales and purchase): header and line fields. Before, header fields were never copied, and invoice and note line fields were dropped.
+- **Duplicate no longer links the copy to the original's sales order, quote or purchase order** through a reference that is just that order's number. That re-link made duplicating an invoice of a completed order fail. Link the order on the copy by hand if it is wanted.
+- Fixed: posting a draft credit note or debit note from its page cleared its line custom fields.
+- **v69 migration**: adds `sales_invoices.void_reason` and `sales_invoices.replaces_invoice_id`.
+
 ## 2026-12-10 (Bank details on PDFs come from Banking — business schema v68)
 
 - **PDFs print bank details from a bank account in Banking → Accounts, never from a template.** Templates no longer have bank name, account name, account number, IBAN or SWIFT fields, so nobody can type other bank details onto a document.

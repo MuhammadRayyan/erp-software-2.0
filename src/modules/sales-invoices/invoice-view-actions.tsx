@@ -2,12 +2,15 @@
 
 import { useState } from "react";
 import Link from "@/components/ui/link";
-import { BookOpenText, CheckCircle2, CircleDollarSign, FileMinus2, FileX2, PackageCheck } from "lucide-react";
+import { BookOpenText, CheckCircle2, CircleDollarSign, FileMinus2, FileX2, PackageCheck, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { cancelInvoiceWithCreditNoteAction, deleteInvoiceAction, duplicateInvoiceAction, postInvoiceAction, voidInvoiceAction } from "./actions";
+import { cancelInvoiceWithCreditNoteAction, deleteInvoiceAction, duplicateInvoiceAction, postInvoiceAction, reissueInvoiceAction, voidInvoiceAction } from "./actions";
+import type { ReissuePlan } from "./reissue-service";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { DocumentStatus } from "./invoice-service";
 import { DocumentViewActions } from "@/components/document-view-actions";
@@ -33,6 +36,7 @@ export function InvoiceViewActions({
   autoOpenEmail,
   hasCredits = false,
   eInvoiceLock = null,
+  reissuePlan = null,
 }: {
   businessId: string;
   invoiceId: string;
@@ -51,6 +55,8 @@ export function InvoiceViewActions({
   hasCredits?: boolean;
   /** Set when the e-invoice is queued, sent or accepted: editing and voiding are blocked. */
   eInvoiceLock?: string | null;
+  /** How Re-issue would cancel this posted invoice; null or blocked hides it. */
+  reissuePlan?: ReissuePlan | null;
 }) {
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
@@ -66,6 +72,10 @@ export function InvoiceViewActions({
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelPending, setCancelPending] = useState(false);
   const [cancelError, setCancelError] = useState("");
+  const [reissueOpen, setReissueOpen] = useState(false);
+  const [reissuePending, setReissuePending] = useState(false);
+  const [reissueError, setReissueError] = useState("");
+  const [reissueReason, setReissueReason] = useState("");
   const canReceive = documentStatus === "posted" && balanceMinor > 0;
   const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !hasDeliveryNotes && !eInvoiceLock;
   const canVoid = documentStatus === "posted" && (totalMinor === undefined || balanceMinor === totalMinor) && !eInvoiceLock;
@@ -73,11 +83,13 @@ export function InvoiceViewActions({
   // A full credit note (reason DL8.61.1.A) is the correction for an issued invoice;
   // offered only while nothing has been credited yet.
   const showCancel = documentStatus === "posted" && canPost && !hasCredits;
+  // Re-issue: rare (e.g. rejected on the customer's portal), so it lives in More.
+  const showReissue = documentStatus === "posted" && canCreate && reissuePlan !== null && reissuePlan.method !== "blocked";
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
   const showDelivery = inventoryEnabled && hasDeliverableItems && documentStatus === "posted" && canCreateInventory;
   const showReceive = canReceive && canCreate;
   const hasExtraPrimary = showPost || showDelivery || showReceive;
-  const hasExtraActions = Boolean(showCreditNote || showCancel || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
+  const hasExtraActions = Boolean(showCreditNote || showCancel || showReissue || (canViewAccounting && (journalEntryId || reversalJournalEntryId)));
 
   const handlePost = async () => {
     setPosting(true);
@@ -172,6 +184,11 @@ export function InvoiceViewActions({
                   <FileX2 className="size-4" /> Cancel with credit note
                 </DropdownMenuItem>
               )}
+              {showReissue && (
+                <DropdownMenuItem permission="create" onSelect={() => { setReissueError(""); setReissueOpen(true); }}>
+                  <RotateCcw className="size-4" /> Re-issue
+                </DropdownMenuItem>
+              )}
               {canViewAccounting && journalEntryId && (
                 <DropdownMenuItem permission="view" permissionModule="accounting" asChild>
                   <Link href={`/b/${businessId}/accounting/journal/${journalEntryId}`}><BookOpenText className="size-4" /> View journal entry</Link>
@@ -206,6 +223,29 @@ export function InvoiceViewActions({
           router.push(`/b/${businessId}/sales/credit-notes/${result.creditNoteId}`);
         }}
       />
+      <ConfirmDialog
+        open={reissueOpen}
+        onOpenChange={setReissueOpen}
+        title={`Re-issue invoice ${invoiceNumber}?`}
+        description={reissuePlan?.method === "credit_note"
+          ? `${reissuePlan.why} So it is cancelled with a full credit note, and a draft copy with a new number is created.`
+          : "The invoice is voided and a draft copy with a new number is created. Both show the link to each other."}
+        confirmLabel="Re-issue"
+        tone="warning"
+        pending={reissuePending}
+        error={reissueError}
+        onConfirm={async () => {
+          if (!reissueReason.trim()) { setReissueError("Enter a reason."); return; }
+          setReissuePending(true);
+          // A successful re-issue redirects to the new draft.
+          const result = await reissueInvoiceAction(businessId, invoiceId, reissueReason);
+          if (result?.error) { setReissueError(result.error); setReissuePending(false); return; }
+          broadcastLiveRefresh();
+        }}
+      >
+        <Label htmlFor="reissue-reason" required>Reason</Label>
+        <Input id="reissue-reason" className="mt-1.5" maxLength={300} value={reissueReason} onChange={(e) => setReissueReason(e.target.value)} autoFocus />
+      </ConfirmDialog>
       <DocumentEmailDialog
         open={emailOpen}
         onOpenChange={setEmailOpen}

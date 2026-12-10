@@ -1,8 +1,9 @@
 import type Database from "better-sqlite3";
-import { saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
+import { getBusinessDb } from "@/core/db/business";
+import { copyCustomFieldValuesInTransaction, saveCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
-import type { DocumentExtras } from "./document-extras-input";
+import { HEADER_CUSTOM_FIELD_ENTITY, type DocumentExtras } from "./document-extras-input";
 
 /**
  * Inside the caller's transaction: records the PDF template of a document
@@ -23,4 +24,18 @@ export function saveDocumentExtrasInTransaction(
   if (target.customFieldEntity && extras.customFields) {
     saveCustomFieldValuesInTransaction(sqlite, target.customFieldEntity, target.documentId, extras.customFields);
   }
+}
+
+/** Copies a document's header custom field values to its duplicate. */
+export function copyHeaderCustomFields(
+  businessId: string,
+  userId: string,
+  documentType: keyof typeof HEADER_CUSTOM_FIELD_ENTITY,
+  fromId: string,
+  toId: string,
+) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  sqlite.transaction(() => {
+    copyCustomFieldValuesInTransaction(sqlite, HEADER_CUSTOM_FIELD_ENTITY[documentType], fromId, toId);
+  }).immediate();
 }

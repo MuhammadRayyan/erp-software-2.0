@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
+import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import {
   APPROVALS_AND_OVERVIEW,
@@ -68,6 +69,7 @@ export async function duplicatePurchaseInvoiceAction(businessId: string, invoice
   }
   revalidateBusinessDocument(businessId, SECTION, [id]);
   copyDocumentTemplate(businessId, user.id, "purchase-invoice", invoiceId, id);
+  copyHeaderCustomFields(businessId, user.id, "purchase-invoice", invoiceId, id);
   redirect(documentUrl(`${businessPath(businessId, SECTION)}/${id}`, { notice: "Purchase invoice duplicated as draft" }));
 }
 

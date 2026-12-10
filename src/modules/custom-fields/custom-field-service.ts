@@ -277,9 +277,17 @@ export function getCustomFieldValuesForEntities(
   entityType: CustomFieldEntityType,
   entityIds: string[],
 ): Map<string, Record<string, string>> {
+  return customFieldValuesForEntitiesInDb(getBusinessDb(businessId, userId).sqlite, entityType, entityIds);
+}
+
+/** Stored values of each entity keyed by definition id, on an open handle. */
+export function customFieldValuesForEntitiesInDb(
+  sqlite: Database.Database,
+  entityType: CustomFieldEntityType,
+  entityIds: string[],
+): Map<string, Record<string, string>> {
   const result = new Map<string, Record<string, string>>();
   if (entityIds.length === 0) return result;
-  const { sqlite } = getBusinessDb(businessId, userId);
   const placeholders = entityIds.map(() => "?").join(", ");
   const rows = sqlite
     .prepare(
@@ -361,6 +369,35 @@ export function saveCustomFieldValuesInTransaction(
     }
     upsert.run(randomUUID(), definition.id, entityId, normalizeValue(definition, raw ?? ""), now);
   }
+}
+
+/**
+ * Copies one entity's stored values to another as they are (no validation),
+ * e.g. a duplicated document's header fields. A field that became required
+ * after the source was saved stays empty for the user to fill in.
+ */
+export function copyCustomFieldValuesInTransaction(
+  sqlite: Database.Database,
+  entityType: CustomFieldEntityType,
+  fromEntityId: string,
+  toEntityId: string,
+): void {
+  const rows = sqlite
+    .prepare(
+      `SELECT v.definition_id, v.value FROM custom_field_values v
+       JOIN custom_field_definitions d ON d.id = v.definition_id
+       WHERE d.entity_type = ? AND v.entity_id = ?`,
+    )
+    .all(entityType, fromEntityId) as { definition_id: string; value: string }[];
+  if (rows.length === 0) return;
+  const upsert = sqlite.prepare(
+    `INSERT INTO custom_field_values (id, definition_id, entity_id, value, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(definition_id, entity_id)
+     DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  );
+  const now = new Date().toISOString();
+  for (const row of rows) upsert.run(randomUUID(), row.definition_id, toEntityId, row.value, now);
 }
 
 export function saveCustomFieldValues(
