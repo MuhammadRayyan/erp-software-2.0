@@ -3,6 +3,8 @@
 import { useEffect } from "react";
 
 export const CONFIRM_LEAVE_EVENT = "erp:confirm-leave";
+/** Fired when the last form with unsaved changes is gone (saved and left, or reset). */
+export const GUARD_RELEASED_EVENT = "erp:guard-released";
 let bypassBeforeUnload = false;
 let activeDirtyForms = 0;
 /** Dirty forms that keep a recoverable draft for the session (useFormDraftRecovery). */
@@ -104,6 +106,12 @@ export function useUnsavedChanges(isDirty: boolean, options: { draftKept?: boole
       if (draftKept) activeDraftKeptForms = Math.max(0, activeDraftKeptForms - 1);
       window.removeEventListener("beforeunload", handleBeforeUnload);
       document.removeEventListener("click", handleClick, true);
+      // A "Leave this page?" dialog raised while a save was still running must not
+      // outlive the form: once nothing unsaved is left, the host closes it.
+      // Checked after the current commit, so an effect re-run (cleanup then setup) doesn't count.
+      queueMicrotask(() => {
+        if (activeDirtyForms === 0) window.dispatchEvent(new Event(GUARD_RELEASED_EVENT));
+      });
     };
   }, [isDirty, draftKept]);
 }
