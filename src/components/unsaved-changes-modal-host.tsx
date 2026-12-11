@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   CONFIRM_LEAVE_EVENT,
+  GUARD_RELEASED_EVENT,
   markBypassBeforeUnload,
   type ConfirmLeaveDetail,
 } from "@/hooks/use-unsaved-changes";
@@ -20,8 +21,14 @@ export function UnsavedChangesModalHost() {
         setPendingLeave(custom.detail);
       }
     };
+    // Nothing unsaved is left (the save finished and the form went away): the warning no longer applies.
+    const onGuardReleased = () => setPendingLeave(null);
     window.addEventListener(CONFIRM_LEAVE_EVENT, onConfirmLeave);
-    return () => window.removeEventListener(CONFIRM_LEAVE_EVENT, onConfirmLeave);
+    window.addEventListener(GUARD_RELEASED_EVENT, onGuardReleased);
+    return () => {
+      window.removeEventListener(CONFIRM_LEAVE_EVENT, onConfirmLeave);
+      window.removeEventListener(GUARD_RELEASED_EVENT, onGuardReleased);
+    };
   }, []);
 
   function handleConfirm() {
