@@ -17,7 +17,8 @@ test.describe('Evaluation Suite A: Inventory Integrity', () => {
     // 1. Create a new item (0 stock)
     await page.goto(`/b/${businessId}/inventory/items/new`);
     await page.getByLabel(/item name/i).first().fill(itemName);
-    await page.getByLabel(/sales price/i).first().fill('100.00');
+    await page.getByRole('checkbox', { name: 'Sales price' }).click();
+    await page.getByRole('textbox', { name: 'Sales price' }).fill('100.00');
     await page.locator('button[type="submit"]').click(); await page.waitForTimeout(1500);
     await expect(page.getByRole('heading', { name: itemName })).toBeVisible();
 

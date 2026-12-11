@@ -17,6 +17,8 @@ import { moduleForBusinessPath } from "@/core/permissions/module-access";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { PermissionsProvider } from "@/components/permissions-provider";
 import { PermissionDenied } from "@/components/permission-denied";
+import { OptionalFieldsProvider } from "@/components/ui/reveal-field";
+import { getOptionalFieldsAsTickBoxes } from "@/modules/form-defaults/optional-fields-service";
 import { getUnreadNotificationCount } from "@/modules/notifications/notification-service";
 import { getPendingApprovalCount } from "@/modules/approvals/approval-service";
 import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-service";
@@ -153,6 +155,7 @@ export default async function BusinessLayout({ children, params }: { children: R
         requiresApproval={access.requiresApproval}
         readOnly={access.readOnly}
       >
+        <OptionalFieldsProvider asTickBoxes={getOptionalFieldsAsTickBoxes(businessId, user.id)}>
         {canOpenForm ? children : (
           <PermissionDenied
             module={requirement?.module}
@@ -162,6 +165,7 @@ export default async function BusinessLayout({ children, params }: { children: R
             readOnlyMessage={access.readOnly ? accountReadOnlyMessage(access.account) : undefined}
           />
         )}
+        </OptionalFieldsProvider>
       </PermissionsProvider>
     </AppShell>
   );

@@ -8,6 +8,8 @@ import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
 import { Textarea } from "@/components/ui/textarea";
 import { createProjectAction, updateProjectAction } from "./actions";
 import { projectInputSchema, type ProjectInput } from "./project-input";
@@ -31,7 +33,7 @@ export function ProjectForm({ businessId, projectId, customers, initial }: { bus
   const router = useRouter();
   const [serverError, setServerError] = useState("");
   const form = useForm<ProjectInput>({ resolver: zodResolver(projectInputSchema), defaultValues: initial });
-  const { register, control, handleSubmit, setError, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
+  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
   const cancelHref = projectId ? `/b/${businessId}/projects/${projectId}` : `/b/${businessId}/projects`;
 
@@ -51,14 +53,22 @@ export function ProjectForm({ businessId, projectId, customers, initial }: { bus
       <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5 lg:col-span-2"><Label htmlFor="name" required>Project name</Label><Input id="name" autoFocus {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="code">Project code <span className="font-normal text-muted-foreground">(automatic if blank)</span></Label><Input id="code" className="tabular" {...register("code")} {...fieldErrorProps("code", errors.code)} /><FieldError name="code" message={errors.code?.message} /></div>
-        <div className="space-y-1.5"><Label htmlFor="customerId">Customer <span className="font-normal text-muted-foreground">(optional)</span></Label><FormSelect searchable control={control} name="customerId" id="customerId" ariaLabel="Customer (optional)" ariaDescribedBy={errors.customerId ? fieldErrorId("customerId") : undefined} options={[{ value: "", label: "No customer" }, ...customers.map((customer) => ({ value: customer.id, label: customer.name }))]} /><FieldError name="customerId" message={errors.customerId?.message} /></div>
+        <div className="space-y-1.5"><Label htmlFor="customerId">Customer</Label><FormSelect searchable control={control} name="customerId" id="customerId" ariaLabel="Customer" ariaDescribedBy={errors.customerId ? fieldErrorId("customerId") : undefined} options={[{ value: "", label: "No customer" }, ...customers.map((customer) => ({ value: customer.id, label: customer.name }))]} /><FieldError name="customerId" message={errors.customerId?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="status" required>Status</Label><FormSelect control={control} name="status" id="status" ariaLabel="Status" options={PROJECT_STATUS_OPTIONS} /></div>
-        <div className="space-y-1.5"><Label htmlFor="managerName">Project manager / contact <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="managerName" {...register("managerName")} /></div>
         <div className="space-y-1.5"><Label htmlFor="startDate">Start date</Label><Input id="startDate" type="date" {...register("startDate")} {...fieldErrorProps("startDate", errors.startDate)} /><FieldError name="startDate" message={errors.startDate?.message} /></div>
         <div className="space-y-1.5"><Label htmlFor="targetEndDate">Target end date</Label><Input id="targetEndDate" type="date" {...register("targetEndDate")} {...fieldErrorProps("targetEndDate", errors.targetEndDate)} /><FieldError name="targetEndDate" message={errors.targetEndDate?.message} /></div>
-        <div className="space-y-1.5"><Label htmlFor="actualEndDate">Actual end date</Label><Input id="actualEndDate" type="date" {...register("actualEndDate")} {...fieldErrorProps("actualEndDate", errors.actualEndDate)} /><FieldError name="actualEndDate" message={errors.actualEndDate?.message} /></div>
       </div>
-      <div className="mt-5 space-y-1.5"><Label htmlFor="description">Description <span className="font-normal text-muted-foreground">(optional)</span></Label><Textarea id="description" rows={4} {...register("description")} /></div>
+      <div className="mt-5 space-y-4">
+        <FormRevealField control={control} setValue={setValue} names={["actualEndDate"]} label="Actual end date" contentClassName={FIELD_WIDTH.sm}>
+          <Input id="actualEndDate" aria-label="Actual end date" type="date" {...register("actualEndDate")} {...fieldErrorProps("actualEndDate", errors.actualEndDate)} /><FieldError name="actualEndDate" message={errors.actualEndDate?.message} />
+        </FormRevealField>
+        <FormRevealField control={control} setValue={setValue} names={["managerName"]} label="Project manager / contact" contentClassName={FIELD_WIDTH.md}>
+          <Input id="managerName" aria-label="Project manager / contact" {...register("managerName")} />
+        </FormRevealField>
+        <FormRevealField control={control} setValue={setValue} names={["description"]} label="Description" contentClassName={FIELD_WIDTH.lg}>
+          <Textarea id="description" aria-label="Description" rows={4} {...register("description")} />
+        </FormRevealField>
+      </div>
     </section>
     <section className="border-b border-border pb-7">
       <h2 className="text-base font-semibold">Budget</h2>

@@ -28,9 +28,16 @@ export interface DocumentGridCellContext<TLine = any> {
 export interface DocumentGridColumnDef<TLine = any> {
   id: string;
   header: ReactNode | (() => ReactNode);
-  width?: number | string;
-  minWidth?: number | string;
-  maxWidth?: number | string;
+  /**
+   * Preferred width in px. It is also the column's minimum: the grid never
+   * squeezes a column below it. When the columns don't fit, the grid scrolls
+   * sideways instead of hiding or clipping content.
+   */
+  width?: number;
+  /** Takes the space left over (e.g. Description). `width` is then its minimum. */
+  flex?: boolean;
+  /** Lets the user drag the header edge to widen or narrow it (remembered per browser). */
+  resizable?: boolean;
   pinned?: ColumnPinnedPosition;
   align?: ColumnAlignment;
   className?: string;

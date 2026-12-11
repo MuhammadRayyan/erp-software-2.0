@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useMemo, useCallback, useState } from "react";
+import React, { useRef, useMemo, useCallback, useEffect, useState } from "react";
 import { LazyMotion, MotionConfig, domMax } from "motion/react";
 import type { UseFormRegister } from "react-hook-form";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -51,6 +51,56 @@ export function parseTSV(text: string): string[][] {
   }
 
   return rows;
+}
+
+const DEFAULT_COLUMN_WIDTH = 100;
+/** Narrowest a column can be dragged to. */
+const MIN_DRAG_WIDTH = 48;
+const LAYOUT_STORAGE_KEY = "erp.documentGrid.columnLayouts";
+
+type ColumnLayout = Record<string, number>;
+
+/**
+ * Dragged layouts, one per set of visible columns (turning a column on or off
+ * starts from the defaults again). Each holds every column's share of the width.
+ */
+function readStoredLayouts(): Record<string, ColumnLayout> {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(LAYOUT_STORAGE_KEY) ?? "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const layouts: Record<string, ColumnLayout> = {};
+    for (const [signature, layout] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!layout || typeof layout !== "object" || Array.isArray(layout)) continue;
+      const entries = Object.entries(layout as Record<string, unknown>).filter(
+        (entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1]) && entry[1] > 0
+      );
+      if (entries.length > 0) layouts[signature] = Object.fromEntries(entries);
+    }
+    return layouts;
+  } catch {
+    return {};
+  }
+}
+
+function storeLayout(signature: string, layout: ColumnLayout) {
+  try {
+    window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ ...readStoredLayouts(), [signature]: layout }));
+  } catch {
+    // Storage blocked (private window): the layout just isn't remembered.
+  }
+}
+
+/** The thin line on a header's right edge. Dragging it moves width between this column and the next. */
+function ColumnResizeHandle({ label, onPointerDown }: { label: string; onPointerDown: (event: React.PointerEvent<HTMLSpanElement>) => void }) {
+  return (
+    <span
+      // A mouse affordance only: hidden from assistive tech so the header keeps its plain name.
+      aria-hidden="true"
+      data-resize-handle={label}
+      onPointerDown={onPointerDown}
+      className="absolute -right-1 top-0 z-10 h-full w-2 cursor-col-resize touch-none after:absolute after:inset-y-1.5 after:left-1/2 after:w-px after:bg-border hover:after:w-0.5 hover:after:bg-primary"
+    />
+  );
 }
 
 export interface DocumentGridProps<TLine = any> {
@@ -116,6 +166,62 @@ export function DocumentGrid<TLine = any>({
     () => columns.filter((col) => col.isVisible !== false),
     [columns]
   );
+
+  // Dragged layouts, remembered per browser. Loaded after mount so the server
+  // render and the first client render match.
+  const signature = visibleColumns.map((col) => col.id).join(",");
+  const [layouts, setLayouts] = useState<Record<string, ColumnLayout>>({});
+  useEffect(() => {
+    const stored = readStoredLayouts();
+    if (Object.keys(stored).length > 0) setLayouts(stored);
+  }, []);
+  const layout = layouts[signature];
+  const layoutTotal = layout ? visibleColumns.reduce((sum, col) => sum + (layout[col.id] ?? 0), 0) : 0;
+  const hasLayout = Boolean(layout) && visibleColumns.every((col) => (layout?.[col.id] ?? 0) > 0);
+
+  // Default widths are minimums: nothing is squeezed below them, so the grid
+  // scrolls sideways when the columns don't fit.
+  const tableMinWidth = visibleColumns.reduce((sum, col) => sum + (col.width ?? DEFAULT_COLUMN_WIDTH), 0);
+  const columnWidthStyle = (col: DocumentGridColumnDef<TLine>) => {
+    // A dragged layout keeps each column's share of the width, like the section tables.
+    if (hasLayout) return `${((layout![col.id] / layoutTotal) * 100).toFixed(4)}%`;
+    return col.flex ? "auto" : `${col.width ?? DEFAULT_COLUMN_WIDTH}px`;
+  };
+
+  // Dragging a column's right edge moves width between it and the next column,
+  // so only that edge moves and the table keeps its size.
+  const startResize = (index: number, event: React.PointerEvent<HTMLSpanElement>) => {
+    event.preventDefault();
+    const headerCells = visibleColumns.map((col) =>
+      containerRef.current?.querySelector<HTMLElement>(`th[data-col-id="${col.id}"]`)
+    );
+    const startPx = headerCells.map((cell) => cell?.getBoundingClientRect().width ?? 0);
+    if (startPx.some((width) => width <= 0) || index + 1 >= startPx.length) return;
+    const pair = startPx[index] + startPx[index + 1];
+    if (pair < MIN_DRAG_WIDTH * 2) return;
+    const handle = event.currentTarget;
+    const dir = getComputedStyle(handle).direction === "rtl" ? -1 : 1;
+    const startX = event.clientX;
+    handle.setPointerCapture(event.pointerId);
+    let latest: ColumnLayout | null = null;
+    const onMove = (move: PointerEvent) => {
+      const left = Math.min(pair - MIN_DRAG_WIDTH, Math.max(MIN_DRAG_WIDTH, startPx[index] + (move.clientX - startX) * dir));
+      const widths = [...startPx];
+      widths[index] = left;
+      widths[index + 1] = pair - left;
+      latest = Object.fromEntries(visibleColumns.map((col, i) => [col.id, Math.round(widths[i] * 10) / 10]));
+      setLayouts((prev) => ({ ...prev, [signature]: latest! }));
+    };
+    const onUp = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onUp);
+      handle.removeEventListener("pointercancel", onUp);
+      if (latest) storeLayout(signature, latest);
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onUp);
+  };
 
 
 
@@ -280,6 +386,8 @@ export function DocumentGrid<TLine = any>({
       if (!text || (!text.includes("\t") && !text.includes("\n"))) {
         return; // Single value paste, let default input handler proceed
       }
+      // Multi-line text without tabs pasted into a description box is just a longer description.
+      if (e.target instanceof HTMLTextAreaElement && !text.includes("\t")) return;
 
       const rows = parseTSV(text);
       if (rows.length === 0) return;
@@ -338,14 +446,17 @@ export function DocumentGrid<TLine = any>({
       >
         <LazyMotion features={domMax} strict>
         <MotionConfig reducedMotion="user">
-        <table className="line-item-table w-full min-w-table-lg table-fixed border-collapse text-left">
+        {/* Fixed layout with real minimums: columns never shrink below their width,
+            the flexible ones share what is left, and when there is not enough room
+            the grid scrolls sideways instead of clipping cells. */}
+        <table
+          className="line-item-table w-full table-fixed border-collapse text-left"
+          style={{ minWidth: `${tableMinWidth}px` }}
+        >
           <colgroup>
-            {visibleColumns.map((col) => {
-              const widthStyle: React.CSSProperties = {
-                width: typeof col.width === "number" ? `${col.width}px` : col.width,
-              };
-              return <col key={col.id} style={widthStyle} />;
-            })}
+            {visibleColumns.map((col) => (
+              <col key={col.id} style={{ width: columnWidthStyle(col) }} />
+            ))}
           </colgroup>
           <thead>
             <tr
@@ -354,25 +465,26 @@ export function DocumentGrid<TLine = any>({
                 shouldVirtualize && "sticky top-0 z-10 bg-surface-muted/95 backdrop-blur-xs"
               )}
             >
-              {visibleColumns.map((col) => {
-                const widthStyle: React.CSSProperties = {
-                  width: typeof col.width === "number" ? `${col.width}px` : col.width,
-                };
-                return (
-                  <th
-                    key={col.id}
-                    style={widthStyle}
-                    className={cn(
-                      "py-2 px-2 font-semibold truncate",
-                      col.align === "right" && "text-right",
-                      col.align === "center" && "text-center",
-                      col.headerClassName
-                    )}
-                  >
-                    {typeof col.header === "function" ? col.header() : col.header}
-                  </th>
-                );
-              })}
+              {visibleColumns.map((col, index) => (
+                <th
+                  key={col.id}
+                  data-col-id={col.id}
+                  className={cn(
+                    "relative py-2 px-2 align-bottom font-semibold leading-tight break-words",
+                    col.align === "right" && "text-right",
+                    col.align === "center" && "text-center",
+                    col.headerClassName
+                  )}
+                >
+                  {typeof col.header === "function" ? col.header() : col.header}
+                  {col.resizable && visibleColumns[index + 1]?.resizable && (
+                    <ColumnResizeHandle
+                      label={typeof col.header === "string" ? col.header : col.id}
+                      onPointerDown={(event) => startResize(index, event)}
+                    />
+                  )}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-border/50">

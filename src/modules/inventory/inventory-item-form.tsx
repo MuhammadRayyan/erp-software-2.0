@@ -5,12 +5,15 @@ import { FormError } from "@/components/form-error";
 
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm, Controller } from "react-hook-form";
+import { useForm, useWatch, Controller } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
+import { cn } from "@/lib/cn";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Textarea } from "@/components/ui/textarea";
 import { FormSelect } from "@/components/ui/select";
@@ -41,8 +44,10 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
     reValidateMode: "onChange",
     defaultValues: initial,
   });
-  const { register, control, handleSubmit, setError, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
+  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
+  // HS code applies to goods, the service accounting code to services; both show for mixed items.
+  const itemType = useWatch({ control, name: "itemType" });
   async function save(values: InventoryItemInput) {
     setServerError("");
     const result = await saveInventoryItemAction(businessId, itemId ?? null, values);
@@ -51,18 +56,26 @@ export function InventoryItemForm({ businessId, itemId, salesAccounts, assetAcco
   }
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
     {serverError && <FormError message={serverError} />}
-    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Item details</h2><div className="mt-5 grid gap-5 md:grid-cols-3">
-      <div className="space-y-1.5"><Label htmlFor="sku">SKU <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="sku" {...register("sku")} {...fieldErrorProps("sku", errors.sku)} /><FieldError name="sku" message={errors.sku?.message} /></div>
-      <div className="space-y-1.5 md:col-span-2"><Label htmlFor="name" required>Item name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
-      <div className="space-y-1.5"><Label htmlFor="unitId" required>Unit</Label><FormSelect searchable control={control} name="unitId" id="unitId" ariaLabel="Unit" ariaDescribedBy={errors.unitId ? fieldErrorId("unitId") : undefined} options={[{ value: "", label: "Choose unit" }, ...units.map((unit) => ({ value: unit.id, label: `${unit.code} — ${unit.name}` }))]} /><FieldError name="unitId" message={errors.unitId?.message} /></div>
-      <div className="space-y-1.5"><Label htmlFor="salesPrice">Sales price <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="salesPrice" inputMode="decimal" {...register("salesPrice")} {...fieldErrorProps("salesPrice", errors.salesPrice)} /><FieldError name="salesPrice" message={errors.salesPrice?.message} /></div>
-      <div className="space-y-1.5"><Label htmlFor="purchasePrice">Purchase price <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="purchasePrice" inputMode="decimal" {...register("purchasePrice")} {...fieldErrorProps("purchasePrice", errors.purchasePrice)} /><FieldError name="purchasePrice" message={errors.purchasePrice?.message} /></div>
-      <div className="space-y-1.5 md:col-span-3"><Label htmlFor="description">Description <span className="font-normal text-muted-foreground">(optional)</span></Label><Textarea id="description" rows={3} {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} /></div>
+    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Item details</h2><div className="mt-5 space-y-5">
+      <div className="flex flex-wrap gap-5">
+        <div className={cn("space-y-1.5", FIELD_WIDTH.sm)}><Label htmlFor="sku">SKU</Label><Input id="sku" {...register("sku")} {...fieldErrorProps("sku", errors.sku)} /><FieldError name="sku" message={errors.sku?.message} /></div>
+        <div className={cn("min-w-0 flex-1 space-y-1.5", FIELD_WIDTH.lg)}><Label htmlFor="name" required>Item name</Label><Input id="name" {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
+      </div>
+      <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="unitId" required>Unit</Label><FormSelect searchable control={control} name="unitId" id="unitId" ariaLabel="Unit" ariaDescribedBy={errors.unitId ? fieldErrorId("unitId") : undefined} options={[{ value: "", label: "Choose unit" }, ...units.map((unit) => ({ value: unit.id, label: `${unit.code} — ${unit.name}` }))]} /><FieldError name="unitId" message={errors.unitId?.message} /></div>
+      <FormRevealField control={control} setValue={setValue} names={["salesPrice"]} label="Sales price" contentClassName={FIELD_WIDTH.sm}>
+        <Input id="salesPrice" aria-label="Sales price" inputMode="decimal" {...register("salesPrice")} {...fieldErrorProps("salesPrice", errors.salesPrice)} /><FieldError name="salesPrice" message={errors.salesPrice?.message} />
+      </FormRevealField>
+      <FormRevealField control={control} setValue={setValue} names={["purchasePrice"]} label="Purchase price" contentClassName={FIELD_WIDTH.sm}>
+        <Input id="purchasePrice" aria-label="Purchase price" inputMode="decimal" {...register("purchasePrice")} {...fieldErrorProps("purchasePrice", errors.purchasePrice)} /><FieldError name="purchasePrice" message={errors.purchasePrice?.message} />
+      </FormRevealField>
+      <FormRevealField control={control} setValue={setValue} names={["description"]} label="Description" contentClassName={FIELD_WIDTH.lg}>
+        <Textarea id="description" aria-label="Description" rows={3} {...register("description")} {...fieldErrorProps("description", errors.description)} /><FieldError name="description" message={errors.description?.message} />
+      </FormRevealField>
     </div></section>
     <section className="border-b border-border pb-7"><div className="flex items-center gap-1.5"><h2 className="text-base font-semibold">E-invoicing</h2><InfoTip label="About e-invoicing codes">Used on UAE e-invoices. Goods need an HS code; services can add a service accounting code.</InfoTip></div><div className="mt-5 grid gap-5 md:grid-cols-3">
       <div className="space-y-1.5"><Label htmlFor="itemType">Item type</Label><FormSelect control={control} name="itemType" id="itemType" ariaLabel="Item type" options={ITEM_TYPE_OPTIONS} /></div>
-      <div className="space-y-1.5"><Label htmlFor="hsCode">HS code <span className="font-normal text-muted-foreground">(goods)</span></Label><Input id="hsCode" inputMode="numeric" {...register("hsCode")} {...fieldErrorProps("hsCode", errors.hsCode)} /><FieldError name="hsCode" message={errors.hsCode?.message} /></div>
-      <div className="space-y-1.5"><Label htmlFor="serviceAccountingCode">Service accounting code <span className="font-normal text-muted-foreground">(services)</span></Label><Input id="serviceAccountingCode" {...register("serviceAccountingCode")} {...fieldErrorProps("serviceAccountingCode", errors.serviceAccountingCode)} /><FieldError name="serviceAccountingCode" message={errors.serviceAccountingCode?.message} /></div>
+      {itemType !== "S" && <div className="space-y-1.5 erp-reveal"><Label htmlFor="hsCode">HS code</Label><Input id="hsCode" inputMode="numeric" {...register("hsCode")} {...fieldErrorProps("hsCode", errors.hsCode)} /><FieldError name="hsCode" message={errors.hsCode?.message} /></div>}
+      {itemType !== "G" && <div className="space-y-1.5 erp-reveal"><Label htmlFor="serviceAccountingCode">Service accounting code</Label><Input id="serviceAccountingCode" {...register("serviceAccountingCode")} {...fieldErrorProps("serviceAccountingCode", errors.serviceAccountingCode)} /><FieldError name="serviceAccountingCode" message={errors.serviceAccountingCode?.message} /></div>}
       <div className="md:col-span-3"><ItemReadinessHints control={control} /></div>
     </div></section>
     <section className="form-section"><h2 className="text-base font-semibold">Accounting</h2><div className="mt-4 grid gap-4 md:grid-cols-3">

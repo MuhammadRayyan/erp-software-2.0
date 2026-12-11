@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { RevealField } from "@/components/ui/reveal-field";
 import { FormError } from "@/components/form-error";
 import { FieldError } from "@/components/ui/field-error";
 import { DocumentFormFooter } from "@/components/document-form-footer";
@@ -68,6 +70,9 @@ export function ChequeForm({
   const [issueDate, setIssueDate] = useState(initial.issueDate ?? today);
   const [maturityDate, setMaturityDate] = useState(initial.maturityDate ?? today);
   const [notes, setNotes] = useState(initial.notes ?? "");
+  const [showInvoice, setShowInvoice] = useState(Boolean(initial.invoiceId));
+  const [showChequeBank, setShowChequeBank] = useState(Boolean(initial.chequeBankName));
+  const [showNotes, setShowNotes] = useState(Boolean(initial.notes));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
@@ -184,32 +189,9 @@ export function ChequeForm({
           {fieldError("amount")}
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="pdc-invoice">
-            Invoice <span className="font-normal text-muted-foreground">(optional)</span>
-          </Label>
-          <Select
-            id="pdc-invoice"
-            ariaLabel="Invoice"
-            value={invoiceId}
-            onValueChange={setInvoiceId}
-            disabled={!partyId}
-            options={[
-              { value: "", label: "No invoice" },
-              ...partyInvoices.map((i) => ({ value: i.id, label: `${i.number} · ${formatMoney(i.balanceMinor, i.currencyCode)} open` })),
-            ]}
-          />
-        </div>
-        <div className="space-y-1.5">
           <Label htmlFor="pdc-cheque-no" required>Cheque number</Label>
           <Input id="pdc-cheque-no" value={chequeNumber} onChange={(e) => setChequeNumber(e.target.value)} aria-invalid={Boolean(fieldErrors.chequeNumber)} required />
           {fieldError("chequeNumber")}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="pdc-issuing-bank">
-            Drawn on bank <span className="font-normal text-muted-foreground">(optional)</span>
-          </Label>
-          <Input id="pdc-issuing-bank" value={chequeBankName} onChange={(e) => setChequeBankName(e.target.value)} />
-          {fieldError("chequeBankName")}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="pdc-issue-date" required>{isReceivable ? "Received on" : "Issued on"}</Label>
@@ -223,13 +205,54 @@ export function ChequeForm({
             {fieldError("maturityDate")}
           </div>
         )}
-        <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
-          <Label htmlFor="pdc-notes">
-            Notes <span className="font-normal text-muted-foreground">(optional)</span>
-          </Label>
-          <Input id="pdc-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <RevealField
+          label="Invoice"
+          checked={showInvoice}
+          onCheckedChange={(checked) => {
+            setShowInvoice(checked);
+            if (!checked) setInvoiceId("");
+          }}
+          className="sm:col-span-2 lg:col-span-3"
+          contentClassName={FIELD_WIDTH.md}
+        >
+          <Select
+            id="pdc-invoice"
+            ariaLabel="Invoice"
+            value={invoiceId}
+            onValueChange={setInvoiceId}
+            disabled={!partyId}
+            options={[
+              { value: "", label: "No invoice" },
+              ...partyInvoices.map((i) => ({ value: i.id, label: `${i.number} · ${formatMoney(i.balanceMinor, i.currencyCode)} open` })),
+            ]}
+          />
+        </RevealField>
+        <RevealField
+          label="Drawn on bank"
+          checked={showChequeBank}
+          onCheckedChange={(checked) => {
+            setShowChequeBank(checked);
+            if (!checked) setChequeBankName("");
+          }}
+          className="sm:col-span-2 lg:col-span-3"
+          contentClassName={FIELD_WIDTH.md}
+        >
+          <Input id="pdc-issuing-bank" aria-label="Drawn on bank" value={chequeBankName} onChange={(e) => setChequeBankName(e.target.value)} aria-invalid={Boolean(fieldErrors.chequeBankName)} />
+          {fieldError("chequeBankName")}
+        </RevealField>
+        <RevealField
+          label="Notes"
+          checked={showNotes}
+          onCheckedChange={(checked) => {
+            setShowNotes(checked);
+            if (!checked) setNotes("");
+          }}
+          className="sm:col-span-2 lg:col-span-3"
+          contentClassName={FIELD_WIDTH.lg}
+        >
+          <Input id="pdc-notes" aria-label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} aria-invalid={Boolean(fieldErrors.notes)} />
           {fieldError("notes")}
-        </div>
+        </RevealField>
       </section>
       <DocumentFormFooter cancelHref={pdcId ? `/b/${businessId}/banking/pdcs/${pdcId}` : `/b/${businessId}/banking/pdcs`}>
         <Button permission={pdcId ? "edit" : "create"} type="submit" loading={submitting}>

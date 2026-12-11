@@ -372,6 +372,18 @@ export const businessMigrations = [
       }
     },
   },
+  {
+    version: 74,
+    name: "optional_fields_as_tick_boxes",
+    // Settings → Document defaults → Form defaults: optional fields on forms sit
+    // behind tick boxes (Manager.io style, the default) or are always shown.
+    up: (sqlite: Database.Database) => {
+      const columns = sqlite.prepare("PRAGMA table_info(business_accounting_settings)").all() as { name: string }[];
+      if (!columns.some((column) => column.name === "optional_fields_as_tick_boxes")) {
+        sqlite.exec("ALTER TABLE business_accounting_settings ADD COLUMN optional_fields_as_tick_boxes INTEGER DEFAULT 1 NOT NULL");
+      }
+    },
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 

@@ -204,7 +204,7 @@ export default async function DebitNoteViewPage({
                 {lines.map((line) => (
                   <tr key={line.id}>
                     <td>
-                      <span className="font-medium">{line.description}</span>
+                      <span className="font-medium whitespace-pre-line">{line.description}</span>
                       <span className="mt-0.5 block text-xs text-muted-foreground">
                         {line.expenseAccountName}
                       </span>

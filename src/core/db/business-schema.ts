@@ -308,6 +308,7 @@ export const accountingSettings = sqliteTable("business_accounting_settings", {
   updatedAt: text("updated_at").notNull(),
   /** Upload a supplier's bill and have AI fill in a draft purchase invoice (off by default). */
   aiBillReadingEnabled: integer("ai_bill_reading_enabled", { mode: "boolean" }).notNull().default(false),
+  optionalFieldsAsTickBoxes: integer("optional_fields_as_tick_boxes", { mode: "boolean" }).notNull().default(true),
 });
 
 export const unitsOfMeasure = sqliteTable("units_of_measure", {

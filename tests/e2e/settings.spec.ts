@@ -16,7 +16,8 @@ test.describe('Settings Module', () => {
       await expect(page.getByRole('heading', { name: group, exact: true })).toBeVisible();
     }
     await expect(page.locator('main').getByRole('link', { name: 'Email', exact: true })).toBeVisible();
-    await expect(page.locator('main').getByRole('link', { name: /Branding/ })).toHaveCount(0);
+    // Each page's sections are listed under it, so they are one click away
+    await expect(page.locator('main').getByRole('link', { name: 'Branding', exact: true })).toHaveAttribute('href', /business-profile\?tab=branding/);
 
     // Search reaches tabs inside pages
     const searchInput = page.getByPlaceholder('Search settings', { exact: true });

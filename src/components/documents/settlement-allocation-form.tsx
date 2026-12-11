@@ -12,6 +12,8 @@ import { Callout } from "@/components/ui/callout";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { DocumentFormFooter } from "@/components/document-form-footer";
 import { FormError } from "@/components/form-error";
@@ -537,10 +539,9 @@ export function SettlementAllocationForm({
             <Input id="reference" {...register("reference")} />
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="description">Description</Label>
-            <Input id="description" {...register("description")} />
-          </div>
+          <FormRevealField control={form.control} setValue={form.setValue} names={["description"]} label="Description" className="md:col-span-2" contentClassName={FIELD_WIDTH.lg}>
+            <Input id="description" aria-label="Description" {...register("description")} />
+          </FormRevealField>
         </div>
       </section>
 

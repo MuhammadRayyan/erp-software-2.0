@@ -91,7 +91,7 @@ export function BusinessForm() {
           aria-expanded={showDetails}
           className="flex w-full items-center justify-between text-left"
         >
-          <span className="block text-base font-semibold">Address and VAT <span className="text-sm font-normal text-muted-foreground">(optional)</span></span>
+          <span className="block text-base font-semibold">Address and VAT</span>
           <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", showDetails && "rotate-180")} />
         </button>
         {showDetails ? (

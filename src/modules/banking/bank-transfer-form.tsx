@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
 import { createBankTransferAction } from "./actions";
 import { bankTransferInputSchema, type BankTransferInput } from "./bank-transfer-input";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
@@ -21,7 +23,7 @@ import { InfoTip } from "@/components/ui/info-tip";
 export function BankTransferForm({ businessId, accounts, initial }: { businessId: string; accounts: { id: string; name: string; currency_code: string }[]; initial: BankTransferInput }) {
   const [serverError, setServerError] = useState("");
   const form = useForm<BankTransferInput>({ resolver: zodResolver(bankTransferInputSchema), defaultValues: initial });
-  const { register, control, handleSubmit, setError, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
+  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
   const accountOptions = accounts.map((a) => ({ value: a.id, label: `${a.name} · ${a.currency_code}` }));
   const fromId = useWatch({ control, name: "fromBankAccountId" });
@@ -59,16 +61,14 @@ export function BankTransferForm({ businessId, accounts, initial }: { businessId
           <FieldError name="toAmount" message={errors.toAmount?.message} />
         </div>
       )}
-      <div className="space-y-1.5">
-        <Label htmlFor="reference">Reference <span className="font-normal text-muted-foreground">(optional)</span></Label>
-        <Input id="reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} />
+      <FormRevealField control={control} setValue={setValue} names={["reference"]} label="Reference" className="sm:col-span-3" contentClassName={FIELD_WIDTH.md}>
+        <Input id="reference" aria-label="Reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} />
         <FieldError name="reference" message={errors.reference?.message} />
-      </div>
-      <div className="space-y-1.5 sm:col-span-3">
-        <Label htmlFor="description">Description <span className="font-normal text-muted-foreground">(optional)</span></Label>
-        <Input id="description" {...register("description")} {...fieldErrorProps("description", errors.description)} />
+      </FormRevealField>
+      <FormRevealField control={control} setValue={setValue} names={["description"]} label="Description" className="sm:col-span-3" contentClassName={FIELD_WIDTH.lg}>
+        <Input id="description" aria-label="Description" {...register("description")} {...fieldErrorProps("description", errors.description)} />
         <FieldError name="description" message={errors.description?.message} />
-      </div>
+      </FormRevealField>
     </div></section>
     <DocumentFormFooter cancelHref={`/b/${businessId}/banking/accounts`}><Button permission="create" type="submit" loading={isSubmitting}>Post transfer</Button></DocumentFormFooter>
   </form>;

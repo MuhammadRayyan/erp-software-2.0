@@ -13,7 +13,7 @@ import {
   type ResolvedSettingItem,
 } from "@/modules/settings/settings-registry";
 
-function SettingRow({ item }: { item: ResolvedSettingItem }) {
+function SettingRow({ item, showSections = false }: { item: ResolvedSettingItem; showSections?: boolean }) {
   return (
     <li>
       <Link
@@ -32,6 +32,17 @@ function SettingRow({ item }: { item: ResolvedSettingItem }) {
         )}
         <ChevronRight className="size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
       </Link>
+      {showSections && item.sections?.length ? (
+        <ul className="mb-1 ms-[2.15rem] flex flex-wrap gap-x-3 gap-y-0.5 pe-2">
+          {item.sections.map((section) => (
+            <li key={section.id}>
+              <Link href={section.href} className="text-xs text-muted-foreground transition-colors hover:text-primary hover:underline">
+                {section.title}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </li>
   );
 }
@@ -107,7 +118,7 @@ export function SettingsHubClient({
               </h2>
               <ul>
                 {group.items.map((item) => (
-                  <SettingRow key={item.id} item={item} />
+                  <SettingRow key={item.id} item={item} showSections />
                 ))}
               </ul>
             </section>

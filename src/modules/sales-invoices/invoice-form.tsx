@@ -12,6 +12,8 @@ import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 
 import { Label } from "@/components/ui/label";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
 import { formatDate, getBusinessTodayIso } from "@/core/format";
 import { itemPriceInput } from "@/modules/currency/conversion";
 import { DocumentCurrencyFields, type DocumentCurrencyOption, type DocumentRateOption } from "@/modules/currency/document-currency-fields";
@@ -331,7 +333,7 @@ export function InvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="salesOrderId">Sales order <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="salesOrderId">Sales order</Label>
             <Controller
               control={control}
               name="salesOrderId"
@@ -359,7 +361,7 @@ export function InvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="quoteId">Sales quote <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="quoteId">Sales quote</Label>
             <Controller
               control={control}
               name="quoteId"
@@ -413,7 +415,7 @@ export function InvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="projectId">Project <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="projectId">Project</Label>
             <Controller
               control={control}
               name="projectId"
@@ -436,15 +438,14 @@ export function InvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="reference">Reference <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="reference">Reference</Label>
             <Input id="reference" {...register("reference")} />
           </div>
 
-          <div className="space-y-1.5 md:col-span-2">
-            <Label htmlFor="subject">Subject <span className="font-normal text-muted-foreground">(optional)</span></Label>
-            <Input id="subject" {...register("subject")} {...fieldErrorProps("subject", errors.subject)} />
+          <FormRevealField control={control} setValue={setValue} names={["subject"]} label="Subject" className="md:col-span-3 self-end" contentClassName={FIELD_WIDTH.lg}>
+            <Input id="subject" aria-label="Subject" {...register("subject")} {...fieldErrorProps("subject", errors.subject)} />
             <FieldError name="subject" message={errors.subject?.message} />
-          </div>
+          </FormRevealField>
 
           {customFields.length > 0 && (
             <CustomFieldInputs

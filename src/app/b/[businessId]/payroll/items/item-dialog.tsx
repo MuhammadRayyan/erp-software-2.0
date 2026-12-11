@@ -5,6 +5,8 @@ import { toast } from "@/lib/toast";
 import { DialogRoot, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { RevealField } from "@/components/ui/reveal-field";
 import { Label } from "@/components/ui/label";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Select } from "@/components/ui/select";
@@ -37,14 +39,16 @@ export function ItemDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [showDescription, setShowDescription] = useState(Boolean(item?.description));
   const isEdit = Boolean(item?.id);
 
   useEffect(() => {
     if (open) {
       setError(null);
       setFieldErrors({});
+      setShowDescription(Boolean(item?.description));
     }
-  }, [open, item?.id]);
+  }, [open, item?.id, item?.description]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -151,14 +155,14 @@ export function ItemDialog({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="description">Description</Label>
+          <RevealField label="Description" checked={showDescription} onCheckedChange={setShowDescription} contentClassName={FIELD_WIDTH.full}>
             <Input
               id="description"
               name="description"
+              aria-label="Description"
               defaultValue={item?.description || ""}
             />
-          </div>
+          </RevealField>
 
           <CheckboxField
             id="isActive"

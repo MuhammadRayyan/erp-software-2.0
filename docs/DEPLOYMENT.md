@@ -51,6 +51,10 @@ docker exec modern-erp curl -s localhost:3000/api/health
 
 Caddy writes an access log to `/data/access.log` in the Caddy volume (rotated at 10 MB, 5 files kept); `Cookie` and `Authorization` headers are redacted.
 
+## Optional fields as tick boxes (business schema v74)
+
+v74 adds one column, `business_accounting_settings.optional_fields_as_tick_boxes` (`INTEGER NOT NULL DEFAULT 1`), so every business starts with the Manager-style tick-box fields. Additive and instant. Rolling the image back past v74 needs the pre-deploy backup (older images refuse a newer business schema).
+
 ## E-invoicing foundations (business schema v44–v52)
 
 The E-invoicing Phase 0 release ([EINVOICING_PLAN.md](EINVOICING_PLAN.md), [CHANGELOG](CHANGELOG.md)) changes customer, supplier, business, unit and item data. Before deploying it:

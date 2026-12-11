@@ -4,6 +4,8 @@ import { NoteDocumentForm, type NoteDocumentFormConfig } from "@/components/docu
 import { FormSelect } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
 import type { DocumentFormExtras } from "@/modules/documents/document-extras-input";
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
@@ -120,14 +122,11 @@ export function CreditNoteForm({
       formExtras={formExtras}
       lineCustomFields={lineCustomFields}
       partyNotice={(customerId) => <CustomerEInvoiceNotice businessId={businessId} customerId={customerId} />}
-      extraBottomFields={({ register, control }) => (
+      extraBottomFields={({ register, control, setValue }) => (
         <>
-          <div className="space-y-1.5">
-            <Label htmlFor="reason">
-              Reason <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
-            <Input id="reason" {...register("reason")} />
-          </div>
+          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reason"]} label="Reason" contentClassName={FIELD_WIDTH.lg}>
+            <Input id="reason" aria-label="Reason" {...register("reason")} />
+          </FormRevealField>
           <div className="space-y-1.5">
             <Label htmlFor="einvoiceReasonCode">
               Credit reason code <span className="font-normal text-muted-foreground">(for e-invoices)</span>

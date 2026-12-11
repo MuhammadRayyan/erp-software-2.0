@@ -6,6 +6,8 @@ import { Plus, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { RevealField } from "@/components/ui/reveal-field";
 import { Label } from "@/components/ui/label";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Select } from "@/components/ui/select";
@@ -81,6 +83,7 @@ export function PayslipForm({
     initialPayslip?.periodDescription || prefill?.periodDescription || currentMonth
   );
   const [notes, setNotes] = useState<string>(initialPayslip?.notes || "");
+  const [showNotes, setShowNotes] = useState<boolean>(Boolean(initialPayslip?.notes?.trim()));
 
   // Build initial lines with item account mapping
   const defaultAccountForEarnings = items.find((i) => i.type === "earnings")?.accountId || "acct-salaries-expense-6100";
@@ -423,14 +426,22 @@ export function PayslipForm({
             />
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="notes">Notes</Label>
+          <RevealField
+            label="Notes"
+            checked={showNotes}
+            onCheckedChange={(next) => {
+              setShowNotes(next);
+              if (!next) setNotes("");
+            }}
+            contentClassName={FIELD_WIDTH.full}
+          >
             <Input
               id="notes"
+              aria-label="Notes"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
             />
-          </div>
+          </RevealField>
         </div>
       </div>
 

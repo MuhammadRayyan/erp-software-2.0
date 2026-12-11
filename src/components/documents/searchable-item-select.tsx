@@ -51,6 +51,7 @@ export function SearchableItemSelect({
       allowClear
       disabled={disabled}
       size="sm"
+      wrapLabel
       ariaLabel={ariaLabel}
       className={className}
       contentClassName="w-[300px]"

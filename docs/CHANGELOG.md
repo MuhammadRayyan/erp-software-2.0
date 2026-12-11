@@ -4,6 +4,21 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-11 (Manager-style forms and line items; "Leave this page?" fix — business schema v74)
+
+- **Line items** on every sales and purchase document, credit and debit note:
+  - Columns keep real minimum widths; when they don't fit, the grid scrolls sideways instead of squeezing or cutting off text. Picked item, account, tax code and project names wrap.
+  - The description grows with its text (several lines, drag to make it taller); Enter starts a new line. Line breaks show on the document pages and the PDF.
+  - Drag a column's header edge to move width between it and the next column (like section tables); remembered per browser.
+  - Line descriptions can be 2,000 characters (was 300). E-invoices: the full text is the line description (IBT-154); the item name is the first line, at most 200 characters.
+- **Tick-box fields (Manager.io style):** optional, less-used fields sit behind a tick box that reveals them. A filled field opens ticked; unticking clears it. Used across customers, suppliers, items, projects, bank accounts, quotes, orders, invoices, notes, receipts, payments, inventory, banking, payroll and settings forms. Required fields and the optional ones kept on purpose (e.g. receipt Reference, quote Valid until, WPS bank details) never change.
+- **Settings → Document defaults → Form defaults → "Optional fields as tick boxes"** (on by default): off shows those fields directly with normal labels.
+- "(optional)" tags removed everywhere; required fields keep their red ✱.
+- **Settings** page lists each page's sections (Payment terms, Numbering, Lock date, Units of measure…) as direct links.
+- Discount on total: the %/Amount list widens for "Amount". Tax settings: Deregistration date is a tick box below the registration date.
+- **Fix:** clicking a link while a save was still running showed "Leave this page?", which stayed open over the saved record. It now closes once the save has finished.
+- **Business schema v74** adds `business_accounting_settings.optional_fields_as_tick_boxes` (default on).
+
 ## 2026-12-10 (Upload bill: read a supplier's bill with AI; attachments and subject on purchase documents; per-business view choices — business schema v71–v73)
 
 - **Upload bill** on Purchases → Purchase invoices (PDF, JPG, PNG, WEBP or HEIC, up to 10 MB, any number of pages).

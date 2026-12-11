@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
 import { FormSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
@@ -141,13 +143,13 @@ export function CustomerForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="email">Email <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="email">Email</Label>
             <Input id="email" type="email" {...register("email")} {...fieldErrorProps("email", errors.email)} />
             <FieldError name="email" message={errors.email?.message} />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="phone">Phone <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="phone">Phone</Label>
             <Input id="phone" type="tel" {...register("phone")} {...fieldErrorProps("phone", errors.phone)} />
             <FieldError name="phone" message={errors.phone?.message} />
           </div>
@@ -187,30 +189,48 @@ export function CustomerForm({
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Additional options</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="paymentTermsDays">Payment terms (days) <span className="font-normal text-muted-foreground">(optional)</span></Label>
-            <Input
-              id="paymentTermsDays"
-              type="number"
-              min="0"
-              max="365"
-              {...register("paymentTermsDays")}
-              {...fieldErrorProps("paymentTermsDays", errors.paymentTermsDays)}
-            />
+          <FormRevealField
+            control={form.control}
+            setValue={form.setValue}
+            names={["paymentTermsDays"]}
+            emptyValues={{ paymentTermsDays: 0 }}
+            label="Payment terms"
+            className="sm:col-span-2"
+          >
+            <div className="flex items-center gap-2">
+              <Input
+                id="paymentTermsDays"
+                aria-label="Payment terms in days"
+                type="number"
+                min="0"
+                max="365"
+                className={FIELD_WIDTH.xs}
+                {...register("paymentTermsDays")}
+                {...fieldErrorProps("paymentTermsDays", errors.paymentTermsDays)}
+              />
+              <span className="text-sm text-muted-foreground">days</span>
+            </div>
             <FieldError name="paymentTermsDays" message={errors.paymentTermsDays?.message} />
-          </div>
+          </FormRevealField>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="creditLimit">Credit limit <span className="font-normal text-muted-foreground">(optional)</span></Label>
+          <FormRevealField
+            control={form.control}
+            setValue={form.setValue}
+            names={["creditLimit"]}
+            label="Credit limit"
+            className="sm:col-span-2"
+            contentClassName={FIELD_WIDTH.sm}
+          >
             <Input
               id="creditLimit"
+              aria-label="Credit limit"
               type="number"
               min="0"
               {...register("creditLimit")}
               {...fieldErrorProps("creditLimit", errors.creditLimit)}
             />
             <FieldError name="creditLimit" message={errors.creditLimit?.message} />
-          </div>
+          </FormRevealField>
 
           <div className="space-y-1.5 sm:col-span-2 pt-2">
             <Controller
@@ -234,7 +254,7 @@ export function CustomerForm({
         className="group border-b border-border pb-7"
       >
         <summary className="cursor-pointer text-base font-semibold text-foreground select-none">
-          E-invoicing <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+          E-invoicing
         </summary>
         <div className="mt-5 space-y-5">
           <div className="grid gap-5 sm:grid-cols-2">
@@ -243,7 +263,7 @@ export function CustomerForm({
               <FormSelect control={control} name="einvoicePartyKind" id="einvoicePartyKind" ariaLabel="Customer type" options={PARTY_KIND_OPTIONS} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="buyerReference">Buyer reference <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Label htmlFor="buyerReference">Buyer reference</Label>
               <Input id="buyerReference" {...register("buyerReference")} {...fieldErrorProps("buyerReference", errors.buyerReference)} />
               <FieldError name="buyerReference" message={errors.buyerReference?.message} />
             </div>

@@ -46,7 +46,6 @@ const NOT_SPECIFIED = { value: "", label: "Not specified" };
 const COUNTRY_SELECT_OPTIONS = [NOT_SPECIFIED, ...COUNTRY_OPTIONS.map((country) => ({ value: country.value, label: country.label }))];
 const EMIRATE_SELECT_OPTIONS = [NOT_SPECIFIED, ...EMIRATE_OPTIONS.map((emirate) => ({ value: emirate.value, label: emirate.label }))];
 
-const optional = <span className="font-normal text-muted-foreground">(optional)</span>;
 
 function messageOf(errors: FieldErrors, name: string) {
   const error = errors[name];
@@ -73,7 +72,7 @@ export function PartyTaxFields<T extends FieldValues>({ form: typedForm }: { for
   const form = asPartyForm(typedForm);
   const countryCode = useWatch({ control: form.control, name: "countryCode" }) as string | undefined;
   const isUae = !countryCode || countryCode === "AE";
-  return <TextField form={form} name="trn" label={<>{isUae ? "TRN" : "Tax ID"} {optional}</>} />;
+  return <TextField form={form} name="trn" label={isUae ? "TRN" : "Tax ID"} />;
 }
 
 /** Structured address. The emirate is a picker when the country is the UAE. */
@@ -84,9 +83,9 @@ export function PartyAddressFields<T extends FieldValues>({ form: typedForm }: {
   const isUae = countryCode === "AE";
   return (
     <div className="grid gap-5 sm:grid-cols-2">
-      <TextField form={form} name="addressLine1" label={<>Address line 1 {optional}</>} className="sm:col-span-2" />
-      <TextField form={form} name="addressLine2" label={<>Address line 2 {optional}</>} className="sm:col-span-2" />
-      <TextField form={form} name="city" label={<>City {optional}</>} />
+      <TextField form={form} name="addressLine1" label="Address line 1" className="sm:col-span-2" />
+      <TextField form={form} name="addressLine2" label="Address line 2" className="sm:col-span-2" />
+      <TextField form={form} name="city" label="City" />
       <div className="space-y-1.5">
         <Label htmlFor="countryCode">Country</Label>
         <FormSelect searchable control={form.control} name="countryCode" id="countryCode" ariaLabel="Country" options={COUNTRY_SELECT_OPTIONS} ariaDescribedBy={errors.countryCode ? fieldErrorId("countryCode") : undefined} />
@@ -94,14 +93,14 @@ export function PartyAddressFields<T extends FieldValues>({ form: typedForm }: {
       </div>
       {isUae ? (
         <div className="space-y-1.5">
-          <Label htmlFor="countrySubdivision">Emirate {optional}</Label>
-          <FormSelect control={form.control} name="countrySubdivision" id="countrySubdivision" ariaLabel="Emirate (optional)" options={EMIRATE_SELECT_OPTIONS} ariaDescribedBy={errors.countrySubdivision ? fieldErrorId("countrySubdivision") : undefined} />
+          <Label htmlFor="countrySubdivision">Emirate</Label>
+          <FormSelect control={form.control} name="countrySubdivision" id="countrySubdivision" ariaLabel="Emirate" options={EMIRATE_SELECT_OPTIONS} ariaDescribedBy={errors.countrySubdivision ? fieldErrorId("countrySubdivision") : undefined} />
           <FieldError name="countrySubdivision" message={messageOf(errors, "countrySubdivision")} />
         </div>
       ) : (
-        <TextField form={form} name="countrySubdivision" label={<>State / region {optional}</>} />
+        <TextField form={form} name="countrySubdivision" label="State / region" />
       )}
-      <TextField form={form} name="postalCode" label={<>Postal code {optional}</>} maxLength={20} />
+      <TextField form={form} name="postalCode" label="Postal code" maxLength={20} />
     </div>
   );
 }
@@ -116,14 +115,14 @@ export function PartyEInvoicingFields<T extends FieldValues>({ form: typedForm, 
   const who = party === "customer" ? "customer" : "supplier";
   return (
     <div className="grid gap-5 sm:grid-cols-2">
-      <TextField form={form} name="legalRegistrationIdentifier" label={<>Legal registration number {optional}</>} />
+      <TextField form={form} name="legalRegistrationIdentifier" label="Legal registration number" />
       <div className="space-y-1.5">
-        <Label htmlFor="legalRegistrationType">Registration type {optional}</Label>
+        <Label htmlFor="legalRegistrationType">Registration type</Label>
         <FormSelect
           control={form.control}
           name="legalRegistrationType"
           id="legalRegistrationType"
-          ariaLabel="Registration type (optional)"
+          ariaLabel="Registration type"
           options={[NOT_SPECIFIED, ...LEGAL_REGISTRATION_TYPES.filter((type) => party === "customer" || (type.parties as readonly string[]).includes("seller")).map((type) => ({ value: type.code, label: type.name }))]}
           ariaDescribedBy={errors.legalRegistrationType ? fieldErrorId("legalRegistrationType") : undefined}
         />
@@ -131,7 +130,7 @@ export function PartyEInvoicingFields<T extends FieldValues>({ form: typedForm, 
       </div>
       <div className="space-y-1.5">
         <div className="flex items-center gap-1.5">
-          <Label htmlFor="legalRegistrationAuthority">Issuing authority {optional}</Label>
+          <Label htmlFor="legalRegistrationAuthority">Issuing authority</Label>
           <InfoTip label="About issuing authority">Pick from the list, or type one that is not listed and choose &quot;Use&quot;. For a passport, type the issuing country.</InfoTip>
         </div>
         <Controller
@@ -164,7 +163,7 @@ export function PartyEInvoicingFields<T extends FieldValues>({ form: typedForm, 
       <TextField
         form={form}
         name="electronicAddress"
-        label={<>TIN No. {optional}</>}
+        label="TIN No."
         inputMode="numeric"
         maxLength={80}
         info={<InfoTip label="About TIN No.">The {who}&apos;s e-invoicing address: the 10-digit TIN, which is the first 10 digits of the TRN. Leave empty to take it from the TRN automatically.</InfoTip>}
