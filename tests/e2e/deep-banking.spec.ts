@@ -39,7 +39,9 @@ test.describe('Deep Banking Testing', () => {
     await page.locator('input[name="lines.0.amount"]').fill('1000.00');
     await page.getByRole('button', { name: /post transaction/i }).click();
     
-    await expect(page.getByText(/Transaction posted|POSTED/i).first()).toBeVisible({ timeout: 15000 });
+    // Wait for this transaction's own page, not a toast left over from the step before.
+    await expect(page).toHaveURL(/\/banking\/transactions\/[0-9a-f-]{36}/, { timeout: 15000 });
+    await expect(page.getByText('Bank transaction posted').first()).toBeVisible();
 
     // 4. Perform a manual payment (Money Out)
     await page.getByLabel('Business modules').getByRole('link', { name: 'Accounts', exact: true }).click();
@@ -54,6 +56,8 @@ test.describe('Deep Banking Testing', () => {
     await page.locator('input[name="lines.0.amount"]').fill('100.00');
     await page.getByRole('button', { name: /post transaction/i }).click();
     
-    await expect(page.getByText(/Transaction posted|POSTED/i).first()).toBeVisible({ timeout: 15000 });
+    // Wait for this transaction's own page, not a toast left over from the step before.
+    await expect(page).toHaveURL(/\/banking\/transactions\/[0-9a-f-]{36}/, { timeout: 15000 });
+    await expect(page.getByText('Bank transaction posted').first()).toBeVisible();
   });
 });
