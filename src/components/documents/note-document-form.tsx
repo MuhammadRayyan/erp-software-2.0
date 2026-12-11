@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useFieldArray, useForm, useWatch, type Control, type UseFormRegister } from "react-hook-form";
+import { Controller, useFieldArray, useForm, useWatch, type Control, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
 import { DraftRecoveryBanner } from "@/components/documents/draft-recovery-banner";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import type { z } from "zod";
@@ -11,6 +11,8 @@ import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FieldError } from "@/components/ui/field-error";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
 import {
@@ -138,7 +140,7 @@ export function NoteDocumentForm({
   /** Shown under the party field (credit notes: the customer's e-invoice readiness). */
   partyNotice?: (partyId: string) => ReactNode;
   /** Extra fields after Reference in the bottom section (credit notes: reason and e-invoice reason code). */
-  extraBottomFields?: (form: { register: UseFormRegister<any>; control: Control<any> }) => ReactNode;
+  extraBottomFields?: (form: { register: UseFormRegister<any>; control: Control<any>; setValue: UseFormSetValue<any> }) => ReactNode;
   /** PDF template choices and header custom fields (getDocumentFormExtras). */
   formExtras?: DocumentFormExtras;
   lineCustomFields?: CustomFieldInputDefinition[];
@@ -292,12 +294,10 @@ export function NoteDocumentForm({
   const partyError = errors[partyField];
   const invoiceError = errors[invoiceField];
   const referenceField = (
-    <div className="space-y-1.5">
-      <Label htmlFor="reference">
-        Reference <span className="font-normal text-muted-foreground">(optional)</span>
-      </Label>
-      <Input id="reference" {...register("reference")} />
-    </div>
+    <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}>
+      <Input id="reference" aria-label="Reference" {...register("reference")} {...fieldErrorProps("reference", errors.reference)} />
+      <FieldError name="reference" message={errors.reference?.message as string | undefined} />
+    </FormRevealField>
   );
 
   return (
@@ -422,10 +422,7 @@ export function NoteDocumentForm({
             </div>
           )}
 
-          <div className="space-y-1.5">
-            <Label htmlFor="projectId">
-              Project <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
+          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["projectId"]} label="Project" contentClassName={FIELD_WIDTH.md}>
             <Controller
               control={control}
               name="projectId"
@@ -443,7 +440,7 @@ export function NoteDocumentForm({
                 />
               )}
             />
-          </div>
+          </FormRevealField>
 
           {config.referencePlacement === "header" && referenceField}
 
@@ -511,7 +508,7 @@ export function NoteDocumentForm({
           {config.referencePlacement === "bottom" && (
             <div className="form-section grid gap-4 sm:grid-cols-2">
               {referenceField}
-              {extraBottomFields?.({ register, control })}
+              {extraBottomFields?.({ register, control, setValue })}
             </div>
           )}
         </>

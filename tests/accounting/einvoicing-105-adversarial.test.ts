@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { LINE_DESCRIPTION_MAX } from "@/modules/documents/line-limits";
 
 // PINT AE 1.0.5 upgrade, field mapping and adversarial cases through the real
 // posting path (calculator → snapshot → XML → official Schematron → outbox →
@@ -431,6 +432,18 @@ test("PINT AE 1.0.5: upgrade of existing e-invoices, field mapping, adversarial 
     assert.ok(doc(id).xml_payload!.length > 2000);
     assert.match(doc(id).xml_payload!, /<cbc:Name>Imported long description/);
     assertValid(doc(id).xml_payload!, "1,000+ character description");
+
+    // A multi-line description at the form's limit: the first line names the item,
+    // the whole text is the line description, and the file stays valid.
+    const firstLine = "Tyre fitting package";
+    const longMultiLine = `${firstLine}\n${"Balancing, alignment and disposal. ".repeat(60)}`.slice(0, LINE_DESCRIPTION_MAX);
+    assert.equal(longMultiLine.length, LINE_DESCRIPTION_MAX);
+    const multi = post([{ description: longMultiLine, unitPrice: "75.00" }]);
+    assert.equal(doc(multi).status, "Ready", errors(doc(multi)).join(", "));
+    assert.match(doc(multi).xml_payload!, new RegExp(`<cbc:Name>${firstLine}</cbc:Name>`));
+    assert.match(doc(multi).xml_payload!, /<cbc:Description>Tyre fitting package\r?\nBalancing/);
+    assertValid(doc(multi).xml_payload!, "2,000 character multi-line description");
+    assert.throws(() => post([{ description: `${longMultiLine}x`, unitPrice: "75.00" }]), "one character over the limit is refused");
 
     // A name made only of invisible characters is missing data, not a name.
     const invisible = createCustomer(businessId, adminId, { ...customerInput, trn: "100456789000003", name: "​‌‍" } as never);

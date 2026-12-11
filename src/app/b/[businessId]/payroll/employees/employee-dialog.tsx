@@ -5,6 +5,7 @@ import { toast } from "@/lib/toast";
 import { DialogRoot, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
 import { Label } from "@/components/ui/label";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { FormError } from "@/components/form-error";
@@ -13,6 +14,7 @@ import { parseCurrencyAmountToMinor } from "@/modules/currency/conversion";
 import { type EmployeeRecord } from "@/modules/payroll/services/payroll-service";
 import { saveEmployeeAction } from "@/modules/payroll/actions/payroll-actions";
 import { InfoTip } from "@/components/ui/info-tip";
+import { RevealField } from "@/components/ui/reveal-field";
 
 interface EmployeeDialogProps {
   businessId: string;
@@ -34,6 +36,7 @@ export function EmployeeDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [showAddress, setShowAddress] = useState(Boolean(employee?.address));
 
   const isEdit = Boolean(employee?.id);
   const minorUnit = getCurrencyMinorUnit(currency);
@@ -43,8 +46,9 @@ export function EmployeeDialog({
     if (open) {
       setError(null);
       setFieldErrors({});
+      setShowAddress(Boolean(employee?.address));
     }
-  }, [open, employee?.id]);
+  }, [open, employee?.id, employee?.address]);
 
   // Salary amounts in minor units converted to business currency display string
   const basicAED = employee?.basicSalaryMinor ? minorToDecimalString(employee.basicSalaryMinor, currency) : "";
@@ -227,14 +231,14 @@ export function EmployeeDialog({
               />
             </div>
 
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="address">Address</Label>
+            <RevealField label="Address" checked={showAddress} onCheckedChange={setShowAddress} className="sm:col-span-2" contentClassName={FIELD_WIDTH.lg}>
               <Input
                 id="address"
                 name="address"
+                aria-label="Address"
                 defaultValue={employee?.address || ""}
               />
-            </div>
+            </RevealField>
           </div>
 
           <div className="pt-2 border-t border-border">

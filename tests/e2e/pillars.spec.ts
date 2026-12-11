@@ -200,7 +200,8 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
     await selectComboboxOption(page, page.getByLabel(/^Customer/), f.customerId);
     await page.getByLabel(/^Amount/).fill(amount);
     await page.getByLabel(/^Cheque number/).fill(chequeNumber);
-    await page.getByLabel(/^Drawn on bank/).fill("Emirates NBD");
+    await page.getByRole("checkbox", { name: "Drawn on bank" }).click();
+    await page.getByRole("textbox", { name: "Drawn on bank" }).fill("Emirates NBD");
     await page.getByRole("button", { name: "Register cheque", exact: true }).click();
     await expect(page).toHaveURL(/\/banking\/pdcs\/[0-9a-f-]{36}$/);
     await expect(page.getByText(chequeNumber, { exact: true })).toBeVisible();
@@ -277,10 +278,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
 
   // 3. Payroll WPS (.SIF) export dialog
   await page.goto(`/b/${f.businessId}/settings/business-profile`);
-  const wpsSummary = page.locator("summary", { hasText: /Payroll \(WPS\)/i });
-  if ((await wpsSummary.count()) > 0) {
-    await wpsSummary.click();
-  }
+  await page.getByRole("checkbox", { name: /Payroll \(WPS\) details/i }).check();
   await page.getByLabel(/MOL \/ MOHRE Establishment ID/i).fill("9988776655443");
   await page.getByLabel(/WPS Bank Routing Code/i).fill("303100001");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();

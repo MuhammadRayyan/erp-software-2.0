@@ -184,7 +184,7 @@ export default async function DeliveryNoteViewPage({
                         {String(line.sku ?? line.item_name)}
                       </Link>
                     </td>
-                    <td>{String(line.description)}</td>
+                    <td className="whitespace-pre-line">{String(line.description)}</td>
                     <td className="money text-right">
                       {formatQuantityMicros(Number(line.quantity_micros))} {String(line.unit_name)}
                     </td>

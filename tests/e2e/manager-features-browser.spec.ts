@@ -11,11 +11,12 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 
-    // One card per page; tabs such as Payment terms and Lock date live inside their page
+    // One card per page; each page's tabs (Payment terms, Lock date…) are listed under it
     await expect(page.locator('main a[href$="/settings/form-defaults"]')).toBeVisible();
     await expect(page.locator('main a[href$="/settings/email"]')).toBeVisible();
     await expect(page.locator('main a[href$="/settings/opening-balances"]')).toBeVisible();
-    await expect(page.locator('main a[href*="?tab="]')).toHaveCount(0);
+    await expect(page.locator('main a[href$="/settings/form-defaults?tab=payment-terms"]')).toBeVisible();
+    await expect(page.locator('main a[href$="/settings/opening-balances?tab=lock-date"]')).toBeVisible();
 
     // Search reaches tabs: "Payment" finds Payment terms, not Units
     const searchInput = page.getByPlaceholder('Search settings', { exact: true });

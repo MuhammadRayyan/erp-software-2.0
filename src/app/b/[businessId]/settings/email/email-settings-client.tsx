@@ -9,7 +9,10 @@ import { Callout } from "@/components/ui/callout";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { FormField } from "@/components/ui/form-field";
+import { FIELD_WIDTH, FormField } from "@/components/ui/form-field";
+import { RevealField } from "@/components/ui/reveal-field";
+import { FieldError } from "@/components/ui/field-error";
+import { fieldErrorProps } from "@/lib/form-errors";
 import { Input } from "@/components/ui/input";
 import { Wizard, type WizardStep } from "@/components/ui/wizard";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -98,6 +101,7 @@ export function EmailSettingsClient({
   const [draft, setDraft] = useState<Draft>(() => draftFromSettings(initialSettings, businessName));
   const [showPassword, setShowPassword] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [replyToTicked, setReplyToTicked] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [testRecipient, setTestRecipient] = useState(userEmail);
   const [wizardTest, setWizardTest] = useState<EmailTestResult>({ status: "idle" });
@@ -145,6 +149,7 @@ export function EmailSettingsClient({
     setErrors({});
     setWizardTest({ status: "idle" });
     setShowPassword(false);
+    setReplyToTicked(false);
     setAdvancedOpen(settings.smtpHost ? detectEmailProvider(settings.smtpHost).id === "other" : false);
     setMode("wizard");
   }
@@ -414,20 +419,25 @@ export function EmailSettingsClient({
                 onChange={(e) => update({ senderName: e.target.value })}
               />
             </FormField>
-            <FormField
+            <RevealField
               label="Reply-to address"
-              htmlFor="reply-to"
-              optional
-              error={errors.replyTo}
-              info="Where customer replies go. Leave empty to use the sending address."
+              checked={replyToTicked || draft.replyTo !== ""}
+              contentClassName={FIELD_WIDTH.md}
+              onCheckedChange={(next) => {
+                setReplyToTicked(next);
+                if (!next) update({ replyTo: "" });
+              }}
             >
               <Input
                 id="reply-to"
                 type="email"
+                aria-label="Reply-to address"
                 value={draft.replyTo}
                 onChange={(e) => update({ replyTo: e.target.value })}
+                {...fieldErrorProps("reply-to", errors.replyTo)}
               />
-            </FormField>
+              <FieldError name="reply-to" message={errors.replyTo} />
+            </RevealField>
             <div className="rounded-md border border-border bg-surface px-3.5 py-3 text-sm">
               <p className="text-xs text-muted-foreground">Customers will see</p>
               <p className="mt-1 font-medium text-foreground">

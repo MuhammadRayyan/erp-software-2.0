@@ -12,6 +12,8 @@ import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
 import { saveDeliveryNoteAction } from "./delivery-note-actions";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import {
@@ -150,16 +152,14 @@ export function DeliveryNoteForm({
               )}
             />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="salesInvoiceId">
-              Sales invoice <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
+          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["salesInvoiceId"]} label="Sales invoice" contentClassName={FIELD_WIDTH.md}>
             <Controller
               control={control}
               name="salesInvoiceId"
               render={({ field }) => (
                 <Combobox ref={field.ref}
                   id="salesInvoiceId"
+                  ariaLabel="Sales invoice"
                   options={invoices
                     .filter((invoice) => !customerId || invoice.customerId === customerId)
                     .map((invoice) => ({ value: invoice.id, label: invoice.number }))}
@@ -173,17 +173,15 @@ export function DeliveryNoteForm({
                 />
               )}
             />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="projectId">
-              Project <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
+          </FormRevealField>
+          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["projectId"]} label="Project" contentClassName={FIELD_WIDTH.md}>
             <Controller
               control={control}
               name="projectId"
               render={({ field }) => (
                 <Combobox ref={field.ref}
                   id="projectId"
+                  ariaLabel="Project"
                   options={availableProjects.map((project) => ({
                     value: project.id,
                     label: `${project.code} — ${project.name}`,
@@ -198,13 +196,10 @@ export function DeliveryNoteForm({
                 />
               )}
             />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="reference">
-              Reference <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
-            <Input id="reference" {...register("reference")} />
-          </div>
+          </FormRevealField>
+          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}>
+            <Input id="reference" aria-label="Reference" {...register("reference")} />
+          </FormRevealField>
           <div className="space-y-1.5 md:col-span-3">
             <Label htmlFor="notes">
               Notes

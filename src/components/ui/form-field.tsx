@@ -10,7 +10,13 @@ export interface FormFieldProps {
   label: React.ReactNode;
   htmlFor?: string;
   required?: boolean;
+  /** Kept for old call sites; optional fields carry no tag (only required ones get *). */
   optional?: boolean;
+  /**
+   * How wide the control may grow. Short values get short boxes, as in Manager:
+   * xs ≈ code/qty, sm ≈ date/number, md ≈ name/email (default full width).
+   */
+  width?: "xs" | "sm" | "md" | "lg" | "full";
   /** Always-visible text under the control. Use only for what the user must know. */
   hint?: React.ReactNode;
   /** Optional background shown behind an info icon next to the label. */
@@ -20,11 +26,20 @@ export interface FormFieldProps {
   children: React.ReactNode;
 }
 
+/** Shared width steps so every form sizes fields the same way. */
+export const FIELD_WIDTH = {
+  xs: "w-full max-w-36",
+  sm: "w-full max-w-52",
+  md: "w-full max-w-sm",
+  lg: "w-full max-w-xl",
+  full: "",
+} as const;
+
 export function FormField({
   label,
   htmlFor,
   required = false,
-  optional = false,
+  width = "full",
   hint,
   info,
   error,
@@ -44,11 +59,10 @@ export function FormField({
         })
       : children;
   return (
-    <div className={cn("space-y-1.5", className)}>
+    <div className={cn("space-y-1.5", FIELD_WIDTH[width], className)}>
       <div className="flex items-center gap-1.5">
         <Label htmlFor={htmlFor} required={required}>
           {label}
-          {!required && optional ? <span className="ml-1 font-normal text-muted-foreground">(optional)</span> : null}
         </Label>
         {info ? (
           <InfoTip label={typeof label === "string" ? `About ${label}` : "More information"}>

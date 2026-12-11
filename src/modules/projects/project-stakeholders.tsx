@@ -9,6 +9,8 @@ import { DialogClose, DialogContent, DialogDescription, DialogRoot, DialogTitle 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { RevealField } from "@/components/ui/reveal-field";
 import { Select } from "@/components/ui/select";
 import { formatMoney } from "@/core/format";
 import { FormError } from "@/components/form-error";
@@ -50,6 +52,8 @@ export function ProjectStakeholders({
   const [selectedRole, setSelectedRole] = useState<ProjectCustomerRole>("co_client");
   const [billingPercentage, setBillingPercentage] = useState("");
   const [notes, setNotes] = useState("");
+  const [showShare, setShowShare] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
 
   // Customer removal confirmation state
   const [removingCustomer, setRemovingCustomer] = useState<ProjectCustomerSummary | null>(null);
@@ -84,6 +88,8 @@ export function ProjectStakeholders({
     setSelectedRole("co_client");
     setBillingPercentage("");
     setNotes("");
+    setShowShare(false);
+    setShowNotes(false);
   }
 
   async function handleRemove() {
@@ -210,40 +216,54 @@ export function ProjectStakeholders({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="roleSelect">Project role</Label>
-                <Select
-                  id="roleSelect"
-                  ariaLabel="Project role"
-                  value={selectedRole}
-                  onValueChange={(value) => setSelectedRole(value as ProjectCustomerRole)}
-                  options={PROJECT_ROLE_OPTIONS}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="splitPercent">Share % <span className="font-normal text-muted-foreground">(optional)</span></Label>
-                <Input
-                  id="splitPercent"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="100"
-                  value={billingPercentage}
-                  onChange={(e) => setBillingPercentage(e.target.value)}
-                />
-              </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="roleSelect">Project role</Label>
+              <Select
+                id="roleSelect"
+                ariaLabel="Project role"
+                value={selectedRole}
+                onValueChange={(value) => setSelectedRole(value as ProjectCustomerRole)}
+                options={PROJECT_ROLE_OPTIONS}
+              />
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="stakeholderNotes">Notes <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <RevealField
+              label="Share %"
+              checked={showShare}
+              onCheckedChange={(next) => {
+                setShowShare(next);
+                if (!next) setBillingPercentage("");
+              }}
+              contentClassName={FIELD_WIDTH.xs}
+            >
+              <Input
+                id="splitPercent"
+                aria-label="Share %"
+                type="number"
+                step="0.01"
+                min="0"
+                max="100"
+                value={billingPercentage}
+                onChange={(e) => setBillingPercentage(e.target.value)}
+              />
+            </RevealField>
+
+            <RevealField
+              label="Notes"
+              checked={showNotes}
+              onCheckedChange={(next) => {
+                setShowNotes(next);
+                if (!next) setNotes("");
+              }}
+              contentClassName={FIELD_WIDTH.lg}
+            >
               <Input
                 id="stakeholderNotes"
+                aria-label="Notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />
-            </div>
+            </RevealField>
 
             <div className="mt-5 flex justify-end gap-2">
               <DialogClose asChild>

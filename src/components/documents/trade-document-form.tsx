@@ -8,6 +8,8 @@ import type { z } from "zod";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
 import { FieldError } from "@/components/ui/field-error";
 import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
 import {
@@ -49,6 +51,8 @@ export type TradeDocumentFormConfig = {
   expectedDateLabel: string;
   /** Form field of that second date; purchase quotes call it `expiryDate`. */
   expectedDateField?: "expectedDate" | "expiryDate";
+  /** Orders: the expected date is optional and sits behind a tick box (quotes keep "Valid until" visible). */
+  expectedDateOptional?: boolean;
   /** The status in which the document is issued (currency is locked, save keeps it issued). */
   issuedStatus: string;
   /** Sales documents carry a one-line subject. */
@@ -308,7 +312,7 @@ export function TradeDocumentForm({
 
           {quoteField && (
             <div className="space-y-1.5">
-              <Label htmlFor={quoteField}>{config.sourceQuoteLabel} <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Label htmlFor={quoteField}>{config.sourceQuoteLabel}</Label>
               <Controller
                 control={control}
                 name={quoteField}
@@ -343,13 +347,15 @@ export function TradeDocumentForm({
             <FieldError name="date" message={errorMessage("date")} />
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor={expectedDateField}>{config.expectedDateLabel} <span className="font-normal text-muted-foreground">(optional)</span></Label>
-            <Input id={expectedDateField} type="date" {...register(expectedDateField)} />
-          </div>
+          {config.expectedDateOptional ? null : (
+            <div className="space-y-1.5">
+              <Label htmlFor={expectedDateField}>{config.expectedDateLabel}</Label>
+              <Input id={expectedDateField} type="date" {...register(expectedDateField)} />
+            </div>
+          )}
 
           <div className="space-y-1.5">
-            <Label htmlFor="projectId">Project <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="projectId">Project</Label>
             <Controller
               control={control}
               name="projectId"
@@ -371,16 +377,20 @@ export function TradeDocumentForm({
           </div>
 
           <div className={quoteField ? "space-y-1.5" : "space-y-1.5 md:col-span-2"}>
-            <Label htmlFor="reference">Reference <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="reference">Reference</Label>
             <Input id="reference" {...register("reference")} />
           </div>
 
+          {config.expectedDateOptional && (
+            <FormRevealField control={control} setValue={setValue} names={["expectedDate"]} label={config.expectedDateLabel} className="md:col-span-3" contentClassName={FIELD_WIDTH.sm}>
+              <Input id="expectedDate" aria-label={config.expectedDateLabel} type="date" {...register("expectedDate")} />
+            </FormRevealField>
+          )}
           {config.showSubject && (
-            <div className="space-y-1.5 md:col-span-3">
-              <Label htmlFor="subject">Subject <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Input id="subject" {...register("subject")} {...fieldErrorProps("subject", errors.subject as { message?: string } | undefined)} />
+            <FormRevealField control={control} setValue={setValue} names={["subject"]} label="Subject" className="md:col-span-3" contentClassName={FIELD_WIDTH.lg}>
+              <Input id="subject" aria-label="Subject" {...register("subject")} {...fieldErrorProps("subject", errors.subject as { message?: string } | undefined)} />
               <FieldError name="subject" message={errorMessage("subject")} />
-            </div>
+            </FormRevealField>
           )}
 
           {extras.headerFields}

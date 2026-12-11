@@ -325,6 +325,8 @@ export interface ResolvedSettingItem {
   groupShortLabel: string;
   badge?: string;
   tone?: SettingBadgeTone;
+  /** A page's other tabs, listed under it on the Settings page so every setting is one click away. */
+  sections?: ResolvedSettingItem[];
 }
 
 export interface ResolvedSettingGroup {
@@ -388,7 +390,7 @@ export function getVisibleSettingsGroups({
       // The first tab is the page itself, so only the others get their own entry.
       for (const tab of page.tabs?.slice(1) ?? []) {
         if (!canSee(tab)) continue;
-        searchItems.push({
+        const tabItem: ResolvedSettingItem = {
           id: tab.id,
           title: tab.title,
           href: `${href}?tab=${tab.tab}`,
@@ -399,7 +401,9 @@ export function getVisibleSettingsGroups({
           requiresAdmin: tab.requiresAdmin,
           requiresSuperAdmin: tab.requiresSuperAdmin,
           ...base,
-        });
+        };
+        searchItems.push(tabItem);
+        (pageItem.sections ??= []).push(tabItem);
       }
     }
 

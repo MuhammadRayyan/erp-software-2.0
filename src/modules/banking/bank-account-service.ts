@@ -278,7 +278,7 @@ export function ensureDefaultDemoBankAccounts(businessId: string, userId: string
   if (!mainBank) {
     const id = saveBankAccount(businessId, userId, {
       name: "Main Bank", accountCode: "MAIN", bankName: "Emirates NBD",
-      accountNumberMasked: "•••• 1010", currencyCode: context.business.currency,
+      accountNumberMasked: "1012345678", currencyCode: context.business.currency,
       ledgerAccountId: settings.default_bank_account_id, isCashAccount: false, isActive: true,
     });
     mainBank = getBankAccount(businessId, userId, id);

@@ -11,9 +11,10 @@ import {
   lineCustomFieldsSchema,
 } from "@/core/validation/document-schemas";
 import { documentHeaderCustomFieldsShape } from "@/modules/documents/document-extras-input";
+import { LINE_DESCRIPTION_MAX } from "@/modules/documents/line-limits";
 
 const debitNoteLineSchema = z.object({
-  description: z.string().trim().min(1, "Enter a description").max(300),
+  description: z.string().trim().min(1, "Enter a description").max(LINE_DESCRIPTION_MAX, `Keep the description under ${LINE_DESCRIPTION_MAX.toLocaleString("en")} characters`),
   quantity: quantitySchema,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,

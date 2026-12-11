@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
 import { Textarea } from "@/components/ui/textarea";
 import { CustomFieldInputs, type CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import { buildInitialCustomFieldValues, firstMissingRequiredCustomField, haveCustomFieldValuesChanged } from "@/modules/custom-fields/custom-field-display";
@@ -87,12 +89,12 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
             <FieldError name="name" message={errors.name?.message} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="email">Email <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="email">Email</Label>
             <Input id="email" type="email" {...register("email")} {...fieldErrorProps("email", errors.email)} />
             <FieldError name="email" message={errors.email?.message} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="phone">Phone <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="phone">Phone</Label>
             <Input id="phone" type="tel" {...register("phone")} {...fieldErrorProps("phone", errors.phone)} />
             <FieldError name="phone" message={errors.phone?.message} />
           </div>
@@ -108,16 +110,17 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
       <section className="border-b border-border pb-7">
         <h2 className="text-base font-semibold">Additional options</h2>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="paymentTermsDays">Payment terms (days) <span className="font-normal text-muted-foreground">(optional)</span></Label>
-            <Input id="paymentTermsDays" type="number" min={0} max={365} {...register("paymentTermsDays")} {...fieldErrorProps("paymentTermsDays", errors.paymentTermsDays)} />
+          <FormRevealField control={form.control} setValue={form.setValue} names={["paymentTermsDays"]} emptyValues={{ paymentTermsDays: 0 }} label="Payment terms" className="sm:col-span-2">
+            <div className="flex items-center gap-2">
+              <Input id="paymentTermsDays" aria-label="Payment terms in days" type="number" min={0} max={365} className={FIELD_WIDTH.xs} {...register("paymentTermsDays")} {...fieldErrorProps("paymentTermsDays", errors.paymentTermsDays)} />
+              <span className="text-sm text-muted-foreground">days</span>
+            </div>
             <FieldError name="paymentTermsDays" message={errors.paymentTermsDays?.message} />
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="notes">Notes</Label>
-            <Textarea id="notes" rows={4} {...register("notes")} {...fieldErrorProps("notes", errors.notes)} />
+          </FormRevealField>
+          <FormRevealField control={form.control} setValue={form.setValue} names={["notes"]} label="Notes" className="sm:col-span-2" contentClassName={FIELD_WIDTH.lg}>
+            <Textarea id="notes" aria-label="Notes" rows={4} {...register("notes")} {...fieldErrorProps("notes", errors.notes)} />
             <FieldError name="notes" message={errors.notes?.message} />
-          </div>
+          </FormRevealField>
           <div className="space-y-1.5 sm:col-span-2 pt-2">
             <Controller control={control} name="isActive" render={({ field }) => <CheckboxField checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(Boolean(c))} label="Active supplier" />} />
           </div>
@@ -130,7 +133,7 @@ export function SupplierForm({ businessId, supplierId, initial, customFields = [
         className="group border-b border-border pb-7"
       >
         <summary className="cursor-pointer text-base font-semibold text-foreground select-none">
-          E-invoicing <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+          E-invoicing
         </summary>
         <div className="mt-5"><PartyEInvoicingFields form={form} party="supplier" /></div>
       </details>

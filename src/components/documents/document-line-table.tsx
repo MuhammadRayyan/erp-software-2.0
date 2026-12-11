@@ -21,6 +21,7 @@ import { cn } from "@/lib/cn";
 import type { DocumentLinePreview, DocumentLineTaxOption } from "./document-calculations";
 import { SearchableItemSelect } from "./searchable-item-select";
 import { DocumentGrid } from "./grid/document-grid";
+import { AutoGrowTextarea } from "@/components/ui/auto-grow-textarea";
 import type { DocumentGridColumnDef } from "./grid/document-grid-types";
 
 /** The line discount's kind, picked in the narrow cell before its value. */
@@ -465,10 +466,9 @@ export function DocumentLineTable({
     [items, fields.length, onAppend, setValue, minorUnit, accountFieldName, direction]
   );
 
-  // Adaptive, fluid column definitions (Manager.io / industry standard ERP layout)
-  // - Columns adapt gracefully to container width without horizontal scrolling or overlaps
-  // - Consolidated single Total column with secondary VAT indicator
-  // - Compact, ergonomic inputs with zero layout shift
+  // Column widths are minimums: nothing is ever clipped. Description (or Item when
+  // Description is off) takes the space left over; when the columns don't fit, the
+  // grid scrolls sideways. Most columns can be widened by dragging the header edge.
   const columns = useMemo((): DocumentGridColumnDef<any>[] => {
     const cols: DocumentGridColumnDef<any>[] = [];
 
@@ -476,8 +476,7 @@ export function DocumentLineTable({
     cols.push({
       id: "lineNumber",
       header: "#",
-      width: "32px",
-      minWidth: "28px",
+      width: 32,
       align: "center",
       isVisible: showLineNumber,
       isEditable: false,
@@ -493,8 +492,9 @@ export function DocumentLineTable({
       cols.push({
         id: "item",
         header: "Item",
-        width: showDescription ? "14%" : "24%",
-        minWidth: "126px",
+        width: 160,
+        flex: !showDescription,
+        resizable: true,
         isEditable: true,
         renderCell: ({ index, line, handleKeyDown }) => (
           <div className="min-w-0">
@@ -526,21 +526,24 @@ export function DocumentLineTable({
     cols.push({
       id: "description",
       header: "Description",
-      width: "auto",
-      minWidth: "160px",
+      width: 180,
+      flex: true,
+      resizable: true,
       isVisible: showDescription,
       isEditable: true,
-      renderCell: ({ index, errors: rowErrors, handleKeyDown }) => {
+      renderCell: ({ index, line, errors: rowErrors, handleKeyDown }) => {
         const lineError = (rowErrors?.lines as any)?.[index];
         return (
           <div className="min-w-0">
-            <Input
+            <AutoGrowTextarea
               aria-label={`Line ${index + 1} description`}
               aria-invalid={Boolean(lineError?.description)}
               data-grid-row={index}
               data-grid-col-id="description"
+              rows={1}
+              watchValue={line?.description}
               className={cn(
-                "w-full min-w-0 text-xs h-8 px-2",
+                "w-full min-w-0 text-xs min-h-8 px-2 py-1.5",
                 lineError?.description && "border-destructive focus-visible:ring-destructive"
               )}
               {...register(`lines.${index}.description`)}
@@ -558,8 +561,8 @@ export function DocumentLineTable({
     cols.push({
       id: "quantity",
       header: "Qty",
-      width: "76px",
-      minWidth: "72px",
+      width: 72,
+      resizable: true,
       align: "right",
       isEditable: true,
       renderCell: ({ index, errors: rowErrors, handleKeyDown }) => {
@@ -593,8 +596,8 @@ export function DocumentLineTable({
     cols.push({
       id: "unitPrice",
       header: "Unit price",
-      width: "116px",
-      minWidth: "108px",
+      width: 104,
+      resizable: true,
       align: "right",
       isEditable: true,
       renderCell: ({ index, line, errors: rowErrors, handleKeyDown, minorUnit: cellMinorUnit, currencyCode: cellCurrencyCode }) => {
@@ -630,8 +633,8 @@ export function DocumentLineTable({
     cols.push({
       id: "discount",
       header: "Discount",
-      width: "96px",
-      minWidth: "92px",
+      width: 104,
+      resizable: true,
       align: "right",
       isVisible: showDiscounts,
       isEditable: true,
@@ -676,8 +679,8 @@ export function DocumentLineTable({
     cols.push({
       id: "account",
       header: accountColumnLabel,
-      width: showDescription ? "15%" : (showLineProjects ? "22%" : "26%"),
-      minWidth: "132px",
+      width: 140,
+      resizable: true,
       isVisible: Boolean(accountFieldName),
       isEditable: true,
       renderCell: ({ index, line, errors: rowErrors, handleKeyDown }) => {
@@ -702,6 +705,7 @@ export function DocumentLineTable({
                     searchPlaceholder="Search account…"
                     emptyText="No accounts found."
                     size="sm"
+                wrapLabel
                     ariaLabel={`Line ${index + 1} ${resolvedAccountAria}`}
                     ariaInvalid={Boolean(lineError?.[accountField])}
                     dataGridRow={index}
@@ -721,6 +725,7 @@ export function DocumentLineTable({
                 searchPlaceholder="Search account…"
                 emptyText="No accounts found."
                 size="sm"
+                wrapLabel
                 ariaLabel={`Line ${index + 1} ${resolvedAccountAria}`}
                 ariaInvalid={Boolean(lineError?.[accountField])}
                 dataGridRow={index}
@@ -743,8 +748,8 @@ export function DocumentLineTable({
     cols.push({
       id: "taxCode",
       header: "Tax code",
-      width: "124px",
-      minWidth: "112px",
+      width: 124,
+      resizable: true,
       isVisible: showLineTaxCodes,
       isEditable: true,
       renderCell: ({ index, line, errors: rowErrors, handleKeyDown }) => {
@@ -764,6 +769,7 @@ export function DocumentLineTable({
                     searchPlaceholder="Search VAT code…"
                     emptyText="No tax codes found."
                     size="sm"
+                wrapLabel
                     ariaLabel={`Line ${index + 1} tax code`}
                     ariaInvalid={Boolean(lineError?.taxCodeId)}
                     dataGridRow={index}
@@ -783,6 +789,7 @@ export function DocumentLineTable({
                 searchPlaceholder="Search VAT code…"
                 emptyText="No tax codes found."
                 size="sm"
+                wrapLabel
                 ariaLabel={`Line ${index + 1} tax code`}
                 ariaInvalid={Boolean(lineError?.taxCodeId)}
                 dataGridRow={index}
@@ -802,8 +809,8 @@ export function DocumentLineTable({
     cols.push({
       id: "project",
       header: "Project",
-      width: "124px",
-      minWidth: "112px",
+      width: 120,
+      resizable: true,
       isVisible: showLineProjects,
       isEditable: true,
       renderCell: ({ index, line, handleKeyDown }) => (
@@ -823,6 +830,7 @@ export function DocumentLineTable({
                   searchPlaceholder="Search project…"
                   emptyText="No projects found."
                   size="sm"
+                wrapLabel
                   ariaLabel={`Line ${index + 1} project`}
                   dataGridRow={index}
                   dataGridColId="project"
@@ -843,6 +851,7 @@ export function DocumentLineTable({
               searchPlaceholder="Search project…"
               emptyText="No projects found."
               size="sm"
+                wrapLabel
               ariaLabel={`Line ${index + 1} project`}
               dataGridRow={index}
               dataGridColId="project"
@@ -859,8 +868,8 @@ export function DocumentLineTable({
       cols.push({
         id: colId,
         header: cf.name,
-        width: cf.fieldType === "checkbox" ? "58px" : "100px",
-        minWidth: cf.fieldType === "checkbox" ? "52px" : "86px",
+        width: cf.fieldType === "checkbox" ? 64 : 110,
+        resizable: cf.fieldType !== "checkbox",
         align: cf.fieldType === "checkbox" ? "center" : cf.fieldType === "number" ? "right" : "left",
         isVisible: true,
         isEditable: true,
@@ -926,8 +935,8 @@ export function DocumentLineTable({
     cols.push({
       id: "vatAmount",
       header: "VAT",
-      width: "96px",
-      minWidth: "88px",
+      width: 88,
+      resizable: true,
       align: "right",
       isEditable: false,
       renderCell: ({ preview }) => (
@@ -946,8 +955,8 @@ export function DocumentLineTable({
     cols.push({
       id: "total",
       header: "Total",
-      width: "132px",
-      minWidth: "120px",
+      width: 112,
+      resizable: true,
       align: "right",
       isEditable: false,
       renderCell: ({ preview }) => (
@@ -970,8 +979,7 @@ export function DocumentLineTable({
           <span className="sr-only">Actions</span>
         </span>
       ),
-      width: "36px",
-      minWidth: "36px",
+      width: 36,
       align: "center",
       isEditable: false,
       renderCell: ({ index, isFirstRow, isLastRow, duplicateLine, removeLine, moveLineUp, moveLineDown }) => {

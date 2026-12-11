@@ -53,6 +53,8 @@ export interface ComboboxProps {
   createAction?: ComboboxCreateAction;
   disabled?: boolean;
   size?: "sm" | "default";
+  /** Let a long selected label wrap onto more lines instead of being cut off (line grids). */
+  wrapLabel?: boolean;
   ariaLabel?: string;
   ariaInvalid?: boolean;
   /** Id of the element describing this field (e.g. its error message). */
@@ -177,6 +179,7 @@ export function Combobox({
   createAction,
   disabled = false,
   size = "default",
+  wrapLabel = false,
   ariaLabel,
   ariaInvalid,
   ariaDescribedBy,
@@ -369,12 +372,15 @@ export function Combobox({
               controlFocusVisible,
               controlInvalidVisible,
               controlDisabled,
-              size === "sm" ? "h-8 px-2 text-xs" : "h-9 px-2.5 text-sm",
+              size === "sm" ? "px-2 text-xs" : "px-2.5 text-sm",
+              wrapLabel
+                ? cn(size === "sm" ? "min-h-8 py-1.5" : "min-h-9 py-2", "h-auto items-start")
+                : size === "sm" ? "h-8" : "h-9",
               allowClear && value && !disabled ? "pr-11" : "",
               className,
             )}
           >
-            <span className={cn("truncate", !selectedOption && "text-muted-foreground")}>
+            <span className={cn(wrapLabel ? "min-w-0 break-words leading-snug" : "truncate", !selectedOption && "text-muted-foreground")}>
               {selectedOption ? selectedOption.label : placeholder}
             </span>
             <ChevronDown className="size-3.5 shrink-0 text-muted-foreground opacity-75" />

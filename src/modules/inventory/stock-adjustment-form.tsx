@@ -11,6 +11,8 @@ import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
 import { InfoTip } from "@/components/ui/info-tip";
 import { saveStockAdjustmentAction } from "./stock-adjustment-actions";
 import {
@@ -193,16 +195,14 @@ export function StockAdjustmentForm({
               </p>
             </div>
           )}
-          <div className="space-y-1.5">
-            <Label htmlFor="projectId">
-              Project <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
+          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["projectId"]} label="Project" contentClassName={FIELD_WIDTH.md}>
             <Controller
               control={control}
               name="projectId"
               render={({ field }) => (
                 <Combobox ref={field.ref}
                   id="projectId"
+                  ariaLabel="Project"
                   options={projects.map((project) => ({
                     value: project.id,
                     label: `${project.code} — ${project.name}`,
@@ -217,7 +217,7 @@ export function StockAdjustmentForm({
                 />
               )}
             />
-          </div>
+          </FormRevealField>
           <div className="space-y-1.5 md:col-span-2">
             <Label htmlFor="notes">
               Notes

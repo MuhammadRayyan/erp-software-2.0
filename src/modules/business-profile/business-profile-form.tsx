@@ -6,6 +6,7 @@ import { toast } from "@/lib/toast";
 import { SaveBar } from "@/components/ui/save-bar";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
+import { RevealField } from "@/components/ui/reveal-field";
 import { Callout } from "@/components/ui/callout";
 import { FormError } from "@/components/form-error";
 import { SettingsTabs } from "@/components/settings-tabs";
@@ -240,6 +241,9 @@ function SectionCard({ icon: Icon, title, children }: { icon: typeof Building2; 
 }
 
 function DetailsFields({ values, set, disabled }: FieldsProps) {
+  // Payroll (WPS) details only matter for salary files, so they sit behind a tick box.
+  const [wpsTicked, setWpsTicked] = useState(false);
+  const wpsOn = wpsTicked || Boolean(values.molEstablishmentId || values.wpsBankRoutingCode);
   return (
     <SectionCard icon={Building2} title="Names and registration">
       <div className="grid gap-4 sm:grid-cols-2">
@@ -279,11 +283,17 @@ function DetailsFields({ values, set, disabled }: FieldsProps) {
           />
         </FormField>
 
-        <details className="sm:col-span-2 group rounded-md border border-border/70 bg-surface px-4 py-3">
-          <summary className="cursor-pointer text-xs font-semibold text-muted-foreground hover:text-foreground select-none">
-            Payroll (WPS) details <span className="font-normal">(for salary files sent to the bank)</span>
-          </summary>
-          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+        <RevealField
+          className="sm:col-span-2"
+          label="Payroll (WPS) details"
+          checked={wpsOn}
+          disabled={disabled}
+          onCheckedChange={(next) => {
+            setWpsTicked(next);
+            if (!next) set({ molEstablishmentId: "", wpsBankRoutingCode: "" });
+          }}
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
             <FormField label="MOL / MOHRE establishment ID (13 digits)" htmlFor="molEstablishmentId">
               <Input
                 id="molEstablishmentId"
@@ -302,7 +312,7 @@ function DetailsFields({ values, set, disabled }: FieldsProps) {
               />
             </FormField>
           </div>
-        </details>
+        </RevealField>
       </div>
     </SectionCard>
   );

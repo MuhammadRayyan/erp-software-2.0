@@ -52,14 +52,11 @@ export function CustomFieldInputs({
           <div className="space-y-1.5" key={definition.id}>
             <Label htmlFor={`custom-field-${definition.id}`} required={definition.isRequired}>
               {definition.name}
-              {!definition.isRequired && (
-                <span className="font-normal text-muted-foreground"> (optional)</span>
-              )}
             </Label>
             {definition.fieldType === "select" ? (
               <Select
                 id={`custom-field-${definition.id}`}
-                ariaLabel={`${definition.name}${definition.isRequired ? "" : " (optional)"}`}
+                ariaLabel={`${definition.name}`}
                 value={value}
                 onValueChange={(next) => onChange(definition.id, next)}
                 options={[{ value: "", label: "None" }, ...definition.selectOptions.map((option) => ({ value: option, label: option }))]}

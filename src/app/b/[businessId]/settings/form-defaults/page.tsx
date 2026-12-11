@@ -11,6 +11,8 @@ import { listTermsSectionSettings } from "@/modules/document-sections/terms-sett
 import { TermsSettingsManager } from "@/modules/document-sections/components/terms-settings-manager";
 import { BillReadingSettings } from "@/modules/bill-scans/bill-reading-settings";
 import { getBillReadingSettings } from "@/modules/bill-scans/bill-scan-service";
+import { OptionalFieldsSettings } from "@/modules/form-defaults/optional-fields-settings";
+import { getOptionalFieldsAsTickBoxes } from "@/modules/form-defaults/optional-fields-service";
 
 export const metadata = { title: "Document defaults" };
 
@@ -26,7 +28,16 @@ export default async function DocumentDefaultsPage({ params }: { params: Promise
       <SettingsTabs
         ariaLabel="Document defaults sections"
         tabs={[
-          { value: "forms", label: "Form defaults", content: <FormDefaultsSection businessId={businessId} /> },
+          {
+            value: "forms",
+            label: "Form defaults",
+            content: (
+              <div className="space-y-5">
+                <OptionalFieldsSettings businessId={businessId} enabled={getOptionalFieldsAsTickBoxes(businessId, user.id)} />
+                <FormDefaultsSection businessId={businessId} />
+              </div>
+            ),
+          },
           { value: "numbering", label: "Numbering", content: <NumberingSection businessId={businessId} userId={user.id} /> },
           {
             value: "payment-terms",

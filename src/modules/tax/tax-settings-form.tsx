@@ -17,6 +17,8 @@ import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { validateUaeTrn } from "./trn-validation";
 import { Callout } from "@/components/ui/callout";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { RevealField } from "@/components/ui/reveal-field";
 
 const EMIRATE_SELECT_OPTIONS = [{ value: "", label: "Choose emirate" }, ...emirates.map((emirate) => ({ value: emirate, label: emirateLabels[emirate] }))];
 
@@ -26,6 +28,8 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
   const [values, setValues] = useState(initial);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [deregistrationTicked, setDeregistrationTicked] = useState(false);
+  const deregistrationOn = deregistrationTicked || Boolean(values.vatDeregistrationDate);
 
   useEffect(() => {
     setValues(initial);
@@ -80,11 +84,23 @@ export function TaxSettingsForm({ businessId, initial, isAdmin }: { businessId: 
         ) : null}
       </div>
       <div className="space-y-1.5"><div className="flex items-center gap-1.5"><Label htmlFor="default-emirate" required={values.vatRegistered}>Emirate</Label><InfoTip label="About emirate">The VAT return reports sales by emirate. Documents use this one unless you choose another.</InfoTip></div><Select id="default-emirate" ariaLabel="Emirate" disabled={!isAdmin} value={values.defaultSupplyEmirate ?? ""} onValueChange={(value) => setValues((current) => ({ ...current, defaultSupplyEmirate: value as Emirate }))} options={EMIRATE_SELECT_OPTIONS} /></div>
-      <div className="space-y-1.5"><Label htmlFor="effective-date" required={values.vatRegistered}>Registration effective date</Label><Input id="effective-date" type="date" disabled={!isAdmin} value={values.vatRegistrationEffectiveDate ?? ""} onChange={(event) => setValues((current) => ({ ...current, vatRegistrationEffectiveDate: event.target.value }))} /></div>
-      <div className="space-y-1.5"><Label htmlFor="deregistration-date">Deregistration date</Label><Input id="deregistration-date" type="date" disabled={!isAdmin} value={values.vatDeregistrationDate ?? ""} onChange={(event) => setValues((current) => ({ ...current, vatDeregistrationDate: event.target.value }))} /></div>
+      <div className="space-y-1.5 md:col-start-1"><Label htmlFor="effective-date" required={values.vatRegistered}>Registration effective date</Label><Input id="effective-date" type="date" disabled={!isAdmin} value={values.vatRegistrationEffectiveDate ?? ""} onChange={(event) => setValues((current) => ({ ...current, vatRegistrationEffectiveDate: event.target.value }))} /></div>
+      <RevealField
+        className="md:col-span-2"
+        label="Deregistration date"
+        checked={deregistrationOn}
+        disabled={!isAdmin}
+        contentClassName={FIELD_WIDTH.sm}
+        onCheckedChange={(next) => {
+          setDeregistrationTicked(next);
+          if (!next) setValues((current) => ({ ...current, vatDeregistrationDate: "" }));
+        }}
+      >
+        <Input id="deregistration-date" aria-label="Deregistration date" type="date" disabled={!isAdmin} value={values.vatDeregistrationDate ?? ""} onChange={(event) => setValues((current) => ({ ...current, vatDeregistrationDate: event.target.value }))} />
+      </RevealField>
     </div>
     {error && <FormError message={error} />}
-    {isAdmin && <SaveBar dirty={isDirty} saving={pending} onSave={save} onDiscard={() => { setValues(initial); setError(""); }} />}
+    {isAdmin && <SaveBar dirty={isDirty} saving={pending} onSave={save} onDiscard={() => { setValues(initial); setDeregistrationTicked(false); setError(""); }} />}
   </div>;
 }
 

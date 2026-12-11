@@ -11,6 +11,9 @@ import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FIELD_WIDTH } from "@/components/ui/form-field";
+import { FormRevealField } from "@/components/ui/reveal-field";
+import { cn } from "@/lib/cn";
 import { saveBankAccountAction } from "./actions";
 import { bankAccountFormSchema, type BankAccountInput } from "./bank-account-input";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
@@ -36,7 +39,7 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
     reValidateMode: "onChange",
     defaultValues: initial,
   });
-  const { register, control, handleSubmit, setError, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
+  const { register, control, handleSubmit, setError, setValue, formState: { errors, isSubmitting, isDirty, isSubmitSuccessful } } = form;
   useUnsavedChanges(isDirty && !isSubmitSuccessful);
   const isCash = Boolean(initial.isCashAccount);
   const currencyCode = useWatch({ control, name: "currencyCode" });
@@ -50,20 +53,11 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
     if (result.fieldErrors) applyServerFieldErrors(setError, result.fieldErrors);
     if (result.error) setServerError(result.error);
   }
-  const optional = <span className="font-normal text-muted-foreground">(optional)</span>;
   return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7 max-w-4xl" noValidate>
     {serverError && <FormError message={serverError} />}
-    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Account details</h2><div className="mt-5 grid gap-5 sm:grid-cols-2">
-      <div className="space-y-1.5"><Label htmlFor="name" required>Account name</Label><Input id="name" autoFocus={!accountId} {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
-      {!isCash && (
-        <>
-          <div className="space-y-1.5"><Label htmlFor="bankName">Bank name {optional}</Label><Input id="bankName" {...register("bankName")} /></div>
-          <div className="space-y-1.5"><Label htmlFor="accountNumberMasked">Account number {optional}</Label><Input id="accountNumberMasked" {...register("accountNumberMasked")} /></div>
-          <div className="space-y-1.5"><Label htmlFor="iban" required>IBAN</Label><Input id="iban" {...register("iban")} {...fieldErrorProps("iban", errors.iban)} /><FieldError name="iban" message={errors.iban?.message} /></div>
-          <div className="space-y-1.5"><Label htmlFor="swiftBic">SWIFT/BIC {optional}</Label><Input id="swiftBic" {...register("swiftBic")} {...fieldErrorProps("swiftBic", errors.swiftBic)} /><FieldError name="swiftBic" message={errors.swiftBic?.message} /></div>
-        </>
-      )}
-      <div className="space-y-1.5"><Label htmlFor="currencyCode" required={!currencyLocked}>Currency</Label>{currencyLocked
+    <section className="border-b border-border pb-7"><h2 className="text-base font-semibold">Account details</h2><div className="mt-5 space-y-5">
+      <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="name" required>Account name</Label><Input id="name" autoFocus={!accountId} {...register("name")} {...fieldErrorProps("name", errors.name)} /><FieldError name="name" message={errors.name?.message} /></div>
+      <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="currencyCode" required={!currencyLocked}>Currency</Label>{currencyLocked
         ? <Input id="currencyCode" readOnly className="bg-surface-muted" {...register("currencyCode")} />
         : <Controller control={control} name="currencyCode" render={({ field }) => <Combobox ref={field.ref} id="currencyCode" ariaLabel="Currency" options={currencyOptions} value={field.value ?? ""} onValueChange={field.onChange} placeholder="Choose currency" searchPlaceholder="Search currency…" />} />}
         <p className="text-xs text-muted-foreground">{currencyLocked
@@ -72,6 +66,20 @@ export function BankAccountForm({ businessId, accountId, initial, currencies, ba
             ? `Kept in ${currencyCode} and converted to ${baseCurrency} for reports.`
             : "Fixed once the account has transactions."}</p>
         <FieldError name="currencyCode" message={errors.currencyCode?.message} /></div>
+      {!isCash && (
+        <>
+          <div className={cn("space-y-1.5", FIELD_WIDTH.md)}><Label htmlFor="iban" required>IBAN</Label><Input id="iban" {...register("iban")} {...fieldErrorProps("iban", errors.iban)} /><FieldError name="iban" message={errors.iban?.message} /></div>
+          <FormRevealField control={control} setValue={setValue} names={["bankName"]} label="Bank name" contentClassName={FIELD_WIDTH.md}>
+            <Input id="bankName" aria-label="Bank name" {...register("bankName")} />
+          </FormRevealField>
+          <FormRevealField control={control} setValue={setValue} names={["accountNumberMasked"]} label="Account number" contentClassName={FIELD_WIDTH.md}>
+            <Input id="accountNumberMasked" aria-label="Account number" {...register("accountNumberMasked")} />
+          </FormRevealField>
+          <FormRevealField control={control} setValue={setValue} names={["swiftBic"]} label="SWIFT/BIC" contentClassName={FIELD_WIDTH.sm}>
+            <Input id="swiftBic" aria-label="SWIFT/BIC" {...register("swiftBic")} {...fieldErrorProps("swiftBic", errors.swiftBic)} /><FieldError name="swiftBic" message={errors.swiftBic?.message} />
+          </FormRevealField>
+        </>
+      )}
     </div></section>
     <div className="flex flex-wrap gap-5"><Controller control={control} name="isActive" render={({ field }) => <CheckboxField checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(Boolean(c))} label="Active" />} /></div>
     <DocumentFormFooter cancelHref={accountId ? `/b/${businessId}/banking/accounts/${accountId}` : `/b/${businessId}/banking/accounts`}><Button permission={"save"} type="submit" loading={isSubmitting}>{accountId ? "Save changes" : isCash ? "Create cash account" : "Create bank account"}</Button></DocumentFormFooter>

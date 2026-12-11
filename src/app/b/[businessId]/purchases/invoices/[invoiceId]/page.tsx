@@ -305,8 +305,8 @@ export default async function PurchaseInvoiceViewPage({
               {lines.map((line) => (
                 <tr key={line.id}>
                   <td>
-                    <span className="font-medium">{line.item ? `${line.item.sku ? `${line.item.sku} · ` : ""}${line.item.name}` : line.description}</span>
-                    {line.item && <span className="mt-0.5 block text-xs text-muted-foreground">{line.description}</span>}
+                    <span className="font-medium whitespace-pre-line">{line.item ? `${line.item.sku ? `${line.item.sku} · ` : ""}${line.item.name}` : line.description}</span>
+                    {line.item && <span className="mt-0.5 block whitespace-pre-line text-xs text-muted-foreground">{line.description}</span>}
                     <span className="mt-0.5 block text-xs text-muted-foreground">{line.expenseAccount ? line.expenseAccount.name : line.item ? "Inventory asset from item" : "Expense account unavailable"}</span>
                   </td>
                   <td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td>

@@ -24,12 +24,14 @@ test.describe('Evaluation Suite B: Tax & VAT Calculations', () => {
     // Create Items
     await page.goto(`/b/${businessId}/inventory/items/new`);
     await page.getByLabel(/item name/i).first().fill(item1);
-    await page.getByLabel(/sales price/i).first().fill('100.00');
+    await page.getByRole('checkbox', { name: 'Sales price' }).click();
+    await page.getByRole('textbox', { name: 'Sales price' }).fill('100.00');
     await page.locator('button[type="submit"]').click(); await page.waitForTimeout(1500);
     
     await page.goto(`/b/${businessId}/inventory/items/new`);
     await page.getByLabel(/item name/i).first().fill(item2);
-    await page.getByLabel(/sales price/i).first().fill('50.00');
+    await page.getByRole('checkbox', { name: 'Sales price' }).click();
+    await page.getByRole('textbox', { name: 'Sales price' }).fill('50.00');
     await page.locator('button[type="submit"]').click(); await page.waitForTimeout(1500);
 
     // Create Invoice

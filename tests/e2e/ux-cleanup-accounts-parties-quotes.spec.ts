@@ -68,7 +68,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     const name = `UX Cleanup Customer ${Date.now()}`;
     await page.getByLabel(/Customer name/).fill(name);
     await setEInvoicingOpen(page, true);
-    await expect(page.getByLabel("TIN No. (optional)")).toBeVisible();
+    await expect(page.getByLabel("TIN No.", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "About TIN No." })).toBeVisible();
     // Issuing authority is the app's searchable dropdown: starts collapsed, lists
     // the authorities, and still takes a value that is not listed.

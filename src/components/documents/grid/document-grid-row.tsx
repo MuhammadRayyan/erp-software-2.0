@@ -145,17 +145,13 @@ function DocumentGridRowInner<TLine = any>({
       transition={ROW_TRANSITION}
     >
       {columns.map((col) => {
-        const widthStyle: React.CSSProperties = {
-          width: typeof col.width === "number" ? `${col.width}px` : col.width,
-        };
-
+        // Widths come from the table's <colgroup>; cells never clip their content.
         return (
           <td
             key={col.id}
             data-col-id={col.id}
-            style={widthStyle}
             className={cn(
-              "p-1.5 text-xs align-top transition-colors border-b border-border/50 min-w-0 overflow-hidden",
+              "p-1.5 text-xs align-top transition-colors border-b border-border/50 min-w-0",
               col.align === "right" && "text-right",
               col.align === "center" && "text-center",
               col.cellClassName

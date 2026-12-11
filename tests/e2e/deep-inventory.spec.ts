@@ -32,8 +32,10 @@ test.describe('Deep Inventory Testing', () => {
     await page.getByRole('link', { name: 'Inventory items', exact: true }).click();
     await page.getByRole('link', { name: 'New Item' }).first().click();
     await page.getByLabel(/item name/i).first().fill(item);
-    await page.getByLabel(/sales price/i).first().fill('100.00');
-    await page.getByLabel(/purchase price/i).first().fill('50.00');
+    await page.getByRole('checkbox', { name: 'Sales price' }).click();
+    await page.getByRole('textbox', { name: 'Sales price' }).fill('100.00');
+    await page.getByRole('checkbox', { name: 'Purchase price' }).click();
+    await page.getByRole('textbox', { name: 'Purchase price' }).fill('50.00');
     await page.getByRole('button', { name: /create item/i }).click();
     await expect(page.getByRole('heading', { name: item })).toBeVisible();
 
