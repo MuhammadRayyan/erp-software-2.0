@@ -206,6 +206,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     const convertToInvoiceBtn = page.getByRole('button', { name: /convert to invoice/i });
     await expect(convertToInvoiceBtn).toBeVisible();
     await convertToInvoiceBtn.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Create draft invoice' }).click();
 
     // On Invoice View (as draft)
     await expect(page).toHaveURL(/.*\/sales\/invoices\/[a-zA-Z0-9-]{10,}.*/);

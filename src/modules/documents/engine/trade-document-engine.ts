@@ -126,6 +126,8 @@ export type TradeDocumentConfig = {
     column: "sales_quote_id" | "purchase_quote_id";
     field: "salesQuoteId" | "purchaseQuoteId";
     invalidParentMessage: string;
+    /** Link the quote from a number typed in the reference (default). False when the reference is the customer's own number. */
+    linkFromReference?: boolean;
   };
   /** Extra edit guards run after the locked-status check (purchase orders). */
   assertEditable?: (sqlite: Sqlite, current: Row, documentId: string, options?: TradeSaveOptions) => void;
@@ -279,8 +281,9 @@ export function saveTradeDocument(
   const id = documentId ?? randomUUID();
   let number = "";
   const source = config.source;
+  // Sales orders link their quote only through the quote field: their reference is the customer's PO number.
   const resolvedSourceId = source
-    ? (data[source.field] as string) || resolveSourceFromReference(sqlite, config, data.reference, partyId)
+    ? (data[source.field] as string) || (source.linkFromReference === false ? null : resolveSourceFromReference(sqlite, config, data.reference, partyId))
     : null;
   const approvalRequired =
     config.approval && intent !== "draft" && !options?.bypassApprovalPolicy
@@ -337,6 +340,11 @@ export function saveTradeDocument(
       updateRow(sqlite, config.table, documentId, values);
       if (finalStatus === config.statuses.open) number = assignIssuedNumber(sqlite, config, documentId);
       sqlite.prepare(`DELETE FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).run(documentId);
+      // A line that was already on the document keeps its id (invoice lines point at sales order lines).
+      const reusable = new Set(oldLineIds);
+      (data.lines as { lineId?: string }[]).forEach((inputLine, index) => {
+        if (inputLine.lineId && reusable.delete(inputLine.lineId) && lines[index]) lines[index].id = inputLine.lineId;
+      });
     } else {
       finalStatus = nextStatus(config, null, effectiveIntent);
       // A draft gets a draft reference; the number is assigned when it is issued.

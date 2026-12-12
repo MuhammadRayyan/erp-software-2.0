@@ -153,6 +153,7 @@ const documentDetails: BlockRenderer = (props, ctx) => {
     [str(props.dateLabel, "Date"), data.invoiceDate],
     ...(data.revisedDate ? ([[str(props.revisedLabel, "Revised"), data.revisedDate]] as [string, string][]) : []),
     ...(due ? ([[str(props.dueLabel, "Due date"), due]] as [string, string][]) : []),
+    ...((data.references ?? []).map((entry) => [entry.label, entry.value]) as [string, string][]),
     ...(bool(props.showSellerTrn, false) && data.sellerTrn ? ([["TRN", data.sellerTrn]] as [string, string][]) : []),
   ];
   return `<div style="display:flex;justify-content:${align(props.align) === "right" ? "flex-end" : align(props.align) === "center" ? "center" : "flex-start"}"><div>${labelRows(rows, props.labelStyle)}</div></div>`;

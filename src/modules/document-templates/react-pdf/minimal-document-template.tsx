@@ -112,6 +112,9 @@ export function MinimalDocumentTemplate({ data, settings, variant }: { data: Doc
             {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
               <Text style={{ fontSize: fontScale.subtext, color: "#71717a", marginTop: 1 }}>{data.dueDate}</Text>
             )}
+            {data.references?.map((entry) => (
+              <Text key={entry.label} style={{ fontSize: fontScale.subtext, color: "#71717a", marginTop: 1 }}>{entry.label}: {entry.value}</Text>
+            ))}
           </View>
         </View>
 

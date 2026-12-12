@@ -4,6 +4,20 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-12 (Partial invoicing of sales orders; customer references — business schema v75)
+
+- **An order can be invoiced in parts.** *Convert to invoice* on a sales order asks how much: **Full** (or **Remaining** once part is invoiced), a **Percentage** of the order, or an **Amount** excl. VAT. Each makes a draft invoice; convert again for the next part. Example: AED 50,000 at 50 / 40 / 10% gives three ordinary tax invoices of 25,000 + 1,250 VAT, 20,000 + 1,000 and 5,000 + 250 (UAE e-invoicing guidelines, appendix 5: the last invoice covers only the balance).
+  - Every invoice line points at the order line it invoices. A part scales each line's quantity (0.5 of a job, 4 of 10 pieces) when that gives the exact amount, otherwise it keeps the quantity and scales the unit price, so an amount comes out exact to the fil. Percentage discounts and VAT codes stay; a fixed discount (line or total) is scaled.
+  - The order stays **Active** while partly invoiced and is **Completed** once its invoices cover it; voiding or deleting an invoice reopens it. An order closed by hand stays closed.
+  - The order page shows invoiced, remaining and any amount invoiced above the order, an *Invoiced* % per line, and its invoices with date, status, payment, amount excl. VAT, total and balance due. The order list has an *Invoicing* column (Not invoiced / Partly invoiced / Invoiced).
+  - **Extra work:** add lines to an invoice made from the order; they count as invoiced above the order. Or edit an order that is still active: lines already invoiced keep their link and new lines are left to invoice.
+  - *New invoice* from an order (row menu) starts with what is left of each line. An invoice linked to an order by hand counts by its amount.
+  - An invoice can be linked only to an active order of the same customer and currency (not a draft, replaced revision, cancelled or completed order). Re-issuing keeps the order and line links; a credit-noted original stops counting once its replacement exists.
+- **References are the customer's numbers.** Sales quote: *Customer reference*; sales order, invoice and delivery note: *Customer PO no.* The order's PO is copied to its invoices and delivery notes; our own quote or order number is no longer put there. PDFs print *PO no.* and *Order no.* (quotes: *Your ref.*) under the dates; custom HTML designs can use `{{#each references}}`.
+  - Typing an order or quote number in a sales reference **no longer links** the document (it was matched from the text before). Link with the *Sales order* / *Sales quote* field. Purchase documents are unchanged.
+  - Delivery notes made from an order are linked to it (they were matched by the order number in their reference).
+- **Business schema v75:** see [DEPLOYMENT.md](DEPLOYMENT.md#partial-invoicing-of-sales-orders-business-schema-v75) for the data it changes.
+
 ## 2026-12-11 (Manager-style forms and line items; "Leave this page?" fix — business schema v74)
 
 - **Line items** on every sales and purchase document, credit and debit note:

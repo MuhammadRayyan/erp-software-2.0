@@ -105,16 +105,15 @@ export function reissueInvoice(businessId: string, userId: string, invoiceId: st
     } else {
       creditNoteId = cancelInvoiceWithCreditNote(businessId, userId, invoiceId, { reason: trimmedReason });
     }
-    // After a void the order is usually open again and the replacement takes
-    // its place. An order that is still completed (by a credit-noted original
-    // or another invoice) cannot take another invoice, so only the quote
-    // link carries over then.
+    // The replacement takes the original's place on its order, line for line
+    // (a credit-noted original stops counting once it has a live replacement).
+    // A cancelled order takes no invoice, so only the quote link carries over then.
     const orderStatus = invoice.salesOrderId
       ? (context.sqlite.prepare("SELECT document_status FROM sales_orders WHERE id = ?").get(invoice.salesOrderId) as { document_status: string } | undefined)?.document_status
       : undefined;
-    const orderOpen = orderStatus !== undefined && orderStatus !== "completed" && orderStatus !== "cancelled";
+    const orderLinkable = orderStatus === "active" || orderStatus === "completed";
     newInvoiceId = duplicateInvoice(businessId, userId, invoiceId, {
-      links: { salesOrderId: orderOpen ? invoice.salesOrderId ?? "" : "", quoteId: invoice.quoteId ?? "" },
+      links: { salesOrderId: orderLinkable ? invoice.salesOrderId ?? "" : "", quoteId: invoice.quoteId ?? "" },
       replacesInvoiceId: invoiceId,
     });
     copyCustomFieldValuesInTransaction(context.sqlite, "sales_invoice", invoiceId, newInvoiceId);

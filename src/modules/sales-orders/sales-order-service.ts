@@ -3,6 +3,13 @@ import { getBusinessDb } from "@/core/db/business";
 import { salesOrderLines, salesOrders, customers } from "@/core/db/business-schema";
 import { salesOrderInputSchema, type SalesOrderInput } from "./sales-order-input";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
+import { createInvoice, derivePaymentStatus, type DocumentStatus } from "@/modules/sales-invoices/invoice-service";
+import { getOrderInvoicing, listOrderInvoicingStatuses, orderInvoiceLinesInput, type OrderInvoiceChoice } from "./order-invoicing";
+import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, exchangeRateToInput } from "@/modules/documents/engine/document-input-helpers";
+import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { getBusinessTodayIso } from "@/core/format";
+import { addDaysIso } from "@/core/dates";
 import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import {
   cancelTradeDocument,
@@ -54,14 +61,13 @@ export const salesOrderDocument: TradeDocumentConfig = {
     column: "sales_quote_id",
     field: "salesQuoteId",
     invalidParentMessage: "Cannot create a sales order for an accepted or cancelled sales quote.",
+    linkFromReference: false,
   },
   liveDownstream(sqlite, orderId) {
     const invoice = sqlite.prepare("SELECT invoice_number FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void' LIMIT 1").get(orderId) as { invoice_number: string } | undefined;
     if (invoice) return `invoice ${invoice.invoice_number}`;
-    // Delivery notes made from the order itself carry its number as their
-    // reference; a revision's new number would lose them (and their quantities).
-    const delivery = sqlite.prepare(`SELECT dn.delivery_number FROM delivery_notes dn INNER JOIN sales_orders so ON so.id = ?
-      WHERE dn.customer_id = so.customer_id AND dn.reference = so.order_number AND dn.document_status <> 'void' LIMIT 1`).get(orderId) as { delivery_number: string } | undefined;
+    // Delivery notes made from the order itself are linked to it; a revision would lose them (and their quantities).
+    const delivery = sqlite.prepare("SELECT delivery_number FROM delivery_notes WHERE sales_order_id = ? AND document_status <> 'void' LIMIT 1").get(orderId) as { delivery_number: string } | undefined;
     return delivery ? `delivery note ${delivery.delivery_number}` : null;
   },
 };
@@ -77,7 +83,7 @@ export function listSalesOrders(
     po.order_date AS date, po.delivery_date AS expected_date, po.document_status AS documentStatus,
     s.name AS customer_name,
     (SELECT GROUP_CONCAT(DISTINCT COALESCE(l.project_id, po.project_id)) FROM sales_order_lines l WHERE l.order_id = po.id) AS project_ids,
-    (SELECT COUNT(*) FROM sales_invoices pi WHERE pi.sales_order_id = po.id) AS invoice_count,
+    (SELECT COUNT(*) FROM sales_invoices pi WHERE pi.sales_order_id = po.id AND pi.document_status <> 'void') AS invoice_count,
     cur.minor_unit AS currency_minor_unit
     FROM sales_orders po INNER JOIN customers s ON s.id = po.customer_id
     INNER JOIN currencies cur ON cur.code = po.currency_code ${whereClause}
@@ -88,7 +94,8 @@ export function listSalesOrders(
       created_by: string; created_at: string; updated_at: string;
       invoice_count: number; project_id: string | null; project_ids: string | null;
     }[];
-  return withProjectNames(sqlite, rows);
+  const statuses = listOrderInvoicingStatuses(sqlite, rows.filter((row) => row.invoice_count > 0).map((row) => row.id));
+  return withProjectNames(sqlite, rows.map((row) => ({ ...row, invoicing_status: statuses.get(row.id) ?? ("not_invoiced" as const) })));
 }
 
 export function getSalesOrder(businessId: string, userId: string, orderId: string) {
@@ -98,18 +105,27 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
   if (!header) return null;
   const lines = context.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, orderId)).orderBy(asc(salesOrderLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
-  const relatedInvoices = context.sqlite.prepare("SELECT id, invoice_number, document_status, total_minor FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void' ORDER BY created_at DESC").all(orderId) as { id: string; invoice_number: string; document_status: string; total_minor: number }[];
+  const relatedInvoices = context.sqlite.prepare(`SELECT si.id, si.invoice_number, si.invoice_date, si.due_date, si.document_status,
+      si.subtotal_minor, si.total_minor, si.currency_code,
+      COALESCE((SELECT SUM(ra.amount_minor) FROM receipt_allocations ra
+        INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted' WHERE ra.sales_invoice_id = si.id), 0) AS paid_minor,
+      COALESCE((SELECT SUM(a.amount_minor) FROM sales_credit_note_allocations a
+        INNER JOIN sales_credit_notes cn ON cn.id = a.credit_note_id AND cn.document_status = 'posted' WHERE a.sales_invoice_id = si.id), 0) AS credited_minor
+    FROM sales_invoices si WHERE si.sales_order_id = ? AND si.document_status <> 'void'
+    ORDER BY si.invoice_date, si.created_at`).all(orderId) as {
+      id: string; invoice_number: string; invoice_date: string; due_date: string; document_status: DocumentStatus;
+      subtotal_minor: number; total_minor: number; currency_code: string; paid_minor: number; credited_minor: number;
+    }[];
   const goodsReceipts = [] as { id: string; receipt_number: string; date: string; document_status: string }[];
-  // Delivered: posted delivery notes made from this order's invoices, or from
-  // the order itself (those carry the order number as their reference).
+  // Delivered: posted delivery notes made from this order's invoices, or from the order itself.
   const deliveredRows = context.sqlite.prepare(
     `SELECT dnl.item_id, SUM(dnl.quantity_micros) AS delivered_micros
      FROM delivery_note_lines dnl
      INNER JOIN delivery_notes dn ON dn.id = dnl.delivery_note_id AND dn.document_status = 'posted'
      WHERE dn.sales_invoice_id IN (SELECT id FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void')
-        OR (dn.sales_invoice_id IS NULL AND dn.customer_id = ? AND dn.reference = ?)
+        OR (dn.sales_invoice_id IS NULL AND dn.sales_order_id = ?)
      GROUP BY dnl.item_id`
-  ).all(orderId, header.order.customerId, header.order.orderNumber) as { item_id: string; delivered_micros: number }[];
+  ).all(orderId, orderId) as { item_id: string; delivered_micros: number }[];
   const deliveredPool = new Map(deliveredRows.map((row) => [row.item_id, row.delivered_micros]));
   const deliveredFor = (itemId: string | null, quantityMicros: number) => {
     if (!itemId) return 0;
@@ -133,7 +149,13 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
         extra: { receivedMicros, remainingMicros: Math.max(0, line.quantityMicros - receivedMicros) },
       });
     }),
-    relatedInvoices,
+    relatedInvoices: relatedInvoices.map((invoice) => ({
+      ...invoice,
+      balance_minor: invoice.document_status === "posted" ? Math.max(0, invoice.total_minor - invoice.paid_minor - invoice.credited_minor) : null,
+      payment_status: derivePaymentStatus(invoice.document_status, invoice.total_minor, invoice.paid_minor + invoice.credited_minor, invoice.due_date, invoice.paid_minor),
+    })),
+    invoicing: getOrderInvoicing(context.sqlite, orderId)!,
+    currencyMinorUnit: documentCurrencyMinorUnit(context.sqlite, header.order.currencyCode),
     goodsReceipts,
     linkedQuote,
   };
@@ -180,4 +202,42 @@ export function listSalesOrderRevisions(businessId: string, userId: string, orde
     order_date: string;
     created_at: string;
   }[];
+}
+
+/**
+ * Creates a draft invoice for an active order: what is left of it (all of it
+ * the first time), a percentage of the whole order, or an amount net of VAT.
+ * Every line points at the order line it invoices; the order stays open
+ * until its invoices cover it in full. Returns the new invoice's id.
+ */
+export function createInvoiceFromSalesOrder(businessId: string, userId: string, orderId: string, choice: OrderInvoiceChoice = { mode: "remaining" }) {
+  const orderData = getSalesOrder(businessId, userId, orderId);
+  if (!orderData) throw new Error("Order not found.");
+  if (orderData.order.documentStatus !== "active") throw new Error("Only active orders can be converted.");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const { order } = orderData;
+  const customer = sqlite.prepare("SELECT payment_terms_days FROM customers WHERE id = ?").get(order.customerId) as { payment_terms_days: number | null } | undefined;
+  const rawTerms = customer?.payment_terms_days;
+  const today = getBusinessTodayIso();
+  const dueDate = addDaysIso(today, rawTerms !== null && rawTerms !== undefined ? Number(rawTerms) : 30);
+  const part = orderInvoiceLinesInput(sqlite, orderData, choice);
+  const accountId = defaultInvoiceLineAccountId(sqlite, "sales", getFormDefaults(businessId, userId, "sales-invoice").defaultSalesAccountId);
+  return createInvoice(businessId, userId, {
+    customerId: order.customerId,
+    projectId: order.projectId || "",
+    amountsIncludeTax: order.amountsIncludeTax,
+    documentDiscountType: part.documentDiscountType,
+    documentDiscountValue: part.documentDiscountValue,
+    ...documentSectionsInputOf(order),
+    invoiceDate: today,
+    dueDate,
+    // The customer's PO number; the order itself is the link.
+    reference: order.reference || "",
+    salesOrderId: orderId,
+    quoteId: order.salesQuoteId ?? "",
+    notes: order.notes || "",
+    terms: order.terms || "",
+    ...exchangeRateToInput(order, "Manual"),
+    lines: part.lines.map((line) => ({ ...line, salesAccountId: accountId })),
+  }, "draft");
 }

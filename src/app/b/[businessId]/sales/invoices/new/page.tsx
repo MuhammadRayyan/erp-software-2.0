@@ -31,6 +31,7 @@ import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { defaultTermsSections } from "@/modules/document-sections/terms-options";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { orderInvoiceLinesInput } from "@/modules/sales-orders/order-invoicing";
 
 export default async function NewInvoicePage({
   params,
@@ -115,8 +116,20 @@ export default async function NewInvoicePage({
     taxCodes[0];
   const defaultSalesAccount = defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "sales", formDefaults.defaultSalesAccountId);
 
+  // From an order: what is left of each line, linked to it (the whole order when nothing is invoiced yet).
+  const orderPart = sourceOrder && sourceOrder.order.documentStatus === "active"
+    ? (() => {
+        try {
+          return orderInvoiceLinesInput(getBusinessDb(businessId, user.id).sqlite, sourceOrder, { mode: "remaining" });
+        } catch {
+          return null;
+        }
+      })()
+    : null;
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
-  const lines = sourceLines.length
+  const lines = orderPart
+    ? orderPart.lines.map((line) => ({ ...line, salesAccountId: defaultSalesAccount }))
+    : sourceLines.length
     ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "salesAccountId", id: defaultSalesAccount }, defaultTaxCode.id)
     : [
         {
@@ -166,7 +179,9 @@ export default async function NewInvoicePage({
             salesPriceMinor,
             salesAccountId,
           }))}
-          orders={orders.map((o) => ({ id: o.id, orderNumber: o.order_number, customerId: o.customer_id, date: o.date }))}
+          orders={orders
+            .filter((o) => o.documentStatus === "active" || o.id === sourceOrder?.order.id)
+            .map((o) => ({ id: o.id, orderNumber: o.order_number, customerId: o.customer_id, date: o.date, customerReference: o.reference ?? "", currencyCode: o.currency_code }))}
           quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
           customFields={customFields}
           lineCustomFields={lineCustomFields}
@@ -201,16 +216,16 @@ export default async function NewInvoicePage({
             projectId: selectedProject?.id ?? "",
             invoiceDate: today,
             dueDate: due,
-            reference:
-              sourceOrder?.order.orderNumber ??
-              (sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber) ??
-              "",
+            // The customer's PO number, from the order.
+            reference: sourceOrder?.order.reference ?? "",
             amountsIncludeTax: sourceOrder
               ? Boolean(sourceOrder.order.amountsIncludeTax)
               : sourceQuote
               ? Boolean(sourceQuote.quote.amountsIncludeTax)
               : Boolean(formDefaults.amountsIncludeTax),
-            ...documentDiscountInputOf(sourceOrder?.order ?? sourceQuote?.quote),
+            ...(orderPart
+              ? { documentDiscountType: orderPart.documentDiscountType, documentDiscountValue: orderPart.documentDiscountValue }
+              : documentDiscountInputOf(sourceOrder?.order ?? sourceQuote?.quote)),
             ...(sourceOrder || sourceQuote ? documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),
             lines,
           }}

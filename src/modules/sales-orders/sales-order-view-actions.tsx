@@ -10,7 +10,6 @@ import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog
 import {
   cancelSalesOrderAction,
   closeSalesOrderAction,
-  convertSalesOrderToInvoiceAction,
   createSalesOrderRevisionAction,
   deleteSalesOrderAction,
   duplicateSalesOrderAction,
@@ -18,9 +17,10 @@ import {
   makeSalesOrderRevisionCurrentAction,
 } from "./actions";
 import type { SalesOrderStatus } from "./sales-order-service";
+import { ConvertOrderDialog } from "./convert-order-dialog";
 
 export function SalesOrderViewActions({
-  businessId, orderId, orderNumber, documentStatus, inventoryEnabled, hasDeliverableItems, emailDefaults, linkedInvoice,
+  businessId, orderId, orderNumber, documentStatus, inventoryEnabled, hasDeliverableItems, emailDefaults, linkedInvoice, invoicing,
 }: {
   businessId: string;
   orderId: string;
@@ -29,7 +29,10 @@ export function SalesOrderViewActions({
   inventoryEnabled: boolean;
   hasDeliverableItems: boolean;
   emailDefaults: DocumentEmailDefaults;
+  /** Shown only when the order has exactly one invoice; with more, the page lists them. */
   linkedInvoice?: { id: string; invoice_number: string };
+  /** Net of VAT, in the order's currency. */
+  invoicing: { currencyCode: string; minorUnit: number; orderedMinor: number; invoicedMinor: number; remainingMinor: number; hasInvoices: boolean };
 }) {
   const canCreate = useActionPermission("create");
   const canEdit = useActionPermission("edit");
@@ -85,7 +88,7 @@ export function SalesOrderViewActions({
         success: () => "Sales order activated",
       } : undefined}
       // Only the current, issued revision can be revised, and only while nothing is made from it yet.
-      revise={(status === "active" || status === "completed") && !linkedInvoice && canCreate ? {
+      revise={(status === "active" || status === "completed") && !invoicing.hasInvoices && canCreate ? {
         run: async () => {
           const result = await createSalesOrderRevisionAction(businessId, orderId);
           return { error: result.error, id: result.orderId };
@@ -93,22 +96,20 @@ export function SalesOrderViewActions({
         success: "New order revision created",
       } : undefined}
       makeCurrent={status === "superseded" && canEdit && canApprove ? () => makeSalesOrderRevisionCurrentAction(businessId, orderId) : undefined}
-      extraButtons={showShip ? (
-        <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
-          <Link href={`${b}/sales/delivery-notes/new?orderId=${orderId}`}>
-            <Truck className="size-4" /> Ship goods
-          </Link>
-        </Button>
+      extraButtons={showShip || (status === "active" && canCreate) ? (
+        <>
+          {showShip && (
+            <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
+              <Link href={`${b}/sales/delivery-notes/new?orderId=${orderId}`}>
+                <Truck className="size-4" /> Ship goods
+              </Link>
+            </Button>
+          )}
+          {/* An active order can take invoices until they cover it in full. */}
+          {status === "active" && canCreate && <ConvertOrderDialog businessId={businessId} orderId={orderId} {...invoicing} />}
+        </>
       ) : undefined}
       linked={linkedInvoice ? { href: `${b}/sales/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.invoice_number}`, icon: ReceiptText } : undefined}
-      convert={status === "active" && canCreate ? {
-        label: "Convert to invoice",
-        run: async () => {
-          const result = await convertSalesOrderToInvoiceAction(businessId, orderId);
-          return { error: result.error, href: result.invoiceId ? `${b}/sales/invoices/${result.invoiceId}` : undefined };
-        },
-        success: "Sales invoice created",
-      } : undefined}
     />
   );
 }

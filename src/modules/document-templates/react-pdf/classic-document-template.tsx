@@ -122,6 +122,12 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
                 <Text style={{ fontSize: 8.5 }}>{splitDateLabel(data.dueDate).value}</Text>
               </View>
             )}
+            {data.references?.map((entry) => (
+              <View key={entry.label} style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 3 }}>
+                <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>{entry.label}:</Text>
+                <Text style={{ fontSize: 8.5 }}>{entry.value}</Text>
+              </View>
+            ))}
           </View>
         </View>
 

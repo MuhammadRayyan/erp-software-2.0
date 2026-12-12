@@ -51,6 +51,16 @@ docker exec modern-erp curl -s localhost:3000/api/health
 
 Caddy writes an access log to `/data/access.log` in the Caddy volume (rotated at 10 MB, 5 files kept); `Cookie` and `Authorization` headers are redacted.
 
+## Partial invoicing of sales orders (business schema v75)
+
+v75 adds `sales_invoice_lines.sales_order_line_id`, `delivery_notes.sales_order_id` and `sales_orders.completed_by_invoicing`, with indexes, and changes existing data:
+
+- Delivery notes made from an order (their reference was the order number) are linked to the order, and the reference is replaced by the order's customer PO (or cleared).
+- Sales order references that are only the quote number, and invoice references that are only the linked order's or quote's number (or "Order …" / "Quote …"), are cleared; an invoice takes its order's customer PO instead.
+- Completed orders with a live invoice are marked completed by invoicing; those whose invoices (net of VAT) are less than the order are set back to active. An order closed by hand while partly invoiced cannot be told apart and is reopened too; close it again.
+
+Rolling the image back past v75 needs the pre-deploy backup (older images refuse a newer business schema).
+
 ## Optional fields as tick boxes (business schema v74)
 
 v74 adds one column, `business_accounting_settings.optional_fields_as_tick_boxes` (`INTEGER NOT NULL DEFAULT 1`), so every business starts with the Manager-style tick-box fields. Additive and instant. Rolling the image back past v74 needs the pre-deploy backup (older images refuse a newer business schema).

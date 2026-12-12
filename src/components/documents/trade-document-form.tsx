@@ -60,6 +60,8 @@ export type TradeDocumentFormConfig = {
   /** Orders can link the quote they came from. */
   sourceQuoteField?: "salesQuoteId" | "purchaseQuoteId";
   sourceQuoteLabel?: string;
+  /** Label of the reference field ("Reference" unless set: the customer's own number on sales documents). */
+  referenceLabel?: string;
 };
 
 export type TradeDocumentParty = { id: string; name: string; defaultCurrencyCode: string | null };
@@ -328,7 +330,8 @@ export function TradeDocumentForm({
                       const quote = sourceQuotes?.find((entry) => entry.id === next);
                       if (quote) {
                         if (!getValues(partyField)) setValue(partyField, quote.partyId);
-                        if (!getValues("reference")) setValue("reference", `Quote ${quote.quoteNumber}`);
+                        // A purchase order's reference may carry the quote number; a sales order's is the customer's PO.
+                        if (config.direction === "purchases" && !getValues("reference")) setValue("reference", `Quote ${quote.quoteNumber}`);
                       }
                     }}
                     allowClear
@@ -377,7 +380,7 @@ export function TradeDocumentForm({
           </div>
 
           <div className={quoteField ? "space-y-1.5" : "space-y-1.5 md:col-span-2"}>
-            <Label htmlFor="reference">Reference</Label>
+            <Label htmlFor="reference">{config.referenceLabel ?? "Reference"}</Label>
             <Input id="reference" {...register("reference")} />
           </div>
 

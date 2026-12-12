@@ -170,6 +170,12 @@ export function DocumentPaperSheet({
                   <span className="font-medium text-slate-800">{data.dueDate}</span>
                 </p>
               )}
+              {data.references?.map((entry) => (
+                <p key={entry.label} className="break-words">
+                  <span className="text-slate-400">{entry.label}: </span>
+                  <span className="font-medium text-slate-800">{entry.value}</span>
+                </p>
+              ))}
             </div>
           </div>
         </div>

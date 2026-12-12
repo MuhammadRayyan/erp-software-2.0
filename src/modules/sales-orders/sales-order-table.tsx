@@ -30,6 +30,7 @@ const CONFIG: TradeDocumentTableConfig = {
   excludedFromTotal: ["cancelled", "superseded"],
   totalLabel: "Total order value",
   countMetric: { label: "Active orders", statuses: ["active", "draft"] },
+  invoicingColumn: true,
 };
 
 export function SalesOrderTable({
@@ -50,6 +51,7 @@ export function SalesOrderTable({
     currency_code: string;
     currency_minor_unit: number;
     documentStatus: SalesOrderStatus;
+    invoicing_status?: string;
     projectIds: string[];
     projectNames: string[];
   }[];
@@ -69,6 +71,7 @@ export function SalesOrderTable({
         currencyCode: order.currency_code,
         currencyMinorUnit: order.currency_minor_unit,
         status: order.documentStatus,
+        invoicingStatus: order.invoicing_status,
         projectIds: order.projectIds,
         projectNames: order.projectNames,
       })),

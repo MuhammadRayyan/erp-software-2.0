@@ -141,6 +141,12 @@ export function buildDocumentTemplateData(
     customFields?: Array<{ name: string; value: string }>;
   }> = [];
   let customFields: { name: string; value: string }[] = [];
+  // The customer's own numbers and our linked documents, printed under the dates.
+  const references: { label: string; value: string }[] = [];
+  const addReference = (label: string, value: unknown) => {
+    const text = typeof value === "string" ? value.trim() : "";
+    if (text) references.push({ label, value: text });
+  };
   let snapshotSellerName: string | undefined = undefined;
   let snapshotSellerAddress: string | undefined = undefined;
   let snapshotSellerTrn: string | undefined = undefined;
@@ -173,6 +179,8 @@ export function buildDocumentTemplateData(
     docSubject = record.invoice.subject || undefined;
     dateLabel = formatDate(record.invoice.invoiceDate);
     dueLabel = `Due: ${formatDate(record.invoice.dueDate)}`;
+    addReference("PO no.", record.invoice.reference);
+    addReference("Order no.", record.linkedOrder?.order_number);
     if (currency !== baseCurrency) {
       foreignDetail = `Rate: 1 ${currency} = ${record.invoice.exchangeRateToBase} ${baseCurrency} (${record.invoice.exchangeRateSource}, ${record.invoice.exchangeRateDate}) • Base Total: ${formatMoney(record.invoice.baseTotalMinor, baseCurrency)} • Base VAT: ${formatMoney(record.invoice.baseTaxMinor, baseCurrency)}`;
     }
@@ -400,6 +408,7 @@ export function buildDocumentTemplateData(
     docSubject = record.quote.subject || undefined;
     dateLabel = formatDate(record.quote.quoteDate);
     dueLabel = record.quote.expiryDate ? `Valid Until: ${formatDate(record.quote.expiryDate)}` : undefined;
+    addReference("Your ref.", record.quote.reference);
     if (currency !== baseCurrency) {
       foreignDetail = `Rate: 1 ${currency} = ${record.quote.exchangeRateToBase} ${baseCurrency} • Base Total: ${formatMoney(record.quote.baseTotalMinor, baseCurrency)}`;
     }
@@ -445,6 +454,7 @@ export function buildDocumentTemplateData(
     docSubject = record.order.subject || undefined;
     dateLabel = formatDate(record.order.orderDate);
     dueLabel = record.order.deliveryDate ? `Delivery Date: ${formatDate(record.order.deliveryDate)}` : undefined;
+    addReference("PO no.", record.order.reference);
     if (currency !== baseCurrency) {
       foreignDetail = `Rate: 1 ${currency} = ${record.order.exchangeRateToBase} ${baseCurrency} • Base Total: ${formatMoney(record.order.baseTotalMinor, baseCurrency)}`;
     }
@@ -544,6 +554,9 @@ export function buildDocumentTemplateData(
     partyHref = (record.delivery as any).customer_id ? `/b/${businessId}/customers/${(record.delivery as any).customer_id}` : undefined;
     dateLabel = formatDate(String(record.delivery.date));
     dueLabel = `Location: ${String(record.delivery.location_code)} - ${String(record.delivery.location_name)}`;
+    addReference("PO no.", record.delivery.reference);
+    addReference("Order no.", record.delivery.order_number);
+    addReference("Invoice no.", record.delivery.invoice_number);
     docNotes = (record.delivery as any).notes || undefined;
     taxMinor = 0;
     totalMinor = record.lines.reduce((sum, line) => sum + Number(line.value_minor), 0);
@@ -762,6 +775,7 @@ export function buildDocumentTemplateData(
     invoiceDate: dateLabel,
     dueDate: dueLabel,
     revisedDate: revisionDates ? formatDate(revisionDates.revisedDate) : undefined,
+    references: references.length ? references : undefined,
     lines: rows,
     subtotal: formatMoney(subtotalMinor + (documentDiscount?.netMinor ?? 0), currency),
     ...(documentDiscount

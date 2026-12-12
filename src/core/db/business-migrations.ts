@@ -384,8 +384,84 @@ export const businessMigrations = [
       }
     },
   },
+  {
+    version: 75,
+    name: "partial_order_invoicing_and_customer_references",
+    up: migratePartialOrderInvoicing,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
+
+function addColumnIfMissing(sqlite: Database.Database, table: string, column: string, definition: string) {
+  const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!columns.some((entry) => entry.name === column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+
+/**
+ * v75: an order can be invoiced in parts.
+ *  - Invoice lines point at the order line they invoice; invoices and delivery
+ *    notes get an index / link to their order (delivery notes were tied to an
+ *    order only by carrying its number as their reference).
+ *  - Sales orders remember whether they were completed by their invoices, so
+ *    voiding or editing an invoice can reopen them (an order closed by hand stays closed).
+ *  - The reference fields become the customer's own numbers (quote: their
+ *    reference; order, invoice, delivery note: their PO number). Copies of our
+ *    own quote or order number that conversions used to put there are removed;
+ *    the order's customer PO is carried to its invoices and delivery notes.
+ *  - Orders that one partial invoice marked completed are open again.
+ */
+export function migratePartialOrderInvoicing(sqlite: Database.Database) {
+  addColumnIfMissing(sqlite, "sales_invoice_lines", "sales_order_line_id", "TEXT");
+  addColumnIfMissing(sqlite, "delivery_notes", "sales_order_id", "TEXT");
+  addColumnIfMissing(sqlite, "sales_orders", "completed_by_invoicing", "INTEGER DEFAULT 0 NOT NULL");
+  sqlite.exec("CREATE INDEX IF NOT EXISTS sales_invoice_lines_order_line_idx ON sales_invoice_lines (sales_order_line_id) WHERE sales_order_line_id IS NOT NULL");
+  sqlite.exec("CREATE INDEX IF NOT EXISTS sales_invoices_sales_order_idx ON sales_invoices (sales_order_id) WHERE sales_order_id IS NOT NULL");
+  sqlite.exec("CREATE INDEX IF NOT EXISTS delivery_note_sales_order_idx ON delivery_notes (sales_order_id) WHERE sales_order_id IS NOT NULL");
+
+  // Delivery notes made from an order carried its number (any revision of it) as their reference.
+  sqlite.exec(`UPDATE delivery_notes SET sales_order_id = (
+      SELECT so.id FROM sales_orders so
+      WHERE so.customer_id = delivery_notes.customer_id AND so.order_number = delivery_notes.reference
+      LIMIT 1)
+    WHERE sales_order_id IS NULL AND sales_invoice_id IS NULL AND reference IS NOT NULL
+      AND EXISTS (SELECT 1 FROM sales_orders so WHERE so.customer_id = delivery_notes.customer_id AND so.order_number = delivery_notes.reference)`);
+
+  // Orders: a reference that is only the quote's number (or "Quote SQ-…").
+  sqlite.exec(`UPDATE sales_orders SET reference = NULL
+    WHERE reference IS NOT NULL AND sales_quote_id IS NOT NULL
+      AND EXISTS (SELECT 1 FROM sales_quotes sq WHERE sq.id = sales_orders.sales_quote_id
+        AND (TRIM(sales_orders.reference) = sq.quote_number OR TRIM(sales_orders.reference) = 'Quote ' || sq.quote_number))`);
+  // Invoices: a reference that is only the linked order's or quote's number; the order's customer PO takes its place.
+  // An invoice submitted as an e-invoice keeps its reference as it was sent (and its lock trigger refuses the change).
+  sqlite.exec(`UPDATE sales_invoices SET reference = (
+      SELECT NULLIF(TRIM(so.reference), '') FROM sales_orders so WHERE so.id = sales_invoices.sales_order_id)
+    WHERE reference IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM einvoice_documents d WHERE d.source_type = 'sales_invoice' AND d.source_id = sales_invoices.id
+        AND d.status IN ('Submitting', 'Submitted', 'Accepted'))
+      AND (
+      EXISTS (SELECT 1 FROM sales_orders so WHERE so.id = sales_invoices.sales_order_id
+        AND (TRIM(sales_invoices.reference) = so.order_number OR TRIM(sales_invoices.reference) = 'Order ' || so.order_number))
+      OR EXISTS (SELECT 1 FROM sales_quotes sq WHERE sq.id = sales_invoices.quote_id
+        AND (TRIM(sales_invoices.reference) = sq.quote_number OR TRIM(sales_invoices.reference) = 'Quote ' || sq.quote_number)))`);
+  // Delivery notes: the order number that was their link; the order's customer PO takes its place.
+  sqlite.exec(`UPDATE delivery_notes SET reference = (
+      SELECT NULLIF(TRIM(so.reference), '') FROM sales_orders so WHERE so.id = delivery_notes.sales_order_id)
+    WHERE sales_order_id IS NOT NULL
+      AND EXISTS (SELECT 1 FROM sales_orders so WHERE so.id = delivery_notes.sales_order_id AND TRIM(delivery_notes.reference) = so.order_number)`);
+
+  // Completed orders with a live invoice were completed by invoicing. The
+  // invoices made before v75 carry no line links, so they cover the order
+  // by their amount (net of VAT, in the order's currency).
+  sqlite.exec(`UPDATE sales_orders SET completed_by_invoicing = 1
+    WHERE document_status = 'completed'
+      AND EXISTS (SELECT 1 FROM sales_invoices si WHERE si.sales_order_id = sales_orders.id AND si.document_status <> 'void')`);
+  sqlite.exec(`UPDATE sales_orders SET document_status = 'active', completed_by_invoicing = 0
+    WHERE completed_by_invoicing = 1 AND subtotal_minor > 0
+      AND (SELECT COALESCE(SUM(CASE WHEN si.currency_code = sales_orders.currency_code THEN si.subtotal_minor
+            WHEN sales_orders.base_subtotal_minor <> 0 THEN si.base_subtotal_minor * 1.0 * sales_orders.subtotal_minor / sales_orders.base_subtotal_minor
+            ELSE 0 END), 0)
+        FROM sales_invoices si WHERE si.sales_order_id = sales_orders.id AND si.document_status <> 'void') < subtotal_minor`);
+}
 
 function hasUserTables(sqlite: Database.Database) {
   return Boolean(sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1").get());

@@ -1,13 +1,9 @@
-import type Database from "better-sqlite3";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { getCurrencyMinorUnit } from "@/core/format";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
-import { getCurrency } from "@/modules/currency/currency";
 import type { InventoryDocumentIntent } from "@/modules/inventory/inventory-document";
 import { inventoryErrorMessage } from "@/modules/inventory/inventory-error";
-import type { PricedLineInput } from "./document-prefill";
 
 /**
  * Helpers shared by the server actions of the trade, stock and settlement
@@ -101,62 +97,7 @@ export function savedDocumentNotice(status: string | null | undefined, notices: 
   return status === "posted" ? notices.posted : notices.draft;
 }
 
-/** The currency's configured minor unit, falling back to the built-in table. */
-export function documentCurrencyMinorUnit(sqlite: Database.Database, currencyCode: string) {
-  try {
-    return getCurrency(sqlite, currencyCode, false).minor_unit;
-  } catch {
-    return getCurrencyMinorUnit(currencyCode);
-  }
-}
-
-/**
- * The ledger account a new invoice line starts with when it comes from a quote
- * or order (which store none): the business default from Accounting settings.
- * Item lines post to the item's own account whatever this is.
- */
-export function defaultInvoiceLineAccountId(sqlite: Database.Database, direction: "sales" | "purchases", formDefaultAccountId?: string | null) {
-  // The invoice form's own default (Form defaults) wins when it is still an active account of the right type.
-  if (formDefaultAccountId) {
-    const chosen = sqlite.prepare("SELECT id FROM accounts WHERE id = ? AND type = ? AND is_active = 1")
-      .get(formDefaultAccountId, direction === "sales" ? "income" : "expense") as { id: string } | undefined;
-    if (chosen) return chosen.id;
-  }
-  const row = sqlite.prepare(`
-    SELECT a.id FROM business_accounting_settings s
-    JOIN accounts a ON a.id = s.${direction === "sales" ? "default_sales_account_id" : "default_purchase_expense_account_id"}
-    WHERE s.id = 'default' AND a.is_active = 1
-  `).get() as { id: string } | undefined;
-  if (row) return row.id;
-  const first = sqlite.prepare("SELECT id FROM accounts WHERE type = ? AND is_active = 1 ORDER BY name LIMIT 1")
-    .get(direction === "sales" ? "income" : "expense") as { id: string } | undefined;
-  return first?.id ?? "";
-}
-
-/** Stored lines → form input lines: see document-prefill.ts. */
-export { pricedLinesToInput } from "./document-prefill";
-
-/** Invoice lines from an order: every line starts on the given account (item lines post to the item's). */
-export function withLineAccount<Field extends "salesAccountId" | "expenseAccountId">(
-  lines: PricedLineInput[],
-  field: Field,
-  accountId: string,
-) {
-  return lines.map((line) => ({ ...line, [field]: accountId })) as (PricedLineInput & Record<Field, string>)[];
-}
-
-/** Exchange-rate fields of a stored header as form input. */
-export function exchangeRateToInput(
-  header: { currencyCode: string; exchangeRateToBase: string | number; exchangeRateDate: string | null; exchangeRateSource: string | null },
-  fallbackSource: "Manual" | "Base",
-) {
-  return {
-    currencyCode: header.currencyCode,
-    exchangeRateToBase: String(header.exchangeRateToBase),
-    exchangeRateDate: header.exchangeRateDate || "",
-    exchangeRateSource: (header.exchangeRateSource || fallbackSource) as "Manual" | "CBUAE" | "Base",
-  };
-}
+export { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, exchangeRateToInput, pricedLinesToInput, withLineAccount } from "./document-input-helpers";
 
 type StockActionTarget<Schema extends z.ZodType> = {
   /** Lower-case name used in messages, e.g. "goods receipt". */

@@ -39,6 +39,8 @@ export interface DocumentTemplateData {
   dueDate?: string;
   /** On a revision: this revision's date (invoiceDate is then the original's). */
   revisedDate?: string;
+  /** Printed under the dates: the customer's PO number, our order number… (empty values left out). */
+  references?: Array<{ label: string; value: string }>;
   customerLabel?: string;
   customerName: string;
   partyHref?: string;

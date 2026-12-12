@@ -181,6 +181,8 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
   headerColumns: (data) => ({
     customer_id: data.customerId,
     sales_invoice_id: data.salesInvoiceId || null,
+    // An invoice's delivery counts towards the order through the invoice.
+    sales_order_id: data.salesInvoiceId ? null : data.salesOrderId || null,
     date: data.date,
     location_id: data.locationId,
     reference: data.reference || null,
@@ -190,6 +192,10 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
   validateHeader(sqlite, data) {
     const customer = sqlite.prepare("SELECT id FROM customers WHERE id = ?").get(data.customerId);
     if (!customer) throw new Error("Choose a customer.");
+    if (data.salesOrderId && !data.salesInvoiceId) {
+      const order = sqlite.prepare("SELECT customer_id, document_status FROM sales_orders WHERE id = ?").get(data.salesOrderId) as { customer_id: string; document_status: string } | undefined;
+      if (!order || order.customer_id !== data.customerId) throw new Error("The sales order belongs to another customer.");
+    }
     const location = sqlite
       .prepare("SELECT id FROM inventory_locations WHERE id = ? AND is_active = 1")
       .get(data.locationId);
@@ -262,11 +268,12 @@ export function getDeliveryNote(businessId: string, userId: string, deliveryId: 
   const { sqlite } = getBusinessDb(businessId, userId);
   const delivery = sqlite.prepare(`
     SELECT dn.*, c.name AS customer_name, l.code AS location_code, l.name AS location_name,
-      si.invoice_number
+      si.invoice_number, so.order_number
     FROM delivery_notes dn
     INNER JOIN customers c ON c.id = dn.customer_id
     INNER JOIN inventory_locations l ON l.id = dn.location_id
     LEFT JOIN sales_invoices si ON si.id = dn.sales_invoice_id
+    LEFT JOIN sales_orders so ON so.id = dn.sales_order_id
     WHERE dn.id = ?
   `).get(deliveryId) as (Record<string, unknown> & { notes: string | null }) | undefined;
   if (!delivery) return null;
@@ -315,6 +322,7 @@ export function deliveryNoteToInput(
   return {
     customerId: String(delivery.customer_id),
     salesInvoiceId: String(delivery.sales_invoice_id ?? ""),
+    salesOrderId: String(delivery.sales_order_id ?? ""),
     date: String(delivery.date),
     locationId: String(delivery.location_id),
     reference: String(delivery.reference ?? ""),

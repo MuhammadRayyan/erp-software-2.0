@@ -106,7 +106,8 @@ export async function convertSalesQuoteToOrderAction(businessId: string, quoteId
       ...documentSectionsInputOf(quote),
       date: getBusinessTodayIso(),
       expectedDate: "",
-      reference: quote.quoteNumber,
+      // The customer's PO number comes with their order; the quote is linked as the order's quote.
+      reference: "",
       salesQuoteId: quoteId,
       // Notes from before sections (v60) still print; carried over as a purchase quote's are.
       notes: quote.notes || "",

@@ -197,8 +197,8 @@ export function DeliveryNoteForm({
               )}
             />
           </FormRevealField>
-          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}>
-            <Input id="reference" aria-label="Reference" {...register("reference")} />
+          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Customer PO no." contentClassName={FIELD_WIDTH.md}>
+            <Input id="reference" aria-label="Customer PO no." {...register("reference")} />
           </FormRevealField>
           <div className="space-y-1.5 md:col-span-3">
             <Label htmlFor="notes">

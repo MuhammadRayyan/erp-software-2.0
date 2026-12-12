@@ -33,24 +33,26 @@ const invoiceInput = (extra: Record<string, unknown> = {}) =>
   ({ customerId, invoiceDate: "2026-12-02", dueDate: "2026-12-30", currencyCode: "AED", lines: [{ description: "Work", quantity: "1", unitPrice: "100", salesAccountId: incomeAccount, taxCodeId: salesTax }], ...extra }) as never;
 const order = (id: string) => orders.getSalesOrder(businessId, userId, id)!;
 
-test("an invoice referencing a revised order links to the current revision, never a superseded, cancelled or draft one", () => {
+test("an invoice links only to the current, active revision of an order, and never from its reference text", () => {
   const original = orders.saveSalesOrder(businessId, userId, orderInput(), "issue");
   const base = order(original).order.orderNumber;
   const r1 = orders.createSalesOrderRevision(businessId, userId, original);
   orders.issueSalesOrder(businessId, userId, r1);
   assert.equal(order(original).order.documentStatus, "superseded");
 
+  // The reference is the customer's PO number: an order number typed there links nothing (v75).
   const byBase = invoices.createInvoice(businessId, userId, invoiceInput({ reference: base }), "draft");
-  assert.equal(invoices.getInvoice(businessId, userId, byBase)!.invoice.salesOrderId, r1, "the old number resolves to its current revision");
+  assert.equal(invoices.getInvoice(businessId, userId, byBase)!.invoice.salesOrderId, null);
   invoices.deleteInvoice(businessId, userId, byBase);
 
+  assert.throws(() => invoices.createInvoice(businessId, userId, invoiceInput({ salesOrderId: original }), "draft"), /replaced by a newer revision/);
   const cancelled = orders.saveSalesOrder(businessId, userId, orderInput(), "issue");
   orders.cancelSalesOrder(businessId, userId, cancelled);
+  assert.throws(() => invoices.createInvoice(businessId, userId, invoiceInput({ salesOrderId: cancelled }), "draft"), /completed or cancelled/);
   const draft = orders.saveSalesOrder(businessId, userId, orderInput(), "draft");
-  for (const reference of [order(cancelled).order.orderNumber, order(draft).order.orderNumber]) {
-    const invoiceId = invoices.createInvoice(businessId, userId, invoiceInput({ reference }), "draft");
-    assert.equal(invoices.getInvoice(businessId, userId, invoiceId)!.invoice.salesOrderId, null, `${reference} is not linked`);
-  }
+  assert.throws(() => invoices.createInvoice(businessId, userId, invoiceInput({ salesOrderId: draft }), "draft"), /is a draft/);
+  const current = invoices.createInvoice(businessId, userId, invoiceInput({ salesOrderId: r1 }), "draft");
+  assert.equal(invoices.getInvoice(businessId, userId, current)!.invoice.salesOrderId, r1);
 });
 
 test("a voided invoice no longer counts against its order", () => {
@@ -96,7 +98,7 @@ test("an order's delivered quantity comes from posted delivery notes made from i
   assert.deepEqual([itemLine().receivedMicros, itemLine().remainingMicros], [0, ordered]);
 
   saveDeliveryNote(businessId, userId, {
-    customerId, salesInvoiceId: "", date: getBusinessTodayIso(), locationId: location, reference: order(orderId).order.orderNumber, projectId: "", notes: "",
+    customerId, salesInvoiceId: "", salesOrderId: orderId, date: getBusinessTodayIso(), locationId: location, reference: "", projectId: "", notes: "",
     lines: [{ itemId: item.id, description: item.name, quantity: "2", projectId: "", salesInvoiceLineId: "" }],
   }, "post");
   assert.deepEqual([itemLine().receivedMicros, itemLine().remainingMicros], [(ordered * 2) / 5, (ordered * 3) / 5]);

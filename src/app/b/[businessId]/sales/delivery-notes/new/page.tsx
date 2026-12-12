@@ -13,6 +13,7 @@ import { listInvoices } from "@/modules/sales-invoices/invoice-service";
 import { getSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessTodayIso } from "@/core/format";
+import { getBusinessDb } from "@/core/db/business";
 
 export default async function NewDeliveryNotePage({
   params,
@@ -80,7 +81,10 @@ export default async function NewDeliveryNotePage({
   const projectId = String(
     firstSource?.header_project_id ?? sourceOrder?.order.projectId ?? ""
   );
-  const reference = sourceInvoice?.invoiceNumber ?? sourceOrder?.order.orderNumber ?? "";
+  // The customer's PO number (the invoice or order itself is linked, not copied here).
+  const reference = query.invoiceId
+    ? ((getBusinessDb(businessId, user.id).sqlite.prepare("SELECT reference FROM sales_invoices WHERE id = ?").get(query.invoiceId) as { reference: string | null } | undefined)?.reference ?? "")
+    : sourceOrder?.order.reference ?? "";
 
   const backHref = query.invoiceId
     ? `/b/${businessId}/sales/invoices/${query.invoiceId}`
@@ -107,6 +111,7 @@ export default async function NewDeliveryNotePage({
         initial={{
           customerId,
           salesInvoiceId: query.invoiceId ?? "",
+          salesOrderId: !query.invoiceId && sourceOrder ? sourceOrder.order.id : "",
           date: getBusinessTodayIso(),
           locationId: defaultLocation?.id ?? "",
           reference,

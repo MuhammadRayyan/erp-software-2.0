@@ -7,23 +7,20 @@ import { copyDocumentTemplate } from "@/modules/document-templates/template-serv
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { salesOrderInputSchema } from "./sales-order-input";
-import { cancelSalesOrder, closeSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, type SalesOrderIntent } from "./sales-order-service";
-import { createInvoice } from "@/modules/sales-invoices/invoice-service";
+import { createInvoiceFromSalesOrder, cancelSalesOrder, closeSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, type SalesOrderIntent } from "./sales-order-service";
 import { getBusinessDb } from "@/core/db/business";
-import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
-import { addDaysIso } from "@/core/dates";
 import {
   actionErrorMessage,
   documentCurrencyMinorUnit,
   exchangeRateToInput,
   pricedLinesToInput,
-  withLineAccount,
-  defaultInvoiceLineAccountId,
   revalidateDocumentPaths,
 } from "@/modules/documents/engine/document-action-helpers";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import type { OrderInvoiceChoice } from "./order-invoicing";
+import { OrderInvoicingError } from "./order-invoicing-math";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export type SalesOrderActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
@@ -77,49 +74,22 @@ export async function deleteSalesOrderAction(businessId: string, orderId: string
 }
 
 
-export async function convertSalesOrderToInvoiceAction(businessId: string, orderId: string) {
+/**
+ * Creates a draft invoice for all that is left of an order, a percentage of
+ * it, or an amount (net of VAT). The order stays open until its invoices
+ * cover it in full.
+ */
+export async function convertSalesOrderToInvoiceAction(businessId: string, orderId: string, choice: OrderInvoiceChoice = { mode: "remaining" }) {
   try {
     const { user } = await requirePermission(businessId, "sales", "create");
-    const orderData = getSalesOrder(businessId, user.id, orderId);
-    if (!orderData) return { error: "Order not found." };
-    if (orderData.order.documentStatus !== "active") {
-      return { error: "Only active orders can be converted." };
-    }
-    if (orderData.relatedInvoices && orderData.relatedInvoices.length > 0) {
-      return { error: "This sales order has already been converted to an invoice." };
-    }
+    if (!["remaining", "percentage", "amount"].includes(choice?.mode)) return { error: "Choose how much to invoice." };
 
-    const { sqlite } = getBusinessDb(businessId, user.id);
-    const { order } = orderData;
-    const customer = sqlite.prepare("SELECT payment_terms_days FROM customers WHERE id = ?").get(order.customerId) as { payment_terms_days: number } | undefined;
-
-    const rawTerms = customer?.payment_terms_days;
-    const daysToAdd = (rawTerms !== null && rawTerms !== undefined) ? Number(rawTerms) : 30;
-    const dueDate = addDaysIso(getBusinessTodayIso(), daysToAdd);
-
-    const invoiceId = createInvoice(businessId, user.id, {
-      customerId: order.customerId,
-      projectId: order.projectId || "",
-      amountsIncludeTax: order.amountsIncludeTax,
-      ...documentDiscountInputOf(order),
-      ...documentSectionsInputOf(order),
-      invoiceDate: getBusinessTodayIso(),
-      dueDate,
-      reference: order.orderNumber,
-      salesOrderId: orderId,
-      quoteId: order.salesQuoteId ?? "",
-      notes: order.notes || "",
-      terms: order.terms || "",
-      ...exchangeRateToInput(order, "Manual"),
-      lines: withLineAccount(pricedLinesToInput(orderData.lines, order.currencyCode), "salesAccountId", defaultInvoiceLineAccountId(sqlite, "sales", getFormDefaults(businessId, user.id, "sales-invoice").defaultSalesAccountId)),
-    }, "draft");
-
-    // Automated status trigger: the invoiced order is completed.
-    sqlite.prepare("UPDATE sales_orders SET document_status = ? WHERE id = ?").run("completed", orderId);
+    const invoiceId = createInvoiceFromSalesOrder(businessId, user.id, orderId, choice);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
     revalidateDocumentPaths(`/b/${businessId}/sales/invoices`, invoiceId);
     return { invoiceId };
   } catch (error) {
+    if (error instanceof OrderInvoicingError) return { error: error.message };
     return { error: actionErrorMessage(error, "Failed to convert order to invoice.") };
   }
 }
@@ -153,7 +123,8 @@ export async function duplicateSalesOrderAction(businessId: string, orderId: str
       ...documentSectionsInputOf(order),
       date: getBusinessTodayIso(),
       expectedDate: "",
-      reference: order.salesQuoteId ? "" : (order.reference || ""),
+      // A new order comes with its own customer PO.
+      reference: "",
       salesQuoteId: "",
       notes: order.notes || "",
       terms: order.terms || "",

@@ -33,6 +33,9 @@ const STATUS_TONES: Record<string, StatusTone> = {
   queued: "info",
   superseded: "neutral",
   inactive: "neutral",
+  not_invoiced: "neutral",
+  partly_invoiced: "warning",
+  invoiced: "success",
 };
 
 const LABELS: Record<string, string> = {

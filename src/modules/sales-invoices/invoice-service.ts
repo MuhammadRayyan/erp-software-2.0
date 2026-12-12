@@ -1,5 +1,5 @@
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { findDocumentByReference, UNLINKABLE_ORDER_STATUSES, UNLINKABLE_QUOTE_STATUSES } from "@/modules/documents/engine/document-sql";
+import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
@@ -59,7 +59,7 @@ export type DocumentStatus = "draft" | "pending_approval" | "posted" | "void";
 export type PaymentStatus = "unpaid" | "partially_paid" | "paid" | "overdue";
 export type InvoiceSaveIntent = "draft" | "submit_approval" | "post";
 
-function derivePaymentStatus(
+export function derivePaymentStatus(
   documentStatus: DocumentStatus,
   totalMinor: number,
   allocatedMinor: number,
@@ -112,6 +112,8 @@ function insertLines(
   dbOrSqlite: ReturnType<typeof getBusinessDb>["db"] | ReturnType<typeof getBusinessDb>["sqlite"],
   invoiceId: string,
   lines: StoredLine[],
+  /** Order line each line invoices, by position (from `orderLineLinks`). */
+  orderLineIds: readonly (string | null)[] = [],
 ) {
   if (lines.length === 0) return;
   const db = "insert" in dbOrSqlite ? dbOrSqlite : drizzle(dbOrSqlite, { schema: businessSchema });
@@ -132,6 +134,7 @@ function insertLines(
     grossAmountMinor: line.grossAmountMinor,
     ...documentDiscountLineFields(line),
     position: line.lineIndex,
+    salesOrderLineId: orderLineIds[line.lineIndex] ?? null,
   }));
   db.insert(salesInvoiceLines).values(linesArray).run();
   assignLineUnits(db, "sales_invoice_lines", "invoice_id", invoiceId);
@@ -747,11 +750,39 @@ function quoteOfOrder(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], orderI
   return (sqlite.prepare("SELECT sales_quote_id FROM sales_orders WHERE id = ?").get(orderId) as { sales_quote_id: string | null } | undefined)?.sales_quote_id ?? null;
 }
 
-function resolveOrderAndQuoteFromReference(sqlite: any, reference?: string | null, customerId?: string | null): { orderId: string | null; quoteId: string | null } {
-  return {
-    orderId: findDocumentByReference(sqlite, reference, { table: "sales_orders", numberColumn: "order_number", partyColumn: "customer_id", partyId: customerId, rootColumn: "root_order_id", excludeStatuses: { column: "document_status", values: UNLINKABLE_ORDER_STATUSES } }),
-    quoteId: findDocumentByReference(sqlite, reference, { table: "sales_quotes", numberColumn: "quote_number", partyColumn: "customer_id", partyId: customerId, rootColumn: "root_quote_id", excludeStatuses: { column: "document_status", values: UNLINKABLE_QUOTE_STATUSES } }),
-  };
+/**
+ * Checks a new link from an invoice to a sales order: the customer's own,
+ * active (not a draft, a replaced revision, cancelled or completed) and in the
+ * invoice's currency. An invoice already on the order (being edited or posted)
+ * or the re-issue of one keeps its link whatever the order's state.
+ */
+function assertOrderLinkable(
+  sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
+  orderId: string,
+  invoice: { customerId: string; currencyCode: string; keepsLinkOf?: (string | null | undefined)[] },
+) {
+  const keeps = (invoice.keepsLinkOf ?? []).filter(Boolean) as string[];
+  if (keeps.some((id) => sqlite.prepare("SELECT 1 FROM sales_invoices WHERE id = ? AND sales_order_id = ?").get(id, orderId))) return;
+  const order = sqlite.prepare("SELECT order_number, customer_id, currency_code, document_status FROM sales_orders WHERE id = ?").get(orderId) as
+    | { order_number: string; customer_id: string; currency_code: string; document_status: string }
+    | undefined;
+  if (!order) throw new Error("The sales order was not found.");
+  if (order.customer_id !== invoice.customerId) throw new Error(`Sales order ${order.order_number} belongs to another customer.`);
+  if (order.document_status === "completed" || order.document_status === "cancelled") throw new Error("Cannot create an invoice for a completed or cancelled sales order.");
+  if (order.document_status === "draft" || order.document_status === "pending_approval") throw new Error(`Sales order ${order.order_number} is a draft: activate it before invoicing it.`);
+  if (order.document_status === "superseded") throw new Error(`Sales order ${order.order_number} was replaced by a newer revision: invoice the current one.`);
+  if (order.currency_code !== invoice.currencyCode) throw new Error(`The invoice must be in the sales order's currency (${order.currency_code}).`);
+}
+
+/** Order line each input line invoices; a link to a line of another order (or none) is dropped. */
+function orderLineLinks(
+  sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
+  orderId: string | null,
+  inputLines: readonly { salesOrderLineId?: string }[],
+): (string | null)[] {
+  if (!orderId) return inputLines.map(() => null);
+  const valid = new Set((sqlite.prepare("SELECT id FROM sales_order_lines WHERE order_id = ?").all(orderId) as { id: string }[]).map((row) => row.id));
+  return inputLines.map((line) => (line.salesOrderLineId && valid.has(line.salesOrderLineId) ? line.salesOrderLineId : null));
 }
 
 export function createInvoice(
@@ -799,9 +830,8 @@ export function createInvoice(
   const id = randomUUID();
   const now = new Date().toISOString();
   let recordedInvoiceNumber = "";
-  const autoRefs = (!data.salesOrderId || !data.quoteId) ? resolveOrderAndQuoteFromReference(context.sqlite, data.reference, data.customerId) : { orderId: null, quoteId: null };
-  const effectiveSalesOrderId = data.salesOrderId || autoRefs.orderId || null;
-  const effectiveQuoteId = data.quoteId || quoteOfOrder(context.sqlite, effectiveSalesOrderId) || autoRefs.quoteId || null;
+  const effectiveSalesOrderId = data.salesOrderId || null;
+  const effectiveQuoteId = data.quoteId || quoteOfOrder(context.sqlite, effectiveSalesOrderId) || null;
 
   const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
   const buyer = customerSnapshot(context.sqlite, data.customerId);
@@ -869,7 +899,7 @@ export function createInvoice(
     if (isDraftReference) context.sqlite.prepare("UPDATE sales_invoices SET draft_number = ? WHERE id = ?").run(invoiceNumber, id);
     saveDocumentDiscountHeader(context.sqlite, "sales_invoices", id, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
     saveDocumentSections(context.sqlite, "sales_invoices", id, data);
-    insertLines(context.db, id, lines);
+    insertLines(context.db, id, lines, orderLineLinks(context.sqlite, effectiveSalesOrderId, data.lines));
     savePaymentInstructions(context.sqlite, id, data);
     saveLineCustomFieldValuesInTransaction(
       context.sqlite,
@@ -878,15 +908,9 @@ export function createInvoice(
     );
 
     if (effectiveSalesOrderId) {
-      const parentOrder = context.sqlite.prepare(
-        "SELECT document_status FROM sales_orders WHERE id = ?"
-      ).get(effectiveSalesOrderId) as { document_status: string } | undefined;
-      if (parentOrder && (parentOrder.document_status === "completed" || parentOrder.document_status === "cancelled")) {
-        throw new Error("Cannot create an invoice for a completed or cancelled sales order.");
-      }
-      context.sqlite.prepare(
-        "UPDATE sales_orders SET document_status = 'completed' WHERE id = ? AND document_status = 'active'"
-      ).run(effectiveSalesOrderId);
+      assertOrderLinkable(context.sqlite, effectiveSalesOrderId, { customerId: data.customerId, currencyCode: rate.currencyCode, keepsLinkOf: [options.replacesInvoiceId] });
+      // The order is completed once its invoices cover it in full.
+      syncSalesOrderInvoicing(context.sqlite, effectiveSalesOrderId);
     }
     if (effectiveQuoteId) {
       context.sqlite.prepare(
@@ -1159,9 +1183,11 @@ export function updateInvoice(
       assertDateNotLocked(context.sqlite, data.invoiceDate, "Sales invoice");
       assertVatDateUnlocked(context.sqlite, taxDate, lines.map((line) => line.taxCodeId));
     }
-    const autoRefs = (!data.salesOrderId || !data.quoteId) ? resolveOrderAndQuoteFromReference(context.sqlite, data.reference, data.customerId) : { orderId: null, quoteId: null };
-    const effectiveSalesOrderId = data.salesOrderId || autoRefs.orderId || ("salesOrderId" in input ? null : current.salesOrderId) || null;
-    const effectiveQuoteId = data.quoteId || quoteOfOrder(context.sqlite, effectiveSalesOrderId) || autoRefs.quoteId || ("quoteId" in input ? null : current.quoteId) || null;
+    const effectiveSalesOrderId = data.salesOrderId || ("salesOrderId" in input ? null : current.salesOrderId) || null;
+    const effectiveQuoteId = data.quoteId || quoteOfOrder(context.sqlite, effectiveSalesOrderId) || ("quoteId" in input ? null : current.quoteId) || null;
+    if (effectiveSalesOrderId) {
+      assertOrderLinkable(context.sqlite, effectiveSalesOrderId, { customerId: data.customerId, currencyCode: rate.currencyCode, keepsLinkOf: [invoiceId, current.replacesInvoiceId] });
+    }
 
     const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
     const buyer = customerSnapshot(context.sqlite, data.customerId);
@@ -1229,7 +1255,7 @@ export function updateInvoice(
     context.sqlite.prepare("DELETE FROM sales_invoice_lines WHERE invoice_id = ?").run(invoiceId);
     saveDocumentDiscountHeader(context.sqlite, "sales_invoices", invoiceId, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
     saveDocumentSections(context.sqlite, "sales_invoices", invoiceId, data);
-    insertLines(context.db, invoiceId, lines);
+    insertLines(context.db, invoiceId, lines, orderLineLinks(context.sqlite, effectiveSalesOrderId, data.lines));
     context.sqlite.prepare("UPDATE sales_invoices SET calculation_version = ? WHERE id = ?").run(calculationVersion, invoiceId);
     // Callers that rebuild the input without payment fields keep the stored ones.
     if ("paymentMeansCode" in input || "paymentBankAccountId" in input) savePaymentInstructions(context.sqlite, invoiceId, data);
@@ -1240,11 +1266,9 @@ export function updateInvoice(
       oldLineIds,
     );
 
-    if (effectiveSalesOrderId) {
-      context.sqlite.prepare(
-        "UPDATE sales_orders SET document_status = 'completed' WHERE id = ? AND document_status = 'active'"
-      ).run(effectiveSalesOrderId);
-    }
+    // Both the order it is on now and the one it left follow the change.
+    syncSalesOrderInvoicing(context.sqlite, effectiveSalesOrderId);
+    if (current.salesOrderId && current.salesOrderId !== effectiveSalesOrderId) syncSalesOrderInvoicing(context.sqlite, current.salesOrderId);
     if (effectiveQuoteId) {
       context.sqlite.prepare(
         "UPDATE sales_quotes SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'"
@@ -1388,16 +1412,8 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "delete");
     context.db.delete(salesInvoices).where(eq(salesInvoices.id, invoiceId)).run();
 
-    if (invoice.salesOrderId) {
-      const remainingCount = context.sqlite.prepare(
-        "SELECT COUNT(*) as c FROM sales_invoices WHERE sales_order_id = ? AND id != ? AND document_status != 'void'"
-      ).get(invoice.salesOrderId, invoiceId) as { c: number };
-      if (remainingCount.c === 0) {
-        context.sqlite.prepare(
-          "UPDATE sales_orders SET document_status = 'active' WHERE id = ? AND document_status = 'completed'"
-        ).run(invoice.salesOrderId);
-      }
-    }
+    // The order reopens when what is left no longer covers it.
+    syncSalesOrderInvoicing(context.sqlite, invoice.salesOrderId);
     if (invoice.quoteId) {
       const remainingCount = context.sqlite.prepare(
         "SELECT COUNT(*) as c FROM sales_invoices WHERE quote_id = ? AND id != ? AND document_status != 'void'"
@@ -1441,13 +1457,9 @@ export function duplicateInvoice(
   const rawTerms = (record.customer as any)?.paymentTermsDays;
   const dueDays = (rawTerms !== null && rawTerms !== undefined) ? Number(rawTerms) : 30;
   const dueDate = addDaysIso(getBusinessTodayIso(), dueDays);
-  // A reference that is just an order or quote number would link the copy to
-  // that order or quote again on save; the copy starts unlinked instead.
-  const referenceLinks = resolveOrderAndQuoteFromReference(context.sqlite, record.invoice.reference, record.invoice.customerId);
-  const dropReference = options.links
-    ? Boolean(referenceLinks.orderId && referenceLinks.orderId !== options.links.salesOrderId)
-    : Boolean(referenceLinks.orderId || referenceLinks.quoteId);
-  const reference = dropReference ? "" : record.invoice.reference ?? "";
+  // The customer's PO number carries over; the order link only on a re-issue.
+  const reference = record.invoice.reference ?? "";
+  const keepOrderLines = Boolean(options.links?.salesOrderId && options.links.salesOrderId === record.invoice.salesOrderId);
 
   return createInvoice(
     businessId,
@@ -1483,6 +1495,7 @@ export function duplicateInvoice(
         taxCodeId: line.taxCodeId,
         projectId: line.projectId ?? "",
         customFields: line.customFields ?? {},
+        salesOrderLineId: keepOrderLines ? line.salesOrderLineId ?? "" : "",
       })),
     },
     "draft",
@@ -1526,16 +1539,8 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
       .run(now, options.reason?.trim() || null, now, invoiceId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId });
 
-    if (invoice.salesOrderId) {
-      const remainingCount = context.sqlite.prepare(
-        "SELECT COUNT(*) as c FROM sales_invoices WHERE sales_order_id = ? AND id != ? AND document_status != 'void'"
-      ).get(invoice.salesOrderId, invoiceId) as { c: number };
-      if (remainingCount.c === 0) {
-        context.sqlite.prepare(
-          "UPDATE sales_orders SET document_status = 'active' WHERE id = ? AND document_status = 'completed'"
-        ).run(invoice.salesOrderId);
-      }
-    }
+    // The order reopens when what is left no longer covers it.
+    syncSalesOrderInvoicing(context.sqlite, invoice.salesOrderId);
     if (invoice.quoteId) {
       const remainingCount = context.sqlite.prepare(
         "SELECT COUNT(*) as c FROM sales_invoices WHERE quote_id = ? AND id != ? AND document_status != 'void'"
@@ -1599,6 +1604,7 @@ function buildInvoiceInputFromRecord(
       taxCodeId: line.taxCodeId,
       projectId: line.projectId ?? "",
       customFields: line.customFields ?? {},
+      salesOrderLineId: line.salesOrderLineId ?? "",
     })),
   };
 }

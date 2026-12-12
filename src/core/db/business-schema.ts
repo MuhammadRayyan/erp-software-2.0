@@ -600,6 +600,7 @@ export const salesInvoices = sqliteTable(
     index("sales_invoice_customer_status_idx").on(table.customerId, table.documentStatus),
     index("sales_invoice_currency_idx").on(table.currencyCode, table.documentStatus),
     index("sales_invoices_quote_idx").on(table.quoteId).where(sql`${table.quoteId} IS NOT NULL`),
+    index("sales_invoices_sales_order_idx").on(table.salesOrderId).where(sql`${table.salesOrderId} IS NOT NULL`),
     index("sales_invoices_replaces_idx").on(table.replacesInvoiceId).where(sql`${table.replacesInvoiceId} IS NOT NULL`),
   ],
 );
@@ -633,9 +634,12 @@ export const salesInvoiceLines = sqliteTable(
     discountValue: text("discount_value").notNull().default("0"),
     /** Unit of measure (IBT-130): the item's unit, or the default unit for free-text lines. */
     unitId: text("unit_id").references(() => unitsOfMeasure.id),
+    /** The sales order line this line invoices (all or part of); null for lines not from the order (extra work). */
+    salesOrderLineId: text("sales_order_line_id"),
   },
   (table) => [
     index("sales_invoice_lines_invoice_idx").on(table.invoiceId),
+    index("sales_invoice_lines_order_line_idx").on(table.salesOrderLineId).where(sql`${table.salesOrderLineId} IS NOT NULL`),
     index("sales_invoice_lines_project_idx").on(table.projectId),
     index("sales_invoice_lines_item_idx").on(table.itemId),
   ],
@@ -1209,6 +1213,8 @@ export const deliveryNotes = sqliteTable(
     deliveryNumber: text("delivery_number").notNull(),
     customerId: text("customer_id").notNull().references(() => customers.id),
     salesInvoiceId: text("sales_invoice_id").references(() => salesInvoices.id),
+    /** The sales order the goods were shipped against, when made from the order itself. */
+    salesOrderId: text("sales_order_id"),
     date: text("date").notNull(),
     locationId: text("location_id").notNull().references(() => inventoryLocations.id),
     reference: text("reference"),
@@ -1225,6 +1231,7 @@ export const deliveryNotes = sqliteTable(
     unique("delivery_note_number_idx").on(table.deliveryNumber),
     index("delivery_note_customer_idx").on(table.customerId),
     index("delivery_note_invoice_idx").on(table.salesInvoiceId),
+    index("delivery_note_sales_order_idx").on(table.salesOrderId).where(sql`${table.salesOrderId} IS NOT NULL`),
     index("delivery_note_status_date_idx").on(table.documentStatus, table.date),
   ],
 );
@@ -2326,6 +2333,8 @@ export const salesOrders = sqliteTable(
     supersededFromStatus: text("superseded_from_status"),
     /** Revision that was current when this revision was created (restored when this draft is deleted). */
     previousRevisionId: text("previous_revision_id"),
+    /** Completed because its invoices cover it in full (reopens if they no longer do); 0 when closed by hand. */
+    completedByInvoicing: integer("completed_by_invoicing", { mode: "boolean" }).notNull().default(false),
   },
   (table) => [
     uniqueIndex("sales_orders_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),

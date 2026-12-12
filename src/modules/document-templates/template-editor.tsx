@@ -94,6 +94,10 @@ const HTML_VARIABLES = [
   "{{invoiceDate}}",
   "{{dueDate}}",
   "{{revisedDate}}",
+  "{{#each references}}",
+  "{{this.label}}",
+  "{{this.value}}",
+  "{{/each}}",
   "{{customerLabel}}",
   "{{customerName}}",
   "{{customerAddress}}",
@@ -143,7 +147,7 @@ const STARTER_HTML = `<!DOCTYPE html>
   <h1>{{invoiceTitle}} {{invoiceNumber}}</h1>
   <p>{{companyName}}<br />{{companyAddress}}<br />TRN: {{sellerTrn}}</p>
   <p><strong>{{customerLabel}}</strong><br />{{customerName}}<br />{{customerAddress}}</p>
-  <p>Date: {{invoiceDate}} &middot; Due: {{dueDate}}</p>
+  <p>Date: {{invoiceDate}} &middot; Due: {{dueDate}}{{#each references}}<br />{{this.label}}: {{this.value}}{{/each}}</p>
   {{#if subject}}<p><strong>Subject:</strong> {{subject}}</p>{{/if}}
   <table>
     <thead><tr><th>Description</th><th class="right">Qty</th><th class="right">Price</th><th class="right">Amount</th></tr></thead>

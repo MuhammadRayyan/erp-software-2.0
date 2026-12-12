@@ -56,6 +56,8 @@ for (const purchase of [false, true]) {
     const orderId = new URL(page.url()).pathname.split("/").pop()!;
     await page.getByRole("button", { name: /issue order|activate order/i }).click();
     await page.getByRole("button", { name: /convert to invoice|create invoice|create bill/i }).click();
+    // A sales order asks how much to invoice; the whole order ("Full") is the default.
+    if (!purchase) await page.getByRole("dialog").getByRole("button", { name: "Create draft invoice" }).click();
     if (purchase) {
       // A bill opens prefilled from the order; the supplier's invoice number must be typed in.
       await expect(page).toHaveURL(/\/purchases\/invoices\/new\?orderId=/);

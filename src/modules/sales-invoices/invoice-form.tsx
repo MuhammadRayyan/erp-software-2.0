@@ -49,7 +49,7 @@ type AccountOption = { id: string; name: string };
 type TaxCodeOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 type ProjectOption = { id: string; code: string; name: string; customerId: string | null };
 type ItemOption = { id: string; sku: string | null; name: string; salesPriceMinor: number | null; salesAccountId: string };
-type OrderOption = { id: string; orderNumber: string; customerId: string; date?: string };
+type OrderOption = { id: string; orderNumber: string; customerId: string; date?: string; customerReference?: string; currencyCode?: string };
 type QuoteOption = { id: string; quoteNumber: string; customerId: string; date?: string };
 
 export function InvoiceForm({
@@ -348,7 +348,7 @@ export function InvoiceForm({
                     const ord = orders?.find((item) => item.id === next);
                     if (ord) {
                       if (!getValues("customerId")) setValue("customerId", ord.customerId);
-                      if (!getValues("reference")) setValue("reference", `Order ${ord.orderNumber}`);
+                      if (!getValues("reference") && ord.customerReference) setValue("reference", ord.customerReference);
                     }
                   }}
                   allowClear
@@ -376,7 +376,6 @@ export function InvoiceForm({
                     const q = quotes?.find((item) => item.id === next);
                     if (q) {
                       if (!getValues("customerId")) setValue("customerId", q.customerId);
-                      if (!getValues("reference")) setValue("reference", `Quote ${q.quoteNumber}`);
                     }
                   }}
                   allowClear
@@ -438,7 +437,7 @@ export function InvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="reference">Reference</Label>
+            <Label htmlFor="reference">Customer PO no.</Label>
             <Input id="reference" {...register("reference")} />
           </div>
 

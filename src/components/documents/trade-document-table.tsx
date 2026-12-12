@@ -39,6 +39,8 @@ export type TradeDocumentRow = {
   status: string;
   projectIds: string[];
   projectNames: string[];
+  /** Sales orders: not_invoiced / partly_invoiced / invoiced. */
+  invoicingStatus?: string;
 };
 
 /** A "make something from this" link in the row menu (convert, bill, receive…). */
@@ -75,6 +77,8 @@ export type TradeDocumentTableConfig = {
   countMetric: { label: string; statuses: readonly string[]; tone?: "success" };
   /** Column id of the status column (kept from before, so saved column choices and sort links still apply). */
   statusColumnId: "documentStatus" | "status";
+  /** Sales orders: an "Invoicing" column after the status (how much of the order is invoiced). */
+  invoicingColumn?: boolean;
 };
 
 const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
@@ -149,8 +153,9 @@ export function TradeDocumentTable({
       { header: "Currency", accessorKey: "currencyCode" },
       { header: "Total", accessorFn: (row: TradeDocumentRow) => minorToDecimalString(row.totalMinor, row.currencyCode, row.currencyMinorUnit) },
       { header: "Status", accessorKey: "status" },
+      ...(config.invoicingColumn ? [{ header: "Invoicing", accessorFn: (row: TradeDocumentRow) => (row.invoicingStatus ? statusLabel(row.invoicingStatus) : "") }] : []),
     ],
-    [Noun, PartyLabel, config.expectedDateLabel],
+    [Noun, PartyLabel, config.expectedDateLabel, config.invoicingColumn],
   );
 
   const columns: any[] = useMemo(
@@ -207,6 +212,14 @@ export function TradeDocumentTable({
         cell: ({ row }: any) => <span className="money">{formatMoney(row.original.totalMinor, row.original.currencyCode, row.original.currencyMinorUnit)}</span>,
       },
       { id: statusColumnId, accessorKey: "status", header: "Status", cell: ({ row }: any) => <StatusBadge status={row.original.status} /> },
+      ...(config.invoicingColumn
+        ? [{
+            id: "invoicing_status",
+            accessorKey: "invoicingStatus",
+            header: "Invoicing",
+            cell: ({ row }: any) => (row.original.invoicingStatus && ["active", "completed"].includes(row.original.status) ? <StatusBadge status={row.original.invoicingStatus} /> : "—"),
+          }]
+        : []),
       {
         id: "actions",
         header: () => <span className="sr-only">Actions</span>,

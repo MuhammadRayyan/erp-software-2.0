@@ -74,7 +74,9 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects.map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id }))}
       items={items.map(({ id, sku, name, salesPriceMinor, salesAccountId }) => ({ id, sku, name, salesPriceMinor, salesAccountId }))}
-      orders={orders.map((o) => ({ id: o.id, orderNumber: o.order_number, customerId: o.customer_id, date: o.date }))}
+      orders={orders
+        .filter((o) => o.documentStatus === "active" || o.id === record.invoice.salesOrderId)
+        .map((o) => ({ id: o.id, orderNumber: o.order_number, customerId: o.customer_id, date: o.date, customerReference: o.reference ?? "", currencyCode: o.currency_code }))}
       quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
       currency={access.business.currency}
       currencies={currencySettings.currencies.filter((entry) => entry.is_active || entry.code === record.invoice.currencyCode).map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}
@@ -108,6 +110,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
           salesAccountId: line.salesAccountId,
           taxCodeId: line.taxCodeId,
           projectId: line.projectId ?? "",
+          salesOrderLineId: line.salesOrderLineId ?? "",
           customFields: line.customFields ?? {},
         })),
       }}
