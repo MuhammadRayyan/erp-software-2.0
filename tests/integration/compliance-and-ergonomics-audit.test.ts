@@ -91,7 +91,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     assert.equal(quoteRestored?.quote.documentStatus, "sent", "Quote should revert to sent after order deletion");
   });
 
-  await suite.test("2. Reversible Lifecycle: Sales Invoice deletion reverts Order from completed back to active", () => {
+  await suite.test("2. Reversible Lifecycle: a draft invoice does not complete its order; deleting it frees the amount", () => {
     const customerId = createCustomer(businessId, adminId, {
       name: "Invoice Client LLC",
       email: "inv@client.ae",
@@ -120,16 +120,18 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       lines: [{ description: "Design", quantity: "2", unitPrice: "500.00", salesAccountId: incomeAccount, taxCodeId: vatCode }],
     }, "draft");
 
-    // Order should have transitioned to "completed"
-    const orderCompleted = getSalesOrder(businessId, adminId, orderId);
-    assert.equal(orderCompleted?.order.documentStatus, "completed");
+    // A draft does not complete the order (v75); it holds the amount back.
+    const orderWithDraft = getSalesOrder(businessId, adminId, orderId);
+    assert.equal(orderWithDraft?.order.documentStatus, "active");
+    assert.equal(orderWithDraft?.invoicing.remainingMinor, 0);
 
     // Delete the draft sales invoice
     deleteInvoice(businessId, adminId, invoiceId);
 
     // Order should be restored to "active"
     const orderRestored = getSalesOrder(businessId, adminId, orderId);
-    assert.equal(orderRestored?.order.documentStatus, "active", "Sales order should revert to active after draft invoice deletion");
+    assert.equal(orderRestored?.order.documentStatus, "active", "Sales order stays active after draft invoice deletion");
+    assert.equal(orderRestored?.invoicing.remainingMinor, orderRestored?.order.subtotalMinor);
   });
 
   await suite.test("3. Reversible Lifecycle: Purchase Order deletion reverts Purchase Quote from accepted back to sent", () => {

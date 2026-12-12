@@ -398,23 +398,20 @@ function addColumnIfMissing(sqlite: Database.Database, table: string, column: st
 }
 
 /**
- * v75: an order can be invoiced in parts.
- *  - Invoice lines point at the order line they invoice; invoices and delivery
- *    notes get an index / link to their order (delivery notes were tied to an
- *    order only by carrying its number as their reference).
+ * v75: an order can be invoiced in parts (it tracks its invoices' totals).
+ *  - Invoices get an index on their order; delivery notes a link to it (they
+ *    were tied to an order only by carrying its number as their reference).
  *  - Sales orders remember whether they were completed by their invoices, so
  *    voiding or editing an invoice can reopen them (an order closed by hand stays closed).
  *  - The reference fields become the customer's own numbers (quote: their
  *    reference; order, invoice, delivery note: their PO number). Copies of our
  *    own quote or order number that conversions used to put there are removed;
  *    the order's customer PO is carried to its invoices and delivery notes.
- *  - Orders that one partial invoice marked completed are open again.
+ *  - Orders that a partial or draft invoice marked completed are open again.
  */
 export function migratePartialOrderInvoicing(sqlite: Database.Database) {
-  addColumnIfMissing(sqlite, "sales_invoice_lines", "sales_order_line_id", "TEXT");
   addColumnIfMissing(sqlite, "delivery_notes", "sales_order_id", "TEXT");
   addColumnIfMissing(sqlite, "sales_orders", "completed_by_invoicing", "INTEGER DEFAULT 0 NOT NULL");
-  sqlite.exec("CREATE INDEX IF NOT EXISTS sales_invoice_lines_order_line_idx ON sales_invoice_lines (sales_order_line_id) WHERE sales_order_line_id IS NOT NULL");
   sqlite.exec("CREATE INDEX IF NOT EXISTS sales_invoices_sales_order_idx ON sales_invoices (sales_order_id) WHERE sales_order_id IS NOT NULL");
   sqlite.exec("CREATE INDEX IF NOT EXISTS delivery_note_sales_order_idx ON delivery_notes (sales_order_id) WHERE sales_order_id IS NOT NULL");
 
@@ -449,9 +446,9 @@ export function migratePartialOrderInvoicing(sqlite: Database.Database) {
     WHERE sales_order_id IS NOT NULL
       AND EXISTS (SELECT 1 FROM sales_orders so WHERE so.id = delivery_notes.sales_order_id AND TRIM(delivery_notes.reference) = so.order_number)`);
 
-  // Completed orders with a live invoice were completed by invoicing. The
-  // invoices made before v75 carry no line links, so they cover the order
-  // by their amount (net of VAT, in the order's currency).
+  // Completed orders with a live invoice were completed by invoicing; they
+  // stay completed only when their posted invoices (net of VAT, in the order's
+  // currency) cover them: drafts no longer complete an order.
   sqlite.exec(`UPDATE sales_orders SET completed_by_invoicing = 1
     WHERE document_status = 'completed'
       AND EXISTS (SELECT 1 FROM sales_invoices si WHERE si.sales_order_id = sales_orders.id AND si.document_status <> 'void')`);
@@ -460,7 +457,7 @@ export function migratePartialOrderInvoicing(sqlite: Database.Database) {
       AND (SELECT COALESCE(SUM(CASE WHEN si.currency_code = sales_orders.currency_code THEN si.subtotal_minor
             WHEN sales_orders.base_subtotal_minor <> 0 THEN si.base_subtotal_minor * 1.0 * sales_orders.subtotal_minor / sales_orders.base_subtotal_minor
             ELSE 0 END), 0)
-        FROM sales_invoices si WHERE si.sales_order_id = sales_orders.id AND si.document_status <> 'void') < subtotal_minor`);
+        FROM sales_invoices si WHERE si.sales_order_id = sales_orders.id AND si.document_status = 'posted') < subtotal_minor`);
 }
 
 function hasUserTables(sqlite: Database.Database) {

@@ -340,11 +340,6 @@ export function saveTradeDocument(
       updateRow(sqlite, config.table, documentId, values);
       if (finalStatus === config.statuses.open) number = assignIssuedNumber(sqlite, config, documentId);
       sqlite.prepare(`DELETE FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).run(documentId);
-      // A line that was already on the document keeps its id (invoice lines point at sales order lines).
-      const reusable = new Set(oldLineIds);
-      (data.lines as { lineId?: string }[]).forEach((inputLine, index) => {
-        if (inputLine.lineId && reusable.delete(inputLine.lineId) && lines[index]) lines[index].id = inputLine.lineId;
-      });
     } else {
       finalStatus = nextStatus(config, null, effectiveIntent);
       // A draft gets a draft reference; the number is assigned when it is issued.

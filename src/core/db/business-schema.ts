@@ -634,12 +634,9 @@ export const salesInvoiceLines = sqliteTable(
     discountValue: text("discount_value").notNull().default("0"),
     /** Unit of measure (IBT-130): the item's unit, or the default unit for free-text lines. */
     unitId: text("unit_id").references(() => unitsOfMeasure.id),
-    /** The sales order line this line invoices (all or part of); null for lines not from the order (extra work). */
-    salesOrderLineId: text("sales_order_line_id"),
   },
   (table) => [
     index("sales_invoice_lines_invoice_idx").on(table.invoiceId),
-    index("sales_invoice_lines_order_line_idx").on(table.salesOrderLineId).where(sql`${table.salesOrderLineId} IS NOT NULL`),
     index("sales_invoice_lines_project_idx").on(table.projectId),
     index("sales_invoice_lines_item_idx").on(table.itemId),
   ],

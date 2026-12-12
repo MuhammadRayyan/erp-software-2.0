@@ -32,7 +32,7 @@ export function SalesOrderViewActions({
   /** Shown only when the order has exactly one invoice; with more, the page lists them. */
   linkedInvoice?: { id: string; invoice_number: string };
   /** Net of VAT, in the order's currency. */
-  invoicing: { currencyCode: string; minorUnit: number; orderedMinor: number; invoicedMinor: number; remainingMinor: number; hasInvoices: boolean };
+  invoicing: { currencyCode: string; minorUnit: number; orderedMinor: number; orderTotalMinor: number; amountsIncludeTax: boolean; invoicedMinor: number; inDraftMinor: number; remainingMinor: number; hasInvoices: boolean };
 }) {
   const canCreate = useActionPermission("create");
   const canEdit = useActionPermission("edit");

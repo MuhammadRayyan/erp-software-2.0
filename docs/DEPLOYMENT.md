@@ -53,11 +53,11 @@ Caddy writes an access log to `/data/access.log` in the Caddy volume (rotated at
 
 ## Partial invoicing of sales orders (business schema v75)
 
-v75 adds `sales_invoice_lines.sales_order_line_id`, `delivery_notes.sales_order_id` and `sales_orders.completed_by_invoicing`, with indexes, and changes existing data:
+v75 adds `delivery_notes.sales_order_id`, `sales_orders.completed_by_invoicing` and an index on `sales_invoices.sales_order_id`, and changes existing data:
 
 - Delivery notes made from an order (their reference was the order number) are linked to the order, and the reference is replaced by the order's customer PO (or cleared).
 - Sales order references that are only the quote number, and invoice references that are only the linked order's or quote's number (or "Order …" / "Quote …"), are cleared; an invoice takes its order's customer PO instead.
-- Completed orders with a live invoice are marked completed by invoicing; those whose invoices (net of VAT) are less than the order are set back to active. An order closed by hand while partly invoiced cannot be told apart and is reopened too; close it again.
+- Completed orders with a live invoice are marked completed by invoicing; those whose **posted** invoices (net of VAT) are less than the order are set back to active (a draft no longer completes an order). An order closed by hand while partly invoiced cannot be told apart and is reopened too; close it again.
 
 Rolling the image back past v75 needs the pre-deploy backup (older images refuse a newer business schema).
 

@@ -86,7 +86,9 @@ test("Re-issue voids the invoice with its reason and links a draft copy that kee
   assert.equal(replacement.documentStatus, "draft");
   assert.equal(replacement.replacesInvoiceId, original);
   assert.equal(replacement.salesOrderId, orderId, "the replacement takes the voided invoice's place on the order");
-  assert.equal(orders.getSalesOrder(businessId, userId, orderId)!.order.documentStatus, "completed");
+  // The order is open again until the replacement is posted (a draft does not complete it).
+  assert.equal(orders.getSalesOrder(businessId, userId, orderId)!.order.documentStatus, "active");
+  assert.equal(orders.getSalesOrder(businessId, userId, orderId)!.invoicing.remainingMinor, 0, "the replacement draft holds the order's amount");
   assert.equal(headerValues(newInvoiceId)[headerField], "PO-9");
   assert.deepEqual(lineValues(newInvoiceId), ["SN-1"]);
 

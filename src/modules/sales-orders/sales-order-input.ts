@@ -21,8 +21,6 @@ const salesOrderLineSchema = z.object({
   taxCodeId: z.string().min(1, "Choose a tax code"),
   projectId: projectIdField,
   customFields: lineCustomFieldsSchema,
-  /** Id of the stored line being edited: kept so invoice lines made from it stay linked. */
-  lineId: z.string().max(80).optional().default(""),
 });
 
 export const salesOrderInputSchema = z.object({

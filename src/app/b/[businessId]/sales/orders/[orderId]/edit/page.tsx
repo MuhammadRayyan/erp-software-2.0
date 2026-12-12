@@ -94,8 +94,6 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
           taxCodeId: line.taxCodeId,
           projectId: line.projectId ?? "",
           customFields: line.customFields ?? {},
-          // Kept so invoice lines made from this line stay linked to it.
-          lineId: line.id,
         })),
       }}
     />

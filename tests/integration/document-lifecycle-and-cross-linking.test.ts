@@ -497,7 +497,8 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
       lines: [{ description: "Cloud Migration Phase 1", quantity: "1", unitPrice: "6500.00", salesAccountId: salesAccount, taxCodeId: vatCode }],
     }, "draft");
     assert.equal(getInvoice(businessId, adminId, invoiceId)?.linkedOrder?.id, orderId);
-    assert.equal(getSalesOrder(businessId, adminId, orderId)?.order.documentStatus, "completed", "the full amount invoiced completes the order");
+    assert.equal(getSalesOrder(businessId, adminId, orderId)?.order.documentStatus, "active", "a draft for the full amount does not complete the order");
+    assert.equal(getSalesOrder(businessId, adminId, orderId)?.invoicing.inDraftMinor, 650_000);
 
     updateInvoice(
       businessId,

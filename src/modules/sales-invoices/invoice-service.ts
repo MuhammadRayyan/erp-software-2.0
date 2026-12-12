@@ -112,8 +112,6 @@ function insertLines(
   dbOrSqlite: ReturnType<typeof getBusinessDb>["db"] | ReturnType<typeof getBusinessDb>["sqlite"],
   invoiceId: string,
   lines: StoredLine[],
-  /** Order line each line invoices, by position (from `orderLineLinks`). */
-  orderLineIds: readonly (string | null)[] = [],
 ) {
   if (lines.length === 0) return;
   const db = "insert" in dbOrSqlite ? dbOrSqlite : drizzle(dbOrSqlite, { schema: businessSchema });
@@ -134,7 +132,6 @@ function insertLines(
     grossAmountMinor: line.grossAmountMinor,
     ...documentDiscountLineFields(line),
     position: line.lineIndex,
-    salesOrderLineId: orderLineIds[line.lineIndex] ?? null,
   }));
   db.insert(salesInvoiceLines).values(linesArray).run();
   assignLineUnits(db, "sales_invoice_lines", "invoice_id", invoiceId);
@@ -774,16 +771,6 @@ function assertOrderLinkable(
   if (order.currency_code !== invoice.currencyCode) throw new Error(`The invoice must be in the sales order's currency (${order.currency_code}).`);
 }
 
-/** Order line each input line invoices; a link to a line of another order (or none) is dropped. */
-function orderLineLinks(
-  sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
-  orderId: string | null,
-  inputLines: readonly { salesOrderLineId?: string }[],
-): (string | null)[] {
-  if (!orderId) return inputLines.map(() => null);
-  const valid = new Set((sqlite.prepare("SELECT id FROM sales_order_lines WHERE order_id = ?").all(orderId) as { id: string }[]).map((row) => row.id));
-  return inputLines.map((line) => (line.salesOrderLineId && valid.has(line.salesOrderLineId) ? line.salesOrderLineId : null));
-}
 
 export function createInvoice(
   businessId: string,
@@ -899,7 +886,7 @@ export function createInvoice(
     if (isDraftReference) context.sqlite.prepare("UPDATE sales_invoices SET draft_number = ? WHERE id = ?").run(invoiceNumber, id);
     saveDocumentDiscountHeader(context.sqlite, "sales_invoices", id, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
     saveDocumentSections(context.sqlite, "sales_invoices", id, data);
-    insertLines(context.db, id, lines, orderLineLinks(context.sqlite, effectiveSalesOrderId, data.lines));
+    insertLines(context.db, id, lines);
     savePaymentInstructions(context.sqlite, id, data);
     saveLineCustomFieldValuesInTransaction(
       context.sqlite,
@@ -909,8 +896,6 @@ export function createInvoice(
 
     if (effectiveSalesOrderId) {
       assertOrderLinkable(context.sqlite, effectiveSalesOrderId, { customerId: data.customerId, currencyCode: rate.currencyCode, keepsLinkOf: [options.replacesInvoiceId] });
-      // The order is completed once its invoices cover it in full.
-      syncSalesOrderInvoicing(context.sqlite, effectiveSalesOrderId);
     }
     if (effectiveQuoteId) {
       context.sqlite.prepare(
@@ -1008,6 +993,8 @@ export function createInvoice(
         }
       }
     }
+    // The order follows: completed once its posted invoices cover it (a draft never does).
+    syncSalesOrderInvoicing(context.sqlite, effectiveSalesOrderId);
   }).immediate();
 
   const formattedTotal = minorToCurrencyInput(totals.totalMinor, rate.currencyMinorUnit);
@@ -1255,7 +1242,7 @@ export function updateInvoice(
     context.sqlite.prepare("DELETE FROM sales_invoice_lines WHERE invoice_id = ?").run(invoiceId);
     saveDocumentDiscountHeader(context.sqlite, "sales_invoices", invoiceId, documentDiscountOf(data), lines, Boolean(data.amountsIncludeTax));
     saveDocumentSections(context.sqlite, "sales_invoices", invoiceId, data);
-    insertLines(context.db, invoiceId, lines, orderLineLinks(context.sqlite, effectiveSalesOrderId, data.lines));
+    insertLines(context.db, invoiceId, lines);
     context.sqlite.prepare("UPDATE sales_invoices SET calculation_version = ? WHERE id = ?").run(calculationVersion, invoiceId);
     // Callers that rebuild the input without payment fields keep the stored ones.
     if ("paymentMeansCode" in input || "paymentBankAccountId" in input) savePaymentInstructions(context.sqlite, invoiceId, data);
@@ -1266,9 +1253,6 @@ export function updateInvoice(
       oldLineIds,
     );
 
-    // Both the order it is on now and the one it left follow the change.
-    syncSalesOrderInvoicing(context.sqlite, effectiveSalesOrderId);
-    if (current.salesOrderId && current.salesOrderId !== effectiveSalesOrderId) syncSalesOrderInvoicing(context.sqlite, current.salesOrderId);
     if (effectiveQuoteId) {
       context.sqlite.prepare(
         "UPDATE sales_quotes SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'"
@@ -1337,6 +1321,9 @@ export function updateInvoice(
         .run(now, invoiceId);
       recordEInvoiceAtPosting(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId, reason: isPostedAmendment ? "amended" : "posted" });
     }
+    // Both the order it is on now and the one it left follow the change (once posted, the invoice counts).
+    syncSalesOrderInvoicing(context.sqlite, effectiveSalesOrderId);
+    if (current.salesOrderId && current.salesOrderId !== effectiveSalesOrderId) syncSalesOrderInvoicing(context.sqlite, current.salesOrderId);
   });
 
   const formattedTotal = minorToCurrencyInput(totals.totalMinor, rate.currencyMinorUnit);
@@ -1459,7 +1446,6 @@ export function duplicateInvoice(
   const dueDate = addDaysIso(getBusinessTodayIso(), dueDays);
   // The customer's PO number carries over; the order link only on a re-issue.
   const reference = record.invoice.reference ?? "";
-  const keepOrderLines = Boolean(options.links?.salesOrderId && options.links.salesOrderId === record.invoice.salesOrderId);
 
   return createInvoice(
     businessId,
@@ -1495,7 +1481,6 @@ export function duplicateInvoice(
         taxCodeId: line.taxCodeId,
         projectId: line.projectId ?? "",
         customFields: line.customFields ?? {},
-        salesOrderLineId: keepOrderLines ? line.salesOrderLineId ?? "" : "",
       })),
     },
     "draft",
@@ -1604,7 +1589,6 @@ function buildInvoiceInputFromRecord(
       taxCodeId: line.taxCodeId,
       projectId: line.projectId ?? "",
       customFields: line.customFields ?? {},
-      salesOrderLineId: line.salesOrderLineId ?? "",
     })),
   };
 }

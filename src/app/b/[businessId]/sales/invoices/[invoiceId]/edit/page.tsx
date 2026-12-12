@@ -110,7 +110,6 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
           salesAccountId: line.salesAccountId,
           taxCodeId: line.taxCodeId,
           projectId: line.projectId ?? "",
-          salesOrderLineId: line.salesOrderLineId ?? "",
           customFields: line.customFields ?? {},
         })),
       }}

@@ -41,11 +41,19 @@ const newOrder = (lines: Line[], extra: Record<string, unknown> = {}) =>
   orders.saveSalesOrder(businessId, userId, { customerId, date: today, lines: lines.map(orderLine), ...extra } as never, "issue");
 const order = (id: string) => orders.getSalesOrder(businessId, userId, id)!;
 const invoice = (id: string) => invoices.getInvoice(businessId, userId, id)!;
-const convert = (orderId: string, mode: "remaining" | "percentage" | "amount", value?: string) => orders.createInvoiceFromSalesOrder(businessId, userId, orderId, { mode, value });
+const convert = (orderId: string, mode: "remaining" | "percentage" | "amount", value?: string, amountIncludesVat = false) =>
+  orders.createInvoiceFromSalesOrder(businessId, userId, orderId, { mode, value, amountIncludesVat });
+const post = (id: string) => invoices.postInvoice(businessId, userId, id);
+const invoiceLine = (unitPrice: string, description = "Work", quantity = "1") => ({ description, quantity, unitPrice, salesAccountId: incomeAccount, taxCodeId: vat5 });
 const plainInvoice = (extra: Record<string, unknown> = {}, lines?: unknown[]) =>
-  ({ customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: lines ?? [{ description: "Work", quantity: "1", unitPrice: "100", salesAccountId: incomeAccount, taxCodeId: vat5 }], ...extra }) as never;
+  ({ customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: lines ?? [invoiceLine("100")], ...extra }) as never;
+/** Rewrites an invoice's lines by hand, as the person would on the edit form. */
+const relines = (invoiceId: string, lines: unknown[]) => {
+  const record = invoice(invoiceId).invoice;
+  invoices.updateInvoice(businessId, userId, invoiceId, plainInvoice({ salesOrderId: record.salesOrderId ?? "", reference: record.reference ?? "" }, lines), "draft");
+};
 
-test("50% advance, 40% midway, 10% on completion: three ordinary tax invoices, the order completes only at the end", () => {
+test("50% advance, 40% midway, 10% on completion: drafts never complete the order, posted invoices do", () => {
   const orderId = newOrder([{ description: "Fit-out works", quantity: "1", unitPrice: "50000" }], { reference: "LPO-4471" });
   assert.equal(order(orderId).invoicing.status, "not_invoiced");
 
@@ -54,136 +62,142 @@ test("50% advance, 40% midway, 10% on completion: three ordinary tax invoices, t
   assert.equal(one.invoice.documentStatus, "draft");
   assert.deepEqual([one.invoice.subtotalMinor, one.invoice.taxMinor, one.invoice.totalMinor], [2_500_000, 125_000, 2_625_000], "AED 25,000 + 1,250 VAT");
   assert.equal(one.invoice.reference, "LPO-4471", "the customer's PO number is carried, not our order number");
-  assert.equal(one.invoice.salesOrderId, orderId);
   assert.equal(one.lines[0].quantityMicros, 5_000, "half the quantity (0.5) at the full unit price");
-  assert.equal(one.lines[0].salesOrderLineId, order(orderId).lines[0].id);
-  assert.equal(order(orderId).order.documentStatus, "active", "one partial invoice no longer completes the order");
-  assert.equal(order(orderId).invoicing.status, "partly_invoiced");
-  assert.equal(order(orderId).invoicing.remainingMinor, 2_500_000);
+  let inv = order(orderId).invoicing;
+  assert.deepEqual([inv.status, inv.invoicedMinor, inv.inDraftMinor, inv.remainingMinor], ["not_invoiced", 0, 2_500_000, 2_500_000], "a draft is held back, not invoiced");
 
-  invoices.postInvoice(businessId, userId, first);
-  assert.equal(invoice(first).lines[0].salesOrderLineId, order(orderId).lines[0].id, "posting a draft keeps the line link");
+  post(first);
+  inv = order(orderId).invoicing;
+  assert.deepEqual([inv.status, inv.invoicedMinor, inv.inDraftMinor], ["partly_invoiced", 2_500_000, 0]);
+  assert.equal(order(orderId).order.documentStatus, "active");
 
   const second = convert(orderId, "percentage", "40");
-  assert.equal(invoice(second).invoice.subtotalMinor, 2_000_000);
-  assert.equal(order(orderId).invoicing.remainingMinor, 500_000);
-
+  post(second);
   const third = convert(orderId, "remaining");
   assert.deepEqual([invoice(third).invoice.subtotalMinor, invoice(third).invoice.taxMinor], [500_000, 25_000], "AED 5,000 + 250 VAT");
+  assert.equal(order(orderId).order.documentStatus, "active", "the last part as a draft does not complete the order");
+  assert.equal(order(orderId).invoicing.remainingMinor, 0, "but nothing is left to convert");
+  assert.throws(() => convert(orderId, "remaining"), /Nothing is left/);
+
+  post(third);
   assert.equal(order(orderId).order.documentStatus, "completed");
   assert.equal(order(orderId).invoicing.status, "invoiced");
-  assert.equal(order(orderId).relatedInvoices.length, 3);
   assert.deepEqual(order(orderId).relatedInvoices.map((i) => i.subtotal_minor), [2_500_000, 2_000_000, 500_000]);
   assert.equal(order(orderId).relatedInvoices[0].payment_status, "unpaid");
-  assert.equal(order(orderId).relatedInvoices[1].payment_status, null, "a draft has no payment status");
-
   assert.throws(() => convert(orderId, "remaining"), /Only active orders/, "a completed order takes no new invoice");
 
-  // Deleting the last draft reopens the order with exactly that part left.
-  invoices.deleteInvoice(businessId, userId, third);
+  // Voiding the last part reopens the order with exactly that part left.
+  invoices.voidInvoice(businessId, userId, third);
   assert.equal(order(orderId).order.documentStatus, "active");
   assert.equal(order(orderId).invoicing.remainingMinor, 500_000);
 });
 
-test("voiding a posted part reopens a completed order; an order closed by hand stays closed", () => {
+test("lines of a converted invoice can be changed freely: the order counts the invoice's total", () => {
+  const orderId = newOrder([
+    { description: "Steel", quantity: "10", unitPrice: "3000" },
+    { description: "Labour", quantity: "1", unitPrice: "20000" },
+  ]);
+  const part = convert(orderId, "amount", "20000");
+  assert.equal(invoice(part).invoice.subtotalMinor, 2_000_000);
+  // Replaced by two lines of 10,000 that are not the order's lines at all.
+  relines(part, [invoiceLine("10000", "Stage 1 – part A"), invoiceLine("10000", "Stage 1 – part B")]);
+  assert.equal(order(orderId).invoicing.inDraftMinor, 2_000_000);
+  post(part);
+  assert.deepEqual([order(orderId).invoicing.invoicedMinor, order(orderId).invoicing.remainingMinor], [2_000_000, 3_000_000]);
+  // One line of 20,000 (duplicated twice to 2 × 10,000 the other way round) works the same.
+  const second = convert(orderId, "remaining");
+  relines(second, [invoiceLine("15000", "Balance"), invoiceLine("15000", "Balance")]);
+  post(second);
+  assert.equal(order(orderId).order.documentStatus, "completed");
+  assert.equal(order(orderId).invoicing.aboveOrderMinor, 0);
+});
+
+test("an amount including VAT gives that total exactly", () => {
+  const orderId = newOrder([{ description: "Fit-out works", quantity: "1", unitPrice: "50000" }]);
+  const gross = invoice(convert(orderId, "amount", "21000", true));
+  assert.deepEqual([gross.invoice.subtotalMinor, gross.invoice.taxMinor, gross.invoice.totalMinor], [2_000_000, 100_000, 2_100_000]);
+  const odd = invoice(convert(orderId, "amount", "10,000.01", true));
+  assert.equal(odd.invoice.totalMinor, 1_000_001);
+});
+
+test("prices including VAT: percentage, amount and the rest add up to the order", () => {
+  const orderId = newOrder([{ description: "Fit-out works", quantity: "1", unitPrice: "52500" }], { amountsIncludeTax: true });
+  assert.equal(order(orderId).order.subtotalMinor, 5_000_000);
+  const half = invoice(convert(orderId, "percentage", "50"));
+  assert.equal(half.invoice.amountsIncludeTax, true);
+  assert.deepEqual([half.invoice.subtotalMinor, half.invoice.totalMinor], [2_500_000, 2_625_000]);
+  const tenK = invoice(convert(orderId, "amount", "10000"));
+  assert.equal(tenK.invoice.subtotalMinor, 1_000_000, "an amount without the tick is net of VAT");
+  const withVat = invoice(convert(orderId, "amount", "5250", true));
+  assert.equal(withVat.invoice.totalMinor, 525_000);
+  const rest = invoice(convert(orderId, "remaining"));
+  for (const id of [half, tenK, withVat, rest].map((r) => r.invoice.id)) post(id);
+  assert.equal([half, tenK, withVat, rest].reduce((sum, r) => sum + r.invoice.totalMinor, 0), 5_250_000, "the parts add up to the order's total");
+  assert.equal(order(orderId).order.documentStatus, "completed");
+});
+
+test("mixed VAT and discounts: an amount comes out exact", () => {
+  const orderId = newOrder([
+    { description: "Steel", quantity: "10", unitPrice: "3000", discountType: "fixed", discountValue: "1000" },
+    { description: "Export freight", quantity: "1", unitPrice: "21000", taxCodeId: vat0 },
+  ], { documentDiscountType: "fixed", documentDiscountValue: "500" });
+  const part = invoice(convert(orderId, "amount", "12,345.67"));
+  assert.equal(part.invoice.subtotalMinor, 1_234_567);
+  assert.equal(part.lines[1].taxCodeId, vat0, "each line keeps its VAT treatment");
+});
+
+test("extra work on a linked invoice counts towards the order; the excess is shown", () => {
+  const orderId = newOrder([{ description: "Fit-out works", quantity: "1", unitPrice: "50000" }]);
+  post(convert(orderId, "percentage", "90"));
+  const last = convert(orderId, "remaining");
+  relines(last, [invoiceLine("5000", "Fit-out works – balance"), invoiceLine("5000", "Variation: extra partitions")]);
+  post(last);
+  const after = order(orderId);
+  assert.deepEqual([after.invoicing.invoicedMinor, after.invoicing.aboveOrderMinor, after.invoicing.remainingMinor], [5_500_000, 500_000, 0]);
+  assert.equal(after.order.documentStatus, "completed");
+});
+
+test("voiding reopens; an order closed by hand stays closed", () => {
   const orderId = newOrder([{ description: "Supply", quantity: "10", unitPrice: "1000" }]);
   const a = convert(orderId, "percentage", "60");
-  invoices.postInvoice(businessId, userId, a);
+  post(a);
   const b = convert(orderId, "remaining");
-  invoices.postInvoice(businessId, userId, b);
+  post(b);
   assert.equal(order(orderId).order.documentStatus, "completed");
   invoices.voidInvoice(businessId, userId, b);
   assert.equal(order(orderId).order.documentStatus, "active");
   assert.equal(order(orderId).invoicing.remainingMinor, 400_000);
 
-  // Closed by hand while 60% invoiced (the rest will not be invoiced).
   orders.closeSalesOrder(businessId, userId, orderId);
-  assert.equal(order(orderId).order.documentStatus, "completed");
-  assert.equal(order(orderId).invoicing.status, "partly_invoiced");
-  const c = invoices.createInvoice(businessId, userId, plainInvoice(), "draft");
-  invoices.deleteInvoice(businessId, userId, c);
+  const other = invoices.createInvoice(businessId, userId, plainInvoice(), "post");
+  invoices.voidInvoice(businessId, userId, other);
   assert.equal(order(orderId).order.documentStatus, "completed", "unrelated changes leave it closed");
   assert.throws(() => invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: orderId }), "draft"), /completed or cancelled/);
-  // Its last invoice voided, the order is open again (as before).
   invoices.voidInvoice(businessId, userId, a);
-  assert.equal(order(orderId).order.documentStatus, "active");
+  assert.equal(order(orderId).order.documentStatus, "active", "with its last invoice voided the order is open again");
 });
 
-test("amount mode on a multi-line order with mixed VAT and fixed discounts", () => {
-  const orderId = newOrder([
-    { description: "Steel", quantity: "10", unitPrice: "3000", discountType: "fixed", discountValue: "1000" },
-    { description: "Export freight", quantity: "1", unitPrice: "21000", taxCodeId: vat0 },
-  ], { documentDiscountType: "fixed", documentDiscountValue: "500" });
-  const ordered = order(orderId).order.subtotalMinor;
-  assert.equal(ordered, 4_950_000, "30,000 − 1,000 + 21,000 − 500");
-
-  const id = convert(orderId, "amount", "9,900");
-  const part = invoice(id);
-  assert.equal(part.invoice.subtotalMinor, 990_000, "exactly the amount asked for (20% of the order)");
-  assert.deepEqual(part.lines.map((l) => l.quantityMicros), [20_000, 2_000]);
-  assert.equal(part.lines[0].discountValue, "200.00", "the fixed line discount scales with the quantity");
-  assert.equal(part.invoice.documentDiscountValue, "100.00", "and so does the fixed discount on the total");
-  assert.equal(part.lines[1].taxCodeId, vat0, "each line keeps its VAT treatment");
-
-  const rest = convert(orderId, "remaining");
-  assert.equal(invoice(rest).invoice.subtotalMinor, ordered - 990_000);
-  assert.equal(order(orderId).order.documentStatus, "completed");
-});
-
-test("variation work: the final invoice carries the rest plus an extra line; the order shows the excess", () => {
-  const orderId = newOrder([{ description: "Fit-out works", quantity: "1", unitPrice: "50000" }]);
-  convert(orderId, "percentage", "90");
-  const last = convert(orderId, "remaining");
-  const record = invoice(last);
-  const lines = record.lines.map((l) => ({
-    description: l.description, quantity: "0.1", unitPrice: "50000", salesAccountId: l.salesAccountId, taxCodeId: l.taxCodeId, salesOrderLineId: l.salesOrderLineId ?? "",
-  }));
-  invoices.updateInvoice(businessId, userId, last, plainInvoice({ salesOrderId: orderId, reference: "" }, [
-    ...lines,
-    { description: "Variation: extra partitions", quantity: "1", unitPrice: "5000", salesAccountId: incomeAccount, taxCodeId: vat5 },
-  ]), "draft");
-  const after = order(orderId);
-  assert.equal(after.invoicing.invoicedMinor, 5_500_000);
-  assert.equal(after.invoicing.aboveOrderMinor, 500_000);
-  assert.equal(after.invoicing.remainingMinor, 0);
-  assert.equal(after.order.documentStatus, "completed");
-  assert.equal(invoice(last).lines[1].salesOrderLineId, null, "the extra line belongs to no order line");
-});
-
-test("editing an order after invoicing keeps the lines' links; a new line is left to invoice", () => {
+test("editing an active order changes what remains", () => {
   const orderId = newOrder([{ description: "Design", quantity: "1", unitPrice: "10000" }]);
-  convert(orderId, "remaining");
-  assert.equal(order(orderId).order.documentStatus, "completed");
-  // A completed order cannot be edited; one only partly invoiced can.
-  const other = newOrder([{ description: "Design", quantity: "1", unitPrice: "10000" }]);
-  convert(other, "percentage", "50");
-  const stored = order(other);
+  post(convert(orderId, "percentage", "50"));
   orders.saveSalesOrder(businessId, userId, {
     customerId, date: today,
-    lines: [
-      { ...orderLine({ description: "Design", quantity: "1", unitPrice: "10000" }), lineId: stored.lines[0].id },
-      orderLine({ description: "Change order: extra room", quantity: "1", unitPrice: "2000" }),
-    ],
-  } as never, "issue", other);
-  const edited = order(other);
-  assert.equal(edited.lines[0].id, stored.lines[0].id, "the edited line kept its id");
-  assert.equal(edited.invoicing.remainingMinor, 500_000 + 200_000, "half the first line and all the new one");
-  const rest = convert(other, "remaining");
-  assert.deepEqual(invoice(rest).lines.map((l) => [l.description, l.quantityMicros]), [["Design", 5_000], ["Change order: extra room", 10_000]]);
-  assert.equal(order(other).order.documentStatus, "completed");
+    lines: [orderLine({ description: "Design", quantity: "1", unitPrice: "10000" }), orderLine({ description: "Change order: extra room", quantity: "1", unitPrice: "2000" })],
+  } as never, "issue", orderId);
+  assert.equal(order(orderId).invoicing.remainingMinor, 700_000);
+  post(convert(orderId, "remaining"));
+  assert.equal(order(orderId).order.documentStatus, "completed");
 });
 
 test("bad choices and wrong orders are refused", () => {
   const orderId = newOrder([{ description: "Work", quantity: "1", unitPrice: "1000" }]);
-  for (const value of ["0", "101", "abc", "", "-10"]) assert.throws(() => convert(orderId, "percentage", value), /percentage between/, value);
+  for (const value of ["0", "101", "abc", "", "-10", "1e2", "50%"]) assert.throws(() => convert(orderId, "percentage", value), /percentage between/, value);
   for (const value of ["0", "", "x", "1e3", "<script>alert(1)</script>", "5000 AED"]) assert.throws(() => convert(orderId, "amount", value), /above zero/, value);
-  for (const value of ["1e2", "50%", " 50 abc"]) assert.throws(() => convert(orderId, "percentage", value), /percentage between/, value);
-  // Over-invoicing by amount is allowed (extra work), and shown above the order.
+  // Over-invoicing by amount is allowed (extra work) and shown above the order.
   const big = convert(orderId, "amount", "1,500");
   assert.equal(invoice(big).invoice.subtotalMinor, 150_000);
   assert.equal(order(orderId).invoicing.aboveOrderMinor, 50_000);
   invoices.deleteInvoice(businessId, userId, big);
-  assert.throws(() => convert(orderId, "amount", "0.000001"), /above zero|too small/);
 
   assert.throws(() => invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: orderId, customerId: otherCustomer }), "draft"), /another customer/);
   const draftOrder = orders.saveSalesOrder(businessId, userId, { customerId, date: today, lines: [orderLine({ description: "x", quantity: "1", unitPrice: "1" })] } as never, "draft");
@@ -192,77 +206,49 @@ test("bad choices and wrong orders are refused", () => {
   // An invoice already linked to a draft order (allowed before v75) can still be edited and posted.
   const legacy = invoices.createInvoice(businessId, userId, plainInvoice(), "draft");
   sqlite.prepare("UPDATE sales_invoices SET sales_order_id = ? WHERE id = ?").run(draftOrder, legacy);
-  invoices.postInvoice(businessId, userId, legacy);
-  assert.equal(invoice(legacy).invoice.documentStatus, "posted");
+  post(legacy);
   assert.equal(invoice(legacy).invoice.salesOrderId, draftOrder);
   const cancelled = newOrder([{ description: "x", quantity: "1", unitPrice: "1" }]);
   orders.cancelSalesOrder(businessId, userId, cancelled);
   assert.throws(() => invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: cancelled }), "draft"), /completed or cancelled/);
-
   const usd = sqlite.prepare("SELECT code FROM currencies WHERE code = 'USD' AND is_active = 1").get();
   if (usd) {
     saveExchangeRate(businessId, userId, { currencyCode: "USD", rateDate: today, rateToBase: "3.672500", source: "CBUAE", sourceReference: "partial orders" });
     assert.throws(() => invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: orderId, currencyCode: "USD", exchangeRateToBase: "3.672500", exchangeRateDate: today, exchangeRateSource: "CBUAE" }), "draft"), /order's currency \(AED\)/);
   }
-  // A forged line link to another order's line is dropped, not trusted.
-  const foreignLine = order(orderId).lines[0].id;
-  const unrelated = newOrder([{ description: "Other", quantity: "1", unitPrice: "100" }]);
-  const forged = invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: unrelated }, [{ description: "Work", quantity: "1", unitPrice: "100", salesAccountId: incomeAccount, taxCodeId: vat5, salesOrderLineId: foreignLine }]), "draft");
-  assert.equal(invoice(forged).lines[0].salesOrderLineId, null);
-  assert.equal(order(orderId).invoicing.status, "not_invoiced");
 });
 
-test("prices including VAT: a percentage takes that share of the gross, VAT worked out as usual", () => {
-  const orderId = newOrder([{ description: "Fit-out works", quantity: "1", unitPrice: "52500" }], { amountsIncludeTax: true });
-  assert.equal(order(orderId).order.subtotalMinor, 5_000_000);
-  const half = invoice(convert(orderId, "percentage", "50"));
-  assert.equal(half.invoice.amountsIncludeTax, true);
-  assert.deepEqual([half.invoice.subtotalMinor, half.invoice.taxMinor, half.invoice.totalMinor], [2_500_000, 125_000, 2_625_000]);
-  const tenK = invoice(convert(orderId, "amount", "10000"));
-  assert.equal(tenK.invoice.subtotalMinor, 1_000_000, "an amount is net of VAT even when prices include it");
-  const rest = invoice(convert(orderId, "remaining"));
-  assert.equal(half.invoice.totalMinor + tenK.invoice.totalMinor + rest.invoice.totalMinor, 5_250_000, "the parts add up to the order's total");
-  assert.equal(order(orderId).order.documentStatus, "completed");
-});
-
-test("an invoice linked by hand (no line links) covers the order by its amount", () => {
+test("an invoice linked by hand counts by its total", () => {
   const orderId = newOrder([{ description: "A", quantity: "4", unitPrice: "500" }, { description: "B", quantity: "1", unitPrice: "2000" }]);
-  invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: orderId }, [{ description: "Advance", quantity: "1", unitPrice: "1000", salesAccountId: incomeAccount, taxCodeId: vat5 }]), "post");
-  const after = order(orderId);
-  assert.equal(after.invoicing.status, "partly_invoiced");
-  assert.equal(after.invoicing.remainingMinor, 300_000);
-  const rest = convert(orderId, "remaining");
-  assert.deepEqual(invoice(rest).lines.map((l) => l.quantityMicros), [30_000, 7_500], "three quarters of each line");
-  assert.equal(order(orderId).order.documentStatus, "completed");
+  invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: orderId }, [invoiceLine("1000", "Advance")]), "post");
+  assert.deepEqual([order(orderId).invoicing.status, order(orderId).invoicing.remainingMinor], ["partly_invoiced", 300_000]);
+  const rest = invoice(convert(orderId, "remaining"));
+  assert.equal(rest.invoice.subtotalMinor, 300_000);
+  assert.deepEqual(rest.lines.map((l) => l.quantityMicros), [30_000, 7_500], "three quarters of each line");
 });
 
-test("re-issue keeps the order and its lines; a credit-noted original stops counting once replaced", () => {
+test("re-issue keeps the order; a credit-noted original stops counting once replaced", () => {
   const orderId = newOrder([{ description: "Work", quantity: "1", unitPrice: "10000" }]);
   const half = convert(orderId, "percentage", "50");
-  invoices.postInvoice(businessId, userId, half);
+  post(half);
   const { newInvoiceId } = reissue.reissueInvoice(businessId, userId, half, "Wrong TRN on the portal");
   assert.equal(invoice(newInvoiceId).invoice.salesOrderId, orderId);
-  assert.equal(invoice(newInvoiceId).lines[0].salesOrderLineId, order(orderId).lines[0].id);
-  assert.equal(order(orderId).invoicing.remainingMinor, 500_000, "the void original no longer counts");
+  assert.deepEqual([order(orderId).invoicing.invoicedMinor, order(orderId).invoicing.inDraftMinor], [0, 500_000], "the void original no longer counts; its replacement is a draft");
+  post(newInvoiceId);
 
-  // The rest invoiced and the order completed; then the last invoice is re-issued by credit note.
   const rest = convert(orderId, "remaining");
   // Dated in a period that is then locked, so it can only be cancelled by credit note.
   sqlite.prepare("UPDATE sales_invoices SET invoice_date = '2026-01-15', tax_date = '2026-01-15', due_date = '2026-02-15' WHERE id = ?").run(rest);
-  invoices.postInvoice(businessId, userId, rest);
+  post(rest);
   assert.equal(order(orderId).order.documentStatus, "completed");
   sqlite.prepare("UPDATE business_accounting_settings SET financial_lock_date = '2026-01-31' WHERE id = 'default'").run();
   try {
     assert.equal(reissue.getReissuePlan(businessId, userId, rest).method, "credit_note");
     const replaced = reissue.reissueInvoice(businessId, userId, rest, "Price corrected");
-    assert.equal(replaced.method, "credit_note");
     assert.equal(invoice(replaced.newInvoiceId).invoice.salesOrderId, orderId, "the replacement keeps the completed order");
-    assert.equal(invoice(replaced.newInvoiceId).lines[0].salesOrderLineId, order(orderId).lines[0].id);
-    assert.equal(order(orderId).invoicing.invoicedMinor, 1_000_000, "original and replacement are not both counted");
-    assert.equal(order(orderId).order.documentStatus, "completed");
-    // Deleting the replacement draft brings the credit-noted original back into the count.
-    invoices.deleteInvoice(businessId, userId, replaced.newInvoiceId);
-    assert.equal(order(orderId).invoicing.invoicedMinor, 1_000_000);
+    assert.deepEqual([order(orderId).invoicing.invoicedMinor, order(orderId).invoicing.inDraftMinor], [500_000, 500_000], "the credit-noted original is replaced by the draft");
+    assert.equal(order(orderId).order.documentStatus, "active", "until the replacement is posted");
+    post(replaced.newInvoiceId);
     assert.equal(order(orderId).order.documentStatus, "completed");
   } finally {
     sqlite.prepare("UPDATE business_accounting_settings SET financial_lock_date = NULL WHERE id = 'default'").run();
@@ -277,21 +263,15 @@ test("references: the customer's numbers are copied, our own numbers never link 
   const orderNumber = order(orderId).order.orderNumber;
   const typed = invoices.createInvoice(businessId, userId, plainInvoice({ reference: orderNumber }), "draft");
   assert.equal(invoice(typed).invoice.salesOrderId, null, "nor does an order number typed as the PO");
-  assert.equal(order(orderId).invoicing.status, "not_invoiced");
 
-  // Duplicating an order starts without the PO; duplicating an invoice keeps it but not the order.
   const withPo = newOrder([{ description: "Work", quantity: "1", unitPrice: "100" }], { reference: "LPO-1" });
   const part = convert(withPo, "percentage", "50");
   const copy = invoices.duplicateInvoice(businessId, userId, part);
   assert.equal(invoice(copy).invoice.reference, "LPO-1");
   assert.equal(invoice(copy).invoice.salesOrderId, null);
-  assert.equal(invoice(copy).lines[0].salesOrderLineId, null);
 
-  // PDF data prints the PO and our order number.
   const data = getDocumentData(businessId, userId, seeded.business.name, "AED", "sales-invoice", part).data;
   assert.deepEqual(data.references, [{ label: "PO no.", value: "LPO-1" }, { label: "Order no.", value: order(withPo).order.orderNumber }]);
-  const plain = getDocumentData(businessId, userId, seeded.business.name, "AED", "sales-invoice", typed).data;
-  assert.deepEqual(plain.references, [{ label: "PO no.", value: orderNumber }]);
 });
 
 test("delivery notes made from an order are linked to it, not matched by reference", () => {
@@ -303,55 +283,54 @@ test("delivery notes made from an order are linked to it, not matched by referen
     lines: [{ itemId: item.id, description: item.name, quantity: "20", unitCost: "2.00", projectId: "", purchaseOrderLineId: "", purchaseInvoiceLineId: "" }],
   }, "post");
   const orderId = newOrder([{ description: item.name, quantity: "5", unitPrice: "10", itemId: item.id }], { reference: "LPO-DN" });
-  const delivery = saveDeliveryNote(businessId, userId, {
+  saveDeliveryNote(businessId, userId, {
     customerId, salesInvoiceId: "", salesOrderId: orderId, date: today, locationId: location, reference: "LPO-DN", projectId: "", notes: "",
     lines: [{ itemId: item.id, description: item.name, quantity: "2", projectId: "", salesInvoiceLineId: "" }],
-  }, "post") as unknown as string;
-  assert.equal(order(orderId).lines[0].receivedMicros, 20_000);
-  assert.throws(() => orders.createSalesOrderRevision(businessId, userId, orderId), /delivery note/);
-  const id = typeof delivery === "string" ? delivery : (sqlite.prepare("SELECT id FROM delivery_notes WHERE reference = 'LPO-DN' ORDER BY created_at DESC LIMIT 1").get() as { id: string }).id;
-  assert.equal(getDeliveryNote(businessId, userId, id)!.delivery.sales_order_id, orderId);
-
-  // Typing the order number as the reference no longer counts as a delivery against it.
-  const orderNumber = order(orderId).order.orderNumber;
-  saveDeliveryNote(businessId, userId, {
-    customerId, salesInvoiceId: "", date: today, locationId: location, reference: orderNumber, projectId: "", notes: "",
-    lines: [{ itemId: item.id, description: item.name, quantity: "1", projectId: "", salesInvoiceLineId: "" }],
   }, "post");
   assert.equal(order(orderId).lines[0].receivedMicros, 20_000);
+  assert.throws(() => orders.createSalesOrderRevision(businessId, userId, orderId), /delivery note/);
+  const id = (sqlite.prepare("SELECT id FROM delivery_notes WHERE reference = 'LPO-DN' ORDER BY created_at DESC LIMIT 1").get() as { id: string }).id;
+  assert.equal(getDeliveryNote(businessId, userId, id)!.delivery.sales_order_id, orderId);
 
+  saveDeliveryNote(businessId, userId, {
+    customerId, salesInvoiceId: "", date: today, locationId: location, reference: order(orderId).order.orderNumber, projectId: "", notes: "",
+    lines: [{ itemId: item.id, description: item.name, quantity: "1", projectId: "", salesInvoiceLineId: "" }],
+  }, "post");
+  assert.equal(order(orderId).lines[0].receivedMicros, 20_000, "typing the order number no longer counts as a delivery against it");
   assert.throws(() => saveDeliveryNote(businessId, userId, {
     customerId: otherCustomer, salesInvoiceId: "", salesOrderId: orderId, date: today, locationId: location, reference: "", projectId: "", notes: "",
     lines: [{ itemId: item.id, description: item.name, quantity: "1", projectId: "", salesInvoiceLineId: "" }],
   }, "post"), /another customer/);
 });
 
-test("the order list shows each order's invoicing status", () => {
+test("the order list shows each order's invoicing status (posted invoices only)", () => {
   const none = newOrder([{ description: "x", quantity: "1", unitPrice: "100" }]);
+  convert(none, "remaining"); // a draft only
   const partly = newOrder([{ description: "x", quantity: "1", unitPrice: "100" }]);
-  convert(partly, "percentage", "25");
+  post(convert(partly, "percentage", "25"));
   const full = newOrder([{ description: "x", quantity: "1", unitPrice: "100" }]);
-  convert(full, "remaining");
+  post(convert(full, "remaining"));
   const rows = new Map(orders.listSalesOrders(businessId, userId).map((row) => [row.id, row.invoicing_status]));
   assert.deepEqual([rows.get(none), rows.get(partly), rows.get(full)], ["not_invoiced", "partly_invoiced", "invoiced"]);
 });
 
-test("v75 data fix: copied numbers leave the references and a part-invoiced order reopens", () => {
+test("v75 data fix: copied numbers leave the references; orders completed by a part or a draft reopen", () => {
   const quoteId = quotes.saveSalesQuote(businessId, userId, { customerId, date: today, lines: [orderLine({ description: "Old", quantity: "1", unitPrice: "1000" })] } as never, "issue");
   const quoteNumber = quotes.getSalesQuote(businessId, userId, quoteId)!.quote.quoteNumber;
   const orderId = newOrder([{ description: "Old", quantity: "1", unitPrice: "1000" }], { salesQuoteId: quoteId });
   const orderNumber = order(orderId).order.orderNumber;
-  const old = invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: orderId }, [{ description: "Old half", quantity: "1", unitPrice: "500", salesAccountId: incomeAccount, taxCodeId: vat5 }]), "post");
+  const old = invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: orderId }, [invoiceLine("500", "Old half")]), "post");
   const fullOrder = newOrder([{ description: "Old full", quantity: "1", unitPrice: "300" }], { reference: "LPO-OLD" });
-  const fullInvoice = invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: fullOrder }, [{ description: "All", quantity: "1", unitPrice: "300", salesAccountId: incomeAccount, taxCodeId: vat5 }]), "post");
+  const fullInvoice = invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: fullOrder }, [invoiceLine("300", "All")]), "post");
+  const draftOnly = newOrder([{ description: "Draft only", quantity: "1", unitPrice: "300" }]);
+  invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: draftOnly }, [invoiceLine("300", "All")]), "draft");
   const closedByHand = newOrder([{ description: "Closed", quantity: "1", unitPrice: "300" }]);
   orders.closeSalesOrder(businessId, userId, closedByHand);
-  // How v74 left them: completed by the first invoice, our numbers in the references.
+  // How v74 left them: completed by the first invoice (even a draft), our numbers in the references.
   sqlite.prepare("UPDATE sales_orders SET document_status = 'completed', completed_by_invoicing = 0, reference = ? WHERE id = ?").run(`Quote ${quoteNumber}`, orderId);
+  sqlite.prepare("UPDATE sales_orders SET document_status = 'completed', completed_by_invoicing = 0 WHERE id IN (?, ?, ?)").run(fullOrder, draftOnly, closedByHand);
   sqlite.prepare("UPDATE sales_invoices SET reference = ? WHERE id = ?").run(orderNumber, old);
-  sqlite.prepare("UPDATE sales_orders SET completed_by_invoicing = 0 WHERE id IN (?, ?)").run(fullOrder, closedByHand);
   sqlite.prepare("UPDATE sales_invoices SET reference = ? WHERE id = ?").run(`Order ${order(fullOrder).order.orderNumber}`, fullInvoice);
-  sqlite.prepare("UPDATE sales_invoice_lines SET sales_order_line_id = NULL").run();
   // An invoice already submitted as an e-invoice: its reference was sent and stays as it is.
   const sentOrder = newOrder([{ description: "Sent", quantity: "1", unitPrice: "100" }]);
   const sentOrderNumber = order(sentOrder).order.orderNumber;
@@ -368,6 +347,7 @@ test("v75 data fix: copied numbers leave the references and a part-invoiced orde
   assert.equal(order(fullOrder).order.documentStatus, "completed");
   assert.equal(order(fullOrder).order.completedByInvoicing, true);
   assert.equal(invoice(fullInvoice).invoice.reference, "LPO-OLD", "the order's PO takes the place of the copied order number");
+  assert.equal(order(draftOnly).order.documentStatus, "active", "a draft no longer completes an order");
   assert.equal(order(closedByHand).order.documentStatus, "completed", "an order with no invoice keeps its status");
   assert.equal(invoice(sent).invoice.reference, sentOrderNumber, "a submitted e-invoice is never changed");
 });
