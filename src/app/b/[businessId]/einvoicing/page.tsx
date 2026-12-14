@@ -4,12 +4,14 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
+import { getBusinessTodayIso } from "@/core/format";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { requireModule } from "@/core/permissions/require-module";
 import { getEInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { listEInvoiceRegister, type RegisterFilter } from "@/modules/einvoicing/einvoice-service";
-import { EInvoiceListCell, deadlinePhrase } from "@/modules/einvoicing/ui/status";
+import { EInvoiceRegisterTable } from "@/modules/einvoicing/ui/einvoice-register-table";
+import { listPreferences } from "@/modules/preferences/preference-service";
+import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { RegisterBulkActions } from "@/modules/einvoicing/ui/register-actions";
 import { Callout } from "@/components/ui/callout";
 import { TabNav } from "@/components/ui/tab-indicator";
@@ -47,7 +49,7 @@ export default async function EInvoiceRegisterPage({
   const today = getBusinessTodayIso();
   const canSubmit = hasActionPermission(businessId, user.id, "einvoicing", "submit");
   const href = (status: RegisterFilter) => `/b/${businessId}/einvoicing?status=${status}${search ? `&q=${encodeURIComponent(search)}` : ""}`;
-  const docHref = (row: (typeof rows)[number]) => row.sourceType === "sales_invoice" ? `/b/${businessId}/sales/invoices/${row.sourceId}` : `/b/${businessId}/sales/credit-notes/${row.sourceId}`;
+  const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
     <div className="page-container">
@@ -66,57 +68,40 @@ export default async function EInvoiceRegisterPage({
       {active && settings.aspEnvironment === "mock" && (
         <Callout tone="warning" className="mb-4"><strong className="font-medium">Test mode.</strong> E-invoices go to a mock provider: sending is simulated and nothing reaches the FTA.</Callout>
       )}
-      <div className="mb-4 flex flex-wrap items-center gap-3 border-b border-border">
-        <TabNav
-          ariaLabel="E-invoice status"
-          className="border-b-0"
-          innerClassName="gap-5"
-          active={filter}
-          items={FILTERS.map((entry) => {
-            const count = counts[entry.value] ?? 0;
-            return {
-              key: entry.value,
-              href: href(entry.value),
-              label: (
-                <>
-                  {entry.label}
-                  {count ? <span className={entry.urgent ? "font-semibold text-danger" : "text-muted-foreground"}>{count}</span> : null}
-                </>
-              ),
-            };
-          })}
-        />
-        <form className="ml-auto pb-2" action={`/b/${businessId}/einvoicing`}>
-          <input type="hidden" name="status" value={filter} />
-          <Input name="q" defaultValue={search} placeholder="Search number or customer" className="h-8 w-56" aria-label="Search e-invoices" />
-        </form>
-      </div>
-      {rows.length ? (
-        <div className="overflow-x-auto rounded-lg border border-border bg-surface-raised">
-          <table className="data-table min-w-table-xl">
-            <thead>
-              <tr><th>Document</th><th>Date</th><th>Customer</th><th className="text-right!">Total</th><th>E-invoice</th><th>Report by</th><th>Details</th></tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    <Link href={docHref(row)} className="tabular font-medium text-primary hover:underline">{row.number}</Link>
-                    <span className="block text-xs text-muted-foreground">{row.sourceType === "sales_invoice" ? "Invoice" : "Credit note"}</span>
-                  </td>
-                  <td>{formatDate(row.documentDate)}</td>
-                  <td>{row.customerName}</td>
-                  <td className="money text-right">{formatMoney(row.totalMinor, row.currencyCode)}</td>
-                  <td><EInvoiceListCell status={row.status} documentHref={docHref(row)} /></td>
-                  <td>{row.reportDueDate && row.status !== "Accepted" && row.status !== "NotApplicable" ? <span className={row.overdue ? "font-semibold text-danger" : ""}>{formatDate(row.reportDueDate)}<span className="block text-xs font-normal text-muted-foreground">{deadlinePhrase(row.reportDueDate, today)}</span></span> : <span className="text-muted-foreground">—</span>}</td>
-                  <td className="max-w-md text-sm text-muted-foreground">{row.issue ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {rows.length >= 500 && <p className="px-3 py-2 text-xs text-muted-foreground">Showing the first 500. Narrow the filter or search.</p>}
-        </div>
-      ) : (
+      <EInvoiceRegisterTable
+        businessId={businessId}
+        rows={rows}
+        today={today}
+        serverSnapshot={columnSnapshots["einvoice-register"]}
+        toolbar={
+          <>
+            <TabNav
+              ariaLabel="E-invoice status"
+              className="border-b-0"
+              innerClassName="gap-5"
+              active={filter}
+              items={FILTERS.map((entry) => {
+                const count = counts[entry.value] ?? 0;
+                return {
+                  key: entry.value,
+                  href: href(entry.value),
+                  label: (
+                    <>
+                      {entry.label}
+                      {count ? <span className={entry.urgent ? "font-semibold text-danger" : "text-muted-foreground"}>{count}</span> : null}
+                    </>
+                  ),
+                };
+              })}
+            />
+            <form className="ml-auto pb-2" action={`/b/${businessId}/einvoicing`}>
+              <input type="hidden" name="status" value={filter} />
+              <Input name="q" defaultValue={search} placeholder="Search number or customer" className="h-8 w-56" aria-label="Search e-invoices" />
+            </form>
+          </>
+        }
+      />
+      {rows.length ? null : (
         <EmptyState
           icon={<FileCode2 className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title={filter === "open" || filter === "attention" ? "All caught up" : "No e-invoices in this view"}

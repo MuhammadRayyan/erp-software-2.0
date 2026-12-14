@@ -127,7 +127,7 @@ export default async function PurchaseInvoiceViewPage({
             </Link>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Supplier invoice: {invoice.supplierInvoiceNumber} · Invoice date: {formatDate(invoice.invoiceDate)} · Due: {formatDate(invoice.dueDate)}
+            Supplier invoice no.: {invoice.supplierInvoiceNumber} · Invoice date: {formatDate(invoice.invoiceDate)} · Due: {formatDate(invoice.dueDate)}
             {sourceBill && (
               <> · <Link href={`/b/${businessId}/purchases/invoices/${invoiceId}?tab=attachments`} className="text-primary hover:underline">Uploaded bill</Link></>
             )}
@@ -248,7 +248,7 @@ export default async function PurchaseInvoiceViewPage({
             {supplier.phone && <p className="text-sm text-muted-foreground">{supplier.phone}</p>}
           </div>
           <dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm sm:justify-self-end">
-            <dt className="text-muted-foreground">Supplier invoice</dt>
+            <dt className="text-muted-foreground">Supplier invoice no.</dt>
             <dd className="text-right tabular">{invoice.supplierInvoiceNumber}</dd>
             <dt className="text-muted-foreground">Invoice date</dt>
             <dd className="text-right">{formatDate(invoice.invoiceDate)}</dd>

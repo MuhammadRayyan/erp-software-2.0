@@ -24,9 +24,6 @@ export type SettlementListRowBase = {
   bank_account_name: string;
 };
 
-const INITIAL_COLUMNS = { bank_account_name: true, reference: true, base_amount_minor: true, document_status: true };
-const columnLabelsFor = (baseCurrency: string) => ({ bank_account_name: "Bank / cash", reference: "Reference", base_amount_minor: `In ${baseCurrency}`, document_status: "Status" });
-
 const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 
 /**
@@ -70,6 +67,7 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
       {
         accessorKey: numberKey,
         header: config.shortNoun,
+        enableHiding: false,
         cell: ({ row }: { row: { original: TRow } }) => (
           <Link href={`${listHref}/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
             {String(row.original[numberKey])}
@@ -130,8 +128,6 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
       columns={columns}
       summary={summary}
       storageKey={config.storageKey}
-      initialColumnVisibility={INITIAL_COLUMNS}
-      columnLabels={columnLabelsFor(baseCurrency)}
       serverSnapshot={serverSnapshot}
       searchPlaceholder={`Search ${config.longNounPlural}…`}
       searchAriaLabel={`Search ${config.longNounPlural}`}

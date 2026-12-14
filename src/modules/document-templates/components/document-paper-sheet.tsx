@@ -150,6 +150,7 @@ export function DocumentPaperSheet({
             >
               {variant.title}
             </h2>
+            {data.titleNote && <p className="mt-0.5 text-xs font-medium text-slate-500">{data.titleNote}</p>}
             <p className="mt-1 font-mono text-base font-bold text-slate-900 break-words">{data.invoiceNumber}</p>
             <div className="mt-2 space-y-0.5 text-xs text-slate-600">
               <p>
@@ -308,6 +309,8 @@ export function DocumentPaperSheet({
         {/* Totals Section */}
         <div className="flex justify-end pt-4 pb-6">
           <div className="w-full max-w-xs space-y-1.5 text-xs">
+            {!data.onlyExtraTotals && (
+            <>
             <div className="flex justify-between py-1 text-slate-600">
               <span>Subtotal</span>
               <span className="font-mono font-semibold text-slate-900">{data.subtotal}</span>
@@ -337,6 +340,14 @@ export function DocumentPaperSheet({
               <span>{variant.totalLabel}</span>
               <span className="font-mono text-base">{data.total}</span>
             </div>
+            </>
+            )}
+            {data.extraTotals?.map((row, index) => (
+              <div key={index} className={row.strong ? "flex justify-between pt-2.5 pb-1 border-t-2 text-sm font-bold" : "flex justify-between py-1 text-slate-600"} style={row.strong ? { borderTopColor: primaryColor, color: primaryColor } : undefined}>
+                <span>{row.label}</span>
+                <span className={row.strong ? "font-mono text-base" : "font-mono font-semibold text-slate-900"}>{row.value}</span>
+              </div>
+            ))}
             {data.foreignDetail && (
               <p className="pt-2 text-[10px] text-slate-500 font-medium text-right leading-tight border-t border-slate-100">
                 {data.foreignDetail}

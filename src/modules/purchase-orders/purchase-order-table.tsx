@@ -31,6 +31,7 @@ const CONFIG: TradeDocumentTableConfig = {
   excludedFromTotal: ["cancelled", "superseded"],
   totalLabel: "Total PO value",
   countMetric: { label: "Active orders", statuses: ["issued", "draft"] },
+  invoicingColumn: true,
 };
 
 export function PurchaseOrderTable({
@@ -51,6 +52,7 @@ export function PurchaseOrderTable({
     currency_code: string;
     currency_minor_unit: number;
     status: PurchaseOrderStatus;
+    invoicing_status?: string;
     projectIds: string[];
     projectNames: string[];
   }[];
@@ -70,6 +72,7 @@ export function PurchaseOrderTable({
         currencyCode: order.currency_code,
         currencyMinorUnit: order.currency_minor_unit,
         status: order.status,
+        invoicingStatus: order.invoicing_status,
         projectIds: order.projectIds,
         projectNames: order.projectNames,
       })),

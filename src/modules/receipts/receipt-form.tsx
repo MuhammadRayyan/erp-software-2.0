@@ -19,6 +19,8 @@ export type InvoiceOption = {
   balanceMinor: number;
   currencyCode: string;
   minorUnit: number;
+  /** The customer's PO no. and the order, to tell invoices apart. */
+  note?: string;
 };
 
 export function ReceiptForm({
@@ -65,7 +67,8 @@ export function ReceiptForm({
       draftStorageKey={initial.customerId || initial.invoiceId ? null : `erp-draft:${businessId}:receipt:new`}
       onSubmitAction={async (payload, afterSave = "view") => {
         const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
-        const result = await createReceiptAction(businessId, { ...fields, customerId: payload.counterpartyId, invoiceId: singleDocumentId }, afterSave);
+        // An advance asked for with a pro forma names it (it changes nothing in the accounts).
+        const result = await createReceiptAction(businessId, { ...fields, customerId: payload.counterpartyId, invoiceId: singleDocumentId, salesProformaId: initial.salesProformaId ?? "" }, afterSave);
         return result ?? {};
       }}
     />

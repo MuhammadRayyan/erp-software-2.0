@@ -10,7 +10,6 @@ import type { DocumentFormExtras } from "@/modules/documents/document-extras-inp
 import type { CustomFieldInputDefinition } from "@/modules/custom-fields/custom-field-inputs";
 import type { TermsSectionOption } from "@/modules/document-sections/terms-options";
 import { CREDIT_NOTE_REASON_CODES } from "@/modules/einvoicing/domain/codelists";
-import { CustomerEInvoiceNotice } from "@/modules/einvoicing/ui/customer-readiness-notice";
 import { saveCreditNoteAction } from "./actions";
 import { creditNoteInputSchema, type CreditNoteInput } from "./credit-note-input";
 import type { CreditNoteStatus } from "./credit-note-service";
@@ -121,7 +120,6 @@ export function CreditNoteForm({
       termsOptions={termsOptions}
       formExtras={formExtras}
       lineCustomFields={lineCustomFields}
-      partyNotice={(customerId) => <CustomerEInvoiceNotice businessId={businessId} customerId={customerId} />}
       extraBottomFields={({ register, control, setValue }) => (
         <>
           <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reason"]} label="Reason" contentClassName={FIELD_WIDTH.lg}>

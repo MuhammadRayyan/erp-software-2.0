@@ -97,7 +97,8 @@ test.describe("E-invoicing (mock provider)", () => {
     await shot(page, "02-not-prepared");
     await page.getByRole("button", { name: "Prepare e-invoice" }).click();
     await expect(page.getByRole("heading", { name: "Some information is missing" })).toBeVisible();
-    await expect(page.getByRole("status").filter({ hasText: "missing information" })).toBeVisible();
+    // Missing data shows on the tab and its badge only, not as a notice over the invoice.
+    await expect(page.getByRole("status").filter({ hasText: "missing information" })).toHaveCount(0);
     await expect(page.getByText(/Customer registration type is missing/)).toBeVisible();
     await shot(page, "03-needs-data");
 

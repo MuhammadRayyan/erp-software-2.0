@@ -1,4 +1,5 @@
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
+import { releaseProformasOfInvoice, SALES_PROFORMA_SIDE } from "@/modules/proformas/proforma-engine";
 import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
@@ -202,9 +203,10 @@ function buildSalesInvoiceWhere(
   const likePattern = buildLikePattern(filters?.q);
   if (likePattern) {
     conditions.push(
-      "(lower(i.invoice_number) LIKE ? ESCAPE '\\' OR lower(c.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(i.reference, '')) LIKE ? ESCAPE '\\')",
+      // The invoice number, customer, customer PO no. or the order it is part of.
+      "(lower(i.invoice_number) LIKE ? ESCAPE '\\' OR lower(c.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(i.reference, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE((SELECT so.order_number FROM sales_orders so WHERE so.id = i.sales_order_id), '')) LIKE ? ESCAPE '\\')",
     );
-    values.push(likePattern, likePattern, likePattern);
+    values.push(likePattern, likePattern, likePattern, likePattern);
   }
   const dateFrom = validIsoDate(filters?.from);
   const dateTo = validIsoDate(filters?.to);
@@ -325,6 +327,7 @@ function listInvoiceRows(
   const sortColumns: Record<string, string> = {
     invoiceNumber: "i.invoice_number",
     customerName: "c.name",
+    orderNumber: "COALESCE((SELECT so.order_number FROM sales_orders so WHERE so.id = i.sales_order_id), '')",
     invoiceDate: "i.invoice_date",
     dueDate: "i.due_date",
     totalMinor: "i.total_minor",
@@ -354,7 +357,8 @@ function listInvoiceRows(
              i.invoice_date, i.due_date, i.total_minor, i.base_total_minor, i.currency_code,
              cur.minor_unit AS currency_minor_unit,
              i.exchange_rate_to_base, i.exchange_rate_date, i.exchange_rate_source, i.document_status,
-             i.updated_at,
+             i.updated_at, i.reference, i.sales_order_id,
+             (SELECT so.order_number FROM sales_orders so WHERE so.id = i.sales_order_id) AS order_number,
              COALESCE(ip.project_ids, i.project_id) AS project_ids,
              (${SALES_ALLOCATED_FOREIGN_EXPR}) AS allocated_minor,
              (${SALES_PAID_FOREIGN_EXPR}) AS paid_minor,
@@ -386,6 +390,9 @@ function listInvoiceRows(
       exchange_rate_source: string;
       document_status: DocumentStatus;
       updated_at: string;
+      reference: string | null;
+      sales_order_id: string | null;
+      order_number: string | null;
       allocated_minor: number;
       paid_minor: number;
       allocated_base_minor: number;
@@ -433,6 +440,11 @@ function listInvoiceRows(
       projectIds,
       projectNames: projectIds.map((id) => projectById.get(id)?.name ?? id),
       updatedAt: row.updated_at,
+      /** The customer's PO number. */
+      reference: row.reference ?? "",
+      /** The sales order the invoice is part of. */
+      orderId: row.sales_order_id ?? null,
+      orderNumber: row.order_number ?? null,
     };
   });
 }
@@ -749,7 +761,8 @@ function quoteOfOrder(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], orderI
 
 /**
  * Checks a new link from an invoice to a sales order: the customer's own,
- * active (not a draft, a replaced revision, cancelled or completed) and in the
+ * issued (active, or completed: an order can be invoiced above its amount, as
+ * in Manager), not a draft, a replaced revision or cancelled, and in the
  * invoice's currency. An invoice already on the order (being edited or posted)
  * or the re-issue of one keeps its link whatever the order's state.
  */
@@ -758,14 +771,14 @@ function assertOrderLinkable(
   orderId: string,
   invoice: { customerId: string; currencyCode: string; keepsLinkOf?: (string | null | undefined)[] },
 ) {
-  const keeps = (invoice.keepsLinkOf ?? []).filter(Boolean) as string[];
-  if (keeps.some((id) => sqlite.prepare("SELECT 1 FROM sales_invoices WHERE id = ? AND sales_order_id = ?").get(id, orderId))) return;
   const order = sqlite.prepare("SELECT order_number, customer_id, currency_code, document_status FROM sales_orders WHERE id = ?").get(orderId) as
     | { order_number: string; customer_id: string; currency_code: string; document_status: string }
     | undefined;
   if (!order) throw new Error("The sales order was not found.");
   if (order.customer_id !== invoice.customerId) throw new Error(`Sales order ${order.order_number} belongs to another customer.`);
-  if (order.document_status === "completed" || order.document_status === "cancelled") throw new Error("Cannot create an invoice for a completed or cancelled sales order.");
+  const keeps = (invoice.keepsLinkOf ?? []).filter(Boolean) as string[];
+  if (keeps.some((id) => sqlite.prepare("SELECT 1 FROM sales_invoices WHERE id = ? AND sales_order_id = ?").get(id, orderId))) return;
+  if (order.document_status === "cancelled") throw new Error(`Sales order ${order.order_number} is cancelled.`);
   if (order.document_status === "draft" || order.document_status === "pending_approval") throw new Error(`Sales order ${order.order_number} is a draft: activate it before invoicing it.`);
   if (order.document_status === "superseded") throw new Error(`Sales order ${order.order_number} was replaced by a newer revision: invoice the current one.`);
   if (order.currency_code !== invoice.currencyCode) throw new Error(`The invoice must be in the sales order's currency (${order.currency_code}).`);
@@ -1397,6 +1410,8 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
 
   context.sqlite.transaction(() => {
     assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "delete");
+    // Pro formas copied to this draft are open again (before the row goes: they point at it).
+    releaseProformasOfInvoice(context.sqlite, SALES_PROFORMA_SIDE, invoiceId);
     context.db.delete(salesInvoices).where(eq(salesInvoices.id, invoiceId)).run();
 
     // The order reopens when what is left no longer covers it.
@@ -1525,6 +1540,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_invoice", sourceId: invoiceId });
 
     // The order reopens when what is left no longer covers it.
+    releaseProformasOfInvoice(context.sqlite, SALES_PROFORMA_SIDE, invoiceId);
     syncSalesOrderInvoicing(context.sqlite, invoice.salesOrderId);
     if (invoice.quoteId) {
       const remainingCount = context.sqlite.prepare(

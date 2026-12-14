@@ -32,16 +32,6 @@ export type InventoryItemRow = {
   is_active: number | boolean;
 };
 
-const COLUMN_LABELS: Record<string, string> = {
-  sku: "SKU",
-  quantity_micros: "On hand",
-  average_unit_cost_micros: "Avg cost",
-  value_minor: "Value",
-  to_receive_micros: "To receive",
-  to_deliver_micros: "To deliver",
-  is_active: "Status",
-};
-
 export function InventoryItemTable({
   businessId,
   currency,
@@ -66,27 +56,6 @@ export function InventoryItemTable({
     buildPagination,
   } = useUrlListState({ defaultSort: "name", defaultDir: "asc" });
 
-  const initialColumns = useMemo(
-    () => ({
-      sku: true,
-      quantity_micros: true,
-      average_unit_cost_micros: true,
-      value_minor: true,
-      to_receive_micros: true,
-      to_deliver_micros: true,
-      is_active: true,
-    }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "inventory-items",
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: COLUMN_LABELS,
-  });
-
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter((item) => {
@@ -109,6 +78,7 @@ export function InventoryItemTable({
       {
         accessorKey: "name",
         header: "Item",
+        enableHiding: false,
         cell: ({ row }: { row: { original: InventoryItemRow } }) => (
           <>
             <Link href={`/b/${businessId}/inventory/items/${row.original.id}`} className="font-medium text-primary hover:underline">
@@ -183,11 +153,13 @@ export function InventoryItemTable({
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "inventory-items", businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: rows,
     columns,
-    state: { sorting, pagination, columnVisibility: colVisibility },
+    state: { sorting, pagination, columnVisibility, columnOrder },
     onSortingChange,
   });
 

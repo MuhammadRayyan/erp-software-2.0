@@ -31,7 +31,8 @@ export function PurchaseInvoiceViewActions({
   const [posting, setPosting] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
 
-  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !hasGoodsReceipts && (documentStatus === "draft" || totalMinor === undefined || balanceMinor === totalMinor);
+  // A paid bill can still be corrected (as a sales invoice can); the service refuses lowering it below what was paid.
+  const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !hasGoodsReceipts;
   const canVoid = documentStatus === "posted" && (totalMinor === undefined || balanceMinor === totalMinor);
   const showDebitNote = documentStatus === "posted" && canCreate;
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);

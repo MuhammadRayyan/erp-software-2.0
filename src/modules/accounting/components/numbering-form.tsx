@@ -87,6 +87,18 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           paddingKey: "salesOrderDraftPadding",
         },
         {
+          label: "Pro forma invoices",
+          prefixKey: "salesProformaPrefix",
+          nextKey: "salesProformaNextNumber",
+          paddingKey: "salesProformaPadding",
+        },
+        {
+          label: "Pro forma invoice drafts",
+          prefixKey: "salesProformaDraftPrefix",
+          nextKey: "salesProformaDraftNextNumber",
+          paddingKey: "salesProformaDraftPadding",
+        },
+        {
           label: "Customer receipts",
           prefixKey: "receiptPrefix",
           nextKey: "receiptNextNumber",
@@ -139,6 +151,18 @@ export function NumberingForm({ businessId, initial }: { businessId: string; ini
           prefixKey: "purchaseOrderDraftPrefix",
           nextKey: "purchaseOrderDraftNextNumber",
           paddingKey: "purchaseOrderDraftPadding",
+        },
+        {
+          label: "Supplier pro formas",
+          prefixKey: "purchaseProformaPrefix",
+          nextKey: "purchaseProformaNextNumber",
+          paddingKey: "purchaseProformaPadding",
+        },
+        {
+          label: "Supplier pro forma drafts",
+          prefixKey: "purchaseProformaDraftPrefix",
+          nextKey: "purchaseProformaDraftNextNumber",
+          paddingKey: "purchaseProformaDraftPadding",
         },
         {
           label: "Purchase quotes",

@@ -389,6 +389,16 @@ export const businessMigrations = [
     name: "partial_order_invoicing_and_customer_references",
     up: migratePartialOrderInvoicing,
   },
+  {
+    version: 76,
+    name: "purchase_order_billing_and_supplier_references",
+    up: migratePurchaseOrderBilling,
+  },
+  {
+    version: 77,
+    name: "proforma_invoices",
+    up: migrateProformaInvoices,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -458,6 +468,155 @@ export function migratePartialOrderInvoicing(sqlite: Database.Database) {
             WHEN sales_orders.base_subtotal_minor <> 0 THEN si.base_subtotal_minor * 1.0 * sales_orders.subtotal_minor / sales_orders.base_subtotal_minor
             ELSE 0 END), 0)
         FROM sales_invoices si WHERE si.sales_order_id = sales_orders.id AND si.document_status = 'posted') < subtotal_minor`);
+}
+
+/**
+ * v76: purchase orders are billed in parts like sales orders (closed when
+ * their posted bills cover them), and purchase references hold the supplier's
+ * numbers, not ours.
+ */
+export function migratePurchaseOrderBilling(sqlite: Database.Database) {
+  addColumnIfMissing(sqlite, "purchase_orders", "closed_by_invoicing", "INTEGER DEFAULT 0 NOT NULL");
+  sqlite.exec("CREATE INDEX IF NOT EXISTS debit_note_invoice_idx ON debit_notes (purchase_invoice_id)");
+
+  // Orders made from a purchase quote carried our quote number as their reference:
+  // the supplier's quotation number (the quote's reference) takes its place.
+  sqlite.exec(`UPDATE purchase_orders SET reference = (
+      SELECT NULLIF(TRIM(pq.reference), '') FROM purchase_quotes pq WHERE pq.id = purchase_orders.purchase_quote_id)
+    WHERE reference IS NOT NULL AND purchase_quote_id IS NOT NULL
+      AND EXISTS (SELECT 1 FROM purchase_quotes pq WHERE pq.id = purchase_orders.purchase_quote_id
+        AND (TRIM(purchase_orders.reference) = pq.quote_number OR TRIM(purchase_orders.reference) = 'Quote ' || pq.quote_number))`);
+  // Bills: a reference that is only the linked order's number (the link shows it).
+  sqlite.exec(`UPDATE purchase_invoices SET reference = NULL
+    WHERE reference IS NOT NULL AND purchase_order_id IS NOT NULL
+      AND EXISTS (SELECT 1 FROM purchase_orders po WHERE po.id = purchase_invoices.purchase_order_id
+        AND (TRIM(purchase_invoices.reference) = po.order_number OR TRIM(purchase_invoices.reference) = 'PO ' || po.order_number))`);
+  // Goods receipts: the order's or bill's number that was put there; the reference is the supplier's delivery note number.
+  sqlite.exec(`UPDATE goods_receipts SET reference = NULL
+    WHERE reference IS NOT NULL AND (
+      EXISTS (SELECT 1 FROM purchase_orders po WHERE po.id = goods_receipts.purchase_order_id AND TRIM(goods_receipts.reference) = po.order_number)
+      OR EXISTS (SELECT 1 FROM purchase_invoices pi WHERE pi.id = goods_receipts.purchase_invoice_id AND TRIM(goods_receipts.reference) = pi.internal_number))`);
+
+  // Issued orders their posted bills already cover (net of VAT, in the order's currency) are closed by billing.
+  sqlite.exec(`UPDATE purchase_orders SET status = 'closed', closed_by_invoicing = 1, closed_at = COALESCE(closed_at, updated_at)
+    WHERE status = 'issued' AND subtotal_minor > 0
+      AND (SELECT COALESCE(SUM(CASE WHEN pi.currency_code = purchase_orders.currency_code THEN pi.subtotal_minor
+            WHEN purchase_orders.base_subtotal_minor <> 0 THEN pi.base_subtotal_minor * 1.0 * purchase_orders.subtotal_minor / purchase_orders.base_subtotal_minor
+            ELSE 0 END), 0)
+        FROM purchase_invoices pi WHERE pi.purchase_order_id = purchase_orders.id AND pi.document_status = 'posted') >= subtotal_minor`);
+}
+
+const PROFORMA_HEADER_SQL = `
+    "id" TEXT PRIMARY KEY NOT NULL,
+    "proforma_number" TEXT NOT NULL,
+    "draft_number" TEXT,
+    "project_id" TEXT REFERENCES "projects"("id"),
+    "proforma_date" TEXT NOT NULL,
+    "expiry_date" TEXT,
+    "reference" TEXT,
+    "subject" TEXT,
+    "document_status" TEXT NOT NULL DEFAULT 'draft' CHECK ("document_status" IN ('draft', 'sent', 'invoiced', 'cancelled')),
+    "request_mode" TEXT NOT NULL DEFAULT 'full' CHECK ("request_mode" IN ('full', 'percentage', 'amount')),
+    "request_value" TEXT NOT NULL DEFAULT '',
+    "request_includes_vat" INTEGER NOT NULL DEFAULT 0,
+    "show_full_value" INTEGER NOT NULL DEFAULT 1,
+    "request_subtotal_minor" INTEGER NOT NULL DEFAULT 0,
+    "request_tax_minor" INTEGER NOT NULL DEFAULT 0,
+    "request_total_minor" INTEGER NOT NULL DEFAULT 0,
+    "amounts_include_tax" INTEGER NOT NULL DEFAULT 0,
+    "document_discount_type" TEXT NOT NULL DEFAULT 'none',
+    "document_discount_value" TEXT NOT NULL DEFAULT '0',
+    "document_discount_minor" INTEGER NOT NULL DEFAULT 0,
+    "subtotal_minor" INTEGER NOT NULL,
+    "tax_minor" INTEGER NOT NULL,
+    "total_minor" INTEGER NOT NULL,
+    "currency_code" TEXT NOT NULL DEFAULT 'AED' REFERENCES "currencies"("code"),
+    "exchange_rate_to_base" TEXT NOT NULL DEFAULT '1',
+    "exchange_rate_date" TEXT NOT NULL,
+    "exchange_rate_source" TEXT NOT NULL DEFAULT 'Base',
+    "base_subtotal_minor" INTEGER NOT NULL,
+    "base_tax_minor" INTEGER NOT NULL,
+    "base_total_minor" INTEGER NOT NULL,
+    "notes" TEXT,
+    "terms" TEXT,
+    "created_by" TEXT NOT NULL,
+    "created_at" TEXT NOT NULL,
+    "updated_at" TEXT NOT NULL,
+    "content_sections" TEXT,
+    "terms_sections" TEXT`;
+
+const PROFORMA_LINE_SQL = `
+    "id" TEXT PRIMARY KEY NOT NULL,
+    "description" TEXT NOT NULL,
+    "quantity_micros" INTEGER NOT NULL,
+    "unit_price_minor" INTEGER NOT NULL,
+    "discount_type" TEXT NOT NULL DEFAULT 'none',
+    "discount_value" TEXT NOT NULL DEFAULT '0',
+    "tax_code_id" TEXT NOT NULL REFERENCES "tax_codes"("id"),
+    "project_id" TEXT REFERENCES "projects"("id"),
+    "item_id" TEXT REFERENCES "inventory_items"("id"),
+    "net_amount_minor" INTEGER NOT NULL,
+    "document_discount_net_minor" INTEGER NOT NULL DEFAULT 0,
+    "document_discount_tax_minor" INTEGER NOT NULL DEFAULT 0,
+    "document_discount_gross_minor" INTEGER NOT NULL DEFAULT 0,
+    "tax_amount_minor" INTEGER NOT NULL,
+    "gross_amount_minor" INTEGER NOT NULL,
+    "position" INTEGER NOT NULL,
+    "unit_id" TEXT REFERENCES "units_of_measure"("id")`;
+
+/**
+ * v77: pro forma invoices on both sides (sales_proformas, purchase_proformas
+ * and their lines), their number series, and the pro forma a receipt or
+ * supplier payment was asked for with. Nothing is posted from them.
+ */
+export function migrateProformaInvoices(sqlite: Database.Database) {
+  for (const [kind, prefix] of [["sales_proforma", "PF-"], ["purchase_proforma", "PPF-"]] as const) {
+    addColumnIfMissing(sqlite, "business_accounting_settings", `${kind}_prefix`, `TEXT NOT NULL DEFAULT '${prefix}'`);
+    addColumnIfMissing(sqlite, "business_accounting_settings", `${kind}_next_number`, "INTEGER NOT NULL DEFAULT 1");
+    addColumnIfMissing(sqlite, "business_accounting_settings", `${kind}_padding`, "INTEGER NOT NULL DEFAULT 4");
+    addColumnIfMissing(sqlite, "business_accounting_settings", `${kind}_draft_prefix`, `TEXT NOT NULL DEFAULT 'DRAFT-${prefix}'`);
+    addColumnIfMissing(sqlite, "business_accounting_settings", `${kind}_draft_next_number`, "INTEGER NOT NULL DEFAULT 1");
+    addColumnIfMissing(sqlite, "business_accounting_settings", `${kind}_draft_padding`, "INTEGER NOT NULL DEFAULT 4");
+  }
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS "sales_proformas" (${PROFORMA_HEADER_SQL},
+    "customer_id" TEXT NOT NULL REFERENCES "customers"("id"),
+    "sales_order_id" TEXT REFERENCES "sales_orders"("id"),
+    "sales_quote_id" TEXT REFERENCES "sales_quotes"("id"),
+    "sales_invoice_id" TEXT REFERENCES "sales_invoices"("id")
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS "sales_proformas_draft_number_idx" ON "sales_proformas" ("draft_number") WHERE "draft_number" IS NOT NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS "sales_proforma_number_idx" ON "sales_proformas" ("proforma_number");
+  CREATE INDEX IF NOT EXISTS "sales_proforma_customer_idx" ON "sales_proformas" ("customer_id");
+  CREATE INDEX IF NOT EXISTS "sales_proforma_order_idx" ON "sales_proformas" ("sales_order_id");
+  CREATE INDEX IF NOT EXISTS "sales_proforma_quote_idx" ON "sales_proformas" ("sales_quote_id");
+  CREATE INDEX IF NOT EXISTS "sales_proforma_invoice_idx" ON "sales_proformas" ("sales_invoice_id");
+  CREATE INDEX IF NOT EXISTS "sales_proforma_status_date_idx" ON "sales_proformas" ("document_status", "proforma_date");
+  CREATE TABLE IF NOT EXISTS "sales_proforma_lines" (${PROFORMA_LINE_SQL},
+    "proforma_id" TEXT NOT NULL REFERENCES "sales_proformas"("id") ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS "sales_proforma_lines_proforma_idx" ON "sales_proforma_lines" ("proforma_id");
+
+  CREATE TABLE IF NOT EXISTS "purchase_proformas" (${PROFORMA_HEADER_SQL},
+    "supplier_id" TEXT NOT NULL REFERENCES "suppliers"("id"),
+    "purchase_order_id" TEXT REFERENCES "purchase_orders"("id"),
+    "purchase_quote_id" TEXT REFERENCES "purchase_quotes"("id"),
+    "purchase_invoice_id" TEXT REFERENCES "purchase_invoices"("id")
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS "purchase_proformas_draft_number_idx" ON "purchase_proformas" ("draft_number") WHERE "draft_number" IS NOT NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS "purchase_proforma_number_idx" ON "purchase_proformas" ("proforma_number");
+  CREATE INDEX IF NOT EXISTS "purchase_proforma_supplier_idx" ON "purchase_proformas" ("supplier_id");
+  CREATE INDEX IF NOT EXISTS "purchase_proforma_order_idx" ON "purchase_proformas" ("purchase_order_id");
+  CREATE INDEX IF NOT EXISTS "purchase_proforma_quote_idx" ON "purchase_proformas" ("purchase_quote_id");
+  CREATE INDEX IF NOT EXISTS "purchase_proforma_invoice_idx" ON "purchase_proformas" ("purchase_invoice_id");
+  CREATE INDEX IF NOT EXISTS "purchase_proforma_status_date_idx" ON "purchase_proformas" ("document_status", "proforma_date");
+  CREATE TABLE IF NOT EXISTS "purchase_proforma_lines" (${PROFORMA_LINE_SQL},
+    "proforma_id" TEXT NOT NULL REFERENCES "purchase_proformas"("id") ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS "purchase_proforma_lines_proforma_idx" ON "purchase_proforma_lines" ("proforma_id");`);
+  addColumnIfMissing(sqlite, "receipts", "sales_proforma_id", 'TEXT REFERENCES "sales_proformas"("id")');
+  sqlite.exec('CREATE INDEX IF NOT EXISTS "receipt_sales_proforma_idx" ON "receipts" ("sales_proforma_id")');
+  addColumnIfMissing(sqlite, "supplier_payments", "purchase_proforma_id", 'TEXT REFERENCES "purchase_proformas"("id")');
+  sqlite.exec('CREATE INDEX IF NOT EXISTS "supplier_payment_purchase_proforma_idx" ON "supplier_payments" ("purchase_proforma_id")');
 }
 
 function hasUserTables(sqlite: Database.Database) {

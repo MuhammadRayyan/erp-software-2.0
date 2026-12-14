@@ -8,6 +8,8 @@ export function resolveDocumentVariant(
   data: { invoiceTitle?: string; customerLabel?: string }
 ): DocumentTemplateVariant {
   const showDueDate = [
+    "sales-proforma",
+    "purchase-proforma",
     "sales-invoice",
     "purchase-invoice",
     "sales-quote",
@@ -20,6 +22,8 @@ export function resolveDocumentVariant(
   ].includes(documentType);
 
   const showTax = [
+    "sales-proforma",
+    "purchase-proforma",
     "sales-invoice",
     "purchase-invoice",
     "sales-quote",
@@ -31,6 +35,7 @@ export function resolveDocumentVariant(
   ].includes(documentType);
 
   const showBuyerTrn = [
+    "sales-proforma",
     "sales-invoice",
     "sales-quote",
     "sales-order",

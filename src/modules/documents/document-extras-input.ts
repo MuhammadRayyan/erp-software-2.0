@@ -25,6 +25,8 @@ export const HEADER_CUSTOM_FIELD_ENTITY = {
   "purchase-order": "purchase_order",
   "purchase-invoice": "purchase_invoice",
   "debit-note": "debit_note",
+  "sales-proforma": "sales_proforma",
+  "purchase-proforma": "purchase_proforma",
 } as const;
 
 /** Header custom fields of a document form (from getDocumentFormExtras). */

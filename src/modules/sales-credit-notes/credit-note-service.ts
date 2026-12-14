@@ -1,5 +1,6 @@
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
+import { syncSalesOrderOfInvoice } from "@/modules/sales-orders/order-invoicing";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
@@ -390,6 +391,8 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       }
       context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
       recordEInvoiceAtPosting(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: id, reason: replace ? "amended" : "posted" });
+      // An invoice credited in full no longer counts towards its order.
+      syncSalesOrderOfInvoice(context.sqlite, data.sourceInvoiceId);
     }
 
     try {
@@ -507,6 +510,7 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
     reverseTaxEntries(context.sqlite, { originalSourceType: "sales_credit_note", sourceId: noteId, reversalSourceType: "sales_credit_note_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: noteId });
+    syncSalesOrderOfInvoice(context.sqlite, note.sourceInvoiceId);
 
     try {
       recordActivity(businessId, {

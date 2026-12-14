@@ -4,8 +4,8 @@ import { salesOrderLines, salesOrders, customers } from "@/core/db/business-sche
 import { salesOrderInputSchema, type SalesOrderInput } from "./sales-order-input";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { createInvoice, derivePaymentStatus, type DocumentStatus } from "@/modules/sales-invoices/invoice-service";
-import { getOrderInvoicing, listOrderInvoicingStatuses, orderInvoiceLinesInput, type OrderInvoiceChoice } from "./order-invoicing";
-import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, exchangeRateToInput } from "@/modules/documents/engine/document-input-helpers";
+import { getOrderInvoicing, listOrderInvoicingStatuses, orderInvoiceLinesInput, resyncSalesOrderAfterEdit, type OrderInvoiceChoice } from "./order-invoicing";
+import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getBusinessTodayIso } from "@/core/format";
@@ -48,8 +48,8 @@ export const salesOrderDocument: TradeDocumentConfig = {
   },
   statuses: { open: "active", closed: "completed" },
   messages: {
-    lockedStatuses: ["completed", "cancelled"],
-    notEditable: "Closed or cancelled sales orders cannot be edited.",
+    lockedStatuses: ["cancelled"],
+    notEditable: "Cancelled sales orders cannot be edited.",
     issueOnlyDraft: "Only a draft sales order can be activated.",
     closeOnlyOpen: "Only an active sales order can be closed.",
     cancelClosed: "A completed sales order cannot be cancelled.",
@@ -60,9 +60,14 @@ export const salesOrderDocument: TradeDocumentConfig = {
     table: "sales_quotes",
     column: "sales_quote_id",
     field: "salesQuoteId",
-    invalidParentMessage: "Cannot create a sales order for an accepted or cancelled sales quote.",
+    invalidParentMessage: "Cannot create a sales order for a cancelled sales quote.",
     linkFromReference: false,
+    // A customer can order a quote in parts (separate LPOs per phase or site).
+    allowSeveral: true,
   },
+  // A completed order can still be edited (extra work); its status follows its invoices again after the save.
+  editClosed: true,
+  afterSave: (sqlite, orderId) => resyncSalesOrderAfterEdit(sqlite, orderId),
   liveDownstream(sqlite, orderId) {
     const invoice = sqlite.prepare("SELECT invoice_number FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void' LIMIT 1").get(orderId) as { invoice_number: string } | undefined;
     if (invoice) return `invoice ${invoice.invoice_number}`;
@@ -110,11 +115,12 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
       COALESCE((SELECT SUM(ra.amount_minor) FROM receipt_allocations ra
         INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted' WHERE ra.sales_invoice_id = si.id), 0) AS paid_minor,
       COALESCE((SELECT SUM(a.amount_minor) FROM sales_credit_note_allocations a
-        INNER JOIN sales_credit_notes cn ON cn.id = a.credit_note_id AND cn.document_status = 'posted' WHERE a.sales_invoice_id = si.id), 0) AS credited_minor
+        INNER JOIN sales_credit_notes cn ON cn.id = a.credit_note_id AND cn.document_status = 'posted' WHERE a.sales_invoice_id = si.id), 0) AS credited_minor,
+      COALESCE((SELECT SUM(cn.total_minor) FROM sales_credit_notes cn WHERE cn.source_invoice_id = si.id AND cn.document_status = 'posted'), 0) AS credit_noted_minor
     FROM sales_invoices si WHERE si.sales_order_id = ? AND si.document_status <> 'void'
     ORDER BY si.invoice_date, si.created_at`).all(orderId) as {
       id: string; invoice_number: string; invoice_date: string; due_date: string; document_status: DocumentStatus;
-      subtotal_minor: number; total_minor: number; currency_code: string; paid_minor: number; credited_minor: number;
+      subtotal_minor: number; total_minor: number; currency_code: string; paid_minor: number; credited_minor: number; credit_noted_minor: number;
     }[];
   const goodsReceipts = [] as { id: string; receipt_number: string; date: string; document_status: string }[];
   // Delivered: posted delivery notes made from this order's invoices, or from the order itself.
@@ -152,7 +158,11 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
     relatedInvoices: relatedInvoices.map((invoice) => ({
       ...invoice,
       balance_minor: invoice.document_status === "posted" ? Math.max(0, invoice.total_minor - invoice.paid_minor - invoice.credited_minor) : null,
-      payment_status: derivePaymentStatus(invoice.document_status, invoice.total_minor, invoice.paid_minor + invoice.credited_minor, invoice.due_date, invoice.paid_minor),
+      // Cancelled by credit notes for its full amount: it no longer counts towards the order (as in
+      // order-invoicing), so it reads as credited, not paid, and stays out of the order's payment figures.
+      payment_status: invoice.document_status === "posted" && invoice.total_minor > 0 && invoice.credit_noted_minor >= invoice.total_minor
+        ? "credited" as const
+        : derivePaymentStatus(invoice.document_status, invoice.total_minor, invoice.paid_minor + invoice.credited_minor, invoice.due_date, invoice.paid_minor),
     })),
     invoicing: getOrderInvoicing(context.sqlite, orderId)!,
     currencyMinorUnit: documentCurrencyMinorUnit(context.sqlite, header.order.currencyCode),
@@ -213,7 +223,7 @@ export function listSalesOrderRevisions(businessId: string, userId: string, orde
 export function createInvoiceFromSalesOrder(businessId: string, userId: string, orderId: string, choice: OrderInvoiceChoice = { mode: "remaining" }) {
   const orderData = getSalesOrder(businessId, userId, orderId);
   if (!orderData) throw new Error("Order not found.");
-  if (orderData.order.documentStatus !== "active") throw new Error("Only active orders can be converted.");
+  if (orderData.order.documentStatus !== "active" && orderData.order.documentStatus !== "completed") throw new Error("Only an active or completed order can be invoiced.");
   const { sqlite } = getBusinessDb(businessId, userId);
   const { order } = orderData;
   const customer = sqlite.prepare("SELECT payment_terms_days FROM customers WHERE id = ?").get(order.customerId) as { payment_terms_days: number | null } | undefined;
@@ -237,7 +247,15 @@ export function createInvoiceFromSalesOrder(businessId: string, userId: string, 
     quoteId: order.salesQuoteId ?? "",
     notes: order.notes || "",
     terms: order.terms || "",
-    ...exchangeRateToInput(order, "Manual"),
+    // The tax invoice takes the rate for its own date (CBUAE when VAT applies), not the order's.
+    currencyCode: order.currencyCode,
     lines: part.lines.map((line) => ({ ...line, salesAccountId: accountId })),
   }, "draft");
+}
+
+/** What the next invoice for an order would come to (net, VAT, total), for the convert dialog. */
+export function previewInvoiceFromSalesOrder(businessId: string, userId: string, orderId: string, choice: OrderInvoiceChoice) {
+  const orderData = getSalesOrder(businessId, userId, orderId);
+  if (!orderData) throw new Error("Order not found.");
+  return orderInvoiceLinesInput(getBusinessDb(businessId, userId).sqlite, orderData, choice).preview;
 }

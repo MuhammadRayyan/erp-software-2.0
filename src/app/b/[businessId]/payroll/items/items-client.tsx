@@ -1,5 +1,6 @@
 "use client";
 
+import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTable } from "@tanstack/react-table";
@@ -26,19 +27,13 @@ import { savePayslipItemAction } from "@/modules/payroll/actions/payroll-actions
 import { ItemDialog } from "./item-dialog";
 
 interface ItemsClientProps {
+  serverSnapshot?: ColumnVisibility;
   businessId: string;
   items: PayslipItemRecord[];
   accounts: Array<{ id: string; name: string; type: string; subtype: string }>;
 }
 
-const ITEM_COLUMN_LABELS: Record<string, string> = {
-  type: "Type",
-  accountName: "Account",
-  description: "Description",
-  isActive: "Status",
-};
-
-export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
+export function ItemsClient({ businessId, items, accounts, serverSnapshot }: ItemsClientProps) {
   const router = useRouter();
   const { density } = useTableDensity();
   const canEdit = useActionPermission("edit");
@@ -56,23 +51,6 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
   } = useUrlListState();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<PayslipItemRecord | null>(null);
-
-  const initialColumns = useMemo(
-    () => ({
-      type: true,
-      accountName: true,
-      description: true,
-      isActive: true,
-    }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "payroll-items",
-    businessId,
-    initial: initialColumns,
-    labels: ITEM_COLUMN_LABELS,
-  });
 
   const handleToggleItemActive = useCallback(
     async (item: PayslipItemRecord) => {
@@ -118,6 +96,7 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
       {
         accessorKey: "name",
         header: "Item name",
+        enableHiding: false,
         cell: ({ row }: { row: { original: PayslipItemRecord } }) => (
           <button
             type="button"
@@ -219,11 +198,13 @@ export function ItemsClient({ businessId, items, accounts }: ItemsClientProps) {
 
   const { pagination, paginationInfo } = buildPagination(filteredItems.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "payroll-items", businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: filteredItems,
     columns,
-    state: { sorting, pagination, columnVisibility: colVisibility },
+    state: { sorting, pagination, columnVisibility, columnOrder },
     onSortingChange,
   });
 

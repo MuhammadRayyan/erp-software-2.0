@@ -45,8 +45,9 @@ export function validateGoodsReceiptSources(
     if (!order || order.supplier_id !== input.supplierId) {
       throw new Error("Choose a purchase order for the selected supplier.");
     }
-    if (order.status !== "issued") {
-      throw new Error("Only an issued purchase order can be received.");
+    // A closed order still takes goods (closed when its bills cover it, before everything arrived).
+    if (order.status !== "issued" && order.status !== "closed") {
+      throw new Error("Only an issued or closed purchase order can be received.");
     }
 
     const totals = totalsBySourceLine(input.lines, "purchaseOrderLineId");

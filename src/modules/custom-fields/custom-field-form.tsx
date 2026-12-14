@@ -38,6 +38,10 @@ const entityTypeLabels: Record<CustomFieldEntityType, string> = {
   purchase_order_line: "Purchase order lines",
   purchase_invoice_line: "Purchase invoice lines",
   debit_note_line: "Debit note lines",
+  sales_proforma: "Pro forma invoices",
+  purchase_proforma: "Supplier pro formas",
+  sales_proforma_line: "Pro forma invoice lines",
+  purchase_proforma_line: "Supplier pro forma lines",
 };
 
 const fieldTypeLabels: Record<CustomFieldFieldType, string> = {
@@ -74,10 +78,12 @@ const headerGroups: CustomFieldEntityType[] = [
   "sales_invoice",
   "sales_quote",
   "sales_order",
+  "sales_proforma",
   "sales_credit_note",
   "purchase_invoice",
   "purchase_quote",
   "purchase_order",
+  "purchase_proforma",
   "debit_note",
 ];
 
@@ -85,10 +91,12 @@ const lineGroups: CustomFieldEntityType[] = [
   "sales_invoice_line",
   "sales_quote_line",
   "sales_order_line",
+  "sales_proforma_line",
   "sales_credit_note_line",
   "purchase_invoice_line",
   "purchase_quote_line",
   "purchase_order_line",
+  "purchase_proforma_line",
   "debit_note_line",
 ];
 

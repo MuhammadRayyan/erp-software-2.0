@@ -61,6 +61,12 @@ export interface DocumentTemplateData {
   taxableAmount?: string;
   tax: string;
   total: string;
+  /** Rows printed after the total (a pro forma: the advance asked for; an invoice: advances received and the balance). */
+  extraTotals?: Array<{ label: string; value: string; strong?: boolean }>;
+  /** Print only `extraTotals`, not subtotal, VAT and total (a pro forma asking for the advance alone). */
+  onlyExtraTotals?: boolean;
+  /** A line printed under the title, e.g. "Not a tax invoice". */
+  titleNote?: string;
   /** The total in words ("AED One Hundred Only"), under the totals. */
   totalInWords?: string;
   notes?: string;

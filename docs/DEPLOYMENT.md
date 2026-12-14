@@ -51,6 +51,21 @@ docker exec modern-erp curl -s localhost:3000/api/health
 
 Caddy writes an access log to `/data/access.log` in the Caddy volume (rotated at 10 MB, 5 files kept); `Cookie` and `Authorization` headers are redacted.
 
+## Pro forma invoices (business schema v77)
+
+v77 only adds: the tables `sales_proformas`, `sales_proforma_lines`, `purchase_proformas`, `purchase_proforma_lines`; `receipts.sales_proforma_id` and `supplier_payments.purchase_proforma_id` (with indexes); and the number series columns `sales_proforma_*` (PF-, DRAFT-PF-) and `purchase_proforma_*` (PPF-, DRAFT-PPF-) on `business_accounting_settings`. No existing data changes and nothing is posted. Rolling the image back past v77 needs the pre-deploy backup (older images refuse a newer business schema).
+
+## Billing purchase orders in parts (business schema v76)
+
+v76 adds `purchase_orders.closed_by_invoicing` and an index on `debit_notes.purchase_invoice_id`, and changes existing data:
+
+- Purchase orders made from a purchase quote carried our quote number as their reference; it is replaced by the supplier's quotation number from the quote (or cleared).
+- Purchase invoice references that are only the linked order's number (or "PO …") are cleared; the order link shows it.
+- Goods receipt references that are only the linked order's or bill's number are cleared (the field is now the supplier's delivery note number).
+- Issued purchase orders whose **posted** bills (net of VAT, in the order's currency) already cover them are closed and marked closed by billing. Orders closed by hand keep their status.
+
+Nothing in the ledger changes. Rolling the image back past v76 needs the pre-deploy backup (older images refuse a newer business schema).
+
 ## Partial invoicing of sales orders (business schema v75)
 
 v75 adds `delivery_notes.sales_order_id`, `sales_orders.completed_by_invoicing` and an index on `sales_invoices.sales_order_id`, and changes existing data:

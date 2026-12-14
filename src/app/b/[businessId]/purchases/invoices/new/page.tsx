@@ -8,7 +8,9 @@ import { getExpenseAccountOptions } from "@/modules/accounting/services/account-
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { PurchaseInvoiceForm } from "@/modules/purchase-invoices/purchase-invoice-form";
-import { getPurchaseOrder, listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service";
+import { getPurchaseOrder, listPurchaseOrders, purchaseOrderBillInput } from "@/modules/purchase-orders/purchase-order-service";
+import { purchaseProformaBillInput } from "@/modules/purchase-proformas/proforma-service";
+import { OrderInvoicingError } from "@/modules/sales-orders/order-invoicing-math";
 import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
@@ -34,7 +36,7 @@ export default async function NewPurchaseInvoicePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ supplierId?: string; orderId?: string; quoteId?: string; projectId?: string; scanId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ supplierId?: string; orderId?: string; proformaId?: string; part?: string; value?: string; withVat?: string; quoteId?: string; projectId?: string; scanId?: string; notice?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
   const query = await searchParams;
@@ -47,7 +49,8 @@ export default async function NewPurchaseInvoicePage({
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (code) => code.vatCategory && ["purchases", "both"].includes(code.direction),
   );
-  const orders = listPurchaseOrders(businessId, user.id).filter((order) => order.status !== "cancelled");
+  // Orders a bill can be linked to: issued, or closed (billed above the order).
+  const orders = listPurchaseOrders(businessId, user.id).filter((order) => order.status === "issued" || order.status === "closed");
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
   const currencySettings = getCurrencySettings(businessId, user.id);
@@ -112,8 +115,41 @@ export default async function NewPurchaseInvoicePage({
   const documentMinorUnit =
     currencySettings.currencies.find((currency) => currency.code === documentCurrency)?.minor_unit ?? 2;
 
+  // From an order: the part chosen in its dialog (what is left by default). Once nothing is
+  // left, the bill starts with an empty line for work above the order, not the whole order again.
+  const orderBillable = sourceOrder && (sourceOrder.order.status === "issued" || sourceOrder.order.status === "closed");
+  let orderPartError = "";
+  const orderPart = orderBillable
+    ? (() => {
+        const mode = query.part === "percentage" || query.part === "amount" ? query.part : "remaining";
+        try {
+          return purchaseOrderBillInput(businessId, user.id, sourceOrder.order.id, { mode, value: query.value ?? "", amountIncludesVat: query.withVat === "1" });
+        } catch (error) {
+          if (error instanceof OrderInvoicingError) orderPartError = error.message;
+          return null;
+        }
+      })()
+    : null;
+  // From a supplier pro forma ("Copy to purchase invoice"): the part chosen in its dialog, through its order when it has a live one.
+  let proformaError = "";
+  const fromProforma = query.proformaId
+    ? (() => {
+        const mode = query.part === "percentage" || query.part === "amount" ? query.part : "remaining";
+        try {
+          return { ...purchaseProformaBillInput(businessId, user.id, query.proformaId!, { mode, value: query.value ?? "", amountIncludesVat: query.withVat === "1" }), mode };
+        } catch (error) {
+          proformaError = error instanceof Error ? error.message : "The supplier pro forma could not be copied.";
+          return null;
+        }
+      })()
+    : null;
+  const blankLine = { itemId: "", description: "", quantity: "1", unitPrice: "0.00", expenseAccountId: defaultExpenseAccount, taxCodeId: defaultTax, projectId: "" };
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
-  const lines = sourceLines.length
+  const lines = orderPart
+    ? orderPart.lines.map((line) => ({ ...line, expenseAccountId: defaultExpenseAccount }))
+    : orderBillable
+    ? [blankLine]
+    : sourceLines.length
     ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "expenseAccountId", id: defaultExpenseAccount }, defaultTax)
     : [
         {
@@ -143,6 +179,8 @@ export default async function NewPurchaseInvoicePage({
       />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New purchase invoice" />
+      {proformaError && <p className="mb-4 text-sm text-warning">{proformaError}</p>}
+      {orderPartError && <p className="mb-4 text-sm text-warning">{sourceOrder?.order.orderNumber}: {orderPartError === "Nothing is left to invoice on this order." ? "fully invoiced, so this invoice is above the order." : orderPartError}</p>}
       {scan && !scanUsable && (
         <p className="mb-5 text-sm text-muted-foreground">
           {scan.purchaseInvoiceId ? "This uploaded bill is already saved as a purchase invoice." : "This uploaded bill couldn't be read."}
@@ -154,7 +192,7 @@ export default async function NewPurchaseInvoicePage({
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-invoice", null)} termsOptions={termsOptions}
         key={query.fresh ?? (scan ? scan.id : "new")}
         businessId={businessId}
-        isPrefilled={Boolean(query.quoteId || query.orderId || query.supplierId || query.projectId || bill)}
+        isPrefilled={Boolean(query.quoteId || query.orderId || query.proformaId || query.supplierId || query.projectId || bill)}
         suppliers={suppliers.map(({ id, name, defaultCurrencyCode, paymentTermsDays }) => ({ id, name, defaultCurrencyCode, paymentTermsDays }))}
         expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({
@@ -203,19 +241,39 @@ export default async function NewPurchaseInvoicePage({
           invoiceDate: today,
           taxDate: "",
           dueDate: due,
-          reference:
-            sourceOrder?.order.orderNumber ??
-            (sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber) ??
-            "",
+          // The order is the link (its number is not copied into the reference); from a quote, the supplier's quote number.
+          reference: sourceOrder ? "" : sourceQuote?.quote.reference || "",
           purchaseOrderId: sourceOrder?.order.id ?? "",
           amountsIncludeTax: sourceOrder
             ? Boolean(sourceOrder.order.amountsIncludeTax)
             : sourceQuote
               ? Boolean(sourceQuote.quote.amountsIncludeTax)
               : Boolean(formDefaults.amountsIncludeTax),
-          ...documentDiscountInputOf(sourceOrder?.order ?? sourceQuote?.quote),
+          ...(orderPart
+            ? { documentDiscountType: orderPart.documentDiscountType, documentDiscountValue: orderPart.documentDiscountValue }
+            : documentDiscountInputOf(orderBillable ? undefined : sourceOrder?.order ?? sourceQuote?.quote)),
           ...documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote),
           lines,
+          ...(fromProforma
+            ? {
+                supplierId: fromProforma.record.proforma.supplierId,
+                projectId: fromProforma.record.proforma.projectId ?? "",
+                currencyCode: fromProforma.record.proforma.currencyCode,
+                exchangeRateToBase: fromProforma.record.proforma.exchangeRateToBase,
+                exchangeRateDate: fromProforma.record.proforma.exchangeRateDate,
+                exchangeRateSource: fromProforma.record.proforma.exchangeRateSource as never,
+                reference: "",
+                purchaseOrderId: fromProforma.orderId ?? "",
+                amountsIncludeTax: Boolean(fromProforma.record.proforma.amountsIncludeTax),
+                documentDiscountType: fromProforma.part.documentDiscountType,
+                documentDiscountValue: fromProforma.part.documentDiscountValue,
+                ...documentSectionsInputOf(fromProforma.record.proforma),
+                lines: fromProforma.part.lines.map((line) => ({ ...line, expenseAccountId: defaultExpenseAccount })),
+                purchaseProformaId: fromProforma.record.proforma.id,
+                // A bill for the rest of the order covers the order's other open pro formas too.
+                proformaCoversOrder: fromProforma.mode === "remaining" && Boolean(fromProforma.orderId),
+              }
+            : {}),
           ...(bill && scan
             ? {
                 supplierId: bill.supplierId,

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useMemo } from "react";
 import { ArrowDownLeft, ArrowUpRight, Plus } from "lucide-react";
 import { useTable } from "@tanstack/react-table";
@@ -23,28 +24,19 @@ import { CHEQUE_TYPE_LABELS, type ChequeType } from "@/modules/banking/pdc-input
 import { ChequeActions } from "@/modules/banking/cheque-actions";
 
 interface PdcsClientProps {
+  serverSnapshot?: ColumnVisibility;
   businessId: string;
   currency: string;
   initialPdcs: PdcRecord[];
   summary: PdcMaturitySummary;
 }
 
-const PDC_COLUMN_LABELS: Record<string, string> = {
-  chequeType: "Cheque type",
-  direction: "Received / issued",
-  chequeNumber: "Cheque #",
-  party: "Party",
-  bankAccountName: "Bank account",
-  maturityDate: "Cheque date",
-  amountMinor: "Amount",
-  status: "Status",
-};
-
 export function PdcsClient({
   businessId,
   currency,
   initialPdcs,
   summary,
+  serverSnapshot,
 }: PdcsClientProps) {
   const { density } = useTableDensity();
   const {
@@ -64,27 +56,6 @@ export function PdcsClient({
   } = useUrlListState();
 
   const today = getBusinessTodayIso();
-
-  const initialColumns = useMemo(
-    () => ({
-      chequeType: true,
-      direction: true,
-      chequeNumber: true,
-      party: true,
-      bankAccountName: true,
-      maturityDate: true,
-      amountMinor: true,
-      status: true,
-    }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "banking-pdcs",
-    businessId,
-    initial: initialColumns,
-    labels: PDC_COLUMN_LABELS,
-  });
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -110,6 +81,7 @@ export function PdcsClient({
       {
         accessorKey: "pdcNumber",
         header: "Number",
+        enableHiding: false,
         meta: { className: "font-mono text-xs font-semibold" },
         cell: ({ row }: { row: { original: PdcRecord } }) => (
           <Link href={`/b/${businessId}/banking/pdcs/${row.original.id}`} className="text-primary hover:underline">
@@ -217,11 +189,13 @@ export function PdcsClient({
 
   const { pagination, paginationInfo } = buildPagination(filtered.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "banking-pdcs", businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: filtered,
     columns,
-    state: { sorting, pagination, columnVisibility: colVisibility },
+    state: { sorting, pagination, columnVisibility, columnOrder },
     onSortingChange,
   });
 

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useColumns, type PlainColumn } from "@/components/columns-dropdown";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -94,17 +95,28 @@ export function TaxCodeManager({
     router.refresh();
   }
 
+  const columns = useMemo<PlainColumn<TaxCodeRow>[]>(() => [
+    { id: "name", header: "Tax code", enableHiding: false, className: "font-medium", cell: (code) => code.name },
+    { id: "rate", header: "Rate", headerClassName: "text-right!", className: "money text-right", cell: (code) => `${rateBasisPointsToPercent(code.rateBasisPoints)}%` },
+    { id: "direction", header: "Used for", cell: (code) => taxDirectionLabels[code.direction] },
+    { id: "vatCategory", header: "VAT category", cell: (code) => (code.vatCategory ? vatCategoryLabels[code.vatCategory] : <Badge tone="warning">Needs review</Badge>) },
+    { id: "isRecoverable", header: "Claimable", cell: (code) => (code.isRecoverable ? "Yes" : "No") },
+    { id: "salesTaxAccount", header: "Sales tax account", className: "text-muted-foreground", cell: (code) => liabilityAccounts.find((item) => item.id === code.salesTaxAccountId)?.name ?? "Not required" },
+    { id: "purchaseTaxAccount", header: "Purchase tax account", className: "text-muted-foreground", cell: (code) => assetAccounts.find((item) => item.id === code.purchaseTaxAccountId)?.name ?? "Not required" },
+    { id: "status", header: "Status", cell: (code) => <Badge tone={code.isActive ? "success" : "neutral"}>{code.isActive ? "Active" : "Inactive"}</Badge> },
+  ], [assetAccounts, liabilityAccounts]);
+  const { dropdown, orderColumns } = useColumns({ storageKey: "tax-codes", businessId, columns });
+  const shownColumns = orderColumns(columns);
+
   return (
     <>
-      <div className="mb-4 flex justify-end"><Button permission="edit" onClick={() => open()}><Plus className="size-4" /> New tax code</Button></div>
+      <div className="mb-4 flex justify-end gap-2">{dropdown}<Button permission="edit" onClick={() => open()}><Plus className="size-4" /> New tax code</Button></div>
       <div className="data-panel overflow-x-auto">
         <table className="data-table min-w-table-2xl">
-          <thead><tr><th>Tax code</th><th className="text-right!">Rate</th><th>Used for</th><th>VAT category</th><th>Claimable</th><th>Sales tax account</th><th>Purchase tax account</th><th>Status</th><th className="w-20"><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>{taxCodes.map((code) => {
-            const account = liabilityAccounts.find((item) => item.id === code.salesTaxAccountId);
-            const purchaseAccount = assetAccounts.find((item) => item.id === code.purchaseTaxAccountId);
-            return <tr key={code.id}><td className="font-medium">{code.name}</td><td className="money text-right">{rateBasisPointsToPercent(code.rateBasisPoints)}%</td><td>{taxDirectionLabels[code.direction]}</td><td>{code.vatCategory ? vatCategoryLabels[code.vatCategory] : <Badge tone="warning">Needs review</Badge>}</td><td>{code.isRecoverable ? "Yes" : "No"}</td><td className="text-muted-foreground">{account ? `${account.name}` : "Not required"}</td><td className="text-muted-foreground">{purchaseAccount ? `${purchaseAccount.name}` : "Not required"}</td><td><Badge tone={code.isActive ? "success" : "neutral"}>{code.isActive ? "Active" : "Inactive"}</Badge></td><td><Button press permission={"edit"} variant="ghost" size="sm" onClick={() => open(code)}><Pencil className="size-3.5" /> Edit</Button></td></tr>;
-          })}</tbody>
+          <thead><tr>{shownColumns.map((column) => <th key={column.id} className={column.headerClassName}>{column.header}</th>)}<th className="w-20"><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>{taxCodes.map((code) => (
+            <tr key={code.id}>{shownColumns.map((column) => <td key={column.id} className={column.className}>{column.cell(code)}</td>)}<td><Button press permission={"edit"} variant="ghost" size="sm" onClick={() => open(code)}><Pencil className="size-3.5" /> Edit</Button></td></tr>
+          ))}</tbody>
         </table>
       </div>
       <DialogRoot open={editing !== undefined} onOpenChange={(isOpen) => !isOpen && setEditing(undefined)}>

@@ -117,7 +117,7 @@ export default async function NewInvoicePage({
   const defaultSalesAccount = defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "sales", formDefaults.defaultSalesAccountId);
 
   // From an order: what is left of each line, linked to it (the whole order when nothing is invoiced yet).
-  const orderPart = sourceOrder && sourceOrder.order.documentStatus === "active"
+  const orderPart = sourceOrder && (sourceOrder.order.documentStatus === "active" || sourceOrder.order.documentStatus === "completed")
     ? (() => {
         try {
           return orderInvoiceLinesInput(getBusinessDb(businessId, user.id).sqlite, sourceOrder, { mode: "remaining" });
@@ -127,8 +127,12 @@ export default async function NewInvoicePage({
       })()
     : null;
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
+  const orderInvoiceable = sourceOrder && (sourceOrder.order.documentStatus === "active" || sourceOrder.order.documentStatus === "completed");
+  // Once nothing is left on the order, the invoice starts with an empty line for work above it, not the whole order again.
   const lines = orderPart
     ? orderPart.lines.map((line) => ({ ...line, salesAccountId: defaultSalesAccount }))
+    : orderInvoiceable
+    ? [{ itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none" as const, discountValue: "0", salesAccountId: defaultSalesAccount, taxCodeId: defaultTaxCode.id, projectId: "" }]
     : sourceLines.length
     ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "salesAccountId", id: defaultSalesAccount }, defaultTaxCode.id)
     : [
@@ -158,6 +162,7 @@ export default async function NewInvoicePage({
       />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New sales invoice" />
+      {orderInvoiceable && !orderPart && <p className="mb-4 text-sm text-warning">{sourceOrder.order.orderNumber}: fully invoiced, so this invoice is above the order.</p>}
       {ready ? (
         <InvoiceForm termsOptions={termsOptions}
           key={query.fresh ?? "new"}
@@ -180,7 +185,7 @@ export default async function NewInvoicePage({
             salesAccountId,
           }))}
           orders={orders
-            .filter((o) => o.documentStatus === "active" || o.id === sourceOrder?.order.id)
+            .filter((o) => o.documentStatus === "active" || o.documentStatus === "completed" || o.id === sourceOrder?.order.id)
             .map((o) => ({ id: o.id, orderNumber: o.order_number, customerId: o.customer_id, date: o.date, customerReference: o.reference ?? "", currencyCode: o.currency_code }))}
           quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
           customFields={customFields}
@@ -225,7 +230,7 @@ export default async function NewInvoicePage({
               : Boolean(formDefaults.amountsIncludeTax),
             ...(orderPart
               ? { documentDiscountType: orderPart.documentDiscountType, documentDiscountValue: orderPart.documentDiscountValue }
-              : documentDiscountInputOf(sourceOrder?.order ?? sourceQuote?.quote)),
+              : documentDiscountInputOf(orderInvoiceable ? undefined : sourceOrder?.order ?? sourceQuote?.quote)),
             ...(sourceOrder || sourceQuote ? documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),
             lines,
           }}

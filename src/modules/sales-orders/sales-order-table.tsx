@@ -21,7 +21,7 @@ const CONFIG: TradeDocumentTableConfig = {
     { value: "completed", label: "Completed" },
     { value: "cancelled", label: "Cancelled" },
   ],
-  lockedStatuses: ["completed", "cancelled", "superseded"],
+  lockedStatuses: ["cancelled", "superseded"],
   rowLinksStatus: "active",
   rowLinks: [
     { label: "Create invoice", icon: FileText, href: (row) => `/sales/invoices/new?orderId=${row.id}` },

@@ -26,7 +26,6 @@ import {
 import { createInvoiceAction, updateInvoiceAction } from "./actions";
 import { invoiceInputSchema, type InvoiceInput } from "./invoice-input";
 import type { DocumentStatus, InvoiceSaveIntent } from "./invoice-service";
-import { CustomerEInvoiceNotice } from "@/modules/einvoicing/ui/customer-readiness-notice";
 import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
 import {
   DocumentPricingOptions,
@@ -329,7 +328,6 @@ export function InvoiceForm({
               )}
             />
             <FieldError name="customerId" message={errors.customerId?.message} />
-            <CustomerEInvoiceNotice businessId={businessId} customerId={customerId} />
           </div>
 
           <div className="space-y-1.5">

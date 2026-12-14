@@ -102,11 +102,9 @@ export async function convertPurchaseQuoteToOrderAction(businessId: string, quot
     const { user } = await requirePermission(businessId, "purchases", "create");
     const quoteData = getPurchaseQuote(businessId, user.id, quoteId);
     if (!quoteData) return { error: "Purchase quote not found." };
-    if (quoteData.quote.documentStatus !== "sent") {
-      return { error: "Only sent quotes can be converted." };
-    }
-    if (quoteData.linkedOrders && quoteData.linkedOrders.length > 0) {
-      return { error: "This purchase quote has already been converted to an order." };
+    // A supplier's quote can be ordered in parts: an accepted quote takes further orders.
+    if (quoteData.quote.documentStatus !== "sent" && quoteData.quote.documentStatus !== "accepted") {
+      return { error: "Only sent or accepted quotes can be converted." };
     }
 
     const { quote } = quoteData;
@@ -118,7 +116,8 @@ export async function convertPurchaseQuoteToOrderAction(businessId: string, quot
       ...documentSectionsInputOf(quote),
       date: getBusinessTodayIso(),
       expectedDate: "",
-      reference: quote.quoteNumber,
+      // The supplier's quotation number (our quote number is the link).
+      reference: quote.reference || "",
       purchaseQuoteId: quoteId,
       notes: quote.notes || "",
       terms: quote.terms || "",

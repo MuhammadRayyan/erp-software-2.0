@@ -45,6 +45,9 @@ export type InvoiceListRow = {
   partyEmail?: string | null;
   /** The supplier's own invoice number (purchase bills only). */
   reference?: string;
+  /** The sales or purchase order the invoice is part of. */
+  orderId?: string | null;
+  orderNumber?: string | null;
   date: string;
   dueDate: string;
   totalMinor: number;
@@ -56,7 +59,7 @@ export type InvoiceListRow = {
   customValues?: Record<string, string>;
 };
 
-/** A column's id (kept from before, so saved column choices and sort links still apply), header, and column-menu label when it can be hidden. */
+/** A column's id (kept from before, so saved column choices and sort links still apply), header, and its name in the Columns chooser when that differs. */
 type ColumnText = { id: string; header: string; label?: string };
 
 /** A "make something from this" link in the row menu of a posted invoice (e.g. Debit Note). */
@@ -103,6 +106,8 @@ export type InvoiceListTableConfig = {
     number: ColumnText;
     party: ColumnText & { wrap?: boolean };
     reference?: ColumnText & { csvHeader: string };
+    /** The order the invoice is part of, linked to it; `basePath` is the orders list inside the business. */
+    order?: ColumnText & { csvHeader: string; basePath: string };
     date: ColumnText;
     due: ColumnText;
     total: ColumnText;
@@ -204,36 +209,13 @@ export function InvoiceListTable({
     open: boolean;
   } | null>(null);
 
-  const { initialColumns, columnLabels } = useMemo(() => {
-    const initial: Record<string, boolean> = {};
-    const labels: Record<string, string> = {};
-    const { number, party, reference, date, due, total, balance, payment, document } = config.columns;
-    for (const column of [number, party, reference, date, due, total, balance, payment, document]) {
-      if (!column?.label) continue;
-      initial[column.id] = true;
-      labels[column.id] = column.label;
-    }
-    for (const column of extraColumns) {
-      initial[column.id] = column.defaultVisible;
-      labels[column.id] = column.label;
-    }
-    return { initialColumns: initial, columnLabels: labels };
-  }, [config.columns, extraColumns]);
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: config.storageKey,
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: columnLabels,
-  });
-
   const csvColumns = useMemo((): CsvColumn<InvoiceListRow>[] => {
-    const reference = config.columns.reference;
+    const { reference, order } = config.columns;
     return [
       { header: `${config.noun.title} Number`, accessorKey: "number" },
       { header: PartyLabel, accessorKey: "partyName" },
       ...(reference ? [{ header: reference.csvHeader, accessorKey: "reference" }] : []),
+      ...(order ? [{ header: order.csvHeader, accessorFn: (r: InvoiceListRow) => r.orderNumber ?? "" }] : []),
       { header: "Date", accessorKey: "date" },
       { header: "Due Date", accessorKey: "dueDate" },
       { header: "Currency", accessorKey: "currencyCode" },
@@ -242,10 +224,10 @@ export function InvoiceListTable({
       { header: "Document Status", accessorKey: "documentStatus" },
       { header: "Payment Status", accessorFn: (r) => r.paymentStatus ?? "" },
     ];
-  }, [PartyLabel, config.columns.reference, config.noun.title]);
+  }, [PartyLabel, config.columns, config.noun.title]);
 
   const columns: any[] = useMemo(() => {
-    const { number, party, reference, date, due, total, balance, payment, document } = config.columns;
+    const { number, party, reference, order, date, due, total, balance, payment, document } = config.columns;
     const cols: any[] = [
       {
         id: "select",
@@ -270,6 +252,7 @@ export function InvoiceListTable({
         id: number.id,
         accessorFn: (row: InvoiceListRow) => row.number,
         header: number.header,
+        enableHiding: false,
         cell: ({ row }: any) => (
           <Link href={`${listHref}/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
             {row.original.number}
@@ -289,7 +272,20 @@ export function InvoiceListTable({
         id: reference.id,
         accessorFn: (row: InvoiceListRow) => row.reference,
         header: reference.header,
+        meta: { label: reference.label },
         cell: ({ row }: any) => <span className="tabular text-muted-foreground">{row.original.reference || "—"}</span>,
+      });
+    }
+
+    if (order) {
+      cols.push({
+        id: order.id,
+        accessorFn: (row: InvoiceListRow) => row.orderNumber ?? "",
+        header: order.header,
+        meta: { label: order.label },
+        cell: ({ row }: any) => row.original.orderId && row.original.orderNumber
+          ? <Link href={`/b/${businessId}${order.basePath}/${row.original.orderId}`} className="tabular text-primary hover:underline">{row.original.orderNumber}</Link>
+          : <span className="text-muted-foreground">—</span>,
       });
     }
 
@@ -340,7 +336,9 @@ export function InvoiceListTable({
       },
     );
 
-    for (const extra of extraColumns) cols.push(extra.column);
+    for (const extra of extraColumns) {
+      cols.push({ ...extra.column, id: extra.id, meta: { ...extra.column.meta, label: extra.label, defaultHidden: !extra.defaultVisible } });
+    }
 
     cols.push({
       id: "actions",
@@ -404,6 +402,8 @@ export function InvoiceListTable({
     return cols;
   }, [businessId, canCreatePerm, canEditPerm, canExportPerm, config, extraColumns, isEditLocked, listHref]);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: serverListTableFeatures,
     data: rows,
@@ -411,7 +411,8 @@ export function InvoiceListTable({
     manualSorting: true,
     state: {
       sorting,
-      columnVisibility: colVisibility,
+      columnVisibility,
+      columnOrder,
       rowSelection,
     },
     enableRowSelection: true,

@@ -76,7 +76,8 @@ export function getItemsToReceiveReport(businessId: string, userId: string) {
     INNER JOIN inventory_items i ON i.id = pol.item_id
     LEFT JOIN goods_receipt_lines grl ON grl.purchase_order_line_id = pol.id
     LEFT JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id
-    WHERE po.status = 'issued'
+    -- Also orders closed because their bills cover them: their goods are still to come. Not one closed by hand.
+    WHERE (po.status = 'issued' OR (po.status = 'closed' AND po.closed_by_invoicing = 1))
     GROUP BY pol.id
     HAVING received_micros < ordered_micros
     ORDER BY COALESCE(po.expected_date, po.date), po.order_number, pol.position

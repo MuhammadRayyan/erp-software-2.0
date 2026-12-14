@@ -1,6 +1,7 @@
 "use client";
 
-import { CheckCircle2, ReceiptText, ShoppingCart, Truck } from "lucide-react";
+import { useCallback } from "react";
+import { CheckCircle2, FileClock, ReceiptText, ShoppingCart, Truck } from "lucide-react";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -10,6 +11,8 @@ import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog
 import {
   cancelSalesOrderAction,
   closeSalesOrderAction,
+  convertSalesOrderToInvoiceAction,
+  previewSalesOrderInvoiceAction,
   createSalesOrderRevisionAction,
   deleteSalesOrderAction,
   duplicateSalesOrderAction,
@@ -18,6 +21,7 @@ import {
 } from "./actions";
 import type { SalesOrderStatus } from "./sales-order-service";
 import { ConvertOrderDialog } from "./convert-order-dialog";
+import type { AmountBreakdown } from "./order-invoicing-math";
 
 export function SalesOrderViewActions({
   businessId, orderId, orderNumber, documentStatus, inventoryEnabled, hasDeliverableItems, emailDefaults, linkedInvoice, invoicing,
@@ -32,7 +36,7 @@ export function SalesOrderViewActions({
   /** Shown only when the order has exactly one invoice; with more, the page lists them. */
   linkedInvoice?: { id: string; invoice_number: string };
   /** Net of VAT, in the order's currency. */
-  invoicing: { currencyCode: string; minorUnit: number; orderedMinor: number; orderTotalMinor: number; amountsIncludeTax: boolean; invoicedMinor: number; inDraftMinor: number; remainingMinor: number; hasInvoices: boolean };
+  invoicing: { currencyCode: string; minorUnit: number; amountsIncludeTax: boolean; amounts: { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown }; hasInvoices: boolean };
 }) {
   const canCreate = useActionPermission("create");
   const canEdit = useActionPermission("edit");
@@ -41,7 +45,16 @@ export function SalesOrderViewActions({
   const canCreateInventory = useActionPermission("create", "inventory");
   const status = documentStatus;
   const b = `/b/${businessId}`;
-  const showShip = inventoryEnabled && hasDeliverableItems && status === "active" && canCreateInventory;
+  // Goods can still be shipped once the order is invoiced in full (completed), while some are left to deliver.
+  const showShip = inventoryEnabled && hasDeliverableItems && (status === "active" || status === "completed") && canCreateInventory;
+  const previewInvoice = useCallback(
+    (choice: Parameters<typeof previewSalesOrderInvoiceAction>[2]) => previewSalesOrderInvoiceAction(businessId, orderId, choice),
+    [businessId, orderId],
+  );
+  const createInvoice = useCallback(async (choice: Parameters<typeof convertSalesOrderToInvoiceAction>[2]) => {
+    const result = await convertSalesOrderToInvoiceAction(businessId, orderId, choice);
+    return { error: result.error, href: result.invoiceId ? `/b/${businessId}/sales/invoices/${result.invoiceId}` : undefined };
+  }, [businessId, orderId]);
 
   return (
     <TradeDocumentViewActions
@@ -51,17 +64,27 @@ export function SalesOrderViewActions({
       kind="sales-order"
       documentType="Sales order"
       basePath="/sales/orders"
-      editable={status === "draft" || status === "active"}
+      editable={status === "draft" || status === "active" || status === "completed"}
       emailDefaults={emailDefaults}
       duplicate={() => duplicateSalesOrderAction(businessId, orderId)}
       menuItems={
-        (status === "active" || status === "completed") && canCreatePurchase ? (
-          <DropdownMenuItem permission="create" permissionModule="purchases" asChild>
-            <Link href={`${b}/purchases/orders/new?salesOrderId=${orderId}`}>
-              <ShoppingCart className="size-4" /> Create back-to-back PO
-            </Link>
-          </DropdownMenuItem>
-        ) : undefined
+        <>
+          {/* A pro forma asks for an advance on the order before the tax invoice. */}
+          {(status === "draft" || status === "active" || status === "completed") && canCreate && (
+            <DropdownMenuItem permission="create" asChild>
+              <Link href={`${b}/sales/proformas/new?orderId=${orderId}`}>
+                <FileClock className="size-4" /> New pro forma invoice
+              </Link>
+            </DropdownMenuItem>
+          )}
+          {(status === "active" || status === "completed") && canCreatePurchase && (
+            <DropdownMenuItem permission="create" permissionModule="purchases" asChild>
+              <Link href={`${b}/purchases/orders/new?salesOrderId=${orderId}`}>
+                <ShoppingCart className="size-4" /> Create back-to-back PO
+              </Link>
+            </DropdownMenuItem>
+          )}
+        </>
       }
       close={status === "active" ? {
         label: "Close order",
@@ -96,7 +119,7 @@ export function SalesOrderViewActions({
         success: "New order revision created",
       } : undefined}
       makeCurrent={status === "superseded" && canEdit && canApprove ? () => makeSalesOrderRevisionCurrentAction(businessId, orderId) : undefined}
-      extraButtons={showShip || (status === "active" && canCreate) ? (
+      extraButtons={showShip || ((status === "active" || status === "completed") && canCreate) ? (
         <>
           {showShip && (
             <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
@@ -105,8 +128,8 @@ export function SalesOrderViewActions({
               </Link>
             </Button>
           )}
-          {/* An active order can take invoices until they cover it in full. */}
-          {status === "active" && canCreate && <ConvertOrderDialog businessId={businessId} orderId={orderId} {...invoicing} />}
+          {/* An order can take invoices while active and, above its amount, once completed (as in Manager). */}
+          {(status === "active" || status === "completed") && canCreate && <ConvertOrderDialog currencyCode={invoicing.currencyCode} minorUnit={invoicing.minorUnit} amountsIncludeTax={invoicing.amountsIncludeTax} amounts={invoicing.amounts} preview={previewInvoice} create={createInvoice} successMessage="Sales invoice created" />}
         </>
       ) : undefined}
       linked={linkedInvoice ? { href: `${b}/sales/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.invoice_number}`, icon: ReceiptText } : undefined}

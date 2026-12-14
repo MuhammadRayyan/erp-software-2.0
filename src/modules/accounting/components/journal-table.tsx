@@ -27,14 +27,6 @@ export type JournalEntryRow = {
   credit_minor: number;
 };
 
-const COLUMN_LABELS: Record<string, string> = {
-  date: "Date",
-  source_type: "Source",
-  description: "Description",
-  debit_minor: "Debit",
-  credit_minor: "Credit",
-};
-
 export function JournalTable({
   businessId,
   currency,
@@ -69,19 +61,6 @@ export function JournalTable({
     [entries],
   );
 
-  const initialColumns = useMemo(
-    () => ({ date: true, source_type: true, description: true, debit_minor: true, credit_minor: true }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "journal-entries",
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: COLUMN_LABELS,
-  });
-
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return entries.filter((entry) => (
@@ -97,6 +76,7 @@ export function JournalTable({
       {
         accessorKey: "entry_number",
         header: "Entry",
+        enableHiding: false,
         cell: ({ row }: { row: { original: JournalEntryRow } }) => (
           <Link href={`/b/${businessId}/accounting/journal/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
             {row.original.entry_number}
@@ -140,11 +120,13 @@ export function JournalTable({
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "journal-entries", businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: rows,
     columns,
-    state: { sorting, pagination, columnVisibility: colVisibility },
+    state: { sorting, pagination, columnVisibility, columnOrder },
     onSortingChange,
   });
 

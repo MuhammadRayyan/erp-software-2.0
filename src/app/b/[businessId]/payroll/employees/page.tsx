@@ -1,4 +1,6 @@
 import { requireModule } from "@/core/permissions/require-module";
+import { listPreferences } from "@/modules/preferences/preference-service";
+import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { listEmployees } from "@/modules/payroll/services/payroll-service";
 import { EmployeesClient } from "./employees-client";
 
@@ -15,6 +17,7 @@ export default async function EmployeesPage({
   const { user, access } = await requireModule(businessId, "payroll");
 
   const employees = listEmployees(businessId, user.id);
+  const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
     <div className="page-container">
@@ -22,6 +25,7 @@ export default async function EmployeesPage({
         businessId={businessId}
         employees={employees}
         currency={access.business.currency}
+        serverSnapshot={columnSnapshots["payroll-employees"]}
       />
     </div>
   );

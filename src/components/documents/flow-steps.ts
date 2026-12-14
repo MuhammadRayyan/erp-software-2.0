@@ -24,7 +24,7 @@ export function fulfillmentFlowStep(
   return { key, label, documentNumber: words.awaiting, statusLabel: "Pending", state: "pending" };
 }
 
-type LinkedDocument = { id: string; number: string; status: string };
+type LinkedDocument = { id: string; number: string; status: string; amount?: string };
 
 /**
  * A step for the documents that follow this one (orders of a quote, invoices
@@ -41,7 +41,8 @@ export function linkedDocumentsFlowStep(
     plural,
     doneStatuses,
     emptyStatus,
-  }: { key: string; label: string; href: (id: string) => string; listHref: string; plural: string; doneStatuses: string[]; emptyStatus?: string }
+    total,
+  }: { key: string; label: string; href: (id: string) => string; listHref: string; plural: string; doneStatuses: string[]; emptyStatus?: string; total?: string }
 ): FlowStep {
   if (documents.length === 0) return { key, label, statusLabel: emptyStatus, state: "pending" };
   const done = documents.filter((document) => doneStatuses.includes(document.status));
@@ -52,6 +53,9 @@ export function linkedDocumentsFlowStep(
     label,
     documentNumber: single ? shown.number : `${documents.length} ${plural}`,
     href: single ? href(shown.id) : listHref,
+    // Several: the number opens a list of them (not the whole list page).
+    documents: single ? undefined : documents.map((document) => ({ id: document.id, number: document.number, href: href(document.id), status: document.status, amount: document.amount })),
+    documentsTotal: single ? undefined : total,
     statusLabel: shown.status,
     state: done.length ? "completed" : "pending",
   };

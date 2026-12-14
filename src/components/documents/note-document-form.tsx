@@ -118,7 +118,6 @@ export function NoteDocumentForm({
   currency,
   initial,
   termsOptions = [],
-  partyNotice,
   extraBottomFields,
   formExtras,
   lineCustomFields = [],
@@ -137,8 +136,6 @@ export function NoteDocumentForm({
   currency: string;
   initial: any;
   termsOptions?: TermsSectionOption[];
-  /** Shown under the party field (credit notes: the customer's e-invoice readiness). */
-  partyNotice?: (partyId: string) => ReactNode;
   /** Extra fields after Reference in the bottom section (credit notes: reason and e-invoice reason code). */
   extraBottomFields?: (form: { register: UseFormRegister<any>; control: Control<any>; setValue: UseFormSetValue<any> }) => ReactNode;
   /** PDF template choices and header custom fields (getDocumentFormExtras). */
@@ -343,7 +340,6 @@ export function NoteDocumentForm({
             {partyError && (
               <p className="field-error">{String(partyError.message ?? "")}</p>
             )}
-            {partyNotice?.(partyId)}
           </div>
 
           <div className="space-y-1.5">

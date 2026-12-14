@@ -1,5 +1,6 @@
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
+import { syncPurchaseOrderOfBill } from "@/modules/purchase-orders/order-billing";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "crypto";
@@ -392,6 +393,8 @@ export function saveDebitNote(businessId: string, userId: string, data: DebitNot
         `).run(randomUUID(), id, data.purchaseInvoiceId, appliedMinor, appliedBaseMinor, appliedBaseMinor);
       }
       context.sqlite.prepare("UPDATE debit_notes SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
+      // A bill debited in full no longer counts towards its purchase order.
+      syncPurchaseOrderOfBill(context.sqlite, data.purchaseInvoiceId);
     }
 
     try {
@@ -505,7 +508,8 @@ export function voidDebitNote(businessId: string, userId: string, noteId: string
     assertVatSourceUnlocked(context.sqlite, "debit_note", noteId, note.taxDate); 
     reverseTransaction(context.sqlite, { originalSourceType: "debit_note", originalSourceId: noteId, reversalSourceType: "debit_note_void", reversalSourceId: noteId, date: getBusinessTodayIso(), description: `Void Debit Note ${note.debitNoteNumber}` }); 
     reverseTaxEntries(context.sqlite, { originalSourceType: "debit_note", sourceId: noteId, reversalSourceType: "debit_note_void", taxDate: getBusinessTodayIso() }); 
-    context.sqlite.prepare("UPDATE debit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId); 
+    context.sqlite.prepare("UPDATE debit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
+    syncPurchaseOrderOfBill(context.sqlite, note.purchaseInvoiceId);
 
     try {
       recordActivity(businessId, {

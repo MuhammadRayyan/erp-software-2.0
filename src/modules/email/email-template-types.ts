@@ -25,6 +25,11 @@ export const SUPPORTED_TEMPLATE_TYPES: { type: string; name: string; description
     description: "Order confirmation sent upon sales order approval.",
   },
   {
+    type: "sales-proforma",
+    name: "Pro Forma Invoice",
+    description: "Sent to a customer asking for payment (an advance) before the tax invoice.",
+  },
+  {
     type: "sales-credit-note",
     name: "Credit Note",
     description: "Sent to a customer with a credit note.",
@@ -98,6 +103,14 @@ Please let us know if you have any questions or require modifications.`,
 Your sales order {{document_number}} has been received and confirmed for a total of {{total_amount}}.
 
 We will keep you updated on dispatch and fulfillment progress.`,
+  },
+  "sales-proforma": {
+    subject: "Pro Forma Invoice {{document_number}} from {{business_name}}",
+    body: `Hello {{customer_name}},
+
+Please find our pro forma invoice {{document_number}} attached, for the amount of {{total_amount}}.
+
+This is not a tax invoice: the tax invoice follows once payment is received or the supply is made.`,
   },
   "sales-credit-note": {
     subject: "Credit Note {{document_number}} from {{business_name}}",

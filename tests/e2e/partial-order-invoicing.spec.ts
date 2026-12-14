@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 import { selectComboboxByIndex } from "./helpers/combobox";
 
@@ -20,7 +20,11 @@ async function openDetails(page: Page) {
   if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
 }
 
-const summaryRow = (page: Page, label: string) => page.locator("dl > div").filter({ has: page.locator("dt", { hasText: label }) }).first();
+/** A row of the invoicing overview (dialog or order page): Order, Invoiced, In draft, Remaining, This invoice… */
+const overviewRow = (scope: Page | Locator, label: string) => {
+  const page = "page" in scope && typeof scope.page === "function" ? (scope as Locator).page() : (scope as Page);
+  return scope.locator('table[aria-label="Invoicing of the order"] tr').filter({ has: page.locator("th", { hasText: new RegExp(`^${label}$`) }) }).first();
+};
 
 async function convert(page: Page, mode: "Full" | "Remaining" | "Percentage" | "Amount", value?: string, expectPreview?: string) {
   await page.getByRole("button", { name: "Convert to invoice" }).click();
@@ -29,7 +33,7 @@ async function convert(page: Page, mode: "Full" | "Remaining" | "Percentage" | "
   await dialog.getByRole("tab", { name: mode }).or(dialog.getByRole("radio", { name: mode })).or(dialog.getByRole("button", { name: mode, exact: true })).first().click();
   if (mode === "Percentage") await dialog.getByLabel("Percentage of the order").fill(value!);
   if (mode === "Amount") await dialog.locator("#convert-amount").fill(value!);
-  if (expectPreview) await expect(summaryRow(page, "This invoice excl. VAT")).toContainText(expectPreview);
+  if (expectPreview) await expect(overviewRow(dialog, "This invoice")).toContainText(expectPreview);
   return dialog;
 }
 
@@ -76,15 +80,15 @@ test.describe("Partial invoicing of a sales order", () => {
     await page.goto(orderUrl);
     await expect(page.getByText("Partly invoiced").first()).toBeVisible();
     await openDetails(page);
-    await expect(summaryRow(page, "Invoiced excl. VAT")).toContainText("25,000.00");
-    await expect(summaryRow(page, "Remaining excl. VAT")).toContainText("25,000.00");
+    await expect(overviewRow(page, "Invoiced")).toContainText("25,000.00");
+    await expect(overviewRow(page, "Remaining")).toContainText("25,000.00");
 
     // 2. An amount above what is left is warned about; then 21,000 including VAT (20,000 + 1,000), left as a draft.
     dialog = await convert(page, "Amount", "30000", "30,000.00");
-    await expect(dialog.getByText(/more than the .*25,000\.00 left/)).toBeVisible();
+    await expect(dialog.getByText("This is more than what is left on the order.")).toBeVisible();
     await dialog.getByRole("checkbox", { name: "Amount includes VAT" }).click();
     await dialog.locator("#convert-amount").fill("21000");
-    await expect(summaryRow(page, "This invoice excl. VAT")).toContainText("20,000.00");
+    await expect(overviewRow(page.getByRole("dialog"), "This invoice")).toContainText("20,000.00");
     await expect(dialog.getByText(/more than the/)).toHaveCount(0);
     await shot(page, "03-convert-dialog-amount-with-vat");
     await dialog.getByRole("button", { name: "Create draft invoice" }).click();
@@ -95,8 +99,8 @@ test.describe("Partial invoicing of a sales order", () => {
     // 3. The rest, also a draft: nothing is left, but the order is not completed by drafts.
     await page.goto(orderUrl);
     await openDetails(page);
-    await expect(summaryRow(page, "In draft excl. VAT")).toContainText("20,000.00");
-    await expect(summaryRow(page, "Remaining excl. VAT")).toContainText("5,000.00");
+    await expect(overviewRow(page, "In draft")).toContainText("20,000.00");
+    await expect(overviewRow(page, "Remaining")).toContainText("5,000.00");
     dialog = await convert(page, "Remaining", undefined, "5,000.00");
     await dialog.getByRole("button", { name: "Create draft invoice" }).click();
     await expect(page).toHaveURL(/\/sales\/invoices\//);
@@ -105,8 +109,8 @@ test.describe("Partial invoicing of a sales order", () => {
     await page.goto(orderUrl);
     await expect(page.getByText("Active").first()).toBeVisible();
     await openDetails(page);
-    await expect(summaryRow(page, "In draft excl. VAT")).toContainText("25,000.00");
-    await expect(summaryRow(page, "Remaining excl. VAT")).toContainText("0.00");
+    await expect(overviewRow(page, "In draft")).toContainText("25,000.00");
+    await expect(overviewRow(page, "Remaining")).toContainText("0.00");
     await shot(page, "04-order-drafts-pending");
 
     // 4. Posting the drafts completes the order.
@@ -117,17 +121,59 @@ test.describe("Partial invoicing of a sales order", () => {
     await page.goto(orderUrl);
     await expect(page.getByText("Completed").first()).toBeVisible();
     await openDetails(page);
-    await expect(summaryRow(page, "Invoiced excl. VAT")).toContainText("50,000.00");
-    await expect(page.getByRole("button", { name: "Convert to invoice" })).toHaveCount(0);
+    await expect(overviewRow(page, "Invoiced")).toContainText("50,000.00");
+    await expect(overviewRow(page, "Invoiced")).toContainText("2,500.00");
+    await expect(overviewRow(page, "Invoiced")).toContainText("52,500.00");
+    await expect(overviewRow(page, "Remaining")).toContainText("0.00");
+    await expect(overviewRow(page, "Balance due")).toContainText("52,500.00");
+    // "3 Invoices" in the flow strip lists them, with their total beside it.
+    await expect(page.getByRole("navigation", { name: "Document lifecycle flow" })).toContainText("52,500.00");
+    await page.getByRole("button", { name: /3 Invoices/ }).click();
+    await expect(page.getByRole("menuitem")).toHaveCount(3);
+    await shot(page, "05b-flow-invoices-menu");
+    await page.keyboard.press("Escape");
     const invoices = page.locator("section").filter({ has: page.getByRole("heading", { name: "Related invoices" }) }).locator("tbody tr");
     await expect(invoices).toHaveCount(3);
     await shot(page, "05-order-completed");
+
+    // A completed order can still be invoiced above its amount (as in Manager): the dialog starts on Amount.
+    dialog = await convert(page, "Amount", "3000", "3,000.00");
+    await expect(dialog.getByText("The order is fully invoiced: this invoice is above the order.")).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    // A completed order can still be edited: a variation reopens it, and the rest is the variation's own line.
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    await page.getByRole("button", { name: /Add line/i }).first().click();
+    await page.getByLabel("Line 2 description").fill("Variation: extra partitions");
+    await page.getByLabel("Line 2 unit price").fill("4000");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page).toHaveURL(new RegExp(`${orderUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\?|$)`));
+    await expect(page.getByText("Changes saved").first()).toBeVisible();
+    await expect(page.getByText("Partly invoiced").first()).toBeVisible();
+    await openDetails(page);
+    await expect(overviewRow(page, "Remaining")).toContainText("4,200.00");
+    dialog = await convert(page, "Remaining", undefined, "4,000.00");
+    await dialog.getByRole("button", { name: "Create draft invoice" }).click();
+    await expect(page).toHaveURL(/\/sales\/invoices\//);
+    const variationSheet = page.locator("#printable-document-sheet");
+    await expect(variationSheet).toContainText("Variation: extra partitions");
+    await expect(variationSheet).not.toContainText("Fit-out works");
+    await postInvoice(page);
+    await page.goto(orderUrl);
+    await expect(page.getByText("Completed").first()).toBeVisible();
 
     // The list shows how much of each order is invoiced.
     await page.goto(`/b/${businessId}/sales/orders`);
     const row = page.locator("tr").filter({ hasText: orderNumber }).first();
     await expect(row).toContainText("Invoiced");
     await shot(page, "06-order-list");
+
+    // The invoice list shows each invoice's order, linked to it.
+    await page.goto(`/b/${businessId}/sales/invoices`);
+    const orderLink = page.getByRole("link", { name: orderNumber, exact: true }).first();
+    await expect(orderLink).toBeVisible();
+    await orderLink.click();
+    await expect(page).toHaveURL(new RegExp(orderUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   });
 
   test("bad input in the dialog is refused before anything is created", async ({ page }) => {
@@ -144,7 +190,7 @@ test.describe("Partial invoicing of a sales order", () => {
     await dialog.getByRole("button", { name: "Create draft invoice" }).click();
     await expect(dialog.getByText("Enter a percentage between 0 and 100.")).toBeVisible();
     await dialog.getByLabel("Percentage of the order").fill("abc");
-    await expect(summaryRow(page, "This invoice excl. VAT")).toContainText("—");
+    await expect(overviewRow(page.getByRole("dialog"), "This invoice")).toContainText("—");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await openDetails(page);
     await expect(page.getByText("No invoices linked yet.")).toBeVisible();

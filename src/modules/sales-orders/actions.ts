@@ -7,7 +7,7 @@ import { copyDocumentTemplate } from "@/modules/document-templates/template-serv
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { salesOrderInputSchema } from "./sales-order-input";
-import { createInvoiceFromSalesOrder, cancelSalesOrder, closeSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, type SalesOrderIntent } from "./sales-order-service";
+import { createInvoiceFromSalesOrder, previewInvoiceFromSalesOrder, cancelSalesOrder, closeSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, type SalesOrderIntent } from "./sales-order-service";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
@@ -29,14 +29,18 @@ const ordersPath = (businessId: string) => `/b/${businessId}/sales/orders`;
 
 export async function saveSalesOrderAction(businessId: string, orderId: string | null, input: unknown, intent: SalesOrderIntent): Promise<SalesOrderActionResult> {
   let id: string;
+  let wasIssued = false;
   try {
     const { user } = await requireSavePermission(businessId, "sales", orderId, intent);
     const parsed = salesOrderInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the sales order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    wasIssued = Boolean(orderId && getSalesOrder(businessId, user.id, orderId)?.order.documentStatus !== "draft");
     id = saveSalesOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The sales order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   revalidateDocumentPaths(ordersPath(businessId), orderId, id);
-  redirect(`${ordersPath(businessId)}/${id}?notice=${intent === "issue" ? "Sales order issued" : "Draft saved"}`);
+  // Editing an active or completed order saves changes; it is not issued again.
+  const notice = wasIssued ? "Changes saved" : intent === "issue" ? "Sales order issued" : "Draft saved";
+  redirect(`${ordersPath(businessId)}/${id}?notice=${encodeURIComponent(notice)}`);
 }
 
 async function runStatusAction(businessId: string, orderId: string, action: "close" | "cancel" | "delete") {
@@ -91,6 +95,18 @@ export async function convertSalesOrderToInvoiceAction(businessId: string, order
   } catch (error) {
     if (error instanceof OrderInvoicingError) return { error: error.message };
     return { error: actionErrorMessage(error, "Failed to convert order to invoice.") };
+  }
+}
+
+/** What the convert dialog's choice comes to (net, VAT, total); an error message the person can act on otherwise. */
+export async function previewSalesOrderInvoiceAction(businessId: string, orderId: string, choice: OrderInvoiceChoice) {
+  try {
+    const { user } = await requirePermission(businessId, "sales", "view");
+    if (!["remaining", "percentage", "amount"].includes(choice?.mode)) return { error: "Choose how much to invoice." };
+    return { preview: previewInvoiceFromSalesOrder(businessId, user.id, orderId, choice) };
+  } catch (error) {
+    if (error instanceof OrderInvoicingError) return { error: error.message };
+    return { error: actionErrorMessage(error, "The amount could not be worked out.") };
   }
 }
 

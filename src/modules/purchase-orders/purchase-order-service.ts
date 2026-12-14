@@ -4,8 +4,12 @@ import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { purchaseOrderLines, purchaseOrders, suppliers } from "@/core/db/business-schema";
 import { purchaseOrderInputSchema, type PurchaseOrderInput } from "./purchase-order-input";
+import { getPurchaseOrderBilling, listPurchaseOrderBillingStatuses, purchaseOrderBillLinesInput, resyncPurchaseOrderAfterEdit } from "./order-billing";
+import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
+import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
+import { getBusinessTodayIso } from "@/core/format";
 import {
   cancelTradeDocument,
   closeTradeDocument,
@@ -17,6 +21,8 @@ import {
   saveTradeDocument,
   type TradeDocumentConfig,
 } from "@/modules/documents/engine/trade-document-engine";
+
+type ReceivedLine = { id: string; item_id: string | null; position: number; description: string; receipt_number: string };
 
 export type PurchaseOrderStatus = "draft" | "pending_approval" | "issued" | "closed" | "cancelled" | "superseded";
 export type PurchaseOrderIntent = "draft" | "submit_approval" | "issue";
@@ -43,8 +49,8 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
   },
   statuses: { open: "issued", closed: "closed" },
   messages: {
-    lockedStatuses: ["closed", "cancelled"],
-    notEditable: "Closed or cancelled purchase orders cannot be edited.",
+    lockedStatuses: ["cancelled"],
+    notEditable: "Cancelled purchase orders cannot be edited.",
     issueOnlyDraft: "Only a draft purchase order can be issued.",
     closeOnlyOpen: "Only an issued purchase order can be closed.",
     cancelClosed: "A closed purchase order cannot be cancelled.",
@@ -64,14 +70,43 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
     table: "purchase_quotes",
     column: "purchase_quote_id",
     field: "purchaseQuoteId",
-    invalidParentMessage: "Cannot create a purchase order for an accepted or cancelled purchase quote.",
+    invalidParentMessage: "Cannot create a purchase order for a cancelled purchase quote.",
+    // The reference is the supplier's quotation number, not our quote number.
+    linkFromReference: false,
+    // A supplier's quotation can be ordered in parts (several POs).
+    allowSeveral: true,
+  },
+  // A closed order can be edited (more items, a changed price); afterSave decides again whether its bills cover it.
+  editClosed: true,
+  afterSave: resyncPurchaseOrderAfterEdit,
+  // Goods receipt lines point at the order's lines: kept on the same item when the order is edited.
+  lineLinks: {
+    detach(sqlite, orderId) {
+      const received = sqlite.prepare(`SELECT grl.id, pol.item_id, pol.position, pol.description, gr.receipt_number
+        FROM goods_receipt_lines grl
+        INNER JOIN purchase_order_lines pol ON pol.id = grl.purchase_order_line_id
+        INNER JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id
+        WHERE pol.purchase_order_id = ?`).all(orderId) as ReceivedLine[];
+      const detach = sqlite.prepare("UPDATE goods_receipt_lines SET purchase_order_line_id = NULL WHERE id = ?");
+      for (const line of received) detach.run(line.id);
+      return received;
+    },
+    reattach(sqlite, orderId, detached) {
+      const received = detached as ReceivedLine[];
+      if (received.length === 0) return;
+      const lines = sqlite.prepare("SELECT id, item_id, position FROM purchase_order_lines WHERE purchase_order_id = ? ORDER BY position").all(orderId) as { id: string; item_id: string | null; position: number }[];
+      const attach = sqlite.prepare("UPDATE goods_receipt_lines SET purchase_order_line_id = ? WHERE id = ?");
+      for (const line of received) {
+        const sameItem = lines.filter((candidate) => candidate.item_id === line.item_id);
+        const target = sameItem.find((candidate) => candidate.position === line.position) ?? sameItem[0];
+        if (!target) throw new Error(`"${line.description}" was received on ${line.receipt_number}, so it must stay on the order.`);
+        attach.run(target.id, line.id);
+      }
+    },
   },
   assertEditable(sqlite, current, orderId, options) {
     if (current.status === "pending_approval" && !options?.bypassApprovalPolicy) {
       throw new Error("This purchase order is pending approval. Withdraw or reject it to draft before editing.");
-    }
-    if (sqlite.prepare("SELECT 1 FROM goods_receipts WHERE purchase_order_id = ? LIMIT 1").get(orderId)) {
-      throw new Error("A purchase order cannot be edited after a goods receipt has been created.");
     }
   },
   assertRevisable(sqlite, orderId) {
@@ -111,7 +146,8 @@ export function listPurchaseOrders(
       created_by: string; created_at: string; updated_at: string; issued_at: string | null;
       closed_at: string | null; cancelled_at: string | null; invoice_count: number; project_id: string | null; project_ids: string | null;
   }[];
-  return withProjectNames(sqlite, rows);
+  const statuses = listPurchaseOrderBillingStatuses(sqlite, rows.filter((row) => row.invoice_count > 0).map((row) => row.id));
+  return withProjectNames(sqlite, rows.map((row) => ({ ...row, invoicing_status: statuses.get(row.id) ?? ("not_invoiced" as const) })));
 }
 
 export function getPurchaseOrder(businessId: string, userId: string, orderId: string) {
@@ -121,7 +157,28 @@ export function getPurchaseOrder(businessId: string, userId: string, orderId: st
   if (!header) return null;
   const lines = context.db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.purchaseOrderId, orderId)).orderBy(asc(purchaseOrderLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
-  const relatedInvoices = context.sqlite.prepare("SELECT id, internal_number, document_status, total_minor FROM purchase_invoices WHERE purchase_order_id = ? AND document_status <> 'void' ORDER BY created_at DESC").all(orderId) as { id: string; internal_number: string; document_status: string; total_minor: number }[];
+  // The order's bills: what each came to, what was paid and debited, and what is still owed.
+  const relatedInvoices = (context.sqlite.prepare(`SELECT pi.id, pi.internal_number, pi.supplier_invoice_number, pi.invoice_date, pi.due_date, pi.document_status,
+      pi.subtotal_minor, pi.total_minor, pi.currency_code,
+      COALESCE((SELECT SUM(spa.amount_minor) FROM supplier_payment_allocations spa
+        INNER JOIN supplier_payments sp ON sp.id = spa.payment_id AND sp.document_status = 'posted' WHERE spa.purchase_invoice_id = pi.id), 0) AS paid_minor,
+      COALESCE((SELECT SUM(a.amount_minor) FROM debit_note_allocations a
+        INNER JOIN debit_notes dn ON dn.id = a.debit_note_id AND dn.document_status = 'posted' WHERE a.purchase_invoice_id = pi.id), 0) AS debited_minor,
+      COALESCE((SELECT SUM(dn.total_minor) FROM debit_notes dn WHERE dn.purchase_invoice_id = pi.id AND dn.document_status = 'posted'), 0) AS debit_noted_minor
+    FROM purchase_invoices pi WHERE pi.purchase_order_id = ? AND pi.document_status <> 'void'
+    ORDER BY pi.invoice_date, pi.created_at`).all(orderId) as {
+      id: string; internal_number: string; supplier_invoice_number: string; invoice_date: string; due_date: string; document_status: string;
+      subtotal_minor: number; total_minor: number; currency_code: string; paid_minor: number; debited_minor: number; debit_noted_minor: number;
+    }[]).map((bill) => ({
+      ...bill,
+      balance_minor: bill.document_status === "posted" ? Math.max(0, bill.total_minor - bill.paid_minor - bill.debited_minor) : null,
+      // Cancelled by debit notes for its full amount: it no longer counts towards the order (as in order-invoicing).
+      payment_status: bill.document_status !== "posted" ? null
+        : bill.total_minor > 0 && bill.debit_noted_minor >= bill.total_minor ? "debited"
+        : bill.paid_minor + bill.debited_minor >= bill.total_minor ? "paid"
+        : bill.due_date < getBusinessTodayIso() ? "overdue"
+        : bill.paid_minor > 0 ? "partially_paid" : "unpaid",
+    }));
   const receivedRows = context.sqlite.prepare(`SELECT grl.purchase_order_line_id AS line_id, SUM(grl.quantity_micros) AS received_micros FROM goods_receipt_lines grl INNER JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id AND gr.document_status = 'posted' WHERE gr.purchase_order_id = ? GROUP BY grl.purchase_order_line_id`).all(orderId) as { line_id: string; received_micros: number }[];
   const receivedByLine = new Map(receivedRows.map((row) => [row.line_id, row.received_micros]));
   const goodsReceipts = context.sqlite.prepare("SELECT id, receipt_number, date, document_status FROM goods_receipts WHERE purchase_order_id = ? ORDER BY date DESC, created_at DESC").all(orderId) as { id: string; receipt_number: string; date: string; document_status: string }[];
@@ -141,9 +198,28 @@ export function getPurchaseOrder(businessId: string, userId: string, orderId: st
       });
     }),
     relatedInvoices,
+    invoicing: getPurchaseOrderBilling(context.sqlite, orderId)!,
+    currencyMinorUnit: documentCurrencyMinorUnit(context.sqlite, header.order.currencyCode),
     goodsReceipts,
     linkedQuote,
   };
+}
+
+/**
+ * The next bill of a purchase order as bill form input (the form opens filled
+ * in; nothing is saved until the supplier's invoice number is entered and it
+ * is saved): what is left, a percentage or an amount, with or without VAT.
+ */
+export function purchaseOrderBillInput(businessId: string, userId: string, orderId: string, choice: OrderInvoiceChoice) {
+  const orderData = getPurchaseOrder(businessId, userId, orderId);
+  if (!orderData) throw new Error("Purchase order not found.");
+  if (orderData.order.status !== "issued" && orderData.order.status !== "closed") throw new Error("Only an issued or closed purchase order can be billed.");
+  return purchaseOrderBillLinesInput(getBusinessDb(businessId, userId).sqlite, orderData, choice);
+}
+
+/** What the next bill would come to (the bill dialog's figures). */
+export function previewBillFromPurchaseOrder(businessId: string, userId: string, orderId: string, choice: OrderInvoiceChoice) {
+  return purchaseOrderBillInput(businessId, userId, orderId, choice).preview;
 }
 
 export function savePurchaseOrder(

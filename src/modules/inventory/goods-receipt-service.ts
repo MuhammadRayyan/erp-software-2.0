@@ -178,6 +178,18 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     purchaseInvoiceLineId: line.purchaseInvoiceLineId || null,
   }),
   validateSources(sqlite, data, lines, receiptId) {
+    // An order's lines get new ids when the order is edited (its receipt lines are moved with them).
+    // A receipt entered before that edit still names the old line: it is taken as the order's line
+    // for the same item, and the quantity checks below then apply to that line.
+    if (data.purchaseOrderId) {
+      const orderLines = sqlite.prepare("SELECT id, item_id FROM purchase_order_lines WHERE purchase_order_id = ? ORDER BY position").all(data.purchaseOrderId) as { id: string; item_id: string | null }[];
+      const onOrder = new Set(orderLines.map((line) => line.id));
+      for (const line of lines) {
+        if (!line.purchaseOrderLineId || onOrder.has(line.purchaseOrderLineId)) continue;
+        const sameItem = orderLines.find((orderLine) => orderLine.item_id === line.itemId);
+        if (sameItem) line.purchaseOrderLineId = sameItem.id;
+      }
+    }
     validateGoodsReceiptSources(sqlite, {
       supplierId: data.supplierId,
       purchaseOrderId: data.purchaseOrderId || null,
@@ -348,7 +360,7 @@ export function getReceiptSourceLines(
       INNER JOIN purchase_orders po ON po.id = pol.purchase_order_id
       LEFT JOIN currencies c ON c.code = po.currency_code
       LEFT JOIN tax_codes tc ON tc.id = pol.tax_code_id
-      WHERE po.id = ? AND po.status = 'issued' AND pol.item_id IS NOT NULL
+      WHERE po.id = ? AND po.status IN ('issued', 'closed') AND pol.item_id IS NOT NULL
       ORDER BY pol.position
     `).all(source.orderId) as Record<string, unknown>[];
   }

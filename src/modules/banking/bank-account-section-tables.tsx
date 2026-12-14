@@ -58,24 +58,6 @@ export type SerializedStatementLine = {
   matchedRule: { id: string; name: string } | null;
 };
 
-const TRANSACTION_COLUMN_LABELS: Record<string, string> = {
-  sourceLabel: "Type",
-  reference: "Reference",
-  description: "Description",
-  money_in_minor: "Money in",
-  money_out_minor: "Money out",
-  balance_minor: "Balance",
-  base_amount_minor: "Base amount",
-  reconciled: "Reconciled",
-};
-
-const IMPORTED_COLUMN_LABELS: Record<string, string> = {
-  description: "Description",
-  reference: "Reference",
-  amount_minor: "Amount",
-  match_status: "Status",
-};
-
 export function BankAccountTransactionsTable({
   businessId,
   currency,
@@ -105,27 +87,6 @@ export function BankAccountTransactionsTable({
     buildPagination,
   } = useUrlListState();
 
-  const initialColumns = useMemo(
-    () => ({
-      sourceLabel: true,
-      reference: true,
-      description: true,
-      money_in_minor: true,
-      money_out_minor: true,
-      balance_minor: true,
-      base_amount_minor: true,
-      reconciled: true,
-    }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "bank-account-transactions",
-    businessId,
-    initial: initialColumns,
-    labels: TRANSACTION_COLUMN_LABELS,
-  });
-
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rows.filter((row) => {
@@ -148,6 +109,7 @@ export function BankAccountTransactionsTable({
       {
         accessorKey: "date",
         header: "Date",
+        enableHiding: false,
         cell: ({ row }: { row: { original: SerializedBankHistoryRow } }) => formatDate(row.original.date),
       },
       {
@@ -217,11 +179,13 @@ export function BankAccountTransactionsTable({
 
   const { pagination, paginationInfo } = buildPagination(filtered.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "bank-account-transactions", businessId, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: filtered,
     columns,
-    state: { sorting, pagination, columnVisibility: colVisibility },
+    state: { sorting, pagination, columnVisibility, columnOrder },
     onSortingChange,
   });
 
@@ -351,23 +315,6 @@ export function BankAccountImportedTable({
     buildPagination,
   } = useUrlListState();
 
-  const initialColumns = useMemo(
-    () => ({
-      description: true,
-      reference: true,
-      amount_minor: true,
-      match_status: true,
-    }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "bank-account-imported-lines",
-    businessId,
-    initial: initialColumns,
-    labels: IMPORTED_COLUMN_LABELS,
-  });
-
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return lines.filter((line) => {
@@ -387,6 +334,7 @@ export function BankAccountImportedTable({
       {
         accessorKey: "transaction_date",
         header: "Date",
+        enableHiding: false,
         cell: ({ row }: { row: { original: SerializedStatementLine } }) =>
           formatDate(row.original.transaction_date),
       },
@@ -447,7 +395,8 @@ export function BankAccountImportedTable({
         header: "Review",
         enableSorting: false,
         enableHiding: false,
-        meta: { className: "py-2! whitespace-normal" },
+        // The line's match / create buttons: stays last, like row actions.
+        meta: { className: "py-2! whitespace-normal", chooser: false },
         cell: ({ row }: { row: { original: SerializedStatementLine } }) => {
           const line = row.original;
           return (
@@ -473,11 +422,13 @@ export function BankAccountImportedTable({
 
   const { pagination, paginationInfo } = buildPagination(filtered.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "bank-account-imported-lines", businessId, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: filtered,
     columns,
-    state: { sorting, pagination, columnVisibility: colVisibility },
+    state: { sorting, pagination, columnVisibility, columnOrder },
     onSortingChange,
   });
 

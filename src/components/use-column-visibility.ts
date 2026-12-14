@@ -1,20 +1,33 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { parseSavedColumnChoices, type SavedColumnChoices } from "@/components/column-chooser-model";
 
-/** Column/card visibility map shared by list tables and dashboard widgets. */
-export type ColumnVisibility = Record<string, boolean>;
+/**
+ * Saved column (or card) choices shared by list tables and dashboard widgets:
+ * `true`/`false` per id, and for list tables the column order under `$order`.
+ * Older saved maps hold only the booleans and read the same way.
+ */
+export type ColumnVisibility = SavedColumnChoices;
 
 const STORAGE_PREFIX = "uaemanager.cols.";
+/** Set while a change has not reached the server yet, so a reload keeps it over the (older) server copy. */
+const UNSYNCED_PREFIX = "uaemanager.cols-unsynced.";
 
-type StoreEntry = { initial: ColumnVisibility; value: ColumnVisibility };
+type StoreEntry = { base: ColumnVisibility; value: ColumnVisibility };
 
-// Module-level external store: the current visibility map per storage key plus
-// its subscribers. All components using the same key re-render together.
+// Module-level external store: the saved choices per storage key plus their
+// subscribers. All components using the same key re-render together.
 const entries = new Map<string, StoreEntry>();
 const listeners = new Map<string, Set<() => void>>();
 
-/** Clears the in-memory column visibility store and notifies subscribers. */
+const EMPTY: ColumnVisibility = Object.freeze({}) as ColumnVisibility;
+
+function notify(storageKey: string) {
+  listeners.get(storageKey)?.forEach((listener) => listener());
+}
+
+/** Clears the in-memory column choices store and notifies subscribers. */
 export function clearColumnVisibilityCache(): void {
   entries.clear();
   for (const subscribers of listeners.values()) {
@@ -22,142 +35,144 @@ export function clearColumnVisibilityCache(): void {
   }
 }
 
-function readStoredVisibility(storageKey: string, initial: ColumnVisibility): ColumnVisibility {
-  if (typeof window === "undefined") return initial;
+function readLocal(storageKey: string): ColumnVisibility | undefined {
+  if (typeof window === "undefined") return undefined;
   try {
     const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${storageKey}`);
-    if (!raw) return initial;
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return initial;
-    const stored: ColumnVisibility = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === "boolean") stored[key] = value;
-    }
-    // Spread initial first so columns added later (e.g. new custom fields)
-    // default to visible while previously toggled columns keep their state.
-    return { ...initial, ...stored };
+    return raw ? parseSavedColumnChoices(JSON.parse(raw)) : undefined;
   } catch {
-    return initial;
+    return undefined;
   }
 }
 
-function persist(storageKey: string, value: ColumnVisibility) {
+function isUnsynced(storageKey: string): boolean {
+  try {
+    return window.localStorage.getItem(`${UNSYNCED_PREFIX}${storageKey}`) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function writeLocal(storageKey: string, value: ColumnVisibility, unsynced: boolean) {
   try {
     window.localStorage.setItem(`${STORAGE_PREFIX}${storageKey}`, JSON.stringify(value));
+    if (unsynced) window.localStorage.setItem(`${UNSYNCED_PREFIX}${storageKey}`, "1");
   } catch {
     // Persistence is best-effort (private mode / quota exceeded).
   }
 }
 
-function entryFor(storageKey: string, initial: ColumnVisibility): StoreEntry {
+function markSynced(storageKey: string) {
+  try {
+    window.localStorage.removeItem(`${UNSYNCED_PREFIX}${storageKey}`);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+/**
+ * The choices to use for a key. With a server copy, the server wins unless
+ * this browser holds a change the server has not acknowledged yet (a reload
+ * right after a click, or an offline save). Without one, the browser copy is
+ * used. `base` must be referentially stable between renders (the server prop
+ * is) so the snapshot stays cached while nothing changes.
+ */
+function entryFor(storageKey: string, base: ColumnVisibility, hasServerCopy: boolean): StoreEntry {
   const existing = entries.get(storageKey);
-  if (existing && existing.initial === initial) return existing;
-  // First client read — or the caller's `initial` changed (e.g. a new
-  // custom-field column was defined) — so rebuild the merged snapshot.
-  // `initial` must be referentially stable between renders (memoize it at
-  // the call site) so the snapshot stays cached while nothing changes.
-  const entry: StoreEntry = { initial, value: readStoredVisibility(storageKey, initial) };
+  if (existing && existing.base === base) return existing;
+  let value = base;
+  if (typeof window !== "undefined") {
+    const local = readLocal(storageKey);
+    if (local && (!hasServerCopy || isUnsynced(storageKey))) value = local;
+  }
+  const entry: StoreEntry = { base, value };
   entries.set(storageKey, entry);
   return entry;
 }
 
-/**
- * Optional server-side sync configuration. When provided, the hook also
- * persists column visibility to `/api/businesses/[businessId]/preferences`
- * so toggles survive device changes and browser-data clears. The
- * localStorage mirror stays as a fast hydration cache.
- */
+/** Optional server sync: choices are also saved per user and business via the preferences API. */
 export type ServerSyncConfig = {
   /** Active business id — must match the URL param. */
   businessId: string;
   /**
-   * Server-loaded snapshot for this storage key (already decoded from the
-   * `Record<string,string>` returned by the preferences API). Used as the
-   * initial merged baseline so server render and first client render agree
-   * on which columns are visible — no hydration mismatch, no flicker.
+   * Server-loaded choices for this storage key (decoded with
+   * `decodeColumnSnapshots`). Used for the server render and the first
+   * client render, so both agree on which columns show — no hydration
+   * mismatch, no flicker.
    */
   serverSnapshot?: ColumnVisibility;
 };
 
 const SERVER_DEBOUNCE_MS = 500;
 
-function buildServerSnapshot(storageKey: string, serverSnapshot: ColumnVisibility | undefined, initial: ColumnVisibility): ColumnVisibility {
-  if (!serverSnapshot) return initial;
-  // Apply server snapshot on top of `initial` so newly-added columns
-  // (e.g. a new custom field) still default to visible when the user has
-  // not explicitly toggled them.
-  return { ...initial, ...serverSnapshot };
+type PendingWrite = { businessId: string; preferenceKey: string; payload: string; storageKey: string; timer: ReturnType<typeof setTimeout> | null };
+const pendingWrites = new Map<string, PendingWrite>();
+let writeChain: Promise<void> = Promise.resolve();
+let flushOnHideInstalled = false;
+
+function sendWrite(write: PendingWrite, keepalive = false) {
+  const run = async () => {
+    try {
+      const response = await fetch(`/api/businesses/${write.businessId}/preferences`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preferences: { [write.preferenceKey]: write.payload } }),
+        keepalive,
+      });
+      // Only clear the marker when no newer change is waiting for this key.
+      if (response.ok && !pendingWrites.has(write.storageKey)) markSynced(write.storageKey);
+    } catch {
+      // Best-effort: the browser copy keeps the choice and stays marked
+      // unsynced, so the next page load sends it again.
+    }
+  };
+  // One save at a time keeps the preferences endpoint write-consistent.
+  writeChain = writeChain.then(run, run);
 }
 
-function useDebouncedServerSync(businessId: string, storageKey: string, enabled: boolean) {
-  const pendingRef = useRef<ColumnVisibility | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const inFlightRef = useRef<Promise<void> | null>(null);
+function flushPendingWrites() {
+  for (const [key, write] of pendingWrites) {
+    if (write.timer) clearTimeout(write.timer);
+    pendingWrites.delete(key);
+    sendWrite(write, true);
+  }
+}
 
-  return useCallback(
-    (next: ColumnVisibility) => {
-      if (!enabled) return;
-      pendingRef.current = next;
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => {
-        const payload = pendingRef.current;
-        if (!payload) return;
-        timerRef.current = null;
-        // Wait for the previous save to complete before issuing the next
-        // one — keeps the preferences endpoint write-consistent.
-        const run = async () => {
-          try {
-            await fetch(`/api/businesses/${businessId}/preferences`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ preferences: { [`cols.${storageKey}`]: JSON.stringify(payload) } }),
-            });
-          } catch {
-            // Best-effort: the localStorage mirror already has the value;
-            // server sync can retry on the next toggle. Silent fail.
-          }
-        };
-        inFlightRef.current = (inFlightRef.current ?? Promise.resolve()).then(run, run);
-      }, SERVER_DEBOUNCE_MS);
-    },
-    [businessId, storageKey, enabled],
-  );
+function queueServerWrite(businessId: string, baseStorageKey: string, storageKey: string, value: ColumnVisibility) {
+  if (!flushOnHideInstalled && typeof window !== "undefined") {
+    flushOnHideInstalled = true;
+    // Leaving the page within the debounce window still saves the change.
+    window.addEventListener("pagehide", flushPendingWrites);
+  }
+  const previous = pendingWrites.get(storageKey);
+  if (previous?.timer) clearTimeout(previous.timer);
+  const write: PendingWrite = { businessId, preferenceKey: `cols.${baseStorageKey}`, payload: JSON.stringify(value), storageKey, timer: null };
+  write.timer = setTimeout(() => {
+    pendingWrites.delete(storageKey);
+    sendWrite(write);
+  }, SERVER_DEBOUNCE_MS);
+  pendingWrites.set(storageKey, write);
 }
 
 /**
- * Column visibility state persisted to localStorage under
- * `uaemanager.cols.${storageKey}` (fast hydration cache) and, optionally,
- * to the per-account server-side preferences store for cross-device sync.
- * Falls back to `initial` when nothing is stored or the stored payload is
- * malformed.
+ * Saved column choices for one storage key: the browser copy under
+ * `uaemanager.cols.<businessId>.<storageKey>` (fast, works offline) and, with
+ * a business id, the per-user server copy under `cols.<storageKey>` so choices
+ * follow the user to other devices.
  *
- * The server render and the matching first client render always show the
- * `initial` defaults; the persisted map is applied right after hydration via
- * useSyncExternalStore, so restoring hidden columns/cards never produces a
- * React hydration mismatch. `toggle` flips a key and treats undefined entries
- * as visible (true); `setAll` also accepts updater functions.
- *
- * When `serverSync` is provided, the merged baseline becomes
- * `{...initial, ...serverSync.serverSnapshot}` instead of `initial`-only,
- * and `setAll` debounces a PUT to the preferences API so toggles sync across
- * devices. The localStorage mirror continues to update synchronously.
+ * Returns the saved map as stored (only what the user changed) and `save`,
+ * which replaces it (or applies an updater). Callers merge it over their own
+ * defaults. The server render and the matching first client render use the
+ * server copy; the browser copy is applied after hydration through
+ * useSyncExternalStore, so this never causes a hydration mismatch.
  */
-export function useColumnVisibility(
-  baseStorageKey: string,
-  initial: ColumnVisibility,
-  serverSync?: ServerSyncConfig,
-) {
+export function useSavedColumnChoices(baseStorageKey: string, serverSync?: ServerSyncConfig) {
   // Choices are per business (the server store is per user and business), so
-  // the browser cache is too: otherwise the last business toggled would show
-  // its choices in every other business.
-  const storageKey = serverSync?.businessId ? `${serverSync.businessId}.${baseStorageKey}` : baseStorageKey;
-  const effectiveInitial = buildServerSnapshot(storageKey, serverSync?.serverSnapshot, initial);
-  // Server sync is enabled whenever a businessId is present — even when
-  // the snapshot itself is empty/undefined (i.e. first-time user). This
-  // guarantees the first toggle ever persists to the server, breaking
-  // the chicken-and-egg cycle where sync would otherwise stay off until
-  // the user already had something stored.
-  const serverSyncEnabled = Boolean(serverSync?.businessId);
+  // the browser copy is too.
+  const businessId = serverSync?.businessId ?? "";
+  const storageKey = businessId ? `${businessId}.${baseStorageKey}` : baseStorageKey;
+  const hasServerCopy = serverSync?.serverSnapshot !== undefined;
+  const base = serverSync?.serverSnapshot ?? EMPTY;
 
   const subscribe = useCallback(
     (listener: () => void) => {
@@ -174,42 +189,57 @@ export function useColumnVisibility(
     [storageKey],
   );
 
-  const getSnapshot = useCallback(
-    () => entryFor(storageKey, effectiveInitial).value,
-    [storageKey, effectiveInitial],
+  const getSnapshot = useCallback(() => entryFor(storageKey, base, hasServerCopy).value, [storageKey, base, hasServerCopy]);
+  const getServerSnapshot = useCallback(() => base, [base]);
+  const saved = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+
+  const save = useCallback(
+    (update: ColumnVisibility | ((current: ColumnVisibility) => ColumnVisibility)) => {
+      const current = entryFor(storageKey, base, hasServerCopy).value;
+      const next = typeof update === "function" ? update(current) : update;
+      entries.set(storageKey, { base, value: next });
+      writeLocal(storageKey, next, Boolean(businessId));
+      if (businessId) queueServerWrite(businessId, baseStorageKey, storageKey, next);
+      notify(storageKey);
+    },
+    [storageKey, base, hasServerCopy, businessId, baseStorageKey],
   );
 
-  const visibility = useSyncExternalStore(subscribe, getSnapshot, () => effectiveInitial);
+  // A change that never reached the server (offline, closed tab) is sent again.
+  useEffect(() => {
+    if (!businessId || !isUnsynced(storageKey) || pendingWrites.has(storageKey)) return;
+    const local = readLocal(storageKey);
+    if (local) queueServerWrite(businessId, baseStorageKey, storageKey, local);
+  }, [businessId, baseStorageKey, storageKey]);
 
-  const serverPush = useDebouncedServerSync(serverSync?.businessId ?? "", baseStorageKey, serverSyncEnabled);
+  return { saved, save };
+}
+
+/**
+ * Show/hide map for overview cards and sections: `initial` holds every id with
+ * its default, saved choices override it. `toggle` flips one id (undefined
+ * counts as shown); `setAll` replaces the map or applies an updater.
+ */
+export function useColumnVisibility(baseStorageKey: string, initial: Record<string, boolean>, serverSync?: ServerSyncConfig) {
+  const { saved, save } = useSavedColumnChoices(baseStorageKey, serverSync);
+  const visibility = useMemo<Record<string, boolean>>(() => {
+    const merged: Record<string, boolean> = { ...initial };
+    for (const [key, value] of Object.entries(saved)) if (typeof value === "boolean") merged[key] = value;
+    return merged;
+  }, [initial, saved]);
 
   const setAll = useCallback(
-    (update: ColumnVisibility | ((current: ColumnVisibility) => ColumnVisibility)) => {
-      const current = entryFor(storageKey, effectiveInitial).value;
-      const next = typeof update === "function" ? update(current) : update;
-      entries.set(storageKey, { initial: effectiveInitial, value: next });
-      persist(storageKey, next);
-      serverPush(next);
-      listeners.get(storageKey)?.forEach((listener) => listener());
+    (update: Record<string, boolean> | ((current: Record<string, boolean>) => Record<string, boolean>)) => {
+      save((current) => {
+        const merged: Record<string, boolean> = { ...initial };
+        for (const [key, value] of Object.entries(current)) if (typeof value === "boolean") merged[key] = value;
+        return typeof update === "function" ? update(merged) : update;
+      });
     },
-    [storageKey, effectiveInitial, serverPush],
+    [save, initial],
   );
 
-  const toggle = useCallback(
-    (key: string) => {
-      setAll((current: ColumnVisibility) => ({ ...current, [key]: !current[key] }));
-    },
-    [setAll],
-  );
-
-  // On mount with a server snapshot, also hydrate localStorage so the
-  // first offline reload still has the toggles available.
-  useEffect(() => {
-    if (!serverSync?.serverSnapshot) return;
-    const current = entryFor(storageKey, effectiveInitial).value;
-    persist(storageKey, current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const toggle = useCallback((key: string) => setAll((current) => ({ ...current, [key]: current[key] === false })), [setAll]);
 
   return { visibility, toggle, setAll };
 }

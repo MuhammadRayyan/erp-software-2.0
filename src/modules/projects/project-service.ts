@@ -485,11 +485,14 @@ export function removeProjectCustomer(businessId: string, userId: string, projec
       UNION ALL
       SELECT 1 FROM sales_quotes q WHERE q.customer_id = ? AND (q.project_id = ? OR EXISTS (SELECT 1 FROM sales_quote_lines l WHERE l.quote_id = q.id AND l.project_id = ?))
       UNION ALL
+      SELECT 1 FROM sales_proformas f WHERE f.customer_id = ? AND (f.project_id = ? OR EXISTS (SELECT 1 FROM sales_proforma_lines l WHERE l.proforma_id = f.id AND l.project_id = ?))
+      UNION ALL
       SELECT 1 FROM sales_credit_notes n WHERE n.customer_id = ? AND (n.project_id = ? OR EXISTS (SELECT 1 FROM sales_credit_note_lines l WHERE l.credit_note_id = n.id AND l.project_id = ?))
       UNION ALL
       SELECT 1 FROM delivery_notes d WHERE d.customer_id = ? AND (d.project_id = ? OR EXISTS (SELECT 1 FROM delivery_note_lines l WHERE l.delivery_note_id = d.id AND l.project_id = ?))
     ) LIMIT 1
   `).get(
+    customerId, projectId, projectId,
     customerId, projectId, projectId,
     customerId, projectId, projectId,
     customerId, projectId, projectId,

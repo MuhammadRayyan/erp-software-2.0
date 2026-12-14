@@ -10,6 +10,7 @@ import { SupplierPaymentForm } from "@/modules/supplier-payments/supplier-paymen
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import { NoticeToast } from "@/components/notice-toast";
 import { getBusinessTodayIso } from "@/core/format";
+import { getPurchaseProforma } from "@/modules/purchase-proformas/proforma-service";
 
 export default async function NewSupplierPaymentPage({
   params,
@@ -19,6 +20,8 @@ export default async function NewSupplierPaymentPage({
   searchParams: Promise<{
     invoiceId?: string;
     supplierId?: string;
+    /** An advance paid against a supplier pro forma: the payment names it. */
+    proformaId?: string;
     bankAccountId?: string;
     amount?: string;
     date?: string;
@@ -36,20 +39,24 @@ export default async function NewSupplierPaymentPage({
     (invoice) => invoice.document_status === "posted" && invoice.balanceMinor > 0,
   );
   const selected = outstanding.find((invoice) => invoice.id === query.invoiceId);
+  const proforma = !selected && query.proformaId ? getPurchaseProforma(businessId, user.id, query.proformaId)?.proforma : undefined;
+  const asked = proforma && (proforma.documentStatus === "sent" || proforma.documentStatus === "invoiced") ? proforma : undefined;
   const bankAccounts = getBankAccountOptions(businessId, user.id);
   const settings = getCurrencySettings(businessId, user.id);
   const minorUnits = new Map(settings.currencies.map((currency) => [currency.code, currency.minor_unit]));
-  const supplierId = selected?.supplier_id ?? query.supplierId ?? "";
+  const supplierId = selected?.supplier_id ?? asked?.supplierId ?? query.supplierId ?? "";
+  const currencyCode = selected?.currency_code ?? asked?.currencyCode ?? access.business.currency;
+  const foreign = currencyCode !== access.business.currency;
   const invoiceId = selected?.id ?? "";
   const date = getBusinessTodayIso();
 
   return (
     <div className="page-container">
       <Link
-        href={invoiceId ? `/b/${businessId}/purchases/invoices/${invoiceId}` : `/b/${businessId}/purchases/invoices`}
+        href={invoiceId ? `/b/${businessId}/purchases/invoices/${invoiceId}` : asked ? `/b/${businessId}/purchases/proformas/${asked.id}` : `/b/${businessId}/purchases/invoices`}
         className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground"
       >
-        <ArrowLeft className="size-4" /> {selected?.internal_number ?? "Purchase invoices"}
+        <ArrowLeft className="size-4" /> {selected?.internal_number ?? asked?.proformaNumber ?? "Purchase invoices"}
       </Link>
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="Record supplier payment" />
@@ -79,6 +86,7 @@ export default async function NewSupplierPaymentPage({
           balanceMinor: invoice.balanceMinor,
           currencyCode: invoice.currency_code,
           minorUnit: minorUnits.get(invoice.currency_code) ?? 2,
+          note: [invoice.supplier_invoice_number ? `Supplier inv. ${invoice.supplier_invoice_number}` : "", invoice.order_number ?? ""].filter(Boolean).join(" · ") || undefined,
         }))}
         bankAccounts={bankAccounts.map(({ id, name, currencyCode }) => ({ id, name, currencyCode: currencyCode === access.business.currency ? null : currencyCode }))}
         initial={{
@@ -89,15 +97,13 @@ export default async function NewSupplierPaymentPage({
           amount: selected
             ? minorToCurrencyInput(selected.balanceMinor, minorUnits.get(selected.currency_code) ?? 2)
             : query.amount || "",
-          reference: query.reference || "",
-          description: query.description || "",
-          currencyCode: selected?.currency_code ?? access.business.currency,
-          exchangeRateToBase:
-            selected?.currency_code && selected.currency_code !== access.business.currency ? "" : "1",
-          exchangeRateDate:
-            selected?.currency_code && selected.currency_code !== access.business.currency ? "" : (query.date || date),
-          exchangeRateSource:
-            selected?.currency_code && selected.currency_code !== access.business.currency ? "" : "Base",
+          reference: query.reference || asked?.reference || "",
+          description: query.description || (asked ? `Advance – ${asked.proformaNumber}` : ""),
+          currencyCode,
+          exchangeRateToBase: foreign ? "" : "1",
+          exchangeRateDate: foreign ? "" : (query.date || date),
+          exchangeRateSource: foreign ? "" : "Base",
+          purchaseProformaId: asked?.id ?? "",
         }}
       />
     </div>

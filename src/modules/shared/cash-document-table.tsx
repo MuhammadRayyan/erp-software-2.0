@@ -68,8 +68,6 @@ export function CashDocumentTable<TRow extends { id: string }>({
   columns,
   summary,
   storageKey,
-  initialColumnVisibility,
-  columnLabels,
   serverSnapshot,
   searchPlaceholder,
   searchAriaLabel,
@@ -91,8 +89,6 @@ export function CashDocumentTable<TRow extends { id: string }>({
   columns: any[];
   summary: CashDocumentListSummary;
   storageKey: string;
-  initialColumnVisibility: Record<string, boolean>;
-  columnLabels: Record<string, string>;
   serverSnapshot?: ColumnVisibility;
   searchPlaceholder: string;
   searchAriaLabel: string;
@@ -135,13 +131,7 @@ export function CashDocumentTable<TRow extends { id: string }>({
     [urlState.sort, urlState.dir],
   );
 
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey,
-    businessId,
-    serverSnapshot,
-    initial: initialColumnVisibility,
-    labels: columnLabels,
-  });
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey, businessId, serverSnapshot, columns: tableColumns });
 
   const table = useTable({
     features: serverListTableFeatures,
@@ -153,7 +143,8 @@ export function CashDocumentTable<TRow extends { id: string }>({
     onRowSelectionChange: setRowSelection,
     state: {
       sorting,
-      columnVisibility: colVisibility,
+      columnVisibility,
+      columnOrder,
       rowSelection,
     },
     onSortingChange: (updater) => {

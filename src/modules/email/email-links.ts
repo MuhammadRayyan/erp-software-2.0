@@ -12,6 +12,10 @@ export function getRelatedDocumentPath(
       return `/b/${businessId}/sales/quotes/${entityId}`;
     case "sales_order":
       return `/b/${businessId}/sales/orders/${entityId}`;
+    case "sales_proforma":
+      return `/b/${businessId}/sales/proformas/${entityId}`;
+    case "purchase_proforma":
+      return `/b/${businessId}/purchases/proformas/${entityId}`;
     case "sales_receipt":
     case "receipt":
       return `/b/${businessId}/sales/receipts/${entityId}`;

@@ -31,15 +31,6 @@ interface PayslipTableProps {
   serverSnapshot?: ColumnVisibility;
 }
 
-const columnLabels: Record<string, string> = {
-  employeeName: "Employee",
-  date: "Date & period",
-  grossAmountMinor: "Gross",
-  deductionsMinor: "Deductions",
-  netAmountMinor: "Net pay",
-  documentStatus: "Status",
-};
-
 export function PayslipTable({
   businessId,
   payslips,
@@ -61,26 +52,6 @@ export function PayslipTable({
     resetFilters,
     buildPagination,
   } = useUrlListState({ defaultSort: "date", defaultDir: "desc" });
-
-  const initialColumns = useMemo(
-    () => ({
-      employeeName: true,
-      date: true,
-      grossAmountMinor: true,
-      deductionsMinor: true,
-      netAmountMinor: true,
-      documentStatus: true,
-    }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "payroll-payslips",
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: columnLabels,
-  });
 
   const filteredRows = useMemo(() => {
     return payslips.filter((p) => {
@@ -116,6 +87,7 @@ export function PayslipTable({
     {
       accessorKey: "payslipNumber",
       header: "Payslip #",
+      enableHiding: false,
       cell: ({ row }: any) => {
         const slip = row.original;
         return (
@@ -226,6 +198,8 @@ export function PayslipTable({
 
   const { pagination, paginationInfo } = buildPagination(filteredRows.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "payroll-payslips", businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: filteredRows,
@@ -236,7 +210,8 @@ export function PayslipTable({
     state: {
       sorting,
       pagination,
-      columnVisibility: colVisibility,
+      columnVisibility,
+      columnOrder,
       rowSelection,
     },
     onSortingChange,

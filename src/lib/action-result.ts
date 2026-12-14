@@ -40,6 +40,15 @@ function reportUnexpected(error: unknown): void {
  * that is not an Error, or reads as a technical failure (network, JSON,
  * database, runtime), gets `fallback` and is recorded in the error log.
  */
+/**
+ * A server action that ends by opening another page (redirect) can surface the
+ * redirect to the caller while the browser moves on: that is success, not an
+ * error, so callers skip their error message for it.
+ */
+export function isRedirectError(error: unknown) {
+  return error instanceof Error && (error.message === "NEXT_REDIRECT" || String((error as { digest?: unknown }).digest ?? "").startsWith("NEXT_REDIRECT"));
+}
+
 export function actionErrorMessage(error: unknown, fallback: string): string {
   if (
     !(error instanceof Error) ||

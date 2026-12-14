@@ -11,7 +11,7 @@ import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import type { ActionKey } from "@/core/permissions/module-access";
 import { toast } from "@/lib/toast";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { actionErrorMessage } from "@/lib/action-result";
+import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
 
 type Result = { error?: string };
 type Icon = ComponentType<{ className?: string }>;
@@ -61,7 +61,7 @@ export function TradeDocumentViewActions({
   documentId: string;
   documentNumber: string;
   /** PDF and email document type. */
-  kind: "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order";
+  kind: "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order" | "sales-proforma" | "purchase-proforma";
   /** Shown in the menu and dialogs, e.g. "Sales Quote". */
   documentType: string;
   /** List path inside the business, e.g. "/sales/quotes". */
@@ -105,6 +105,7 @@ export function TradeDocumentViewActions({
       }
       router.refresh();
     } catch (error) {
+      if (isRedirectError(error)) return;
       toast.error(actionErrorMessage(error, "Something went wrong. Try again."));
     }
     setPending(null);

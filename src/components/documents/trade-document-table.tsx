@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ComponentType } from "react";
+import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import Link from "@/components/ui/link";
 import { Download, FileEdit, MoreHorizontal } from "lucide-react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
@@ -41,6 +41,19 @@ export type TradeDocumentRow = {
   projectNames: string[];
   /** Sales orders: not_invoiced / partly_invoiced / invoiced. */
   invoicingStatus?: string;
+  /** Values of the document's own columns (`extraColumns`), by column id. */
+  extra?: Record<string, unknown>;
+};
+
+/** A column of the document's own, after the total (pro formas: amount asked for, received, order, invoice). */
+export type TradeDocumentExtraColumn = {
+  id: string;
+  header: string;
+  numeric?: boolean;
+  cell: (row: TradeDocumentRow, businessId: string) => ReactNode;
+  /** Sort value (default: the extra value itself). */
+  sortValue?: (row: TradeDocumentRow) => string | number;
+  csv: (row: TradeDocumentRow) => string;
 };
 
 /** A "make something from this" link in the row menu (convert, bill, receive…). */
@@ -54,13 +67,13 @@ type TradeDocumentRowLink = {
 };
 
 export type TradeDocumentTableConfig = {
-  kind: "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order";
+  kind: "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order" | "sales-proforma" | "purchase-proforma";
   /** List path inside the business, e.g. "/sales/quotes"; also the column-visibility key. */
   basePath: string;
   storageKey: string;
   party: "customer" | "supplier";
   /** "quote" / "order": column header, menu and aria text. */
-  noun: "quote" | "order";
+  noun: "quote" | "order" | "pro forma";
   /** Plural shown in search and empty text, e.g. "sales quotes". */
   listName: string;
   expectedDateLabel: string;
@@ -73,12 +86,17 @@ export type TradeDocumentTableConfig = {
   /** Totals bar: rows left out of the total value unless filtered to explicitly. */
   excludedFromTotal: readonly string[];
   totalLabel: string;
+  /** What the totals bar adds up for a row (default: its total). Pro formas: the amount asked for. */
+  totalOf?: (row: TradeDocumentRow) => number;
+  /** Hide the expected-date column until chosen under Columns. */
+  expectedDateHidden?: boolean;
   /** Second metric: count of rows in these statuses. */
   countMetric: { label: string; statuses: readonly string[]; tone?: "success" };
   /** Column id of the status column (kept from before, so saved column choices and sort links still apply). */
   statusColumnId: "documentStatus" | "status";
-  /** Sales orders: an "Invoicing" column after the status (how much of the order is invoiced). */
+  /** Sales and purchase orders: an "Invoicing" column after the status (how much of the order is invoiced). */
   invoicingColumn?: boolean;
+  extraColumns?: TradeDocumentExtraColumn[];
 };
 
 const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
@@ -122,14 +140,6 @@ export function TradeDocumentTable({
   );
 
   const statusColumnId = config.statusColumnId;
-  const initialColumns = useMemo(() => ({ expected_date: true, total_minor: true, [statusColumnId]: true }), [statusColumnId]);
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: config.storageKey,
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: { expected_date: config.expectedDateLabel, total_minor: "Total", [statusColumnId]: "Status" },
-  });
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -154,8 +164,9 @@ export function TradeDocumentTable({
       { header: "Total", accessorFn: (row: TradeDocumentRow) => minorToDecimalString(row.totalMinor, row.currencyCode, row.currencyMinorUnit) },
       { header: "Status", accessorKey: "status" },
       ...(config.invoicingColumn ? [{ header: "Invoicing", accessorFn: (row: TradeDocumentRow) => (row.invoicingStatus ? statusLabel(row.invoicingStatus) : "") }] : []),
+      ...(config.extraColumns ?? []).map((column) => ({ header: column.header, accessorFn: column.csv })),
     ],
-    [Noun, PartyLabel, config.expectedDateLabel, config.invoicingColumn],
+    [Noun, PartyLabel, config.expectedDateLabel, config.invoicingColumn, config.extraColumns],
   );
 
   const columns: any[] = useMemo(
@@ -182,9 +193,10 @@ export function TradeDocumentTable({
         meta: { className: "w-9 text-center" },
       },
       {
-        id: `${config.noun}_number`,
+        id: `${config.noun.replace(" ", "")}_number`,
         accessorKey: "number",
         header: Noun,
+        enableHiding: false,
         cell: ({ row }: any) => (
           <div className="flex items-center gap-1.5">
             <Link href={`${listHref}/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
@@ -202,6 +214,7 @@ export function TradeDocumentTable({
         id: "expected_date",
         accessorKey: "expectedDate",
         header: config.expectedDateLabel,
+        meta: config.expectedDateHidden ? { defaultHidden: true } : undefined,
         cell: ({ row }: any) => (row.original.expectedDate ? formatDate(row.original.expectedDate) : "—"),
       },
       {
@@ -211,13 +224,20 @@ export function TradeDocumentTable({
         meta: { numeric: true },
         cell: ({ row }: any) => <span className="money">{formatMoney(row.original.totalMinor, row.original.currencyCode, row.original.currencyMinorUnit)}</span>,
       },
-      { id: statusColumnId, accessorKey: "status", header: "Status", cell: ({ row }: any) => <StatusBadge status={row.original.status} /> },
+      ...(config.extraColumns ?? []).map((column) => ({
+        id: column.id,
+        accessorFn: (row: TradeDocumentRow) => (column.sortValue ? column.sortValue(row) : (row.extra?.[column.id] as string | number | undefined) ?? ""),
+        header: column.header,
+        meta: column.numeric ? { numeric: true } : undefined,
+        cell: ({ row }: any) => column.cell(row.original, businessId),
+      })),
+      { id: statusColumnId, accessorKey: "status", header: "Status", cell: ({ row }: any) => <StatusBadge status={row.original.status} label={config.statusOptions.find((option) => option.value === row.original.status)?.label} /> },
       ...(config.invoicingColumn
         ? [{
             id: "invoicing_status",
             accessorKey: "invoicingStatus",
             header: "Invoicing",
-            cell: ({ row }: any) => (row.original.invoicingStatus && ["active", "completed"].includes(row.original.status) ? <StatusBadge status={row.original.invoicingStatus} /> : "—"),
+            cell: ({ row }: any) => (row.original.invoicingStatus && ["active", "completed", "issued", "closed"].includes(row.original.status) ? <StatusBadge status={row.original.invoicingStatus} /> : "—"),
           }]
         : []),
       {
@@ -272,13 +292,15 @@ export function TradeDocumentTable({
     [Noun, PartyLabel, businessId, canCreateInventoryPerm, canCreatePerm, canEditPerm, canExportPerm, config, listHref, statusColumnId],
   );
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
+
   const { pagination, paginationInfo } = buildPagination(rows.length);
   const table = useTable({
     features: clientListTableFeatures,
     data: rows,
     columns,
     getRowId: (row: TradeDocumentRow) => row.id,
-    state: { sorting, pagination, columnVisibility: colVisibility, rowSelection },
+    state: { sorting, pagination, columnVisibility, columnOrder, rowSelection },
     enableRowSelection: true,
     onRowSelectionChange: setRowSelection,
     onSortingChange,
@@ -288,8 +310,8 @@ export function TradeDocumentTable({
   const totalValue = useMemo(() => {
     // Filtering to an excluded status (e.g. cancelled) totals exactly those rows.
     const counted = config.excludedFromTotal.includes(status) ? rows : rows.filter((row) => !config.excludedFromTotal.includes(row.status));
-    return renderMultiCurrencyString(counted.map((row) => ({ amount: row.totalMinor, currency: row.currencyCode, minorUnit: row.currencyMinorUnit })));
-  }, [config.excludedFromTotal, rows, status]);
+    return renderMultiCurrencyString(counted.map((row) => ({ amount: config.totalOf ? config.totalOf(row) : row.totalMinor, currency: row.currencyCode, minorUnit: row.currencyMinorUnit })));
+  }, [config, rows, status]);
   const countValue = useMemo(() => rows.filter((row) => config.countMetric.statuses.includes(row.status)).length, [config.countMetric.statuses, rows]);
   const fileBase = config.storageKey;
 

@@ -33,16 +33,6 @@ export type BankAccountRow = {
   is_active: number | boolean;
 };
 
-const COLUMN_LABELS: Record<string, string> = {
-  bank_name: "Bank",
-  account_type: "Account type",
-  currency_code: "Currency",
-  book_balance_minor: "Balance",
-  statement_balance_minor: "Statement balance",
-  unreconciled_count: "Unmatched",
-  is_active: "Status",
-};
-
 export function BankAccountTable({
   businessId,
   baseCurrency,
@@ -68,27 +58,6 @@ export function BankAccountTable({
     buildPagination,
   } = useUrlListState({ defaultSort: "name", defaultDir: "asc" });
 
-  const initialColumns = useMemo(
-    () => ({
-      bank_name: true,
-      account_type: true,
-      currency_code: true,
-      book_balance_minor: true,
-      statement_balance_minor: true,
-      unreconciled_count: true,
-      is_active: true,
-    }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "bank-accounts",
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: COLUMN_LABELS,
-  });
-
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return accounts.filter((account) => {
@@ -108,6 +77,7 @@ export function BankAccountTable({
       {
         accessorKey: "name",
         header: "Account",
+        enableHiding: false,
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
           <Link href={`/b/${businessId}/banking/accounts/${row.original.id}`} className="font-medium text-primary hover:underline">
             {row.original.name}
@@ -183,11 +153,13 @@ export function BankAccountTable({
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "bank-accounts", businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: rows,
     columns,
-    state: { sorting, pagination, columnVisibility: colVisibility },
+    state: { sorting, pagination, columnVisibility, columnOrder },
     onSortingChange,
   });
 

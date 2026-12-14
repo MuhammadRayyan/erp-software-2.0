@@ -1,7 +1,9 @@
 "use client";
 
-import { PackagePlus, ReceiptText, Send } from "lucide-react";
+import { useCallback } from "react";
+import { FileClock, PackagePlus, ReceiptText, Send } from "lucide-react";
 import Link from "@/components/ui/link";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
@@ -14,13 +16,25 @@ import {
   duplicatePurchaseOrderAction,
   issuePurchaseOrderAction,
   makePurchaseOrderRevisionCurrentAction,
+  previewPurchaseOrderBillAction,
 } from "./actions";
 import type { PurchaseOrderStatus } from "./purchase-order-service";
+import { ConvertOrderDialog } from "@/modules/sales-orders/convert-order-dialog";
+import type { AmountBreakdown } from "@/modules/sales-orders/order-invoicing-math";
 
 export function PurchaseOrderViewActions({
-  businessId, orderId, orderNumber, status, inventoryEnabled, hasReceivableItems, emailDefaults, linkedInvoice,
+  businessId, orderId, orderNumber, status, inventoryEnabled, hasReceivableItems, emailDefaults, linkedInvoice, invoicing,
 }: {
-  businessId: string; orderId: string; orderNumber: string; status: PurchaseOrderStatus; inventoryEnabled: boolean; hasReceivableItems: boolean; emailDefaults: DocumentEmailDefaults; linkedInvoice?: { id: string; invoice_number: string };
+  businessId: string; orderId: string; orderNumber: string; status: PurchaseOrderStatus; inventoryEnabled: boolean; hasReceivableItems: boolean; emailDefaults: DocumentEmailDefaults;
+  /** Shown when the order has exactly one bill; with more, the flow strip lists them. */
+  linkedInvoice?: { id: string; invoice_number: string };
+  invoicing: {
+    currencyCode: string;
+    minorUnit: number;
+    amountsIncludeTax: boolean;
+    amounts: { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown };
+    hasInvoices: boolean;
+  };
 }) {
   const { requiresApproval } = useApprovalPolicy();
   const canApprove = useActionPermission("approve");
@@ -29,7 +43,20 @@ export function PurchaseOrderViewActions({
   const canCreateInventory = useActionPermission("create", "inventory");
   const mustSubmitForApproval = requiresApproval || !canApprove;
   const b = `/b/${businessId}`;
-  const showReceive = status === "issued" && inventoryEnabled && hasReceivableItems && canCreateInventory;
+  // Goods can still arrive once the order is billed in full (closed), while some are left to receive.
+  const showReceive = (status === "issued" || status === "closed") && inventoryEnabled && hasReceivableItems && canCreateInventory;
+  const billable = (status === "issued" || status === "closed") && canCreate;
+  const previewBill = useCallback(
+    (choice: Parameters<typeof previewPurchaseOrderBillAction>[2]) => previewPurchaseOrderBillAction(businessId, orderId, choice),
+    [businessId, orderId],
+  );
+  // The bill form opens filled in with this part; the supplier's invoice number is entered there before saving.
+  const openBill = useCallback(async (choice: { mode: string; value: string; amountIncludesVat: boolean }) => {
+    const query = new URLSearchParams({ orderId, part: choice.mode });
+    if (choice.mode !== "remaining") query.set("value", choice.value);
+    if (choice.mode === "amount" && choice.amountIncludesVat) query.set("withVat", "1");
+    return { href: `${b}/purchases/invoices/new?${query.toString()}` };
+  }, [b, orderId]);
 
   return (
     <TradeDocumentViewActions
@@ -39,9 +66,17 @@ export function PurchaseOrderViewActions({
       kind="purchase-order"
       documentType="Purchase order"
       basePath="/purchases/orders"
-      editable={status === "draft" || status === "issued"}
+      editable={status === "draft" || status === "issued" || status === "closed"}
       emailDefaults={emailDefaults}
       duplicate={() => duplicatePurchaseOrderAction(businessId, orderId)}
+      menuItems={["draft", "pending_approval", "issued", "closed"].includes(status) && canCreate ? (
+        // A supplier's pro forma asking for an advance on this order.
+        <DropdownMenuItem permission="create" asChild>
+          <Link href={`/b/${businessId}/purchases/proformas/new?orderId=${orderId}`}>
+            <FileClock className="size-4" /> New supplier pro forma
+          </Link>
+        </DropdownMenuItem>
+      ) : undefined}
       close={status === "issued" ? {
         label: "Close order",
         description: "The order remains available for history.",
@@ -68,7 +103,7 @@ export function PurchaseOrderViewActions({
         success: (result) => (result.status === "pending_approval" ? "Purchase order submitted for approval" : "Purchase order issued"),
       } : undefined}
       // Only the current, issued revision can be revised, and only while nothing is made from it yet.
-      revise={(status === "issued" || status === "closed") && !linkedInvoice && canCreate ? {
+      revise={(status === "issued" || status === "closed") && !invoicing.hasInvoices && canCreate ? {
         run: async () => {
           const result = await createPurchaseOrderRevisionAction(businessId, orderId);
           return { error: result.error, id: result.orderId };
@@ -76,20 +111,20 @@ export function PurchaseOrderViewActions({
         success: "New order revision created",
       } : undefined}
       makeCurrent={status === "superseded" && canEdit && canApprove ? () => makePurchaseOrderRevisionCurrentAction(businessId, orderId) : undefined}
-      extraButtons={showReceive ? (
-        <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
-          <Link href={`${b}/purchases/goods-receipts/new?orderId=${orderId}`}>
-            <PackagePlus className="size-4" /> Receive goods
-          </Link>
-        </Button>
+      extraButtons={showReceive || billable ? (
+        <>
+          {showReceive && (
+            <Button press permission="create" permissionModule="inventory" asChild variant="secondary">
+              <Link href={`${b}/purchases/goods-receipts/new?orderId=${orderId}`}>
+                <PackagePlus className="size-4" /> Receive goods
+              </Link>
+            </Button>
+          )}
+          {/* An order can be billed in parts while issued and, above its amount, once closed (as in Manager). */}
+          {billable && <ConvertOrderDialog currencyCode={invoicing.currencyCode} minorUnit={invoicing.minorUnit} amountsIncludeTax={invoicing.amountsIncludeTax} amounts={invoicing.amounts} preview={previewBill} create={openBill} submitLabel="Continue" />}
+        </>
       ) : undefined}
-      linked={linkedInvoice ? { href: `${b}/purchases/invoices/${linkedInvoice.id}`, label: `Bill: ${linkedInvoice.invoice_number}`, icon: ReceiptText } : undefined}
-      // The bill form opens prefilled from the order; the supplier's own invoice
-      // number has to be typed in before it can be saved.
-      convert={status === "issued" && canCreate ? {
-        label: "Create invoice",
-        run: async () => ({ href: `${b}/purchases/invoices/new?orderId=${orderId}` }),
-      } : undefined}
+      linked={linkedInvoice ? { href: `${b}/purchases/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.invoice_number}`, icon: ReceiptText } : undefined}
     />
   );
 }

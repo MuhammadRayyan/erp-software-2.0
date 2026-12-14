@@ -1,7 +1,8 @@
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { detachPurchaseInvoiceFilesInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links";
-import { findDocumentByReference, UNLINKABLE_ORDER_STATUSES } from "@/modules/documents/engine/document-sql";
+import { syncPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
+import { markProformasInvoiced, PURCHASE_PROFORMA_SIDE, releaseProformasOfInvoice } from "@/modules/proformas/proforma-engine";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
@@ -217,9 +218,10 @@ function buildPurchaseInvoiceWhere(
   const likePattern = buildLikePattern(filters?.q);
   if (likePattern) {
     conditions.push(
-      "(lower(pi.internal_number) LIKE ? ESCAPE '\\' OR lower(s.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(pi.supplier_invoice_number, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE(pi.reference, '')) LIKE ? ESCAPE '\\')",
+      // The bill number, supplier, supplier's invoice no., reference or the order it is part of.
+      "(lower(pi.internal_number) LIKE ? ESCAPE '\\' OR lower(s.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(pi.supplier_invoice_number, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE(pi.reference, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE((SELECT po.order_number FROM purchase_orders po WHERE po.id = pi.purchase_order_id), '')) LIKE ? ESCAPE '\\')",
     );
-    values.push(likePattern, likePattern, likePattern, likePattern);
+    values.push(likePattern, likePattern, likePattern, likePattern, likePattern);
   }
   const dateFrom = validIsoDate(filters?.from);
   const dateTo = validIsoDate(filters?.to);
@@ -341,6 +343,7 @@ export function listPurchaseInvoices(
     internal_number: "pi.internal_number",
     supplier_name: "s.name",
     supplierInvoice: "COALESCE(pi.supplier_invoice_number, '')",
+    orderNumber: "COALESCE((SELECT po.order_number FROM purchase_orders po WHERE po.id = pi.purchase_order_id), '')",
     date: "pi.invoice_date",
     due: "pi.due_date",
     total: "pi.total_minor",
@@ -367,6 +370,7 @@ export function listPurchaseInvoices(
       GROUP BY l.purchase_invoice_id
     )
     SELECT pi.*, s.name AS supplier_name, cur.minor_unit AS currency_minor_unit,
+      (SELECT po.order_number FROM purchase_orders po WHERE po.id = pi.purchase_order_id) AS order_number,
       COALESCE(ip.project_ids, pi.project_id) AS project_ids,
       (${PURCHASE_PAID_FOREIGN_EXPR}) AS paid_minor,
       (${PURCHASE_PAYMENTS_FOREIGN_EXPR}) AS payments_minor
@@ -382,7 +386,7 @@ export function listPurchaseInvoices(
   `).all(...values) as {
     id: string; internal_number: string; supplier_id: string; supplier_name: string;
     supplier_invoice_number: string; invoice_date: string; due_date: string;
-    reference: string | null; purchase_order_id: string | null; project_id: string | null;
+    reference: string | null; purchase_order_id: string | null; order_number: string | null; project_id: string | null;
     project_ids: string | null; document_status: PurchaseInvoiceStatus; subtotal_minor: number;
     tax_minor: number; total_minor: number; base_total_minor: number; currency_code: string; currency_minor_unit: number;
     exchange_rate_to_base: string; exchange_rate_date: string; exchange_rate_source: string;
@@ -488,8 +492,20 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
   };
 }
 
-function resolvePurchaseOrderIdFromReference(sqlite: any, reference?: string | null, supplierId?: string | null): string | null {
-  return findDocumentByReference(sqlite, reference, { table: "purchase_orders", numberColumn: "order_number", partyColumn: "supplier_id", partyId: supplierId, rootColumn: "root_order_id", excludeStatuses: { column: "status", values: UNLINKABLE_ORDER_STATUSES } });
+/**
+ * A bill can be linked to an issued or closed purchase order of the same
+ * supplier and currency (closed: billed above the order, as in Manager). An
+ * existing link is kept as it is; a draft, replaced or cancelled order is refused.
+ */
+function assertPurchaseOrderBillable(sqlite: any, orderId: string, bill: { supplierId: string; currencyCode: string; keptLinkOf: boolean }) {
+  const order = sqlite.prepare("SELECT order_number, supplier_id, status, currency_code FROM purchase_orders WHERE id = ?").get(orderId) as { order_number: string; supplier_id: string; status: string; currency_code: string } | undefined;
+  if (!order) throw new Error("Purchase order not found.");
+  if (order.supplier_id !== bill.supplierId) throw new Error(`Purchase order ${order.order_number} belongs to another supplier.`);
+  if (bill.keptLinkOf) return;
+  if (order.status === "cancelled") throw new Error(`Purchase order ${order.order_number} is cancelled.`);
+  if (order.status === "draft" || order.status === "pending_approval") throw new Error(`Purchase order ${order.order_number} is a draft: issue it before billing it.`);
+  if (order.status === "superseded") throw new Error(`Purchase order ${order.order_number} was replaced by a newer revision.`);
+  if (order.currency_code !== bill.currencyCode) throw new Error(`The bill must be in the order's currency (${order.currency_code}).`);
 }
 
 export function savePurchaseInvoice(
@@ -540,11 +556,7 @@ export function savePurchaseInvoice(
     || currentHeader.exchangeRateSource !== rate.exchangeRateSource
   )) throw new Error("Posted document currency and exchange rate are immutable.");
   validateProjectReferences(context.sqlite, { headerProjectId: data.projectId, lineProjectIds: data.lines.map((line) => line.projectId) });
-  if (data.purchaseOrderId) {
-    const order = context.sqlite.prepare("SELECT supplier_id, status FROM purchase_orders WHERE id = ?").get(data.purchaseOrderId) as { supplier_id: string; status: string } | undefined;
-    if (!order || order.supplier_id !== data.supplierId) throw new Error("Choose a purchase order for the selected supplier.");
-    if (order.status === "cancelled") throw new Error("A cancelled purchase order cannot be billed.");
-  }
+  if (data.purchaseOrderId) assertPurchaseOrderBillable(context.sqlite, data.purchaseOrderId, { supplierId: data.supplierId, currencyCode: rate.currencyCode, keptLinkOf: currentHeader?.purchaseOrderId === data.purchaseOrderId });
   const lines = calculateLines(context.sqlite, data.lines, rate.currencyMinorUnit, { accountTypeFilter: "expense", taxDirection: "purchases", supportItems: true, accountFieldOnLine: "expenseAccountId", amountsIncludeTax: data.amountsIncludeTax, documentDiscount: documentDiscountOf(data), calculationVersion });
   const amounts = totalsForLines(lines);
   const base = convertDocumentLinesToBase(lines, rate);
@@ -628,6 +640,7 @@ export function savePurchaseInvoice(
     let shouldSubmitApproval = !shouldPost && (intent === "submit_approval" || (intent === "post" && approvalEval.requiresApproval));
     let replace = false;
     let effectiveOrderId: string | null = null;
+    let previousOrderId: string | null = null;
     let oldLineIds: string[] = [];
     if (invoiceId) {
       oldLineIds = (
@@ -659,8 +672,9 @@ export function savePurchaseInvoice(
       }
       replace = current.documentStatus === "posted";
       assertSupplierInvoiceNumberAvailable(context.sqlite, data.supplierId, data.supplierInvoiceNumber, invoiceId);
-      const resolvedOrderId = data.purchaseOrderId || resolvePurchaseOrderIdFromReference(context.sqlite, data.reference, data.supplierId);
-      const effectivePurchaseOrderId = resolvedOrderId || ("purchaseOrderId" in input ? null : current.purchaseOrderId) || null;
+      // The order is linked by its field only; a number typed in the reference never links.
+      const effectivePurchaseOrderId = data.purchaseOrderId || ("purchaseOrderId" in input ? null : current.purchaseOrderId) || null;
+      previousOrderId = current.purchaseOrderId ?? null;
       effectiveOrderId = effectivePurchaseOrderId;
       context.sqlite.prepare(`
         UPDATE purchase_invoices SET supplier_id = ?, project_id = ?, supplier_invoice_number = ?,
@@ -677,8 +691,8 @@ export function savePurchaseInvoice(
       internalNumber = allocateDocumentNumber(context.sqlite, "purchaseInvoice", shouldPost);
       recordedNumber = internalNumber;
       assertSupplierInvoiceNumberAvailable(context.sqlite, data.supplierId, data.supplierInvoiceNumber);
-      const resolvedOrderId = data.purchaseOrderId || resolvePurchaseOrderIdFromReference(context.sqlite, data.reference, data.supplierId);
-      effectiveOrderId = resolvedOrderId || null;
+      const resolvedOrderId = data.purchaseOrderId || null;
+      effectiveOrderId = resolvedOrderId;
       context.sqlite.prepare(`
         INSERT INTO purchase_invoices (
           id, internal_number, supplier_id, project_id, supplier_invoice_number, invoice_date, tax_date,
@@ -708,14 +722,6 @@ export function savePurchaseInvoice(
       { documentType: "purchase-invoice", documentId: id, customFieldEntity: "purchase_invoice", sources: [{ documentType: "purchase-order", documentId: data.purchaseOrderId }] },
       data,
     );
-    if (!invoiceId && effectiveOrderId) {
-      const parentOrder = context.sqlite.prepare(
-        "SELECT status FROM purchase_orders WHERE id = ?"
-      ).get(effectiveOrderId) as { status: string } | undefined;
-      if (parentOrder && (parentOrder.status === "closed" || parentOrder.status === "cancelled")) {
-        throw new Error("Cannot create an invoice for a closed or cancelled purchase order.");
-      }
-    }
     if (shouldSubmitApproval) {
       context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'pending_approval' WHERE id = ?").run(id);
       recordPendingApprovalInTransaction(context.sqlite, {
@@ -798,6 +804,16 @@ export function savePurchaseInvoice(
             }
           }
         }
+      }
+    }
+    // The order closes once its posted bills cover it, and reopens when they no longer do (also the order it was moved from).
+    syncPurchaseOrderBilling(context.sqlite, effectiveOrderId);
+    if (previousOrderId && previousOrderId !== effectiveOrderId) syncPurchaseOrderBilling(context.sqlite, previousOrderId);
+    // Copied from a supplier pro forma: it is invoiced (a link for reference; nothing posts from it).
+    if (data.purchaseProformaId) {
+      const proforma = context.sqlite.prepare("SELECT supplier_id, document_status FROM purchase_proformas WHERE id = ?").get(data.purchaseProformaId) as { supplier_id: string; document_status: string } | undefined;
+      if (proforma && proforma.supplier_id === data.supplierId) {
+        markProformasInvoiced(context.sqlite, PURCHASE_PROFORMA_SIDE, data.purchaseProformaId, id, data.proformaCoversOrder && Boolean(effectiveOrderId));
       }
     }
   });
@@ -890,9 +906,8 @@ export function duplicatePurchaseInvoice(businessId: string, userId: string, inv
     invoiceDate: today,
     taxDate: today,
     dueDate,
-    // A reference that is just a PO number would link the copy to that order
-    // again on save; the copy starts unlinked instead.
-    reference: resolvePurchaseOrderIdFromReference(context.sqlite, record.invoice.reference, record.invoice.supplierId) ? "" : record.invoice.reference ?? "",
+    // The copy keeps the reference and starts without the order (link it again if it is another part of it).
+    reference: record.invoice.reference ?? "",
     purchaseOrderId: "",
     notes: record.invoice.notes ?? "",
     terms: record.invoice.terms ?? "",
@@ -925,17 +940,11 @@ export function deletePurchaseInvoice(businessId: string, userId: string, invoic
   context.sqlite.transaction(() => {
     // The draft's attachments and uploaded bill go with it.
     filesToRemove = detachPurchaseInvoiceFilesInTransaction(context.sqlite, invoiceId);
+    // Supplier pro formas copied to this draft are open again (before the row goes: they point at it).
+    releaseProformasOfInvoice(context.sqlite, PURCHASE_PROFORMA_SIDE, invoiceId);
     context.db.delete(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).run();
-    if (invoice.purchaseOrderId) {
-      const remainingCount = context.sqlite.prepare(
-        "SELECT COUNT(*) as c FROM purchase_invoices WHERE purchase_order_id = ? AND id != ? AND document_status != 'void'"
-      ).get(invoice.purchaseOrderId, invoiceId) as { c: number };
-      if (remainingCount.c === 0) {
-        context.sqlite.prepare(
-          "UPDATE purchase_orders SET status = 'issued' WHERE id = ? AND status = 'closed'"
-        ).run(invoice.purchaseOrderId);
-      }
-    }
+    // The order reopens when what is left no longer covers it.
+    syncPurchaseOrderBilling(context.sqlite, invoice.purchaseOrderId);
   }).immediate();
   removeStoredFiles(context.paths.attachments, filesToRemove);
 
@@ -970,16 +979,9 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
     reverseTransaction(context.sqlite, { originalSourceType: "purchase_invoice", originalSourceId: invoiceId, reversalSourceType: "purchase_invoice_void", reversalSourceId: invoiceId, date: getBusinessTodayIso(), description: `Void Purchase Invoice ${invoice.internalNumber}` });
     reverseTaxEntries(context.sqlite, { originalSourceType: "purchase_invoice", sourceId: invoiceId, reversalSourceType: "purchase_invoice_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, invoiceId);
-    if (invoice.purchaseOrderId) {
-      const remainingCount = context.sqlite.prepare(
-        "SELECT COUNT(*) as c FROM purchase_invoices WHERE purchase_order_id = ? AND id != ? AND document_status != 'void'"
-      ).get(invoice.purchaseOrderId, invoiceId) as { c: number };
-      if (remainingCount.c === 0) {
-        context.sqlite.prepare(
-          "UPDATE purchase_orders SET status = 'issued' WHERE id = ? AND status = 'closed'"
-        ).run(invoice.purchaseOrderId);
-      }
-    }
+    releaseProformasOfInvoice(context.sqlite, PURCHASE_PROFORMA_SIDE, invoiceId);
+    // The order reopens when what is left no longer covers it.
+    syncPurchaseOrderBilling(context.sqlite, invoice.purchaseOrderId);
   }).immediate();
 
   recordActivity(businessId, {

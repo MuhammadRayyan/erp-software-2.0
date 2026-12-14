@@ -104,7 +104,7 @@ test("Pillar 1: comparative P&L drill-down modal, saved custom report view, and 
   // 3. Create an unpaid Purchase Invoice so both AR & AP reports have live rows, then verify drill-down links
   await page.goto(`/b/${f.businessId}/purchases/invoices/new`);
   await page.waitForLoadState("networkidle");
-  await page.getByLabel(/^Supplier invoice #/).fill(`SUP-E2E-${Date.now()}`);
+  await page.getByLabel(/^Supplier invoice no\./).fill(`SUP-E2E-${Date.now()}`);
   await page.getByLabel("Line 1 description", { exact: true }).fill("AP Drilldown Expense");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("200.00");
@@ -483,7 +483,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   // 8. Purchase invoice batch submit from list table when Maker requiresApproval=true shows "Submitted 1 draft bill for approval."
   await page.goto(`/b/${f.businessId}/purchases/invoices/new`);
   await page.waitForLoadState("networkidle");
-  await page.getByLabel(/^Supplier invoice #/).fill(`SUP-BATCH-${Date.now()}`);
+  await page.getByLabel(/^Supplier invoice no\./).fill(`SUP-BATCH-${Date.now()}`);
   await page.getByLabel("Line 1 description", { exact: true }).fill("Batch Approval Bill Line");
   await page.getByLabel("Line 1 quantity", { exact: true }).fill("1");
   await page.getByLabel("Line 1 unit price", { exact: true }).fill("180.00");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "@/components/ui/link";
 import { BookOpenText, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { StatusBadge } from "@/components/status-badge";
 import { DensityToggle } from "@/components/density-toggle";
+import { useColumns, type PlainColumn } from "@/components/columns-dropdown";
 import { useTableDensity } from "@/components/use-table-density";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -97,10 +98,47 @@ export function AccountManager({
     router.refresh();
   }
 
+  const columns = useMemo<PlainColumn<AccountRow>[]>(
+    () => [
+      {
+        id: "name",
+        header: "Account",
+        enableHiding: false,
+        cell: (account) => (
+          <>
+            <span className="font-medium">{account.name}</span>
+            {account.isSystem && <Badge className="ml-2">System</Badge>}
+          </>
+        ),
+      },
+      { id: "subtype", header: "Subtype", className: "text-muted-foreground", cell: (account) => accountSubtypeLabels[account.subtype] },
+      { id: "status", header: "Status", cell: (account) => <StatusBadge status={account.isActive ? "active" : "inactive"} /> },
+      {
+        id: "balance",
+        header: "Balance",
+        headerClassName: "text-right!",
+        className: "money text-right",
+        cell: (account) => (
+          <Link
+            href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}
+            className="tabular font-medium text-primary hover:underline"
+            title={`Open the ledger for ${account.name}`}
+          >
+            {formatMoney(account.balanceMinor ?? 0, currency)}
+          </Link>
+        ),
+      },
+    ],
+    [businessId, currency],
+  );
+  const { dropdown, orderColumns } = useColumns({ storageKey: "chart-of-accounts", businessId, columns });
+  const shownColumns = orderColumns(columns);
+
   return (
     <>
       <div className="mb-4 flex items-center justify-end gap-2">
         <DensityToggle />
+        {dropdown}
         <Button permission="create" onClick={() => openEditor()}><Plus className="size-4" /> New account</Button>
       </div>
       <div className="space-y-5">
@@ -115,22 +153,13 @@ export function AccountManager({
               </div>
               <div className="overflow-x-auto">
                 <table className="data-table min-w-table-md" data-density={density}>
-                  <thead><tr><th>Account</th><th>Subtype</th><th>Status</th><th className="text-right!">Balance</th><th className="w-12"><span className="sr-only">Actions</span></th></tr></thead>
+                  <thead><tr>{shownColumns.map((column) => <th key={column.id} className={column.headerClassName}>{column.header}</th>)}<th className="w-12"><span className="sr-only">Actions</span></th></tr></thead>
                   <tbody>
                     {rows.map((account) => (
                       <tr key={account.id}>
-                        <td><span className="font-medium">{account.name}</span>{account.isSystem && <Badge className="ml-2">System</Badge>}</td>
-                        <td className="text-muted-foreground">{accountSubtypeLabels[account.subtype]}</td>
-                        <td><StatusBadge status={account.isActive ? "active" : "inactive"} /></td>
-                        <td className="money text-right">
-                          <Link
-                            href={`/b/${businessId}/reports/general-ledger?accountId=${account.id}`}
-                            className="tabular font-medium text-primary hover:underline"
-                            title={`Open the ledger for ${account.name}`}
-                          >
-                            {formatMoney(account.balanceMinor ?? 0, currency)}
-                          </Link>
-                        </td>
+                        {shownColumns.map((column) => (
+                          <td key={column.id} className={column.className}>{column.cell(account)}</td>
+                        ))}
                         <td>
                           {(canEdit || canViewReports || (!account.isSystem && canDelete)) ? (
                             <DropdownMenu>

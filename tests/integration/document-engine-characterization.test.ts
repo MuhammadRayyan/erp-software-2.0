@@ -396,8 +396,8 @@ function runScenario() {
   step("PO close issued", () => po.closePurchaseOrder(businessId, adminId, po4));
   step("PO close twice rejected", () => po.closePurchaseOrder(businessId, adminId, po4));
   step("PO cancel closed rejected", () => po.cancelPurchaseOrder(businessId, adminId, po4));
-  step("PO edit closed rejected", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(11), "draft", po4));
-  step("PO issue pending closed rejected", () => po.issuePendingPurchaseOrder(businessId, adminId, po4));
+  step("PO edit closed reopens", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(11), "draft", po4));
+  step("PO issue pending after reopening", () => po.issuePendingPurchaseOrder(businessId, adminId, po4));
   const po5 = step("PO create issued", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(12), "issue"))!;
   step("PO edit issued stays issued", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(13), "draft", po5));
   step("PO revision of issued", () => po.createPurchaseOrderRevision(businessId, adminId, po5));
@@ -423,7 +423,8 @@ function runScenario() {
   step("GR source lines none", () => gr.getReceiptSourceLines(businessId, adminId, {}));
   const gr1 = step("GR create draft against PO", () => gr.saveGoodsReceipt(businessId, adminId, grInput("5"), "draft"))!;
   step("GR edit draft", () => gr.saveGoodsReceipt(businessId, adminId, grInput("6"), "draft", gr1));
-  step("PO edit after receipt rejected", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(16), "draft", po6));
+  // Since v76 an order can be edited after goods were received (the receipt lines stay with their items).
+  step("PO edit after receipt", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(16), "draft", po6));
   step("GR void draft rejected", () => gr.voidGoodsReceipt(businessId, adminId, gr1));
   step("GR post draft", () => gr.saveGoodsReceipt(businessId, adminId, grInput("6"), "post", gr1));
   step("GR over-receipt rejected", () => gr.saveGoodsReceipt(businessId, adminId, grInput("100"), "draft"));

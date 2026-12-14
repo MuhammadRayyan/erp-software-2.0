@@ -34,10 +34,11 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
       </div>
     );
   }
-  if (["closed", "cancelled", "superseded"].includes(record.order.status)) {
+  // A closed order stays editable (more items reopen it); only cancelled and superseded ones are fixed.
+  if (["cancelled", "superseded"].includes(record.order.status)) {
     return (
       <div className="page-container">
-        <PageHeader title={record.order.status === "closed" ? "Closed order" : record.order.status === "superseded" ? "Superseded order" : "Cancelled order"} description={record.order.status === "closed" ? "Closed purchase orders are completed and cannot be edited directly." : record.order.status === "superseded" ? "This order has been superseded by a newer revision and cannot be edited." : "Cancelled orders are retained for history and cannot be edited."} />
+        <PageHeader title={record.order.status === "superseded" ? "Superseded order" : "Cancelled order"} description={record.order.status === "superseded" ? "This order has been superseded by a newer revision and cannot be edited." : "Cancelled orders are retained for history and cannot be edited."} />
         <Button asChild><Link href={`/b/${businessId}/purchases/orders/${orderId}`}>Return to order</Link></Button>
       </div>
     );
@@ -46,7 +47,8 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
   const taxes = getActiveTaxCodes(businessId, user.id).filter((tax) => ["purchases", "both"].includes(tax.direction) && tax.vatCategory);
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
-  const quotes = listPurchaseQuotes(businessId, user.id, { onlyLatest: true });
+  // Quotes it can be linked to: sent or accepted ones, and the one it is already linked to.
+  const quotes = listPurchaseQuotes(businessId, user.id, { onlyLatest: true }).filter((quote) => quote.documentStatus === "sent" || quote.documentStatus === "accepted" || quote.id === record.order.purchaseQuoteId);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "purchase_order_line").map(
     ({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }),

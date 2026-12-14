@@ -7,7 +7,7 @@ import { useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { actionErrorMessage } from "@/lib/action-result";
+import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
 
 type CopyToAction = {
   label: string;
@@ -100,6 +100,7 @@ export function DocumentViewActions({
       }
       setConfirm(null);
     } catch (err) {
+      if (isRedirectError(err)) return;
       setError(actionErrorMessage(err, "Something went wrong. Try again."));
     } finally {
       setPending(false);
@@ -154,6 +155,7 @@ export function DocumentViewActions({
                             toast.error(res.error);
                           }
                         } catch (err) {
+                          if (isRedirectError(err)) return;
                           const msg = actionErrorMessage(err, "Something went wrong. Try again.");
                           setError(msg);
                           toast.error(msg);

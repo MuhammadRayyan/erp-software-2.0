@@ -19,6 +19,8 @@ export type InvoiceOption = {
   balanceMinor: number;
   currencyCode: string;
   minorUnit: number;
+  /** The supplier's invoice number and our order, to tell bills apart. */
+  note?: string;
 };
 
 export function SupplierPaymentForm({
@@ -67,7 +69,7 @@ export function SupplierPaymentForm({
         const { singleDocumentId, ...fields } = settlementPayloadFields(payload);
         const result = await createSupplierPaymentAction(
           businessId,
-          { ...fields, supplierId: payload.counterpartyId, purchaseInvoiceId: singleDocumentId, invoiceId: singleDocumentId },
+          { ...fields, supplierId: payload.counterpartyId, purchaseInvoiceId: singleDocumentId, invoiceId: singleDocumentId, purchaseProformaId: initial.purchaseProformaId ?? "" },
           afterSave,
         );
         return result ?? {};

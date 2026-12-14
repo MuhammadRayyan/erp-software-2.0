@@ -335,7 +335,7 @@ export function PurchaseInvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="supplierInvoiceNumber" required>Supplier invoice #</Label>
+            <Label htmlFor="supplierInvoiceNumber" required>Supplier invoice no.</Label>
             <Input
               id="supplierInvoiceNumber"
               {...register("supplierInvoiceNumber")}

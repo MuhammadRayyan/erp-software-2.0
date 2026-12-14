@@ -108,6 +108,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
 
           <View style={{ alignItems: "flex-end", minWidth: 160 }}>
             <Text style={[styles.invoiceTitle, { color: primaryColor }]}>{variant.title}</Text>
+            {data.titleNote && <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 2 }}>{data.titleNote}</Text>}
             <Text style={{ fontSize: 11, fontWeight: "heavy", marginTop: 4 }}>{data.invoiceNumber}</Text>
             <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 2 }}>Date: {data.invoiceDate}</Text>
             {data.revisedDate && <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 1 }}>Revised: {data.revisedDate}</Text>}
@@ -182,6 +183,8 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
 
         {/* Totals Section */}
         <View style={styles.totals} wrap={false}>
+          {!data.onlyExtraTotals && (
+          <>
           <View style={styles.totalsRow}>
             <Text style={{ color: colors.muted }}>Subtotal</Text>
             <Text>{data.subtotal}</Text>
@@ -208,6 +211,14 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
             <Text style={{ fontWeight: "heavy", fontSize: 11, color: primaryColor }}>{variant.totalLabel}</Text>
             <Text style={{ fontWeight: "heavy", fontSize: 11, color: primaryColor }}>{data.total}</Text>
           </View>
+          </>
+          )}
+          {data.extraTotals?.map((row, index) => (
+            <View style={styles.totalsRow} key={index}>
+              <Text style={row.strong ? { fontWeight: "heavy", fontSize: 11, color: primaryColor } : { fontSize: 9 }}>{row.label}</Text>
+              <Text style={row.strong ? { fontWeight: "heavy", fontSize: 11, color: primaryColor } : { fontSize: 9 }}>{row.value}</Text>
+            </View>
+          ))}
           {data.foreignDetail && (
             <Text style={{ fontSize: 7.5, color: colors.muted, marginTop: 6, textAlign: "right" }}>
               {data.foreignDetail}

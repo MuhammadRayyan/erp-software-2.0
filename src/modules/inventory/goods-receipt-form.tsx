@@ -227,8 +227,8 @@ export function GoodsReceiptForm({
               )}
             />
           </FormRevealField>
-          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}>
-            <Input id="reference" aria-label="Reference" {...register("reference")} />
+          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Supplier delivery note no." contentClassName={FIELD_WIDTH.md}>
+            <Input id="reference" aria-label="Supplier delivery note no." {...register("reference")} />
           </FormRevealField>
           <div className="space-y-1.5 md:col-span-2">
             <Label htmlFor="notes">

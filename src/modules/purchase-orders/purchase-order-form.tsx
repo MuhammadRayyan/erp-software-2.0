@@ -26,8 +26,12 @@ const CONFIG: TradeDocumentFormConfig = {
   expectedDateOptional: true,
   showSubject: true,
   issuedStatus: "issued",
+  // A closed order is edited as an issued one ("Save changes"); the save decides again whether its bills cover it.
+  alsoIssuedStatuses: ["closed"],
   sourceQuoteField: "purchaseQuoteId",
   sourceQuoteLabel: "Purchase quote",
+  // Our order number is the PO number; this is the supplier's own number (their quotation or sales order).
+  referenceLabel: "Supplier reference",
 };
 
 export function PurchaseOrderForm({

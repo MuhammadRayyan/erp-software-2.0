@@ -34,13 +34,16 @@ export async function saveSalesQuoteAction(
   afterSave: "view" | "new" | "email" = "view",
 ): Promise<SalesQuoteActionResult> {
   let id: string;
+  let wasIssued = false;
   try {
     const { user } = await requireSavePermission(businessId, "sales", quoteId, intent);
     const parsed = salesQuoteInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the sales quote fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    wasIssued = Boolean(quoteId && getSalesQuote(businessId, user.id, quoteId)?.quote.documentStatus !== "draft");
     id = saveSalesQuote(businessId, user.id, parsed.data, intent, quoteId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The sales quote could not be saved."), fieldErrors: actionFieldErrors(error) }; }
-  const notice = intent === "issue" ? "Sales quote issued" : "Draft saved";
+  // Editing a sent quote saves changes; it is not issued again.
+  const notice = wasIssued ? "Changes saved" : intent === "issue" ? "Sales quote issued" : "Draft saved";
   revalidateDocumentPaths(quotesPath(businessId), quoteId, id);
   if (!quoteId && afterSave === "new") {
     redirect(`${quotesPath(businessId)}/new?notice=${encodeURIComponent(notice)}&fresh=${Date.now()}`);
@@ -90,11 +93,9 @@ export async function convertSalesQuoteToOrderAction(businessId: string, quoteId
     const { user } = await requirePermission(businessId, "sales", "create");
     const quoteData = getSalesQuote(businessId, user.id, quoteId);
     if (!quoteData) return { error: "Quote not found." };
-    if (quoteData.quote.documentStatus !== "sent") {
-      return { error: "Only sent quotes can be converted." };
-    }
-    if (quoteData.linkedOrders && quoteData.linkedOrders.length > 0) {
-      return { error: "This sales quote has already been converted to an order." };
+    // A quote can be ordered in parts (several orders): sent, or already accepted.
+    if (quoteData.quote.documentStatus !== "sent" && quoteData.quote.documentStatus !== "accepted") {
+      return { error: "Only a sent or accepted quote can be converted." };
     }
 
     const { quote } = quoteData;

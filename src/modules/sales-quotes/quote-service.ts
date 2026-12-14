@@ -97,17 +97,17 @@ export function getSalesQuote(businessId: string, userId: string, quoteId: strin
   const lines = context.db.select().from(salesQuoteLines).where(eq(salesQuoteLines.quoteId, quoteId)).orderBy(asc(salesQuoteLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
   const linkedOrders = context.sqlite
-    .prepare("SELECT id, order_number, document_status FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') ORDER BY created_at DESC")
-    .all(quoteId) as { id: string; order_number: string; document_status: string }[];
+    .prepare("SELECT id, order_number, document_status, total_minor, currency_code FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') ORDER BY created_at")
+    .all(quoteId) as { id: string; order_number: string; document_status: string; total_minor: number; currency_code: string }[];
   // Invoices made from this quote directly or through one of its orders.
   const linkedInvoices = context.sqlite
     .prepare(
-      `SELECT id, invoice_number, document_status FROM sales_invoices
+      `SELECT id, invoice_number, document_status, total_minor, currency_code FROM sales_invoices
        WHERE document_status <> 'void'
          AND (quote_id = ? OR sales_order_id IN (SELECT id FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded')))
-       ORDER BY created_at DESC`
+       ORDER BY invoice_date, created_at`
     )
-    .all(quoteId, quoteId) as { id: string; invoice_number: string; document_status: string }[];
+    .all(quoteId, quoteId) as { id: string; invoice_number: string; document_status: string; total_minor: number; currency_code: string }[];
   const customFields = getCustomFieldValuesForEntities(businessId, userId, "sales_quote_line", lines.map((l) => l.id));
   return {
     ...header,

@@ -31,14 +31,6 @@ export type StockAdjustmentRow = {
   document_status: string;
 };
 
-const COLUMN_LABELS: Record<string, string> = {
-  location_code: "Location",
-  reason: "Reason",
-  quantity_delta_micros: "Quantity",
-  value_minor: "Value",
-  document_status: "Status",
-};
-
 export function StockAdjustmentTable({
   businessId,
   currency,
@@ -71,19 +63,6 @@ export function StockAdjustmentTable({
     [rawRows],
   );
 
-  const initialColumns = useMemo(
-    () => ({ location_code: true, reason: true, quantity_delta_micros: true, value_minor: true, document_status: true }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "stock-adjustments",
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: COLUMN_LABELS,
-  });
-
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rawRows.filter((row) => (
@@ -100,6 +79,7 @@ export function StockAdjustmentTable({
       {
         accessorKey: "adjustment_number",
         header: "Adjustment",
+        enableHiding: false,
         cell: ({ row }: { row: { original: StockAdjustmentRow } }) => (
           <Link href={`/b/${businessId}/inventory/adjustments/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
             {row.original.adjustment_number}
@@ -143,11 +123,13 @@ export function StockAdjustmentTable({
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "stock-adjustments", businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: rows,
     columns,
-    state: { sorting, pagination, columnVisibility: colVisibility },
+    state: { sorting, pagination, columnVisibility, columnOrder },
     onSortingChange,
   });
 

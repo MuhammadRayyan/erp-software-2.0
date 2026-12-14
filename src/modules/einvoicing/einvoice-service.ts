@@ -22,8 +22,8 @@ import {
   type EInvoiceStatus,
 } from "./outbox/document-service";
 import { fatalIssues, validatorAvailable } from "./outbox/validation";
-import { readBuyerParty, readSellerParty } from "./mapping/parties";
-import { buyerIssues, sellerIssues } from "./readiness/rules";
+import { readSellerParty } from "./mapping/parties";
+import { sellerIssues } from "./readiness/rules";
 import { eInvoicingActive, readEInvoiceSettings } from "./settings-service";
 import { eInvoiceLockReason } from "./guard";
 import { CURRENT_PINT_AE_VERSION } from "./pint-ae/versions";
@@ -444,13 +444,3 @@ export function getEInvoiceSettingsOverview(businessId: string, userId: string) 
   };
 }
 
-/** Buyer readiness of a customer as of now (null when e-invoicing is off or the customer is not e-invoiced). */
-export function customerEInvoiceReadiness(businessId: string, userId: string, customerId: string) {
-  const sqlite = context(businessId, userId);
-  if (!eInvoicingActive(readEInvoiceSettings(sqlite))) return null;
-  const buyer = readBuyerParty(sqlite, customerId);
-  if (!buyer) return null;
-  if (buyer.partyKind === "consumer") return { applicable: false as const, reason: "Consumer customer: no e-invoice is issued.", issues: [] };
-  if (buyer.address.countryCode && buyer.address.countryCode !== "AE") return { applicable: false as const, reason: "Customer outside the UAE: exports are not e-invoiced yet.", issues: [] };
-  return { applicable: true as const, reason: null, issues: buyerIssues(buyer, { customerId }).filter((issue) => issue.severity === "error") };
-}

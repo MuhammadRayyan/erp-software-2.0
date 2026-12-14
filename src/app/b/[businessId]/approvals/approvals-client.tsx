@@ -1,5 +1,6 @@
 "use client";
 
+import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useCallback, useMemo, useState } from "react";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
@@ -38,24 +39,18 @@ import {
   withdrawApprovalRequestAction,
 } from "@/modules/approvals/approval-actions";
 
-const APPROVAL_COLUMN_LABELS: Record<string, string> = {
-  entityLabel: "Type",
-  requestedByName: "Submitted by",
-  requestedAt: "Submitted at",
-  amountMinor: "Amount",
-  status: "Status",
-};
-
 export function ApprovalsClient({
   businessId,
   currentUserId,
   isAdmin,
   requests,
+  serverSnapshot,
 }: {
   businessId: string;
   currentUserId: string;
   isAdmin: boolean;
   requests: ApprovalRequestRecord[];
+  serverSnapshot?: ColumnVisibility;
 }) {
   const router = useRouter();
   const { density } = useTableDensity();
@@ -75,24 +70,6 @@ export function ApprovalsClient({
   const [rejectTarget, setRejectTarget] = useState<ApprovalRequestRecord | null>(null);
   const [rejectNote, setRejectNote] = useState("");
   const [rejectError, setRejectError] = useState("");
-
-  const initialColumns = useMemo(
-    () => ({
-      entityLabel: true,
-      requestedByName: true,
-      requestedAt: true,
-      amountMinor: true,
-      status: true,
-    }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "approval-queue",
-    businessId,
-    initial: initialColumns,
-    labels: APPROVAL_COLUMN_LABELS,
-  });
 
   const pendingCount = useMemo(
     () => requests.filter((r) => r.status === "pending").length,
@@ -174,6 +151,7 @@ export function ApprovalsClient({
       {
         accessorKey: "entityNumber",
         header: "Document",
+        enableHiding: false,
         cell: ({ row }: { row: { original: ApprovalRequestRecord } }) => (
           <Link href={row.original.entityUrl} className="font-mono text-xs font-semibold text-primary hover:underline">
             {row.original.entityNumber}
@@ -234,7 +212,8 @@ export function ApprovalsClient({
         header: () => <span className="block text-right">Decision</span>,
         enableSorting: false,
         enableHiding: false,
-        meta: { className: "text-right" },
+        // The row's approve / reject buttons: stays last, like row actions.
+        meta: { className: "text-right", chooser: false },
         cell: ({ row }: { row: { original: ApprovalRequestRecord } }) => {
           const req = row.original;
           if (req.status !== "pending") {
@@ -286,11 +265,13 @@ export function ApprovalsClient({
 
   const { pagination, paginationInfo } = buildPagination(visible.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "approval-queue", businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: visible,
     columns,
-    state: { sorting, pagination, columnVisibility: colVisibility },
+    state: { sorting, pagination, columnVisibility, columnOrder },
     onSortingChange,
   });
 

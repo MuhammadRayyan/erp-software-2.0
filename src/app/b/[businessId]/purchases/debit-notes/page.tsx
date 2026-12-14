@@ -7,6 +7,8 @@ import { requireModule } from "@/core/permissions/require-module";
 import { DATE_PATTERN } from "@/lib/params";
 import { listDebitNotes } from "@/modules/debit-notes/debit-note-service";
 import { DebitNoteTable } from "@/modules/debit-notes/debit-note-table";
+import { listPreferences } from "@/modules/preferences/preference-service";
+import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata = { title: "Debit notes" };
@@ -24,6 +26,7 @@ export default async function DebitNoteListPage({
   const from = DATE_PATTERN.test(sp.from ?? "") ? sp.from : undefined;
   const to = DATE_PATTERN.test(sp.to ?? "") ? sp.to : undefined;
   const debitNotes = listDebitNotes(businessId, user.id, { from, to });
+  const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
     <div className="page-container">
@@ -38,7 +41,7 @@ export default async function DebitNoteListPage({
         </Button>
       </PageHeader>
       {debitNotes.length ? (
-        <DebitNoteTable businessId={businessId} debitNotes={debitNotes} initialFrom={from} initialTo={to} />
+        <DebitNoteTable businessId={businessId} debitNotes={debitNotes} initialFrom={from} initialTo={to} serverSnapshot={columnSnapshots["debit-notes"]} />
       ) : (
         <EmptyState
           icon={<ReceiptText className="mx-auto mb-3 size-7 text-muted-foreground" />}

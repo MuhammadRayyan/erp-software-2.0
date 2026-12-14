@@ -300,9 +300,10 @@ export function SettlementAllocationForm({
 
   const filteredDocuments = useMemo(
     () =>
-      documents.filter(
-        (doc) => doc.counterpartyId === counterpartyId && doc.currencyCode === currencyCode,
-      ),
+      documents
+        .filter((doc) => doc.counterpartyId === counterpartyId && doc.currencyCode === currencyCode)
+        // Oldest first, as "Pay oldest first" allocates.
+        .sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate) || a.documentNumber.localeCompare(b.documentNumber, undefined, { numeric: true })),
     [counterpartyId, documents, currencyCode],
   );
 
@@ -624,6 +625,7 @@ export function SettlementAllocationForm({
                         <span className="font-medium tabular text-primary whitespace-nowrap">
                           {doc.documentNumber}
                         </span>
+                        {doc.note && <span className="block text-xs text-muted-foreground whitespace-nowrap">{doc.note}</span>}
                       </td>
                       <td className="text-xs text-muted-foreground whitespace-nowrap">
                         {formatDate(doc.invoiceDate)}

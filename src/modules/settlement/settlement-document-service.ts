@@ -66,6 +66,8 @@ export type SettlementDocumentDefinition<Input, CreditInput> = {
   /** Maps (and validates, where the document does) apply-credit input; runs after the post permission check. */
   parseCreditInput: (input: CreditInput) => SettlementCreditInput;
   list: SettlementListConfig;
+  /** Runs in the create transaction once the settlement exists (receipts: the pro forma it was asked for with). */
+  afterCreate?: (sqlite: ReturnType<typeof getBusinessDb>["sqlite"], id: string, data: ParsedSettlementInput) => void;
 };
 
 type SettlementListConfig = {
@@ -138,6 +140,7 @@ export function createSettlementDocument<Input, CreditInput>(
       capBusinessId: businessId,
     });
 
+    definition.afterCreate?.(context.sqlite, result.id, data);
     if (result.documentStatus === "pending_approval") {
       recordPendingApproval(businessId, userId, definition, context.sqlite, result);
     }

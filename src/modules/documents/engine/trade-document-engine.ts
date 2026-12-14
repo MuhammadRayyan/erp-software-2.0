@@ -64,12 +64,12 @@ export type TradeSaveIntent = "draft" | "issue" | "submit_approval";
 export type TradeSaveOptions = { bypassApprovalPolicy?: boolean };
 
 export type TradeDocumentConfig = {
-  entityType: "sales_quote" | "sales_order" | "purchase_quote" | "purchase_order";
+  entityType: "sales_quote" | "sales_order" | "purchase_quote" | "purchase_order" | "sales_proforma" | "purchase_proforma";
   /** Lower-case document name used in messages, e.g. "sales quote". */
   label: string;
   module: Extract<ModuleKey, "sales" | "purchases">;
   /** Number series: drafts carry a reference from its draft series; the number is assigned when issued. */
-  numbering: "salesQuote" | "salesOrder" | "purchaseQuote" | "purchaseOrder";
+  numbering: "salesQuote" | "salesOrder" | "purchaseQuote" | "purchaseOrder" | "salesProforma" | "purchaseProforma";
   schema: z.ZodType<Data, unknown>;
   table: string;
   numberColumn: string;
@@ -128,7 +128,19 @@ export type TradeDocumentConfig = {
     invalidParentMessage: string;
     /** Link the quote from a number typed in the reference (default). False when the reference is the customer's own number. */
     linkFromReference?: boolean;
+    /** One quote can lead to several documents (sales: separate LPOs per phase or site). Default: one. */
+    allowSeveral?: boolean;
   };
+  /** A closed (completed) document can be edited; it keeps its status and `afterSave` decides it again. */
+  editClosed?: boolean;
+  /** Runs in the save transaction after the lines are written (sales orders: recheck the invoicing status). */
+  afterSave?: (sqlite: Sqlite, documentId: string) => void;
+  /**
+   * Documents that point at this document's lines (purchase orders: goods
+   * receipt lines). Lines are rewritten on every save, so the links are
+   * detached before and reattached to the new lines after.
+   */
+  lineLinks?: { detach: (sqlite: Sqlite, documentId: string) => unknown; reattach: (sqlite: Sqlite, documentId: string, detached: unknown) => void };
   /** Extra edit guards run after the locked-status check (purchase orders). */
   assertEditable?: (sqlite: Sqlite, current: Row, documentId: string, options?: TradeSaveOptions) => void;
   /** Extra guard before a revision is created. */
@@ -138,6 +150,8 @@ export type TradeDocumentConfig = {
    * A linked revision can't be replaced (new revision / Make current) while it has one.
    */
   liveDownstream?: (sqlite: Sqlite, documentId: string) => string | null;
+  /** No revisions (pro formas): deleting a draft removes it and nothing is restored. */
+  withoutRevisions?: boolean;
 };
 
 function label(config: TradeDocumentConfig) {
@@ -181,11 +195,12 @@ function releaseSourceIfUnused(sqlite: Sqlite, config: TradeDocumentConfig, docu
   }
 }
 
-/** A quote can start only one order: an already accepted (or cancelled) quote cannot be linked again. */
+/** A quote can start one order (purchases), or several (sales, `allowSeveral`): a cancelled quote never; an accepted one only when several are allowed. */
 function assertSourceLinkable(sqlite: Sqlite, config: TradeDocumentConfig, sourceId: string) {
   const source = config.source!;
   const parent = sqlite.prepare(`SELECT document_status FROM ${source.table} WHERE id = ?`).get(sourceId) as { document_status: string } | undefined;
-  if (parent && (parent.document_status === "accepted" || parent.document_status === "cancelled")) throw new Error(source.invalidParentMessage);
+  if (!parent) return;
+  if (parent.document_status === "cancelled" || (parent.document_status === "accepted" && !source.allowSeveral)) throw new Error(source.invalidParentMessage);
 }
 
 /** Finds an upstream quote from the order's reference: the current revision, never a draft, rejected or dead quote. */
@@ -319,13 +334,17 @@ export function saveTradeDocument(
   let releaseAfterUpdate: string | null = null;
   runImmediateTransaction(sqlite, () => {
     let oldLineIds: string[] = [];
+    let detachedLinks: unknown;
     if (documentId) {
       oldLineIds = (sqlite.prepare(`SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).all(documentId) as { id: string }[]).map((row) => row.id);
       const current = requireHeader(sqlite, config, documentId);
       if (config.messages.lockedStatuses.includes(current[config.statusColumn] as string)) throw new Error(config.messages.notEditable);
       config.assertEditable?.(sqlite, current, documentId, options);
       number = current[config.numberColumn] as string;
-      finalStatus = nextStatus(config, current[config.statusColumn] as string, effectiveIntent);
+      // A closed document being edited keeps its status (afterSave decides it again).
+      finalStatus = config.editClosed && current[config.statusColumn] === config.statuses.closed
+        ? config.statuses.closed
+        : nextStatus(config, current[config.statusColumn] as string, effectiveIntent);
       if (finalStatus === config.statuses.open) assertMutationPermission(businessId, userId, config.module, "approve");
       const values: ColumnValues = { ...header, [config.statusColumn]: finalStatus, updated_at: now };
       const previousSourceId = source ? ((current[source.column] as string | null) ?? null) : null;
@@ -339,6 +358,7 @@ export function saveTradeDocument(
       }
       updateRow(sqlite, config.table, documentId, values);
       if (finalStatus === config.statuses.open) number = assignIssuedNumber(sqlite, config, documentId);
+      detachedLinks = config.lineLinks?.detach(sqlite, documentId);
       sqlite.prepare(`DELETE FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?`).run(documentId);
     } else {
       finalStatus = nextStatus(config, null, effectiveIntent);
@@ -362,6 +382,7 @@ export function saveTradeDocument(
       insertRow(sqlite, config.table, values);
     }
     insertTradeLines(sqlite, config, id, lines);
+    if (detachedLinks !== undefined) config.lineLinks?.reattach(sqlite, id, detachedLinks);
     saveLineCustomFieldValuesInTransaction(sqlite, config.lines.customFieldEntity, lines.map((line) => ({ lineId: line.id, customFields: line.customFields })), oldLineIds);
     saveDocumentExtrasInTransaction(
       sqlite,
@@ -392,6 +413,7 @@ export function saveTradeDocument(
       sqlite.prepare(`UPDATE ${source.table} SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'`).run(resolvedSourceId);
     }
     if (releaseAfterUpdate) releaseSourceIfUnused(sqlite, config, id, releaseAfterUpdate);
+    config.afterSave?.(sqlite, id);
   });
 
   const details: Record<string, unknown> = { [config.numberDetailKey]: number, totalMinor: amounts.totalMinor, currency: rate.currencyCode, [config.party.field]: partyId };
@@ -554,10 +576,17 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
       .prepare(`SELECT ${config.numberColumn} AS number${source ? `, ${source.column} AS source_id` : ""} FROM ${config.table} WHERE id = ?`)
       .get(documentId) as { number: string; source_id?: string | null } | undefined;
     if (header) number = header.number;
-    deleteDraftRevision(sqlite, config.revision, documentId);
+    if (config.withoutRevisions) {
+      const status = sqlite.prepare(`SELECT ${config.statusColumn} AS status FROM ${config.table} WHERE id = ?`).get(documentId) as { status: string } | undefined;
+      if (!status) throw new Error(`${label(config)} not found.`);
+      if (status.status !== "draft") throw new Error(`Only a draft ${config.label} can be deleted.`);
+      sqlite.prepare(`DELETE FROM ${config.table} WHERE id = ?`).run(documentId);
+    } else {
+      deleteDraftRevision(sqlite, config.revision, documentId);
+    }
     releaseSourceIfUnused(sqlite, config, documentId, header?.source_id);
   };
-  if (source) sqlite.transaction(remove)();
+  if (source || config.withoutRevisions) sqlite.transaction(remove)();
   else remove();
 
   if (number) {
@@ -576,6 +605,7 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
 /** Copies a document into a new draft revision. Requires create. */
 export function createTradeDocumentRevision(config: TradeDocumentConfig, businessId: string, userId: string, sourceDocumentId: string): string {
   assertMutationPermission(businessId, userId, config.module, "create");
+  if (config.withoutRevisions) throw new Error(`A ${config.label} has no revisions: edit it instead.`);
   const { sqlite } = getBusinessDb(businessId, userId);
   const source = requireHeader(sqlite, config, sourceDocumentId);
   const status = source[config.statusColumn] as string;
@@ -719,7 +749,7 @@ export function makeTradeDocumentRevisionCurrent(config: TradeDocumentConfig, bu
       const other = sqlite
         .prepare(`SELECT ${config.numberColumn} AS number FROM ${config.table} WHERE ${source.column} = ? AND id <> ? AND (${rootCol} IS NULL OR ${rootCol} <> ?) AND id <> ? AND ${statusCol} NOT IN ('cancelled', 'superseded') LIMIT 1`)
         .get(sourceId, revisionId, rootId, rootId) as { number: string } | undefined;
-      if (other) throw new Error(`Its quote ${parent?.quote_number ?? ""} is already linked to ${other.number}.`.replace("  ", " "));
+      if (other && !source.allowSeveral) throw new Error(`Its quote ${parent?.quote_number ?? ""} is already linked to ${other.number}.`.replace("  ", " "));
       sqlite.prepare(`UPDATE ${source.table} SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'`).run(sourceId);
     }
     sqlite.prepare(`

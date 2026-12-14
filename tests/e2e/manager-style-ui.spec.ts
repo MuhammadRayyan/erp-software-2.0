@@ -225,7 +225,7 @@ test.describe("Manager-style UI", () => {
     const businessId = demoBusinessId();
     const forms: Array<[string, string[]]> = [
       ["/sales/delivery-notes/new", ["Sales invoice", "Project", "Customer PO no."]],
-      ["/purchases/goods-receipts/new", ["Purchase order", "Purchase invoice", "Project", "Reference"]],
+      ["/purchases/goods-receipts/new", ["Purchase order", "Purchase invoice", "Project", "Supplier delivery note no."]],
       ["/inventory/adjustments/new", ["Project"]],
       ["/inventory/locations/new", ["Address"]],
       ["/sales/credit-notes/new", ["Reference", "Reason"]],

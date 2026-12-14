@@ -20,6 +20,8 @@ import { DocumentFlowStepper, type FlowStep } from "@/components/documents/docum
 import { DONE_INVOICE_STATUSES, DONE_ORDER_STATUSES, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
+import { LinkedProformas } from "@/modules/proformas/linked-proformas";
+import { listPurchaseProformasFor } from "@/modules/purchase-proformas/proforma-service";
 
 export default async function PurchaseQuoteViewPage({
   params,
@@ -65,7 +67,8 @@ export default async function PurchaseQuoteViewPage({
   );
   const emailDefaults = buildDocumentEmailDefaults(emailContext, record.supplier.email ?? "", { businessId, userId: user.id });
 
-  const linkedOrder = record.linkedOrders?.[0];
+  // One order: a link to it; several: the flow strip lists them.
+  const linkedOrder = record.linkedOrders.length === 1 ? record.linkedOrders[0] : undefined;
   const flowSteps: FlowStep[] = [
     {
       key: "quote",
@@ -78,12 +81,12 @@ export default async function PurchaseQuoteViewPage({
     record.linkedOrders.length === 0 && record.linkedInvoices.length > 0
       ? { key: "order", label: "Purchase order", documentNumber: "Not required", state: "skipped" }
       : linkedDocumentsFlowStep(
-          record.linkedOrders.map((order) => ({ id: order.id, number: order.order_number, status: order.status })),
-          { key: "order", label: "Purchase order", href: (id) => `/b/${businessId}/purchases/orders/${id}`, listHref: `/b/${businessId}/purchases/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined }
+          record.linkedOrders.map((order) => ({ id: order.id, number: order.order_number, status: order.status, amount: formatMoney(order.total_minor, order.currency_code) })),
+          { key: "order", label: "Purchase order", href: (id) => `/b/${businessId}/purchases/orders/${id}`, listHref: `/b/${businessId}/purchases/orders`, plural: "Orders", doneStatuses: DONE_ORDER_STATUSES, emptyStatus: quote.documentStatus === "accepted" ? "Ready" : undefined, total: formatMoney(record.linkedOrders.filter((order) => order.currency_code === quote.currencyCode).reduce((sum, order) => sum + order.total_minor, 0), quote.currencyCode) }
         ),
     linkedDocumentsFlowStep(
-      record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.document_status })),
-      { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Bills", doneStatuses: DONE_INVOICE_STATUSES }
+      record.linkedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+      { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, total: formatMoney(record.linkedInvoices.filter((invoice) => invoice.currency_code === quote.currencyCode).reduce((sum, invoice) => sum + invoice.total_minor, 0), quote.currencyCode) }
     ),
     {
       key: "receipt",
@@ -135,6 +138,7 @@ export default async function PurchaseQuoteViewPage({
           documentStatus={quote.documentStatus}
           emailDefaults={emailDefaults}
           linkedOrder={linkedOrder ? { id: linkedOrder.id, order_number: linkedOrder.order_number } : undefined}
+          hasOrders={record.linkedOrders.length > 0}
         />
       </PageHeader>
 
@@ -193,7 +197,7 @@ export default async function PurchaseQuoteViewPage({
             <dd className="text-right">{formatDate(quote.quoteDate)}</dd>
             <dt className="text-muted-foreground">Valid until</dt>
             <dd className="text-right">{quote.expiryDate ? formatDate(quote.expiryDate) : "—"}</dd>
-            <dt className="text-muted-foreground">Reference / RFQ</dt>
+            <dt className="text-muted-foreground">Supplier quote no.</dt>
             <dd className="text-right">{quote.reference || "—"}</dd>
             {quote.subject && (
               <>
@@ -267,6 +271,7 @@ export default async function PurchaseQuoteViewPage({
         </dl>
 
       </article>
+      <LinkedProformas businessId={businessId} basePath="/purchases/proformas" rows={listPurchaseProformasFor(businessId, user.id, "quote", quoteId)} />
       </DocumentViewLayout>
     </div>
   );

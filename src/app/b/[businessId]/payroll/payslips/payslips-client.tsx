@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { ColumnVisibility } from "@/components/use-column-visibility";
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { BookCheck, FileSpreadsheet, Play, Plus } from "lucide-react";
@@ -16,9 +17,10 @@ interface PayslipsClientProps {
   payslips: PayslipRecord[];
   employees: EmployeeRecord[];
   currency?: string;
+  serverSnapshot?: ColumnVisibility;
 }
 
-export function PayslipsClient({ businessId, payslips, employees, currency }: PayslipsClientProps) {
+export function PayslipsClient({ businessId, payslips, employees, currency, serverSnapshot }: PayslipsClientProps) {
   const router = useRouter();
   const [payRunOpen, setPayRunOpen] = useState(false);
   const [wpsOpen, setWpsOpen] = useState(false);
@@ -47,6 +49,7 @@ export function PayslipsClient({ businessId, payslips, employees, currency }: Pa
       </PageHeader>
       <PayslipTable
         businessId={businessId}
+        serverSnapshot={serverSnapshot}
         payslips={payslips}
         currency={currency}
       />

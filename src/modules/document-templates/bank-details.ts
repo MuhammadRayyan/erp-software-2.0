@@ -5,7 +5,7 @@ import { formatIban } from "@/modules/banking/iban";
 import type { PrintedBankDetails } from "./types";
 
 /** Documents a customer pays from: they print where to pay. */
-const BANK_DETAIL_TYPES = new Set(["sales-invoice", "sales-quote", "sales-order"]);
+const BANK_DETAIL_TYPES = new Set(["sales-invoice", "sales-quote", "sales-order", "sales-proforma"]);
 
 type BankRow = { bank_name: string | null; account_number_masked: string | null; iban: string | null; swift_bic: string | null };
 

@@ -1,4 +1,6 @@
 import Link from "@/components/ui/link";
+import { listPreferences } from "@/modules/preferences/preference-service";
+import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { FileMinus2, Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -26,6 +28,7 @@ export default async function CreditNotesPage({
   const to = DATE_PATTERN.test(sp.to ?? "") ? sp.to : undefined;
   
   const notes = listCreditNotes(businessId, user.id, { from, to });
+  const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
     <div className="page-container">
@@ -38,7 +41,7 @@ export default async function CreditNotesPage({
         </Button>
       </PageHeader>
       {notes.length ? (
-        <CreditNoteTable businessId={businessId} creditNotes={notes} initialFrom={from} initialTo={to} eInvoiceStatuses={eInvoiceStatusesForList(businessId, user.id, "sales_credit_note", notes.map((note) => note.id))} />
+        <CreditNoteTable businessId={businessId} serverSnapshot={columnSnapshots["sales-credit-notes"]} creditNotes={notes} initialFrom={from} initialTo={to} eInvoiceStatuses={eInvoiceStatusesForList(businessId, user.id, "sales_credit_note", notes.map((note) => note.id))} />
       ) : (
         <EmptyState
           icon={<FileMinus2 className="mx-auto mb-3 size-7 text-muted-foreground" />}

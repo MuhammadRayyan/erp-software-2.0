@@ -98,7 +98,7 @@ export default async function NewOrderPage({
           name,
           salesPriceMinor,
         }))}
-        quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
+        quotes={quotes.filter((q) => q.documentStatus === "sent" || q.documentStatus === "accepted" || q.id === query.quoteId).map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
         currency={access.business.currency}
         lineCustomFields={lineCustomFields}
         currencies={currencySettings.currencies

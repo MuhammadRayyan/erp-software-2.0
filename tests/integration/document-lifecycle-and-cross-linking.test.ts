@@ -530,7 +530,8 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     assert.equal(unlinkedInv?.linkedOrder, undefined);
   });
 
-  await suite.test("9. Purchase Order & Bill: Smart reference auto-linking", () => {
+  // Since v76 purchase references hold the supplier's numbers: our numbers typed there never link; the link fields do.
+  await suite.test("9. Purchase Order & Bill: our numbers in a reference never link; the link fields do", () => {
     const quoteId = savePurchaseQuote(
       businessId,
       adminId,
@@ -553,7 +554,7 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     );
     const quote = getPurchaseQuote(businessId, adminId, quoteId)!;
 
-    // PO auto-resolving from quoteNumber in reference
+    // Our quote number typed in the supplier reference: no link.
     const poId = savePurchaseOrder(
       businessId,
       adminId,
@@ -576,10 +577,14 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     );
 
     const po = getPurchaseOrder(businessId, adminId, poId);
-    assert.equal(po?.order.purchaseQuoteId, quoteId, "purchaseQuoteId should auto-resolve from reference");
-    assert.equal(po?.linkedQuote?.id, quoteId);
+    assert.equal(po?.order.purchaseQuoteId, null, "a quote number in the reference does not link");
+    const linkedPo = savePurchaseOrder(businessId, adminId, {
+      supplierId, date: "2026-10-05", purchaseQuoteId: quoteId, amountsIncludeTax: false,
+      lines: [{ description: "Fiber Optic Cables", quantity: "10", unitPrice: "100.00", taxCodeId: vatCode }],
+    }, "issue");
+    assert.equal(getPurchaseOrder(businessId, adminId, linkedPo)?.linkedQuote?.id, quoteId, "the Purchase quote field links");
 
-    // Bill auto-resolving from orderNumber in reference
+    // Our PO number typed in the bill's reference: no link either.
     const billId = savePurchaseInvoice(
       businessId,
       adminId,
@@ -605,7 +610,7 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     );
 
     const bill = getPurchaseInvoice(businessId, adminId, billId);
-    assert.equal(bill?.invoice.purchaseOrderId, poId, "purchaseOrderId should auto-resolve from reference");
-    assert.equal(bill?.order?.id, poId);
+    assert.equal(bill?.invoice.purchaseOrderId, null, "an order number in the reference does not link");
+    assert.ok(!bill?.order);
   });
 });

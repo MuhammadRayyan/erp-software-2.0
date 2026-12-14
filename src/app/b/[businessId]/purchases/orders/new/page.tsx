@@ -37,7 +37,8 @@ export default async function NewPurchaseOrderPage({
 
   const sourceQuote = query.quoteId ? getPurchaseQuote(businessId, user.id, query.quoteId) : null;
   const sourceSalesOrder = query.salesOrderId ? getSalesOrder(businessId, user.id, query.salesOrderId) : null;
-  const quotes = listPurchaseQuotes(businessId, user.id, { onlyLatest: true });
+  // Quotes an order can be made from: sent or accepted ones (an accepted quote can take several orders).
+  const quotes = listPurchaseQuotes(businessId, user.id, { onlyLatest: true }).filter((quote) => quote.documentStatus === "sent" || quote.documentStatus === "accepted" || quote.id === query.quoteId);
 
   const suppliers = listActiveSuppliers(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
@@ -99,10 +100,9 @@ export default async function NewPurchaseOrderPage({
         },
       ];
 
-  const reference =
-    sourceQuote?.quote.reference ||
-    sourceQuote?.quote.quoteNumber ||
-    (sourceSalesOrder?.order.orderNumber ? `SO-${sourceSalesOrder.order.orderNumber}` : "");
+  // The supplier's reference: their quotation number from the quote. Our own numbers (the quote, a
+  // back-to-back sales order) are links, never copied here.
+  const reference = sourceQuote?.quote.reference || "";
 
   // A back-to-back order notes the sales order it was made for.
   const backToBackNote = sourceSalesOrder?.order.orderNumber

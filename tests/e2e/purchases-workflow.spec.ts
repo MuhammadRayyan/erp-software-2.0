@@ -53,13 +53,14 @@ test.describe('Purchases Deep Workflow Testing', () => {
     
     await saveDraftThen(page, /Issue Order/i);
     
-    await expect(page.getByRole('button', { name: /Create Invoice/i })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('button', { name: 'Convert to invoice' })).toBeVisible({ timeout: 30000 });
 
-    // 5. Convert to Purchase Invoice
-    await page.getByRole('button', { name: /Create Invoice/i }).click();
-    // The bill form opens prefilled from the order; the supplier's invoice number is required.
+    // 5. Convert to Purchase Invoice: the whole order (Full), then the bill form opens prefilled.
+    await page.getByRole('button', { name: 'Convert to invoice' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
+    // The supplier's invoice number is required.
     await expect(page).toHaveURL(/.*\/purchases\/invoices\/new\?orderId=/);
-    await page.getByLabel(/^Supplier invoice #/).fill(`SUP-${Date.now()}`);
+    await page.getByLabel(/^Supplier invoice no\./).fill(`SUP-${Date.now()}`);
     
     // On the Purchase Invoice form
     await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible({ timeout: 30000 });
