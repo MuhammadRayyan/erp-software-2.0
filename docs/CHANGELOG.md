@@ -16,6 +16,7 @@ Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.
 - The pro forma lists hide *Valid until* by default (it can be shown under *Columns*) and total the *Amount asked*, not the full values (three pro formas on one order no longer count the order three times). A supplier's pro forma reads *Recorded* rather than *Sent*; the purchase order and quote list them as *Supplier pro formas*.
 - Pro formas also appear in *Settings → Activity log* (filter and links), keep their customer on a project like other documents, and follow a change of base currency.
 - Fix: a foreign-currency tax invoice made from a pro forma or a sales order (*Copy to invoice*, *Convert to invoice*) kept the pro forma's or order's own rate and was refused under UAE VAT; it now takes the CBUAE rate for the invoice's own date. Changing the base currency now also updates sales orders that were in it.
+- An order (or pro forma) made from a quote with *New order from quote* now starts with an empty *Customer PO no.*, as *Convert to order* already did; the quote is linked in its own field. An invoice or bill linked to an order keeps showing that order after its customer or supplier is changed, so the refusal to move it makes sense on screen.
 - Not done (noted in `reports/Pro forma invoices.md`): no reminder yet to issue a tax invoice within 14 days of an advance received; the tax invoice for an advance is raised by hand (part invoicing from the order does it).
 - **Business schema v77:** see [DEPLOYMENT.md](DEPLOYMENT.md#pro-forma-invoices-business-schema-v77).
 

@@ -122,7 +122,8 @@ export default async function NewOrderPage({
           projectId,
           date: today,
           expectedDate: sourceQuote?.quote.expiryDate ?? "",
-          reference: sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber || "",
+          // The customer's PO number comes with their order (as when a quote is converted); the quote is linked as the order's quote.
+          reference: "",
           amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
           ...documentDiscountInputOf(sourceQuote?.quote),
           ...(sourceQuote ? documentSectionsInputOf(sourceQuote.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),

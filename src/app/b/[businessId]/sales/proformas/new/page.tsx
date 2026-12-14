@@ -61,7 +61,8 @@ export default async function NewSalesProformaPage({
           date: today,
           expectedDate: "",
           // The customer's PO number comes with their order.
-          reference: order?.order.reference ?? quote?.quote.reference ?? "",
+          // The customer's PO no. of the order; a quote's reference is their enquiry, not a PO.
+          reference: order?.order.reference ?? "",
           requestMode: "full",
           requestValue: "",
           requestIncludesVat: false,

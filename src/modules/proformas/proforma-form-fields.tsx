@@ -59,9 +59,11 @@ function LinkPicker({ slot, field: name, label, noun, list, onPick }: {
   onPick: (list: ProformaLinkOption[], id: string) => void;
 }) {
   const { control, partyId } = slot;
+  const linkedId = useWatch({ control, name });
+  // The party's documents, plus the one linked now (still shown after the party is changed, so the link is visible).
   const options = useMemo<ComboboxOption[]>(
-    () => list.filter((entry) => !partyId || entry.partyId === partyId).map((entry) => ({ value: entry.id, label: entry.number, description: entry.date })),
-    [list, partyId],
+    () => list.filter((entry) => !partyId || entry.partyId === partyId || entry.id === linkedId).map((entry) => ({ value: entry.id, label: entry.number, description: entry.date })),
+    [list, partyId, linkedId],
   );
   return (
     <div className="space-y-1.5">

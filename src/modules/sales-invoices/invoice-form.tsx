@@ -166,13 +166,16 @@ export function InvoiceForm({
       }),
     [projectList, customerId],
   );
+  // The customer's orders and quotes, plus the ones linked now (still shown after the customer is changed, so the link is visible).
+  const linkedOrderId = useWatch({ control, name: "salesOrderId" });
+  const linkedQuoteId = useWatch({ control, name: "quoteId" });
   const availableOrders = useMemo(
-    () => (orders ?? []).filter((o) => !customerId || o.customerId === customerId),
-    [orders, customerId],
+    () => (orders ?? []).filter((o) => !customerId || o.customerId === customerId || o.id === linkedOrderId),
+    [orders, customerId, linkedOrderId],
   );
   const availableQuotes = useMemo(
-    () => (quotes ?? []).filter((q) => !customerId || q.customerId === customerId),
-    [quotes, customerId],
+    () => (quotes ?? []).filter((q) => !customerId || q.customerId === customerId || q.id === linkedQuoteId),
+    [quotes, customerId, linkedQuoteId],
   );
 
   const customerOptions = useMemo<ComboboxOption[]>(
