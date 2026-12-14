@@ -17,6 +17,8 @@ The product is UAE-specific and takes Manager.io as its main inspiration (simple
 
 These rules and the agents' own instructions describe the usual ground, not its limits. Follow whatever a change actually leads to.
 
+Every change is also checked against four areas that are easy to forget: accounting (accounts posted to, ledger, financial reports), users and permissions (roles, permission settings, server-side checks), the super admin platform (`src/app/super-admin`, `src/app/admin`), and logging (business activity log, admin audit log, error log), along with the business settings screens. Where one of them needs updating, that is part of the change, not a follow-up.
+
 For any feature, removal or change that could reach more than one module:
 
 1. **Research first.** Run `erp-researcher` (several in parallel for independent areas, for example one on the codebase and one on other products and e-invoicing) before any code is written. When it returns a question that changes direction, ask the owner and send it back in with the answer. Put the options and plan to the owner and wait for agreement when it changes behaviour.
