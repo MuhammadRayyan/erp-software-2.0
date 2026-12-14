@@ -264,8 +264,7 @@ export function BankRulesManager({
     ],
     [],
   );
-  const { dropdown, orderColumns } = useColumns({ storageKey: "bank-rules", businessId, columns });
-  const shownColumns = orderColumns(columns);
+  const { dropdown, shownColumns } = useColumns({ storageKey: "bank-rules", businessId, columns });
 
   return (
     <div className="space-y-4">

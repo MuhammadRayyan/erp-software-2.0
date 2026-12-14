@@ -18,7 +18,7 @@ import {
   type OrderInvoiceMode,
   type OrderInvoicing,
   type OrderLineForInvoicing,
-} from "@/modules/sales-orders/order-invoicing-math";
+} from "@/modules/documents/engine/order-invoicing-math";
 
 /**
  * How far an order (sales order or purchase order) is invoiced, kept in step

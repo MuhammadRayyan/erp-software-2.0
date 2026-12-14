@@ -6,17 +6,17 @@ import { proformaRequestLabel, type ProformaRequestMode } from "./proforma-math"
 /** Pro formas made for an order or a quote: listed there for reference (they never count towards it). */
 export function LinkedProformas({
   businessId,
-  basePath,
+  side,
   rows,
 }: {
   businessId: string;
-  /** "/sales/proformas" or "/purchases/proformas". */
-  basePath: string;
+  side: "sales" | "purchases";
   rows: { id: string; proforma_number: string; proforma_date: string; document_status: string; request_mode: ProformaRequestMode; request_value: string; request_total_minor: number; currency_code: string }[];
 }) {
   if (!rows.length) return null;
-  const supplier = basePath.startsWith("/purchases");
+  const supplier = side === "purchases";
   const title = supplier ? "Supplier pro formas" : "Pro forma invoices";
+  const basePath = supplier ? "/purchases/proformas" : "/sales/proformas";
   return (
     <section className="mt-8 border-t border-border pt-5" aria-label={title}>
       <h2 className="text-sm font-semibold">{title}</h2>

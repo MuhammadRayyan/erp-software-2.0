@@ -9,6 +9,8 @@
  * 25% with VAT on 63,840 asks for 15,960.
  */
 
+import { parsePositiveNumber } from "@/modules/documents/engine/order-invoicing-math";
+
 export type ProformaRequestMode = "full" | "percentage" | "amount";
 
 export type ProformaRequest = { mode: ProformaRequestMode; value: string; includesVat: boolean };
@@ -16,14 +18,6 @@ export type ProformaRequest = { mode: ProformaRequestMode; value: string; includ
 export type ProformaRequestAmounts = { subtotalMinor: number; taxMinor: number; totalMinor: number };
 
 export class ProformaRequestError extends Error {}
-
-/** A plain positive number as typed: "40", "12.5", "5,000.00" (not "1e3", "40%" or text). */
-export function parseRequestNumber(value: string): number | null {
-  const text = value.trim().replace(/,/g, "");
-  if (!/^\d+(\.\d+)?$/.test(text)) return null;
-  const number = Number(text);
-  return Number.isFinite(number) && number > 0 ? number : null;
-}
 
 /** The amounts asked for, in minor units; throws a {@link ProformaRequestError} the person can act on. */
 export function proformaRequestAmounts(
@@ -33,7 +27,7 @@ export function proformaRequestAmounts(
 ): ProformaRequestAmounts {
   const { subtotalMinor, taxMinor, totalMinor } = document;
   if (request.mode === "full") return { subtotalMinor, taxMinor, totalMinor };
-  const number = parseRequestNumber(request.value);
+  const number = parsePositiveNumber(request.value);
   // VAT on a share of the value before VAT, in proportion.
   const share = (netMinor: number) => {
     const tax = subtotalMinor > 0 ? Math.round((taxMinor * netMinor) / subtotalMinor) : 0;

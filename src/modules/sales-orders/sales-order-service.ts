@@ -5,7 +5,7 @@ import { salesOrderInputSchema, type SalesOrderInput } from "./sales-order-input
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { createInvoice, derivePaymentStatus, type DocumentStatus } from "@/modules/sales-invoices/invoice-service";
 import { getOrderInvoicing, listOrderInvoicingStatuses, orderInvoiceLinesInput, resyncSalesOrderAfterEdit, type OrderInvoiceChoice } from "./order-invoicing";
-import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
+import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getBusinessTodayIso } from "@/core/format";
@@ -80,7 +80,8 @@ export const salesOrderDocument: TradeDocumentConfig = {
 export function listSalesOrders(
   businessId: string,
   userId: string,
-  filters?: { customerId?: string; from?: string; to?: string; onlyLatest?: boolean },
+  /** `withInvoicing: false` for pickers that show only the number (skips working out each order's invoicing). */
+  filters?: { customerId?: string; from?: string; to?: string; onlyLatest?: boolean; withInvoicing?: boolean },
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const { whereClause, params } = buildDocumentListWhere("po", { ...filters, partyId: filters?.customerId }, { party: "customer_id", date: "order_date" });
@@ -99,7 +100,7 @@ export function listSalesOrders(
       created_by: string; created_at: string; updated_at: string;
       invoice_count: number; project_id: string | null; project_ids: string | null;
     }[];
-  const statuses = listOrderInvoicingStatuses(sqlite, rows.filter((row) => row.invoice_count > 0).map((row) => row.id));
+  const statuses = filters?.withInvoicing === false ? new Map() : listOrderInvoicingStatuses(sqlite, rows.filter((row) => row.invoice_count > 0).map((row) => row.id));
   return withProjectNames(sqlite, rows.map((row) => ({ ...row, invoicing_status: statuses.get(row.id) ?? ("not_invoiced" as const) })));
 }
 
@@ -224,33 +225,52 @@ export function createInvoiceFromSalesOrder(businessId: string, userId: string, 
   const orderData = getSalesOrder(businessId, userId, orderId);
   if (!orderData) throw new Error("Order not found.");
   if (orderData.order.documentStatus !== "active" && orderData.order.documentStatus !== "completed") throw new Error("Only an active or completed order can be invoiced.");
+  const part = orderInvoiceLinesInput(getBusinessDb(businessId, userId).sqlite, orderData, choice);
+  return createDraftInvoiceFromPart(businessId, userId, orderData.order, part, { salesOrderId: orderId, quoteId: orderData.order.salesQuoteId ?? "" });
+}
+
+/**
+ * A draft tax invoice for part of a document (an order, or a pro forma): its
+ * customer, project, wording and the part's lines, dated today and due on the
+ * customer's terms (30 days by default).
+ */
+export function createDraftInvoiceFromPart(
+  businessId: string,
+  userId: string,
+  source: {
+    customerId: string; projectId: string | null; amountsIncludeTax: boolean; reference: string | null; notes: string | null; terms: string | null;
+    currencyCode: string; subject?: string | null; contentSections?: unknown; termsSections?: unknown;
+  },
+  part: Pick<ReturnType<typeof orderInvoiceLinesInput>, "lines" | "documentDiscountType" | "documentDiscountValue">,
+  links: { salesOrderId: string; quoteId: string },
+) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  const { order } = orderData;
-  const customer = sqlite.prepare("SELECT payment_terms_days FROM customers WHERE id = ?").get(order.customerId) as { payment_terms_days: number | null } | undefined;
-  const rawTerms = customer?.payment_terms_days;
+  const terms = (sqlite.prepare("SELECT payment_terms_days FROM customers WHERE id = ?").get(source.customerId) as { payment_terms_days: number | null } | undefined)?.payment_terms_days;
   const today = getBusinessTodayIso();
-  const dueDate = addDaysIso(today, rawTerms !== null && rawTerms !== undefined ? Number(rawTerms) : 30);
-  const part = orderInvoiceLinesInput(sqlite, orderData, choice);
   const accountId = defaultInvoiceLineAccountId(sqlite, "sales", getFormDefaults(businessId, userId, "sales-invoice").defaultSalesAccountId);
   return createInvoice(businessId, userId, {
-    customerId: order.customerId,
-    projectId: order.projectId || "",
-    amountsIncludeTax: order.amountsIncludeTax,
+    customerId: source.customerId,
+    projectId: source.projectId || "",
+    amountsIncludeTax: source.amountsIncludeTax,
     documentDiscountType: part.documentDiscountType,
     documentDiscountValue: part.documentDiscountValue,
-    ...documentSectionsInputOf(order),
+    ...documentSectionsInputOf(source),
     invoiceDate: today,
-    dueDate,
+    dueDate: addDaysIso(today, terms !== null && terms !== undefined ? Number(terms) : 30),
     // The customer's PO number; the order itself is the link.
-    reference: order.reference || "",
-    salesOrderId: orderId,
-    quoteId: order.salesQuoteId ?? "",
-    notes: order.notes || "",
-    terms: order.terms || "",
-    // The tax invoice takes the rate for its own date (CBUAE when VAT applies), not the order's.
-    currencyCode: order.currencyCode,
-    lines: part.lines.map((line) => ({ ...line, salesAccountId: accountId })),
+    reference: source.reference || "",
+    ...links,
+    notes: source.notes || "",
+    terms: source.terms || "",
+    // The tax invoice takes the rate for its own date (CBUAE when VAT applies), not the source's.
+    currencyCode: source.currencyCode,
+    lines: withLineAccount(part.lines, "salesAccountId", accountId),
   }, "draft");
+}
+
+/** Just the order's status (saves need nothing more). */
+export function salesOrderStatus(businessId: string, userId: string, orderId: string) {
+  return (getBusinessDb(businessId, userId).sqlite.prepare("SELECT document_status FROM sales_orders WHERE id = ?").get(orderId) as { document_status: SalesOrderStatus } | undefined)?.document_status;
 }
 
 /** What the next invoice for an order would come to (net, VAT, total), for the convert dialog. */

@@ -22,7 +22,7 @@ export function salesProformaFormOptions(businessId: string, userId: string, kee
     taxes.find((tax) => tax.rateBasisPoints === 500 && tax.vatCategory === "standard")?.id ??
     taxes[0]?.id ??
     "";
-  const orders = listSalesOrders(businessId, userId, { onlyLatest: true })
+  const orders = listSalesOrders(businessId, userId, { onlyLatest: true, withInvoicing: false })
     .filter((order) => order.documentStatus === "active" || order.documentStatus === "completed" || order.documentStatus === "draft" || order.id === keep.orderId)
     .map((order) => ({ id: order.id, number: order.order_number, partyId: order.customer_id, date: order.date }));
   const quotes = listSalesQuotes(businessId, userId, { onlyLatest: true })

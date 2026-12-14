@@ -30,7 +30,7 @@ export default async function PurchaseProformaViewPage({
   const currency = proforma.currencyCode;
   const b = `/b/${businessId}`;
   const viewBundle = getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "purchase-proforma", proformaId);
-  const basis = purchaseProformaInvoicingBasis(businessId, user.id, proformaId)!;
+  const basis = purchaseProformaInvoicingBasis(businessId, user.id, record);
   const choice = proforma.requestMode === "percentage" ? { mode: "percentage" as const, value: proforma.requestValue, amountIncludesVat: false }
     : proforma.requestMode === "amount" ? { mode: "amount" as const, value: proforma.requestValue, amountIncludesVat: proforma.requestIncludesVat }
     : { mode: "remaining" as const, value: "", amountIncludesVat: false };
@@ -43,7 +43,7 @@ export default async function PurchaseProformaViewPage({
     { currencyCode: currency, documentNumber: proforma.proformaNumber, documentDate: proforma.proformaDate, dueDate: proforma.expiryDate ?? "-", partyName: supplier.name, totalMinor: proforma.requestTotalMinor },
     supplier.email ?? "",
   );
-  const emailDefaults = buildDocumentEmailDefaults(emailContext, supplier.email ?? "", { businessId, userId: user.id });
+  const emailDefaults = buildDocumentEmailDefaults(emailContext, supplier.email ?? "", { businessId, userId: user.id, templateType: "purchase-proforma" });
 
   return (
     <div className="page-container">

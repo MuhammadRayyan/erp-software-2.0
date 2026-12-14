@@ -1,9 +1,8 @@
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { purchaseProformaLines, purchaseProformas, suppliers } from "@/core/db/business-schema";
-import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
-import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, logDocumentActivity, withProjectNames } from "@/modules/documents/engine/document-sql";
+import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
 import { documentInvoiceLinesInput, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import {
@@ -14,7 +13,18 @@ import {
   saveTradeDocument,
   type TradeDocumentConfig,
 } from "@/modules/documents/engine/trade-document-engine";
-import { assertProformaLinks, listProformasFor, proformaLinks, PURCHASE_PROFORMA_SIDE, storeProformaRequest } from "@/modules/proformas/proforma-engine";
+import {
+  assertProformaLinks,
+  currentProformaLinks,
+  isLiveOrderStatus,
+  listProformasFor,
+  proformaLinks,
+  proformaOwnAmounts,
+  proformaRequestHeader,
+  PURCHASE_PROFORMA_SIDE,
+  reopenProforma,
+  storeProformaRequest,
+} from "@/modules/proformas/proforma-engine";
 import { purchaseOrderBillLinesInput } from "@/modules/purchase-orders/order-billing";
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
 import { purchaseProformaInputSchema, type PurchaseProformaInput } from "./proforma-input";
@@ -64,10 +74,7 @@ export const purchaseProformaDocument: TradeDocumentConfig = {
     subject: text(data.subject),
     purchase_order_id: text(data.purchaseOrderId),
     purchase_quote_id: text(data.purchaseQuoteId),
-    request_mode: (data.requestMode as string) || "full",
-    request_value: data.requestMode === "full" ? "" : String(data.requestValue ?? "").trim(),
-    request_includes_vat: data.requestMode === "amount" && data.requestIncludesVat ? 1 : 0,
-    show_full_value: data.showFullValue === false ? 0 : 1,
+    ...proformaRequestHeader(data),
   }),
   afterSave: (sqlite, id) => storeProformaRequest(sqlite, PURCHASE_PROFORMA_SIDE, id),
 };
@@ -75,7 +82,8 @@ export const purchaseProformaDocument: TradeDocumentConfig = {
 export function listPurchaseProformas(businessId: string, userId: string, filters?: { supplierId?: string; from?: string; to?: string }) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const { whereClause, params } = buildDocumentListWhere("p", { ...filters, partyId: filters?.supplierId }, { party: "supplier_id", date: "proforma_date" });
-  const rows = sqlite.prepare(`SELECT p.*, s.name AS supplier_name,
+  const rows = sqlite.prepare(`SELECT p.id, p.proforma_number, p.supplier_id, p.reference, p.request_mode, p.request_value, p.request_total_minor,
+      p.subtotal_minor, p.tax_minor, p.total_minor, p.currency_code, p.purchase_order_id, p.purchase_invoice_id, p.project_id, s.name AS supplier_name,
       p.proforma_date AS date, p.expiry_date AS expected_date, p.document_status AS documentStatus,
       po.order_number, pi.internal_number AS invoice_number,
       (SELECT GROUP_CONCAT(DISTINCT COALESCE(l.project_id, p.project_id)) FROM purchase_proforma_lines l WHERE l.proforma_id = p.id) AS project_ids,
@@ -119,10 +127,7 @@ export function getPurchaseProforma(businessId: string, userId: string, proforma
 export function savePurchaseProforma(businessId: string, userId: string, input: PurchaseProformaInput, intent: PurchaseProformaIntent, proformaId?: string) {
   const data = purchaseProformaInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
-  const current = proformaId
-    ? (sqlite.prepare("SELECT purchase_order_id AS orderId, purchase_quote_id AS quoteId FROM purchase_proformas WHERE id = ?").get(proformaId) as { orderId: string | null; quoteId: string | null } | undefined)
-    : undefined;
-  assertProformaLinks(sqlite, PURCHASE_PROFORMA_SIDE, { partyId: data.supplierId, orderId: data.purchaseOrderId, quoteId: data.purchaseQuoteId, currencyCode: data.currencyCode }, current);
+  assertProformaLinks(sqlite, PURCHASE_PROFORMA_SIDE, { partyId: data.supplierId, orderId: data.purchaseOrderId, quoteId: data.purchaseQuoteId, currencyCode: data.currencyCode }, currentProformaLinks(sqlite, PURCHASE_PROFORMA_SIDE, proformaId));
   return saveTradeDocument(purchaseProformaDocument, businessId, userId, input, intent, proformaId);
 }
 
@@ -143,21 +148,12 @@ export function deletePurchaseProforma(businessId: string, userId: string, profo
 }
 
 export function reopenPurchaseProforma(businessId: string, userId: string, proformaId: string) {
-  assertMutationPermission(businessId, userId, "purchases", "edit");
-  const { sqlite } = getBusinessDb(businessId, userId);
-  const row = sqlite.prepare(`SELECT p.proforma_number, p.document_status, pi.internal_number AS invoice_number, pi.document_status AS invoice_status
-    FROM purchase_proformas p LEFT JOIN purchase_invoices pi ON pi.id = p.purchase_invoice_id WHERE p.id = ?`).get(proformaId) as
-    { proforma_number: string; document_status: string; invoice_number: string | null; invoice_status: string | null } | undefined;
-  if (!row) throw new Error("Supplier pro forma not found.");
-  if (row.document_status !== "invoiced") throw new Error("Only an invoiced supplier pro forma can be reopened.");
-  if (row.invoice_number && row.invoice_status !== "void") throw new Error(`It was copied to purchase invoice ${row.invoice_number}: void or delete that invoice to reopen it.`);
-  sqlite.prepare("UPDATE purchase_proformas SET document_status = 'sent', purchase_invoice_id = NULL, updated_at = ? WHERE id = ?").run(new Date().toISOString(), proformaId);
-  logDocumentActivity(businessId, "reopen", { userId, action: "updated", entityType: "purchase_proforma", entityId: proformaId, entityNumber: row.proforma_number, summary: `Reopened supplier pro forma ${row.proforma_number}`, sqlite });
+  reopenProforma(businessId, userId, PURCHASE_PROFORMA_SIDE, proformaId);
 }
 
 function liveOrder(businessId: string, userId: string, orderId: string | null) {
   const order = orderId ? getPurchaseOrder(businessId, userId, orderId) : null;
-  return order && (order.order.status === "issued" || order.order.status === "closed") ? order : null;
+  return order && isLiveOrderStatus(PURCHASE_PROFORMA_SIDE, order.order.status) ? order : null;
 }
 
 /**
@@ -173,21 +169,15 @@ export function purchaseProformaBillInput(businessId: string, userId: string, pr
   const order = liveOrder(businessId, userId, record.proforma.purchaseOrderId);
   const part = order
     ? purchaseOrderBillLinesInput(sqlite, order, choice)
-    : documentInvoiceLinesInput(sqlite, { table: "purchase_proformas", lineTable: "purchase_proforma_lines", lineParent: "proforma_id", selfAssessable: true },
-        { order: { id: record.proforma.id, currencyCode: record.proforma.currencyCode }, lines: record.lines }, choice);
+    : documentInvoiceLinesInput(sqlite, PURCHASE_PROFORMA_SIDE, { order: { id: record.proforma.id, currencyCode: record.proforma.currencyCode }, lines: record.lines }, choice);
   return { record, orderId: order ? order.order.id : null, part };
 }
 
 /** Where the bill dialog stands: the amounts of the purchase order the bill will count towards, or of the pro forma itself. */
-export function purchaseProformaInvoicingBasis(businessId: string, userId: string, proformaId: string) {
-  const record = getPurchaseProforma(businessId, userId, proformaId);
-  if (!record) return null;
+export function purchaseProformaInvoicingBasis(businessId: string, userId: string, record: NonNullable<ReturnType<typeof getPurchaseProforma>>) {
   const order = liveOrder(businessId, userId, record.proforma.purchaseOrderId);
   if (order) return { noun: "order", amounts: order.invoicing.amounts, amountsIncludeTax: order.order.amountsIncludeTax };
-  const { subtotalMinor, taxMinor, totalMinor } = record.proforma;
-  const full = { net: subtotalMinor, vat: taxMinor, total: totalMinor };
-  const none = { net: 0, vat: 0, total: 0 };
-  return { noun: "pro forma", amounts: { ordered: full, invoiced: none, inDraft: none, remaining: full }, amountsIncludeTax: record.proforma.amountsIncludeTax };
+  return { noun: "pro forma", amounts: proformaOwnAmounts(record.proforma), amountsIncludeTax: record.proforma.amountsIncludeTax };
 }
 
 export function previewBillFromPurchaseProforma(businessId: string, userId: string, proformaId: string, choice: OrderInvoiceChoice) {

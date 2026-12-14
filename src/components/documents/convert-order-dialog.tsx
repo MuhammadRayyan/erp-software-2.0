@@ -12,7 +12,7 @@ import { FormError } from "@/components/form-error";
 import { DialogRoot, DialogTrigger, DialogContent, DialogTitle, DialogClose } from "@/components/ui/dialog";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { toast } from "@/lib/toast";
-import { parsePositiveNumber, type AmountBreakdown, type OrderInvoiceMode } from "./order-invoicing-math";
+import { parsePositiveNumber, type AmountBreakdown, type OrderInvoiceMode } from "@/modules/documents/engine/order-invoicing-math";
 import { InvoicingOverview } from "./invoicing-overview";
 
 type Choice = { mode: OrderInvoiceMode; value: string; amountIncludesVat: boolean };
@@ -60,11 +60,17 @@ export function ConvertOrderDialog({
   const [open, setOpen] = useState(false);
   // Once nothing is left (a completed order), a further invoice is an amount above the order.
   const nothingLeft = amounts.remaining.net <= 0;
-  const startMode: OrderInvoiceMode = initial?.mode ?? (nothingLeft ? "amount" : "remaining");
-  const [mode, setMode] = useState<OrderInvoiceMode>(startMode);
-  const [percentage, setPercentage] = useState(initial?.mode === "percentage" ? initial.value : "");
-  const [amount, setAmount] = useState(initial?.mode === "amount" ? initial.value : "");
-  const [includesVat, setIncludesVat] = useState(initial?.mode === "amount" ? initial.amountIncludesVat : amountsIncludeTax);
+  // Where the dialog starts each time it opens: the caller's choice, else what is left.
+  const start = {
+    mode: (initial?.mode ?? (nothingLeft ? "amount" : "remaining")) as OrderInvoiceMode,
+    percentage: initial?.mode === "percentage" ? initial.value : "",
+    amount: initial?.mode === "amount" ? initial.value : "",
+    includesVat: initial?.mode === "amount" ? initial.amountIncludesVat : amountsIncludeTax,
+  };
+  const [mode, setMode] = useState<OrderInvoiceMode>(start.mode);
+  const [percentage, setPercentage] = useState(start.percentage);
+  const [amount, setAmount] = useState(start.amount);
+  const [includesVat, setIncludesVat] = useState(start.includesVat);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [preview, setPreview] = useState<{ key: string; amounts: AmountBreakdown | null; error?: string } | null>(null);
@@ -93,10 +99,10 @@ export function ConvertOrderDialog({
   function handleOpenChange(next: boolean) {
     setOpen(next);
     if (next) {
-      setMode(startMode);
-      setPercentage(initial?.mode === "percentage" ? initial.value : "");
-      setAmount(initial?.mode === "amount" ? initial.value : "");
-      setIncludesVat(initial?.mode === "amount" ? initial.amountIncludesVat : amountsIncludeTax);
+      setMode(start.mode);
+      setPercentage(start.percentage);
+      setAmount(start.amount);
+      setIncludesVat(start.includesVat);
       setError("");
       setPreview(null);
     }

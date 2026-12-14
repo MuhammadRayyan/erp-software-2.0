@@ -36,64 +36,55 @@ export function ProformaLinkFields({
   quoteLabel: string;
   partyField: string;
 }) {
-  const { control, setValue, getValues, partyId } = slot;
-  const orderOptions = useMemo<ComboboxOption[]>(
-    () => orders.filter((order) => !partyId || order.partyId === partyId).map((order) => ({ value: order.id, label: order.number, description: order.date })),
-    [orders, partyId],
-  );
-  const quoteOptions = useMemo<ComboboxOption[]>(
-    () => quotes.filter((quote) => !partyId || quote.partyId === partyId).map((quote) => ({ value: quote.id, label: quote.number, description: quote.date })),
-    [quotes, partyId],
-  );
-  const pick = (list: ProformaLinkOption[], id: string) => {
+  const { getValues, setValue } = slot;
+  // Choosing an order or quote first fills in its customer (supplier).
+  const pickParty = (list: ProformaLinkOption[], id: string) => {
     const found = list.find((entry) => entry.id === id);
     if (found && !getValues(partyField)) setValue(partyField, found.partyId, { shouldDirty: true });
   };
   return (
     <>
-      <div className="space-y-1.5">
-        <Label htmlFor={orderField}>{orderLabel}</Label>
-        <Controller
-          control={control}
-          name={orderField}
-          render={({ field }) => (
-            <Combobox
-              ref={field.ref}
-              id={orderField}
-              ariaLabel={orderLabel}
-              options={orderOptions}
-              value={field.value ?? ""}
-              onValueChange={(next) => { field.onChange(next); pick(orders, next); }}
-              allowClear
-              clearLabel="No order"
-              placeholder="No order"
-              searchPlaceholder="Search order…"
-            />
-          )}
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor={quoteField}>{quoteLabel}</Label>
-        <Controller
-          control={control}
-          name={quoteField}
-          render={({ field }) => (
-            <Combobox
-              ref={field.ref}
-              id={quoteField}
-              ariaLabel={quoteLabel}
-              options={quoteOptions}
-              value={field.value ?? ""}
-              onValueChange={(next) => { field.onChange(next); pick(quotes, next); }}
-              allowClear
-              clearLabel="No quote"
-              placeholder="No quote"
-              searchPlaceholder="Search quote…"
-            />
-          )}
-        />
-      </div>
+      <LinkPicker slot={slot} field={orderField} label={orderLabel} noun="order" list={orders} onPick={pickParty} />
+      <LinkPicker slot={slot} field={quoteField} label={quoteLabel} noun="quote" list={quotes} onPick={pickParty} />
     </>
+  );
+}
+
+function LinkPicker({ slot, field: name, label, noun, list, onPick }: {
+  slot: TradeDocumentFormSlot;
+  field: string;
+  label: string;
+  noun: string;
+  list: ProformaLinkOption[];
+  onPick: (list: ProformaLinkOption[], id: string) => void;
+}) {
+  const { control, partyId } = slot;
+  const options = useMemo<ComboboxOption[]>(
+    () => list.filter((entry) => !partyId || entry.partyId === partyId).map((entry) => ({ value: entry.id, label: entry.number, description: entry.date })),
+    [list, partyId],
+  );
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={name}>{label}</Label>
+      <Controller
+        control={control}
+        name={name}
+        render={({ field }) => (
+          <Combobox
+            ref={field.ref}
+            id={name}
+            ariaLabel={label}
+            options={options}
+            value={field.value ?? ""}
+            onValueChange={(next) => { field.onChange(next); onPick(list, next); }}
+            allowClear
+            clearLabel={`No ${noun}`}
+            placeholder={`No ${noun}`}
+            searchPlaceholder={`Search ${noun}…`}
+          />
+        )}
+      />
+    </div>
   );
 }
 

@@ -318,8 +318,7 @@ export function UsersList({
     },
     { id: "status", header: "Status", cell: (row) => <Badge tone={STATUS_BADGE[row.status].tone}>{STATUS_BADGE[row.status].label}</Badge> },
   ], [businessId, modules]);
-  const { dropdown, orderColumns } = useColumns({ storageKey: "users", businessId, columns });
-  const shownColumns = orderColumns(columns);
+  const { dropdown, shownColumns } = useColumns({ storageKey: "users", businessId, columns });
 
   return (
     <div>

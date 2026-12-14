@@ -54,7 +54,8 @@ export type PurchasePaymentStatus = "unpaid" | "partially_paid" | "paid" | "over
 export type PurchaseInvoiceIntent = "draft" | "submit_approval" | "post";
 
 /** `settledMinor` includes debit notes; only `paymentsMinor` (supplier payments) makes a bill "partially paid". */
-function deriveStatus(documentStatus: PurchaseInvoiceStatus, totalMinor: number, settledMinor: number, dueDate: string, paymentsMinor: number = settledMinor): PurchasePaymentStatus | null {
+/** A purchase invoice's payment status (null until posted); `settledMinor` is paid plus debited. */
+export function derivePurchasePaymentStatus(documentStatus: PurchaseInvoiceStatus, totalMinor: number, settledMinor: number, dueDate: string, paymentsMinor: number = settledMinor): PurchasePaymentStatus | null {
   if (documentStatus !== "posted") return null;
   const balance = Math.max(0, totalMinor - settledMinor);
   if (balance === 0) return "paid";
@@ -410,7 +411,7 @@ export function listPurchaseInvoices(
       projectIds,
       projectNames: projectIds.map((id) => projectById.get(id) ?? id),
       balanceMinor: row.document_status === "posted" ? Math.max(0, row.total_minor - row.paid_minor) : 0,
-      paymentStatus: deriveStatus(row.document_status, row.total_minor, row.paid_minor, row.due_date, row.payments_minor),
+      paymentStatus: derivePurchasePaymentStatus(row.document_status, row.total_minor, row.paid_minor, row.due_date, row.payments_minor),
     };
   });
 }
@@ -474,7 +475,7 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
     }),
     paidMinor,
     balanceMinor: header.invoice.documentStatus === "posted" ? Math.max(0, header.invoice.totalMinor - paidMinor) : 0,
-    paymentStatus: deriveStatus(header.invoice.documentStatus, header.invoice.totalMinor, paidMinor, header.invoice.dueDate, payments.reduce((sum, row) => sum + Number(row.allocated_minor), 0)),
+    paymentStatus: derivePurchasePaymentStatus(header.invoice.documentStatus, header.invoice.totalMinor, paidMinor, header.invoice.dueDate, payments.reduce((sum, row) => sum + Number(row.allocated_minor), 0)),
     payments: payments.map((row) => ({ id: row.id, paymentNumber: row.payment_number, date: row.date, reference: row.reference, allocatedMinor: row.allocated_minor })),
     journal: journal ? { id: journal.id, entryNumber: journal.entry_number } : null,
     reversalJournal: reversalJournal ? { id: reversalJournal.id, entryNumber: reversalJournal.entry_number } : null,

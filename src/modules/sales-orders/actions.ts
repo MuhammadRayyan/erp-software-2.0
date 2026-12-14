@@ -7,7 +7,7 @@ import { copyDocumentTemplate } from "@/modules/document-templates/template-serv
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { salesOrderInputSchema } from "./sales-order-input";
-import { createInvoiceFromSalesOrder, previewInvoiceFromSalesOrder, cancelSalesOrder, closeSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, type SalesOrderIntent } from "./sales-order-service";
+import { createInvoiceFromSalesOrder, previewInvoiceFromSalesOrder, cancelSalesOrder, closeSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, salesOrderStatus, type SalesOrderIntent } from "./sales-order-service";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
@@ -20,7 +20,7 @@ import {
 } from "@/modules/documents/engine/document-action-helpers";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
 import type { OrderInvoiceChoice } from "./order-invoicing";
-import { OrderInvoicingError } from "./order-invoicing-math";
+import { OrderInvoicingError } from "@/modules/documents/engine/order-invoicing-math";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 
 export type SalesOrderActionResult = { error?: string; fieldErrors?: Record<string, string[]> };
@@ -34,7 +34,7 @@ export async function saveSalesOrderAction(businessId: string, orderId: string |
     const { user } = await requireSavePermission(businessId, "sales", orderId, intent);
     const parsed = salesOrderInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the sales order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
-    wasIssued = Boolean(orderId && getSalesOrder(businessId, user.id, orderId)?.order.documentStatus !== "draft");
+    wasIssued = Boolean(orderId && salesOrderStatus(businessId, user.id, orderId) !== "draft");
     id = saveSalesOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The sales order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
   revalidateDocumentPaths(ordersPath(businessId), orderId, id);

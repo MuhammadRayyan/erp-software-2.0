@@ -1,7 +1,10 @@
 import "server-only";
 
 import type Database from "better-sqlite3";
+import { getBusinessDb } from "@/core/db/business";
+import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
+import { logDocumentActivity } from "@/modules/documents/engine/document-sql";
 import { proformaRequestAmounts, type ProformaRequestMode } from "./proforma-math";
 
 /**
@@ -20,35 +23,49 @@ import { proformaRequestAmounts, type ProformaRequestMode } from "./proforma-mat
 type Sqlite = Database.Database;
 
 export type ProformaSide = {
+  module: "sales" | "purchases";
+  entityType: "sales_proforma" | "purchase_proforma";
+  /** "pro forma invoice" / "supplier pro forma", in messages. */
+  noun: string;
   table: "sales_proformas" | "purchase_proformas";
   lineTable: "sales_proforma_lines" | "purchase_proforma_lines";
-  party: { table: "customers" | "suppliers"; column: "customer_id" | "supplier_id" };
-  order: { table: "sales_orders" | "purchase_orders"; column: "sales_order_id" | "purchase_order_id"; statusColumn: "document_status" | "status"; label: string };
+  lineParent: "proforma_id";
+  party: { table: "customers" | "suppliers"; column: "customer_id" | "supplier_id"; noun: "customer" | "supplier" };
+  /** `live`: the statuses in which the order can still be invoiced (a copy then goes through it). */
+  order: { table: "sales_orders" | "purchase_orders"; column: "sales_order_id" | "purchase_order_id"; statusColumn: "document_status" | "status"; label: string; live: readonly string[] };
   quote: { table: "sales_quotes" | "purchase_quotes"; column: "sales_quote_id" | "purchase_quote_id"; label: string };
-  invoice: { table: "sales_invoices" | "purchase_invoices"; column: "sales_invoice_id" | "purchase_invoice_id"; numberColumn: "invoice_number" | "internal_number" };
+  invoice: { table: "sales_invoices" | "purchase_invoices"; column: "sales_invoice_id" | "purchase_invoice_id"; numberColumn: "invoice_number" | "internal_number"; label: string };
   payment: { table: "receipts" | "supplier_payments"; column: "sales_proforma_id" | "purchase_proforma_id"; numberColumn: "receipt_number" | "payment_number" };
   /** Purchases: reverse-charge lines are self-assessed. */
   selfAssessable: boolean;
 };
 
 export const SALES_PROFORMA_SIDE: ProformaSide = {
+  module: "sales",
+  entityType: "sales_proforma",
+  noun: "pro forma invoice",
   table: "sales_proformas",
   lineTable: "sales_proforma_lines",
-  party: { table: "customers", column: "customer_id" },
-  order: { table: "sales_orders", column: "sales_order_id", statusColumn: "document_status", label: "sales order" },
+  lineParent: "proforma_id",
+  party: { table: "customers", column: "customer_id", noun: "customer" },
+  order: { table: "sales_orders", column: "sales_order_id", statusColumn: "document_status", label: "sales order", live: ["active", "completed"] },
   quote: { table: "sales_quotes", column: "sales_quote_id", label: "sales quote" },
-  invoice: { table: "sales_invoices", column: "sales_invoice_id", numberColumn: "invoice_number" },
+  invoice: { table: "sales_invoices", column: "sales_invoice_id", numberColumn: "invoice_number", label: "invoice" },
   payment: { table: "receipts", column: "sales_proforma_id", numberColumn: "receipt_number" },
   selfAssessable: false,
 };
 
 export const PURCHASE_PROFORMA_SIDE: ProformaSide = {
+  module: "purchases",
+  entityType: "purchase_proforma",
+  noun: "supplier pro forma",
   table: "purchase_proformas",
   lineTable: "purchase_proforma_lines",
-  party: { table: "suppliers", column: "supplier_id" },
-  order: { table: "purchase_orders", column: "purchase_order_id", statusColumn: "status", label: "purchase order" },
+  lineParent: "proforma_id",
+  party: { table: "suppliers", column: "supplier_id", noun: "supplier" },
+  order: { table: "purchase_orders", column: "purchase_order_id", statusColumn: "status", label: "purchase order", live: ["issued", "closed"] },
   quote: { table: "purchase_quotes", column: "purchase_quote_id", label: "purchase quote" },
-  invoice: { table: "purchase_invoices", column: "purchase_invoice_id", numberColumn: "internal_number" },
+  invoice: { table: "purchase_invoices", column: "purchase_invoice_id", numberColumn: "internal_number", label: "purchase invoice" },
   payment: { table: "supplier_payments", column: "purchase_proforma_id", numberColumn: "payment_number" },
   selfAssessable: true,
 };
@@ -70,7 +87,7 @@ export function assertProformaLinks(
     const order = sqlite.prepare(`SELECT order_number, ${side.party.column} AS party_id, ${side.order.statusColumn} AS status, currency_code FROM ${side.order.table} WHERE id = ?`)
       .get(input.orderId) as { order_number: string; party_id: string; status: string; currency_code: string } | undefined;
     if (!order) throw new Error(`Choose a ${side.order.label}.`);
-    if (order.party_id !== input.partyId) throw new Error(`${capitalize(side.order.label)} ${order.order_number} belongs to another ${side.party.table === "customers" ? "customer" : "supplier"}.`);
+    if (order.party_id !== input.partyId) throw new Error(`${capitalize(side.order.label)} ${order.order_number} belongs to another ${side.party.noun}.`);
     if (input.orderId !== current?.orderId && DEAD.includes(order.status)) throw new Error(`${capitalize(side.order.label)} ${order.order_number} is ${order.status}.`);
     if (input.currencyCode && order.currency_code !== input.currencyCode) throw new Error(`${capitalize(side.order.label)} ${order.order_number} is in ${order.currency_code}: use the same currency.`);
   }
@@ -78,9 +95,52 @@ export function assertProformaLinks(
     const quote = sqlite.prepare(`SELECT quote_number, ${side.party.column} AS party_id, document_status AS status FROM ${side.quote.table} WHERE id = ?`)
       .get(input.quoteId) as { quote_number: string; party_id: string; status: string } | undefined;
     if (!quote) throw new Error(`Choose a ${side.quote.label}.`);
-    if (quote.party_id !== input.partyId) throw new Error(`${capitalize(side.quote.label)} ${quote.quote_number} belongs to another ${side.party.table === "customers" ? "customer" : "supplier"}.`);
+    if (quote.party_id !== input.partyId) throw new Error(`${capitalize(side.quote.label)} ${quote.quote_number} belongs to another ${side.party.noun}.`);
     if (input.quoteId !== current?.quoteId && DEAD.includes(quote.status)) throw new Error(`${capitalize(side.quote.label)} ${quote.quote_number} is ${quote.status}.`);
   }
+}
+
+/** The order and quote a saved pro forma names now (a link it already has is kept even if since cancelled). */
+export function currentProformaLinks(sqlite: Sqlite, side: ProformaSide, proformaId: string | undefined) {
+  if (!proformaId) return undefined;
+  return sqlite.prepare(`SELECT ${side.order.column} AS orderId, ${side.quote.column} AS quoteId FROM ${side.table} WHERE id = ?`).get(proformaId) as
+    { orderId: string | null; quoteId: string | null } | undefined;
+}
+
+/** The request columns of a pro forma's header, from its form input (the amounts are worked out after the save). */
+export function proformaRequestHeader(data: Record<string, unknown>) {
+  return {
+    request_mode: (data.requestMode as string) || "full",
+    request_value: data.requestMode === "full" ? "" : String(data.requestValue ?? "").trim(),
+    request_includes_vat: data.requestMode === "amount" && data.requestIncludesVat ? 1 : 0,
+    show_full_value: data.showFullValue === false ? 0 : 1,
+  };
+}
+
+/** Whether the order a pro forma names can still be invoiced (the copy then goes through it). */
+export function isLiveOrderStatus(side: ProformaSide, status: string | null | undefined) {
+  return Boolean(status && side.order.live.includes(status));
+}
+
+/** The invoice dialog's amounts for a pro forma with no live order: its own value, nothing invoiced yet. */
+export function proformaOwnAmounts(proforma: { subtotalMinor: number; taxMinor: number; totalMinor: number }) {
+  const full = { net: proforma.subtotalMinor, vat: proforma.taxMinor, total: proforma.totalMinor };
+  const none = { net: 0, vat: 0, total: 0 };
+  return { ordered: full, invoiced: none, inDraft: none, remaining: full };
+}
+
+/** An invoiced pro forma without a live invoice (marked by hand, or its invoice voided) is open again. */
+export function reopenProforma(businessId: string, userId: string, side: ProformaSide, proformaId: string) {
+  assertMutationPermission(businessId, userId, side.module, "edit");
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const row = sqlite.prepare(`SELECT p.proforma_number, p.document_status, i.${side.invoice.numberColumn} AS invoice_number, i.document_status AS invoice_status
+    FROM ${side.table} p LEFT JOIN ${side.invoice.table} i ON i.id = p.${side.invoice.column} WHERE p.id = ?`).get(proformaId) as
+    { proforma_number: string; document_status: string; invoice_number: string | null; invoice_status: string | null } | undefined;
+  if (!row) throw new Error(`${capitalize(side.noun)} not found.`);
+  if (row.document_status !== "invoiced") throw new Error(`Only an invoiced ${side.noun} can be reopened.`);
+  if (row.invoice_number && row.invoice_status !== "void") throw new Error(`It was copied to ${side.invoice.label} ${row.invoice_number}: void or delete that invoice to reopen it.`);
+  sqlite.prepare(`UPDATE ${side.table} SET document_status = 'sent', ${side.invoice.column} = NULL, updated_at = ? WHERE id = ?`).run(new Date().toISOString(), proformaId);
+  logDocumentActivity(businessId, "reopen", { userId, action: "updated", entityType: side.entityType, entityId: proformaId, entityNumber: row.proforma_number, summary: `Reopened ${side.noun} ${row.proforma_number}`, sqlite });
 }
 
 /** Works out and stores what the pro forma asks for (inside its save, after its lines and totals are written). */

@@ -22,7 +22,7 @@ export function purchaseProformaFormOptions(businessId: string, userId: string, 
     taxes.find((tax) => tax.rateBasisPoints === 500 && tax.vatCategory === "standard")?.id ??
     taxes[0]?.id ??
     "";
-  const orders = listPurchaseOrders(businessId, userId)
+  const orders = listPurchaseOrders(businessId, userId, { withInvoicing: false })
     .filter((order) => ["draft", "pending_approval", "issued", "closed"].includes(order.status) || order.id === keep.orderId)
     .map((order) => ({ id: order.id, number: order.order_number, partyId: order.supplier_id, date: order.date }));
   const quotes = listPurchaseQuotes(businessId, userId, { onlyLatest: true })

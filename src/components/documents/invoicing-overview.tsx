@@ -1,4 +1,4 @@
-import type { AmountBreakdown } from "./order-invoicing-math";
+import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
 
 type Amounts = { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown };
 
@@ -62,18 +62,12 @@ export function InvoicingOverview({
               {cell(row.value.net)}{cell(row.value.vat)}{cell(row.value.total)}
             </tr>
           ))}
-          {thisInvoice !== undefined && thisInvoice !== null && (
+          {thisInvoice !== undefined && (
             <tr className="border-t border-border font-semibold">
               <th scope="row" className="py-1.5 text-left">This invoice</th>
-              {thisInvoice === "pending"
-                ? <td colSpan={3} className="py-1.5 pl-3 text-right text-muted-foreground">…</td>
+              {thisInvoice === null || thisInvoice === "pending"
+                ? <td colSpan={3} className="py-1.5 pl-3 text-right text-muted-foreground">{thisInvoice === null ? "—" : "…"}</td>
                 : <>{cell(thisInvoice.net)}{cell(thisInvoice.vat)}{cell(thisInvoice.total)}</>}
-            </tr>
-          )}
-          {thisInvoice === null && (
-            <tr className="border-t border-border font-semibold">
-              <th scope="row" className="py-1.5 text-left">This invoice</th>
-              <td colSpan={3} className="py-1.5 pl-3 text-right text-muted-foreground">—</td>
             </tr>
           )}
           {payments && (

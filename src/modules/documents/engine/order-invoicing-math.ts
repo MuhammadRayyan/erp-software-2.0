@@ -14,7 +14,7 @@
  *  - Remaining: the order less both, so a draft is never invoiced twice.
  *  - Extra work on a linked invoice counts towards the order like any line.
  */
-import { calculateDiscount, multiplyMoneyByQuantity } from "@/modules/accounting/calculations/money";
+import { calculateDiscount, minorToInput, multiplyMoneyByQuantity } from "@/modules/accounting/calculations/money";
 import { allocateByLargestRemainder } from "@/modules/accounting/calculations/category-vat";
 import { priceDocumentLines, type DiscountType } from "@/modules/accounting/calculations/document-pricing";
 
@@ -131,12 +131,6 @@ export function parsePositiveNumber(value: string): number | null {
   return Number.isFinite(number) && number > 0 ? number : null;
 }
 
-function formatMinor(minor: number, minorUnit: number) {
-  if (minorUnit === 0) return String(minor);
-  const scale = 10 ** minorUnit;
-  return `${Math.floor(minor / scale)}.${String(minor % scale).padStart(minorUnit, "0")}`;
-}
-
 function parseMinor(value: string, minorUnit: number) {
   const number = Number(String(value ?? "").trim());
   return Number.isFinite(number) && number > 0 ? Math.round(number * 10 ** minorUnit) : 0;
@@ -188,7 +182,7 @@ type PricedChoice = { quantityMicros: number; unitPriceMinor: number; discountVa
  */
 function priceLine(line: OrderLineForInvoicing, share: number, targetMinor: number, minorUnit: number): PricedChoice | null {
   const fixedDiscountMinor = line.discountType === "fixed" ? parseMinor(line.discountValue, minorUnit) : 0;
-  const discountValue = line.discountType === "fixed" ? formatMinor(Math.round(fixedDiscountMinor * share), minorUnit) : line.discountValue;
+  const discountValue = line.discountType === "fixed" ? minorToInput(Math.round(fixedDiscountMinor * share), minorUnit) : line.discountValue;
   const baseOf = (choice: PricedChoice) => lineBaseMinor(choice.quantityMicros, choice.unitPriceMinor, line.discountType, choice.discountValue, minorUnit);
 
   const scaledQuantity = Math.round(line.quantityMicros * share);
@@ -261,7 +255,7 @@ export function planOrderInvoice(
   const bases = orderLines.map((line) => lineBaseMinor(line.quantityMicros, line.unitPriceMinor, line.discountType, line.discountValue, minorUnit));
   const baseTotal = bases.reduce((sum, base) => sum + base, 0);
   const documentDiscount = options.documentDiscount.type === "fixed"
-    ? { type: "fixed" as const, value: formatMinor(Math.round(parseMinor(options.documentDiscount.value, minorUnit) * share), minorUnit) }
+    ? { type: "fixed" as const, value: minorToInput(Math.round(parseMinor(options.documentDiscount.value, minorUnit) * share), minorUnit) }
     : options.documentDiscount;
 
   // Shared over what is left on each line when that is known and covers the invoice

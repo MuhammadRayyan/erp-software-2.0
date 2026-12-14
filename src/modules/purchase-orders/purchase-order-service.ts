@@ -1,5 +1,6 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
+import { derivePurchasePaymentStatus, type PurchaseInvoiceStatus } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { purchaseOrderLines, purchaseOrders, suppliers } from "@/core/db/business-schema";
@@ -9,7 +10,6 @@ import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoic
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
-import { getBusinessTodayIso } from "@/core/format";
 import {
   cancelTradeDocument,
   closeTradeDocument,
@@ -87,8 +87,9 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
         INNER JOIN purchase_order_lines pol ON pol.id = grl.purchase_order_line_id
         INNER JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id
         WHERE pol.purchase_order_id = ?`).all(orderId) as ReceivedLine[];
-      const detach = sqlite.prepare("UPDATE goods_receipt_lines SET purchase_order_line_id = NULL WHERE id = ?");
-      for (const line of received) detach.run(line.id);
+      if (received.length) {
+        sqlite.prepare("UPDATE goods_receipt_lines SET purchase_order_line_id = NULL WHERE purchase_order_line_id IN (SELECT id FROM purchase_order_lines WHERE purchase_order_id = ?)").run(orderId);
+      }
       return received;
     },
     reattach(sqlite, orderId, detached) {
@@ -126,7 +127,8 @@ export const purchaseOrderDocument: TradeDocumentConfig = {
 export function listPurchaseOrders(
   businessId: string,
   userId: string,
-  filters?: { supplierId?: string; from?: string; to?: string }
+  /** `withInvoicing: false` for pickers that show only the number (skips working out each order's billing). */
+  filters?: { supplierId?: string; from?: string; to?: string; withInvoicing?: boolean }
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const { whereClause, params } = buildDocumentListWhere("po", { ...filters, partyId: filters?.supplierId }, { party: "supplier_id", date: "date" });
@@ -146,8 +148,13 @@ export function listPurchaseOrders(
       created_by: string; created_at: string; updated_at: string; issued_at: string | null;
       closed_at: string | null; cancelled_at: string | null; invoice_count: number; project_id: string | null; project_ids: string | null;
   }[];
-  const statuses = listPurchaseOrderBillingStatuses(sqlite, rows.filter((row) => row.invoice_count > 0).map((row) => row.id));
+  const statuses = filters?.withInvoicing === false ? new Map() : listPurchaseOrderBillingStatuses(sqlite, rows.filter((row) => row.invoice_count > 0).map((row) => row.id));
   return withProjectNames(sqlite, rows.map((row) => ({ ...row, invoicing_status: statuses.get(row.id) ?? ("not_invoiced" as const) })));
+}
+
+/** Just the order's status (saves need nothing more). */
+export function purchaseOrderStatus(businessId: string, userId: string, orderId: string) {
+  return (getBusinessDb(businessId, userId).sqlite.prepare("SELECT status FROM purchase_orders WHERE id = ?").get(orderId) as { status: string } | undefined)?.status;
 }
 
 export function getPurchaseOrder(businessId: string, userId: string, orderId: string) {
@@ -173,11 +180,8 @@ export function getPurchaseOrder(businessId: string, userId: string, orderId: st
       ...bill,
       balance_minor: bill.document_status === "posted" ? Math.max(0, bill.total_minor - bill.paid_minor - bill.debited_minor) : null,
       // Cancelled by debit notes for its full amount: it no longer counts towards the order (as in order-invoicing).
-      payment_status: bill.document_status !== "posted" ? null
-        : bill.total_minor > 0 && bill.debit_noted_minor >= bill.total_minor ? "debited"
-        : bill.paid_minor + bill.debited_minor >= bill.total_minor ? "paid"
-        : bill.due_date < getBusinessTodayIso() ? "overdue"
-        : bill.paid_minor > 0 ? "partially_paid" : "unpaid",
+      payment_status: bill.document_status === "posted" && bill.total_minor > 0 && bill.debit_noted_minor >= bill.total_minor ? "debited"
+        : derivePurchasePaymentStatus(bill.document_status as PurchaseInvoiceStatus, bill.total_minor, bill.paid_minor + bill.debited_minor, bill.due_date, bill.paid_minor),
     }));
   const receivedRows = context.sqlite.prepare(`SELECT grl.purchase_order_line_id AS line_id, SUM(grl.quantity_micros) AS received_micros FROM goods_receipt_lines grl INNER JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id AND gr.document_status = 'posted' WHERE gr.purchase_order_id = ? GROUP BY grl.purchase_order_line_id`).all(orderId) as { line_id: string; received_micros: number }[];
   const receivedByLine = new Map(receivedRows.map((row) => [row.line_id, row.received_micros]));

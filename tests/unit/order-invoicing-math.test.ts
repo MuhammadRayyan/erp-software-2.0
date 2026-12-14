@@ -10,7 +10,7 @@ import {
   OrderInvoicingError,
   type InvoiceForOrder,
   type OrderLineForInvoicing,
-} from "../../src/modules/sales-orders/order-invoicing-math";
+} from "../../src/modules/documents/engine/order-invoicing-math";
 
 const Q = 10_000; // one unit of quantity (4 decimals)
 const AED = { minorUnit: 2, amountsIncludeTax: false, documentDiscount: { type: "none" as const, value: "0" } };

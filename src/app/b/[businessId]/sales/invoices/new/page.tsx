@@ -23,7 +23,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessDb } from "@/core/db/business";
-import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
+import { defaultInvoiceLineAccountId, withLineAccount } from "@/modules/documents/engine/document-action-helpers";
 
 import { getBusinessTodayIso } from "@/core/format";
 import { addDaysIso } from "@/core/dates";
@@ -48,7 +48,7 @@ export default async function NewInvoicePage({
   const sourceQuote = query.quoteId ? getSalesQuote(businessId, user.id, query.quoteId) : null;
   const sourceOrder = query.orderId ? getSalesOrder(businessId, user.id, query.orderId) : null;
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
-  const orders = listSalesOrders(businessId, user.id, { onlyLatest: true });
+  const orders = listSalesOrders(businessId, user.id, { onlyLatest: true, withInvoicing: false });
 
   const customers = listCustomers(businessId, user.id);
   const salesAccounts = getSalesAccountOptions(businessId, user.id);
@@ -117,7 +117,8 @@ export default async function NewInvoicePage({
   const defaultSalesAccount = defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "sales", formDefaults.defaultSalesAccountId);
 
   // From an order: what is left of each line, linked to it (the whole order when nothing is invoiced yet).
-  const orderPart = sourceOrder && (sourceOrder.order.documentStatus === "active" || sourceOrder.order.documentStatus === "completed")
+  const orderInvoiceable = sourceOrder && (sourceOrder.order.documentStatus === "active" || sourceOrder.order.documentStatus === "completed");
+  const orderPart = orderInvoiceable
     ? (() => {
         try {
           return orderInvoiceLinesInput(getBusinessDb(businessId, user.id).sqlite, sourceOrder, { mode: "remaining" });
@@ -127,10 +128,9 @@ export default async function NewInvoicePage({
       })()
     : null;
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
-  const orderInvoiceable = sourceOrder && (sourceOrder.order.documentStatus === "active" || sourceOrder.order.documentStatus === "completed");
   // Once nothing is left on the order, the invoice starts with an empty line for work above it, not the whole order again.
   const lines = orderPart
-    ? orderPart.lines.map((line) => ({ ...line, salesAccountId: defaultSalesAccount }))
+    ? withLineAccount(orderPart.lines, "salesAccountId", defaultSalesAccount)
     : orderInvoiceable
     ? [{ itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none" as const, discountValue: "0", salesAccountId: defaultSalesAccount, taxCodeId: defaultTaxCode.id, projectId: "" }]
     : sourceLines.length

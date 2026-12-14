@@ -131,8 +131,7 @@ export function AccountManager({
     ],
     [businessId, currency],
   );
-  const { dropdown, orderColumns } = useColumns({ storageKey: "chart-of-accounts", businessId, columns });
-  const shownColumns = orderColumns(columns);
+  const { dropdown, shownColumns } = useColumns({ storageKey: "chart-of-accounts", businessId, columns });
 
   return (
     <>

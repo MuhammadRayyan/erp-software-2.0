@@ -19,8 +19,8 @@ import {
   previewPurchaseOrderBillAction,
 } from "./actions";
 import type { PurchaseOrderStatus } from "./purchase-order-service";
-import { ConvertOrderDialog } from "@/modules/sales-orders/convert-order-dialog";
-import type { AmountBreakdown } from "@/modules/sales-orders/order-invoicing-math";
+import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
+import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
 
 export function PurchaseOrderViewActions({
   businessId, orderId, orderNumber, status, inventoryEnabled, hasReceivableItems, emailDefaults, linkedInvoice, invoicing,

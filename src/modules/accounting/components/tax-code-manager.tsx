@@ -105,8 +105,7 @@ export function TaxCodeManager({
     { id: "purchaseTaxAccount", header: "Purchase tax account", className: "text-muted-foreground", cell: (code) => assetAccounts.find((item) => item.id === code.purchaseTaxAccountId)?.name ?? "Not required" },
     { id: "status", header: "Status", cell: (code) => <Badge tone={code.isActive ? "success" : "neutral"}>{code.isActive ? "Active" : "Inactive"}</Badge> },
   ], [assetAccounts, liabilityAccounts]);
-  const { dropdown, orderColumns } = useColumns({ storageKey: "tax-codes", businessId, columns });
-  const shownColumns = orderColumns(columns);
+  const { dropdown, shownColumns } = useColumns({ storageKey: "tax-codes", businessId, columns });
 
   return (
     <>

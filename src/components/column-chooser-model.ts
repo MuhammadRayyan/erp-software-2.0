@@ -109,22 +109,7 @@ export function savedOrderOf(saved: SavedColumnChoices | undefined): string[] | 
 export function resolveColumnOrder(defaultOrder: readonly string[], saved: readonly string[] | undefined): string[] {
   if (!saved?.length) return [...defaultOrder];
   const known = new Set(defaultOrder);
-  const result = saved.filter((id, index) => known.has(id) && saved.indexOf(id) === index);
-  const placed = new Set(result);
-  defaultOrder.forEach((id, index) => {
-    if (placed.has(id)) return;
-    let at = 0;
-    for (let previous = index - 1; previous >= 0; previous -= 1) {
-      const position = result.indexOf(defaultOrder[previous]);
-      if (position !== -1) {
-        at = position + 1;
-        break;
-      }
-    }
-    result.splice(at, 0, id);
-    placed.add(id);
-  });
-  return result;
+  return insertMissingAfterPredecessor(saved.filter((id, index) => known.has(id) && saved.indexOf(id) === index), defaultOrder);
 }
 
 /**
@@ -134,21 +119,28 @@ export function resolveColumnOrder(defaultOrder: readonly string[], saved: reado
  * column they followed, so they are not forgotten.
  */
 export function mergeSavedOrder(previous: readonly string[] | undefined, next: readonly string[]): string[] {
-  const result = [...next];
-  if (!previous?.length) return result;
-  const present = new Set(next);
-  previous.forEach((id, index) => {
-    if (present.has(id)) return;
+  if (!previous?.length) return [...next];
+  return insertMissingAfterPredecessor([...next], previous);
+}
+
+/**
+ * Adds each id of `sequence` that `result` lacks right after the nearest id
+ * before it in `sequence` that `result` has (at the start when none is).
+ */
+function insertMissingAfterPredecessor(result: string[], sequence: readonly string[]): string[] {
+  const placed = new Set(result);
+  sequence.forEach((id, index) => {
+    if (placed.has(id)) return;
     let at = 0;
     for (let before = index - 1; before >= 0; before -= 1) {
-      const position = result.indexOf(previous[before]);
+      const position = result.indexOf(sequence[before]);
       if (position !== -1) {
         at = position + 1;
         break;
       }
     }
     result.splice(at, 0, id);
-    present.add(id);
+    placed.add(id);
   });
   return result;
 }

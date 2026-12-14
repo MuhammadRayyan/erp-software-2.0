@@ -271,7 +271,7 @@ export default async function PurchaseQuoteViewPage({
         </dl>
 
       </article>
-      <LinkedProformas businessId={businessId} basePath="/purchases/proformas" rows={listPurchaseProformasFor(businessId, user.id, "quote", quoteId)} />
+      <LinkedProformas businessId={businessId} side="purchases" rows={listPurchaseProformasFor(businessId, user.id, "quote", quoteId)} />
       </DocumentViewLayout>
     </div>
   );

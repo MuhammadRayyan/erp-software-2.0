@@ -8,9 +8,9 @@ import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { purchaseOrderInputSchema } from "./purchase-order-input";
-import { cancelPurchaseOrder, closePurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, previewBillFromPurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
+import { cancelPurchaseOrder, closePurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, purchaseOrderStatus, previewBillFromPurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
 import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
-import { OrderInvoicingError } from "@/modules/sales-orders/order-invoicing-math";
+import { OrderInvoicingError } from "@/modules/documents/engine/order-invoicing-math";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
@@ -37,12 +37,11 @@ export async function savePurchaseOrderAction(businessId: string, orderId: strin
     userId = user.id;
     const parsed = purchaseOrderInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the purchase order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
-    const before = orderId ? getPurchaseOrder(businessId, user.id, orderId)?.order.status : undefined;
+    const before = orderId ? purchaseOrderStatus(businessId, user.id, orderId) : undefined;
     wasIssued = before === "issued" || before === "closed";
     id = savePurchaseOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The purchase order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
-  const saved = getPurchaseOrder(businessId, userId, id);
-  const status = saved?.order.status;
+  const status = purchaseOrderStatus(businessId, userId, id);
   // Editing an issued or closed order saves changes; it is not issued again.
   const notice =
     status === "pending_approval"

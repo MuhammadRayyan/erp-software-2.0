@@ -24,7 +24,7 @@ import { cn } from "@/lib/cn";
 
 export type { ColumnChooserMeta } from "@/components/column-chooser-model";
 
-/** A column of a plain (non-TanStack) list table, for `useColumns` + `orderColumns`. */
+/** A column of a plain (non-TanStack) list table, for `useColumns` and its `shownColumns`. */
 export type PlainColumn<T> = {
   id: string;
   header: string;
@@ -229,7 +229,7 @@ function ColumnChooser({ entries, visibility, isDefault, onToggle, onReorder, on
  *
  * Pass `columnVisibility` and `columnOrder` into the TanStack table state and
  * render `dropdown` in the toolbar. Plain (non-TanStack) tables can use
- * `orderColumns` to get their visible column definitions in order.
+ * `shownColumns`: their visible column definitions, in order.
  */
 export function useColumns<TColumn extends ChooserColumnDef>({
   storageKey,
@@ -286,23 +286,20 @@ export function useColumns<TColumn extends ChooserColumnDef>({
 
   const reset = useCallback(() => save({}), [save]);
 
-  /** For plain tables: the given column definitions, visible ones only, in the chosen order. */
-  const orderColumns = useCallback(
-    <T extends ChooserColumnDef>(defs: readonly T[]) => {
-      const position = new Map(columnOrder.map((id, index) => [id, index]));
-      return defs
-        .filter((def) => columnVisibility[columnIdOf(def) ?? ""] !== false)
-        .map((def, index) => ({ def, index, at: position.get(columnIdOf(def) ?? "") ?? index }))
-        .sort((a, b) => a.at - b.at || a.index - b.index)
-        .map(({ def }) => def);
-    },
-    [columnOrder, columnVisibility],
-  );
+  /** For plain tables: the visible column definitions, in the chosen order. */
+  const shownColumns = useMemo(() => {
+    const position = new Map(columnOrder.map((id, index) => [id, index]));
+    return columns
+      .filter((def) => columnVisibility[columnIdOf(def) ?? ""] !== false)
+      .map((def, index) => ({ def, index, at: position.get(columnIdOf(def) ?? "") ?? index }))
+      .sort((a, b) => a.at - b.at || a.index - b.index)
+      .map(({ def }) => def);
+  }, [columns, columnOrder, columnVisibility]);
 
   const dropdown =
     orderedEntries.length > 1 ? (
       <ColumnChooser entries={orderedEntries} visibility={columnVisibility} isDefault={isDefault} onToggle={toggle} onReorder={reorder} onReset={reset} />
     ) : null;
 
-  return { columnVisibility, columnOrder, dropdown, orderColumns, toggle, reorder, reset };
+  return { columnVisibility, columnOrder, dropdown, shownColumns };
 }

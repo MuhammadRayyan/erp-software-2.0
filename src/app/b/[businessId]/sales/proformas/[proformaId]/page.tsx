@@ -30,7 +30,7 @@ export default async function SalesProformaViewPage({
   const currency = proforma.currencyCode;
   const b = `/b/${businessId}`;
   const viewBundle = getDocumentViewData(businessId, user.id, access.business.name, access.business.currency, "sales-proforma", proformaId);
-  const basis = salesProformaInvoicingBasis(businessId, user.id, proformaId)!;
+  const basis = salesProformaInvoicingBasis(businessId, user.id, record);
   const choice = proformaInvoiceChoice(proforma);
   const askedLabel = proformaRequestLabel({ mode: proforma.requestMode, value: proforma.requestValue });
   const stillToReceive = Math.max(0, proforma.requestTotalMinor - links.paidMinor);
@@ -41,7 +41,7 @@ export default async function SalesProformaViewPage({
     { currencyCode: currency, documentNumber: proforma.proformaNumber, documentDate: proforma.proformaDate, dueDate: proforma.expiryDate ?? "-", partyName: customer.name, totalMinor: proforma.requestTotalMinor },
     customer.email ?? "",
   );
-  const emailDefaults = buildDocumentEmailDefaults(emailContext, customer.email ?? "", { businessId, userId: user.id });
+  const emailDefaults = buildDocumentEmailDefaults(emailContext, customer.email ?? "", { businessId, userId: user.id, templateType: "sales-proforma" });
 
   return (
     <div className="page-container">

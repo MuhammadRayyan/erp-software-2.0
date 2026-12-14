@@ -47,7 +47,7 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
   const accounts = getExpenseAccountOptions(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter((code) => code.vatCategory && ["purchases", "both"].includes(code.direction));
   // Orders it can be linked to: issued or closed ones, and the one it is already linked to.
-  const orders = listPurchaseOrders(businessId, user.id).filter((order) => order.status === "issued" || order.status === "closed" || order.id === record.invoice.purchaseOrderId);
+  const orders = listPurchaseOrders(businessId, user.id, { withInvoicing: false }).filter((order) => order.status === "issued" || order.status === "closed" || order.id === record.invoice.purchaseOrderId);
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
   const currencySettings = getCurrencySettings(businessId, user.id);

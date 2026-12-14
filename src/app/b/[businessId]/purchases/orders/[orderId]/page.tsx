@@ -24,7 +24,7 @@ import { getDocumentViewData } from "@/modules/document-templates/document-data-
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
 import { listPurchaseProformasFor } from "@/modules/purchase-proformas/proforma-service";
-import { InvoicingOverview } from "@/modules/sales-orders/invoicing-overview";
+import { InvoicingOverview } from "@/components/documents/invoicing-overview";
 
 export default async function PurchaseOrderViewPage({
   params,
@@ -344,7 +344,7 @@ export default async function PurchaseOrderViewPage({
           )}
         </section>
       </article>
-      <LinkedProformas businessId={businessId} basePath="/purchases/proformas" rows={listPurchaseProformasFor(businessId, user.id, "order", orderId)} />
+      <LinkedProformas businessId={businessId} side="purchases" rows={listPurchaseProformasFor(businessId, user.id, "order", orderId)} />
       </DocumentViewLayout>
     </div>
   );

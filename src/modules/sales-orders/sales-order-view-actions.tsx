@@ -20,8 +20,8 @@ import {
   makeSalesOrderRevisionCurrentAction,
 } from "./actions";
 import type { SalesOrderStatus } from "./sales-order-service";
-import { ConvertOrderDialog } from "./convert-order-dialog";
-import type { AmountBreakdown } from "./order-invoicing-math";
+import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
+import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
 
 export function SalesOrderViewActions({
   businessId, orderId, orderNumber, documentStatus, inventoryEnabled, hasDeliverableItems, emailDefaults, linkedInvoice, invoicing,

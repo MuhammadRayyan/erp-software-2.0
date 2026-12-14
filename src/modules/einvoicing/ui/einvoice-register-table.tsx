@@ -58,8 +58,7 @@ export function EInvoiceRegisterTable({
       { id: "details", header: "Details", className: "max-w-md text-sm text-muted-foreground", cell: (row) => row.issue ?? "—" },
     ];
   }, [businessId, today]);
-  const { dropdown, orderColumns } = useColumns({ storageKey: "einvoice-register", businessId, serverSnapshot, columns });
-  const shownColumns = orderColumns(columns);
+  const { dropdown, shownColumns } = useColumns({ storageKey: "einvoice-register", businessId, serverSnapshot, columns });
 
   return (
     <>

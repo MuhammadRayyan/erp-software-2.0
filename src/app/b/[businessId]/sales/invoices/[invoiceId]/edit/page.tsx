@@ -44,7 +44,7 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
-  const orders = listSalesOrders(businessId, user.id, { onlyLatest: true });
+  const orders = listSalesOrders(businessId, user.id, { onlyLatest: true, withInvoicing: false });
   const currencySettings = getCurrencySettings(businessId, user.id);
   const documentMinorUnit = currencySettings.currencies.find((entry) => entry.code === record.invoice.currencyCode)?.minor_unit ?? 2;
   const customFields = listCustomFieldDefinitions(businessId, user.id, "sales_invoice").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }));
