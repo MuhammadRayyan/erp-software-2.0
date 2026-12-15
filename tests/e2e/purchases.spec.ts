@@ -33,6 +33,6 @@ test.describe('Purchases Module', () => {
     await page.getByRole('link', { name: 'New Purchase Order' }).first().click();
     await expect(page.getByRole('heading', { name: 'New Purchase Order' })).toBeVisible();
     
-    await expect(page.getByLabel(/supplier/i)).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Supplier" })).toBeVisible();
   });
 });

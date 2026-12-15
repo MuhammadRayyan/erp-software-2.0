@@ -113,7 +113,7 @@ export function StockDocumentViewActions({
           </Button>
         )}
         <Button permission={"export"} asChild variant="secondary">
-          <a href={pdfHref} target="_blank" rel="noreferrer"><Download className="size-4" /> Download PDF</a>
+          <a href={pdfHref} target="_blank" rel="noreferrer"><Download className="size-4" /> PDF</a>
         </Button>
         {hasMoreActions && (
           <DropdownMenu>

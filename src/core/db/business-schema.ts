@@ -1,7 +1,7 @@
 import "server-only";
 
 import { sql } from "drizzle-orm";
-import { check, index, integer, primaryKey, real, sqliteTable, text, unique, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, real, sqliteTable, text, unique, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { accountSubtypes, accountTypes } from "./account-types";
 
 export { accountSubtypes, accountTypes };
@@ -255,6 +255,18 @@ export const accountingSettings = sqliteTable("business_accounting_settings", {
   purchaseOrderDraftPrefix: text("purchase_order_draft_prefix").notNull().default("DRAFT-PO-"),
   purchaseOrderDraftNextNumber: integer("purchase_order_draft_next_number").notNull().default(1),
   purchaseOrderDraftPadding: integer("purchase_order_draft_padding").notNull().default(4),
+  salesProformaPrefix: text("sales_proforma_prefix").notNull().default("PF-"),
+  salesProformaNextNumber: integer("sales_proforma_next_number").notNull().default(1),
+  salesProformaPadding: integer("sales_proforma_padding").notNull().default(4),
+  salesProformaDraftPrefix: text("sales_proforma_draft_prefix").notNull().default("DRAFT-PF-"),
+  salesProformaDraftNextNumber: integer("sales_proforma_draft_next_number").notNull().default(1),
+  salesProformaDraftPadding: integer("sales_proforma_draft_padding").notNull().default(4),
+  purchaseProformaPrefix: text("purchase_proforma_prefix").notNull().default("PPF-"),
+  purchaseProformaNextNumber: integer("purchase_proforma_next_number").notNull().default(1),
+  purchaseProformaPadding: integer("purchase_proforma_padding").notNull().default(4),
+  purchaseProformaDraftPrefix: text("purchase_proforma_draft_prefix").notNull().default("DRAFT-PPF-"),
+  purchaseProformaDraftNextNumber: integer("purchase_proforma_draft_next_number").notNull().default(1),
+  purchaseProformaDraftPadding: integer("purchase_proforma_draft_padding").notNull().default(4),
   projectPrefix: text("project_prefix").notNull().default("PRJ-"),
   projectNextNumber: integer("project_next_number").notNull().default(1),
   projectPadding: integer("project_padding").notNull().default(4),
@@ -600,6 +612,7 @@ export const salesInvoices = sqliteTable(
     index("sales_invoice_customer_status_idx").on(table.customerId, table.documentStatus),
     index("sales_invoice_currency_idx").on(table.currencyCode, table.documentStatus),
     index("sales_invoices_quote_idx").on(table.quoteId).where(sql`${table.quoteId} IS NOT NULL`),
+    index("sales_invoices_sales_order_idx").on(table.salesOrderId).where(sql`${table.salesOrderId} IS NOT NULL`),
     index("sales_invoices_replaces_idx").on(table.replacesInvoiceId).where(sql`${table.replacesInvoiceId} IS NOT NULL`),
   ],
 );
@@ -722,6 +735,8 @@ export const receipts = sqliteTable(
     documentStatus: text("document_status", { enum: ["draft", "pending_approval", "posted", "void"] })
       .notNull()
       .default("posted"),
+    /** The pro forma invoice this money was asked for with (an advance; for finding it, no effect on the accounts). */
+    salesProformaId: text("sales_proforma_id").references((): AnySQLiteColumn => salesProformas.id),
     createdBy: text("created_by").notNull(),
     createdAt: text("created_at").notNull(),
     postedAt: text("posted_at"),
@@ -737,6 +752,7 @@ export const receipts = sqliteTable(
     index("receipt_date_idx").on(table.date),
     index("receipt_status_date_idx").on(table.documentStatus, table.date),
     index("receipt_currency_idx").on(table.currencyCode, table.documentStatus),
+    index("receipt_sales_proforma_idx").on(table.salesProformaId),
   ],
 );
 
@@ -809,6 +825,8 @@ export const purchaseOrders = sqliteTable(
     supersededFromStatus: text("superseded_from_status"),
     /** Revision that was current when this revision was created (restored when this draft is deleted). */
     previousRevisionId: text("previous_revision_id"),
+    /** Closed because its bills cover it in full (reopens if they no longer do); 0 when closed by hand. */
+    closedByInvoicing: integer("closed_by_invoicing", { mode: "boolean" }).notNull().default(false),
   },
   (table) => [
     uniqueIndex("purchase_orders_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
@@ -1009,6 +1027,8 @@ export const supplierPayments = sqliteTable(
   
     /** Draft reference held before posting (D1). */
     draftNumber: text("draft_number"),
+    /** The supplier's pro forma invoice this payment was made against (an advance; for finding it, no effect on the accounts). */
+    purchaseProformaId: text("purchase_proforma_id").references((): AnySQLiteColumn => purchaseProformas.id),
   },
   (table) => [
     uniqueIndex("supplier_payments_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
@@ -1017,6 +1037,7 @@ export const supplierPayments = sqliteTable(
     index("supplier_payment_date_idx").on(table.date),
     index("supplier_payment_status_date_idx").on(table.documentStatus, table.date),
     index("supplier_payment_currency_idx").on(table.currencyCode, table.documentStatus),
+    index("supplier_payment_purchase_proforma_idx").on(table.purchaseProformaId),
   ],
 );
 
@@ -1209,6 +1230,8 @@ export const deliveryNotes = sqliteTable(
     deliveryNumber: text("delivery_number").notNull(),
     customerId: text("customer_id").notNull().references(() => customers.id),
     salesInvoiceId: text("sales_invoice_id").references(() => salesInvoices.id),
+    /** The sales order the goods were shipped against, when made from the order itself. */
+    salesOrderId: text("sales_order_id"),
     date: text("date").notNull(),
     locationId: text("location_id").notNull().references(() => inventoryLocations.id),
     reference: text("reference"),
@@ -1225,6 +1248,7 @@ export const deliveryNotes = sqliteTable(
     unique("delivery_note_number_idx").on(table.deliveryNumber),
     index("delivery_note_customer_idx").on(table.customerId),
     index("delivery_note_invoice_idx").on(table.salesInvoiceId),
+    index("delivery_note_sales_order_idx").on(table.salesOrderId).where(sql`${table.salesOrderId} IS NOT NULL`),
     index("delivery_note_status_date_idx").on(table.documentStatus, table.date),
   ],
 );
@@ -2067,6 +2091,10 @@ export const customFieldEntityTypes = [
   "purchase_invoice_line",
   "sales_credit_note_line",
   "debit_note_line",
+  "sales_proforma",
+  "purchase_proforma",
+  "sales_proforma_line",
+  "purchase_proforma_line",
 ] as const;
 export const customFieldFieldTypes = ["text", "number", "date", "select", "checkbox"] as const;
 export const customFieldDefinitions = sqliteTable(
@@ -2116,7 +2144,9 @@ export const sentEmailRelatedEntityTypes = [
   "statement",
   "sales_quote",
   "sales_order",
-  "purchase_quote"
+  "purchase_quote",
+  "sales_proforma",
+  "purchase_proforma"
 ] as const;
 export type SentEmailRelatedEntityType = (typeof sentEmailRelatedEntityTypes)[number];
 
@@ -2326,6 +2356,8 @@ export const salesOrders = sqliteTable(
     supersededFromStatus: text("superseded_from_status"),
     /** Revision that was current when this revision was created (restored when this draft is deleted). */
     previousRevisionId: text("previous_revision_id"),
+    /** Completed because its invoices cover it in full (reopens if they no longer do); 0 when closed by hand. */
+    completedByInvoicing: integer("completed_by_invoicing", { mode: "boolean" }).notNull().default(false),
   },
   (table) => [
     uniqueIndex("sales_orders_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
@@ -2413,6 +2445,7 @@ export const debitNotes = sqliteTable(
     uniqueIndex("debit_notes_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
     uniqueIndex("debit_note_number_idx").on(table.debitNoteNumber),
     index("debit_note_supplier_idx").on(table.supplierId),
+    index("debit_note_invoice_idx").on(table.purchaseInvoiceId),
     index("debit_note_project_idx").on(table.projectId),
     index("debit_note_status_date_idx").on(table.documentStatus, table.debitNoteDate),
   ],
@@ -3055,4 +3088,130 @@ export const fxRevaluationLines = sqliteTable(
     index("fx_revaluation_line_source_idx").on(table.sourceType, table.sourceId),
     check("fx_revaluation_line_kind", sql`${table.kind} IN ('receivable', 'customer_credit', 'payable', 'supplier_credit', 'bank')`),
   ],
+);
+
+/**
+ * Pro forma invoices (v77): a document asking for money before the tax
+ * invoice, e.g. a 40% advance on an order. Not a tax invoice and never posted:
+ * it changes nothing in the accounts, and its links to an order, a quote and
+ * the invoice it was copied to are for reference. Money paid against it is an
+ * ordinary advance receipt (supplier payment) that names it.
+ */
+const proformaHeaderColumns = () => ({
+  id: text("id").primaryKey(),
+  proformaNumber: text("proforma_number").notNull(),
+  /** Draft reference while the document is a draft; kept after it is issued. */
+  draftNumber: text("draft_number"),
+  projectId: text("project_id").references(() => projects.id),
+  proformaDate: text("proforma_date").notNull(),
+  /** Valid until (optional). */
+  expiryDate: text("expiry_date"),
+  reference: text("reference"),
+  subject: text("subject"),
+  documentStatus: text("document_status", { enum: ["draft", "sent", "invoiced", "cancelled"] }).notNull().default("draft"),
+  /** What is asked for: the full value, a percentage of it, or an amount (with or without VAT). */
+  requestMode: text("request_mode", { enum: ["full", "percentage", "amount"] }).notNull().default("full"),
+  requestValue: text("request_value").notNull().default(""),
+  requestIncludesVat: integer("request_includes_vat", { mode: "boolean" }).notNull().default(false),
+  /** Print the full value above the amount asked for (else the amount asked for alone). */
+  showFullValue: integer("show_full_value", { mode: "boolean" }).notNull().default(true),
+  requestSubtotalMinor: integer("request_subtotal_minor").notNull().default(0),
+  requestTaxMinor: integer("request_tax_minor").notNull().default(0),
+  requestTotalMinor: integer("request_total_minor").notNull().default(0),
+  amountsIncludeTax: integer("amounts_include_tax", { mode: "boolean" }).notNull().default(false),
+  ...documentDiscountHeaderColumns(),
+  subtotalMinor: integer("subtotal_minor").notNull(),
+  taxMinor: integer("tax_minor").notNull(),
+  totalMinor: integer("total_minor").notNull(),
+  currencyCode: text("currency_code").notNull().default("AED").references(() => currencies.code),
+  exchangeRateToBase: text("exchange_rate_to_base").notNull().default("1"),
+  exchangeRateDate: text("exchange_rate_date").notNull(),
+  exchangeRateSource: text("exchange_rate_source").notNull().default("Base"),
+  baseSubtotalMinor: integer("base_subtotal_minor").notNull(),
+  baseTaxMinor: integer("base_tax_minor").notNull(),
+  baseTotalMinor: integer("base_total_minor").notNull(),
+  notes: text("notes"),
+  terms: text("terms"),
+  createdBy: text("created_by").notNull(),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  ...documentSectionColumns(),
+});
+
+const proformaLineColumns = () => ({
+  id: text("id").primaryKey(),
+  description: text("description").notNull(),
+  quantityMicros: integer("quantity_micros").notNull(),
+  unitPriceMinor: integer("unit_price_minor").notNull(),
+  discountType: text("discount_type", { enum: ["none", "percentage", "fixed"] }).notNull().default("none"),
+  discountValue: text("discount_value").notNull().default("0"),
+  taxCodeId: text("tax_code_id").notNull().references(() => taxCodes.id),
+  projectId: text("project_id").references(() => projects.id),
+  itemId: text("item_id").references(() => inventoryItems.id),
+  netAmountMinor: integer("net_amount_minor").notNull(),
+  ...documentDiscountLineColumns(),
+  taxAmountMinor: integer("tax_amount_minor").notNull(),
+  grossAmountMinor: integer("gross_amount_minor").notNull(),
+  position: integer("position").notNull(),
+  unitId: text("unit_id").references(() => unitsOfMeasure.id),
+});
+
+export const salesProformas = sqliteTable(
+  "sales_proformas",
+  {
+    ...proformaHeaderColumns(),
+    customerId: text("customer_id").notNull().references(() => customers.id),
+    salesOrderId: text("sales_order_id").references(() => salesOrders.id),
+    salesQuoteId: text("sales_quote_id").references(() => salesQuotes.id),
+    /** The invoice it was copied to. */
+    salesInvoiceId: text("sales_invoice_id").references(() => salesInvoices.id),
+  },
+  (table) => [
+    uniqueIndex("sales_proformas_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
+    uniqueIndex("sales_proforma_number_idx").on(table.proformaNumber),
+    index("sales_proforma_customer_idx").on(table.customerId),
+    index("sales_proforma_order_idx").on(table.salesOrderId),
+    index("sales_proforma_quote_idx").on(table.salesQuoteId),
+    index("sales_proforma_invoice_idx").on(table.salesInvoiceId),
+    index("sales_proforma_status_date_idx").on(table.documentStatus, table.proformaDate),
+  ],
+);
+
+export const salesProformaLines = sqliteTable(
+  "sales_proforma_lines",
+  {
+    ...proformaLineColumns(),
+    proformaId: text("proforma_id").notNull().references(() => salesProformas.id, { onDelete: "cascade" }),
+  },
+  (table) => [index("sales_proforma_lines_proforma_idx").on(table.proformaId)],
+);
+
+export const purchaseProformas = sqliteTable(
+  "purchase_proformas",
+  {
+    ...proformaHeaderColumns(),
+    supplierId: text("supplier_id").notNull().references(() => suppliers.id),
+    purchaseOrderId: text("purchase_order_id").references(() => purchaseOrders.id),
+    purchaseQuoteId: text("purchase_quote_id").references(() => purchaseQuotes.id),
+    /** The supplier's invoice it was copied to. */
+    purchaseInvoiceId: text("purchase_invoice_id").references(() => purchaseInvoices.id),
+  },
+  (table) => [
+    uniqueIndex("purchase_proformas_draft_number_idx").on(table.draftNumber).where(sql`${table.draftNumber} IS NOT NULL`),
+    uniqueIndex("purchase_proforma_number_idx").on(table.proformaNumber),
+    index("purchase_proforma_supplier_idx").on(table.supplierId),
+    index("purchase_proforma_order_idx").on(table.purchaseOrderId),
+    index("purchase_proforma_quote_idx").on(table.purchaseQuoteId),
+    index("purchase_proforma_invoice_idx").on(table.purchaseInvoiceId),
+    index("purchase_proforma_status_date_idx").on(table.documentStatus, table.proformaDate),
+  ],
+);
+
+export const purchaseProformaLines = sqliteTable(
+  "purchase_proforma_lines",
+  {
+    ...proformaLineColumns(),
+    proformaId: text("proforma_id").notNull().references(() => purchaseProformas.id, { onDelete: "cascade" }),
+  },
+  (table) => [index("purchase_proforma_lines_proforma_idx").on(table.proformaId)],
 );

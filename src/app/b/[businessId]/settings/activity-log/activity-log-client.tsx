@@ -73,12 +73,14 @@ const ENTITY_TYPE_OPTIONS = [
   { value: "sales_invoice", label: "Sales invoices", description: "Sales" },
   { value: "sales_quote", label: "Sales quotes", description: "Sales" },
   { value: "sales_order", label: "Sales orders", description: "Sales" },
+  { value: "sales_proforma", label: "Pro forma invoices", description: "Sales" },
   { value: "sales_credit_note", label: "Credit notes", description: "Sales" },
   { value: "receipt", label: "Receipts", description: "Sales" },
   { value: "customer", label: "Customers", description: "Sales" },
   { value: "purchase_invoice", label: "Purchase invoices", description: "Purchases" },
   { value: "purchase_quote", label: "Purchase quotes", description: "Purchases" },
   { value: "purchase_order", label: "Purchase orders", description: "Purchases" },
+  { value: "purchase_proforma", label: "Supplier pro formas", description: "Purchases" },
   { value: "debit_note", label: "Debit notes", description: "Purchases" },
   { value: "supplier_payment", label: "Supplier payments", description: "Purchases" },
   { value: "supplier", label: "Suppliers", description: "Purchases" },
@@ -133,6 +135,8 @@ function getEntityLink(businessId: string, entityType: string, entityId: string 
       return `/b/${businessId}/sales/quotes/${entityId}`;
     case "sales_order":
       return `/b/${businessId}/sales/orders/${entityId}`;
+    case "sales_proforma":
+      return `/b/${businessId}/sales/proformas/${entityId}`;
     case "sales_credit_note":
       return `/b/${businessId}/sales/credit-notes/${entityId}`;
     case "purchase_invoice":
@@ -141,6 +145,8 @@ function getEntityLink(businessId: string, entityType: string, entityId: string 
       return `/b/${businessId}/purchases/quotes/${entityId}`;
     case "purchase_order":
       return `/b/${businessId}/purchases/orders/${entityId}`;
+    case "purchase_proforma":
+      return `/b/${businessId}/purchases/proformas/${entityId}`;
     case "supplier_payment":
       return `/b/${businessId}/purchases/payments/${entityId}`;
     case "debit_note":
@@ -191,6 +197,8 @@ function getEntityDisplayName(entityType: string) {
       return "Sales quote";
     case "sales_order":
       return "Sales order";
+    case "sales_proforma":
+      return "Pro forma invoice";
     case "sales_credit_note":
       return "Credit note";
     case "purchase_invoice":
@@ -199,6 +207,8 @@ function getEntityDisplayName(entityType: string) {
       return "Purchase quote";
     case "purchase_order":
       return "Purchase order";
+    case "purchase_proforma":
+      return "Supplier pro forma";
     case "supplier_payment":
       return "Supplier payment";
     case "debit_note":

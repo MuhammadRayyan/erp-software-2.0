@@ -50,19 +50,19 @@ export function EInvoiceHeaderBadge({ panel }: { panel: EInvoicePanelData }) {
   );
 }
 
+/**
+ * A one-line notice only when the e-invoice went wrong (rejected, not sent,
+ * overdue). Missing data or a hold show on the E-invoice tab and its badge.
+ */
 export function EInvoiceAttentionNotice({ panel }: { panel: EInvoicePanelData }) {
   const doc = panel.document;
   if (!eInvoiceVisible(panel) || !doc || !attention(doc)) return null;
-  const errors = doc.readiness.filter((issue) => issue.severity === "error").length;
-  const message = doc.status === "NeedsData"
-    ? `The e-invoice is missing information (${errors || 1} item${errors === 1 ? "" : "s"} to fix).`
-    : doc.status === "Rejected" ? "The e-invoice was rejected."
+  if (doc.status === "NeedsData" || doc.status === "Held") return null;
+  const message = doc.status === "Rejected" ? "The e-invoice was rejected."
     : doc.status === "Failed" ? "The e-invoice could not be sent."
-    : doc.status === "Held" ? "The e-invoice is on hold."
     : `The e-invoice is overdue: it had to be reported by ${formatDate(doc.reportDueDate)}.`;
-  const tone = doc.status === "NeedsData" || doc.status === "Held" ? "warning" : "danger";
   return (
-    <Callout tone={tone} icon={AlertTriangle} role="status" className="no-print mb-4">
+    <Callout tone="danger" icon={AlertTriangle} role="status" className="no-print mb-4">
       {message}{" "}
       <Link href={`?tab=${EINVOICE_TAB}`} scroll={false} className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline">
         Review <ChevronRight className="size-3.5" aria-hidden />

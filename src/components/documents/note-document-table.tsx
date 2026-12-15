@@ -118,28 +118,6 @@ export function NoteDocumentTable({
     return Array.from(choices, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [allRows]);
 
-  const columnLabels = useMemo(() => {
-    const labels: Record<string, string> = {};
-    if (config.invoice) labels[config.invoice.columnId] = config.invoice.label;
-    if (config.referenceColumnId) labels[config.referenceColumnId] = "Reference";
-    labels[ids.total] = "Total";
-    labels[ids.status] = "Status";
-    if (eInvoiceStatuses) labels.eInvoiceStatus = "E-invoice";
-    return labels;
-  }, [config.invoice, config.referenceColumnId, ids.total, ids.status, eInvoiceStatuses]);
-  const initialColumns = useMemo(
-    () => Object.fromEntries(Object.keys(columnLabels).map((id) => [id, true])),
-    [columnLabels],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: config.storageKey,
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: columnLabels,
-  });
-
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return allRows.filter(
@@ -159,6 +137,7 @@ export function NoteDocumentTable({
         id: ids.number,
         accessorKey: "number",
         header: config.numberHeader,
+        enableHiding: false,
         cell: ({ row }: any) => (
           <Link href={`${listHref}/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
             {row.original.number}
@@ -293,6 +272,8 @@ export function NoteDocumentTable({
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: rows,
@@ -300,7 +281,8 @@ export function NoteDocumentTable({
     state: {
       sorting,
       pagination,
-      columnVisibility: colVisibility,
+      columnVisibility,
+      columnOrder,
     },
     onSortingChange,
   });

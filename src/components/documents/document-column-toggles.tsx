@@ -1,11 +1,11 @@
 "use client";
 
 import { Controller, type Control, type FieldValues, type Path } from "react-hook-form";
-import { SlidersHorizontal } from "lucide-react";
+import { Columns3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import type { ComboboxOption } from "@/components/ui/combobox";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
 import { DocumentDiscountField } from "./document-discount-field";
 import { Select } from "@/components/ui/select";
@@ -43,16 +43,12 @@ export function LineColumnsMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="secondary" size="sm" className="h-7 gap-1.5 text-xs">
-          <SlidersHorizontal className="size-3.5 text-muted-foreground" />
+          <Columns3 className="size-3.5 text-muted-foreground" />
           <span>Line columns</span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52 p-2">
-        <DropdownMenuLabel className="px-1.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Visible line columns
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <div className="space-y-2 px-1.5 py-1.5">
+      <DropdownMenuContent align="end" className="w-52 p-1">
+        <div className="space-y-2 px-2 py-1.5">
           {option("Line number", showLineNumber, onShowLineNumberChange)}
           {option("Description", showDescription, onShowDescriptionChange)}
           {option("Discount", showDiscounts, onShowDiscountsChange)}
@@ -73,6 +69,8 @@ export interface DocumentPricingOptionsProps<TFieldValues extends FieldValues = 
   showDocumentDiscount?: boolean;
   /** The document's currency (a compact DocumentCurrencyFields), first in the box. */
   currency?: React.ReactNode;
+  /** The document's own pricing fields, last in the box (after the discount on total). */
+  extra?: React.ReactNode;
   className?: string;
 }
 
@@ -88,6 +86,7 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
   showAmountsIncludeTaxToggle = false,
   showDocumentDiscount = false,
   currency,
+  extra,
   className,
 }: DocumentPricingOptionsProps<TFieldValues>) {
   const formControl = control as unknown as Control<FieldValues> | undefined;
@@ -112,6 +111,7 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
         />
       ) : null}
       {showDocumentDiscount && formControl ? <DocumentDiscountField control={formControl} /> : null}
+      {extra}
     </div>
   );
 }

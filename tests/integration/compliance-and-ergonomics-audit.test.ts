@@ -21,7 +21,7 @@ const { createCustomer, updateCustomer } = await import("../../src/modules/custo
 const { createSupplier, listSuppliers } = await import("../../src/modules/suppliers/supplier-service");
 const { saveSalesQuote, getSalesQuote } = await import("../../src/modules/sales-quotes/quote-service");
 const { saveSalesOrder, getSalesOrder, deleteSalesOrder } = await import("../../src/modules/sales-orders/sales-order-service");
-const { savePurchaseQuote, getPurchaseQuote } = await import("../../src/modules/purchase-quotes/purchase-quote-service");
+const { savePurchaseQuote, getPurchaseQuote, cancelPurchaseQuote } = await import("../../src/modules/purchase-quotes/purchase-quote-service");
 const { savePurchaseOrder, getPurchaseOrder, deletePurchaseOrder } = await import("../../src/modules/purchase-orders/purchase-order-service");
 const { createInvoice, getInvoice, deleteInvoice, voidInvoice, updateInvoice, duplicateInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { savePurchaseInvoice, getPurchaseInvoice, deletePurchaseInvoice, voidPurchaseInvoice, duplicatePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
@@ -91,7 +91,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     assert.equal(quoteRestored?.quote.documentStatus, "sent", "Quote should revert to sent after order deletion");
   });
 
-  await suite.test("2. Reversible Lifecycle: Sales Invoice deletion reverts Order from completed back to active", () => {
+  await suite.test("2. Reversible Lifecycle: a draft invoice does not complete its order; deleting it frees the amount", () => {
     const customerId = createCustomer(businessId, adminId, {
       name: "Invoice Client LLC",
       email: "inv@client.ae",
@@ -120,16 +120,18 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       lines: [{ description: "Design", quantity: "2", unitPrice: "500.00", salesAccountId: incomeAccount, taxCodeId: vatCode }],
     }, "draft");
 
-    // Order should have transitioned to "completed"
-    const orderCompleted = getSalesOrder(businessId, adminId, orderId);
-    assert.equal(orderCompleted?.order.documentStatus, "completed");
+    // A draft does not complete the order (v75); it holds the amount back.
+    const orderWithDraft = getSalesOrder(businessId, adminId, orderId);
+    assert.equal(orderWithDraft?.order.documentStatus, "active");
+    assert.equal(orderWithDraft?.invoicing.remainingMinor, 0);
 
     // Delete the draft sales invoice
     deleteInvoice(businessId, adminId, invoiceId);
 
     // Order should be restored to "active"
     const orderRestored = getSalesOrder(businessId, adminId, orderId);
-    assert.equal(orderRestored?.order.documentStatus, "active", "Sales order should revert to active after draft invoice deletion");
+    assert.equal(orderRestored?.order.documentStatus, "active", "Sales order stays active after draft invoice deletion");
+    assert.equal(orderRestored?.invoicing.remainingMinor, orderRestored?.order.subtotalMinor);
   });
 
   await suite.test("3. Reversible Lifecycle: Purchase Order deletion reverts Purchase Quote from accepted back to sent", () => {
@@ -205,7 +207,7 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     assert.equal(poRestored?.order.status, "issued", "Purchase order should revert to issued after draft bill deletion");
   });
 
-  await suite.test("5. Purchase Invoice rejects billing an explicitly closed or cancelled Purchase Order", () => {
+  await suite.test("5. Purchase Invoice bills a closed Purchase Order above its amount, never a cancelled one", () => {
     const supplierId = createSupplier(businessId, adminId, {
       name: "Closed PO Supplier LLC",
       email: "closedpo@vendor.ae",
@@ -218,23 +220,29 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
       lines: [{ description: "Items", quantity: "1", unitPrice: "100.00", taxCodeId: vatCode }],
     }, "issue");
 
-    // Explicitly close the order
+    // Explicitly close the order: it can still be billed (work above the order, as in Manager) and stays linked.
     context.db.update(purchaseOrders).set({ status: "closed" }).where(eq(purchaseOrders.id, poId)).run();
+    const billInput = (number: string, orderId: string) => ({
+      supplierId,
+      purchaseOrderId: orderId,
+      supplierInvoiceNumber: number,
+      invoiceDate: "2026-11-02",
+      dueDate: "2026-12-02",
+      amountsIncludeTax: false,
+      lines: [{ description: "Items", quantity: "1", unitPrice: "100.00", expenseAccountId: expenseAccount, taxCodeId: vatCode }],
+    });
+    const billId = savePurchaseInvoice(businessId, adminId, billInput("BILL-CLOSED-TEST", poId), "draft");
+    assert.equal(getPurchaseInvoice(businessId, adminId, billId)?.invoice.purchaseOrderId, poId);
 
-    assert.throws(
-      () => {
-        savePurchaseInvoice(businessId, adminId, {
-          supplierId,
-          purchaseOrderId: poId,
-          supplierInvoiceNumber: "BILL-CLOSED-TEST",
-          invoiceDate: "2026-11-02",
-          dueDate: "2026-12-02",
-          amountsIncludeTax: false,
-          lines: [{ description: "Items", quantity: "1", unitPrice: "100.00", expenseAccountId: expenseAccount, taxCodeId: vatCode }],
-        }, "draft");
-      },
-      /Cannot create an invoice for a closed or cancelled purchase order/
-    );
+    // A cancelled order is never billed.
+    const cancelledId = savePurchaseOrder(businessId, adminId, {
+      supplierId,
+      date: "2026-11-01",
+      amountsIncludeTax: false,
+      lines: [{ description: "Items", quantity: "1", unitPrice: "100.00", taxCodeId: vatCode }],
+    }, "issue");
+    context.db.update(purchaseOrders).set({ status: "cancelled" }).where(eq(purchaseOrders.id, cancelledId)).run();
+    assert.throws(() => savePurchaseInvoice(businessId, adminId, billInput("BILL-CANCELLED-TEST", cancelledId), "draft"), /is cancelled/);
   });
 
   await suite.test("6. Legal Entity Snapshotting (UAE VAT Article 59): Invoices preserve historical legal details", () => {
@@ -598,19 +606,15 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const sqAccepted = getSalesQuote(businessId, adminId, sqId);
     assert.equal(sqAccepted?.quote.documentStatus, "accepted", "Quote should automatically transition to accepted when order is created");
 
-    // Creating another order for the accepted quote must throw
-    assert.throws(
-      () => {
-        saveSalesOrder(businessId, adminId, {
-          customerId: custId,
-          salesQuoteId: sqId,
-          date: "2026-11-03",
-          amountsIncludeTax: false,
-          lines: [{ description: "Duplicate Order", quantity: "1", unitPrice: "300.00", taxCodeId: vatCode }],
-        }, "draft");
-      },
-      /Cannot create a sales order for an accepted or cancelled sales quote/
-    );
+    // A sales quote can take a further order (another LPO, v75); a cancelled quote can't.
+    const secondOrder = saveSalesOrder(businessId, adminId, {
+      customerId: custId,
+      salesQuoteId: sqId,
+      date: "2026-11-03",
+      amountsIncludeTax: false,
+      lines: [{ description: "Second Order", quantity: "1", unitPrice: "300.00", taxCodeId: vatCode }],
+    }, "draft");
+    assert.equal(getSalesOrder(businessId, adminId, secondOrder)?.order.salesQuoteId, sqId);
 
     // Purchase Quote -> Purchase Order
     const suppId = createSupplier(businessId, adminId, {
@@ -637,17 +641,34 @@ test("Compliance, Legal Entity Snapshotting & Document Lifecycle Reversals", asy
     const pqAccepted = getPurchaseQuote(businessId, adminId, pqId);
     assert.equal(pqAccepted?.quote.documentStatus, "accepted", "Purchase quote should automatically transition to accepted when PO is created");
 
+    // A supplier's quote can be ordered in parts: an accepted quote takes another order.
+    const second = savePurchaseOrder(businessId, adminId, {
+      supplierId: suppId,
+      purchaseQuoteId: pqId,
+      date: "2026-11-03",
+      amountsIncludeTax: false,
+      lines: [{ description: "Second batch", quantity: "2", unitPrice: "150.00", taxCodeId: vatCode }],
+    }, "draft");
+    assert.ok(second);
+    assert.equal(getPurchaseQuote(businessId, adminId, pqId)?.linkedOrders.length, 2);
+
+    // A cancelled quote takes none.
+    const cancelledQuote = savePurchaseQuote(businessId, adminId, {
+      supplierId: suppId,
+      date: "2026-11-01",
+      amountsIncludeTax: false,
+      lines: [{ description: "PQ Line", quantity: "2", unitPrice: "150.00", taxCodeId: vatCode }],
+    }, "issue");
+    cancelPurchaseQuote(businessId, adminId, cancelledQuote);
     assert.throws(
-      () => {
-        savePurchaseOrder(businessId, adminId, {
-          supplierId: suppId,
-          purchaseQuoteId: pqId,
-          date: "2026-11-03",
-          amountsIncludeTax: false,
-          lines: [{ description: "Duplicate PO", quantity: "2", unitPrice: "150.00", taxCodeId: vatCode }],
-        }, "draft");
-      },
-      /Cannot create a purchase order for an accepted or cancelled purchase quote/
+      () => savePurchaseOrder(businessId, adminId, {
+        supplierId: suppId,
+        purchaseQuoteId: cancelledQuote,
+        date: "2026-11-03",
+        amountsIncludeTax: false,
+        lines: [{ description: "Duplicate PO", quantity: "2", unitPrice: "150.00", taxCodeId: vatCode }],
+      }, "draft"),
+      /Cannot create a purchase order for a cancelled purchase quote/
     );
   });
 

@@ -33,6 +33,8 @@ export type InvoiceRow = {
   currencyMinorUnit: number;
   documentStatus: DocumentStatus;
   paymentStatus: PaymentStatus | null;
+  orderId?: string | null;
+  orderNumber?: string | null;
   projectIds: string[];
   projectNames: string[];
 };
@@ -64,6 +66,7 @@ const CONFIG: InvoiceListTableConfig = {
   columns: {
     number: { id: "invoiceNumber", header: "Invoice" },
     party: { id: "customerName", header: "Customer" },
+    order: { id: "orderNumber", header: "Order", label: "Order", csvHeader: "Sales Order", basePath: "/sales/orders" },
     date: { id: "invoiceDate", header: "Invoice date" },
     due: { id: "dueDate", header: "Due date", label: "Due date" },
     total: { id: "totalMinor", header: "Total" },
@@ -134,6 +137,8 @@ export function InvoiceTable({
         currencyMinorUnit: invoice.currencyMinorUnit,
         documentStatus: invoice.documentStatus,
         paymentStatus: invoice.paymentStatus,
+        orderId: invoice.orderId,
+        orderNumber: invoice.orderNumber,
         customValues: customValues[invoice.id],
       })),
     [invoices, customValues],

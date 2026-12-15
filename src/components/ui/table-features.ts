@@ -1,4 +1,5 @@
 import {
+  columnOrderingFeature,
   columnVisibilityFeature,
   createPaginatedRowModel,
   createSortedRowModel,
@@ -21,6 +22,7 @@ export const serverListTableFeatures = tableFeatures({
   rowPaginationFeature,
   rowSelectionFeature,
   columnVisibilityFeature,
+  columnOrderingFeature,
   sortFns,
 });
 
@@ -30,6 +32,7 @@ export const clientListTableFeatures = tableFeatures({
   rowPaginationFeature,
   rowSelectionFeature,
   columnVisibilityFeature,
+  columnOrderingFeature,
   sortedRowModel: createSortedRowModel(),
   paginatedRowModel: createPaginatedRowModel(),
   sortFns,

@@ -37,8 +37,8 @@ function hasBaseCurrencyActivity(sqlite: Database.Database) {
 
 function updateBaseCurrencyFacts(sqlite: Database.Database, fromCode: string, toCode: string) {
   const documentTables = [
-    "sales_invoices", "sales_credit_notes", "sales_quotes", "purchase_orders", "purchase_invoices",
-    "purchase_quotes", "debit_notes", "receipts", "supplier_payments",
+    "sales_invoices", "sales_credit_notes", "sales_quotes", "sales_orders", "sales_proformas", "purchase_orders", "purchase_invoices",
+    "purchase_quotes", "purchase_proformas", "debit_notes", "receipts", "supplier_payments",
   ];
   for (const table of documentTables) {
     if (!sqliteTableExists(sqlite, table)) continue;

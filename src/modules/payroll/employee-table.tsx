@@ -30,14 +30,6 @@ interface EmployeeTableProps {
   onToggleActive: (employee: EmployeeRecord) => void;
 }
 
-const columnLabels: Record<string, string> = {
-  designation: "Job title & department",
-  joiningDate: "Joining date",
-  basicSalaryMinor: "Basic salary",
-  totalStandard: "Total standard pay",
-  isActive: "Status",
-};
-
 export function EmployeeTable({
   businessId,
   employees,
@@ -59,25 +51,6 @@ export function EmployeeTable({
     resetFilters,
     buildPagination,
   } = useUrlListState({ defaultSort: "name", defaultDir: "asc" });
-
-  const initialColumns = useMemo(
-    () => ({
-      designation: true,
-      joiningDate: true,
-      basicSalaryMinor: true,
-      totalStandard: true,
-      isActive: true,
-    }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "payroll-employees",
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: columnLabels,
-  });
 
   const filteredRows = useMemo(() => {
     return employees.filter((emp) => {
@@ -101,6 +74,7 @@ export function EmployeeTable({
     {
       accessorKey: "name",
       header: "Employee",
+      enableHiding: false,
       meta: { wrap: true },
       cell: ({ row }: any) => {
         const emp = row.original;
@@ -228,6 +202,8 @@ export function EmployeeTable({
 
   const { pagination, paginationInfo } = buildPagination(filteredRows.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "payroll-employees", businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: filteredRows,
@@ -235,7 +211,8 @@ export function EmployeeTable({
     state: {
       sorting,
       pagination,
-      columnVisibility: colVisibility,
+      columnVisibility,
+      columnOrder,
     },
     onSortingChange,
   });

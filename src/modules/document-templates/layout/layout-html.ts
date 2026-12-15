@@ -142,7 +142,8 @@ const documentTitle: BlockRenderer = (props, ctx) => {
   const size = props.size === "small" ? 16 : props.size === "large" ? 28 : 22;
   const color = props.color === "text" ? "#111827" : accent(ctx);
   const text = str(props.text).trim() || ctx.variant.title;
-  return `<div class="l-title" style="text-align:${align(props.align)};font-size:${size}px;color:${color}">${escapeHtml(text)}</div>`;
+  const note = ctx.data.titleNote ? `<div style="text-align:${align(props.align)};font-size:11px;color:#6b7280;margin-top:2px">${escapeHtml(ctx.data.titleNote)}</div>` : "";
+  return `<div class="l-title" style="text-align:${align(props.align)};font-size:${size}px;color:${color}">${escapeHtml(text)}</div>${note}`;
 };
 
 const documentDetails: BlockRenderer = (props, ctx) => {
@@ -153,6 +154,7 @@ const documentDetails: BlockRenderer = (props, ctx) => {
     [str(props.dateLabel, "Date"), data.invoiceDate],
     ...(data.revisedDate ? ([[str(props.revisedLabel, "Revised"), data.revisedDate]] as [string, string][]) : []),
     ...(due ? ([[str(props.dueLabel, "Due date"), due]] as [string, string][]) : []),
+    ...((data.references ?? []).map((entry) => [entry.label, entry.value]) as [string, string][]),
     ...(bool(props.showSellerTrn, false) && data.sellerTrn ? ([["TRN", data.sellerTrn]] as [string, string][]) : []),
   ];
   return `<div style="display:flex;justify-content:${align(props.align) === "right" ? "flex-end" : align(props.align) === "center" ? "center" : "flex-start"}"><div>${labelRows(rows, props.labelStyle)}</div></div>`;
@@ -243,10 +245,13 @@ const lineItems: BlockRenderer = (props, ctx) => {
 function totalRows(props: Record<string, unknown>, ctx: LayoutContext): [string, string, boolean][] {
   const { data, variant } = ctx;
   const rows: [string, string | undefined, boolean][] = [
-    [str(props.subtotalLabel).trim() || "Subtotal", data.subtotal, false],
-    ...(data.discount ? ([[data.discountLabel || "Discount", `-${data.discount}`, false], ["Taxable amount", data.taxableAmount, false]] as [string, string, boolean][]) : []),
-    ...(variant.showTax ? ([[str(props.taxLabel).trim() || "VAT", data.tax, false]] as [string, string, boolean][]) : []),
-    [str(props.totalLabel).trim() || variant.totalLabel, data.total, true],
+    ...(data.onlyExtraTotals ? [] : ([
+      [str(props.subtotalLabel).trim() || "Subtotal", data.subtotal, false],
+      ...(data.discount ? ([[data.discountLabel || "Discount", `-${data.discount}`, false], ["Taxable amount", data.taxableAmount, false]] as [string, string, boolean][]) : []),
+      ...(variant.showTax ? ([[str(props.taxLabel).trim() || "VAT", data.tax, false]] as [string, string, boolean][]) : []),
+      [str(props.totalLabel).trim() || variant.totalLabel, data.total, true],
+    ] as [string, string | undefined, boolean][])),
+    ...(data.extraTotals ?? []).map((row) => [row.label, row.value, Boolean(row.strong)] as [string, string, boolean]),
   ];
   return rows.filter((row): row is [string, string, boolean] => Boolean(row[1]));
 }

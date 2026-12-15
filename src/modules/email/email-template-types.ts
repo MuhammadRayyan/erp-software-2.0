@@ -25,6 +25,11 @@ export const SUPPORTED_TEMPLATE_TYPES: { type: string; name: string; description
     description: "Order confirmation sent upon sales order approval.",
   },
   {
+    type: "sales-proforma",
+    name: "Pro Forma Invoice",
+    description: "Sent to a customer asking for payment (an advance) before the tax invoice.",
+  },
+  {
     type: "sales-credit-note",
     name: "Credit Note",
     description: "Sent to a customer with a credit note.",
@@ -43,6 +48,11 @@ export const SUPPORTED_TEMPLATE_TYPES: { type: string; name: string; description
     type: "purchase-order",
     name: "Purchase Order",
     description: "Official purchase order issued to vendors and suppliers.",
+  },
+  {
+    type: "purchase-proforma",
+    name: "Supplier Pro Forma",
+    description: "Sent to a supplier with their pro forma as recorded (for example with an advance payment).",
   },
   {
     type: "debit-note",
@@ -99,6 +109,14 @@ Your sales order {{document_number}} has been received and confirmed for a total
 
 We will keep you updated on dispatch and fulfillment progress.`,
   },
+  "sales-proforma": {
+    subject: "Pro Forma Invoice {{document_number}} from {{business_name}}",
+    body: `Hello {{customer_name}},
+
+Please find our pro forma invoice {{document_number}} attached, for the amount of {{total_amount}}.
+
+This is not a tax invoice: the tax invoice follows once payment is received or the supply is made.`,
+  },
   "sales-credit-note": {
     subject: "Credit Note {{document_number}} from {{business_name}}",
     body: `Hello {{customer_name}},
@@ -112,6 +130,14 @@ Let us know if you have any questions.`,
     body: `Hello {{customer_name}},
 
 Please find our quote request {{document_number}} attached. We would appreciate your best price and delivery time.`,
+  },
+  "purchase-proforma": {
+    subject: "Your pro forma {{document_number}} - {{business_name}}",
+    body: `Hello {{customer_name}},
+
+Please find attached your pro forma {{document_number}} for {{total_amount}}, as recorded by us.
+
+Let us know if anything needs correcting.`,
   },
   "debit-note": {
     subject: "Debit Note {{document_number}} from {{business_name}}",

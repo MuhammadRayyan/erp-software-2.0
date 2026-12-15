@@ -1,0 +1,79 @@
+import { PageHeader } from "@/components/page-header";
+import { Breadcrumbs } from "@/components/breadcrumbs";
+import { NoticeToast } from "@/components/notice-toast";
+import { requireModule } from "@/core/permissions/require-module";
+import { getBusinessTodayIso } from "@/core/format";
+import { orderLinesFromQuote } from "@/modules/documents/engine/document-prefill";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { defaultTermsSections } from "@/modules/document-sections/terms-options";
+import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { getDocumentFormExtras } from "@/modules/documents/document-form-extras";
+import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
+import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
+import { PurchaseProformaForm } from "@/modules/purchase-proformas/proforma-form";
+import { purchaseProformaFormOptions } from "@/modules/purchase-proformas/proforma-page-data";
+
+export default async function NewPurchaseProformaPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ businessId: string }>;
+  searchParams: Promise<{ supplierId?: string; projectId?: string; orderId?: string; quoteId?: string; notice?: string; fresh?: string }>;
+}) {
+  const { businessId } = await params;
+  const query = await searchParams;
+  const { user, access } = await requireModule(businessId, "purchases");
+  // Made from an order (its lines and customer PO no.) or a quote (its lines).
+  const order = query.orderId ? getPurchaseOrder(businessId, user.id, query.orderId) : null;
+  const quote = !order && query.quoteId ? getPurchaseQuote(businessId, user.id, query.quoteId) : null;
+  const source = order ? order.order : quote ? quote.quote : null;
+  const sourceLines = order?.lines ?? quote?.lines ?? [];
+  const options = purchaseProformaFormOptions(businessId, user.id, { orderId: order?.order.id, quoteId: quote?.quote.id ?? order?.order.purchaseQuoteId });
+  const { form, defaultTax, formDefaults, currencySettings } = options;
+  const today = getBusinessTodayIso();
+  const supplierId = source?.supplierId ?? (form.suppliers.some((supplier) => supplier.id === query.supplierId) ? query.supplierId! : "");
+  const projectId = source?.projectId ?? (form.projects.some((project) => project.id === query.projectId) ? query.projectId! : "");
+  const currencyCode = source?.currencyCode ?? form.suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode ?? access.business.currency;
+  const minorUnit = currencySettings.currencies.find((currency) => currency.code === currencyCode)?.minor_unit ?? 2;
+  const isBase = currencyCode === access.business.currency;
+
+  return (
+    <div className="page-container">
+      <Breadcrumbs businessId={businessId} items={[{ label: "Supplier pro formas", href: `/b/${businessId}/purchases/proformas` }, { label: "New supplier pro forma" }]} />
+      <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
+      <PageHeader title="New supplier pro forma" />
+      <PurchaseProformaForm
+        key={query.fresh ?? "new"}
+        formExtras={getDocumentFormExtras(businessId, user.id, "purchase-proforma", null)}
+        businessId={businessId}
+        isPrefilled={Boolean(source || query.supplierId || query.projectId)}
+        {...form}
+        currency={access.business.currency}
+        initial={{
+          currencyCode,
+          exchangeRateToBase: source?.exchangeRateToBase ?? (isBase ? "1" : ""),
+          exchangeRateDate: source?.exchangeRateDate ?? (isBase ? today : ""),
+          exchangeRateSource: (source?.exchangeRateSource as never) ?? (isBase ? "Base" : ""),
+          supplierId,
+          projectId,
+          purchaseOrderId: order?.order.id ?? "",
+          purchaseQuoteId: quote?.quote.id ?? order?.order.purchaseQuoteId ?? "",
+          date: today,
+          expectedDate: "",
+          // The supplier's pro forma number is typed in from their document.
+          reference: "",
+          requestMode: "full",
+          requestValue: "",
+          requestIncludesVat: false,
+          showFullValue: true,
+          amountsIncludeTax: source ? Boolean(source.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
+          ...documentDiscountInputOf(source ?? undefined),
+          ...(source ? documentSectionsInputOf(source) : { contentSections: [], termsSections: defaultTermsSections(form.termsOptions) }),
+          lines: sourceLines.length
+            ? orderLinesFromQuote(sourceLines, currencyCode, minorUnit, defaultTax)
+            : [{ itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none", discountValue: "0", taxCodeId: defaultTax, projectId: "" }],
+        }}
+      />
+    </div>
+  );
+}

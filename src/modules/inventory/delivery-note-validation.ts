@@ -13,7 +13,6 @@ export function validateDeliveryNoteSource(
     salesInvoiceId: string | null;
     lines: readonly DeliveryLineForValidation[];
   },
-  deliveryId?: string,
 ) {
   if (!sqlite.inTransaction) {
     throw new Error("Delivery note source validation must run inside a database transaction.");
@@ -44,29 +43,15 @@ export function validateDeliveryNoteSource(
     throw new Error("Every delivery note line must link to a line on the selected sales invoice.");
   }
 
-  const totals = new Map<string, number>();
-  for (const line of input.lines) {
-    const sourceLineId = line.salesInvoiceLineId!;
-    totals.set(sourceLineId, (totals.get(sourceLineId) ?? 0) + line.quantityMicros);
-  }
-
-  for (const [sourceLineId, nextQuantity] of totals) {
+  // No quantity limit: more can be delivered than invoiced (stock on hand is still checked when posting).
+  for (const sourceLineId of new Set(input.lines.map((line) => line.salesInvoiceLineId!))) {
     const invoiceLine = sqlite.prepare(`
-      SELECT sil.item_id, sil.quantity_micros, sil.invoice_id,
-        COALESCE((
-          SELECT SUM(dnl.quantity_micros)
-          FROM delivery_note_lines dnl
-          INNER JOIN delivery_notes dn
-            ON dn.id = dnl.delivery_note_id AND dn.document_status = 'posted'
-          WHERE dnl.sales_invoice_line_id = sil.id AND dn.id <> ?
-        ), 0) AS delivered_micros
-      FROM sales_invoice_lines sil
-      WHERE sil.id = ?
-    `).get(deliveryId ?? "", sourceLineId) as {
+      SELECT item_id, invoice_id
+      FROM sales_invoice_lines
+      WHERE id = ?
+    `).get(sourceLineId) as {
       item_id: string | null;
-      quantity_micros: number;
       invoice_id: string;
-      delivered_micros: number;
     } | undefined;
     const items = new Set(
       input.lines
@@ -80,9 +65,6 @@ export function validateDeliveryNoteSource(
       || !items.has(invoiceLine.item_id ?? "")
     ) {
       throw new Error("A delivery note line does not match the linked sales invoice.");
-    }
-    if (invoiceLine.delivered_micros + nextQuantity > invoiceLine.quantity_micros) {
-      throw new Error("This Delivery exceeds the remaining invoiced quantity.");
     }
   }
 }

@@ -23,6 +23,8 @@ type Row = {
   currency_minor_unit: number;
   document_status: PurchaseInvoiceStatus;
   paymentStatus: PurchasePaymentStatus | null;
+  purchase_order_id?: string | null;
+  order_number?: string | null;
   projectIds: string[];
   projectNames: string[];
 };
@@ -43,7 +45,8 @@ const CONFIG: InvoiceListTableConfig = {
   columns: {
     number: { id: "internal_number", header: "Bill" },
     party: { id: "supplier_name", header: "Supplier", wrap: true },
-    reference: { id: "supplierInvoice", header: "Supplier invoice", label: "Supplier invoice #", csvHeader: "Supplier Invoice" },
+    reference: { id: "supplierInvoice", header: "Supplier invoice no.", label: "Supplier invoice no.", csvHeader: "Supplier Invoice No." },
+    order: { id: "orderNumber", header: "Order", label: "Order", csvHeader: "Purchase Order", basePath: "/purchases/orders" },
     date: { id: "date", header: "Date", label: "Date" },
     due: { id: "due", header: "Due", label: "Due" },
     total: { id: "total", header: "Total", label: "Total" },
@@ -106,6 +109,8 @@ export function PurchaseInvoiceTable({
         currencyMinorUnit: bill.currency_minor_unit,
         documentStatus: bill.document_status,
         paymentStatus: bill.paymentStatus,
+        orderId: bill.purchase_order_id,
+        orderNumber: bill.order_number,
       })),
     [invoices],
   );

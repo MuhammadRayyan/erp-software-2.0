@@ -1,4 +1,6 @@
 import { requireUser } from "@/core/auth/session";
+import { listPreferences } from "@/modules/preferences/preference-service";
+import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { notFound } from "next/navigation";
 import { listApprovalRequests } from "@/modules/approvals/approval-service";
@@ -19,6 +21,7 @@ export default async function ApprovalsPage({
   if (!access) notFound();
 
   const requests = listApprovalRequests(businessId, user.id);
+  const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
     <ApprovalsClient
@@ -26,6 +29,7 @@ export default async function ApprovalsPage({
       currentUserId={user.id}
       isAdmin={access.membership.role === "administrator"}
       requests={requests}
+      serverSnapshot={columnSnapshots["approval-queue"]}
     />
   );
 }

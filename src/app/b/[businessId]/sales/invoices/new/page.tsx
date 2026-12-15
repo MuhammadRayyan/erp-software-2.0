@@ -23,7 +23,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { NoticeToast } from "@/components/notice-toast";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { getBusinessDb } from "@/core/db/business";
-import { defaultInvoiceLineAccountId } from "@/modules/documents/engine/document-action-helpers";
+import { defaultInvoiceLineAccountId, withLineAccount } from "@/modules/documents/engine/document-action-helpers";
 
 import { getBusinessTodayIso } from "@/core/format";
 import { addDaysIso } from "@/core/dates";
@@ -31,6 +31,7 @@ import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { defaultTermsSections } from "@/modules/document-sections/terms-options";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { documentDiscountInputOf } from "@/modules/accounting/calculations/document-pricing";
+import { orderInvoiceLinesInput } from "@/modules/sales-orders/order-invoicing";
 
 export default async function NewInvoicePage({
   params,
@@ -47,7 +48,7 @@ export default async function NewInvoicePage({
   const sourceQuote = query.quoteId ? getSalesQuote(businessId, user.id, query.quoteId) : null;
   const sourceOrder = query.orderId ? getSalesOrder(businessId, user.id, query.orderId) : null;
   const quotes = listSalesQuotes(businessId, user.id, { onlyLatest: true });
-  const orders = listSalesOrders(businessId, user.id, { onlyLatest: true });
+  const orders = listSalesOrders(businessId, user.id, { onlyLatest: true, withInvoicing: false });
 
   const customers = listCustomers(businessId, user.id);
   const salesAccounts = getSalesAccountOptions(businessId, user.id);
@@ -115,8 +116,24 @@ export default async function NewInvoicePage({
     taxCodes[0];
   const defaultSalesAccount = defaultInvoiceLineAccountId(getBusinessDb(businessId, user.id).sqlite, "sales", formDefaults.defaultSalesAccountId);
 
+  // From an order: what is left of each line, linked to it (the whole order when nothing is invoiced yet).
+  const orderInvoiceable = sourceOrder && (sourceOrder.order.documentStatus === "active" || sourceOrder.order.documentStatus === "completed");
+  const orderPart = orderInvoiceable
+    ? (() => {
+        try {
+          return orderInvoiceLinesInput(getBusinessDb(businessId, user.id).sqlite, sourceOrder, { mode: "remaining" });
+        } catch {
+          return null;
+        }
+      })()
+    : null;
   const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
-  const lines = sourceLines.length
+  // Once nothing is left on the order, the invoice starts with an empty line for work above it, not the whole order again.
+  const lines = orderPart
+    ? withLineAccount(orderPart.lines, "salesAccountId", defaultSalesAccount)
+    : orderInvoiceable
+    ? [{ itemId: "", description: "", quantity: "1", unitPrice: "0.00", discountType: "none" as const, discountValue: "0", salesAccountId: defaultSalesAccount, taxCodeId: defaultTaxCode.id, projectId: "" }]
+    : sourceLines.length
     ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "salesAccountId", id: defaultSalesAccount }, defaultTaxCode.id)
     : [
         {
@@ -145,6 +162,7 @@ export default async function NewInvoicePage({
       />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New sales invoice" />
+      {orderInvoiceable && !orderPart && <p className="mb-4 text-sm text-warning">{sourceOrder.order.orderNumber}: fully invoiced, so this invoice is above the order.</p>}
       {ready ? (
         <InvoiceForm termsOptions={termsOptions}
           key={query.fresh ?? "new"}
@@ -166,8 +184,12 @@ export default async function NewInvoicePage({
             salesPriceMinor,
             salesAccountId,
           }))}
-          orders={orders.map((o) => ({ id: o.id, orderNumber: o.order_number, customerId: o.customer_id, date: o.date }))}
-          quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
+          orders={orders
+            .filter((o) => o.documentStatus === "active" || o.documentStatus === "completed" || o.id === sourceOrder?.order.id)
+            .map((o) => ({ id: o.id, orderNumber: o.order_number, customerId: o.customer_id, date: o.date, customerReference: o.reference ?? "", currencyCode: o.currency_code }))}
+          quotes={quotes
+            .filter((q) => !["cancelled", "rejected"].includes(q.documentStatus) || q.id === sourceQuote?.quote.id)
+            .map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
           customFields={customFields}
           lineCustomFields={lineCustomFields}
           currency={access.business.currency}
@@ -201,16 +223,16 @@ export default async function NewInvoicePage({
             projectId: selectedProject?.id ?? "",
             invoiceDate: today,
             dueDate: due,
-            reference:
-              sourceOrder?.order.orderNumber ??
-              (sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber) ??
-              "",
+            // The customer's PO number, from the order.
+            reference: sourceOrder?.order.reference ?? "",
             amountsIncludeTax: sourceOrder
               ? Boolean(sourceOrder.order.amountsIncludeTax)
               : sourceQuote
               ? Boolean(sourceQuote.quote.amountsIncludeTax)
               : Boolean(formDefaults.amountsIncludeTax),
-            ...documentDiscountInputOf(sourceOrder?.order ?? sourceQuote?.quote),
+            ...(orderPart
+              ? { documentDiscountType: orderPart.documentDiscountType, documentDiscountValue: orderPart.documentDiscountValue }
+              : documentDiscountInputOf(orderInvoiceable ? undefined : sourceOrder?.order ?? sourceQuote?.quote)),
             ...(sourceOrder || sourceQuote ? documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),
             lines,
           }}

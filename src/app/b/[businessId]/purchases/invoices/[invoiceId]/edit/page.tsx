@@ -43,18 +43,11 @@ export default async function EditPurchaseInvoicePage({ params }: { params: Prom
       </div>
     );
   }
-  if (record.invoice.documentStatus === "posted" && record.balanceMinor !== record.invoice.totalMinor) {
-    return (
-      <div className="page-container">
-        <PageHeader title="Locked bill" description="A purchase invoice cannot be edited after payments have been allocated to it." />
-        <Button asChild><Link href={`/b/${businessId}/purchases/invoices/${invoiceId}`}>Return to bill</Link></Button>
-      </div>
-    );
-  }
   const suppliers = listActiveSuppliers(businessId, user.id);
   const accounts = getExpenseAccountOptions(businessId, user.id);
   const taxes = getActiveTaxCodes(businessId, user.id).filter((code) => code.vatCategory && ["purchases", "both"].includes(code.direction));
-  const orders = listPurchaseOrders(businessId, user.id).filter((order) => order.status !== "cancelled");
+  // Orders it can be linked to: issued or closed ones, and the one it is already linked to.
+  const orders = listPurchaseOrders(businessId, user.id, { withInvoicing: false }).filter((order) => order.status === "issued" || order.status === "closed" || order.id === record.invoice.purchaseOrderId);
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
   const currencySettings = getCurrencySettings(businessId, user.id);

@@ -23,6 +23,8 @@ const CONFIG: TradeDocumentFormConfig = {
   headerTitle: "Order details",
   dateLabel: "Order date",
   expectedDateLabel: "Expected date",
+  alsoIssuedStatuses: ["completed"],
+  referenceLabel: "Customer PO no.",
   expectedDateOptional: true,
   issuedStatus: "active",
   showSubject: true,

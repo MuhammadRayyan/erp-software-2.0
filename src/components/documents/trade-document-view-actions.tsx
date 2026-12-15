@@ -2,16 +2,17 @@
 
 import { useState, type ComponentType, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { GitBranch, RefreshCw } from "lucide-react";
+import { GitBranch, RefreshCw, RotateCcw } from "lucide-react";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { MakeRevisionCurrentButton } from "@/components/documents/make-revision-current-button";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import type { ActionKey } from "@/core/permissions/module-access";
 import { toast } from "@/lib/toast";
 import { DocumentEmailDialog, type DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
-import { actionErrorMessage } from "@/lib/action-result";
+import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
 
 type Result = { error?: string };
 type Icon = ComponentType<{ className?: string }>;
@@ -25,6 +26,21 @@ export type TradeDocumentConfirmAction = {
   tone?: "primary" | "danger";
   icon?: "check" | "ban";
 };
+
+/**
+ * Delete for a draft, or for a cancelled document (the server refuses one
+ * that something still refers to). Undefined in any other status.
+ */
+export function deleteAction(status: string, noun: string, run: () => Promise<Result>): TradeDocumentConfirmAction | undefined {
+  if (status !== "draft" && status !== "cancelled") return undefined;
+  const kind = status === "draft" ? "draft" : "cancelled";
+  return {
+    label: status === "draft" ? "Delete draft" : "Delete",
+    description: `This permanently removes the ${kind} ${noun}${status === "cancelled" && /quote|order/.test(noun) ? " and its earlier revisions" : ""}.`,
+    run,
+    success: `${kind === "draft" ? "Draft" : "Cancelled"} ${noun} deleted`,
+  };
+}
 
 /**
  * Header actions of a sales/purchase quote or order. The module decides which
@@ -49,7 +65,8 @@ export function TradeDocumentViewActions({
   menuItems,
   close,
   cancel,
-  deleteDraft,
+  reopen,
+  remove,
   issue,
   revise,
   makeCurrent,
@@ -61,7 +78,7 @@ export function TradeDocumentViewActions({
   documentId: string;
   documentNumber: string;
   /** PDF and email document type. */
-  kind: "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order";
+  kind: "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order" | "sales-proforma" | "purchase-proforma";
   /** Shown in the menu and dialogs, e.g. "Sales Quote". */
   documentType: string;
   /** List path inside the business, e.g. "/sales/quotes". */
@@ -70,11 +87,14 @@ export function TradeDocumentViewActions({
   emailDefaults: DocumentEmailDefaults;
   autoOpenEmail?: boolean;
   duplicate: () => Promise<Result | undefined>;
-  /** Extra overflow-menu items (convert to invoice, back-to-back PO…). */
+  /** Extra overflow-menu items (new pro forma, record receipt…). */
   menuItems?: ReactNode;
   close?: TradeDocumentConfirmAction;
+  /** Undoes a close made by hand (a menu item, no confirmation). */
+  reopen?: { run: () => Promise<Result>; success: string };
   cancel?: TradeDocumentConfirmAction;
-  deleteDraft?: Omit<TradeDocumentConfirmAction, "label">;
+  /** Delete a draft, or a cancelled document nothing refers to. */
+  remove?: TradeDocumentConfirmAction;
   issue?: { label: string; icon: Icon; permission: ActionKey; run: () => Promise<Result & { status?: string }>; success: (result: { status?: string }) => string };
   /** Creates the next revision; resolves to the new document's id. */
   revise?: { run: () => Promise<Result & { id?: string }>; success: string };
@@ -105,6 +125,7 @@ export function TradeDocumentViewActions({
       }
       router.refresh();
     } catch (error) {
+      if (isRedirectError(error)) return;
       toast.error(actionErrorMessage(error, "Something went wrong. Try again."));
     }
     setPending(null);
@@ -145,10 +166,30 @@ export function TradeDocumentViewActions({
           const result = await duplicate();
           if (result?.error) throw new Error(result.error);
         }}
-        extraActions={menuItems}
+        extraActions={
+          menuItems || reopen ? (
+            <>
+              {menuItems}
+              {reopen && (
+                <DropdownMenuItem
+                  permission="edit"
+                  onSelect={async () => {
+                    const result = await reopen.run();
+                    if (result.error) return void toast.error(result.error);
+                    broadcastLiveRefresh();
+                    toast.success(reopen.success);
+                    router.refresh();
+                  }}
+                >
+                  <RotateCcw className="size-4" /> Reopen
+                </DropdownMenuItem>
+              )}
+            </>
+          ) : undefined
+        }
         onClose={confirmAction(close, "refresh")}
         onVoid={confirmAction(cancel, "refresh")}
-        onDelete={confirmAction(deleteDraft ? { ...deleteDraft, label: "Delete draft" } : undefined, "list")}
+        onDelete={confirmAction(remove, "list")}
         extraPrimaryActions={
           hasExtraPrimary ? (
             <>

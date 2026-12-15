@@ -1,15 +1,27 @@
+import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { salesOrderLines, salesOrders, customers } from "@/core/db/business-schema";
 import { salesOrderInputSchema, type SalesOrderInput } from "./sales-order-input";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
-import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
+import { createInvoice } from "@/modules/sales-invoices/invoice-service";
+import { listRelatedSalesInvoices } from "@/modules/sales-invoices/related-invoices";
+import { NOT_INVOICED, getOrderInvoicing, listSalesOrderInvoicing, orderInvoiceLinesInput, resyncSalesOrderAfterEdit, type OrderInvoiceChoice } from "./order-invoicing";
+import { firstLiveInvoice, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
+import { getOrderFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
+import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
+import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
+import { documentSectionsInputOf } from "@/modules/document-sections/sections";
+import { getBusinessTodayIso } from "@/core/format";
+import { addDaysIso } from "@/core/dates";
+import { buildDocumentListWhere, decoratePricedLine, firstReference, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import {
   cancelTradeDocument,
   closeTradeDocument,
   createTradeDocumentRevision,
   makeTradeDocumentRevisionCurrent,
   deleteTradeDocument,
+  reopenTradeDocument,
   issueTradeDocument,
   listTradeDocumentRevisions,
   saveTradeDocument,
@@ -41,8 +53,8 @@ export const salesOrderDocument: TradeDocumentConfig = {
   },
   statuses: { open: "active", closed: "completed" },
   messages: {
-    lockedStatuses: ["completed", "cancelled"],
-    notEditable: "Closed or cancelled sales orders cannot be edited.",
+    lockedStatuses: ["cancelled"],
+    notEditable: "Cancelled sales orders cannot be edited.",
     issueOnlyDraft: "Only a draft sales order can be activated.",
     closeOnlyOpen: "Only an active sales order can be closed.",
     cancelClosed: "A completed sales order cannot be cancelled.",
@@ -53,15 +65,27 @@ export const salesOrderDocument: TradeDocumentConfig = {
     table: "sales_quotes",
     column: "sales_quote_id",
     field: "salesQuoteId",
-    invalidParentMessage: "Cannot create a sales order for an accepted or cancelled sales quote.",
+    invalidParentMessage: "Cannot create a sales order for a cancelled sales quote.",
+    linkFromReference: false,
+    // A customer can order a quote in parts (separate LPOs per phase or site).
+    allowSeveral: true,
+    keptBy: (sqlite, quoteId) => firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId, true),
   },
+  // A completed order can still be edited (extra work); its status follows its invoices again after the save.
+  editClosed: true,
+  afterSave: (sqlite, orderId) => resyncSalesOrderAfterEdit(sqlite, orderId),
+  reopenable: true,
+  followers: [{ table: "sales_proformas", column: "sales_order_id", numberColumn: "proforma_number", label: "pro forma" }],
+  referencedBy: (sqlite, orderId) => firstReference(sqlite, orderId, [
+    { table: "sales_invoices", column: "sales_order_id", numberColumn: "invoice_number", label: "invoice" },
+    { table: "delivery_notes", column: "sales_order_id", numberColumn: "delivery_number", label: "delivery note" },
+  ]),
   liveDownstream(sqlite, orderId) {
-    const invoice = sqlite.prepare("SELECT invoice_number FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void' LIMIT 1").get(orderId) as { invoice_number: string } | undefined;
-    if (invoice) return `invoice ${invoice.invoice_number}`;
-    // Delivery notes made from the order itself carry its number as their
-    // reference; a revision's new number would lose them (and their quantities).
-    const delivery = sqlite.prepare(`SELECT dn.delivery_number FROM delivery_notes dn INNER JOIN sales_orders so ON so.id = ?
-      WHERE dn.customer_id = so.customer_id AND dn.reference = so.order_number AND dn.document_status <> 'void' LIMIT 1`).get(orderId) as { delivery_number: string } | undefined;
+    // An invoice credited in full no longer counts (the order is open again), so it doesn't hold the order either.
+    const invoice = firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "sales_order_id", orderId);
+    if (invoice) return `invoice ${invoice}`;
+    // Delivery notes made from the order itself are linked to it; a revision would lose them (and their quantities).
+    const delivery = sqlite.prepare("SELECT delivery_number FROM delivery_notes WHERE sales_order_id = ? AND document_status <> 'void' LIMIT 1").get(orderId) as { delivery_number: string } | undefined;
     return delivery ? `delivery note ${delivery.delivery_number}` : null;
   },
 };
@@ -69,7 +93,8 @@ export const salesOrderDocument: TradeDocumentConfig = {
 export function listSalesOrders(
   businessId: string,
   userId: string,
-  filters?: { customerId?: string; from?: string; to?: string; onlyLatest?: boolean },
+  /** `withInvoicing: false` for pickers that show only the number (skips working out each order's invoicing). */
+  filters?: { customerId?: string; from?: string; to?: string; onlyLatest?: boolean; withInvoicing?: boolean },
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const { whereClause, params } = buildDocumentListWhere("po", { ...filters, partyId: filters?.customerId }, { party: "customer_id", date: "order_date" });
@@ -77,7 +102,7 @@ export function listSalesOrders(
     po.order_date AS date, po.delivery_date AS expected_date, po.document_status AS documentStatus,
     s.name AS customer_name,
     (SELECT GROUP_CONCAT(DISTINCT COALESCE(l.project_id, po.project_id)) FROM sales_order_lines l WHERE l.order_id = po.id) AS project_ids,
-    (SELECT COUNT(*) FROM sales_invoices pi WHERE pi.sales_order_id = po.id) AS invoice_count,
+    (SELECT COUNT(*) FROM sales_invoices pi WHERE pi.sales_order_id = po.id AND pi.document_status <> 'void') AS invoice_count,
     cur.minor_unit AS currency_minor_unit
     FROM sales_orders po INNER JOIN customers s ON s.id = po.customer_id
     INNER JOIN currencies cur ON cur.code = po.currency_code ${whereClause}
@@ -88,7 +113,11 @@ export function listSalesOrders(
       created_by: string; created_at: string; updated_at: string;
       invoice_count: number; project_id: string | null; project_ids: string | null;
     }[];
-  return withProjectNames(sqlite, rows);
+  const invoicing = filters?.withInvoicing === false ? new Map<string, typeof NOT_INVOICED>() : listSalesOrderInvoicing(sqlite, rows.filter((row) => row.invoice_count > 0).map((row) => row.id));
+  return withProjectNames(sqlite, rows.map((row) => {
+    const summary = invoicing.get(row.id) ?? NOT_INVOICED;
+    return { ...row, invoicing_status: summary.status, invoiced_minor: summary.invoicedTotalMinor };
+  }));
 }
 
 export function getSalesOrder(businessId: string, userId: string, orderId: string) {
@@ -98,25 +127,9 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
   if (!header) return null;
   const lines = context.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, orderId)).orderBy(asc(salesOrderLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
-  const relatedInvoices = context.sqlite.prepare("SELECT id, invoice_number, document_status, total_minor FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void' ORDER BY created_at DESC").all(orderId) as { id: string; invoice_number: string; document_status: string; total_minor: number }[];
-  const goodsReceipts = [] as { id: string; receipt_number: string; date: string; document_status: string }[];
-  // Delivered: posted delivery notes made from this order's invoices, or from
-  // the order itself (those carry the order number as their reference).
-  const deliveredRows = context.sqlite.prepare(
-    `SELECT dnl.item_id, SUM(dnl.quantity_micros) AS delivered_micros
-     FROM delivery_note_lines dnl
-     INNER JOIN delivery_notes dn ON dn.id = dnl.delivery_note_id AND dn.document_status = 'posted'
-     WHERE dn.sales_invoice_id IN (SELECT id FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void')
-        OR (dn.sales_invoice_id IS NULL AND dn.customer_id = ? AND dn.reference = ?)
-     GROUP BY dnl.item_id`
-  ).all(orderId, header.order.customerId, header.order.orderNumber) as { item_id: string; delivered_micros: number }[];
-  const deliveredPool = new Map(deliveredRows.map((row) => [row.item_id, row.delivered_micros]));
-  const deliveredFor = (itemId: string | null, quantityMicros: number) => {
-    if (!itemId) return 0;
-    const delivered = Math.min(Math.max(0, quantityMicros), deliveredPool.get(itemId) ?? 0);
-    deliveredPool.set(itemId, (deliveredPool.get(itemId) ?? 0) - delivered);
-    return delivered;
-  };
+  const relatedInvoices = listRelatedSalesInvoices(context.sqlite, { orderId });
+  // Delivered: posted delivery notes made from the order or its invoices (one rule with purchase orders).
+  const fulfilment = getOrderFulfilment(context.sqlite, SALES_FULFILMENT, orderId);
   const linkedQuote = header.order.salesQuoteId
     ? (context.sqlite.prepare("SELECT id, quote_number, document_status FROM sales_quotes WHERE id = ?").get(header.order.salesQuoteId) as { id: string; quote_number: string; document_status: string } | undefined)
     : undefined;
@@ -126,7 +139,7 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
     project: header.order.projectId ? lookups.projectById.get(header.order.projectId) ?? null : null,
     // "received" is the delivered quantity: the fields keep the order-line shape shared with purchase orders.
     lines: lines.map((line) => {
-      const receivedMicros = deliveredFor(line.itemId, line.quantityMicros);
+      const receivedMicros = fulfilment.doneByLine.get(line.id) ?? 0;
       return decoratePricedLine(line, lookups, {
         headerProjectId: header.order.projectId,
         customFields,
@@ -134,7 +147,10 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
       });
     }),
     relatedInvoices,
-    goodsReceipts,
+    invoicing: getOrderInvoicing(context.sqlite, orderId)!,
+    currencyMinorUnit: documentCurrencyMinorUnit(context.sqlite, header.order.currencyCode),
+    /** Delivered beyond the order's quantities, and the delivery notes that count on it. */
+    fulfilment: { surplusMicros: fulfilment.surplusMicros, documents: fulfilment.documents },
     linkedQuote,
   };
 }
@@ -149,6 +165,11 @@ export function issueSalesOrder(businessId: string, userId: string, orderId: str
 
 export function closeSalesOrder(businessId: string, userId: string, orderId: string) {
   closeTradeDocument(salesOrderDocument, businessId, userId, orderId);
+}
+
+/** An order completed by hand is active again. */
+export function reopenSalesOrder(businessId: string, userId: string, orderId: string) {
+  reopenTradeDocument(salesOrderDocument, businessId, userId, orderId);
 }
 
 export function cancelSalesOrder(businessId: string, userId: string, orderId: string) {
@@ -180,4 +201,70 @@ export function listSalesOrderRevisions(businessId: string, userId: string, orde
     order_date: string;
     created_at: string;
   }[];
+}
+
+/**
+ * Creates a draft invoice for an active order: what is left of it (all of it
+ * the first time), a percentage of the whole order, or an amount net of VAT.
+ * Every line points at the order line it invoices; the order stays open
+ * until its invoices cover it in full. Returns the new invoice's id.
+ */
+export function createInvoiceFromSalesOrder(businessId: string, userId: string, orderId: string, choice: OrderInvoiceChoice = { mode: "remaining" }) {
+  assertMutationPermission(businessId, userId, "sales", "create");
+  const orderData = getSalesOrder(businessId, userId, orderId);
+  if (!orderData) throw new Error("Order not found.");
+  if (orderData.order.documentStatus !== "active" && orderData.order.documentStatus !== "completed") throw new Error("Only an active or completed order can be invoiced.");
+  const part = orderInvoiceLinesInput(getBusinessDb(businessId, userId).sqlite, orderData, choice);
+  return createDraftInvoiceFromPart(businessId, userId, orderData.order, part, { salesOrderId: orderId, quoteId: orderData.order.salesQuoteId ?? "" });
+}
+
+/**
+ * A draft tax invoice for part of a document (an order, or a pro forma): its
+ * customer, project, wording and the part's lines, dated today and due on the
+ * customer's terms (30 days by default).
+ */
+export function createDraftInvoiceFromPart(
+  businessId: string,
+  userId: string,
+  source: {
+    customerId: string; projectId: string | null; amountsIncludeTax: boolean; reference: string | null; notes: string | null; terms: string | null;
+    currencyCode: string; subject?: string | null; contentSections?: unknown; termsSections?: unknown;
+  },
+  part: Pick<ReturnType<typeof orderInvoiceLinesInput>, "lines" | "documentDiscountType" | "documentDiscountValue">,
+  links: { salesOrderId: string; quoteId: string },
+) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const terms = (sqlite.prepare("SELECT payment_terms_days FROM customers WHERE id = ?").get(source.customerId) as { payment_terms_days: number | null } | undefined)?.payment_terms_days;
+  const today = getBusinessTodayIso();
+  const accountId = defaultInvoiceLineAccountId(sqlite, "sales", getFormDefaults(businessId, userId, "sales-invoice").defaultSalesAccountId);
+  return createInvoice(businessId, userId, {
+    customerId: source.customerId,
+    projectId: source.projectId || "",
+    amountsIncludeTax: source.amountsIncludeTax,
+    documentDiscountType: part.documentDiscountType,
+    documentDiscountValue: part.documentDiscountValue,
+    ...documentSectionsInputOf(source),
+    invoiceDate: today,
+    dueDate: addDaysIso(today, terms !== null && terms !== undefined ? Number(terms) : 30),
+    // The customer's PO number; the order itself is the link.
+    reference: source.reference || "",
+    ...links,
+    notes: source.notes || "",
+    terms: source.terms || "",
+    // The tax invoice takes the rate for its own date (CBUAE when VAT applies), not the source's.
+    currencyCode: source.currencyCode,
+    lines: withLineAccount(part.lines, "salesAccountId", accountId),
+  }, "draft");
+}
+
+/** Just the order's status (saves need nothing more). */
+export function salesOrderStatus(businessId: string, userId: string, orderId: string) {
+  return (getBusinessDb(businessId, userId).sqlite.prepare("SELECT document_status FROM sales_orders WHERE id = ?").get(orderId) as { document_status: SalesOrderStatus } | undefined)?.document_status;
+}
+
+/** What the next invoice for an order would come to (net, VAT, total), for the convert dialog. */
+export function previewInvoiceFromSalesOrder(businessId: string, userId: string, orderId: string, choice: OrderInvoiceChoice) {
+  const orderData = getSalesOrder(businessId, userId, orderId);
+  if (!orderData) throw new Error("Order not found.");
+  return orderInvoiceLinesInput(getBusinessDb(businessId, userId).sqlite, orderData, choice).preview;
 }

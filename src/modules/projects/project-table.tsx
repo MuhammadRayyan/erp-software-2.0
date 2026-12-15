@@ -21,14 +21,6 @@ import { ProjectStatusBadge } from "./project-status";
 import { DensityToggle } from "@/components/density-toggle";
 import { useTableDensity } from "@/components/use-table-density";
 
-const COLUMN_LABELS: Record<string, string> = {
-  customerName: "Customer",
-  status: "Status",
-  revenueMinor: "Revenue",
-  costMinor: "Cost",
-  profitMinor: "Profit",
-};
-
 export function ProjectTable({ 
   businessId, 
   currency, 
@@ -63,19 +55,6 @@ export function ProjectTable({
 
   const customerOptions = useMemo(() => Array.from(new Map(projects.flatMap((project) => project.customerId && project.customerName ? [[project.customerId, project.customerName] as const] : [])).entries()).sort((a, b) => a[1].localeCompare(b[1])), [projects]);
 
-  const initialColumns = useMemo(
-    () => ({ customerName: true, status: true, revenueMinor: true, costMinor: true, profitMinor: true }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "projects",
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: COLUMN_LABELS,
-  });
-
   const rows = useMemo(() => projects.filter((project) => {
     const text = `${project.code} ${project.name} ${project.customerName ?? ""} ${project.coClientNames ?? ""}`.toLowerCase();
     return text.includes(query.trim().toLowerCase()) && (!status || project.status === status) && (!customerId || project.customerId === customerId) && (!fromDate || (project.startDate ?? "") >= fromDate) && (!toDate || (project.targetEndDate ?? "9999-12-31") <= toDate);
@@ -86,6 +65,7 @@ export function ProjectTable({
       {
         accessorKey: "code",
         header: "Project",
+        enableHiding: false,
         cell: ({ row }: any) => (
           <Link href={`/b/${row.original.businessId}/projects/${row.original.id}`} className="font-medium text-primary hover:underline">
             <span className="tabular">{row.original.code}</span>
@@ -206,6 +186,8 @@ export function ProjectTable({
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "projects", businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: rows,
@@ -213,7 +195,8 @@ export function ProjectTable({
     state: {
       sorting,
       pagination,
-      columnVisibility: colVisibility,
+      columnVisibility,
+      columnOrder,
     },
     onSortingChange,
   });

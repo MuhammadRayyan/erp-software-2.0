@@ -98,7 +98,7 @@ export default async function NewOrderPage({
           name,
           salesPriceMinor,
         }))}
-        quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
+        quotes={quotes.filter((q) => q.documentStatus === "sent" || q.documentStatus === "accepted" || q.id === query.quoteId).map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
         currency={access.business.currency}
         lineCustomFields={lineCustomFields}
         currencies={currencySettings.currencies
@@ -122,7 +122,8 @@ export default async function NewOrderPage({
           projectId,
           date: today,
           expectedDate: sourceQuote?.quote.expiryDate ?? "",
-          reference: sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber || "",
+          // The customer's PO number comes with their order (as when a quote is converted); the quote is linked as the order's quote.
+          reference: "",
           amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
           ...documentDiscountInputOf(sourceQuote?.quote),
           ...(sourceQuote ? documentSectionsInputOf(sourceQuote.quote) : { contentSections: [], termsSections: defaultTermsSections(termsOptions) }),

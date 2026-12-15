@@ -91,11 +91,11 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await docTab.click();
     await expect(paperSheet).toBeVisible();
 
-    // 8. No Print button: Download PDF (or Ctrl+P) covers printing
+    // 8. No Print button: PDF (or Ctrl+P) covers printing
     await expect(page.getByRole('button', { name: /^Print$/i })).toHaveCount(0);
 
     // 9. Test PDF Download endpoint directly
-    const downloadPdfLink = page.locator('a[download]').or(page.locator('a:has-text("Download PDF")')).first();
+    const downloadPdfLink = page.locator('a[download]').or(page.getByRole("link", { name: "PDF", exact: true })).first();
     const pdfHref = await downloadPdfLink.getAttribute('href');
     expect(pdfHref).toBeTruthy();
     expect(pdfHref).toContain('/pdf');
@@ -206,6 +206,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     const convertToInvoiceBtn = page.getByRole('button', { name: /convert to invoice/i });
     await expect(convertToInvoiceBtn).toBeVisible();
     await convertToInvoiceBtn.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Create draft invoice' }).click();
 
     // On Invoice View (as draft)
     await expect(page).toHaveURL(/.*\/sales\/invoices\/[a-zA-Z0-9-]{10,}.*/);

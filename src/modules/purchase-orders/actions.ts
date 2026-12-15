@@ -8,7 +8,9 @@ import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { purchaseOrderInputSchema } from "./purchase-order-input";
-import { cancelPurchaseOrder, closePurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
+import { cancelPurchaseOrder, closePurchaseOrder, reopenPurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, purchaseOrderStatus, previewBillFromPurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
+import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
+import { OrderInvoicingError } from "@/modules/documents/engine/order-invoicing-math";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
@@ -29,31 +31,37 @@ const ordersPath = (businessId: string) => `/b/${businessId}/purchases/orders`;
 export async function savePurchaseOrderAction(businessId: string, orderId: string | null, input: unknown, intent: PurchaseOrderIntent): Promise<PurchaseOrderActionResult> {
   let userId: string;
   let id: string;
+  let wasIssued = false;
   try {
     const { user } = await requireSavePermission(businessId, "purchases", orderId, intent);
     userId = user.id;
     const parsed = purchaseOrderInputSchema.safeParse(input);
     if (!parsed.success) return { error: "Check the purchase order fields and lines.", fieldErrors: formatZodFieldErrors(parsed.error) };
+    const before = orderId ? purchaseOrderStatus(businessId, user.id, orderId) : undefined;
+    wasIssued = before === "issued" || before === "closed";
     id = savePurchaseOrder(businessId, user.id, parsed.data, intent, orderId ?? undefined);
   } catch (error) { return { error: actionErrorMessage(error, "The purchase order could not be saved."), fieldErrors: actionFieldErrors(error) }; }
-  const saved = getPurchaseOrder(businessId, userId, id);
-  const status = saved?.order.status;
+  const status = purchaseOrderStatus(businessId, userId, id);
+  // Editing an issued or closed order saves changes; it is not issued again.
   const notice =
     status === "pending_approval"
       ? "Submitted for approval"
-      : status === "issued"
-        ? "Purchase order issued"
-        : "Draft saved";
+      : wasIssued
+        ? "Changes saved"
+        : status === "issued"
+          ? "Purchase order issued"
+          : "Draft saved";
   revalidateDocumentPaths(ordersPath(businessId), orderId, id);
   revalidatePath(`/b/${businessId}/approvals`);
   revalidatePath(`/b/${businessId}/overview`);
   redirect(`${ordersPath(businessId)}/${id}?notice=${encodeURIComponent(notice)}`);
 }
 
-async function runStatusAction(businessId: string, orderId: string, action: "close" | "cancel" | "delete") {
+async function runStatusAction(businessId: string, orderId: string, action: "close" | "reopen" | "cancel" | "delete") {
   try {
-    const { user } = await requirePermission(businessId, "purchases", action === "close" ? "edit" : "delete");
+    const { user } = await requirePermission(businessId, "purchases", action === "close" || action === "reopen" ? "edit" : "delete");
     if (action === "close") closePurchaseOrder(businessId, user.id, orderId);
+    else if (action === "reopen") reopenPurchaseOrder(businessId, user.id, orderId);
     else if (action === "cancel") cancelPurchaseOrder(businessId, user.id, orderId);
     else deletePurchaseOrder(businessId, user.id, orderId);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
@@ -83,6 +91,10 @@ export async function issuePurchaseOrderAction(
 
 export async function closePurchaseOrderAction(businessId: string, orderId: string) {
   return runStatusAction(businessId, orderId, "close");
+}
+
+export async function reopenPurchaseOrderAction(businessId: string, orderId: string) {
+  return runStatusAction(businessId, orderId, "reopen");
 }
 
 export async function cancelPurchaseOrderAction(businessId: string, orderId: string) {
@@ -122,7 +134,8 @@ export async function duplicatePurchaseOrderAction(businessId: string, orderId: 
       ...documentSectionsInputOf(order),
       date: getBusinessTodayIso(),
       expectedDate: "",
-      reference: order.purchaseQuoteId ? "" : (order.reference || ""),
+      // The supplier's reference (their quotation) still applies to a copy.
+      reference: order.reference || "",
       purchaseQuoteId: "",
       notes: order.notes || "",
       terms: order.terms || "",
@@ -146,5 +159,17 @@ export async function makePurchaseOrderRevisionCurrentAction(businessId: string,
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The revision could not be made current.") };
+  }
+}
+
+/** What the bill dialog's choice comes to (net, VAT, total); an error message the person can act on otherwise. */
+export async function previewPurchaseOrderBillAction(businessId: string, orderId: string, choice: OrderInvoiceChoice) {
+  try {
+    const { user } = await requirePermission(businessId, "purchases", "view");
+    if (!["remaining", "percentage", "amount"].includes(choice?.mode)) return { error: "Choose how much to bill." };
+    return { preview: previewBillFromPurchaseOrder(businessId, user.id, orderId, choice) };
+  } catch (error) {
+    if (error instanceof OrderInvoicingError) return { error: error.message };
+    return { error: actionErrorMessage(error, "The amount could not be worked out.") };
   }
 }

@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { ListTableCard } from "@/components/ui/data-table";
+import { useColumns, type PlainColumn } from "@/components/columns-dropdown";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { FormError } from "@/components/form-error";
 import { FormField } from "@/components/ui/form-field";
@@ -272,7 +273,7 @@ export function UsersList({
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const modules = moduleKeys.filter((m) => allowedModules.includes(m));
+  const modules = useMemo(() => moduleKeys.filter((m) => allowedModules.includes(m)), [allowedModules]);
   const copySources: CopySource[] = rows
     .filter((r) => r.role === "standard")
     .map((r) => ({ id: r.userId, name: r.name, capabilities: r.capabilities }));
@@ -281,55 +282,80 @@ export function UsersList({
     return rows.filter((r) => !q || r.name.toLowerCase().includes(q) || r.email.toLowerCase().includes(q));
   }, [rows, query]);
 
+  const columns = useMemo<PlainColumn<MemberRow>[]>(() => [
+    {
+      id: "name",
+      header: "Name",
+      enableHiding: false,
+      className: "py-2",
+      cell: (row) => {
+        const href = `/b/${businessId}/settings/users/${row.membershipId}`;
+        return (
+          <>
+            <p className="font-medium text-foreground">
+              <Link href={href} className="hover:underline" onClick={(e) => e.stopPropagation()}>
+                {row.name}
+              </Link>
+              {row.current && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
+            </p>
+            <p className="text-xs text-muted-foreground">{row.email}</p>
+          </>
+        );
+      },
+    },
+    { id: "role", header: "Role", cell: (row) => (row.isOwner ? "Owner" : row.role === "administrator" ? "Administrator" : "Standard user") },
+    {
+      id: "access",
+      header: "Access",
+      className: "text-muted-foreground",
+      cell: (row) => (row.role === "administrator" ? "Everything" : `${countEnabledModules(row.capabilities, modules)} of ${modules.length} modules`),
+    },
+    {
+      id: "approval",
+      header: "Approval",
+      className: "text-muted-foreground",
+      cell: (row) => (row.role === "administrator" ? "Not needed" : row.requiresApproval ? "Always" : "By rules"),
+    },
+    { id: "status", header: "Status", cell: (row) => <Badge tone={STATUS_BADGE[row.status].tone}>{STATUS_BADGE[row.status].label}</Badge> },
+  ], [businessId, modules]);
+  const { dropdown, shownColumns } = useColumns({ storageKey: "users", businessId, columns });
+
   return (
     <div>
       <ListToolbar className="justify-between">
         <SearchInput value={query} onChange={setQuery} placeholder="Search users…" />
-        <AddUserDialog
-          businessId={businessId}
-          allowedModules={allowedModules}
-          accountBusinesses={accountBusinesses}
-          copySources={copySources}
-        />
+        <div className="flex items-center gap-1.5">
+          {dropdown}
+          <AddUserDialog
+            businessId={businessId}
+            allowedModules={allowedModules}
+            accountBusinesses={accountBusinesses}
+            copySources={copySources}
+          />
+        </div>
       </ListToolbar>
       <ListTableCard>
         <div className="overflow-x-auto">
           <table className="data-table min-w-table-lg">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Role</th>
-                <th>Access</th>
-                <th>Approval</th>
-                <th>Status</th>
+                {shownColumns.map((column) => (
+                  <th key={column.id}>{column.header}</th>
+                ))}
                 <th className="w-12" aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
               {filtered.map((row) => {
-                const badge = STATUS_BADGE[row.status];
                 const editable = !row.current && !row.isOwner;
                 const href = `/b/${businessId}/settings/users/${row.membershipId}`;
-                const moduleCount = countEnabledModules(row.capabilities, modules);
                 return (
                   <tr key={row.membershipId} className="cursor-pointer" onClick={() => router.push(href)}>
-                    <td className="py-2">
-                      <p className="font-medium text-foreground">
-                        <Link href={href} className="hover:underline" onClick={(e) => e.stopPropagation()}>
-                          {row.name}
-                        </Link>
-                        {row.current && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
-                      </p>
-                      <p className="text-xs text-muted-foreground">{row.email}</p>
-                    </td>
-                    <td>{row.isOwner ? "Owner" : row.role === "administrator" ? "Administrator" : "Standard user"}</td>
-                    <td className="text-muted-foreground">
-                      {row.role === "administrator" ? "Everything" : `${moduleCount} of ${modules.length} modules`}
-                    </td>
-                    <td className="text-muted-foreground">
-                      {row.role === "administrator" ? "Not needed" : row.requiresApproval ? "Always" : "By rules"}
-                    </td>
-                    <td><Badge tone={badge.tone}>{badge.label}</Badge></td>
+                    {shownColumns.map((column) => (
+                      <td key={column.id} className={column.className}>
+                        {column.cell(row)}
+                      </td>
+                    ))}
                     <td onClick={(e) => e.stopPropagation()} data-no-row-click>
                       {editable && (
                         <MemberActionsMenu

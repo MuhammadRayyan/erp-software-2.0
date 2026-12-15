@@ -43,7 +43,7 @@ test("orders and invoices keep their sections; the terms column holds them as pl
   const orderId = orders.saveSalesOrder(businessId, userId, {
     customerId, date: today, contentSections: [table], termsSections: terms,
     lines: [{ description: "Work", quantity: "1", unitPrice: "100", discountType: "none", discountValue: "", taxCodeId: vat5 }],
-  } as never, "draft");
+  } as never, "issue");
   const order = header("sales_orders", orderId);
   assert.deepEqual(JSON.parse(order.terms_sections).map((s: { title: string }) => s.title), ["Payment Terms"]);
   assert.equal(JSON.parse(order.content_sections)[0].title, "Scope");
@@ -58,12 +58,17 @@ test("orders and invoices keep their sections; the terms column holds them as pl
   assert.equal(invoice.terms, order.terms);
   assert.equal(JSON.parse(invoice.content_sections)[0].title, "Scope");
 
-  // Removing every terms section clears the text too (no stale terms).
+  // Removing every terms section clears the text too (no stale terms). The
+  // order above is completed by its invoice, so a second one is edited.
+  const editable = orders.saveSalesOrder(businessId, userId, {
+    customerId, date: today, contentSections: [table], termsSections: terms,
+    lines: [{ description: "Work", quantity: "1", unitPrice: "100", discountType: "none", discountValue: "", taxCodeId: vat5 }],
+  } as never, "draft");
   orders.saveSalesOrder(businessId, userId, {
     customerId, date: today, contentSections: [], termsSections: [],
     lines: [{ description: "Work", quantity: "1", unitPrice: "100", discountType: "none", discountValue: "", taxCodeId: vat5 }],
-  } as never, "draft", orderId);
-  const cleared = header("sales_orders", orderId);
+  } as never, "draft", editable);
+  const cleared = header("sales_orders", editable);
   assert.deepEqual([cleared.terms_sections, cleared.content_sections, cleared.terms], [null, null, null]);
 });
 

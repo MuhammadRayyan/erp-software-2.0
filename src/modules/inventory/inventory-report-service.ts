@@ -1,4 +1,6 @@
+import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
+import { outstandingLines, PURCHASE_FULFILMENT, SALES_FULFILMENT, type FulfilmentSide, type OutstandingLine } from "@/modules/documents/engine/order-fulfilment";
 import { averageUnitCostMicros } from "./inventory-valuation";
 import { validIsoDate } from "@/core/dates";
 
@@ -63,42 +65,77 @@ export function getInventoryMovementReport(businessId: string, userId: string, f
   `).all(...innerValues, ...outerValues) as Array<Record<string, unknown>>;
 }
 
-export function getItemsToReceiveReport(businessId: string, userId: string) {
-  const { sqlite } = getBusinessDb(businessId, userId);
-  return sqlite.prepare(`
-    SELECT pol.id AS purchase_order_line_id, po.id AS purchase_order_id, po.order_number, po.expected_date, s.name AS supplier_name,
-           i.id AS item_id, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
-           pol.quantity_micros AS ordered_micros,
-           COALESCE(SUM(CASE WHEN gr.document_status = 'posted' THEN grl.quantity_micros ELSE 0 END), 0) AS received_micros
-    FROM purchase_order_lines pol
-    INNER JOIN purchase_orders po ON po.id = pol.purchase_order_id
-    INNER JOIN suppliers s ON s.id = po.supplier_id
-    INNER JOIN inventory_items i ON i.id = pol.item_id
-    LEFT JOIN goods_receipt_lines grl ON grl.purchase_order_line_id = pol.id
-    LEFT JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id
-    WHERE po.status = 'issued'
-    GROUP BY pol.id
-    HAVING received_micros < ordered_micros
-    ORDER BY COALESCE(po.expected_date, po.date), po.order_number, pol.position
-  `).all() as Array<{ purchase_order_line_id: string; purchase_order_id: string; order_number: string; expected_date: string | null; supplier_name: string; item_id: string; sku: string | null; item_name: string; unit_name: string; ordered_micros: number; received_micros: number }>;
+/** One line of the Items to receive / Items to deliver reports: an order line or an invoice (bill) line with something left. */
+export type ItemsOutstandingRow = {
+  line_id: string;
+  source: "order" | "invoice";
+  document_id: string;
+  document_number: string;
+  party_name: string;
+  /** Purchase order: expected date. Sales order: delivery date. Sales invoice: due date. Bill: none. */
+  expected_date: string | null;
+  item_id: string;
+  sku: string | null;
+  item_name: string;
+  unit_name: string | null;
+  quantity_micros: number;
+  done_micros: number;
+  left_micros: number;
+};
+
+type HeaderRow = { id: string; number: string; party_name: string; expected_date: string | null; sort_date: string };
+
+/**
+ * The lines behind an item's "To receive" / "To deliver": the rows of an item
+ * add up to its figure (`outstandingLines` is what both are built on).
+ * Ordered by expected date (else document date), then number, then line.
+ */
+function itemsOutstandingReport(sqlite: Database.Database, side: FulfilmentSide, headers: { orders: string; invoices: string }): ItemsOutstandingRow[] {
+  const lines = outstandingLines(sqlite, side);
+  if (!lines.length) return [];
+  const idsOf = (source: OutstandingLine["source"]) => JSON.stringify([...new Set(lines.filter((l) => l.source === source).map((l) => l.documentId))]);
+  const headerById = new Map<string, HeaderRow>();
+  for (const [source, sql] of [["order", headers.orders], ["invoice", headers.invoices]] as const) {
+    for (const row of sqlite.prepare(sql).all(idsOf(source)) as HeaderRow[]) headerById.set(`${source}:${row.id}`, row);
+  }
+  const items = new Map((sqlite.prepare(`SELECT i.id, i.sku, i.name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name
+      FROM inventory_items i WHERE i.id IN (SELECT value FROM json_each(?))`).all(JSON.stringify([...new Set(lines.map((l) => l.itemId))])) as { id: string; sku: string | null; name: string; unit_name: string | null }[])
+    .map((item) => [item.id, item]));
+  const rows = lines.map((line) => {
+    const header = headerById.get(`${line.source}:${line.documentId}`);
+    const item = items.get(line.itemId);
+    return {
+      sortDate: header?.sort_date ?? "",
+      row: {
+        line_id: line.lineId, source: line.source, document_id: line.documentId, document_number: header?.number ?? "", party_name: header?.party_name ?? "",
+        expected_date: header?.expected_date ?? null, item_id: line.itemId, sku: item?.sku ?? null, item_name: item?.name ?? "", unit_name: item?.unit_name ?? null,
+        quantity_micros: line.quantityMicros, done_micros: line.doneMicros, left_micros: line.leftMicros,
+      } satisfies ItemsOutstandingRow,
+    };
+  });
+  // A stable sort keeps each document's lines in line order.
+  rows.sort((a, b) => a.sortDate.localeCompare(b.sortDate) || a.row.document_number.localeCompare(b.row.document_number));
+  return rows.map(({ row }) => row);
 }
 
+/** Open purchase order lines and lines of posted bills without an order with goods still to receive. */
+export function getItemsToReceiveReport(businessId: string, userId: string) {
+  const { sqlite } = getBusinessDb(businessId, userId);
+  return itemsOutstandingReport(sqlite, PURCHASE_FULFILMENT, {
+    orders: `SELECT po.id, po.order_number AS number, s.name AS party_name, po.expected_date, COALESCE(po.expected_date, po.date) AS sort_date
+      FROM purchase_orders po INNER JOIN suppliers s ON s.id = po.supplier_id WHERE po.id IN (SELECT value FROM json_each(?))`,
+    invoices: `SELECT pi.id, pi.internal_number AS number, s.name AS party_name, NULL AS expected_date, pi.invoice_date AS sort_date
+      FROM purchase_invoices pi INNER JOIN suppliers s ON s.id = pi.supplier_id WHERE pi.id IN (SELECT value FROM json_each(?))`,
+  });
+}
+
+/** Open sales order lines and lines of posted invoices without an order with goods still to deliver. */
 export function getItemsToDeliverReport(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
-  return sqlite.prepare(`
-    SELECT sil.id AS sales_invoice_line_id, si.id AS sales_invoice_id, si.invoice_number, si.due_date, c.name AS customer_name,
-           i.id AS item_id, i.sku, i.name AS item_name, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
-           sil.quantity_micros AS required_micros,
-           COALESCE(SUM(CASE WHEN dn.document_status = 'posted' THEN dnl.quantity_micros ELSE 0 END), 0) AS delivered_micros
-    FROM sales_invoice_lines sil
-    INNER JOIN sales_invoices si ON si.id = sil.invoice_id
-    INNER JOIN customers c ON c.id = si.customer_id
-    INNER JOIN inventory_items i ON i.id = sil.item_id
-    LEFT JOIN delivery_note_lines dnl ON dnl.sales_invoice_line_id = sil.id
-    LEFT JOIN delivery_notes dn ON dn.id = dnl.delivery_note_id
-    WHERE si.document_status = 'posted'
-    GROUP BY sil.id
-    HAVING delivered_micros < required_micros
-    ORDER BY si.due_date, si.invoice_number, sil.position
-  `).all() as Array<{ sales_invoice_line_id: string; sales_invoice_id: string; invoice_number: string; due_date: string; customer_name: string; item_id: string; sku: string | null; item_name: string; unit_name: string; required_micros: number; delivered_micros: number }>;
+  return itemsOutstandingReport(sqlite, SALES_FULFILMENT, {
+    orders: `SELECT so.id, so.order_number AS number, c.name AS party_name, so.delivery_date AS expected_date, COALESCE(so.delivery_date, so.order_date) AS sort_date
+      FROM sales_orders so INNER JOIN customers c ON c.id = so.customer_id WHERE so.id IN (SELECT value FROM json_each(?))`,
+    invoices: `SELECT si.id, si.invoice_number AS number, c.name AS party_name, NULL AS expected_date, si.invoice_date AS sort_date
+      FROM sales_invoices si INNER JOIN customers c ON c.id = si.customer_id WHERE si.id IN (SELECT value FROM json_each(?))`,
+  });
 }

@@ -23,6 +23,7 @@ const CONFIG: TradeDocumentFormConfig = {
   headerTitle: "Quote details",
   dateLabel: "Quote date",
   expectedDateLabel: "Valid until",
+  referenceLabel: "Customer reference",
   issuedStatus: "sent",
   showSubject: true,
 };

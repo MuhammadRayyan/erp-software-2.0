@@ -162,6 +162,9 @@ function buildCommands(
     if (isNavPathVisible("/sales/orders", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New sales order", hint: "Create", icon: ShoppingCart, keywords: "new create add sales order", onSelect: go("/sales/orders/new") });
     }
+    if (isNavPathVisible("/sales/proformas", hiddenNavPaths)) {
+      actions.push({ group: "Create", label: "New pro forma invoice", hint: "Create", icon: ReceiptText, keywords: "new create add pro forma proforma invoice advance", onSelect: go("/sales/proformas/new") });
+    }
     if (isNavPathVisible("/sales/credit-notes", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New credit note", hint: "Create", icon: FileMinus2, keywords: "new create add sales credit note refund", onSelect: go("/sales/credit-notes/new") });
     }
@@ -181,6 +184,9 @@ function buildCommands(
     }
     if (isNavPathVisible("/purchases/orders", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New purchase order", hint: "Create", icon: ShoppingCart, keywords: "new create add purchase order", onSelect: go("/purchases/orders/new") });
+    }
+    if (isNavPathVisible("/purchases/proformas", hiddenNavPaths)) {
+      actions.push({ group: "Create", label: "New supplier pro forma", hint: "Create", icon: FileText, keywords: "new create add supplier pro forma proforma advance", onSelect: go("/purchases/proformas/new") });
     }
     if (isNavPathVisible("/purchases/debit-notes", hiddenNavPaths)) {
       actions.push({ group: "Create", label: "New debit note", hint: "Create", icon: FilePlus2, keywords: "new create add purchase debit note supplier refund", onSelect: go("/purchases/debit-notes/new") });

@@ -1,4 +1,6 @@
 import Link from "@/components/ui/link";
+import { listPreferences } from "@/modules/preferences/preference-service";
+import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { FolderKanban, Plus } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -13,6 +15,7 @@ export default async function ProjectsPage({ params }: { params: Promise<{ busin
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "projects");
   const projects = listProjects(businessId, user.id);
+  const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
     <div className="page-container">
@@ -27,7 +30,7 @@ export default async function ProjectsPage({ params }: { params: Promise<{ busin
       </PageHeader>
       
       {projects.length ? (
-        <ProjectTable businessId={businessId} currency={access.business.currency} projects={projects} />
+        <ProjectTable businessId={businessId} serverSnapshot={columnSnapshots["projects"]} currency={access.business.currency} projects={projects} />
       ) : (
         <EmptyState
           icon={<FolderKanban className="mx-auto mb-3 size-7 text-muted-foreground" />}

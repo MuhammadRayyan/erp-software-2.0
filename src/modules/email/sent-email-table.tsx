@@ -36,14 +36,6 @@ export type SentEmailRow = {
   status: string;
 };
 
-const COLUMN_LABELS: Record<string, string> = {
-  toAddresses: "To",
-  relatedDocumentNumber: "Related",
-  attachmentFilename: "Attachment",
-  createdAt: "Sent",
-  status: "Status",
-};
-
 export function SentEmailTable({
   businessId,
   emails,
@@ -66,25 +58,6 @@ export function SentEmailTable({
     buildPagination,
   } = useUrlListState();
 
-  const initialColumns = useMemo(
-    () => ({
-      toAddresses: true,
-      relatedDocumentNumber: true,
-      attachmentFilename: true,
-      createdAt: true,
-      status: true,
-    }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "sent-emails",
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: COLUMN_LABELS,
-  });
-
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return emails.filter((email) => (
@@ -98,6 +71,7 @@ export function SentEmailTable({
       {
         accessorKey: "subject",
         header: "Subject",
+        enableHiding: false,
         meta: { wrap: true },
         cell: ({ row }: { row: { original: SentEmailRow } }) => (
           <Link href={`/b/${businessId}/emails/${row.original.id}`} className="font-medium text-primary hover:underline">
@@ -179,11 +153,13 @@ export function SentEmailTable({
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "sent-emails", businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: rows,
     columns,
-    state: { sorting, pagination, columnVisibility: colVisibility },
+    state: { sorting, pagination, columnVisibility, columnOrder },
     onSortingChange,
   });
 

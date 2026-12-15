@@ -36,7 +36,8 @@ export async function GET(
  *
  * Upserts up to 32 (key, value) pairs atomically. Each value is a string
  * (≤ 8 KB) — clients serialize JSON themselves since the maps we store
- * (column visibility, KPI card toggles) are tiny. Returns `{ ok: true }`
+ * (list column choices — visibility plus `$order` — and KPI card toggles)
+ * are tiny. Writing `{}` to a `cols.` key resets that list to its defaults. Returns `{ ok: true }`
  * on success; throws on validation errors (status 400) or auth failures
  * (status 401/403, handled by requireApiAuth).
  */

@@ -19,7 +19,7 @@ const {
   createPurchaseQuoteRevision,
   listPurchaseQuoteRevisions,
 } = await import("../../src/modules/purchase-quotes/purchase-quote-service");
-const { savePurchaseOrder, getPurchaseOrder } = await import("../../src/modules/purchase-orders/purchase-order-service");
+const { savePurchaseOrder, getPurchaseOrder, issuePurchaseOrder } = await import("../../src/modules/purchase-orders/purchase-order-service");
 const { quantityMicrosToInput } = await import("../../src/modules/accounting/calculations/money");
 const { savePurchaseInvoice, getPurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 
@@ -256,6 +256,8 @@ test("Purchase Quotes Lifecycle, Revisions, and One-Click Conversions", async (s
   });
 
   await suite.test("6. Convert Purchase Order to Purchase Invoice", () => {
+    // A draft order is not billed: it is issued first.
+    issuePurchaseOrder(businessId, adminId, createdOrderId);
     const orderData = getPurchaseOrder(businessId, adminId, createdOrderId);
     assert.ok(orderData);
 

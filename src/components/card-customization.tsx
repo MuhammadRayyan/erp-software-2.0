@@ -13,52 +13,61 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-export type OverviewOption = { id: string; label: string };
+/** A card or section the user can show or hide; `hidden` cards start switched off. */
+export type CustomizableOption = { id: string; label: string; hidden?: boolean };
 
-type OverviewVisibility = {
+type CardVisibility = {
   isCardVisible: (id: string) => boolean;
   isSectionVisible: (id: string) => boolean;
-  cards: OverviewOption[];
-  sections: OverviewOption[];
+  cards: CustomizableOption[];
+  sections: CustomizableOption[];
   toggleCard: (id: string) => void;
   toggleSection: (id: string) => void;
 };
 
-const OverviewVisibilityContext = createContext<OverviewVisibility | null>(null);
+const CardVisibilityContext = createContext<CardVisibility | null>(null);
 
-function useOverviewVisibility() {
-  const value = useContext(OverviewVisibilityContext);
-  if (!value) throw new Error("Overview components must be rendered inside <OverviewCustomization>.");
+function useCardVisibilityContext() {
+  const value = useContext(CardVisibilityContext);
+  if (!value) throw new Error("Customizable cards must be rendered inside <CardCustomization>.");
   return value;
 }
 
+const defaultsOf = (options: readonly CustomizableOption[]) => Object.fromEntries(options.map((option) => [option.id, !option.hidden]));
+
 /**
- * Holds which overview cards and sections the user has chosen to show.
- * Choices persist per user and business (localStorage plus the preferences
- * API), using the same mechanism as table column visibility. Cards keep the
- * existing `overview-cards` key so earlier choices are preserved.
+ * Holds which summary cards and sections the user has chosen to show on a
+ * page (the business overview, a project). Choices persist per user and
+ * business (localStorage plus the preferences API) under `cardsKey` and
+ * `sectionsKey`, using the same mechanism as table column visibility.
  */
-export function OverviewCustomization({
+export function CardCustomization({
   businessId,
+  cardsKey,
+  sectionsKey,
   cards,
-  sections,
+  sections = [],
   cardSnapshot,
   sectionSnapshot,
   children,
 }: {
   businessId: string;
-  cards: OverviewOption[];
-  sections: OverviewOption[];
+  cardsKey: string;
+  /** Leave out when the page has no sections to hide. */
+  sectionsKey?: string;
+  cards: CustomizableOption[];
+  sections?: CustomizableOption[];
   cardSnapshot?: ColumnVisibility;
   sectionSnapshot?: ColumnVisibility;
   children: ReactNode;
 }) {
-  const cardDefaults = useMemo(() => Object.fromEntries(cards.map((card) => [card.id, true])), [cards]);
-  const sectionDefaults = useMemo(() => Object.fromEntries(sections.map((section) => [section.id, true])), [sections]);
-  const cardState = useColumnVisibility("overview-cards", cardDefaults, { businessId, serverSnapshot: cardSnapshot });
-  const sectionState = useColumnVisibility("overview-sections", sectionDefaults, { businessId, serverSnapshot: sectionSnapshot });
+  const cardDefaults = useMemo(() => defaultsOf(cards), [cards]);
+  const sectionDefaults = useMemo(() => defaultsOf(sections), [sections]);
+  const cardState = useColumnVisibility(cardsKey, cardDefaults, { businessId, serverSnapshot: cardSnapshot });
+  // Hooks run unconditionally; without sections nothing is ever saved under this key.
+  const sectionState = useColumnVisibility(sectionsKey ?? `${cardsKey}-sections`, sectionDefaults, { businessId, serverSnapshot: sectionSnapshot });
 
-  const value = useMemo<OverviewVisibility>(() => ({
+  const value = useMemo<CardVisibility>(() => ({
     isCardVisible: (id) => cardState.visibility[id] !== false,
     isSectionVisible: (id) => sectionState.visibility[id] !== false,
     cards,
@@ -67,12 +76,12 @@ export function OverviewCustomization({
     toggleSection: sectionState.toggle,
   }), [cardState.visibility, cardState.toggle, sectionState.visibility, sectionState.toggle, cards, sections]);
 
-  return <OverviewVisibilityContext.Provider value={value}>{children}</OverviewVisibilityContext.Provider>;
+  return <CardVisibilityContext.Provider value={value}>{children}</CardVisibilityContext.Provider>;
 }
 
 /** "Customize" menu listing every card and section with a checkmark toggle. */
-export function OverviewCustomizeMenu() {
-  const { cards, sections, isCardVisible, isSectionVisible, toggleCard, toggleSection } = useOverviewVisibility();
+export function CardCustomizeMenu() {
+  const { cards, sections, isCardVisible, isSectionVisible, toggleCard, toggleSection } = useCardVisibilityContext();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -113,23 +122,23 @@ function ToggleItem({ label, checked, onToggle }: { label: string; checked: bool
 }
 
 /** Renders its children only while the section is switched on. */
-export function OverviewSection({ id, className, children }: { id: string; className?: string; children: ReactNode }) {
-  const { isSectionVisible } = useOverviewVisibility();
+export function CustomizableSection({ id, className, children }: { id: string; className?: string; children: ReactNode }) {
+  const { isSectionVisible } = useCardVisibilityContext();
   if (!isSectionVisible(id)) return null;
   return className ? <div className={className}>{children}</div> : <>{children}</>;
 }
 
 /** Renders its children only while at least one of the cards is shown (e.g. the
  *  period picker, which only the period-based cards use). */
-export function OverviewCardGate({ ids, children }: { ids: readonly string[]; children: ReactNode }) {
-  const { cards, isCardVisible } = useOverviewVisibility();
+export function CardGate({ ids, children }: { ids: readonly string[]; children: ReactNode }) {
+  const { cards, isCardVisible } = useCardVisibilityContext();
   const present = new Set(cards.map((card) => card.id));
   if (!ids.some((id) => present.has(id) && isCardVisible(id))) return null;
   return <>{children}</>;
 }
 
-/** Card visibility for the KPI grid. */
-export function useOverviewCardVisibility() {
-  const { isCardVisible } = useOverviewVisibility();
+/** Card visibility for a card grid. */
+export function useCardVisibility() {
+  const { isCardVisible } = useCardVisibilityContext();
   return isCardVisible;
 }

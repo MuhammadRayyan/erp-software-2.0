@@ -33,24 +33,26 @@ const invoiceInput = (extra: Record<string, unknown> = {}) =>
   ({ customerId, invoiceDate: "2026-12-02", dueDate: "2026-12-30", currencyCode: "AED", lines: [{ description: "Work", quantity: "1", unitPrice: "100", salesAccountId: incomeAccount, taxCodeId: salesTax }], ...extra }) as never;
 const order = (id: string) => orders.getSalesOrder(businessId, userId, id)!;
 
-test("an invoice referencing a revised order links to the current revision, never a superseded, cancelled or draft one", () => {
+test("an invoice links only to the current, active revision of an order, and never from its reference text", () => {
   const original = orders.saveSalesOrder(businessId, userId, orderInput(), "issue");
   const base = order(original).order.orderNumber;
   const r1 = orders.createSalesOrderRevision(businessId, userId, original);
   orders.issueSalesOrder(businessId, userId, r1);
   assert.equal(order(original).order.documentStatus, "superseded");
 
+  // The reference is the customer's PO number: an order number typed there links nothing (v75).
   const byBase = invoices.createInvoice(businessId, userId, invoiceInput({ reference: base }), "draft");
-  assert.equal(invoices.getInvoice(businessId, userId, byBase)!.invoice.salesOrderId, r1, "the old number resolves to its current revision");
+  assert.equal(invoices.getInvoice(businessId, userId, byBase)!.invoice.salesOrderId, null);
   invoices.deleteInvoice(businessId, userId, byBase);
 
+  assert.throws(() => invoices.createInvoice(businessId, userId, invoiceInput({ salesOrderId: original }), "draft"), /replaced by a newer revision/);
   const cancelled = orders.saveSalesOrder(businessId, userId, orderInput(), "issue");
   orders.cancelSalesOrder(businessId, userId, cancelled);
+  assert.throws(() => invoices.createInvoice(businessId, userId, invoiceInput({ salesOrderId: cancelled }), "draft"), /is cancelled/);
   const draft = orders.saveSalesOrder(businessId, userId, orderInput(), "draft");
-  for (const reference of [order(cancelled).order.orderNumber, order(draft).order.orderNumber]) {
-    const invoiceId = invoices.createInvoice(businessId, userId, invoiceInput({ reference }), "draft");
-    assert.equal(invoices.getInvoice(businessId, userId, invoiceId)!.invoice.salesOrderId, null, `${reference} is not linked`);
-  }
+  assert.throws(() => invoices.createInvoice(businessId, userId, invoiceInput({ salesOrderId: draft }), "draft"), /is a draft/);
+  const current = invoices.createInvoice(businessId, userId, invoiceInput({ salesOrderId: r1 }), "draft");
+  assert.equal(invoices.getInvoice(businessId, userId, current)!.invoice.salesOrderId, r1);
 });
 
 test("a voided invoice no longer counts against its order", () => {
@@ -66,17 +68,20 @@ test("a voided invoice no longer counts against its order", () => {
   assert.equal(order(orderId).order.documentStatus, "active", "the order is open to invoice again");
 });
 
-test("a draft order can't be re-pointed to a quote another order already accepted", () => {
+test("a sales quote can take several orders (one per LPO); it is released when none is left", () => {
   const quoteId = quotes.saveSalesQuote(businessId, userId, { customerId, date: "2026-12-01", lines: [line()] } as never, "issue");
   const first = orders.saveSalesOrder(businessId, userId, orderInput({ salesQuoteId: quoteId }), "draft");
   assert.equal(quotes.getSalesQuote(businessId, userId, quoteId)!.quote.documentStatus, "accepted");
   assert.throws(() => quotes.cancelSalesQuote(businessId, userId, quoteId), /cannot be cancelled|linked to order/, "a quote with a live order can't be cancelled");
 
   const second = orders.saveSalesOrder(businessId, userId, orderInput(), "draft");
-  assert.throws(() => orders.saveSalesOrder(businessId, userId, orderInput({ salesQuoteId: quoteId }), "draft", second), /accepted or cancelled/);
+  orders.saveSalesOrder(businessId, userId, orderInput({ salesQuoteId: quoteId }), "draft", second);
+  assert.equal(order(second).order.salesQuoteId, quoteId, "an accepted sales quote takes a further order");
 
-  // Moving the first order off the quote releases it.
+  // Moving both orders off the quote releases it.
   orders.saveSalesOrder(businessId, userId, orderInput({ salesQuoteId: "" }), "draft", first);
+  assert.equal(quotes.getSalesQuote(businessId, userId, quoteId)!.quote.documentStatus, "accepted", "still accepted by the second order");
+  orders.saveSalesOrder(businessId, userId, orderInput({ salesQuoteId: "" }), "draft", second);
   assert.equal(order(first).order.salesQuoteId, null);
   assert.equal(quotes.getSalesQuote(businessId, userId, quoteId)!.quote.documentStatus, "sent");
 });
@@ -96,7 +101,7 @@ test("an order's delivered quantity comes from posted delivery notes made from i
   assert.deepEqual([itemLine().receivedMicros, itemLine().remainingMicros], [0, ordered]);
 
   saveDeliveryNote(businessId, userId, {
-    customerId, salesInvoiceId: "", date: getBusinessTodayIso(), locationId: location, reference: order(orderId).order.orderNumber, projectId: "", notes: "",
+    customerId, salesInvoiceId: "", salesOrderId: orderId, date: getBusinessTodayIso(), locationId: location, reference: "", projectId: "", notes: "",
     lines: [{ itemId: item.id, description: item.name, quantity: "2", projectId: "", salesInvoiceLineId: "" }],
   }, "post");
   assert.deepEqual([itemLine().receivedMicros, itemLine().remainingMicros], [(ordered * 2) / 5, (ordered * 3) / 5]);

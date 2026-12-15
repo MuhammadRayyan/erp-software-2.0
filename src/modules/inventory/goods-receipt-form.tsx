@@ -227,8 +227,8 @@ export function GoodsReceiptForm({
               )}
             />
           </FormRevealField>
-          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Reference" contentClassName={FIELD_WIDTH.md}>
-            <Input id="reference" aria-label="Reference" {...register("reference")} />
+          <FormRevealField className="col-span-full" control={control} setValue={setValue} names={["reference"]} label="Supplier delivery note no." contentClassName={FIELD_WIDTH.md}>
+            <Input id="reference" aria-label="Supplier delivery note no." {...register("reference")} />
           </FormRevealField>
           <div className="space-y-1.5 md:col-span-2">
             <Label htmlFor="notes">
@@ -241,12 +241,7 @@ export function GoodsReceiptForm({
 
       <section>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold">Items received</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Unit cost updates moving-average valuation; linked PO quantities cannot be exceeded.
-            </p>
-          </div>
+          <h2 className="text-base font-semibold">Items received</h2>
           <div className="flex gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => setShowProjects((value) => !value)}>
               <Columns3 className="size-4" />

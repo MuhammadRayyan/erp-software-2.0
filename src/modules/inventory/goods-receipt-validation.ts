@@ -14,23 +14,16 @@ type GoodsReceiptSourceInput = {
   lines: readonly GoodsReceiptLineForValidation[];
 };
 
-function totalsBySourceLine(
+function sourceLineIds(
   lines: readonly GoodsReceiptLineForValidation[],
   key: "purchaseOrderLineId" | "purchaseInvoiceLineId",
 ) {
-  const totals = new Map<string, number>();
-  for (const line of lines) {
-    const sourceLineId = line[key];
-    if (!sourceLineId) continue;
-    totals.set(sourceLineId, (totals.get(sourceLineId) ?? 0) + line.quantityMicros);
-  }
-  return totals;
+  return new Set(lines.flatMap((line) => (line[key] ? [line[key]] : [])));
 }
 
 export function validateGoodsReceiptSources(
   sqlite: Database.Database,
   input: GoodsReceiptSourceInput,
-  receiptId?: string,
 ) {
   if (!sqlite.inTransaction) {
     throw new Error("Goods receipt source validation must run inside a database transaction.");
@@ -45,31 +38,21 @@ export function validateGoodsReceiptSources(
     if (!order || order.supplier_id !== input.supplierId) {
       throw new Error("Choose a purchase order for the selected supplier.");
     }
-    if (order.status !== "issued") {
-      throw new Error("Only an issued purchase order can be received.");
+    // A closed order still takes goods (closed when its bills cover it, before everything arrived).
+    if (order.status !== "issued" && order.status !== "closed") {
+      throw new Error("Only an issued or closed purchase order can be received.");
     }
 
-    const totals = totalsBySourceLine(input.lines, "purchaseOrderLineId");
-    if (totals.size !== input.lines.length && input.lines.some((line) => !line.purchaseOrderLineId)) {
-      throw new Error("Every goods receipt line must link to a line on the selected purchase order.");
-    }
-    for (const [sourceLineId, nextQuantity] of totals) {
+    // A line for an item not (or no longer) on the order stays unlinked and shows as over-received, as in Manager.
+    // No quantity limit: more can be received than ordered (shown on the order as over-received).
+    for (const sourceLineId of sourceLineIds(input.lines, "purchaseOrderLineId")) {
       const orderLine = sqlite.prepare(`
-        SELECT pol.item_id, pol.quantity_micros, pol.purchase_order_id,
-          COALESCE((
-            SELECT SUM(grl.quantity_micros)
-            FROM goods_receipt_lines grl
-            INNER JOIN goods_receipts gr
-              ON gr.id = grl.goods_receipt_id AND gr.document_status = 'posted'
-            WHERE grl.purchase_order_line_id = pol.id AND gr.id <> ?
-          ), 0) AS received_micros
-        FROM purchase_order_lines pol
-        WHERE pol.id = ?
-      `).get(receiptId ?? "", sourceLineId) as {
+        SELECT item_id, purchase_order_id
+        FROM purchase_order_lines
+        WHERE id = ?
+      `).get(sourceLineId) as {
         item_id: string | null;
-        quantity_micros: number;
         purchase_order_id: string;
-        received_micros: number;
       } | undefined;
       const items = new Set(
         input.lines
@@ -83,9 +66,6 @@ export function validateGoodsReceiptSources(
         || !items.has(orderLine.item_id ?? "")
       ) {
         throw new Error("A goods receipt line does not match the linked purchase order.");
-      }
-      if (orderLine.received_micros + nextQuantity > orderLine.quantity_micros) {
-        throw new Error("This goods receipt exceeds the remaining purchase order quantity.");
       }
     }
   } else if (input.lines.some((line) => line.purchaseOrderLineId)) {
@@ -111,7 +91,7 @@ export function validateGoodsReceiptSources(
     if (input.lines.some((line) => !line.purchaseInvoiceLineId)) {
       throw new Error("Every goods receipt line must link to a line on the selected purchase invoice.");
     }
-    for (const [sourceLineId] of totalsBySourceLine(input.lines, "purchaseInvoiceLineId")) {
+    for (const sourceLineId of sourceLineIds(input.lines, "purchaseInvoiceLineId")) {
       const invoiceLine = sqlite.prepare(`
         SELECT item_id, purchase_invoice_id
         FROM purchase_invoice_lines

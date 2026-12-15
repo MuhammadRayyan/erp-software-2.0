@@ -4,6 +4,8 @@ const LABELS: Record<string, string> = {
   "sales-credit-note": "Credit note",
   "sales-quote": "Quote",
   "sales-order": "Sales order",
+  "sales-proforma": "Pro forma invoice",
+  "purchase-proforma": "Pro forma invoice",
   "delivery-note": "Delivery note",
   "purchase-quote": "Quote request",
   "purchase-order": "Purchase order",

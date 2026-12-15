@@ -19,9 +19,10 @@ const CONFIG: TradeDocumentTableConfig = {
     { value: "draft", label: "Draft" },
     { value: "active", label: "Active" },
     { value: "completed", label: "Completed" },
+    { value: "superseded", label: "Superseded" },
     { value: "cancelled", label: "Cancelled" },
   ],
-  lockedStatuses: ["completed", "cancelled", "superseded"],
+  lockedStatuses: ["cancelled", "superseded"],
   rowLinksStatus: "active",
   rowLinks: [
     { label: "Create invoice", icon: FileText, href: (row) => `/sales/invoices/new?orderId=${row.id}` },
@@ -30,6 +31,7 @@ const CONFIG: TradeDocumentTableConfig = {
   excludedFromTotal: ["cancelled", "superseded"],
   totalLabel: "Total order value",
   countMetric: { label: "Active orders", statuses: ["active", "draft"] },
+  invoicingColumn: true,
 };
 
 export function SalesOrderTable({
@@ -50,6 +52,8 @@ export function SalesOrderTable({
     currency_code: string;
     currency_minor_unit: number;
     documentStatus: SalesOrderStatus;
+    invoicing_status?: string;
+    invoiced_minor?: number;
     projectIds: string[];
     projectNames: string[];
   }[];
@@ -69,6 +73,8 @@ export function SalesOrderTable({
         currencyCode: order.currency_code,
         currencyMinorUnit: order.currency_minor_unit,
         status: order.documentStatus,
+        invoicingStatus: order.invoicing_status,
+        invoicedMinor: order.invoiced_minor,
         projectIds: order.projectIds,
         projectNames: order.projectNames,
       })),

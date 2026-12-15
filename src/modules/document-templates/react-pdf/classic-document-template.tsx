@@ -102,6 +102,7 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             <Text style={{ fontSize: 16, fontWeight: "heavy", color: primaryColor, marginBottom: 6, textAlign: "center" }}>
               {variant.title}
             </Text>
+            {data.titleNote && <Text style={{ fontSize: 8, color: colors.muted, marginBottom: 6, textAlign: "center" }}>{data.titleNote}</Text>}
             <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 3 }}>
               <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>Number:</Text>
               <Text style={{ fontSize: 8.5 }}>{data.invoiceNumber}</Text>
@@ -122,6 +123,12 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
                 <Text style={{ fontSize: 8.5 }}>{splitDateLabel(data.dueDate).value}</Text>
               </View>
             )}
+            {data.references?.map((entry) => (
+              <View key={entry.label} style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 3 }}>
+                <Text style={{ fontSize: 8.5, fontWeight: "heavy" }}>{entry.label}:</Text>
+                <Text style={{ fontSize: 8.5 }}>{entry.value}</Text>
+              </View>
+            ))}
           </View>
         </View>
 
@@ -185,6 +192,8 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
 
         {/* Totals Section */}
         <View style={styles.totals} wrap={false}>
+          {!data.onlyExtraTotals && (
+          <>
           <View style={styles.totalsRow}>
             <Text style={{ fontSize: 9 }}>Subtotal</Text>
             <Text style={{ fontSize: 9 }}>{data.subtotal}</Text>
@@ -211,6 +220,14 @@ export function ClassicDocumentTemplate({ data, settings, variant }: { data: Doc
             <Text style={{ fontWeight: "heavy", fontSize: 10, color: primaryColor }}>{variant.totalLabel}</Text>
             <Text style={{ fontWeight: "heavy", fontSize: 10, color: primaryColor }}>{data.total}</Text>
           </View>
+          </>
+          )}
+          {data.extraTotals?.map((row, index) => (
+            <View style={styles.totalsRow} key={index}>
+              <Text style={row.strong ? { fontWeight: "heavy", fontSize: 10, color: primaryColor } : { fontSize: 9 }}>{row.label}</Text>
+              <Text style={row.strong ? { fontWeight: "heavy", fontSize: 10, color: primaryColor } : { fontSize: 9 }}>{row.value}</Text>
+            </View>
+          ))}
           {data.foreignDetail && (
             <Text style={{ fontSize: 7.5, color: colors.muted, marginTop: 4, textAlign: "right" }}>
               {data.foreignDetail}

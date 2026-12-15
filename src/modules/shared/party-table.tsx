@@ -103,33 +103,6 @@ export function PartyTable<T extends PartyTableRow>({
     [urlState.sort, urlState.dir],
   );
 
-  // Memoized so the shared visibility hook sees a stable defaults reference.
-  const initialColumns = useMemo(
-    () => ({
-      email: true,
-      ...Object.fromEntries(extraColumns.map((column) => [column.id, true])),
-      status: true,
-      ...Object.fromEntries(customFields.map((field) => [field.id, true])),
-    }),
-    [extraColumns, customFields],
-  );
-
-  const columnLabels = useMemo(() => {
-    const labels: Record<string, string> = { email: "Email" };
-    for (const column of extraColumns) labels[column.id] = column.label;
-    labels.status = "Status";
-    for (const field of customFields) labels[field.id] = field.name;
-    return labels;
-  }, [extraColumns, customFields]);
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: plural,
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: columnLabels,
-  });
-
   const rows = useMemo(
     () => inputRows.map((row) => ({ ...row, customValues: customValues[row.id] })),
     [inputRows, customValues],
@@ -150,6 +123,7 @@ export function PartyTable<T extends PartyTableRow>({
       {
         accessorKey: "name",
         header: "Name",
+        enableHiding: false,
         cell: ({ row }: any) => (
           <Link className="font-medium text-primary hover:underline" href={`${basePath}/${row.original.id}`}>
             {row.original.name}
@@ -225,6 +199,8 @@ export function PartyTable<T extends PartyTableRow>({
 
   const tableColumns = useMemo(() => [selectionColumn<T>((row) => row.name), ...columns], [columns]);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: plural, businessId, serverSnapshot, columns: tableColumns });
+
   const table = useTable({
     features: serverListTableFeatures,
     data: rows,
@@ -235,7 +211,8 @@ export function PartyTable<T extends PartyTableRow>({
     onRowSelectionChange: setRowSelection,
     state: {
       sorting,
-      columnVisibility: colVisibility,
+      columnVisibility,
+      columnOrder,
       rowSelection,
     },
     onSortingChange: (updater) => {

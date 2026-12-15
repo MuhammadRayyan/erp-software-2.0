@@ -7,6 +7,8 @@ import { requireModule } from "@/core/permissions/require-module";
 import { DATE_PATTERN } from "@/lib/params";
 import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service";
 import { PurchaseOrderTable } from "@/modules/purchase-orders/purchase-order-table";
+import { listPreferences } from "@/modules/preferences/preference-service";
+import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata = { title: "Purchase orders" };
@@ -26,6 +28,8 @@ export default async function PurchaseOrdersPage({
   const to = DATE_PATTERN.test(sp.to ?? "") ? sp.to : undefined;
   
   const orders = listPurchaseOrders(businessId, user.id, { from, to });
+  // Saved column choices, so the list renders with them on any device.
+  const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
     <div className="page-container">
@@ -41,7 +45,7 @@ export default async function PurchaseOrdersPage({
       </PageHeader>
       
       {orders.length ? (
-        <PurchaseOrderTable businessId={businessId} orders={orders} />
+        <PurchaseOrderTable businessId={businessId} orders={orders} serverSnapshot={columnSnapshots["purchase-orders"]} />
       ) : (
         <EmptyState
           icon={<ShoppingCart className="mx-auto mb-3 size-7 text-muted-foreground" />}

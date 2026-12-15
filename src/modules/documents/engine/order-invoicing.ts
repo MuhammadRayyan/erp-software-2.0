@@ -1,0 +1,395 @@
+import "server-only";
+
+import type Database from "better-sqlite3";
+import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
+import { minorToDecimalString } from "@/core/format";
+import { normalizeDocumentDiscount } from "@/modules/accounting/calculations/document-pricing";
+import { isSelfAssessedVatCategory } from "@/modules/tax/uae-vat-config";
+import { pricedLinesToInput, type StoredPricedLine } from "@/modules/documents/engine/document-prefill";
+import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-input-helpers";
+import {
+  computeOrderInvoicing,
+  lineBaseMinor,
+  lineMatchKey,
+  orderLinesLeft,
+  parsePositiveNumber,
+  planOrderInvoice,
+  type InvoiceForOrder,
+  type OrderInvoiceMode,
+  type OrderInvoicing,
+  type OrderLineForInvoicing,
+} from "@/modules/documents/engine/order-invoicing-math";
+
+/**
+ * How far an order (sales order or purchase order) is invoiced, kept in step
+ * with its invoices, and the lines of its next invoice. One set of rules for
+ * both sides; `OrderSide` names each side's tables and statuses. The figures
+ * come from order-invoicing-math (pure).
+ *
+ *  - Counted invoices: linked to the order, not void, not replaced by a live
+ *    re-issue, not cancelled by credit (debit) notes for their full amount.
+ *  - Only posted invoices complete (close) the order; an order closed that way
+ *    reopens when they no longer cover it. One closed by hand stays closed.
+ */
+
+type Sqlite = Database.Database;
+
+export type OrderSide = {
+  orders: string;
+  /** "document_status" (sales orders) or "status" (purchase orders). */
+  orderStatus: string;
+  open: string;
+  done: string;
+  /** Set when the order was completed (closed) because its invoices cover it, not by hand. */
+  doneByInvoicing: string;
+  orderLines: string;
+  orderLineOrder: string;
+  invoices: string;
+  invoiceNumber: "invoice_number" | "internal_number";
+  invoiceOrder: string;
+  /** The invoice's direct link to a quote (sales), else null. */
+  quoteColumn: "quote_id" | null;
+  invoiceLines: string;
+  invoiceLineInvoice: string;
+  /** Re-issues point at the invoice they replace (sales only). */
+  replaces: string | null;
+  /** Credit notes (sales) or debit notes (purchases) issued against an invoice. */
+  notes: string;
+  noteInvoice: string;
+  /** Purchases: reverse-charge lines are self-assessed (no VAT on the total). */
+  selfAssessable: boolean;
+};
+
+export const SALES_ORDER_SIDE: OrderSide = {
+  orders: "sales_orders", orderStatus: "document_status", open: "active", done: "completed", doneByInvoicing: "completed_by_invoicing",
+  orderLines: "sales_order_lines", orderLineOrder: "order_id",
+  invoices: "sales_invoices", invoiceNumber: "invoice_number", invoiceOrder: "sales_order_id", quoteColumn: "quote_id", invoiceLines: "sales_invoice_lines", invoiceLineInvoice: "invoice_id",
+  replaces: "replaces_invoice_id", notes: "sales_credit_notes", noteInvoice: "source_invoice_id", selfAssessable: false,
+};
+
+export const PURCHASE_ORDER_SIDE: OrderSide = {
+  orders: "purchase_orders", orderStatus: "status", open: "issued", done: "closed", doneByInvoicing: "closed_by_invoicing",
+  orderLines: "purchase_order_lines", orderLineOrder: "purchase_order_id",
+  invoices: "purchase_invoices", invoiceNumber: "internal_number", invoiceOrder: "purchase_order_id", quoteColumn: null, invoiceLines: "purchase_invoice_lines", invoiceLineInvoice: "purchase_invoice_id",
+  replaces: null, notes: "debit_notes", noteInvoice: "purchase_invoice_id", selfAssessable: true,
+};
+
+type OrderHeaderRow = {
+  id: string;
+  status: string;
+  done_by_invoicing: number;
+  currency_code: string;
+  subtotal_minor: number;
+  tax_minor: number;
+  total_minor: number;
+  base_subtotal_minor: number;
+  base_tax_minor: number;
+  amounts_include_tax: number;
+  document_discount_type: string | null;
+  document_discount_value: string | null;
+};
+
+function loadOrder(sqlite: Sqlite, side: OrderSide, orderId: string) {
+  return sqlite.prepare(`SELECT id, ${side.orderStatus} AS status, ${side.doneByInvoicing} AS done_by_invoicing, currency_code, subtotal_minor, tax_minor, total_minor,
+      base_subtotal_minor, base_tax_minor, amounts_include_tax, document_discount_type, document_discount_value
+    FROM ${side.orders} WHERE id = ?`).get(orderId) as OrderHeaderRow | undefined;
+}
+
+/**
+ * The order's invoices that count (`si`): not void; not replaced by a re-issue
+ * that is itself live (an original and its replacement would count twice);
+ * and not cancelled by credit (debit) notes issued against it for its full
+ * amount, like a void. A partial note (a discount, a return) does not change
+ * what is invoiced: the order shows it as credited.
+ */
+function countedInvoiceWhere(side: OrderSide) {
+  return `si.${side.invoiceOrder} = ? AND si.document_status <> 'void'
+      ${side.replaces ? `AND NOT EXISTS (SELECT 1 FROM ${side.invoices} r WHERE r.${side.replaces} = si.id AND r.document_status <> 'void' AND r.${side.invoiceOrder} = si.${side.invoiceOrder})` : ""}
+      AND ${notFullyCredited(side)}`;
+}
+
+/** Whether posted credit (debit) notes cancel the invoice for its full amount. */
+export function isCreditedInFull(sqlite: Sqlite, side: OrderSide, invoiceId: string | null | undefined) {
+  return Boolean(invoiceId && sqlite.prepare(`SELECT 1 FROM ${side.invoices} si WHERE si.id = ? AND si.document_status <> 'void' AND NOT ${notFullyCredited(side)}`).get(invoiceId));
+}
+
+/** Not cancelled by posted credit (debit) notes for its full amount (SQL condition on the invoice alias `si`). */
+export function notFullyCredited(side: OrderSide) {
+  return `NOT (si.document_status = 'posted' AND si.total_minor > 0 AND si.total_minor <= COALESCE(
+        (SELECT SUM(n.total_minor) FROM ${side.notes} n WHERE n.${side.noteInvoice} = si.id AND n.document_status = 'posted'), 0))`;
+}
+
+/**
+ * A document that is no longer live (cancelled, or replaced by a revision)
+ * can't have an invoice counting on it. Before this change only void ones
+ * could stay; an invoice credited in full no longer holds its order, so
+ * after the order is revised or cancelled the invoice must not come back
+ * (voiding or reducing the note, or raising the invoice). Called inside the
+ * transaction, after the change.
+ */
+function assertNothingCountsOnDeadDocument(sqlite: Sqlite, side: OrderSide, document: { number: string; status: string }, counted: readonly { id: string }[]) {
+  if (counted.length === 0 || (document.status !== "cancelled" && document.status !== "superseded")) return;
+  const number = (sqlite.prepare(`SELECT ${side.invoiceNumber} AS number FROM ${side.invoices} WHERE id = ?`).get(counted[0].id) as { number: string } | undefined)?.number ?? "";
+  throw new Error(`${side.invoices === "purchase_invoices" ? "Purchase invoice" : "Invoice"} ${number} would count again on ${document.number}, which has been ${document.status === "cancelled" ? "cancelled" : "replaced by a revision"}.`);
+}
+
+/**
+ * The first invoice (drafts too) still made from a document, by its number:
+ * not void and not credited in full. It keeps the document from being
+ * revised or cancelled. `column` is the invoice's link to the document;
+ * `onlyDirect`: only invoices made straight from it (no order between).
+ */
+export function firstLiveInvoice(sqlite: Sqlite, side: OrderSide, column: string, documentId: string, onlyDirect = false): string | null {
+  const row = sqlite.prepare(`SELECT si.${side.invoiceNumber} AS number FROM ${side.invoices} si
+    WHERE si.${column} = ? AND si.document_status <> 'void' AND ${notFullyCredited(side)}
+    ${onlyDirect ? `AND si.${side.invoiceOrder} IS NULL` : ""} LIMIT 1`).get(documentId) as { number: string } | undefined;
+  return row?.number ?? null;
+}
+
+function orderInvoices(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow): InvoiceForOrder[] {
+  // VAT is what the invoice adds to its net (total - net): a bill's self-assessed reverse-charge VAT is not owed to the supplier.
+  const rows = sqlite.prepare(`SELECT si.id, si.document_status, si.currency_code, si.subtotal_minor, si.total_minor - si.subtotal_minor AS tax_minor,
+      si.base_subtotal_minor, si.base_total_minor - si.base_subtotal_minor AS base_tax_minor
+    FROM ${side.invoices} si WHERE ${countedInvoiceWhere(side)}`)
+    .all(order.id) as { id: string; document_status: string; currency_code: string; subtotal_minor: number; tax_minor: number; base_subtotal_minor: number; base_tax_minor: number }[];
+  const toOrderCurrency = (amount: number, baseAmount: number, currency: string) => currency === order.currency_code
+    ? amount
+    : order.base_subtotal_minor !== 0 ? Math.round((baseAmount * order.subtotal_minor) / order.base_subtotal_minor) : 0;
+  // An invoice in another currency (made before the currency check) counts at its base value, at the order's rate.
+  return rows.map((row) => ({
+    id: row.id,
+    posted: row.document_status === "posted",
+    subtotalMinor: toOrderCurrency(row.subtotal_minor, row.base_subtotal_minor, row.currency_code),
+    taxMinor: toOrderCurrency(row.tax_minor, row.base_tax_minor, row.currency_code),
+  }));
+}
+
+const discountKind = (type: string | null) => (type === "percentage" || type === "fixed" ? type : "none");
+
+/**
+ * What is left on each order line, matching the counted invoices' lines to the
+ * order's; null when they cannot be matched (another currency or VAT basis,
+ * renamed lines, extra work), and an invoice is then shared over all lines.
+ */
+function linesLeftOnOrder(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow, orderLines: readonly (StoredPricedLine & { id: string })[], minorUnit: number) {
+  const invoices = sqlite.prepare(`SELECT si.id, si.currency_code, si.amounts_include_tax FROM ${side.invoices} si WHERE ${countedInvoiceWhere(side)}`)
+    .all(order.id) as { id: string; currency_code: string; amounts_include_tax: number }[];
+  if (invoices.some((invoice) => invoice.currency_code !== order.currency_code || Boolean(invoice.amounts_include_tax) !== Boolean(order.amounts_include_tax))) return null;
+  const invoiceLines = invoices.length
+    ? (sqlite.prepare(`SELECT item_id, description, quantity_micros, unit_price_minor, discount_type, discount_value FROM ${side.invoiceLines}
+        WHERE ${side.invoiceLineInvoice} IN (${invoices.map(() => "?").join(", ")})`).all(...invoices.map((invoice) => invoice.id)) as {
+        item_id: string | null; description: string; quantity_micros: number; unit_price_minor: number; discount_type: string | null; discount_value: string | null;
+      }[])
+    : [];
+  return orderLinesLeft(
+    orderLines.map((line) => ({ key: lineMatchKey(line.itemId, line.description), baseMinor: lineBaseMinor(line.quantityMicros, line.unitPriceMinor, discountKind(line.discountType), line.discountValue ?? "0", minorUnit) })),
+    invoiceLines.map((line) => ({ key: lineMatchKey(line.item_id, line.description), baseMinor: lineBaseMinor(line.quantity_micros, line.unit_price_minor, discountKind(line.discount_type), line.discount_value ?? "0", minorUnit) })),
+  );
+}
+
+function invoicingOf(sqlite: Sqlite, side: OrderSide, order: OrderHeaderRow) {
+  const invoices = orderInvoices(sqlite, side, order);
+  return { invoices, invoicing: computeOrderInvoicing({ subtotalMinor: order.subtotal_minor, taxMinor: order.total_minor - order.subtotal_minor }, invoices) };
+}
+
+/** How much of the order its invoices cover; null when the order does not exist. */
+export function getOrderInvoicing(sqlite: Sqlite, side: OrderSide, orderId: string): OrderInvoicing | null {
+  const order = loadOrder(sqlite, side, orderId);
+  return order ? invoicingOf(sqlite, side, order).invoicing : null;
+}
+
+/** An order's invoicing in a list row or a linked-orders table. */
+export type OrderInvoicingSummary = {
+  status: OrderInvoicing["status"];
+  /** Posted invoices with VAT, in the order's currency (the order page's "Invoiced" total). */
+  invoicedTotalMinor: number;
+};
+
+/** Invoicing of each listed order (orders left out, those without invoices, are not invoiced: nothing invoiced). */
+export function listOrderInvoicing(sqlite: Sqlite, side: OrderSide, orderIds: readonly string[]) {
+  const summaries = new Map<string, OrderInvoicingSummary>();
+  for (const orderId of orderIds) {
+    const invoicing = getOrderInvoicing(sqlite, side, orderId);
+    if (invoicing) summaries.set(orderId, { status: invoicing.status, invoicedTotalMinor: invoicing.amounts.invoiced.total });
+  }
+  return summaries;
+}
+
+/** What a list shows for an order the summaries leave out (no invoices). */
+export const NOT_INVOICED: OrderInvoicingSummary = { status: "not_invoiced", invoicedTotalMinor: 0 };
+
+/**
+ * Keeps the order's status in step with its invoices (call inside the
+ * transaction that changed them, after any posting):
+ *  - an open order its posted invoices now cover is completed (closed);
+ *  - an order completed that way reopens when they no longer cover it;
+ *  - any completed order with no live invoice left reopens.
+ * Drafts never complete an order. An order closed by hand stays closed.
+ */
+export function syncOrderInvoicing(sqlite: Sqlite, side: OrderSide, orderId: string | null | undefined) {
+  if (!orderId) return;
+  const order = loadOrder(sqlite, side, orderId);
+  if (order && (order.status === "cancelled" || order.status === "superseded")) {
+    const number = (sqlite.prepare(`SELECT order_number AS number FROM ${side.orders} WHERE id = ?`).get(orderId) as { number: string }).number;
+    assertNothingCountsOnDeadDocument(sqlite, side, { number, status: order.status }, orderInvoices(sqlite, side, order));
+  }
+  if (!order || (order.status !== side.open && order.status !== side.done)) return;
+  const { invoices, invoicing } = invoicingOf(sqlite, side, order);
+  if (order.status === side.open && invoicing.status === "invoiced") {
+    sqlite.prepare(`UPDATE ${side.orders} SET ${side.orderStatus} = ?, ${side.doneByInvoicing} = 1 WHERE id = ? AND ${side.orderStatus} = ?`).run(side.done, orderId, side.open);
+  } else if (order.status === side.done && (invoices.length === 0 || (order.done_by_invoicing && invoicing.status !== "invoiced"))) {
+    sqlite.prepare(`UPDATE ${side.orders} SET ${side.orderStatus} = ?, ${side.doneByInvoicing} = 0 WHERE id = ? AND ${side.orderStatus} = ?`).run(side.open, orderId, side.done);
+  }
+}
+
+/** The same for the order of an invoice a credit (debit) note was issued against, when the note is posted or voided. */
+export function syncOrderOfInvoice(sqlite: Sqlite, side: OrderSide, invoiceId: string | null | undefined) {
+  if (!invoiceId) return;
+  const row = sqlite.prepare(`SELECT ${side.invoiceOrder} AS order_id FROM ${side.invoices} WHERE id = ?`).get(invoiceId) as { order_id: string | null } | undefined;
+  syncOrderInvoicing(sqlite, side, row?.order_id);
+  // An invoice made straight from a quote: the same rule for the quote.
+  if (row && !row.order_id && side.quoteColumn) {
+    const quote = sqlite.prepare(`SELECT q.quote_number AS number, q.document_status AS status FROM ${side.invoices} si INNER JOIN sales_quotes q ON q.id = si.${side.quoteColumn} WHERE si.id = ?`).get(invoiceId) as { number: string; status: string } | undefined;
+    const counted = sqlite.prepare(`SELECT si.id FROM ${side.invoices} si WHERE si.id = ? AND si.document_status <> 'void' AND ${notFullyCredited(side)}`).all(invoiceId) as { id: string }[];
+    if (quote) assertNothingCountsOnDeadDocument(sqlite, side, quote, counted);
+    const quoteId = quote ? (sqlite.prepare(`SELECT ${side.quoteColumn} AS id FROM ${side.invoices} WHERE id = ?`).get(invoiceId) as { id: string }).id : null;
+    // Credited in full, it no longer keeps its quote accepted: open again when nothing else does.
+    if (quoteId && counted.length === 0) releaseSalesQuoteIfUnused(sqlite, quoteId);
+    // Live again (its credit note voided or reduced): the quote is accepted again.
+    if (quoteId && counted.length > 0) sqlite.prepare("UPDATE sales_quotes SET document_status = 'accepted' WHERE id = ? AND document_status = 'sent'").run(quoteId);
+  }
+}
+
+/**
+ * An accepted sales quote is open again ("sent") when nothing live is made
+ * from it any more: no live order, and no invoice made straight from it that
+ * is still live (not void, not credited in full).
+ */
+export function releaseSalesQuoteIfUnused(sqlite: Sqlite, quoteId: string | null | undefined) {
+  if (!quoteId) return;
+  const liveOrder = sqlite.prepare("SELECT 1 FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') LIMIT 1").get(quoteId);
+  if (liveOrder || firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId, true)) return;
+  sqlite.prepare("UPDATE sales_quotes SET document_status = 'sent' WHERE id = ? AND document_status = 'accepted'").run(quoteId);
+}
+
+/**
+ * After an order itself is edited (lines or amounts changed): an issued order
+ * is completed exactly when its posted invoices cover the new amount, and open
+ * otherwise, also when it had been closed by hand (the edit reopens it; it can
+ * be closed again).
+ */
+export function resyncOrderAfterEdit(sqlite: Sqlite, side: OrderSide, orderId: string) {
+  const order = loadOrder(sqlite, side, orderId);
+  if (!order || (order.status !== side.open && order.status !== side.done)) return;
+  const { invoicing } = invoicingOf(sqlite, side, order);
+  if (invoicing.status === "invoiced") {
+    sqlite.prepare(`UPDATE ${side.orders} SET ${side.orderStatus} = ?, ${side.doneByInvoicing} = 1 WHERE id = ?`).run(side.done, orderId);
+  } else if (order.status === side.done) {
+    sqlite.prepare(`UPDATE ${side.orders} SET ${side.orderStatus} = ?, ${side.doneByInvoicing} = 0 WHERE id = ?`).run(side.open, orderId);
+  }
+}
+
+export type OrderInvoiceChoice = { mode: OrderInvoiceMode; value?: string; amountIncludesVat?: boolean };
+
+export type OrderForInvoice = {
+  order: { id: string; currencyCode: string };
+  lines: readonly (StoredPricedLine & { id: string })[];
+};
+
+/**
+ * The lines (and discount on the total) of the next invoice for an order, as
+ * invoice form input. Only a starting point: the invoice's lines can be
+ * changed freely, the order counts its total. Throws an `OrderInvoicingError`
+ * the person can act on (nothing left, bad percentage…).
+ */
+export function orderInvoiceLinesInput(sqlite: Sqlite, side: OrderSide, source: OrderForInvoice, choice: OrderInvoiceChoice) {
+  const order = loadOrder(sqlite, side, source.order.id);
+  if (!order) throw new Error("Order not found.");
+  const minorUnit = documentCurrencyMinorUnit(sqlite, order.currency_code);
+  const { invoicing } = invoicingOf(sqlite, side, order);
+  return plannedInvoiceLinesInput(sqlite, { lineTable: side.orderLines, lineParent: side.orderLineOrder, selfAssessable: side.selfAssessable }, order, source, choice, {
+    invoicing,
+    minorUnit,
+    leftPerLine: linesLeftOnOrder(sqlite, side, order, source.lines, minorUnit),
+  });
+}
+
+/**
+ * The same for a document that is not an order and has no invoices of its own
+ * (a pro forma invoice without an order): its lines are planned as if nothing
+ * were invoiced yet.
+ */
+export function documentInvoiceLinesInput(
+  sqlite: Sqlite,
+  document: { table: string; lineTable: string; lineParent: string; selfAssessable: boolean },
+  source: OrderForInvoice,
+  choice: OrderInvoiceChoice,
+) {
+  const header = sqlite.prepare(`SELECT id, document_status AS status, 0 AS done_by_invoicing, currency_code, subtotal_minor, tax_minor, total_minor,
+      base_subtotal_minor, base_tax_minor, amounts_include_tax, document_discount_type, document_discount_value
+    FROM ${document.table} WHERE id = ?`).get(source.order.id) as OrderHeaderRow | undefined;
+  if (!header) throw new Error("Document not found.");
+  return plannedInvoiceLinesInput(sqlite, document, header, source, choice, {
+    invoicing: computeOrderInvoicing({ subtotalMinor: header.subtotal_minor, taxMinor: header.total_minor - header.subtotal_minor }, []),
+    minorUnit: documentCurrencyMinorUnit(sqlite, header.currency_code),
+    leftPerLine: null,
+  });
+}
+
+function plannedInvoiceLinesInput(
+  sqlite: Sqlite,
+  document: { lineTable: string; lineParent: string; selfAssessable: boolean },
+  order: OrderHeaderRow,
+  source: OrderForInvoice,
+  choice: OrderInvoiceChoice,
+  context: { invoicing: OrderInvoicing; minorUnit: number; leftPerLine: readonly number[] | null },
+) {
+  const { invoicing, minorUnit } = context;
+  const rates = new Map((sqlite.prepare(`SELECT ol.id, tc.rate_basis_points, tc.vat_category FROM ${document.lineTable} ol
+      INNER JOIN tax_codes tc ON tc.id = ol.tax_code_id WHERE ol.${document.lineParent} = ?`).all(order.id) as { id: string; rate_basis_points: number; vat_category: string | null }[])
+    .map((row) => [row.id, row]));
+  const lines: OrderLineForInvoicing[] = source.lines.map((line) => {
+    const rate = rates.get(line.id);
+    const rateBasisPoints = rate?.rate_basis_points ?? 0;
+    const selfAssessed = document.selfAssessable && isSelfAssessedVatCategory(rate?.vat_category ?? "");
+    return {
+      id: line.id,
+      quantityMicros: line.quantityMicros,
+      unitPriceMinor: line.unitPriceMinor,
+      discountType: discountKind(line.discountType),
+      discountValue: line.discountValue ?? "0",
+      rateBasisPoints,
+      selfAssessed,
+      vatGroupKey: `${rate?.vat_category ?? ""}|${rateBasisPoints}|${selfAssessed ? "self" : "charged"}`,
+    };
+  });
+  // The same plain-number rule as the dialog: "40", "12.5", "5,000.00" (not "1e3", "40%" or text).
+  const number = parsePositiveNumber(String(choice.value ?? "").slice(0, 40)) ?? Number.NaN;
+  const discount = normalizeDocumentDiscount(order.document_discount_type, order.document_discount_value);
+  const plan = planOrderInvoice(lines, { subtotalMinor: order.subtotal_minor, totalMinor: order.total_minor }, invoicing, {
+    mode: choice.mode,
+    percentage: choice.mode === "percentage" ? number : undefined,
+    amountMinor: choice.mode === "amount" ? (Number.isFinite(number) ? Math.round(number * 10 ** minorUnit) : 0) : undefined,
+    amountIncludesVat: Boolean(choice.amountIncludesVat),
+  }, { minorUnit, amountsIncludeTax: Boolean(order.amounts_include_tax), documentDiscount: discount, leftPerLine: context.leftPerLine });
+
+  const planned = new Map(plan.lines.map((line) => [line.orderLineId, line]));
+  const inputs = pricedLinesToInput(source.lines, source.order.currencyCode, { minorUnit });
+  const inputLines = source.lines.flatMap((line, index) => {
+    const part = planned.get(line.id);
+    if (!part) return [];
+    return [{
+      ...inputs[index],
+      quantity: quantityMicrosToInput(part.quantityMicros),
+      unitPrice: minorToDecimalString(part.unitPriceMinor, source.order.currencyCode, minorUnit),
+      discountValue: inputs[index].discountType === "none" ? inputs[index].discountValue : part.discountValue,
+    }];
+  });
+  return {
+    /** What the invoice comes to: net, VAT and total. */
+    preview: { net: plan.subtotalMinor, vat: plan.totalMinor - plan.subtotalMinor, total: plan.totalMinor },
+    lines: inputLines,
+    documentDiscountType: plan.documentDiscount.type,
+    documentDiscountValue: plan.documentDiscount.type === "none" ? "" : plan.documentDiscount.value,
+  };
+}

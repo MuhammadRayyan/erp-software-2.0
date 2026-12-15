@@ -1,5 +1,8 @@
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
+import { syncSalesOrderOfInvoice } from "@/modules/sales-orders/order-invoicing";
+import { isCreditedInFull, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
+import { SALES_PROFORMA_SIDE, setProformasOfCreditedInvoice } from "@/modules/proformas/proforma-engine";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
@@ -390,6 +393,9 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       }
       context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
       recordEInvoiceAtPosting(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: id, reason: replace ? "amended" : "posted" });
+      // An invoice credited in full no longer counts towards its order, and its pro formas are open again (as on a void).
+      syncSalesOrderOfInvoice(context.sqlite, data.sourceInvoiceId);
+      setProformasOfCreditedInvoice(context.sqlite, SALES_PROFORMA_SIDE, data.sourceInvoiceId, isCreditedInFull(context.sqlite, SALES_ORDER_SIDE, data.sourceInvoiceId));
     }
 
     try {
@@ -507,6 +513,9 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
     reverseTaxEntries(context.sqlite, { originalSourceType: "sales_credit_note", sourceId: noteId, reversalSourceType: "sales_credit_note_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: noteId });
+    syncSalesOrderOfInvoice(context.sqlite, note.sourceInvoiceId);
+    // No longer credited in full: its pro formas are invoiced again.
+    if (note.sourceInvoiceId && !isCreditedInFull(context.sqlite, SALES_ORDER_SIDE, note.sourceInvoiceId)) setProformasOfCreditedInvoice(context.sqlite, SALES_PROFORMA_SIDE, note.sourceInvoiceId, false);
 
     try {
       recordActivity(businessId, {
@@ -519,6 +528,20 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
         details: { creditNoteNumber: note.creditNoteNumber, totalMinor: note.totalMinor, customerId: note.customerId },
         sqlite: context.sqlite,
       });
+      // The invoice's own history shows its credit is gone (it may be open again).
+      const invoiceNumber = (context.sqlite.prepare("SELECT invoice_number AS number FROM sales_invoices WHERE id = ?").get(note.sourceInvoiceId) as { number: string } | undefined)?.number;
+      if (invoiceNumber) {
+        recordActivity(businessId, {
+          userId,
+          action: "updated",
+          entityType: "sales_invoice",
+          entityId: note.sourceInvoiceId,
+          entityNumber: invoiceNumber,
+          summary: `Credit note ${note.creditNoteNumber} on sales invoice ${invoiceNumber} voided`,
+          details: { creditNoteId: noteId, creditNoteNumber: note.creditNoteNumber },
+          sqlite: context.sqlite,
+        });
+      }
     } catch (e) {
       console.error("[ActivityLog] sales_credit_note void failed:", e);
     }
@@ -545,7 +568,7 @@ export function cancelInvoiceWithCreditNote(businessId: string, userId: string, 
     .orderBy(asc(businessSchema.salesInvoiceLines.position)).all();
   const rate = storedRateSnapshot(context.sqlite, invoice);
   const today = getBusinessTodayIso();
-  return saveCreditNote(businessId, userId, {
+  const noteId = saveCreditNote(businessId, userId, {
     currencyCode: invoice.currencyCode,
     exchangeRateToBase: invoice.exchangeRateToBase,
     exchangeRateDate: invoice.exchangeRateDate,
@@ -573,4 +596,16 @@ export function cancelInvoiceWithCreditNote(businessId: string, userId: string, 
       projectId: line.projectId ?? "",
     })),
   }, "post");
+  // The invoice's own history says it was cancelled (the credit note logs its issue on itself).
+  const noteNumber = (context.sqlite.prepare("SELECT credit_note_number AS number FROM sales_credit_notes WHERE id = ?").get(noteId) as { number: string } | undefined)?.number ?? "";
+  recordActivity(businessId, {
+    userId,
+    action: "updated",
+    entityType: "sales_invoice",
+    entityId: invoiceId,
+    entityNumber: invoice.invoiceNumber,
+    summary: `Cancelled sales invoice ${invoice.invoiceNumber} with credit note ${noteNumber}${options.reason?.trim() ? `: ${options.reason.trim()}` : ""}`,
+    details: { creditNoteId: noteId, creditNoteNumber: noteNumber },
+  });
+  return noteId;
 }

@@ -3,7 +3,8 @@ import { getBusinessDb } from "@/core/db/business";
 import { purchaseQuoteLines, purchaseQuotes, suppliers } from "@/core/db/business-schema";
 import { purchaseQuoteInputSchema, type PurchaseQuoteInput } from "./purchase-quote-input";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
-import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
+import { NOT_INVOICED, listPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
+import { buildDocumentListWhere, decoratePricedLine, firstReference, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import {
   cancelTradeDocument,
   closeTradeDocument,
@@ -50,6 +51,10 @@ export const purchaseQuoteDocument: TradeDocumentConfig = {
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Accepted / closed", revisionSource: "purchase quote", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "purchase_quotes", lineTable: "purchase_quote_lines", headerIdColumn: "id", lineHeaderIdColumn: "quote_id", documentNumberColumn: "quote_number" },
   newRevisionFamily: true,
+  followers: [{ table: "purchase_proformas", column: "purchase_quote_id", numberColumn: "proforma_number", label: "supplier pro forma" }],
+  referencedBy: (sqlite, quoteId) => firstReference(sqlite, quoteId, [
+    { table: "purchase_orders", column: "purchase_quote_id", numberColumn: "order_number", label: "order" },
+  ]),
   liveDownstream(sqlite, quoteId) {
     const order = sqlite.prepare("SELECT order_number FROM purchase_orders WHERE purchase_quote_id = ? AND status NOT IN ('cancelled', 'superseded') LIMIT 1").get(quoteId) as { order_number: string } | undefined;
     return order ? `order ${order.order_number}` : null;
@@ -68,7 +73,7 @@ export function listPurchaseQuotes(
     COALESCE(pq.revision_number, 0) AS revision_number,
     COALESCE(pq.is_latest_revision, 1) AS is_latest_revision,
     (SELECT GROUP_CONCAT(DISTINCT COALESCE(l.project_id, pq.project_id)) FROM purchase_quote_lines l WHERE l.quote_id = pq.id) AS project_ids,
-    (SELECT COUNT(*) FROM purchase_orders po WHERE po.purchase_quote_id = pq.id) AS order_count,
+    (SELECT COUNT(*) FROM purchase_orders po WHERE po.purchase_quote_id = pq.id AND po.status NOT IN ('cancelled', 'superseded')) AS order_count,
     cur.minor_unit AS currency_minor_unit
     FROM purchase_quotes pq INNER JOIN suppliers s ON s.id = pq.supplier_id
     INNER JOIN currencies cur ON cur.code = pq.currency_code ${whereClause}
@@ -91,18 +96,23 @@ export function getPurchaseQuote(businessId: string, userId: string, quoteId: st
   if (!header) return null;
   const lines = context.db.select().from(purchaseQuoteLines).where(eq(purchaseQuoteLines.quoteId, quoteId)).orderBy(asc(purchaseQuoteLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
-  const linkedOrders = context.sqlite
-    .prepare("SELECT id, order_number, status FROM purchase_orders WHERE purchase_quote_id = ? AND status NOT IN ('cancelled', 'superseded') ORDER BY created_at DESC")
-    .all(quoteId) as { id: string; order_number: string; status: string }[];
+  const orders = context.sqlite
+    .prepare("SELECT id, order_number, date, status, total_minor, currency_code FROM purchase_orders WHERE purchase_quote_id = ? AND status NOT IN ('cancelled', 'superseded') ORDER BY created_at")
+    .all(quoteId) as { id: string; order_number: string; date: string; status: string; total_minor: number; currency_code: string }[];
+  const billing = listPurchaseOrderBilling(context.sqlite, orders.map((order) => order.id));
+  const linkedOrders = orders.map((order) => {
+    const summary = billing.get(order.id) ?? NOT_INVOICED;
+    return { ...order, invoicing_status: summary.status, invoiced_minor: summary.invoicedTotalMinor };
+  });
   // Bills made through one of this quote's orders.
   const linkedInvoices = context.sqlite
     .prepare(
-      `SELECT id, internal_number, document_status FROM purchase_invoices
+      `SELECT id, internal_number, document_status, total_minor, currency_code FROM purchase_invoices
        WHERE document_status <> 'void'
          AND purchase_order_id IN (SELECT id FROM purchase_orders WHERE purchase_quote_id = ? AND status NOT IN ('cancelled', 'superseded'))
-       ORDER BY created_at DESC`
+       ORDER BY invoice_date, created_at`
     )
-    .all(quoteId) as { id: string; internal_number: string; document_status: string }[];
+    .all(quoteId) as { id: string; internal_number: string; document_status: string; total_minor: number; currency_code: string }[];
   const customFields = getCustomFieldValuesForEntities(businessId, userId, "purchase_quote_line", lines.map((l) => l.id));
   return {
     ...header,

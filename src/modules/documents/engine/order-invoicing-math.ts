@@ -1,0 +1,328 @@
+/**
+ * How much of a sales order its invoices cover, and the lines of the next
+ * invoice. Pure (no database), so the server, the convert dialog and the tests
+ * share one set of figures.
+ *
+ * An order is invoiced in parts by ordinary invoices (UAE e-invoicing
+ * guidelines, appendix 5: each stage is a normal tax invoice and the last one
+ * covers only the balance). The order tracks amounts, not lines: what counts
+ * is each linked invoice's total, so its lines can be changed freely (one
+ * line of 20,000, two of 10,000, other items…).
+ *
+ *  - Invoiced: the posted invoices, net of VAT. Only they complete the order.
+ *  - In draft: invoices not posted yet (drafts, awaiting approval).
+ *  - Remaining: the order less both, so a draft is never invoiced twice.
+ *  - Extra work on a linked invoice counts towards the order like any line.
+ */
+import { calculateDiscount, minorToInput, multiplyMoneyByQuantity } from "@/modules/accounting/calculations/money";
+import { allocateByLargestRemainder } from "@/modules/accounting/calculations/category-vat";
+import { priceDocumentLines, type DiscountType } from "@/modules/accounting/calculations/document-pricing";
+
+export type InvoicingStatus = "not_invoiced" | "partly_invoiced" | "invoiced";
+
+export const INVOICING_STATUSES: readonly InvoicingStatus[] = ["not_invoiced", "partly_invoiced", "invoiced"];
+
+/**
+ * Whether lists show an order's invoicing: only for orders in force (sales:
+ * active, completed; purchases: issued, closed). Drafts, orders awaiting
+ * approval, cancelled and superseded ones show "—".
+ */
+export function showsOrderInvoicing(orderStatus: string) {
+  return orderStatus === "active" || orderStatus === "completed" || orderStatus === "issued" || orderStatus === "closed";
+}
+
+/** Quantities are stored to 4 decimals: 10,000 = one unit. */
+const QUANTITY_UNIT = 10_000;
+/** VAT rounding of new documents (per category), as the line calculator uses. */
+const CALCULATION_VERSION = 2;
+
+export type InvoiceForOrder = {
+  id: string;
+  /** Net of VAT, in the order's currency. */
+  subtotalMinor: number;
+  /** VAT, in the order's currency. */
+  taxMinor: number;
+  posted: boolean;
+};
+
+/** An amount split into its net, VAT and total (minor units). */
+export type AmountBreakdown = { net: number; vat: number; total: number };
+
+export type OrderInvoicing = {
+  status: InvoicingStatus;
+  /** The order net of VAT. */
+  orderedMinor: number;
+  /** Posted invoices, net of VAT. */
+  invoicedMinor: number;
+  /** Invoices not posted yet, net of VAT. */
+  inDraftMinor: number;
+  /** Left to invoice: the order less posted and draft invoices. */
+  remainingMinor: number;
+  /** Invoiced (posted and draft) beyond the order's amount. */
+  aboveOrderMinor: number;
+  invoiceCount: number;
+  /** The same figures with VAT and totals, for the overview (status is decided on the net). */
+  amounts: { ordered: AmountBreakdown; invoiced: AmountBreakdown; inDraft: AmountBreakdown; remaining: AmountBreakdown };
+};
+
+const breakdown = (net: number, vat: number): AmountBreakdown => ({ net, vat, total: net + vat });
+
+/**
+ * The order is covered when its posted invoices' net amounts reach the
+ * order's net: VAT follows each invoice's lines (charged on top, or included
+ * in the price), so invoices that cover the net also carry the order's VAT.
+ */
+export function computeOrderInvoicing(order: { subtotalMinor: number; taxMinor?: number }, invoices: readonly InvoiceForOrder[]): OrderInvoicing {
+  const posted = invoices.filter((invoice) => invoice.posted);
+  const invoicedMinor = posted.reduce((sum, invoice) => sum + invoice.subtotalMinor, 0);
+  const inDraftMinor = invoices.filter((invoice) => !invoice.posted).reduce((sum, invoice) => sum + invoice.subtotalMinor, 0);
+  const status: InvoicingStatus = posted.length === 0
+    ? "not_invoiced"
+    : invoicedMinor >= order.subtotalMinor ? "invoiced" : "partly_invoiced";
+  const remainingMinor = Math.max(0, order.subtotalMinor - invoicedMinor - inDraftMinor);
+  const orderTax = order.taxMinor ?? 0;
+  const sumTax = (list: readonly InvoiceForOrder[]) => list.reduce((sum, invoice) => sum + invoice.taxMinor, 0);
+  // VAT on what is left: the order's VAT in proportion (0 once nothing is left, whatever the invoices' VAT rounding).
+  const remainingTax = remainingMinor > 0 && order.subtotalMinor > 0 ? Math.round((orderTax * remainingMinor) / order.subtotalMinor) : 0;
+  return {
+    status,
+    orderedMinor: order.subtotalMinor,
+    invoicedMinor,
+    inDraftMinor,
+    remainingMinor,
+    aboveOrderMinor: Math.max(0, invoicedMinor + inDraftMinor - order.subtotalMinor),
+    invoiceCount: invoices.length,
+    amounts: {
+      ordered: breakdown(order.subtotalMinor, orderTax),
+      invoiced: breakdown(invoicedMinor, sumTax(posted)),
+      inDraft: breakdown(inDraftMinor, sumTax(invoices.filter((invoice) => !invoice.posted))),
+      remaining: breakdown(remainingMinor, remainingTax),
+    },
+  };
+}
+
+export type OrderLineForInvoicing = {
+  id: string;
+  quantityMicros: number;
+  unitPriceMinor: number;
+  discountType: DiscountType;
+  /** The line discount as entered ("10" for 10% or an amount). */
+  discountValue: string;
+  rateBasisPoints: number;
+  /** Reverse charge on a purchase: the VAT is accounted by the buyer, not added to the total. */
+  selfAssessed?: boolean;
+  /** VAT category and rate: lines of one group share their VAT rounding. */
+  vatGroupKey: string;
+};
+
+export type OrderInvoiceMode = "remaining" | "percentage" | "amount";
+
+export type PlannedInvoiceLine = {
+  orderLineId: string;
+  quantityMicros: number;
+  unitPriceMinor: number;
+  /** The line discount for this part, as entered: a percentage unchanged, a fixed amount scaled. */
+  discountValue: string;
+};
+
+export type OrderInvoicePlan = {
+  lines: PlannedInvoiceLine[];
+  /** The discount on the total for this part: a percentage unchanged, a fixed amount scaled. */
+  documentDiscount: { type: DiscountType; value: string };
+  /** What the invoice comes to (net and with VAT). */
+  subtotalMinor: number;
+  totalMinor: number;
+};
+
+/** Parses "40" / "12.5" (percent) or "5,000.00" (amount) as a positive number; null when it is not one. */
+export function parsePositiveNumber(value: string): number | null {
+  const text = value.trim().replace(/,/g, "");
+  if (!/^\d+(\.\d+)?$/.test(text)) return null;
+  const number = Number(text);
+  return Number.isFinite(number) && number > 0 ? number : null;
+}
+
+function parseMinor(value: string, minorUnit: number) {
+  const number = Number(String(value ?? "").trim());
+  return Number.isFinite(number) && number > 0 ? Math.round(number * 10 ** minorUnit) : 0;
+}
+
+/** A line's amount before the discount on the total: price × quantity less its own discount (as the line calculator does). */
+export function lineBaseMinor(quantityMicros: number, unitPriceMinor: number, discountType: DiscountType, discountValue: string, minorUnit: number) {
+  const amount = multiplyMoneyByQuantity(unitPriceMinor, quantityMicros);
+  return amount - calculateDiscount(amount, discountType, discountType === "none" ? "0" : discountValue || "0", minorUnit);
+}
+
+/** A line reduced to what matches it across documents: the item, else its description; and its amount before the discount on the total. */
+export type MatchedLine = { key: string; baseMinor: number };
+
+/** The key that matches an invoice line to an order line: the item when there is one, else the description (case and spacing ignored). */
+export function lineMatchKey(itemId: string | null | undefined, description: string | null | undefined) {
+  return itemId ? `item:${itemId}` : `text:${String(description ?? "").trim().toLowerCase().replace(/\s+/g, " ")}`;
+}
+
+/**
+ * What is left on each order line once the invoices' lines are matched to it
+ * (by item, else description; several order lines with one key are filled in
+ * order). Null when the invoices cannot be read line by line: a line that is
+ * on no order line (renamed, another item, extra work) or more of a line than
+ * was ordered. The caller then shares an invoice over all lines evenly.
+ */
+export function orderLinesLeft(orderLines: readonly MatchedLine[], invoiceLines: readonly MatchedLine[]): number[] | null {
+  const invoiced = new Map<string, number>();
+  for (const line of invoiceLines) invoiced.set(line.key, (invoiced.get(line.key) ?? 0) + line.baseMinor);
+  const orderKeys = new Set(orderLines.map((line) => line.key));
+  for (const [key, amount] of invoiced) if (amount !== 0 && !orderKeys.has(key)) return null;
+  const left = orderLines.map((line) => {
+    const available = invoiced.get(line.key) ?? 0;
+    const used = Math.min(Math.max(0, line.baseMinor), Math.max(0, available));
+    invoiced.set(line.key, available - used);
+    return Math.max(0, line.baseMinor) - used;
+  });
+  for (const amount of invoiced.values()) if (amount > 0) return null;
+  return left;
+}
+
+type PricedChoice = { quantityMicros: number; unitPriceMinor: number; discountValue: string };
+
+/**
+ * Quantity and unit price that make `targetMinor` exactly: the quantity scaled
+ * by `share` at the ordered price when that is exact, else the ordered
+ * quantity at a scaled price, else one unit at that price; the nearest scaled
+ * quantity when nothing is exact.
+ */
+function priceLine(line: OrderLineForInvoicing, share: number, targetMinor: number, minorUnit: number): PricedChoice | null {
+  const fixedDiscountMinor = line.discountType === "fixed" ? parseMinor(line.discountValue, minorUnit) : 0;
+  const discountValue = line.discountType === "fixed" ? minorToInput(Math.round(fixedDiscountMinor * share), minorUnit) : line.discountValue;
+  const baseOf = (choice: PricedChoice) => lineBaseMinor(choice.quantityMicros, choice.unitPriceMinor, line.discountType, choice.discountValue, minorUnit);
+
+  const scaledQuantity = Math.round(line.quantityMicros * share);
+  const byQuantity = { quantityMicros: scaledQuantity, unitPriceMinor: line.unitPriceMinor, discountValue };
+  // Whole units stay whole (10 → 4 units, but 1 lump sum at 50% is 1 × half the price, not 0.5 × the price).
+  const keepsUnits = line.quantityMicros % QUANTITY_UNIT !== 0 || scaledQuantity % QUANTITY_UNIT === 0;
+  if (scaledQuantity >= 1 && keepsUnits && baseOf(byQuantity) === targetMinor) return byQuantity;
+
+  // Keep a quantity and find the unit price (a few candidates around the quotient cover rounding and percentage discounts).
+  const percentage = line.discountType === "percentage" ? Number(line.discountValue || "0") / 100 : 0;
+  const amountTarget = line.discountType === "fixed" ? targetMinor + Math.round(fixedDiscountMinor * share) : percentage < 1 ? targetMinor / (1 - percentage) : targetMinor;
+  for (const quantityMicros of [line.quantityMicros, QUANTITY_UNIT]) {
+    if (quantityMicros < 1) continue;
+    const guess = Math.round((amountTarget * QUANTITY_UNIT) / quantityMicros);
+    for (const delta of [0, -1, 1, -2, 2, -3, 3]) {
+      const choice = { quantityMicros, unitPriceMinor: guess + delta, discountValue };
+      if (choice.unitPriceMinor >= 0 && baseOf(choice) === targetMinor) return choice;
+    }
+  }
+  return scaledQuantity >= 1 ? byQuantity : null;
+}
+
+/**
+ * The lines of the next invoice for an order, worked out so the invoice
+ * comes to the target exactly (to the fil) whenever its lines can: net of
+ * VAT, or with VAT when `amountIncludesVat`. The amount is shared over what
+ * is left on each line when that is known (`leftPerLine`: after a variation,
+ * the rest is the new line), else every line takes the same share.
+ *  - remaining: what is left of the order (net);
+ *  - percentage: that share of the whole order (net);
+ *  - amount: the amount, net or with VAT.
+ * Each line's quantity is scaled when that is exact, else its unit price.
+ * Percentage discounts and tax codes stay as ordered; fixed discounts scale.
+ */
+export function planOrderInvoice(
+  orderLines: readonly OrderLineForInvoicing[],
+  order: { subtotalMinor: number; totalMinor: number },
+  invoicing: OrderInvoicing,
+  choice: { mode: OrderInvoiceMode; percentage?: number; amountMinor?: number; amountIncludesVat?: boolean },
+  options: {
+    minorUnit: number;
+    amountsIncludeTax: boolean;
+    documentDiscount: { type: DiscountType; value: string };
+    /** What is left on each order line (from `orderLinesLeft`), when the invoices so far can be read line by line. */
+    leftPerLine?: readonly number[] | null;
+  },
+): OrderInvoicePlan {
+  let targetMinor: number;
+  let withVat = false;
+  if (choice.mode === "remaining") {
+    if (!(invoicing.remainingMinor > 0)) throw new OrderInvoicingError("Nothing is left to invoice on this order.");
+    targetMinor = invoicing.remainingMinor;
+  } else if (choice.mode === "percentage") {
+    const percentage = choice.percentage ?? 0;
+    if (!(percentage > 0 && percentage <= 100)) throw new OrderInvoicingError("Enter a percentage between 0 and 100.");
+    targetMinor = Math.round((order.subtotalMinor * percentage) / 100);
+  } else {
+    const amount = choice.amountMinor ?? 0;
+    if (!(amount > 0)) throw new OrderInvoicingError("Enter an amount above zero.");
+    targetMinor = amount;
+    withVat = Boolean(choice.amountIncludesVat);
+  }
+  const measureOfOrder = withVat ? order.totalMinor : order.subtotalMinor;
+  if (!(measureOfOrder > 0)) {
+    if (choice.mode !== "percentage") throw new OrderInvoicingError("This order has no amount to take a part of.");
+  }
+  const share = measureOfOrder > 0 ? targetMinor / measureOfOrder : (choice.percentage ?? 0) / 100;
+
+  const { minorUnit } = options;
+  const bases = orderLines.map((line) => lineBaseMinor(line.quantityMicros, line.unitPriceMinor, line.discountType, line.discountValue, minorUnit));
+  const baseTotal = bases.reduce((sum, base) => sum + base, 0);
+  const documentDiscount = options.documentDiscount.type === "fixed"
+    ? { type: "fixed" as const, value: minorToInput(Math.round(parseMinor(options.documentDiscount.value, minorUnit) * share), minorUnit) }
+    : options.documentDiscount;
+
+  // Shared over what is left on each line when that is known and covers the invoice
+  // (extra work added to an order is invoiced on its own line); else over the whole lines.
+  const left = options.leftPerLine && options.leftPerLine.length === orderLines.length ? options.leftPerLine : null;
+  const leftTotal = left ? left.reduce((sum, amount) => sum + amount, 0) : 0;
+
+  const build = (baseTarget: number) => {
+    const byLeft = left !== null && leftTotal > 0 && baseTarget <= leftTotal;
+    const weights = byLeft ? left : bases;
+    const weightTotal = byLeft ? leftTotal : baseTotal;
+    const targets = weightTotal > 0
+      ? allocateByLargestRemainder(baseTarget, weights.map((weight) => BigInt(Math.max(0, weight)) * BigInt(Math.max(0, baseTarget))), BigInt(weightTotal)).map(Number)
+      : bases.map(() => 0);
+    const lines: PlannedInvoiceLine[] = [];
+    const pricing: Parameters<typeof priceDocumentLines>[0] = [];
+    orderLines.forEach((line, index) => {
+      // A line already invoiced in full is left off.
+      if (byLeft && !(weights[index] > 0) && bases[index] > 0) return;
+      const lineShare = bases[index] > 0 ? targets[index] / bases[index] : share;
+      const priced = priceLine(line, lineShare, targets[index], minorUnit);
+      if (!priced) return;
+      lines.push({ orderLineId: line.id, ...priced });
+      pricing.push({
+        baseMinor: lineBaseMinor(priced.quantityMicros, priced.unitPriceMinor, line.discountType, priced.discountValue, minorUnit),
+        rateBasisPoints: line.rateBasisPoints,
+        selfAssessed: Boolean(line.selfAssessed),
+        groupKey: line.vatGroupKey,
+      });
+    });
+    if (lines.length === 0) return null;
+    let totals: { subtotalMinor: number; totalMinor: number };
+    try {
+      totals = priceDocumentLines(pricing, { amountsIncludeTax: options.amountsIncludeTax, calculationVersion: CALCULATION_VERSION, discount: documentDiscount, minorUnit });
+    } catch {
+      return null;
+    }
+    return { lines, documentDiscount, subtotalMinor: totals.subtotalMinor, totalMinor: totals.totalMinor };
+  };
+
+  // The lines' total before the discount on the total that gives the target:
+  // start from the share and look a few fils either side for an exact match.
+  const first = Math.round(baseTotal * share);
+  let closest: OrderInvoicePlan | null = null;
+  for (const delta of [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5]) {
+    const candidate = first + delta;
+    if (candidate < 0) continue;
+    const plan = build(candidate);
+    if (!plan) continue;
+    const reached = withVat ? plan.totalMinor : plan.subtotalMinor;
+    if (reached === targetMinor) return plan;
+    if (!closest || Math.abs(reached - targetMinor) < Math.abs((withVat ? closest.totalMinor : closest.subtotalMinor) - targetMinor)) closest = plan;
+  }
+  if (!closest) throw new OrderInvoicingError(choice.mode === "remaining" ? "Nothing is left to invoice on this order." : "The amount is too small to invoice.");
+  return closest;
+}
+
+/** A message the person can act on (shown as is, not as "could not convert"). */
+export class OrderInvoicingError extends Error {}

@@ -27,10 +27,11 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
   const termsOptions = getTermsSectionOptions(businessId, user.id);
   const record = getSalesOrder(businessId, user.id, orderId);
   if (!record) notFound();
-  if (["completed", "cancelled", "superseded"].includes(record.order.documentStatus)) {
+  // A completed order stays editable (extra work reopens it); only cancelled and superseded ones are fixed.
+  if (["cancelled", "superseded"].includes(record.order.documentStatus)) {
     return (
       <div className="page-container">
-        <PageHeader title={record.order.documentStatus === "completed" ? "Completed order" : record.order.documentStatus === "superseded" ? "Superseded order" : "Cancelled order"} description={record.order.documentStatus === "completed" ? "Completed orders are fulfilled and cannot be edited directly. Create a new revision if changes are required." : record.order.documentStatus === "superseded" ? "This order has been superseded by a newer revision and cannot be edited." : "Cancelled orders are retained for history and cannot be edited."} />
+        <PageHeader title={record.order.documentStatus === "superseded" ? "Superseded order" : "Cancelled order"} description={record.order.documentStatus === "superseded" ? "This order has been superseded by a newer revision and cannot be edited." : "Cancelled orders are retained for history and cannot be edited."} />
         <Button asChild><Link href={`/b/${businessId}/sales/orders/${orderId}`}>Return to order</Link></Button>
       </div>
     );
@@ -65,7 +66,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ busi
       taxCodes={taxCodes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
       projects={projects.map((project) => ({ id: project.id, code: project.code, name: project.name, customerId: project.customer_id }))}
       items={items.map(({ id, sku, name, salesPriceMinor }) => ({ id, sku, name, salesPriceMinor }))}
-      quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
+      quotes={quotes.filter((q) => q.documentStatus === "sent" || q.documentStatus === "accepted" || q.id === record.order.salesQuoteId).map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
       currency={access.business.currency}
       lineCustomFields={lineCustomFields}
       currencies={currencySettings.currencies.filter((entry) => entry.is_active || entry.code === record.order.currencyCode).map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}

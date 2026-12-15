@@ -26,7 +26,6 @@ import {
 import { createInvoiceAction, updateInvoiceAction } from "./actions";
 import { invoiceInputSchema, type InvoiceInput } from "./invoice-input";
 import type { DocumentStatus, InvoiceSaveIntent } from "./invoice-service";
-import { CustomerEInvoiceNotice } from "@/modules/einvoicing/ui/customer-readiness-notice";
 import { DocumentFormFooter, DocumentSaveButton } from "@/components/document-form-footer";
 import {
   DocumentPricingOptions,
@@ -49,7 +48,7 @@ type AccountOption = { id: string; name: string };
 type TaxCodeOption = { id: string; name: string; rateBasisPoints: number; vatCategory?: string | null };
 type ProjectOption = { id: string; code: string; name: string; customerId: string | null };
 type ItemOption = { id: string; sku: string | null; name: string; salesPriceMinor: number | null; salesAccountId: string };
-type OrderOption = { id: string; orderNumber: string; customerId: string; date?: string };
+type OrderOption = { id: string; orderNumber: string; customerId: string; date?: string; customerReference?: string; currencyCode?: string };
 type QuoteOption = { id: string; quoteNumber: string; customerId: string; date?: string };
 
 export function InvoiceForm({
@@ -167,13 +166,16 @@ export function InvoiceForm({
       }),
     [projectList, customerId],
   );
+  // The customer's orders and quotes, plus the ones linked now (still shown after the customer is changed, so the link is visible).
+  const linkedOrderId = useWatch({ control, name: "salesOrderId" });
+  const linkedQuoteId = useWatch({ control, name: "quoteId" });
   const availableOrders = useMemo(
-    () => (orders ?? []).filter((o) => !customerId || o.customerId === customerId),
-    [orders, customerId],
+    () => (orders ?? []).filter((o) => !customerId || o.customerId === customerId || o.id === linkedOrderId),
+    [orders, customerId, linkedOrderId],
   );
   const availableQuotes = useMemo(
-    () => (quotes ?? []).filter((q) => !customerId || q.customerId === customerId),
-    [quotes, customerId],
+    () => (quotes ?? []).filter((q) => !customerId || q.customerId === customerId || q.id === linkedQuoteId),
+    [quotes, customerId, linkedQuoteId],
   );
 
   const customerOptions = useMemo<ComboboxOption[]>(
@@ -329,7 +331,6 @@ export function InvoiceForm({
               )}
             />
             <FieldError name="customerId" message={errors.customerId?.message} />
-            <CustomerEInvoiceNotice businessId={businessId} customerId={customerId} />
           </div>
 
           <div className="space-y-1.5">
@@ -348,7 +349,7 @@ export function InvoiceForm({
                     const ord = orders?.find((item) => item.id === next);
                     if (ord) {
                       if (!getValues("customerId")) setValue("customerId", ord.customerId);
-                      if (!getValues("reference")) setValue("reference", `Order ${ord.orderNumber}`);
+                      if (!getValues("reference") && ord.customerReference) setValue("reference", ord.customerReference);
                     }
                   }}
                   allowClear
@@ -376,7 +377,6 @@ export function InvoiceForm({
                     const q = quotes?.find((item) => item.id === next);
                     if (q) {
                       if (!getValues("customerId")) setValue("customerId", q.customerId);
-                      if (!getValues("reference")) setValue("reference", `Quote ${q.quoteNumber}`);
                     }
                   }}
                   allowClear
@@ -438,7 +438,7 @@ export function InvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="reference">Reference</Label>
+            <Label htmlFor="reference">Customer PO no.</Label>
             <Input id="reference" {...register("reference")} />
           </div>
 

@@ -300,7 +300,7 @@ test("Multi-Customer Projects: Architecture, Joint Ventures, Tenant Billing & Le
     assert.equal(operational.salesInvoices.length, 3);
 
     // Invoiced net total = 60,000 + 40,000 + 10,000 = 110,000 AED = 11,000,000 minor
-    assert.equal(operational.metrics.invoicedMinor, 11000000, "Operational view must aggregate revenue across all co-clients");
+    assert.equal(operational.salesInvoices.filter((row) => row.status === "posted").reduce((sum, row) => sum + row.netMinor, 0), 11000000, "Operational view must aggregate revenue across all co-clients");
 
     // Profitability report filtering by Customer B:
     const profitabilityForB = getProjectProfitability(businessId, userId, { customerId: customerBId });

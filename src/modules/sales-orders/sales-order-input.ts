@@ -33,6 +33,7 @@ export const salesOrderInputSchema = z.object({
   ...documentSectionsShape,
   date: z.iso.date("Enter a valid order date"),
   expectedDate: z.union([z.literal(""), z.iso.date("Enter a valid expected date")]).optional().default(""),
+  /** The customer's PO (LPO) number. */
   reference: z.string().trim().max(100).optional().default(""),
   subject: z.string().trim().max(200, "Keep the subject under 200 characters").optional().default(""),
   salesQuoteId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),

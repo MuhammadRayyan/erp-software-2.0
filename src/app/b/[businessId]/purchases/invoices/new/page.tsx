@@ -8,8 +8,11 @@ import { getExpenseAccountOptions } from "@/modules/accounting/services/account-
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { PurchaseInvoiceForm } from "@/modules/purchase-invoices/purchase-invoice-form";
-import { getPurchaseOrder, listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service";
-import { getPurchaseQuote } from "@/modules/purchase-quotes/purchase-quote-service";
+import { getPurchaseOrder, listPurchaseOrders, purchaseOrderBillInput } from "@/modules/purchase-orders/purchase-order-service";
+import { purchaseProformaBillInput } from "@/modules/purchase-proformas/proforma-service";
+import { OrderInvoicingError } from "@/modules/documents/engine/order-invoicing-math";
+import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
+import { exchangeRateToInput, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
 import { invoiceLinesFromOrder } from "@/modules/documents/engine/document-prefill";
@@ -34,7 +37,7 @@ export default async function NewPurchaseInvoicePage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ supplierId?: string; orderId?: string; quoteId?: string; projectId?: string; scanId?: string; notice?: string; fresh?: string }>;
+  searchParams: Promise<{ supplierId?: string; orderId?: string; proformaId?: string; part?: string; value?: string; withVat?: string; projectId?: string; scanId?: string; notice?: string; fresh?: string }>;
 }) {
   const { businessId } = await params;
   const query = await searchParams;
@@ -47,18 +50,17 @@ export default async function NewPurchaseInvoicePage({
   const taxes = getActiveTaxCodes(businessId, user.id).filter(
     (code) => code.vatCategory && ["purchases", "both"].includes(code.direction),
   );
-  const orders = listPurchaseOrders(businessId, user.id).filter((order) => order.status !== "cancelled");
+  // Orders a bill can be linked to: issued, or closed (billed above the order).
+  const orders = listPurchaseOrders(businessId, user.id, { withInvoicing: false }).filter((order) => order.status === "issued" || order.status === "closed");
   const projects = listProjectOptions(businessId, user.id);
   const items = listInventoryItemOptions(businessId, user.id);
   const currencySettings = getCurrencySettings(businessId, user.id);
   const lineCustomFields = listCustomFieldDefinitions(businessId, user.id, "purchase_invoice_line").map(({ id, name, fieldType, selectOptions, isRequired }) => ({ id, name, fieldType, selectOptions, isRequired }));
 
   const sourceOrder = query.orderId ? getPurchaseOrder(businessId, user.id, query.orderId) : null;
-  const sourceQuote = query.quoteId ? getPurchaseQuote(businessId, user.id, query.quoteId) : null;
 
   const supplierId =
     sourceOrder?.order.supplierId ??
-    sourceQuote?.quote.supplierId ??
     (suppliers.some((supplier) => supplier.id === query.supplierId) ? query.supplierId! : "");
 
   // The business's own (UAE) date, so a document started after 20:00 UTC is not dated yesterday.
@@ -100,20 +102,57 @@ export default async function NewPurchaseInvoicePage({
 
   const projectId =
     sourceOrder?.order.projectId ??
-    sourceQuote?.quote.projectId ??
     (projects.some((project) => project.id === query.projectId) ? query.projectId! : "");
 
   const documentCurrency =
     sourceOrder?.order.currencyCode ??
-    sourceQuote?.quote.currencyCode ??
     suppliers.find((supplier) => supplier.id === supplierId)?.defaultCurrencyCode ??
     access.business.currency;
 
   const documentMinorUnit =
     currencySettings.currencies.find((currency) => currency.code === documentCurrency)?.minor_unit ?? 2;
 
-  const sourceLines = sourceOrder?.lines ?? sourceQuote?.lines ?? [];
-  const lines = sourceLines.length
+  // From an order: the part chosen in its dialog (what is left by default). Once nothing is
+  // left, the bill starts with an empty line for work above the order, not the whole order again.
+  const orderBillable = sourceOrder && (sourceOrder.order.status === "issued" || sourceOrder.order.status === "closed");
+  // The part chosen in the order's or pro forma's dialog (what is left by default).
+  const billChoice: OrderInvoiceChoice = {
+    mode: query.part === "percentage" || query.part === "amount" ? query.part : "remaining",
+    value: query.value ?? "",
+    amountIncludesVat: query.withVat === "1",
+  };
+  let orderPartError = "";
+  const orderPart = orderBillable
+    ? (() => {
+        try {
+          return purchaseOrderBillInput(businessId, user.id, sourceOrder.order.id, billChoice);
+        } catch (error) {
+          if (error instanceof OrderInvoicingError) orderPartError = error.message;
+          return null;
+        }
+      })()
+    : null;
+  // In "remaining" mode the only refusal is that nothing is left on the order.
+  const orderFullyBilled = Boolean(orderPartError) && billChoice.mode === "remaining";
+  // From a supplier pro forma ("Copy to purchase invoice"): the part chosen in its dialog, through its order when it has a live one.
+  let proformaError = "";
+  const fromProforma = query.proformaId
+    ? (() => {
+        try {
+          return purchaseProformaBillInput(businessId, user.id, query.proformaId!, billChoice);
+        } catch (error) {
+          proformaError = error instanceof Error ? error.message : "The supplier pro forma could not be copied.";
+          return null;
+        }
+      })()
+    : null;
+  const blankLine = { itemId: "", description: "", quantity: "1", unitPrice: "0.00", expenseAccountId: defaultExpenseAccount, taxCodeId: defaultTax, projectId: "" };
+  const sourceLines = sourceOrder?.lines ?? [];
+  const lines = orderPart
+    ? withLineAccount(orderPart.lines, "expenseAccountId", defaultExpenseAccount)
+    : orderBillable
+    ? [blankLine]
+    : sourceLines.length
     ? invoiceLinesFromOrder(sourceLines, documentCurrency, documentMinorUnit, { field: "expenseAccountId", id: defaultExpenseAccount }, defaultTax)
     : [
         {
@@ -135,14 +174,14 @@ export default async function NewPurchaseInvoicePage({
           { label: "Purchase invoices", href: `/b/${businessId}/purchases/invoices` },
           ...(sourceOrder
             ? [{ label: sourceOrder.order.orderNumber, href: `/b/${businessId}/purchases/orders/${sourceOrder.order.id}` }]
-            : sourceQuote
-            ? [{ label: sourceQuote.quote.quoteNumber, href: `/b/${businessId}/purchases/quotes/${sourceQuote.quote.id}` }]
             : []),
           { label: "New purchase invoice" },
         ]}
       />
       <NoticeToast key={query.fresh ?? query.notice} message={query.notice} />
       <PageHeader title="New purchase invoice" />
+      {proformaError && <p className="mb-4 text-sm text-warning">{proformaError}</p>}
+      {orderPartError && <p className="mb-4 text-sm text-warning">{sourceOrder?.order.orderNumber}: {orderFullyBilled ? "fully invoiced, so this invoice is above the order." : orderPartError}</p>}
       {scan && !scanUsable && (
         <p className="mb-5 text-sm text-muted-foreground">
           {scan.purchaseInvoiceId ? "This uploaded bill is already saved as a purchase invoice." : "This uploaded bill couldn't be read."}
@@ -154,7 +193,7 @@ export default async function NewPurchaseInvoicePage({
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-invoice", null)} termsOptions={termsOptions}
         key={query.fresh ?? (scan ? scan.id : "new")}
         businessId={businessId}
-        isPrefilled={Boolean(query.quoteId || query.orderId || query.supplierId || query.projectId || bill)}
+        isPrefilled={Boolean(query.orderId || query.proformaId || query.supplierId || query.projectId || bill)}
         suppliers={suppliers.map(({ id, name, defaultCurrencyCode, paymentTermsDays }) => ({ id, name, defaultCurrencyCode, paymentTermsDays }))}
         expenseAccounts={accounts.map(({ id, name }) => ({ id, name }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({
@@ -188,14 +227,12 @@ export default async function NewPurchaseInvoicePage({
           currencyCode: documentCurrency,
           exchangeRateToBase:
             sourceOrder?.order.exchangeRateToBase ??
-            sourceQuote?.quote.exchangeRateToBase ??
             (documentCurrency === access.business.currency ? "1" : ""),
           exchangeRateDate:
             sourceOrder?.order.exchangeRateDate ??
-            sourceQuote?.quote.exchangeRateDate ??
             (documentCurrency === access.business.currency ? today : ""),
           exchangeRateSource:
-            ((sourceOrder?.order.exchangeRateSource ?? sourceQuote?.quote.exchangeRateSource) as any) ??
+            ((sourceOrder?.order.exchangeRateSource) as any) ??
             (documentCurrency === access.business.currency ? "Base" : ""),
           supplierId,
           projectId,
@@ -203,19 +240,32 @@ export default async function NewPurchaseInvoicePage({
           invoiceDate: today,
           taxDate: "",
           dueDate: due,
-          reference:
-            sourceOrder?.order.orderNumber ??
-            (sourceQuote?.quote.reference || sourceQuote?.quote.quoteNumber) ??
-            "",
+          // The order is the link (its number is not copied into the reference).
+          reference: "",
           purchaseOrderId: sourceOrder?.order.id ?? "",
-          amountsIncludeTax: sourceOrder
-            ? Boolean(sourceOrder.order.amountsIncludeTax)
-            : sourceQuote
-              ? Boolean(sourceQuote.quote.amountsIncludeTax)
-              : Boolean(formDefaults.amountsIncludeTax),
-          ...documentDiscountInputOf(sourceOrder?.order ?? sourceQuote?.quote),
-          ...documentSectionsInputOf(sourceOrder?.order ?? sourceQuote?.quote),
+          amountsIncludeTax: sourceOrder ? Boolean(sourceOrder.order.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
+          ...(orderPart
+            ? { documentDiscountType: orderPart.documentDiscountType, documentDiscountValue: orderPart.documentDiscountValue }
+            : documentDiscountInputOf(orderBillable ? undefined : sourceOrder?.order)),
+          ...documentSectionsInputOf(sourceOrder?.order),
           lines,
+          ...(fromProforma
+            ? {
+                supplierId: fromProforma.record.proforma.supplierId,
+                projectId: fromProforma.record.proforma.projectId ?? "",
+                ...exchangeRateToInput(fromProforma.record.proforma, "Base"),
+                reference: "",
+                purchaseOrderId: fromProforma.orderId ?? "",
+                amountsIncludeTax: Boolean(fromProforma.record.proforma.amountsIncludeTax),
+                documentDiscountType: fromProforma.part.documentDiscountType,
+                documentDiscountValue: fromProforma.part.documentDiscountValue,
+                ...documentSectionsInputOf(fromProforma.record.proforma),
+                lines: withLineAccount(fromProforma.part.lines, "expenseAccountId", defaultExpenseAccount),
+                purchaseProformaId: fromProforma.record.proforma.id,
+                // A bill for the rest of the order covers the order's other open pro formas too.
+                proformaCoversOrder: billChoice.mode === "remaining" && Boolean(fromProforma.orderId),
+              }
+            : {}),
           ...(bill && scan
             ? {
                 supplierId: bill.supplierId,

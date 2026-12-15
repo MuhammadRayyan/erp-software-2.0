@@ -437,8 +437,8 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
       "issue",
     );
 
-    // Mark as completed
-    sqlite.prepare("UPDATE sales_orders SET document_status = 'completed' WHERE id = ?").run(orderId);
+    // A completed order can be edited (v75); a cancelled one can't.
+    sqlite.prepare("UPDATE sales_orders SET document_status = 'cancelled' WHERE id = ?").run(orderId);
 
     assert.throws(
       () => {
@@ -462,8 +462,8 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
           orderId,
         );
       },
-      /Closed or cancelled sales orders cannot be edited/,
-      "Must forbid editing completed order",
+      /Cancelled sales orders cannot be edited/,
+      "Must forbid editing a cancelled order",
     );
 
     // 2. Sales Invoice cannot be edited once a Delivery Note exists

@@ -1,4 +1,6 @@
 import { requireModule } from "@/core/permissions/require-module";
+import { listPreferences } from "@/modules/preferences/preference-service";
+import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 import { listPayslips, listEmployees } from "@/modules/payroll/services/payroll-service";
 import { PayslipsClient } from "./payslips-client";
 
@@ -16,6 +18,7 @@ export default async function PayslipsPage({
 
   const payslips = listPayslips(businessId, user.id);
   const employees = listEmployees(businessId, user.id);
+  const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
   return (
     <div className="page-container">
@@ -24,6 +27,7 @@ export default async function PayslipsPage({
         payslips={payslips}
         employees={employees}
         currency={access.business.currency}
+        serverSnapshot={columnSnapshots["payroll-payslips"]}
       />
     </div>
   );

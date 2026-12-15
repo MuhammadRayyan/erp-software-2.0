@@ -26,6 +26,8 @@ const CONFIG: TradeDocumentFormConfig = {
   expectedDateField: "expiryDate",
   showSubject: true,
   issuedStatus: "sent",
+  // The supplier's own quotation number; ours is the quote number.
+  referenceLabel: "Supplier quote no.",
 };
 
 export function PurchaseQuoteForm({

@@ -346,7 +346,7 @@ test("pre-Phase-5 service invariants", async (suite) => {
     );
   });
 
-  await suite.test("PO over-receipt, SI over-delivery, and negative stock are rejected", () => {
+  await suite.test("PO over-receipt and SI over-delivery are allowed (no quantity limits); negative stock is rejected", () => {
     const location = sqlite.prepare(
       "SELECT id FROM inventory_locations WHERE is_default = 1 LIMIT 1",
     ).get() as { id: string };
@@ -376,28 +376,26 @@ test("pre-Phase-5 service invariants", async (suite) => {
         purchaseInvoiceLineId: "",
       }],
     }, "post");
-    assert.throws(
-      () => saveGoodsReceipt(businessId, adminId, {
-        supplierId: po.supplier_id,
-        purchaseOrderId: po.id,
-        purchaseInvoiceId: "",
-        date: today,
-        locationId: location.id,
-        reference: "REG-PO-OVER",
+    // One more than ordered: accepted, as in Manager.
+    saveGoodsReceipt(businessId, adminId, {
+      supplierId: po.supplier_id,
+      purchaseOrderId: po.id,
+      purchaseInvoiceId: "",
+      date: today,
+      locationId: location.id,
+      reference: "REG-PO-OVER",
+      projectId: "",
+      notes: "",
+      lines: [{
+        itemId: po.item_id,
+        description: "Junction Box",
+        quantity: "1",
+        unitCost: "7.00",
         projectId: "",
-        notes: "",
-        lines: [{
-          itemId: po.item_id,
-          description: "Junction Box",
-          quantity: "1",
-          unitCost: "7.00",
-          projectId: "",
-          purchaseOrderLineId: po.line_id,
-          purchaseInvoiceLineId: "",
-        }],
-      }, "post"),
-      /exceeds the remaining Purchase Order quantity/i,
-    );
+        purchaseOrderLineId: po.line_id,
+        purchaseInvoiceLineId: "",
+      }],
+    }, "post");
 
     const sales = sqlite.prepare(`
       SELECT si.id, si.customer_id, sil.id AS line_id, sil.item_id
@@ -440,24 +438,42 @@ test("pre-Phase-5 service invariants", async (suite) => {
         salesInvoiceLineId: sales.line_id,
       }],
     }, "post");
+    // One more than invoiced: accepted (stock on hand still limits it).
+    saveDeliveryNote(businessId, adminId, {
+      customerId: sales.customer_id,
+      salesInvoiceId: sales.id,
+      date: today,
+      locationId: location.id,
+      reference: "REG-SI-OVER",
+      projectId: "",
+      notes: "",
+      lines: [{
+        itemId: sales.item_id,
+        description: "PVC Conduit",
+        quantity: "1",
+        projectId: "",
+        salesInvoiceLineId: sales.line_id,
+      }],
+    }, "post");
     assert.throws(
       () => saveDeliveryNote(businessId, adminId, {
         customerId: sales.customer_id,
         salesInvoiceId: sales.id,
         date: today,
         locationId: location.id,
-        reference: "REG-SI-OVER",
+        reference: "REG-SI-NO-STOCK",
         projectId: "",
         notes: "",
         lines: [{
           itemId: sales.item_id,
           description: "PVC Conduit",
-          quantity: "1",
+          quantity: "10",
           projectId: "",
           salesInvoiceLineId: sales.line_id,
         }],
       }, "post"),
-      /exceeds the remaining invoiced quantity/i,
+      /Only 9 .* are available/i,
+      "an invoice's delivery is still limited by stock on hand",
     );
     assert.throws(
       () => saveDeliveryNote(businessId, adminId, {
@@ -471,12 +487,12 @@ test("pre-Phase-5 service invariants", async (suite) => {
         lines: [{
           itemId: po.item_id,
           description: "Junction Box",
-          quantity: "51",
+          quantity: "52",
           projectId: "",
           salesInvoiceLineId: "",
         }],
       }, "post"),
-      /Only 50 pcs are available/i,
+      /Only 51 pcs are available/i,
     );
     const cogs = sqlite.prepare(`
       SELECT SUM(jl.debit_minor) AS debit, SUM(jl.credit_minor) AS credit

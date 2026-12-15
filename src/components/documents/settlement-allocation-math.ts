@@ -10,6 +10,8 @@ export type SettlementOpenDocument = {
   balanceMinor: number;
   currencyCode: string;
   minorUnit: number;
+  /** Shown under the number to tell documents apart (the customer's PO no. and our order). */
+  note?: string;
 };
 
 /**

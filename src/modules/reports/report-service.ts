@@ -211,13 +211,16 @@ export function getDashboardCounts(businessId: string, userId: string) {
       .prepare(`
         SELECT
           (SELECT COUNT(*) FROM customers) AS customers,
-          (SELECT COUNT(*) FROM sales_quotes) AS salesQuotes,
-          (SELECT COUNT(*) FROM sales_orders) AS salesOrders,
+          (SELECT COUNT(*) FROM sales_quotes WHERE document_status <> 'superseded') AS salesQuotes,
+          (SELECT COUNT(*) FROM sales_orders WHERE document_status <> 'superseded') AS salesOrders,
+          (SELECT COUNT(*) FROM sales_proformas) AS salesProformas,
           (SELECT COUNT(*) FROM sales_invoices) AS salesInvoices,
           (SELECT COUNT(*) FROM sales_credit_notes) AS salesCreditNotes,
           (SELECT COUNT(*) FROM delivery_notes) AS deliveryNotes,
           (SELECT COUNT(*) FROM suppliers) AS suppliers,
-          (SELECT COUNT(*) FROM purchase_orders) AS purchaseOrders,
+          (SELECT COUNT(*) FROM purchase_quotes WHERE document_status <> 'superseded') AS purchaseQuotes,
+          (SELECT COUNT(*) FROM purchase_orders WHERE status <> 'superseded') AS purchaseOrders,
+          (SELECT COUNT(*) FROM purchase_proformas) AS purchaseProformas,
           (SELECT COUNT(*) FROM purchase_invoices) AS purchaseInvoices,
           (SELECT COUNT(*) FROM supplier_payments) AS supplierPayments,
           (SELECT COUNT(*) FROM debit_notes) AS debitNotes,
@@ -237,11 +240,14 @@ export function getDashboardCounts(businessId: string, userId: string) {
       customers: number;
       salesQuotes: number;
       salesOrders: number;
+      salesProformas: number;
       salesInvoices: number;
       salesCreditNotes: number;
       deliveryNotes: number;
       suppliers: number;
+      purchaseQuotes: number;
       purchaseOrders: number;
+      purchaseProformas: number;
       purchaseInvoices: number;
       supplierPayments: number;
       debitNotes: number;
@@ -266,13 +272,16 @@ export function getDashboardCounts(businessId: string, userId: string) {
     const supplierPayments = safeCount("SELECT COUNT(*) as c FROM supplier_payments");
     return {
       customers: safeCount("SELECT COUNT(*) as c FROM customers"),
-      salesQuotes: safeCount("SELECT COUNT(*) as c FROM sales_quotes"),
-      salesOrders: safeCount("SELECT COUNT(*) as c FROM sales_orders"),
+      salesQuotes: safeCount("SELECT COUNT(*) as c FROM sales_quotes WHERE document_status <> 'superseded'"),
+      salesOrders: safeCount("SELECT COUNT(*) as c FROM sales_orders WHERE document_status <> 'superseded'"),
+      salesProformas: safeCount("SELECT COUNT(*) as c FROM sales_proformas"),
       salesInvoices: safeCount("SELECT COUNT(*) as c FROM sales_invoices"),
       salesCreditNotes: safeCount("SELECT COUNT(*) as c FROM sales_credit_notes"),
       deliveryNotes: safeCount("SELECT COUNT(*) as c FROM delivery_notes"),
       suppliers: safeCount("SELECT COUNT(*) as c FROM suppliers"),
-      purchaseOrders: safeCount("SELECT COUNT(*) as c FROM purchase_orders"),
+      purchaseQuotes: safeCount("SELECT COUNT(*) as c FROM purchase_quotes WHERE document_status <> 'superseded'"),
+      purchaseOrders: safeCount("SELECT COUNT(*) as c FROM purchase_orders WHERE status <> 'superseded'"),
+      purchaseProformas: safeCount("SELECT COUNT(*) as c FROM purchase_proformas"),
       purchaseInvoices: safeCount("SELECT COUNT(*) as c FROM purchase_invoices"),
       supplierPayments,
       payments: supplierPayments,

@@ -28,7 +28,7 @@ test.describe('Sales Module', () => {
     await expect(page.getByRole('heading', { name: 'New Sales Invoice' })).toBeVisible();
     
     // Verify essential form fields exist
-    await expect(page.getByLabel(/customer/i)).toBeVisible();
+    await expect(page.getByLabel(/^customer$/i)).toBeVisible();
     await expect(page.getByLabel(/invoice date/i)).toBeVisible();
   });
 

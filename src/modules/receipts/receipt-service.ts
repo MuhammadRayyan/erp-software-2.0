@@ -1,4 +1,5 @@
 import { type SettlementConfig } from "@/modules/settlement/settlement-service";
+import { SALES_PROFORMA_SIDE, tagPaymentWithProforma } from "@/modules/proformas/proforma-engine";
 import {
   applySettlementDocumentCredit,
   createSettlementDocument,
@@ -63,6 +64,7 @@ export const receiptConfig: SettlementConfig = {
 /** Receipts on the shared settlement commands: sales permissions, receipt approvals and activity wording. */
 const receiptDocument: SettlementDocumentDefinition<ReceiptInput, ApplyReceiptCreditInput> = {
   settlement: receiptConfig,
+  afterCreate: (sqlite, id, data) => tagPaymentWithProforma(sqlite, SALES_PROFORMA_SIDE, id, data.salesProformaId),
   module: "sales",
   entityType: "receipt",
   partyKey: "customerId",

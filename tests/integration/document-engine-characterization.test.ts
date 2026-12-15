@@ -285,7 +285,7 @@ function runScenario() {
   const sq1r1 = (sqlite.prepare("SELECT id FROM sales_quotes WHERE root_quote_id = ? AND revision_number = 1").get(sq1) as { id: string }).id;
   step("SQ second draft revision rejected", () => sq.createSalesQuoteRevision(businessId, adminId, sq1r1));
   step("SQ edit superseded rejected", () => sq.saveSalesQuote(businessId, adminId, salesQuoteInput(9), "draft", sq1));
-  step("SQ delete sent rejected", () => sq.deleteSalesQuote(businessId, adminId, sq3));
+  step("SQ delete cancelled", () => sq.deleteSalesQuote(businessId, adminId, sq3));
   step("SQ delete draft revision restores parent", () => sq.deleteSalesQuote(businessId, adminId, sq1r1));
   step("SQ delete missing rejected", () => sq.deleteSalesQuote(businessId, adminId, "00000000-0000-4000-8000-000000000001"));
   const sq4 = step("SQ create draft to delete", () => sq.saveSalesQuote(businessId, adminId, salesQuoteInput(10), "draft"))!;
@@ -322,16 +322,19 @@ function runScenario() {
   step("SO edit active stays active", () => so.saveSalesOrder(businessId, adminId, salesOrderInput(6), "draft", so2));
   step("SO revision of active order", () => so.createSalesOrderRevision(businessId, adminId, so2));
   const so2r1 = (sqlite.prepare("SELECT id FROM sales_orders WHERE root_order_id = ? AND revision_number = 1").get(so2) as { id: string }).id;
-  step("SO edit superseded allowed", () => so.saveSalesOrder(businessId, adminId, salesOrderInput(7), "draft", so2));
+  step("SO edit superseded rejected", () => so.saveSalesOrder(businessId, adminId, salesOrderInput(7), "draft", so2));
   step("SO delete draft revision", () => so.deleteSalesOrder(businessId, adminId, so2r1));
   step("SO close active", () => so.closeSalesOrder(businessId, adminId, so2));
   step("SO close twice rejected", () => so.closeSalesOrder(businessId, adminId, so2));
-  step("SO cancel completed rejected", () => so.cancelSalesOrder(businessId, adminId, so2));
-  step("SO edit completed rejected", () => so.saveSalesOrder(businessId, adminId, salesOrderInput(8), "draft", so2));
+  step("SO reopen completed by hand", () => so.reopenSalesOrder(businessId, adminId, so2));
+  step("SO reopen active rejected", () => so.reopenSalesOrder(businessId, adminId, so2));
+  step("SO close again", () => so.closeSalesOrder(businessId, adminId, so2));
+  step("SO cancel completed by hand", () => so.cancelSalesOrder(businessId, adminId, so2));
+  step("SO edit cancelled rejected", () => so.saveSalesOrder(businessId, adminId, salesOrderInput(8), "draft", so2));
   const so3 = step("SO create issued directly", () => so.saveSalesOrder(businessId, adminId, salesOrderInput(9), "issue"))!;
   step("SO cancel active", () => so.cancelSalesOrder(businessId, adminId, so3));
   step("SO cancel twice rejected", () => so.cancelSalesOrder(businessId, adminId, so3));
-  step("SO delete cancelled rejected", () => so.deleteSalesOrder(businessId, adminId, so3));
+  step("SO delete cancelled", () => so.deleteSalesOrder(businessId, adminId, so3));
   step("SO standard user create draft", () => so.saveSalesOrder(businessId, standardId, salesOrderInput(10), "draft"));
   step("SO list", () => so.listSalesOrders(businessId, adminId));
   step("SO list filtered", () => so.listSalesOrders(businessId, adminId, { customerId: customer2Id, onlyLatest: true }));
@@ -395,9 +398,10 @@ function runScenario() {
   step("PO issue pending", () => po.issuePendingPurchaseOrder(businessId, adminId, po4));
   step("PO close issued", () => po.closePurchaseOrder(businessId, adminId, po4));
   step("PO close twice rejected", () => po.closePurchaseOrder(businessId, adminId, po4));
-  step("PO cancel closed rejected", () => po.cancelPurchaseOrder(businessId, adminId, po4));
-  step("PO edit closed rejected", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(11), "draft", po4));
-  step("PO issue pending closed rejected", () => po.issuePendingPurchaseOrder(businessId, adminId, po4));
+  step("PO reopen closed by hand", () => po.reopenPurchaseOrder(businessId, adminId, po4));
+  step("PO close again", () => po.closePurchaseOrder(businessId, adminId, po4));
+  step("PO edit closed reopens", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(11), "draft", po4));
+  step("PO issue pending after reopening", () => po.issuePendingPurchaseOrder(businessId, adminId, po4));
   const po5 = step("PO create issued", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(12), "issue"))!;
   step("PO edit issued stays issued", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(13), "draft", po5));
   step("PO revision of issued", () => po.createPurchaseOrderRevision(businessId, adminId, po5));
@@ -423,10 +427,16 @@ function runScenario() {
   step("GR source lines none", () => gr.getReceiptSourceLines(businessId, adminId, {}));
   const gr1 = step("GR create draft against PO", () => gr.saveGoodsReceipt(businessId, adminId, grInput("5"), "draft"))!;
   step("GR edit draft", () => gr.saveGoodsReceipt(businessId, adminId, grInput("6"), "draft", gr1));
-  step("PO edit after receipt rejected", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(16), "draft", po6));
+  // Since v76 an order can be edited after goods were received (the receipt lines stay with their items).
+  step("PO edit after receipt", () => po.savePurchaseOrder(businessId, adminId, purchaseOrderInput(16), "draft", po6));
   step("GR void draft rejected", () => gr.voidGoodsReceipt(businessId, adminId, gr1));
   step("GR post draft", () => gr.saveGoodsReceipt(businessId, adminId, grInput("6"), "post", gr1));
-  step("GR over-receipt rejected", () => gr.saveGoodsReceipt(businessId, adminId, grInput("100"), "draft"));
+  // No quantity limits (as in Manager): an over-receipt saves; the draft is removed again so later steps are unchanged.
+  step("GR over-receipt allowed", () => {
+    const id = gr.saveGoodsReceipt(businessId, adminId, grInput("100"), "draft");
+    gr.deleteGoodsReceipt(businessId, adminId, id);
+    return id;
+  });
   step("GR edit posted reposts", () => gr.saveGoodsReceipt(businessId, adminId, grInput("4", { date: D(6) }), "draft", gr1));
   step("GR delete posted rejected", () => gr.deleteGoodsReceipt(businessId, adminId, gr1));
   step("PO get with receipts", () => po.getPurchaseOrder(businessId, adminId, po6));
@@ -459,7 +469,11 @@ function runScenario() {
   step("DN edit draft", () => dn.saveDeliveryNote(businessId, adminId, dnInput("2"), "draft", dn1));
   step("DN void draft rejected", () => dn.voidDeliveryNote(businessId, adminId, dn1));
   step("DN post", () => dn.saveDeliveryNote(businessId, adminId, dnInput("2"), "post", dn1));
-  step("DN over invoiced quantity rejected", () => dn.saveDeliveryNote(businessId, adminId, dnInput("3"), "post"));
+  step("DN over invoiced quantity allowed", () => {
+    const id = dn.saveDeliveryNote(businessId, adminId, dnInput("3"), "draft");
+    dn.deleteDeliveryNote(businessId, adminId, id);
+    return id;
+  });
   step("DN wrong customer for invoice rejected", () => dn.saveDeliveryNote(businessId, adminId, dnInput("1", { customerId: customer2Id }), "draft"));
   step("DN line link without invoice rejected", () => dn.saveDeliveryNote(businessId, adminId, dnInput("1", { salesInvoiceId: "" }), "draft"));
   step("DN edit posted reposts", () => dn.saveDeliveryNote(businessId, adminId, dnInput("1.5", { date: D(9) }), "draft", dn1));

@@ -12,6 +12,10 @@ export type NumberKind =
   | "salesOrderDraft"
   | "purchaseQuoteDraft"
   | "purchaseOrderDraft"
+  | "salesProformaDraft"
+  | "purchaseProformaDraft"
+  | "salesProforma"
+  | "purchaseProforma"
   | "receipt"
   | "creditNote"
   | "purchaseOrder"
@@ -43,6 +47,10 @@ const columns: Record<NumberKind, { prefix: string; next: string; padding?: stri
   salesOrderDraft: { prefix: "sales_order_draft_prefix", next: "sales_order_draft_next_number", padding: "sales_order_draft_padding" },
   purchaseQuoteDraft: { prefix: "purchase_quote_draft_prefix", next: "purchase_quote_draft_next_number", padding: "purchase_quote_draft_padding" },
   purchaseOrderDraft: { prefix: "purchase_order_draft_prefix", next: "purchase_order_draft_next_number", padding: "purchase_order_draft_padding" },
+  salesProformaDraft: { prefix: "sales_proforma_draft_prefix", next: "sales_proforma_draft_next_number", padding: "sales_proforma_draft_padding" },
+  purchaseProformaDraft: { prefix: "purchase_proforma_draft_prefix", next: "purchase_proforma_draft_next_number", padding: "purchase_proforma_draft_padding" },
+  salesProforma: { prefix: "sales_proforma_prefix", next: "sales_proforma_next_number", padding: "sales_proforma_padding" },
+  purchaseProforma: { prefix: "purchase_proforma_prefix", next: "purchase_proforma_next_number", padding: "purchase_proforma_padding" },
   receipt: { prefix: "receipt_prefix", next: "receipt_next_number", padding: "receipt_padding" },
   creditNote: { prefix: "credit_note_prefix", next: "credit_note_next_number", padding: "credit_note_padding" },
   purchaseOrder: { prefix: "purchase_order_prefix", next: "purchase_order_next_number", padding: "purchase_order_padding" },
@@ -96,6 +104,10 @@ export function allocateNumber(sqlite: Database.Database, kind: NumberKind) {
       salesOrderDraft: { table: "sales_orders", column: "order_number" },
       purchaseQuoteDraft: { table: "purchase_quotes", column: "quote_number" },
       purchaseOrderDraft: { table: "purchase_orders", column: "order_number" },
+      salesProformaDraft: { table: "sales_proformas", column: "proforma_number" },
+      purchaseProformaDraft: { table: "purchase_proformas", column: "proforma_number" },
+      salesProforma: { table: "sales_proformas", column: "proforma_number" },
+      purchaseProforma: { table: "purchase_proformas", column: "proforma_number" },
       receipt: { table: "receipts", column: "receipt_number" },
       creditNote: { table: "sales_credit_notes", column: "credit_note_number" },
       purchaseOrder: { table: "purchase_orders", column: "order_number" },
@@ -160,6 +172,8 @@ export const POSTING_NUMBERED = {
   salesOrder: { draftKind: "salesOrderDraft", table: "sales_orders", column: "order_number", label: "sales order" },
   purchaseQuote: { draftKind: "purchaseQuoteDraft", table: "purchase_quotes", column: "quote_number", label: "purchase quote" },
   purchaseOrder: { draftKind: "purchaseOrderDraft", table: "purchase_orders", column: "order_number", label: "purchase order" },
+  salesProforma: { draftKind: "salesProformaDraft", table: "sales_proformas", column: "proforma_number", label: "pro forma invoice" },
+  purchaseProforma: { draftKind: "purchaseProformaDraft", table: "purchase_proformas", column: "proforma_number", label: "supplier pro forma" },
 } as const satisfies Record<string, { draftKind: NumberKind; table: string; column: string; label: string }>;
 export type PostingNumberedKind = keyof typeof POSTING_NUMBERED;
 

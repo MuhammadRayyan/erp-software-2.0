@@ -361,7 +361,7 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     assert.ok(posted?.journal);
   });
 
-  await suite.test("7. Sales Order: Smart reference auto-linking and unlinking", () => {
+  await suite.test("7. Sales Order: the quote links through its own field, never from the customer's PO text", () => {
     const quoteId = saveSalesQuote(
       businessId,
       adminId,
@@ -384,7 +384,7 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     );
     const quote = getSalesQuote(businessId, adminId, quoteId)!;
 
-    // Create order with reference string containing quoteNumber, but salesQuoteId not passed
+    // The reference is the customer's PO: a quote number typed there links nothing (v75).
     const orderId = saveSalesOrder(
       businessId,
       adminId,
@@ -406,10 +406,15 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     );
 
     const createdOrder = getSalesOrder(businessId, adminId, orderId);
-    assert.equal(createdOrder?.order.salesQuoteId, quoteId, "salesQuoteId should auto-resolve from reference string");
-    assert.equal(createdOrder?.linkedQuote?.id, quoteId);
+    assert.equal(createdOrder?.order.salesQuoteId, null, "a quote number in the customer's PO does not link the quote");
 
-    // Now edit order, clear reference and pass empty salesQuoteId -> should unlink
+    // Linked through the quote field, then unlinked by clearing it.
+    saveSalesOrder(businessId, adminId, {
+      customerId, salesQuoteId: quoteId, reference: "LPO-7781", date: "2026-10-04", amountsIncludeTax: false,
+      lines: [{ description: "Network Infrastructure", quantity: "1", unitPrice: "12000.00", taxCodeId: vatCode }],
+    }, "draft", orderId);
+    assert.equal(getSalesOrder(businessId, adminId, orderId)?.linkedQuote?.id, quoteId);
+
     saveSalesOrder(
       businessId,
       adminId,
@@ -437,7 +442,7 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     assert.equal(unlinkedOrder?.linkedQuote, undefined);
   });
 
-  await suite.test("8. Sales Invoice: Smart reference auto-linking and unlinking for order and quote", () => {
+  await suite.test("8. Sales Invoice: the order links through its own field, never from the customer's PO text", () => {
     const orderId = saveSalesOrder(
       businessId,
       adminId,
@@ -458,7 +463,7 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     );
     const order = getSalesOrder(businessId, adminId, orderId)!;
 
-    // Create invoice with reference referencing orderNumber without salesOrderId
+    // The reference is the customer's PO: our order number typed there links nothing (v75).
     const invoiceId = createInvoice(
       businessId,
       adminId,
@@ -483,10 +488,18 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     );
 
     const createdInv = getInvoice(businessId, adminId, invoiceId);
-    assert.equal(createdInv?.invoice.salesOrderId, orderId, "salesOrderId should auto-resolve from reference");
-    assert.equal(createdInv?.linkedOrder?.id, orderId);
+    assert.equal(createdInv?.invoice.salesOrderId, null, "an order number in the customer's PO does not link the order");
+    assert.equal(getSalesOrder(businessId, adminId, orderId)?.order.documentStatus, "active");
 
-    // Edit invoice: clear reference and salesOrderId -> should unlink
+    // Linked through the order field, then unlinked by clearing it.
+    updateInvoice(businessId, adminId, invoiceId, {
+      customerId, salesOrderId: orderId, reference: "LPO-7782", invoiceDate: "2026-10-05", taxDate: "2026-10-05", dueDate: "2026-10-19", amountsIncludeTax: false,
+      lines: [{ description: "Cloud Migration Phase 1", quantity: "1", unitPrice: "6500.00", salesAccountId: salesAccount, taxCodeId: vatCode }],
+    }, "draft");
+    assert.equal(getInvoice(businessId, adminId, invoiceId)?.linkedOrder?.id, orderId);
+    assert.equal(getSalesOrder(businessId, adminId, orderId)?.order.documentStatus, "active", "a draft for the full amount does not complete the order");
+    assert.equal(getSalesOrder(businessId, adminId, orderId)?.invoicing.inDraftMinor, 650_000);
+
     updateInvoice(
       businessId,
       adminId,
@@ -517,7 +530,8 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     assert.equal(unlinkedInv?.linkedOrder, undefined);
   });
 
-  await suite.test("9. Purchase Order & Bill: Smart reference auto-linking", () => {
+  // Since v76 purchase references hold the supplier's numbers: our numbers typed there never link; the link fields do.
+  await suite.test("9. Purchase Order & Bill: our numbers in a reference never link; the link fields do", () => {
     const quoteId = savePurchaseQuote(
       businessId,
       adminId,
@@ -540,7 +554,7 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     );
     const quote = getPurchaseQuote(businessId, adminId, quoteId)!;
 
-    // PO auto-resolving from quoteNumber in reference
+    // Our quote number typed in the supplier reference: no link.
     const poId = savePurchaseOrder(
       businessId,
       adminId,
@@ -563,10 +577,14 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     );
 
     const po = getPurchaseOrder(businessId, adminId, poId);
-    assert.equal(po?.order.purchaseQuoteId, quoteId, "purchaseQuoteId should auto-resolve from reference");
-    assert.equal(po?.linkedQuote?.id, quoteId);
+    assert.equal(po?.order.purchaseQuoteId, null, "a quote number in the reference does not link");
+    const linkedPo = savePurchaseOrder(businessId, adminId, {
+      supplierId, date: "2026-10-05", purchaseQuoteId: quoteId, amountsIncludeTax: false,
+      lines: [{ description: "Fiber Optic Cables", quantity: "10", unitPrice: "100.00", taxCodeId: vatCode }],
+    }, "issue");
+    assert.equal(getPurchaseOrder(businessId, adminId, linkedPo)?.linkedQuote?.id, quoteId, "the Purchase quote field links");
 
-    // Bill auto-resolving from orderNumber in reference
+    // Our PO number typed in the bill's reference: no link either.
     const billId = savePurchaseInvoice(
       businessId,
       adminId,
@@ -592,7 +610,7 @@ test("Document Lifecycle & Cross-Referencing Verification", async (suite) => {
     );
 
     const bill = getPurchaseInvoice(businessId, adminId, billId);
-    assert.equal(bill?.invoice.purchaseOrderId, poId, "purchaseOrderId should auto-resolve from reference");
-    assert.equal(bill?.order?.id, poId);
+    assert.equal(bill?.invoice.purchaseOrderId, null, "an order number in the reference does not link");
+    assert.ok(!bill?.order);
   });
 });

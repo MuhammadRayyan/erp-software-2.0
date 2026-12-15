@@ -18,6 +18,8 @@ const STATUS_TONES: Record<string, StatusTone> = {
   partially_paid: "warning",
   partial: "warning",
   paid: "success",
+  credited: "neutral",
+  debited: "neutral",
   settled: "success",
   completed: "success",
   closed: "success",
@@ -33,6 +35,9 @@ const STATUS_TONES: Record<string, StatusTone> = {
   queued: "info",
   superseded: "neutral",
   inactive: "neutral",
+  not_invoiced: "neutral",
+  partly_invoiced: "warning",
+  invoiced: "success",
 };
 
 const LABELS: Record<string, string> = {
@@ -50,6 +55,8 @@ const LABELS: Record<string, string> = {
   partially_paid: "Partially paid",
   partial: "Partial",
   paid: "Paid",
+  credited: "Credited",
+  debited: "Debited",
   settled: "Settled",
   completed: "Completed",
   closed: "Closed",
@@ -80,6 +87,6 @@ export function statusLabel(status: string): string {
 }
 
 /** Single source of truth for document/payment status badges. */
-export function StatusBadge({ status }: { status: string }) {
-  return <Badge tone={STATUS_TONES[status] ?? "neutral"}>{statusLabel(status)}</Badge>;
+export function StatusBadge({ status, label }: { status: string; /** Wording for this document, e.g. "Recorded" for a supplier's pro forma; the tone still follows the status. */ label?: string }) {
+  return <Badge tone={STATUS_TONES[status] ?? "neutral"}>{label ?? statusLabel(status)}</Badge>;
 }

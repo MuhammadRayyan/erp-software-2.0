@@ -15,6 +15,11 @@ import { getProjectOperationalView, type ProjectDocumentRow } from "@/modules/pr
 import { ProjectStakeholders } from "@/modules/projects/project-stakeholders";
 import { listCustomers } from "@/modules/customers/customer-service";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { CardCustomization, CardCustomizeMenu } from "@/components/card-customization";
+import { buildProjectSummaryCards } from "@/modules/projects/project-summary";
+import { ProjectSummaryCards } from "@/modules/projects/project-summary-cards";
+import { listPreferences } from "@/modules/preferences/preference-service";
+import { decodeColumnSnapshots } from "@/modules/preferences/snapshot-codec";
 
 const TABS = [
   ["overview", "Overview"],
@@ -27,15 +32,6 @@ const TABS = [
 type Tab = (typeof TABS)[number][0];
 
 type DocumentKind = "sales/quotes" | "sales/orders" | "sales/invoices" | "sales/credit-notes" | "purchases/quotes" | "purchases/orders" | "purchases/invoices";
-
-function Metric({ label, value, currency, emphasis = false }: { label: string; value: number | null; currency: string; emphasis?: boolean }) {
-  return (
-    <div className="bg-surface-raised px-4 py-3">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={`money mt-1 text-base ${emphasis ? "font-semibold" : "font-medium"}`}>{value === null ? "—" : formatMoney(value, currency)}</dd>
-    </div>
-  );
-}
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -121,6 +117,10 @@ export default async function ProjectViewPage({ params, searchParams }: { params
   const operational = getProjectOperationalView(businessId, user.id, projectId);
   const currency = access.business.currency;
   const projectHref = `/b/${businessId}/projects/${projectId}`;
+  const summaryCards = buildProjectSummaryCards(
+    { incomeMinor: project.revenueMinor, expensesMinor: project.costMinor, marginPercent: project.marginPercent, ...operational.metrics },
+    { canViewSales, canViewPurchases },
+  );
   const visibleActivity = operational.activity.filter((event) => (!event.href?.startsWith("/sales/") || canViewSales) && (!event.href?.startsWith("/purchases/") || canViewPurchases));
 
   return (
@@ -158,25 +158,15 @@ export default async function ProjectViewPage({ params, searchParams }: { params
 
       {tab === "overview" && (
         <section aria-label="Overview" className="space-y-5">
-          <dl aria-label="Project financial actuals" className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
-            <Metric label="Revenue" value={project.revenueMinor} currency={currency} />
-            <Metric label="Costs" value={project.costMinor} currency={currency} />
-            <Metric label="Gross profit" value={project.profitMinor} currency={currency} emphasis />
-            <div className="bg-surface-raised px-4 py-3">
-              <dt className="text-xs text-muted-foreground">Margin</dt>
-              <dd className="money mt-1 text-base font-semibold">{project.marginPercent === null ? "—" : `${project.marginPercent.toFixed(1)}%`}</dd>
-            </div>
-          </dl>
-          <dl aria-label="Project operational metrics" className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
-            <Metric label="Quoted (net)" value={operational.metrics.quotedMinor} currency={currency} />
-            <Metric label="Ordered (net)" value={operational.metrics.orderedMinor} currency={currency} />
-            <Metric label="Invoiced (net)" value={operational.metrics.invoicedMinor} currency={currency} />
-            <Metric label="Collected" value={operational.metrics.collectedMinor} currency={currency} />
-            <Metric label="Outstanding" value={operational.metrics.outstandingMinor} currency={currency} />
-            <Metric label="PO committed (net)" value={operational.metrics.committedMinor} currency={currency} />
-            <Metric label="Purchased (net)" value={operational.metrics.purchasedMinor} currency={currency} />
-            <Metric label="Paid" value={operational.metrics.paidMinor} currency={currency} />
-          </dl>
+          <CardCustomization
+            businessId={businessId}
+            cardsKey="project-cards"
+            cards={summaryCards.map(({ id, label, hidden }) => ({ id, label, hidden }))}
+            cardSnapshot={decodeColumnSnapshots(listPreferences(businessId, user.id))["project-cards"]}
+          >
+            <div className="flex justify-end"><CardCustomizeMenu /></div>
+            <ProjectSummaryCards cards={summaryCards} currency={currency} />
+          </CardCustomization>
           <div className="grid gap-5 lg:grid-cols-2">
             <section className="rounded-lg border border-border bg-surface-raised p-5">
               <h2 className="text-base font-semibold">Budget against actual</h2>
@@ -225,7 +215,8 @@ export default async function ProjectViewPage({ params, searchParams }: { params
           businessId={businessId}
           projectId={projectId}
           currency={currency}
-          customers={operational.projectCustomers}
+          customers={canViewSales ? operational.projectCustomers : operational.projectCustomers.map((c) => ({ ...c, invoicedMinor: 0, collectedMinor: 0, outstandingMinor: 0 }))}
+          showAmounts={canViewSales}
           allCustomers={listCustomers(businessId, user.id).map(({ id, name }) => ({ id, name }))}
         />
       )}

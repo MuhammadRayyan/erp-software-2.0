@@ -125,7 +125,7 @@ export default async function DeliveryNoteViewPage({
         <article className="rounded-lg border border-border bg-surface-raised p-5 sm:p-7">
           <dl className="grid gap-3 border-b border-border pb-5 text-sm sm:grid-cols-4">
             <div>
-              <dt className="text-xs text-muted-foreground">Sales invoice</dt>
+              <dt className="text-xs text-muted-foreground">{d.sales_order_id && !d.sales_invoice_id ? "Sales order" : "Sales invoice"}</dt>
               <dd className="mt-1">
                 {d.sales_invoice_id ? (
                   <Link
@@ -134,13 +134,20 @@ export default async function DeliveryNoteViewPage({
                   >
                     {String(d.invoice_number)}
                   </Link>
+                ) : d.sales_order_id ? (
+                  <Link
+                    href={`/b/${businessId}/sales/orders/${String(d.sales_order_id)}`}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    {String(d.order_number)}
+                  </Link>
                 ) : (
                   "—"
                 )}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Reference</dt>
+              <dt className="text-xs text-muted-foreground">Customer PO no.</dt>
               <dd className="mt-1">{String(d.reference ?? "—")}</dd>
             </div>
             <div>

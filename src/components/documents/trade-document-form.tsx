@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
+import { Controller, useFieldArray, useForm, useWatch, type Control, type FieldErrors, type UseFormGetValues, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
 import type { z } from "zod";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
@@ -42,7 +42,7 @@ import type { TermsSectionOption } from "@/modules/document-sections/terms-optio
  */
 export type TradeDocumentFormConfig = {
   /** Draft-recovery key and the list path, e.g. "sales-quote" + "/sales/quotes". */
-  kind: "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order";
+  kind: "sales-quote" | "purchase-quote" | "sales-order" | "purchase-order" | "sales-proforma" | "purchase-proforma";
   basePath: string;
   /** Sales documents have a customer and sales prices; purchases a supplier and purchase prices. */
   direction: "sales" | "purchases";
@@ -55,11 +55,15 @@ export type TradeDocumentFormConfig = {
   expectedDateOptional?: boolean;
   /** The status in which the document is issued (currency is locked, save keeps it issued). */
   issuedStatus: string;
+  /** Other statuses that count as issued when editing (sales orders: completed). */
+  alsoIssuedStatuses?: readonly string[];
   /** Sales documents carry a one-line subject. */
   showSubject?: boolean;
   /** Orders can link the quote they came from. */
   sourceQuoteField?: "salesQuoteId" | "purchaseQuoteId";
   sourceQuoteLabel?: string;
+  /** Label of the reference field ("Reference" unless set: the customer's own number on sales documents). */
+  referenceLabel?: string;
 };
 
 export type TradeDocumentParty = { id: string; name: string; defaultCurrencyCode: string | null };
@@ -76,6 +80,19 @@ export type TradeDocumentItem = {
 export type TradeDocumentSourceQuote = { id: string; quoteNumber: string; date?: string; partyId: string };
 
 export type TradeDocumentSaveIntent = "draft" | "issue";
+
+/** What a document's own fields get to render with (pro formas: their links and the amount asked for). */
+export type TradeDocumentFormSlot = {
+  control: Control<any>;
+  register: UseFormRegister<any>;
+  setValue: UseFormSetValue<any>;
+  getValues: UseFormGetValues<any>;
+  errors: FieldErrors<any>;
+  partyId: string | undefined;
+  taxCodes: TradeDocumentTaxCode[];
+  currencyCode: string;
+  minorUnit: number;
+};
 
 export function TradeDocumentForm({
   config,
@@ -97,6 +114,7 @@ export function TradeDocumentForm({
   termsOptions = [],
   formExtras,
   onSave,
+  slots,
 }: {
   config: TradeDocumentFormConfig;
   schema: z.ZodType<any, any, any>;
@@ -119,13 +137,23 @@ export function TradeDocumentForm({
   formExtras?: DocumentFormExtras;
   /** Saves and, on success, redirects (the server action does). */
   onSave: (values: any, intent: TradeDocumentSaveIntent) => Promise<ActionResult | { error?: string; fieldErrors?: Record<string, string[]> }>;
+  /**
+   * The document's own fields: in the header (after the party),
+   * in the pricing options box under the line items (after "Discount on total"),
+   * and under the totals.
+   */
+  slots?: {
+    afterParty?: (slot: TradeDocumentFormSlot) => ReactNode;
+    pricing?: (slot: TradeDocumentFormSlot) => ReactNode;
+    afterTotals?: (slot: TradeDocumentFormSlot) => ReactNode;
+  };
 }) {
   const router = useRouter();
   const isSales = config.direction === "sales";
   const partyField = isSales ? "customerId" : "supplierId";
   const partyLabel = isSales ? "Customer" : "Supplier";
   const partyNoun = isSales ? "customer" : "supplier";
-  const issued = status === config.issuedStatus;
+  const issued = status === config.issuedStatus || Boolean(status && config.alsoIssuedStatuses?.includes(status));
 
   const [serverError, setServerError] = useState("");
   const [partyList, setPartyList] = useState(parties);
@@ -260,6 +288,7 @@ export function TradeDocumentForm({
   const listHref = `/b/${businessId}${config.basePath}`;
   const cancelHref = documentId ? `${listHref}/${documentId}` : listHref;
   const errorMessage = (name: string) => (errors[name]?.message as string | undefined) ?? undefined;
+  const slot: TradeDocumentFormSlot = { control, register, setValue, getValues, errors, partyId, taxCodes, currencyCode, minorUnit };
   const quoteField = config.sourceQuoteField;
   const expectedDateField = config.expectedDateField ?? "expectedDate";
 
@@ -310,6 +339,8 @@ export function TradeDocumentForm({
             <FieldError name={partyField} message={errorMessage(partyField)} />
           </div>
 
+          {slots?.afterParty?.(slot)}
+
           {quoteField && (
             <div className="space-y-1.5">
               <Label htmlFor={quoteField}>{config.sourceQuoteLabel}</Label>
@@ -328,7 +359,8 @@ export function TradeDocumentForm({
                       const quote = sourceQuotes?.find((entry) => entry.id === next);
                       if (quote) {
                         if (!getValues(partyField)) setValue(partyField, quote.partyId);
-                        if (!getValues("reference")) setValue("reference", `Quote ${quote.quoteNumber}`);
+                        // A purchase order's reference may carry the quote number; a sales order's is the customer's PO.
+                        if (config.direction === "purchases" && !getValues("reference")) setValue("reference", `Quote ${quote.quoteNumber}`);
                       }
                     }}
                     allowClear
@@ -377,7 +409,7 @@ export function TradeDocumentForm({
           </div>
 
           <div className={quoteField ? "space-y-1.5" : "space-y-1.5 md:col-span-2"}>
-            <Label htmlFor="reference">Reference</Label>
+            <Label htmlFor="reference">{config.referenceLabel ?? "Reference"}</Label>
             <Input id="reference" {...register("reference")} />
           </div>
 
@@ -443,6 +475,7 @@ export function TradeDocumentForm({
           defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
           showAmountsIncludeTaxToggle
           showDocumentDiscount
+          extra={slots?.pricing?.(slot)}
           currency={
             <DocumentCurrencyFields
               compact
@@ -461,15 +494,18 @@ export function TradeDocumentForm({
         />
       }
       bottomRight={
-        <IsolatedDocumentTotals
-          control={control}
-          taxCodes={taxCodes}
-          currencyCode={currencyCode}
-          minorUnit={minorUnit}
-          baseCurrencyCode={currency}
-          baseMinorUnit={baseMinorUnit}
-          exchangeRateToBase={exchangeRateToBase}
-        />
+        <>
+          <IsolatedDocumentTotals
+            control={control}
+            taxCodes={taxCodes}
+            currencyCode={currencyCode}
+            minorUnit={minorUnit}
+            baseCurrencyCode={currency}
+            baseMinorUnit={baseMinorUnit}
+            exchangeRateToBase={exchangeRateToBase}
+          />
+          {slots?.afterTotals?.(slot)}
+        </>
       }
       afterBottom={sectionSlots.termsEditor}
       footer={

@@ -192,9 +192,11 @@ export function PurchaseInvoiceForm({
     () => supplierList.map((s) => ({ value: s.id, label: s.name })),
     [supplierList],
   );
+  // The supplier's orders, plus the one linked now (still shown after the supplier is changed, so the link is visible).
+  const linkedOrderId = useWatch({ control, name: "purchaseOrderId" });
   const availableOrders = useMemo(
-    () => orders.filter((order) => !supplierId || order.supplierId === supplierId),
-    [orders, supplierId],
+    () => orders.filter((order) => !supplierId || order.supplierId === supplierId || order.id === linkedOrderId),
+    [orders, supplierId, linkedOrderId],
   );
   const orderOptions = useMemo<ComboboxOption[]>(
     () => availableOrders.map((order) => ({ value: order.id, label: order.orderNumber })),
@@ -335,7 +337,7 @@ export function PurchaseInvoiceForm({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="supplierInvoiceNumber" required>Supplier invoice #</Label>
+            <Label htmlFor="supplierInvoiceNumber" required>Supplier invoice no.</Label>
             <Input
               id="supplierInvoiceNumber"
               {...register("supplierInvoiceNumber")}

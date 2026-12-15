@@ -59,8 +59,9 @@ test.describe('Deep Workflow Testing', () => {
     await expect(page).toHaveURL(/.*\/sales\/orders\/[a-zA-Z0-9-]{10,}.*/);
     await expect(page.getByRole('button', { name: /convert to invoice/i })).toBeVisible({ timeout: 15000 });
 
-    // 5. Convert to Invoice
+    // 5. Convert to Invoice: the whole order ("Full") in the dialog.
     await page.getByRole('button', { name: /convert to invoice/i }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Create draft invoice' }).click();
     
     // We are now on the Sales Invoice view
     await expect(page).toHaveURL(/.*\/sales\/invoices\/[a-zA-Z0-9-]{10,}.*/);

@@ -58,6 +58,9 @@ export function DisplayPreferencesSection({ businessId, userId }: { businessId: 
                           {col} hidden
                         </li>
                       ))}
+                    {Array.isArray(entry.decoded.$order) && (
+                      <li className="rounded-md bg-surface-muted px-2 py-0.5 text-[11px] text-muted-foreground">Column order changed</li>
+                    )}
                     {Object.entries(entry.decoded).filter(([, v]) => v === false).length === 0 && (
                       <li className="text-[11px] text-muted-foreground">All columns visible</li>
                     )}

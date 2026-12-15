@@ -1,6 +1,7 @@
 import Link from "@/components/ui/link";
 import { Check, ChevronRight, CircleDot, X } from "lucide-react";
 import { statusLabel } from "@/components/status-badge";
+import { FlowStepDocumentsMenu, type FlowStepDocument } from "./flow-step-documents-menu";
 
 export type FlowStep = {
   key: string;
@@ -9,6 +10,10 @@ export type FlowStep = {
   href?: string;
   statusLabel?: string;
   detail?: string;
+  /** Several documents in this step ("3 Invoices"): the number opens a list of them. */
+  documents?: FlowStepDocument[];
+  /** Their total, shown beside the list ("3 Invoices ▾ AED 52,500.00"). */
+  documentsTotal?: string;
   /** "error": the step ended badly (e.g. a rejected e-invoice). */
   state: "completed" | "current" | "pending" | "skipped" | "error";
 };
@@ -81,7 +86,9 @@ export function DocumentFlowStepper({
                     {step.label}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    {step.href && !isCurrent ? (
+                    {step.documents && step.documents.length > 1 ? (
+                      <FlowStepDocumentsMenu label={step.documentNumber || `${step.documents.length}`} documents={step.documents} total={step.documentsTotal} />
+                    ) : step.href && !isCurrent ? (
                       <Link
                         href={step.href}
                         className="tabular font-medium text-primary hover:underline hover:text-primary/90"

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -15,9 +16,10 @@ interface EmployeesClientProps {
   businessId: string;
   employees: EmployeeRecord[];
   currency?: string;
+  serverSnapshot?: ColumnVisibility;
 }
 
-export function EmployeesClient({ businessId, employees, currency }: EmployeesClientProps) {
+export function EmployeesClient({ businessId, employees, currency, serverSnapshot }: EmployeesClientProps) {
   const router = useRouter();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedEmployee, setSelectedEmployee] = useState<EmployeeRecord | null>(null);
@@ -57,6 +59,7 @@ export function EmployeesClient({ businessId, employees, currency }: EmployeesCl
       </PageHeader>
       <EmployeeTable
         businessId={businessId}
+        serverSnapshot={serverSnapshot}
         employees={employees}
         currency={currency}
         onEditEmployee={(emp) => {

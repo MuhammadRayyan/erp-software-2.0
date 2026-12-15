@@ -16,6 +16,8 @@ export const LINE_TABLES = {
   debit_note_lines: "debit_note_id",
   delivery_note_lines: "delivery_note_id",
   goods_receipt_lines: "goods_receipt_id",
+  sales_proforma_lines: "proforma_id",
+  purchase_proforma_lines: "proforma_id",
 } as const;
 export type LineTable = keyof typeof LINE_TABLES;
 

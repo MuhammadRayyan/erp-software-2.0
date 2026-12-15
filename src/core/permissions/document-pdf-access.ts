@@ -6,6 +6,8 @@ const documentModules = {
   "sales-credit-note": "sales",
   "sales-quote": "sales",
   "sales-order": "sales",
+  "sales-proforma": "sales",
+  "purchase-proforma": "purchases",
   "delivery-note": "inventory",
   "purchase-quote": "purchases",
   "purchase-order": "purchases",

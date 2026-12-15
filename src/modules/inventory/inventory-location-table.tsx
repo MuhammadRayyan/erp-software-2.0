@@ -30,12 +30,6 @@ export type InventoryLocationRow = {
   is_active: number | boolean;
 };
 
-const COLUMN_LABELS: Record<string, string> = {
-  quantity_micros: "Total quantity",
-  value_minor: "Value",
-  is_active: "Status",
-};
-
 export function InventoryLocationTable({
   businessId,
   currency,
@@ -60,19 +54,6 @@ export function InventoryLocationTable({
     buildPagination,
   } = useUrlListState({ defaultSort: "name", defaultDir: "asc" });
 
-  const initialColumns = useMemo(
-    () => ({ quantity_micros: true, value_minor: true, is_active: true }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: "inventory-locations",
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: COLUMN_LABELS,
-  });
-
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return locations.filter((loc) => {
@@ -90,6 +71,7 @@ export function InventoryLocationTable({
       {
         accessorKey: "name",
         header: "Location",
+        enableHiding: false,
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
           <>
             <Link href={`/b/${businessId}/inventory/locations/${row.original.id}`} className="font-medium text-primary hover:underline">
@@ -142,11 +124,13 @@ export function InventoryLocationTable({
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: "inventory-locations", businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: rows,
     columns,
-    state: { sorting, pagination, columnVisibility: colVisibility },
+    state: { sorting, pagination, columnVisibility, columnOrder },
     onSortingChange,
   });
 

@@ -1,30 +1,44 @@
 import type { FlowStep } from "./document-flow-stepper";
+import type { FlowStepDocument } from "./flow-step-documents-menu";
 
 type FulfillmentLine = { itemId: string | null; receivedMicros: number; remainingMicros: number };
 
 const WORDS = {
-  delivery: { done: "Delivered", partial: "Partially delivered", awaiting: "Awaiting delivery" },
-  receipt: { done: "Received", partial: "Partially received", awaiting: "Awaiting receipt" },
+  delivery: { done: "Delivered", partial: "Partially delivered", awaiting: "Awaiting delivery", over: "Over-delivered" },
+  receipt: { done: "Received", partial: "Partially received", awaiting: "Awaiting receipt", over: "Over-received" },
 } as const;
 
 /**
  * The delivery / goods-receipt step of an order's flow strip. Only stock-item
  * lines are delivered or received, so an order without any (or with inventory
  * off) has nothing to fulfil: the step is skipped rather than shown as done.
+ * More than ordered (`surplusMicros`) is allowed and marked "Over-delivered" /
+ * "Over-received". `documents`: the delivery notes / goods receipts that count
+ * on the order (one opens directly; several open a list).
  */
 export function fulfillmentFlowStep(
   lines: FulfillmentLine[],
-  { key, label, kind, inventoryEnabled }: { key: string; label: string; kind: keyof typeof WORDS; inventoryEnabled: boolean }
+  {
+    key,
+    label,
+    kind,
+    inventoryEnabled,
+    surplusMicros = 0,
+    documents = [],
+  }: { key: string; label: string; kind: keyof typeof WORDS; inventoryEnabled: boolean; surplusMicros?: number; documents?: FlowStepDocument[] }
 ): FlowStep {
   const words = WORDS[kind];
   const itemLines = lines.filter((line) => line.itemId);
-  if (!inventoryEnabled || itemLines.length === 0) return { key, label, documentNumber: "Not required", state: "skipped" };
-  if (itemLines.every((line) => line.remainingMicros === 0)) return { key, label, documentNumber: words.done, statusLabel: "Complete", state: "completed" };
-  if (itemLines.some((line) => line.receivedMicros > 0)) return { key, label, documentNumber: words.partial, statusLabel: "Partial", state: "pending" };
-  return { key, label, documentNumber: words.awaiting, statusLabel: "Pending", state: "pending" };
+  // Goods received for an item no longer on the order still show (as over-received).
+  if (!inventoryEnabled || (itemLines.length === 0 && surplusMicros <= 0)) return { key, label, documentNumber: "Not required", state: "skipped" };
+  const links: Partial<FlowStep> = documents.length === 1 ? { href: documents[0].href } : documents.length > 1 ? { documents } : {};
+  const over = surplusMicros > 0 ? { statusLabel: words.over } : {};
+  if (itemLines.every((line) => line.remainingMicros === 0)) return { key, label, documentNumber: words.done, statusLabel: "Complete", state: "completed", ...links, ...over };
+  if (surplusMicros > 0 || itemLines.some((line) => line.receivedMicros > 0)) return { key, label, documentNumber: words.partial, statusLabel: "Partial", state: "pending", ...links, ...over };
+  return { key, label, documentNumber: words.awaiting, statusLabel: "Pending", state: "pending", ...links };
 }
 
-type LinkedDocument = { id: string; number: string; status: string };
+type LinkedDocument = { id: string; number: string; status: string; amount?: string };
 
 /**
  * A step for the documents that follow this one (orders of a quote, invoices
@@ -41,7 +55,8 @@ export function linkedDocumentsFlowStep(
     plural,
     doneStatuses,
     emptyStatus,
-  }: { key: string; label: string; href: (id: string) => string; listHref: string; plural: string; doneStatuses: string[]; emptyStatus?: string }
+    total,
+  }: { key: string; label: string; href: (id: string) => string; listHref: string; plural: string; doneStatuses: string[]; emptyStatus?: string; total?: string }
 ): FlowStep {
   if (documents.length === 0) return { key, label, statusLabel: emptyStatus, state: "pending" };
   const done = documents.filter((document) => doneStatuses.includes(document.status));
@@ -52,6 +67,9 @@ export function linkedDocumentsFlowStep(
     label,
     documentNumber: single ? shown.number : `${documents.length} ${plural}`,
     href: single ? href(shown.id) : listHref,
+    // Several: the number opens a list of them (not the whole list page).
+    documents: single ? undefined : documents.map((document) => ({ id: document.id, number: document.number, href: href(document.id), status: document.status, amount: document.amount })),
+    documentsTotal: single ? undefined : total,
     statusLabel: shown.status,
     state: done.length ? "completed" : "pending",
   };

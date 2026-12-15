@@ -42,6 +42,9 @@ export const purchaseInvoiceInputSchema = z.object({
   notes: z.string().trim().max(1_000).optional().default(""),
   terms: z.string().trim().max(10_000).optional().default(""),
   purchaseOrderId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
+  /** The supplier pro forma this bill was copied from (it is then invoiced); with `proformaCoversOrder`, the order's other open pro formas too. */
+  purchaseProformaId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
+  proformaCoversOrder: z.boolean().optional().default(false),
   /** The uploaded bill this invoice was read from (Upload bill); its file becomes the invoice's source document. */
   billScanId: z.union([z.literal(""), z.string().uuid()]).optional().default(""),
   applyAvailablePrepayment: z.boolean().optional().default(false),

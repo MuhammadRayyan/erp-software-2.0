@@ -154,7 +154,7 @@ export default async function GoodsReceiptViewPage({
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Reference</dt>
+              <dt className="text-xs text-muted-foreground">Supplier delivery note no.</dt>
               <dd className="mt-1">{String(r.reference ?? "—")}</dd>
             </div>
             <div>

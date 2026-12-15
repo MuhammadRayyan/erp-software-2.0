@@ -52,6 +52,7 @@ export function buildDocumentEmailContext(
 /** Which saved email template a document uses, from its display name. */
 export function resolveTemplateType(documentName: string): string {
   const norm = documentName.toLowerCase();
+  if (norm.includes("pro forma")) return norm.includes("supplier") ? "purchase-proforma" : "sales-proforma";
   if (norm.includes("credit note")) return "sales-credit-note";
   if (norm.includes("debit note")) return "debit-note";
   if (norm.includes("quote")) return norm.includes("purchase") ? "purchase-quote" : "sales-quote";

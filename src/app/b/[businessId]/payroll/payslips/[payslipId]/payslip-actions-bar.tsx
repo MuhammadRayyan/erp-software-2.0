@@ -94,7 +94,7 @@ export function PayslipActionsBar({
       >
           <Button permission={"export"} asChild variant="secondary" size="sm" className="h-8">
             <a href={pdfUrl} target="_blank" rel="noopener noreferrer">
-              <Download className="size-3.5" /> Download PDF
+              <Download className="size-3.5" /> PDF
             </a>
           </Button>
 

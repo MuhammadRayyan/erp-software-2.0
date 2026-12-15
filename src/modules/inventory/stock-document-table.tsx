@@ -81,19 +81,6 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
     [rawRows, config],
   );
 
-  const initialColumns = useMemo(
-    () => ({ location_code: true, quantity_micros: true, value_minor: true, document_status: true }),
-    [],
-  );
-
-  const { columns: colVisibility, dropdown } = useColumns({
-    storageKey: config.storageKey,
-    businessId,
-    serverSnapshot,
-    initial: initialColumns,
-    labels: { location_code: "Location", quantity_micros: "Quantity", value_minor: config.valueLabel, document_status: "Status" },
-  });
-
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rawRows.filter((row) => (
@@ -110,6 +97,7 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
       {
         accessorKey: config.numberKey,
         header: config.numberHeader,
+        enableHiding: false,
         cell: ({ row }: { row: { original: Row } }) => (
           <Link href={`${basePath}/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
             {config.number(row.original)}
@@ -166,11 +154,13 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
 
   const { pagination, paginationInfo } = buildPagination(rows.length);
 
+  const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
+
   const table = useTable({
     features: clientListTableFeatures,
     data: rows,
     columns,
-    state: { sorting, pagination, columnVisibility: colVisibility },
+    state: { sorting, pagination, columnVisibility, columnOrder },
     onSortingChange,
   });
 

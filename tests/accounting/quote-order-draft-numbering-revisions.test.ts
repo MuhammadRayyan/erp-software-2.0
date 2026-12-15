@@ -148,7 +148,7 @@ test("purchase orders: draft reference until issued, including through approval"
   assert.equal(issued.draftNumber, draftNumber);
 });
 
-test("audit fixes: completed orders supersede, Make current re-takes the quote, draft references link the issued quote", () => {
+test("audit fixes: completed orders supersede, Make current re-takes the quote, a typed quote reference links nothing", () => {
   // A completed order that is revised becomes superseded (not left "completed").
   const completed = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", lines: [line("100")] } as never, "issue");
   orders.closeSalesOrder(businessId, userId, completed);
@@ -167,12 +167,12 @@ test("audit fixes: completed orders supersede, Make current re-takes the quote, 
   orders.makeSalesOrderRevisionCurrent(businessId, userId, r0);
   assert.equal(quote(quoteId).documentStatus, "accepted", "the order brought back takes its quote again");
 
-  // A quote referenced by its old draft reference links to the issued quote, not to an unrelated "SQ-…" number.
+  // A sales order's reference is the customer's PO (v75): a quote's number or draft reference typed there links nothing.
   const drafted = quotes.saveSalesQuote(businessId, userId, quoteInput(), "draft");
   const draftReference = quote(drafted).quoteNumber;
   quotes.issueSalesQuote(businessId, userId, drafted);
   const linked = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", reference: draftReference, lines: [line("100")] } as never, "draft");
-  assert.equal(orders.getSalesOrder(businessId, userId, linked)!.order.salesQuoteId, drafted);
+  assert.equal(orders.getSalesOrder(businessId, userId, linked)!.order.salesQuoteId, null);
   const unrelated = orders.saveSalesOrder(businessId, userId, { customerId, date: "2026-12-01", reference: "DRAFT-SQ-9999", lines: [line("100")] } as never, "draft");
   assert.equal(orders.getSalesOrder(businessId, userId, unrelated)!.order.salesQuoteId, null);
 });

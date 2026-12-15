@@ -22,6 +22,9 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
+import { LinkedProformas } from "@/modules/proformas/linked-proformas";
+import { listPurchaseProformasFor } from "@/modules/purchase-proformas/proforma-service";
+import { InvoicingOverview } from "@/components/documents/invoicing-overview";
 
 export default async function PurchaseOrderViewPage({
   params,
@@ -36,8 +39,19 @@ export default async function PurchaseOrderViewPage({
   const record = getPurchaseOrder(businessId, user.id, orderId);
   const revisions = listPurchaseOrderRevisions(businessId, user.id, orderId);
   if (!record) notFound();
-  const { order, supplier, lines } = record;
+  const { order, supplier, lines, invoicing } = record;
   const currency = order.currencyCode;
+  // What has been paid on the posted invoices, what debit notes took off, and what is still owed (cancelled ones left out).
+  const postedInvoices = record.relatedInvoices.filter((invoice) => invoice.document_status === "posted" && invoice.payment_status !== "debited" && invoice.currency_code === currency);
+  const payments = postedInvoices.length
+    ? {
+        receivedMinor: postedInvoices.reduce((sum, invoice) => sum + invoice.paid_minor, 0),
+        creditedMinor: postedInvoices.reduce((sum, invoice) => sum + invoice.debited_minor, 0),
+        dueMinor: postedInvoices.reduce((sum, invoice) => sum + (invoice.balance_minor ?? 0), 0),
+      }
+    : undefined;
+  // Receiving columns only for stock lines; a services order has nothing to receive.
+  const showReceiving = lines.some((line) => line.item);
   const linkedProjects = Array.from(
     new Map(lines.flatMap((line) => (line.project ? [[line.project.id, line.project] as const] : []))).values()
   );
@@ -68,11 +82,22 @@ export default async function PurchaseOrderViewPage({
       statusLabel: order.status,
       state: "current",
     },
-    linkedDocumentsFlowStep(
-      record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.document_status })),
-      { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Bills", doneStatuses: DONE_INVOICE_STATUSES, emptyStatus: "Not billed" }
-    ),
-    fulfillmentFlowStep(lines, { key: "receipt", label: "Goods receipt", kind: "receipt", inventoryEnabled: access.modules.includes("inventory") }),
+    {
+      ...linkedDocumentsFlowStep(
+        record.relatedInvoices.map((invoice) => ({ id: invoice.id, number: invoice.internal_number, status: invoice.document_status, amount: formatMoney(invoice.total_minor, invoice.currency_code) })),
+        { key: "invoice", label: "Purchase invoice", href: (id) => `/b/${businessId}/purchases/invoices/${id}`, listHref: `/b/${businessId}/purchases/invoices`, plural: "Invoices", doneStatuses: DONE_INVOICE_STATUSES, emptyStatus: "Not invoiced", total: formatMoney(record.relatedInvoices.filter((invoice) => invoice.currency_code === currency).reduce((sum, invoice) => sum + invoice.total_minor, 0), currency) }
+      ),
+      // Partly invoiced stays pending until the invoices cover the order.
+      ...(invoicing.status === "partly_invoiced" ? { statusLabel: "partly_invoiced", state: "pending" as const } : {}),
+    },
+    fulfillmentFlowStep(lines, {
+      key: "receipt",
+      label: "Goods receipt",
+      kind: "receipt",
+      inventoryEnabled: access.modules.includes("inventory"),
+      surplusMicros: record.fulfilment.surplusMicros,
+      documents: record.fulfilment.documents.map((receipt) => ({ id: receipt.id, number: receipt.number, href: `/b/${businessId}/purchases/goods-receipts/${receipt.id}`, status: receipt.status })),
+    }),
   ];
 
   const emailContext = buildDocumentEmailContext(
@@ -108,6 +133,7 @@ export default async function PurchaseOrderViewPage({
         badges={<>
           <DocumentRevisionSwitcher currentId={order.id} baseHref={`/b/${businessId}/purchases/orders`} revisions={toRevisionItems(revisions)} />
           <StatusBadge status={order.status} />
+          {invoicing.status === "partly_invoiced" && (order.status === "issued" || order.status === "closed") && <StatusBadge status="partly_invoiced" />}
         </>}
         meta={<>
           <p className="mt-2 text-base font-medium">
@@ -129,10 +155,12 @@ export default async function PurchaseOrderViewPage({
           orderId={order.id}
           orderNumber={order.orderNumber}
           status={order.status}
+          closedByHand={order.status === "closed" && !order.closedByInvoicing}
           inventoryEnabled={access.modules.includes("inventory")}
           hasReceivableItems={lines.some((line) => Boolean(line.itemId) && line.remainingMicros > 0)}
           emailDefaults={emailDefaults}
-          linkedInvoice={record.relatedInvoices[0] ? { id: record.relatedInvoices[0].id, invoice_number: record.relatedInvoices[0].internal_number } : undefined}
+          linkedInvoice={record.relatedInvoices.length === 1 ? { id: record.relatedInvoices[0].id, invoice_number: record.relatedInvoices[0].internal_number } : undefined}
+          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "debited") }}
         />
       </PageHeader>
       <div className="mb-5">
@@ -205,7 +233,7 @@ export default async function PurchaseOrderViewPage({
                 </dd>
               </>
             )}
-            <dt className="text-muted-foreground">Reference</dt>
+            <dt className="text-muted-foreground">Supplier reference</dt>
             <dd className="text-right">{order.reference || "—"}</dd>
             {order.subject && (
               <>
@@ -223,9 +251,9 @@ export default async function PurchaseOrderViewPage({
             <thead>
               <tr>
                 <th>Item / description</th>
-                <th className="text-right!">Ordered</th>
-                <th className="text-right!">Received</th>
-                <th className="text-right!">Remaining</th>
+                <th className="text-right!">{showReceiving ? "Ordered" : "Qty"}</th>
+                {showReceiving && <th className="text-right!">Received</th>}
+                {showReceiving && <th className="text-right!">To receive</th>}
                 <th className="text-right!">Unit price</th>
                 <th>Tax code</th>
                 <th className="text-right!">VAT</th>
@@ -241,8 +269,8 @@ export default async function PurchaseOrderViewPage({
                     {line.item && <span className="mt-0.5 block whitespace-pre-line text-xs text-muted-foreground">{line.description}</span>}
                   </td>
                   <td className="money text-right">{quantityMicrosToInput(line.quantityMicros)}</td>
-                  <td className="money text-right">{line.item ? quantityMicrosToInput(line.receivedMicros) : "—"}</td>
-                  <td className="money text-right">{line.item ? quantityMicrosToInput(line.remainingMicros) : "—"}</td>
+                  {showReceiving && <td className="money text-right">{line.item ? quantityMicrosToInput(line.receivedMicros) : "—"}</td>}
+                  {showReceiving && <td className="money text-right">{line.item ? quantityMicrosToInput(line.remainingMicros) : "—"}</td>}
                   <td className="money text-right">{formatMoney(line.unitPriceMinor, currency)}</td>
                   <td>{line.taxCode ? `${line.taxCode.name} (${rateBasisPointsToPercent(line.taxCode.rate_basis_points)}%)` : "—"}</td>
                   <td className="money text-right">{formatMoney(line.taxAmountMinor + lineDocumentDiscountTax(line), currency)}</td>
@@ -266,18 +294,32 @@ export default async function PurchaseOrderViewPage({
           </div>
         </dl>
 
+        {(order.status === "issued" || order.status === "closed" || invoicing.invoiceCount > 0) && (
+          <section className="mt-8 border-t border-border pt-5">
+            <h2 className="mb-3 text-sm font-semibold">Invoicing</h2>
+            <div className="max-w-2xl">
+              <InvoicingOverview currencyCode={currency} minorUnit={record.currencyMinorUnit} amounts={invoicing.amounts} payments={payments} paymentLabels={{ received: "Paid", credited: "Debited" }} />
+            </div>
+          </section>
+        )}
+
         <section className="mt-8 border-t border-border pt-5">
           <h2 className="text-sm font-semibold">Related purchase invoices</h2>
           {record.relatedInvoices.length ? (
             <div className="mt-3 overflow-x-auto rounded-md border border-border">
-              <table className="data-table min-w-table-sm">
-                <thead><tr><th>Bill</th><th>Status</th><th className="text-right!">Total</th></tr></thead>
+              <table className="data-table min-w-table-lg">
+                <thead><tr><th>Invoice</th><th>Supplier invoice no.</th><th>Date</th><th>Status</th><th>Payment</th><th className="text-right!">Excl. VAT</th><th className="text-right!">Total</th><th className="text-right!">Balance due</th></tr></thead>
                 <tbody>
                   {record.relatedInvoices.map((invoice) => (
                     <tr key={invoice.id}>
                       <td><Link href={`/b/${businessId}/purchases/invoices/${invoice.id}`} className="tabular font-medium text-primary hover:underline">{invoice.internal_number}</Link></td>
+                      <td className="tabular">{invoice.supplier_invoice_number}</td>
+                      <td>{formatDate(invoice.invoice_date)}</td>
                       <td><StatusBadge status={invoice.document_status} /></td>
-                      <td className="money text-right">{formatMoney(invoice.total_minor, currency)}</td>
+                      <td>{invoice.payment_status ? <StatusBadge status={invoice.payment_status} /> : "—"}</td>
+                      <td className="money text-right">{formatMoney(invoice.subtotal_minor, invoice.currency_code)}</td>
+                      <td className="money text-right">{formatMoney(invoice.total_minor, invoice.currency_code)}</td>
+                      <td className="money text-right">{invoice.balance_minor === null ? "—" : formatMoney(invoice.balance_minor, invoice.currency_code)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -288,27 +330,7 @@ export default async function PurchaseOrderViewPage({
           )}
         </section>
 
-        <section className="mt-8 border-t border-border pt-5">
-          <h2 className="text-sm font-semibold">Goods receipts</h2>
-          {record.goodsReceipts.length ? (
-            <div className="mt-3 overflow-x-auto rounded-md border border-border">
-              <table className="data-table min-w-table-sm">
-                <thead><tr><th>Receipt</th><th>Date</th><th>Status</th></tr></thead>
-                <tbody>
-                  {record.goodsReceipts.map((receipt) => (
-                    <tr key={receipt.id}>
-                      <td><Link href={`/b/${businessId}/purchases/goods-receipts/${receipt.id}`} className="tabular font-medium text-primary hover:underline">{receipt.receipt_number}</Link></td>
-                      <td>{formatDate(receipt.date)}</td>
-                      <td><StatusBadge status={receipt.document_status} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="mt-2 text-sm text-muted-foreground">No goods receipts linked yet.</p>
-          )}
-        </section>
+        <LinkedProformas businessId={businessId} side="purchases" rows={listPurchaseProformasFor(businessId, user.id, "order", orderId)} />
       </article>
       </DocumentViewLayout>
     </div>

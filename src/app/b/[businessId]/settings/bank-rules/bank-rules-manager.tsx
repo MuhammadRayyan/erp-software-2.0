@@ -14,6 +14,7 @@ import { CheckboxField } from "@/components/ui/checkbox-field";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/empty-state";
 import { SearchInput } from "@/components/list-toolbar";
+import { useColumns, type PlainColumn } from "@/components/columns-dropdown";
 import { StatusBadge } from "@/components/status-badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -197,15 +198,86 @@ export function BankRulesManager({
     );
   }, [rules, search]);
 
+  const columns = useMemo<PlainColumn<BankRule>[]>(
+    () => [
+      {
+        id: "name",
+        header: "Rule name",
+        enableHiding: false,
+        className: "py-2.5 px-3 font-semibold text-foreground",
+        cell: (rule) => (
+          <>
+            <div className="flex items-center gap-1.5">
+              <Sparkles className="size-3.5 text-primary shrink-0" />
+              <span>{rule.name}</span>
+            </div>
+            {rule.auto_description && (
+              <p className="text-[10px] text-muted-foreground mt-0.5 line-clamp-1">
+                Description: &ldquo;{rule.auto_description}&rdquo;
+              </p>
+            )}
+          </>
+        ),
+      },
+      {
+        id: "direction",
+        header: "Type",
+        className: "py-2.5 px-3",
+        cell: (rule) => (
+          <Badge tone={rule.direction === "money_in" ? "success" : rule.direction === "money_out" ? "warning" : "neutral"}>
+            {rule.direction === "money_in" ? "Money in" : rule.direction === "money_out" ? "Money out" : "Both"}
+          </Badge>
+        ),
+      },
+      {
+        id: "match",
+        header: "Match",
+        className: "py-2.5 px-3",
+        cell: (rule) => (
+          <>
+            <span className="font-medium text-muted-foreground">
+              {MATCH_FIELD_OPTIONS.find((option) => option.value === rule.match_field)?.label ?? rule.match_field}
+            </span>{" "}
+            <span className="text-[11px] text-muted-foreground/75">
+              {(MATCH_TYPE_OPTIONS.find((option) => option.value === rule.match_type)?.label ?? rule.match_type).toLowerCase()}
+            </span>{" "}
+            <code className="rounded bg-surface-muted px-1.5 py-0.5 text-foreground font-mono text-[11px] border border-border/60">
+              &ldquo;{rule.match_text}&rdquo;
+            </code>
+          </>
+        ),
+      },
+      { id: "account", header: "Account", className: "py-2.5 px-3 font-medium text-foreground", cell: (rule) => rule.target_account_name || "—" },
+      { id: "taxCode", header: "Tax code", className: "py-2.5 px-3 text-muted-foreground", cell: (rule) => rule.target_tax_code_name || "No VAT (0%)" },
+      {
+        id: "bankAccount",
+        header: "Bank account",
+        className: "py-2.5 px-3 text-muted-foreground",
+        cell: (rule) =>
+          rule.bank_account_name ? (
+            <span className="font-medium text-foreground">{rule.bank_account_name}</span>
+          ) : (
+            <span className="italic text-muted-foreground/70">All accounts</span>
+          ),
+      },
+      { id: "status", header: "Status", className: "py-2.5 px-3", cell: (rule) => <StatusBadge status={rule.is_active ? "active" : "inactive"} /> },
+    ],
+    [],
+  );
+  const { dropdown, shownColumns } = useColumns({ storageKey: "bank-rules", businessId, columns });
+
   return (
     <div className="space-y-4">
       {/* Action Header & Filter */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <SearchInput value={search} onChange={setSearch} placeholder="Search bank rules…" />
 
-        <Button permission="edit" size="sm" onClick={openCreateModal} className="shrink-0 shadow-xs">
-          <Plus className="size-4" /> New bank rule
-        </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {dropdown}
+          <Button permission="edit" size="sm" onClick={openCreateModal} className="shrink-0 shadow-xs">
+            <Plus className="size-4" /> New bank rule
+          </Button>
+        </div>
       </div>
 
       {/* Rules Table / Cards */}
@@ -232,13 +304,11 @@ export function BankRulesManager({
             <table className="data-table min-w-table-xl w-full text-left text-xs">
               <thead className="bg-surface border-b border-border text-muted-foreground uppercase tracking-wider text-[10px]">
                 <tr>
-                  <th className="py-2.5 px-3 font-semibold">Rule name</th>
-                  <th className="py-2.5 px-3 font-semibold">Type</th>
-                  <th className="py-2.5 px-3 font-semibold">Match</th>
-                  <th className="py-2.5 px-3 font-semibold">Account</th>
-                  <th className="py-2.5 px-3 font-semibold">Tax code</th>
-                  <th className="py-2.5 px-3 font-semibold">Bank account</th>
-                  <th className="py-2.5 px-3 font-semibold">Status</th>
+                  {shownColumns.map((column) => (
+                    <th key={column.id} className="py-2.5 px-3 font-semibold">
+                      {column.header}
+                    </th>
+                  ))}
                   <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
@@ -251,71 +321,11 @@ export function BankRulesManager({
                         !rule.is_active ? "opacity-60 bg-surface-muted/10" : ""
                       }`}
                     >
-                      <td className="py-2.5 px-3 font-semibold text-foreground">
-                        <div className="flex items-center gap-1.5">
-                          <Sparkles className="size-3.5 text-primary shrink-0" />
-                          <span>{rule.name}</span>
-                        </div>
-                        {rule.auto_description && (
-                          <p className="text-[10px] text-muted-foreground mt-0.5 line-clamp-1">
-                            Description: &ldquo;{rule.auto_description}&rdquo;
-                          </p>
-                        )}
-                      </td>
-
-                      <td className="py-2.5 px-3">
-                        <Badge
-                          tone={
-                            rule.direction === "money_in"
-                              ? "success"
-                              : rule.direction === "money_out"
-                              ? "warning"
-                              : "neutral"
-                          }
-                        >
-                          {rule.direction === "money_in"
-                            ? "Money in"
-                            : rule.direction === "money_out"
-                            ? "Money out"
-                            : "Both"}
-                        </Badge>
-                      </td>
-
-                      <td className="py-2.5 px-3">
-                        <span className="font-medium text-muted-foreground">
-                          {MATCH_FIELD_OPTIONS.find((option) => option.value === rule.match_field)?.label ?? rule.match_field}
-                        </span>{" "}
-                        <span className="text-[11px] text-muted-foreground/75">
-                          {(MATCH_TYPE_OPTIONS.find((option) => option.value === rule.match_type)?.label ?? rule.match_type).toLowerCase()}
-                        </span>{" "}
-                        <code className="rounded bg-surface-muted px-1.5 py-0.5 text-foreground font-mono text-[11px] border border-border/60">
-                          &ldquo;{rule.match_text}&rdquo;
-                        </code>
-                      </td>
-
-                      <td className="py-2.5 px-3 font-medium text-foreground">
-                        {rule.target_account_name || "—"}
-                      </td>
-
-                      <td className="py-2.5 px-3 text-muted-foreground">
-                        {rule.target_tax_code_name || "No VAT (0%)"}
-                      </td>
-
-                      <td className="py-2.5 px-3 text-muted-foreground">
-                        {rule.bank_account_name ? (
-                          <span className="font-medium text-foreground">
-                            {rule.bank_account_name}
-                          </span>
-                        ) : (
-                          <span className="italic text-muted-foreground/70">
-                            All accounts
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="py-2.5 px-3">
-                        <StatusBadge status={rule.is_active ? "active" : "inactive"} />
-                      </td>
+                      {shownColumns.map((column) => (
+                        <td key={column.id} className={column.className}>
+                          {column.cell(rule)}
+                        </td>
+                      ))}
 
                       <td className="py-2.5 px-3 text-right">
                         {canEdit ? (

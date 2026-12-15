@@ -8,7 +8,6 @@ import { kickBackgroundRunner } from "@/core/jobs/runner";
 import {
   cancelQueuedEInvoice,
   checkEInvoiceStatus,
-  customerEInvoiceReadiness,
   recheckAllNeedsData,
   recheckEInvoice,
   releaseHeldEInvoice,
@@ -99,12 +98,3 @@ export async function recheckAllNeedsDataAction(businessId: string): Promise<EIn
   }
 }
 
-/** Buyer readiness of a customer, for the warning on the invoice and credit note forms (null when e-invoicing is off). */
-export async function getCustomerEInvoiceReadinessAction(businessId: string, customerId: string) {
-  try {
-    const { user } = await requirePermission(businessId, "sales", "view");
-    return customerEInvoiceReadiness(businessId, user.id, customerId);
-  } catch {
-    return null;
-  }
-}
