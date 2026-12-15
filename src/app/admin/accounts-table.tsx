@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import Link from "@/components/ui/link";
 import { ListToolbar, SearchInput, StatusFilterSelect } from "@/components/list-toolbar";
 import { ListTableCard } from "@/components/ui/data-table";
-import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/empty-state";
 import { moduleKeys } from "@/core/permissions/module-access";
 import { formatDate } from "@/core/format";
 import { planOf } from "@/core/admin/plans";
 import type { TenantSummaryRow } from "@/core/admin/tenant-service";
 import { AccountActionsMenu } from "./account-actions";
+import { AccountStatusBadge, accountStatusOf } from "./admin-ui";
 
 const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
@@ -19,19 +20,6 @@ const STATUS_OPTIONS = [
   { value: "read_only", label: "Read-only" },
   { value: "suspended", label: "Suspended" },
 ];
-
-function statusOf(row: TenantSummaryRow): "active" | "invited" | "read_only" | "suspended" {
-  if (row.status === "suspended") return "suspended";
-  if (row.plan.readOnly) return "read_only";
-  return row.invited ? "invited" : "active";
-}
-
-const STATUS_BADGE = {
-  active: { tone: "success", label: "Active" },
-  invited: { tone: "info", label: "Invited" },
-  read_only: { tone: "warning", label: "Read-only" },
-  suspended: { tone: "warning", label: "Suspended" },
-} as const;
 
 /** "Trial · ends 23 Dec 2026", "Trial · ended 11 Dec 2026", or the plan name. */
 function planText(plan: TenantSummaryRow["plan"]) {
@@ -59,7 +47,7 @@ export function AccountsTable({ rows }: { rows: TenantSummaryRow[] }) {
     const q = query.trim().toLowerCase();
     return rows.filter(
       (r) =>
-        (!status || statusOf(r) === status) &&
+        (!status || accountStatusOf(r) === status) &&
         (!q || r.name.toLowerCase().includes(q) || r.email.toLowerCase().includes(q)),
     );
   }, [rows, query, status]);
@@ -67,16 +55,14 @@ export function AccountsTable({ rows }: { rows: TenantSummaryRow[] }) {
   return (
     <div>
       <ListToolbar>
-        <SearchInput value={query} onChange={setQuery} placeholder="Search accounts…" />
+        <SearchInput value={query} onChange={setQuery} />
         <StatusFilterSelect value={status} onChange={setStatus} options={STATUS_OPTIONS} />
       </ListToolbar>
 
-      <ListTableCard>
-        {filtered.length === 0 ? (
-          <div className="px-4 py-12 text-center text-sm text-muted-foreground">
-            {rows.length === 0 ? "No accounts yet." : "No accounts match your filters."}
-          </div>
-        ) : (
+      {filtered.length === 0 ? (
+        <EmptyState title={rows.length === 0 ? "No accounts yet" : "No accounts match these filters"} />
+      ) : (
+        <ListTableCard>
           <div className="overflow-x-auto">
             <table className="data-table min-w-table-xl">
               <thead>
@@ -101,7 +87,7 @@ export function AccountsTable({ rows }: { rows: TenantSummaryRow[] }) {
                       <p className="text-xs text-muted-foreground">{row.email}</p>
                     </td>
                     <td>
-                      <Badge tone={STATUS_BADGE[statusOf(row)].tone}>{STATUS_BADGE[statusOf(row)].label}</Badge>
+                      <AccountStatusBadge status={accountStatusOf(row)} />
                     </td>
                     <td className="whitespace-nowrap text-muted-foreground">{planText(row.plan)}</td>
                     <td className="col-numeric">{usage(row.businessCount, row.maxBusinesses)}</td>
@@ -118,8 +104,8 @@ export function AccountsTable({ rows }: { rows: TenantSummaryRow[] }) {
               </tbody>
             </table>
           </div>
-        )}
-      </ListTableCard>
+        </ListTableCard>
+      )}
     </div>
   );
 }

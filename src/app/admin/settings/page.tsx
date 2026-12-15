@@ -10,7 +10,7 @@ export default async function PlatformSettingsPage() {
   const me = await requireSuperAdmin();
   const status = getGlobalEmailConfigStatus();
   return (
-    <div className="page-container max-w-4xl space-y-5">
+    <div className="page-container max-w-5xl space-y-5">
       <PageHeader title="Settings" />
       <PlatformEmailForm
         initial={getPlatformEmailView()}

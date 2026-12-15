@@ -6,7 +6,7 @@ import { Plus } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
-import { DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { FormError } from "@/components/form-error";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -116,9 +116,8 @@ export function CreateTenantDialog() {
             <Plus className="size-4" /> New account
           </Button>
         </DialogTrigger>
-        <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+        <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto" aria-describedby={undefined}>
           <DialogTitle>New account</DialogTitle>
-          <DialogDescription>The owner can create businesses and invite their team within these limits.</DialogDescription>
 
           <form onSubmit={submit} noValidate className="mt-4 space-y-5">
             {formError && <FormError message={formError} />}

@@ -32,6 +32,8 @@ export default async function AdminAccountsPage({
               { label: rows.length === 1 ? "account" : "accounts", value: rows.length },
               ...(invited ? [{ label: "invited", value: invited }] : []),
               ...(stats.suspendedTenantsCount ? [{ label: "suspended", value: stats.suspendedTenantsCount }] : []),
+              { label: stats.totalBusinessesCount === 1 ? "business" : "businesses", value: stats.totalBusinessesCount },
+              { label: stats.totalUsersCount === 1 ? "user" : "users", value: stats.totalUsersCount },
               { label: "storage", value: formatBytes(stats.totalStorageBytes) },
             ]}
           />

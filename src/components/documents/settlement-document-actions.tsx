@@ -155,7 +155,7 @@ export function SettlementRowActions({
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
-            <Link href={`${partyHref}/statement`}>
+            <Link href={`${partyHref}?tab=statement`}>
               <BookOpenText className="size-4 text-muted-foreground" /> {Party} statement
             </Link>
           </DropdownMenuItem>

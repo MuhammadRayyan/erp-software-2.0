@@ -7,6 +7,7 @@ import Link from "@/components/ui/link";
 import { toast } from "@/lib/toast";
 import { ListToolbar, SearchInput, StatusFilterSelect } from "@/components/list-toolbar";
 import { ListTableCard } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -166,16 +167,14 @@ export function BusinessesTable({ rows, compact = false }: { rows: Row[]; compac
     <div>
       {!compact && (
         <ListToolbar>
-          <SearchInput value={query} onChange={setQuery} placeholder="Search businesses or owners…" />
+          <SearchInput value={query} onChange={setQuery} />
           <StatusFilterSelect value={status} onChange={(v) => setStatus(v as Filter)} options={STATUS_OPTIONS} />
         </ListToolbar>
       )}
-      <ListTableCard>
-        {filtered.length === 0 ? (
-          <div className="px-4 py-12 text-center text-sm text-muted-foreground">
-            {rows.length === 0 ? "No businesses yet." : "No businesses match your filters."}
-          </div>
-        ) : (
+      {filtered.length === 0 ? (
+        <EmptyState title={rows.length === 0 ? "No businesses yet" : "No businesses match these filters"} />
+      ) : (
+        <ListTableCard>
           <div className="overflow-x-auto">
             <table className="data-table min-w-table-lg">
               <thead>
@@ -221,8 +220,8 @@ export function BusinessesTable({ rows, compact = false }: { rows: Row[]; compac
               </tbody>
             </table>
           </div>
-        )}
-      </ListTableCard>
+        </ListTableCard>
+      )}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { Plus } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/empty-state";
 import { type EmployeeRecord } from "@/modules/payroll/services/payroll-service";
 import { toggleEmployeeActiveAction } from "@/modules/payroll/actions/payroll-actions";
 import { EmployeeTable } from "@/modules/payroll/employee-table";
@@ -42,32 +43,40 @@ export function EmployeesClient({ businessId, employees, currency, serverSnapsho
     }
   };
 
+  const newEmployeeButton = (
+    <Button
+      permission="create"
+      onClick={() => {
+        setSelectedEmployee(null);
+        setDialogOpen(true);
+      }}
+    >
+      <Plus className="size-4" /> New employee
+    </Button>
+  );
+
   return (
     <>
       <PageHeader
         title="Employees"
       >
-        <Button
-          permission="create"
-          onClick={() => {
-            setSelectedEmployee(null);
+        {newEmployeeButton}
+      </PageHeader>
+      {employees.length === 0 ? (
+        <EmptyState title="No employees yet" action={newEmployeeButton} />
+      ) : (
+        <EmployeeTable
+          businessId={businessId}
+          serverSnapshot={serverSnapshot}
+          employees={employees}
+          currency={currency}
+          onEditEmployee={(emp) => {
+            setSelectedEmployee(emp);
             setDialogOpen(true);
           }}
-        >
-          <Plus className="size-4" /> New employee
-        </Button>
-      </PageHeader>
-      <EmployeeTable
-        businessId={businessId}
-        serverSnapshot={serverSnapshot}
-        employees={employees}
-        currency={currency}
-        onEditEmployee={(emp) => {
-          setSelectedEmployee(emp);
-          setDialogOpen(true);
-        }}
-        onToggleActive={handleToggleActive}
-      />
+          onToggleActive={handleToggleActive}
+        />
+      )}
 
       <EmployeeDialog
         businessId={businessId}

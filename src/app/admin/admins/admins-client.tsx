@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ListTableCard } from "@/components/ui/data-table";
-import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
+import { DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { FormError } from "@/components/form-error";
 import { FormField } from "@/components/ui/form-field";
@@ -17,8 +17,10 @@ import type { PlatformAdminRow } from "@/core/admin/platform-admin-service";
 import { LinkResultDialog } from "../account-actions";
 import { addPlatformAdminAction, removePlatformAdminAction, resendPlatformAdminInviteAction } from "../actions";
 
-function AddAdminDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+/** "Add admin" button and its dialog, shown in the page header. */
+export function AddAdminDialog() {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
@@ -29,7 +31,7 @@ function AddAdminDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
     setName("");
     setEmail("");
     setError("");
-    onOpenChange(false);
+    setOpen(false);
   }
 
   async function submit(e: React.FormEvent) {
@@ -57,8 +59,13 @@ function AddAdminDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
 
   return (
     <>
-      <DialogRoot open={open} onOpenChange={(next) => !pending && (next ? onOpenChange(true) : close())}>
-        <DialogContent className="max-w-md">
+      <DialogRoot open={open} onOpenChange={(next) => !pending && (next ? setOpen(true) : close())}>
+        <DialogTrigger asChild>
+          <Button>
+            <Plus className="size-4" /> Add admin
+          </Button>
+        </DialogTrigger>
+        <DialogContent className="max-w-md" aria-describedby={undefined}>
           <DialogTitle>Add platform admin</DialogTitle>
           <form onSubmit={submit} noValidate className="mt-4 space-y-4">
             {error && <FormError message={error} />}
@@ -82,7 +89,6 @@ function AddAdminDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
 
 export function AdminsClient({ admins, currentUserId }: { admins: PlatformAdminRow[]; currentUserId: string }) {
   const router = useRouter();
-  const [addOpen, setAddOpen] = useState(false);
   const [removing, setRemoving] = useState<PlatformAdminRow | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -112,12 +118,7 @@ export function AdminsClient({ admins, currentUserId }: { admins: PlatformAdminR
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex justify-end">
-        <Button onClick={() => setAddOpen(true)}>
-          <Plus className="size-4" /> Add admin
-        </Button>
-      </div>
+    <>
       <ListTableCard>
         <div className="overflow-x-auto">
           <table className="data-table min-w-table-md">
@@ -174,7 +175,6 @@ export function AdminsClient({ admins, currentUserId }: { admins: PlatformAdminR
         </div>
       </ListTableCard>
 
-      <AddAdminDialog open={addOpen} onOpenChange={setAddOpen} />
       <LinkResultDialog result={linkResult} onClose={() => setLinkResult(null)} />
       <ConfirmDialog
         open={Boolean(removing)}
@@ -192,6 +192,6 @@ export function AdminsClient({ admins, currentUserId }: { admins: PlatformAdminR
         error={error}
         onConfirm={remove}
       />
-    </div>
+    </>
   );
 }

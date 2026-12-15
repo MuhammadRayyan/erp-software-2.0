@@ -11,6 +11,7 @@ import { toast } from "@/lib/toast";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/empty-state";
 import { StatusBadge } from "@/components/status-badge";
 import { ListToolbar, SearchInput, ToolbarSelect, ActiveFiltersRow, FilterChip } from "@/components/list-toolbar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -215,113 +216,123 @@ export function ItemsClient({ businessId, items, accounts, serverSnapshot }: Ite
 
   const hasActiveFilter = Boolean(query || typeFilter || statusFilter);
 
+  const newItemButton = (
+    <Button
+      permission="create"
+      onClick={() => {
+        setSelectedItem(null);
+        setDialogOpen(true);
+      }}
+    >
+      <Plus className="size-4" /> New item
+    </Button>
+  );
+
   return (
     <>
       <PageHeader
         title="Payslip items"
       >
-        <Button
-          permission="create"
-          onClick={() => {
-            setSelectedItem(null);
-            setDialogOpen(true);
-          }}
-        >
-          <Plus className="size-4" /> New item
-        </Button>
+        {newItemButton}
       </PageHeader>
 
-      <ListToolbar>
-        <SearchInput
-          value={query}
-          onChange={(v) => setFilter("q", v)}
-          placeholder="Search items or accounts…"
-          ariaLabel="Search compensation items"
-        />
-        <ToolbarSelect
-          value={typeFilter}
-          onChange={(v) => setFilter("type", v)}
-          ariaLabel="Filter by type"
-          options={[
-            { value: "", label: "All types" },
-            { value: "earnings", label: "Earnings" },
-            { value: "deduction", label: "Deductions" },
-          ]}
-        />
-        <ToolbarSelect
-          value={statusFilter}
-          onChange={(v) => setFilter("status", v)}
-          ariaLabel="Filter by status"
-          options={[
-            { value: "", label: "All statuses" },
-            { value: "active", label: "Active only" },
-            { value: "inactive", label: "Inactive only" },
-          ]}
-        />
-        <div className="ml-auto flex items-center gap-2">
-          <ExportCsvButton
-            size="sm"
-            filename="payslip-items"
-            data={filteredItems}
-            columns={[
-              { header: "Name", accessorKey: "name" },
-              { header: "Type", accessorFn: (r) => (r.type === "earnings" ? "Earnings" : "Deduction") },
-              { header: "GL Account", accessorFn: (r) => r.accountName ?? "" },
-              { header: "Description", accessorFn: (r) => r.description ?? "" },
-              { header: "Status", accessorFn: (r) => (r.isActive ? "Active" : "Inactive") },
-            ]}
-          />
-          <DensityToggle />
-          {dropdown}
-        </div>
-      </ListToolbar>
+      {items.length === 0 ? (
+        <EmptyState title="No payslip items yet" action={newItemButton} />
+      ) : (
+        <>
+          <ListToolbar>
+            <SearchInput
+              value={query}
+              onChange={(v) => setFilter("q", v)}
+              placeholder="Search items or accounts…"
+              ariaLabel="Search compensation items"
+            />
+            <ToolbarSelect
+              value={typeFilter}
+              onChange={(v) => setFilter("type", v)}
+              ariaLabel="Filter by type"
+              options={[
+                { value: "", label: "All types" },
+                { value: "earnings", label: "Earnings" },
+                { value: "deduction", label: "Deductions" },
+              ]}
+            />
+            <ToolbarSelect
+              value={statusFilter}
+              onChange={(v) => setFilter("status", v)}
+              ariaLabel="Filter by status"
+              options={[
+                { value: "", label: "All statuses" },
+                { value: "active", label: "Active only" },
+                { value: "inactive", label: "Inactive only" },
+              ]}
+            />
+            <div className="ml-auto flex items-center gap-2">
+              <ExportCsvButton
+                size="sm"
+                filename="payslip-items"
+                data={filteredItems}
+                columns={[
+                  { header: "Name", accessorKey: "name" },
+                  { header: "Type", accessorFn: (r) => (r.type === "earnings" ? "Earnings" : "Deduction") },
+                  { header: "GL Account", accessorFn: (r) => r.accountName ?? "" },
+                  { header: "Description", accessorFn: (r) => r.description ?? "" },
+                  { header: "Status", accessorFn: (r) => (r.isActive ? "Active" : "Inactive") },
+                ]}
+              />
+              <DensityToggle />
+              {dropdown}
+            </div>
+          </ListToolbar>
 
-      {hasActiveFilter && (
-        <ActiveFiltersRow onClearAll={clearFilters}>
-          {typeFilter && (
-            <FilterChip onRemove={() => setFilter("type", "")}>
-              Type: {typeFilter === "earnings" ? "Earnings" : "Deductions"}
-            </FilterChip>
+          {hasActiveFilter && (
+            <ActiveFiltersRow onClearAll={clearFilters}>
+              {typeFilter && (
+                <FilterChip onRemove={() => setFilter("type", "")}>
+                  Type: {typeFilter === "earnings" ? "Earnings" : "Deductions"}
+                </FilterChip>
+              )}
+              {statusFilter && (
+                <FilterChip onRemove={() => setFilter("status", "")}>
+                  Status: {statusFilter === "active" ? "Active only" : "Inactive only"}
+                </FilterChip>
+              )}
+              {query && <FilterChip onRemove={() => setFilter("q", "")}>Search: {query}</FilterChip>}
+            </ActiveFiltersRow>
           )}
-          {statusFilter && (
-            <FilterChip onRemove={() => setFilter("status", "")}>
-              Status: {statusFilter === "active" ? "Active only" : "Inactive only"}
-            </FilterChip>
-          )}
-          {query && <FilterChip onRemove={() => setFilter("q", "")}>Search: {query}</FilterChip>}
-        </ActiveFiltersRow>
+
+          <ListTableCard>
+            <DataTable
+              table={table}
+              density={density}
+              framed={false}
+              minWidth="min-w-table-lg"
+              onRowClick={canEdit ? (item) => {
+                setSelectedItem(item);
+                setDialogOpen(true);
+              } : undefined}
+              noResultsMessage="No payslip items match"
+              onClearFilters={hasActiveFilter ? clearFilters : undefined}
+            />
+            {filteredItems.length > 0 && (
+              <TableTotalsBar
+                filteredCount={filteredItems.length}
+                totalCount={items.length}
+                itemLabel="items"
+                metrics={[
+                  { label: "Earnings", value: earningsCount, tone: "success" },
+                  { label: "Deductions", value: deductionsCount, tone: "warning" },
+                ]}
+              />
+            )}
+            <ClientListPagination
+              info={paginationInfo}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+          </ListTableCard>
+        </>
       )}
-
-      <ListTableCard>
-        <DataTable
-          table={table}
-          density={density}
-          framed={false}
-          minWidth="min-w-table-lg"
-          onRowClick={canEdit ? (item) => {
-            setSelectedItem(item);
-            setDialogOpen(true);
-          } : undefined}
-          noResultsMessage={items.length === 0 ? "No payslip items configured yet." : "No payslip items match"}
-          onClearFilters={hasActiveFilter ? clearFilters : undefined}
-        />
-        {filteredItems.length > 0 && (
-          <TableTotalsBar
-            filteredCount={filteredItems.length}
-            totalCount={items.length}
-            itemLabel="items"
-            metrics={[
-              { label: "Earnings", value: earningsCount, tone: "success" },
-              { label: "Deductions", value: deductionsCount, tone: "warning" },
-            ]}
-          />
-        )}
-        <ClientListPagination
-          info={paginationInfo}
-          onPageChange={setPage}
-          onPageSizeChange={setPageSize}
-        />
-      </ListTableCard>
 
       <ItemDialog
         businessId={businessId}

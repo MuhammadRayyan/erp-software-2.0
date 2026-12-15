@@ -3,43 +3,53 @@
 import { useState } from "react";
 import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
-import { Activity, Bug, History, LayoutGrid, Menu, Settings, ShieldCheck, Users } from "lucide-react";
+import { Activity, Bug, Building2, History, LayoutGrid, Menu, Settings, ShieldCheck, Users } from "lucide-react";
 import { AccountMenu } from "@/components/account-menu";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { navItemClassName, navItemIconClassName } from "@/components/app-shell/nav-link-styles";
 
-const NAV = [
-  { href: "/admin", label: "Accounts", icon: Users, match: (p: string) => p === "/admin" || p.startsWith("/admin/tenants") },
-  { href: "/admin/admins", label: "Platform admins", icon: ShieldCheck, match: (p: string) => p.startsWith("/admin/admins") },
-  { href: "/admin/audit", label: "Audit log", icon: History, match: (p: string) => p.startsWith("/admin/audit") },
-  { href: "/admin/logs", label: "Error log", icon: Bug, match: (p: string) => p.startsWith("/admin/logs") },
-  { href: "/admin/engine-health", label: "System health", icon: Activity, match: (p: string) => p.startsWith("/admin/engine-health") },
-  { href: "/admin/settings", label: "Settings", icon: Settings, match: (p: string) => p.startsWith("/admin/settings") },
+/** People and businesses, then logs and health, then settings; groups are split by a small gap. */
+const NAV_GROUPS = [
+  [
+    { href: "/admin", label: "Accounts", icon: Users, match: (p: string) => p === "/admin" || p.startsWith("/admin/tenants") },
+    { href: "/admin/businesses", label: "Businesses", icon: Building2, match: (p: string) => p.startsWith("/admin/businesses") },
+    { href: "/admin/admins", label: "Platform admins", icon: ShieldCheck, match: (p: string) => p.startsWith("/admin/admins") },
+  ],
+  [
+    { href: "/admin/audit", label: "Audit log", icon: History, match: (p: string) => p.startsWith("/admin/audit") },
+    { href: "/admin/logs", label: "Error log", icon: Bug, match: (p: string) => p.startsWith("/admin/logs") },
+    { href: "/admin/engine-health", label: "System health", icon: Activity, match: (p: string) => p.startsWith("/admin/engine-health") },
+  ],
+  [{ href: "/admin/settings", label: "Settings", icon: Settings, match: (p: string) => p.startsWith("/admin/settings") }],
 ];
 
 function AdminNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Platform admin" className="flex min-h-0 flex-1 flex-col px-2.5 pb-3">
-      <div className="space-y-0.5 py-3">
-        {NAV.map((item) => {
-          const active = item.match(pathname);
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={onNavigate}
-              aria-current={active ? "page" : undefined}
-              className={navItemClassName({ active })}
-            >
-              <Icon className={navItemIconClassName} />
-              <span className="truncate">{item.label}</span>
-            </Link>
-          );
-        })}
+      <div className="space-y-3 py-3">
+        {NAV_GROUPS.map((group) => (
+          <div key={group[0].href} className="space-y-0.5">
+            {group.map((item) => {
+              const active = item.match(pathname);
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={onNavigate}
+                  aria-current={active ? "page" : undefined}
+                  className={navItemClassName({ active })}
+                >
+                  <Icon className={navItemIconClassName} />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        ))}
       </div>
       <div className="mt-auto border-t border-border pt-2">
         <Link
@@ -56,12 +66,7 @@ function AdminNav({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 function AreaLabel() {
-  return (
-    <div className="min-w-0 px-2.5 py-1.5">
-      <p className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground/80 uppercase">Platform admin</p>
-      <p className="truncate text-[13px] font-medium text-foreground">UAE Manager</p>
-    </div>
-  );
+  return <p className="truncate px-2.5 py-1.5 text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Platform admin</p>;
 }
 
 export function AdminShell({

@@ -2,20 +2,18 @@
 
 import type { ColumnVisibility } from "@/components/use-column-visibility";
 import { useMemo } from "react";
-import { ArrowDownLeft, ArrowUpRight, Plus } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { useTable } from "@tanstack/react-table";
 import { clientListTableFeatures } from "@/components/ui/table-features";
 import Link from "@/components/ui/link";
-import { PageHeader } from "@/components/page-header";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
-import { Button } from "@/components/ui/button";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useColumns } from "@/components/columns-dropdown";
 import { DensityToggle } from "@/components/density-toggle";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { useTableDensity } from "@/components/use-table-density";
 import { ClientListPagination } from "@/components/list-pagination";
-import { TableTotalsBar } from "@/components/table-totals-bar";
+import { renderMultiCurrencyString, TableTotalsBar } from "@/components/table-totals-bar";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
 import { useUrlListState } from "@/hooks/use-url-list-state";
 import { formatDate, formatMoney, getBusinessTodayIso, minorToDecimalString } from "@/core/format";
@@ -82,56 +80,17 @@ export function PdcsClient({
         accessorKey: "pdcNumber",
         header: "Number",
         enableHiding: false,
-        meta: { className: "font-mono text-xs font-semibold" },
         cell: ({ row }: { row: { original: PdcRecord } }) => (
-          <Link href={`/b/${businessId}/banking/pdcs/${row.original.id}`} className="text-primary hover:underline">
+          <Link href={`/b/${businessId}/banking/pdcs/${row.original.id}`} className="tabular font-medium text-primary hover:underline">
             {row.original.pdcNumber}
           </Link>
-        ),
-      },
-      {
-        accessorKey: "chequeType",
-        header: "Cheque type",
-        cell: ({ row }: { row: { original: PdcRecord } }) => CHEQUE_TYPE_LABELS[row.original.chequeType],
-      },
-      {
-        accessorKey: "direction",
-        header: "Received / issued",
-        cell: ({ row }: { row: { original: PdcRecord } }) => (
-          <span className="inline-flex items-center gap-1 text-xs font-medium">
-            {row.original.direction === "receivable" ? (
-              <>
-                <ArrowDownLeft className="size-3.5 text-success" /> Received
-              </>
-            ) : (
-              <>
-                <ArrowUpRight className="size-3.5 text-warning-foreground" /> Issued
-              </>
-            )}
-          </span>
-        ),
-      },
-      {
-        accessorKey: "chequeNumber",
-        header: "Cheque # / bank",
-        cell: ({ row }: { row: { original: PdcRecord } }) => (
-          <div>
-            <div className="font-medium">{row.original.chequeNumber}</div>
-            {row.original.chequeBankName && (
-              <div className="text-xs text-muted-foreground">{row.original.chequeBankName}</div>
-            )}
-          </div>
         ),
       },
       {
         id: "party",
         header: "Party",
         accessorFn: (r: PdcRecord) => r.customerName || r.supplierName || "—",
-      },
-      {
-        accessorKey: "bankAccountName",
-        header: "Bank account",
-        meta: { className: "text-xs text-muted-foreground" },
+        meta: { wrap: true },
       },
       {
         accessorKey: "maturityDate",
@@ -149,11 +108,49 @@ export function PdcsClient({
         },
       },
       {
+        accessorKey: "chequeNumber",
+        header: "Cheque # / bank",
+        cell: ({ row }: { row: { original: PdcRecord } }) => (
+          <div>
+            <div className="tabular">{row.original.chequeNumber}</div>
+            {row.original.chequeBankName && (
+              <div className="text-xs text-muted-foreground">{row.original.chequeBankName}</div>
+            )}
+          </div>
+        ),
+      },
+      {
+        accessorKey: "direction",
+        header: "Received / issued",
+        cell: ({ row }: { row: { original: PdcRecord } }) => (
+          <span className="inline-flex items-center gap-1">
+            {row.original.direction === "receivable" ? (
+              <>
+                <ArrowDownLeft className="size-3.5 text-success" /> Received
+              </>
+            ) : (
+              <>
+                <ArrowUpRight className="size-3.5 text-warning-foreground" /> Issued
+              </>
+            )}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "chequeType",
+        header: "Cheque type",
+        cell: ({ row }: { row: { original: PdcRecord } }) => CHEQUE_TYPE_LABELS[row.original.chequeType],
+      },
+      {
+        accessorKey: "bankAccountName",
+        header: "Bank account",
+      },
+      {
         accessorKey: "amountMinor",
         header: "Amount",
         meta: { numeric: true },
         cell: ({ row }: { row: { original: PdcRecord } }) => (
-          <span className="money font-medium">{formatMoney(row.original.amountMinor, row.original.currencyCode)}</span>
+          <span className="money">{formatMoney(row.original.amountMinor, row.original.currencyCode)}</span>
         ),
       },
       {
@@ -202,22 +199,15 @@ export function PdcsClient({
   const clearFilters = resetFilters;
   const hasActiveFilter = Boolean(query || directionFilter || typeFilter || statusFilter || fromDate || toDate);
 
-  const totalPdcMinor = useMemo(
-    () => filtered.filter((p) => p.status === "held" || p.status === "deposited").reduce((sum, p) => sum + p.amountMinor, 0),
-    [filtered],
-  );
+  // Amounts in different currencies are never added: one total per currency.
+  const openTotal = useMemo(() => {
+    const open = filtered.filter((p) => p.status === "held" || p.status === "deposited");
+    return open.length ? renderMultiCurrencyString(open.map((p) => ({ amount: p.amountMinor, currency: p.currencyCode }))) : formatMoney(0, currency);
+  }, [filtered, currency]);
 
   return (
-    <div className="page-container space-y-6">
-      <PageHeader title="Cheques">
-        <Button permission="create" asChild>
-          <Link href={`/b/${businessId}/banking/pdcs/new`}>
-            <Plus className="size-4" /> Register cheque
-          </Link>
-        </Button>
-      </PageHeader>
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <>
+      <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-lg border border-border bg-surface-raised p-4">
           <p className="text-xs text-muted-foreground">To receive</p>
           <p className="money mt-1 text-lg font-semibold text-foreground">
@@ -296,19 +286,20 @@ export function PdcsClient({
         <div className="ml-auto flex items-center gap-2">
           <ExportCsvButton
             size="sm"
-            filename="post-dated-cheques"
+            filename={`cheques-${today}.csv`}
             data={filtered}
             columns={[
               { header: "Number", accessorKey: "pdcNumber" },
-              { header: "Cheque Type", accessorFn: (r) => CHEQUE_TYPE_LABELS[r.chequeType] },
-              { header: "Direction", accessorKey: "direction" },
-              { header: "Cheque #", accessorKey: "chequeNumber" },
-              { header: "Party", accessorFn: (r) => r.customerName ?? r.supplierName ?? "" },
-              { header: "Bank Account", accessorKey: "bankAccountName" },
+              { header: "Party", accessorFn: (r) => r.customerName || r.supplierName || "" },
               { header: "Cheque Date", accessorKey: "maturityDate" },
+              { header: "Cheque #", accessorKey: "chequeNumber" },
+              { header: "Bank", accessorFn: (r) => r.chequeBankName ?? "" },
+              { header: "Direction", accessorFn: (r) => (r.direction === "receivable" ? "Received" : "Issued") },
+              { header: "Cheque Type", accessorFn: (r) => CHEQUE_TYPE_LABELS[r.chequeType] },
+              { header: "Bank Account", accessorKey: "bankAccountName" },
               { header: "Amount", accessorFn: (r) => minorToDecimalString(r.amountMinor, r.currencyCode) },
               { header: "Currency", accessorFn: (r) => r.currencyCode },
-              { header: "Status", accessorKey: "status" },
+              { header: "Status", accessorFn: (r) => statusLabel(r.status) },
             ]}
           />
           <DensityToggle />
@@ -345,8 +336,9 @@ export function PdcsClient({
           density={density}
           framed={false}
           minWidth="min-w-table-2xl"
-          noResultsMessage={initialPdcs.length === 0 ? "No cheques yet." : "No cheques match"}
+          noResultsMessage="No cheques match"
           onClearFilters={hasActiveFilter ? clearFilters : undefined}
+          getRowHref={(pdc: PdcRecord) => `/b/${businessId}/banking/pdcs/${pdc.id}`}
         />
         {filtered.length > 0 && (
           <TableTotalsBar
@@ -356,7 +348,7 @@ export function PdcsClient({
             metrics={[
               {
                 label: "Open",
-                value: formatMoney(totalPdcMinor, currency),
+                value: openTotal,
                 tone: "primary",
               },
             ]}
@@ -368,7 +360,6 @@ export function PdcsClient({
           onPageSizeChange={setPageSize}
         />
       </ListTableCard>
-
-    </div>
+    </>
   );
 }

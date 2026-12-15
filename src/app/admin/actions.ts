@@ -87,6 +87,7 @@ export async function toggleBusinessSuspensionAction(
     const superAdmin = await requireSuperAdminForAction();
     const result = setBusinessSuspension(businessId, targetStatus, superAdmin.id);
     revalidatePath("/admin");
+    revalidatePath("/admin/businesses");
     revalidatePath("/businesses");
     revalidatePath(`/b/${businessId}`);
     return { newStatus: result.newStatus };
@@ -139,6 +140,7 @@ export async function unarchiveBusinessAction(businessId: string): Promise<Actio
     const superAdmin = await requireSuperAdminForAction();
     unarchiveBusiness(businessId, superAdmin.id);
     revalidatePath("/admin");
+    revalidatePath("/admin/businesses");
     revalidatePath("/businesses");
     return {};
   } catch (err) {
@@ -152,6 +154,7 @@ export async function deleteArchivedBusinessAction(businessId: string, confirmNa
     const superAdmin = await requireSuperAdminForAction();
     deleteBusiness(businessId, superAdmin.id, confirmName);
     revalidatePath("/admin");
+    revalidatePath("/admin/businesses");
     revalidatePath("/businesses");
     return {};
   } catch (err) {

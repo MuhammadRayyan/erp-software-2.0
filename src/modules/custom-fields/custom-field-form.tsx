@@ -3,12 +3,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { ArrowDown, ArrowUp, EyeOff, Pencil, Plus, Printer, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, EyeOff, MoreHorizontal, Pencil, Plus, Printer, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { isRowOpenClick } from "@/components/ui/data-table";
+import { useActionPermission } from "@/components/permissions-provider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -121,6 +124,8 @@ export function CustomFieldsManager({
   definitions: CustomFieldDefinitionRow[];
 }) {
   const router = useRouter();
+  const canEdit = useActionPermission("edit");
+  const canDelete = useActionPermission("delete");
   const [scopeTab, setScopeTab] = useState<"header" | "line">("header");
   const [editing, setEditing] = useState<CustomFieldDefinitionRow | null | undefined>(undefined);
   const [values, setValues] = useState<FormValues>(emptyValues);
@@ -244,12 +249,12 @@ export function CustomFieldsManager({
                         <th>Required</th>
                         <th>Shows in list</th>
                         <th>Printed PDF</th>
-                        <th className="w-48"><span className="sr-only">Actions</span></th>
+                        <th className="w-12"><span className="sr-only">Actions</span></th>
                       </tr>
                     </thead>
                     <tbody>
                       {group.map((definition, index) => (
-                        <tr key={definition.id}>
+                        <tr key={definition.id} className={canEdit ? "cursor-pointer" : undefined} onClick={canEdit ? (event) => { if (isRowOpenClick(event)) open(definition); } : undefined}>
                           <td className="font-medium">
                             {definition.name}
                             {definition.fieldType === "select" && definition.selectOptions.length > 0 && (
@@ -278,13 +283,35 @@ export function CustomFieldsManager({
                               </Badge>
                             )}
                           </td>
-                          <td>
-                            <div className="flex items-center gap-1">
-                              <Button permission="edit" variant="ghost" size="icon" aria-label={`Move ${definition.name} up`} disabled={index === 0 || movingId === definition.id} onClick={() => move(definition, "up")}><ArrowUp className="size-3.5" /></Button>
-                              <Button permission="edit" variant="ghost" size="icon" aria-label={`Move ${definition.name} down`} disabled={index === group.length - 1 || movingId === definition.id} onClick={() => move(definition, "down")}><ArrowDown className="size-3.5" /></Button>
-                              <Button press permission={"edit"} variant="ghost" size="sm" onClick={() => open(definition)}><Pencil className="size-3.5" /> Edit</Button>
-                              <Button permission="delete" variant="ghost" size="icon" aria-label={`Delete ${definition.name}`} onClick={() => setDeleting(definition)}><Trash2 className="size-3.5 text-danger" /></Button>
-                            </div>
+                          <td className="text-right">
+                            {canEdit || canDelete ? (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${definition.name}`}>
+                                    <MoreHorizontal className="size-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-44">
+                                  <DropdownMenuItem permission="edit" onSelect={() => open(definition)}>
+                                    <Pencil className="size-4 text-muted-foreground" /> Edit
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem permission="edit" disabled={index === 0 || movingId === definition.id} onSelect={() => void move(definition, "up")}>
+                                    <ArrowUp className="size-4 text-muted-foreground" /> Move up
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem permission="edit" disabled={index === group.length - 1 || movingId === definition.id} onSelect={() => void move(definition, "down")}>
+                                    <ArrowDown className="size-4 text-muted-foreground" /> Move down
+                                  </DropdownMenuItem>
+                                  {canDelete ? (
+                                    <>
+                                      {canEdit ? <DropdownMenuSeparator /> : null}
+                                      <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => setDeleting(definition)}>
+                                        <Trash2 className="size-4" /> Delete
+                                      </DropdownMenuItem>
+                                    </>
+                                  ) : null}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            ) : null}
                           </td>
                         </tr>
                       ))}

@@ -431,7 +431,7 @@ export default async function OverviewPage({
                         <tbody>
                           {pdcSummary.upcomingCheques.map((pdc) => (
                             <tr key={pdc.id}>
-                              <td className="font-mono text-xs"><Link href={`/b/${businessId}/banking/pdcs/${pdc.id}`} className="text-primary hover:underline">{pdc.pdcNumber}</Link></td>
+                              <td><Link href={`/b/${businessId}/banking/pdcs/${pdc.id}`} className="tabular font-medium text-primary hover:underline">{pdc.pdcNumber}</Link></td>
                               <td className="text-xs">{pdc.direction === "receivable" ? "To receive" : "To pay"}</td>
                               <td>{pdc.customerName || pdc.supplierName || "—"}</td>
                               <td className={pdc.maturityDate < pdcSummary.today ? "text-danger font-medium" : ""}>{formatDate(pdc.maturityDate)}</td>

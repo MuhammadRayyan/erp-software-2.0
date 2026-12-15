@@ -39,7 +39,7 @@ test.describe("Customer credit", () => {
     const { businessId, customerId, invoiceId, receiptId, receiptNumber } = await overpaidCustomer();
 
     // The customer page lists the credit by source.
-    await page.goto(`/b/${businessId}/customers/${customerId}`);
+    await page.goto(`/b/${businessId}/customers/${customerId}?tab=credit`);
     const credit = page.getByRole("region", { name: "Customer credit" });
     await expect(credit).toContainText(receiptNumber);
     await expect(credit).toContainText("2,000.00");

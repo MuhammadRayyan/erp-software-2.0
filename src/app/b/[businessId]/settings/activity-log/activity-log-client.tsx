@@ -96,6 +96,7 @@ const ENTITY_TYPE_OPTIONS = [
   { value: "user_access", label: "User access", description: "Accounting & operations" },
   { value: "business_profile", label: "Business profile", description: "Accounting & operations" },
   { value: "tax_settings", label: "Tax settings", description: "Accounting & operations" },
+  { value: "tax_code", label: "Tax codes", description: "Accounting & operations" },
   { value: "custom_field", label: "Custom fields", description: "Accounting & operations" },
   { value: "activity_log_retention", label: "Retention policy", description: "Accounting & operations" },
   { value: "platform_admin_access", label: "Platform admin", description: "Accounting & operations" },
@@ -174,6 +175,8 @@ function getEntityLink(businessId: string, entityType: string, entityId: string 
       return `/b/${businessId}/settings/business-profile`;
     case "tax_settings":
       return `/b/${businessId}/settings/tax`;
+    case "tax_code":
+      return `/b/${businessId}/settings/tax?tab=codes`;
     case "custom_field":
       return `/b/${businessId}/settings/custom-fields`;
     case "financial_lock":
@@ -241,6 +244,8 @@ function getEntityDisplayName(entityType: string) {
       return "Business profile";
     case "tax_settings":
       return "Tax settings";
+    case "tax_code":
+      return "Tax code";
     case "custom_field":
       return "Custom field";
     case "activity_log_retention":

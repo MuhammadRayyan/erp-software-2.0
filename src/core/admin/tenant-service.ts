@@ -375,7 +375,7 @@ function buildAdminOverviewStats(
     totalTenantsCount: snapshot.accountHolders.length,
     activeTenantsCount,
     suspendedTenantsCount,
-    totalBusinessesCount: snapshot.allBusinesses.length,
+    totalBusinessesCount: snapshot.allBusinesses.filter((b) => b.status !== "trash").length,
     totalUsersCount: snapshot.allUsers.length,
     totalStorageBytes,
     auditLogsCount,

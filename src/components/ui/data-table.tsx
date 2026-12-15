@@ -19,6 +19,21 @@ export function ListTableCard({ children, className }: { children: ReactNode; cl
 const INTERACTIVE_CLICK_SELECTOR =
   'a, button, input, select, textarea, label, [role="checkbox"], [role="menuitem"], [role="button"], [data-no-row-click]';
 
+/**
+ * True when a click on a clickable row should open the row: a plain left click
+ * on the row itself, not on a control inside it, not inside a portal (menus,
+ * dialogs) and not the end of a text selection. Hand-built tables with
+ * clickable rows use this so they behave like `DataTable`.
+ */
+export function isRowOpenClick(event: MouseEvent<HTMLElement>) {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey) return false;
+  if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return false;
+  const selectedText = window.getSelection()?.toString();
+  if (selectedText && selectedText.length > 0) return false;
+  if (event.target instanceof Element && event.target.closest(INTERACTIVE_CLICK_SELECTOR)) return false;
+  return true;
+}
+
 interface DataTableProps {
   table: any;
   minWidth?: string;
@@ -79,16 +94,7 @@ export function DataTable({
 
   function handleRowActivate(event: MouseEvent<HTMLTableRowElement>, original: any) {
     if (!getRowHref && !onRowClick) return;
-    if (event.defaultPrevented || event.button !== 0 || event.altKey) return;
-    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-    const selectedText = window.getSelection()?.toString();
-    if (selectedText && selectedText.length > 0) return;
-    if (
-      event.target instanceof Element &&
-      event.target.closest(INTERACTIVE_CLICK_SELECTOR)
-    ) {
-      return;
-    }
+    if (!isRowOpenClick(event)) return;
 
     if (getRowHref) {
       const href = getRowHref(original);

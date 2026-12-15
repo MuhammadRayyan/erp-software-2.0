@@ -72,12 +72,9 @@ test.describe('Settings Reactivity, PDF Generations, and System Health Flows', (
 
     await healthTab.click();
     await expect(page.getByText(/Heap memory/i).first()).toBeVisible();
-    await page.getByRole('button', { name: /trigger sample sentry trace/i }).click();
-    await expect(page.getByText(/Sample Sentry trace & error logged successfully/i).first()).toBeVisible({ timeout: 10000 });
-
-    // The diagnostic error shows in the Error log tab
-    await page.goto(`/b/${businessId}/settings/logs`);
-    await expect(page.getByText(/Diagnostic test error triggered by admin/i).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /sentry/i })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /engine health/i })).toHaveCount(0);
   });
 
   test('3. Document Templates Studio & PDF Route Generation', async ({ page }) => {

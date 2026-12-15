@@ -194,7 +194,7 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   async function registerCheque(chequeNumber: string, amount: string) {
     await page.goto(`/b/${f.businessId}/banking/pdcs`);
     await expect(page.getByRole("heading", { name: "Cheques", exact: true })).toBeVisible();
-    await page.getByRole("link", { name: "Register cheque", exact: true }).click();
+    await page.getByRole("link", { name: "Register cheque", exact: true }).first().click();
     await expect(page).toHaveURL(/\/banking\/pdcs\/new/);
     await selectComboboxByIndex(page, page.getByLabel(/^Bank account/), 1);
     await selectComboboxOption(page, page.getByRole("combobox", { name: "Customer", exact: true }), f.customerId);
@@ -285,7 +285,8 @@ test("Pillar 2: PDC lifecycle + Overview widget, VAT TRN checksum + FAF export, 
   await expect(page.getByText(/Business profile updated/i)).toBeVisible();
 
   await page.goto(`/b/${f.businessId}/payroll/employees`);
-  await page.getByRole("button", { name: "New employee", exact: true }).click();
+  // With no employees yet the empty state repeats the header's button.
+  await page.getByRole("button", { name: "New employee", exact: true }).first().click();
   await page.getByLabel(/^Full name/).fill("Tariq WPS E2E");
   await page.getByLabel("Basic Salary (AED)").fill("5000");
   await page.getByLabel(/MOL \/ Labour Card ID/i).fill("12345678901234");

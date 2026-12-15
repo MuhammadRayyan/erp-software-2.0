@@ -369,24 +369,24 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                   <td className="text-xs text-muted-foreground">
                     {d.isToday ? "Immediate / overdue" : `+${d.dayOffset} day${d.dayOffset === 1 ? "" : "s"}`}
                   </td>
-                  <td className="money text-right font-mono">
+                  <td className="money text-right">
                     {formatMoney(d.openingBalanceMinor, currency)}
                   </td>
-                  <td className="money text-right font-mono text-success">
+                  <td className="money text-right text-success">
                     {d.inflowsMinor > 0 ? (
                       <span>+{formatMoney(d.inflowsMinor, currency)} <span className="text-[10px] text-muted-foreground">({d.inflowCount})</span></span>
                     ) : (
                       "-"
                     )}
                   </td>
-                  <td className="money text-right font-mono text-danger">
+                  <td className="money text-right text-danger">
                     {d.outflowsMinor > 0 ? (
                       <span>-{formatMoney(d.outflowsMinor, currency)} <span className="text-[10px] text-muted-foreground">({d.outflowCount})</span></span>
                     ) : (
                       "-"
                     )}
                   </td>
-                  <td className="money text-right font-mono font-medium">
+                  <td className="money text-right font-medium">
                     {d.netChangeMinor !== 0 ? (
                       <span className={d.netChangeMinor > 0 ? "text-success" : "text-danger"}>
                         {d.netChangeMinor > 0 ? "+" : ""}{formatMoney(d.netChangeMinor, currency)}
@@ -395,7 +395,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                       "-"
                     )}
                   </td>
-                  <td className={`money text-right font-mono font-bold ${
+                  <td className={`money text-right font-bold ${
                     d.closingBalanceMinor < 0 ? "text-danger" : "text-foreground"
                   }`}>
                     {formatMoney(d.closingBalanceMinor, currency)}
@@ -452,7 +452,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                     <td>
                       <Link
                         href={`/b/${businessId}/sales/invoices/${item.documentId}`}
-                        className="font-mono text-xs font-semibold text-primary hover:underline"
+                        className="tabular font-medium text-primary hover:underline"
                       >
                         {item.documentNumber}
                       </Link>
@@ -470,10 +470,10 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                         </span>
                       )}
                     </td>
-                    <td className="money text-right font-mono">
+                    <td className="money text-right">
                       {formatMoney(item.foreignOpenMinor, item.currencyCode)}
                     </td>
-                    <td className="money text-right font-mono font-semibold text-success">
+                    <td className="money text-right font-semibold text-success">
                       {formatMoney(item.baseCarryingMinor, currency)}
                     </td>
                   </tr>
@@ -518,7 +518,7 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                     <td>
                       <Link
                         href={`/b/${businessId}/purchases/invoices/${item.documentId}`}
-                        className="font-mono text-xs font-semibold text-primary hover:underline"
+                        className="tabular font-medium text-primary hover:underline"
                       >
                         {item.documentNumber}
                       </Link>
@@ -536,10 +536,10 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                         </span>
                       )}
                     </td>
-                    <td className="money text-right font-mono">
+                    <td className="money text-right">
                       {formatMoney(item.foreignOpenMinor, item.currencyCode)}
                     </td>
-                    <td className="money text-right font-mono font-semibold text-danger">
+                    <td className="money text-right font-semibold text-danger">
                       {formatMoney(item.baseCarryingMinor, currency)}
                     </td>
                   </tr>
@@ -582,8 +582,8 @@ export function CashFlowForecastView({ businessId, data, currency }: Props) {
                     </td>
                     <td className="text-xs text-muted-foreground">{acc.bank_name || "-"}</td>
                     <td className="font-mono text-xs text-muted-foreground">{acc.account_number_masked || "-"}</td>
-                    <td className="font-mono text-xs">{acc.currency_code}</td>
-                    <td className="money text-right font-mono font-bold">
+                    <td className="text-xs">{acc.currency_code}</td>
+                    <td className="money text-right font-bold">
                       {formatMoney(acc.balance_minor, currency)}
                     </td>
                     <td className="text-right text-xs text-muted-foreground">

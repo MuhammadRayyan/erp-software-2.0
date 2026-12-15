@@ -218,6 +218,10 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await page.goto("/admin");
     const adminNav = page.getByRole("navigation", { name: "Platform admin" }).last();
     await expect(adminNav).toBeVisible();
+    await adminNav.getByRole("link", { name: "Businesses", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/businesses$/);
+    await expect(page.getByRole("heading", { name: "Businesses", exact: true })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Owner", exact: true })).toBeVisible();
     await adminNav.getByRole("link", { name: "Audit log", exact: true }).click();
     await expect(page).toHaveURL(/\/admin\/audit/);
     await adminNav.getByRole("link", { name: "System health", exact: true }).click();

@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { getAllModuleDefinitions, type ModuleKey } from "@/core/permissions/module-access";
 import { cn } from "@/lib/cn";
@@ -18,27 +19,43 @@ export function SummaryStrip({ items }: { items: { label: string; value: React.R
   );
 }
 
+export type AccountStatus = "active" | "invited" | "read_only" | "suspended";
+
+/** One status per account, the same on the list and the account page. Suspended wins, then read-only. */
+export function accountStatusOf(account: { status: "active" | "suspended"; invited: boolean; plan: { readOnly: boolean } }): AccountStatus {
+  if (account.status === "suspended") return "suspended";
+  if (account.plan.readOnly) return "read_only";
+  return account.invited ? "invited" : "active";
+}
+
+export const ACCOUNT_STATUS_BADGE = {
+  active: { tone: "success", label: "Active" },
+  invited: { tone: "info", label: "Invited" },
+  read_only: { tone: "warning", label: "Read-only" },
+  suspended: { tone: "warning", label: "Suspended" },
+} as const;
+
+export function AccountStatusBadge({ status }: { status: AccountStatus }) {
+  const badge = ACCOUNT_STATUS_BADGE[status];
+  return <Badge tone={badge.tone}>{badge.label}</Badge>;
+}
+
 /** Section card used on admin detail pages: title row + body, matching settings cards. */
 export function AdminSection({
   title,
-  description,
   actions,
   children,
   className,
 }: {
   title: string;
-  description?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
 }) {
   return (
     <section className={cn("rounded-[10px] border border-border bg-surface-raised", className)}>
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-3.5">
-        <div>
-          <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-          {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
         {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
       </div>
       <div className="px-5 py-4">{children}</div>
@@ -68,14 +85,13 @@ export function ModuleChecklist({
             key={mod.key}
             htmlFor={id}
             className={cn(
-              "flex cursor-pointer items-start gap-2.5 rounded-[8px] border border-border px-3 py-2.5 transition-colors hover:bg-surface-muted",
+              "flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-border px-3 py-2.5 transition-colors hover:bg-surface-muted",
               checked && "border-primary/40 bg-primary/5",
               (locked || disabled) && "cursor-default hover:bg-transparent",
             )}
           >
             <Checkbox
               id={id}
-              className="mt-0.5"
               checked={checked}
               disabled={locked || disabled}
               onCheckedChange={(next) => {
@@ -83,10 +99,8 @@ export function ModuleChecklist({
                 onChange(next ? [...value, mod.key] : value.filter((m) => m !== mod.key));
               }}
             />
-            <span className="min-w-0">
-              <span className="block text-[13px] font-medium text-foreground">{mod.label}</span>
-              <span className="block text-xs text-muted-foreground">{locked ? "Always on" : mod.description}</span>
-            </span>
+            <span className="min-w-0 flex-1 text-[13px] font-medium text-foreground">{mod.label}</span>
+            {locked && <span className="shrink-0 text-xs text-muted-foreground">Always on</span>}
           </label>
         );
       })}

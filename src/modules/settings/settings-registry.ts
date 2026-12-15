@@ -300,7 +300,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
             id: "system-health",
             title: "System health",
             tab: "health",
-            keywords: "system health diagnostics traces sentry memory database wal uptime",
+            keywords: "system health diagnostics memory database wal uptime",
             requiresSuperAdmin: true,
           },
         ],

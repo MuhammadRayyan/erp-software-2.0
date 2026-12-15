@@ -197,7 +197,7 @@ test.describe("Manager-style UI", () => {
     await shot(page, "05-customer-form");
     await page.getByRole("button", { name: "Save customer" }).click();
     await expect(page.getByRole("heading", { name: customerName })).toBeVisible();
-    await expect(page.getByText("30 days")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Details" }).getByText("30 days", { exact: true })).toBeVisible();
 
     // No "(optional)" tags left on these forms.
     for (const path of ["/customers/new", "/banking/accounts/new", "/inventory/items/new", "/sales/invoices/new"]) {
