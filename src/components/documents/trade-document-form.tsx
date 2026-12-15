@@ -137,8 +137,16 @@ export function TradeDocumentForm({
   formExtras?: DocumentFormExtras;
   /** Saves and, on success, redirects (the server action does). */
   onSave: (values: any, intent: TradeDocumentSaveIntent) => Promise<ActionResult | { error?: string; fieldErrors?: Record<string, string[]> }>;
-  /** The document's own fields: in the header (after the party) and under the totals. */
-  slots?: { afterParty?: (slot: TradeDocumentFormSlot) => ReactNode; header?: (slot: TradeDocumentFormSlot) => ReactNode; afterTotals?: (slot: TradeDocumentFormSlot) => ReactNode };
+  /**
+   * The document's own fields: in the header (after the party),
+   * in the pricing options box under the line items (after "Discount on total"),
+   * and under the totals.
+   */
+  slots?: {
+    afterParty?: (slot: TradeDocumentFormSlot) => ReactNode;
+    pricing?: (slot: TradeDocumentFormSlot) => ReactNode;
+    afterTotals?: (slot: TradeDocumentFormSlot) => ReactNode;
+  };
 }) {
   const router = useRouter();
   const isSales = config.direction === "sales";
@@ -417,7 +425,6 @@ export function TradeDocumentForm({
             </FormRevealField>
           )}
 
-          {slots?.header?.(slot)}
           {extras.headerFields}
         </div>
       }
@@ -468,6 +475,7 @@ export function TradeDocumentForm({
           defaultTax={{ options: taxOptions, value: globalTaxCodeId, onChange: updateGlobalTax }}
           showAmountsIncludeTaxToggle
           showDocumentDiscount
+          extra={slots?.pricing?.(slot)}
           currency={
             <DocumentCurrencyFields
               compact

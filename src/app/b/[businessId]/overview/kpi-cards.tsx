@@ -3,7 +3,7 @@
 import Link from "@/components/ui/link";
 import { AlertTriangle, Banknote, CircleDollarSign, Landmark, ListChecks, ReceiptText, ShieldCheck, Wallet } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { useOverviewCardVisibility } from "./overview-customization";
+import { useCardVisibility } from "@/components/card-customization";
 
 const cardIcons = {
   sales: CircleDollarSign,
@@ -37,10 +37,10 @@ export type KpiCardData = {
 
 /**
  * Overview KPI grid. Which cards show is controlled from the overview
- * "Customize" menu (see `OverviewCustomization`).
+ * "Customize" menu (see `CardCustomization`).
  */
 export function KpiCards({ cards }: { cards: KpiCardData[] }) {
-  const isVisible = useOverviewCardVisibility();
+  const isVisible = useCardVisibility();
   const visibleCards = cards.filter((card) => isVisible(card.id));
   if (visibleCards.length === 0) return null;
   return (

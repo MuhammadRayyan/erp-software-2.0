@@ -20,9 +20,10 @@ const CONFIG: TradeDocumentTableConfig = {
     { value: "pending_approval", label: "Pending approval" },
     { value: "issued", label: "Issued" },
     { value: "closed", label: "Closed" },
+    { value: "superseded", label: "Superseded" },
     { value: "cancelled", label: "Cancelled" },
   ],
-  lockedStatuses: ["closed", "cancelled", "superseded", "pending_approval"],
+  lockedStatuses: ["cancelled", "superseded", "pending_approval"],
   rowLinksStatus: "issued",
   rowLinks: [
     { label: "Bill purchase order", icon: FileText, href: (row) => `/purchases/invoices/new?orderId=${row.id}` },
@@ -53,6 +54,7 @@ export function PurchaseOrderTable({
     currency_minor_unit: number;
     status: PurchaseOrderStatus;
     invoicing_status?: string;
+    invoiced_minor?: number;
     projectIds: string[];
     projectNames: string[];
   }[];
@@ -73,6 +75,7 @@ export function PurchaseOrderTable({
         currencyMinorUnit: order.currency_minor_unit,
         status: order.status,
         invoicingStatus: order.invoicing_status,
+        invoicedMinor: order.invoiced_minor,
         projectIds: order.projectIds,
         projectNames: order.projectNames,
       })),

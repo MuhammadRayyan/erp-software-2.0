@@ -21,6 +21,7 @@ import { DONE_INVOICE_STATUSES, DONE_ORDER_STATUSES, linkedDocumentsFlowStep } f
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
+import { LinkedOrders } from "@/components/documents/linked-orders";
 import { listPurchaseProformasFor } from "@/modules/purchase-proformas/proforma-service";
 
 export default async function PurchaseQuoteViewPage({
@@ -270,8 +271,9 @@ export default async function PurchaseQuoteViewPage({
           </div>
         </dl>
 
+        <LinkedOrders businessId={businessId} side="purchases" rows={record.linkedOrders} />
+        <LinkedProformas businessId={businessId} side="purchases" rows={listPurchaseProformasFor(businessId, user.id, "quote", quoteId)} />
       </article>
-      <LinkedProformas businessId={businessId} side="purchases" rows={listPurchaseProformasFor(businessId, user.id, "quote", quoteId)} />
       </DocumentViewLayout>
     </div>
   );

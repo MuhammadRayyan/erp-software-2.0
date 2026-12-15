@@ -73,6 +73,24 @@ export const PURCHASE_PROFORMA_SIDE: ProformaSide = {
 const DEAD = ["cancelled", "superseded"];
 
 /**
+ * Deleting a pro forma (draft or cancelled): a live receipt (supplier
+ * payment) recorded against it keeps it; a void one just lets go of it.
+ */
+export function proformaDeleteRules(side: ProformaSide) {
+  const { table, column, numberColumn } = side.payment;
+  const label = side.module === "sales" ? "receipt" : "payment";
+  return {
+    referencedBy(sqlite: Sqlite, proformaId: string) {
+      const live = sqlite.prepare(`SELECT ${numberColumn} AS number FROM ${table} WHERE ${column} = ? AND document_status <> 'void' LIMIT 1`).get(proformaId) as { number: string } | undefined;
+      return live ? `${label} ${live.number}` : null;
+    },
+    detachOnDelete(sqlite: Sqlite, proformaId: string) {
+      sqlite.prepare(`UPDATE ${table} SET ${column} = NULL WHERE ${column} = ?`).run(proformaId);
+    },
+  };
+}
+
+/**
  * The order and quote a pro forma names must be the same customer's
  * (supplier's) and still live; the order must be in the pro forma's currency.
  * A link it already has is kept even if that document was cancelled since.
@@ -123,8 +141,9 @@ export function isLiveOrderStatus(side: ProformaSide, status: string | null | un
 }
 
 /** The invoice dialog's amounts for a pro forma with no live order: its own value, nothing invoiced yet. */
-export function proformaOwnAmounts(proforma: { subtotalMinor: number; taxMinor: number; totalMinor: number }) {
-  const full = { net: proforma.subtotalMinor, vat: proforma.taxMinor, total: proforma.totalMinor };
+export function proformaOwnAmounts(proforma: { subtotalMinor: number; totalMinor: number }) {
+  // VAT is what it adds to its net (a supplier's reverse-charge VAT is self-assessed, not on the bill).
+  const full = { net: proforma.subtotalMinor, vat: proforma.totalMinor - proforma.subtotalMinor, total: proforma.totalMinor };
   const none = { net: 0, vat: 0, total: 0 };
   return { ordered: full, invoiced: none, inDraft: none, remaining: full };
 }
@@ -145,11 +164,11 @@ export function reopenProforma(businessId: string, userId: string, side: Proform
 
 /** Works out and stores what the pro forma asks for (inside its save, after its lines and totals are written). */
 export function storeProformaRequest(sqlite: Sqlite, side: ProformaSide, proformaId: string) {
-  const row = sqlite.prepare(`SELECT subtotal_minor, tax_minor, total_minor, currency_code, request_mode, request_value, request_includes_vat FROM ${side.table} WHERE id = ?`)
-    .get(proformaId) as { subtotal_minor: number; tax_minor: number; total_minor: number; currency_code: string; request_mode: ProformaRequestMode; request_value: string; request_includes_vat: number } | undefined;
+  const row = sqlite.prepare(`SELECT subtotal_minor, total_minor, currency_code, request_mode, request_value, request_includes_vat FROM ${side.table} WHERE id = ?`)
+    .get(proformaId) as { subtotal_minor: number; total_minor: number; currency_code: string; request_mode: ProformaRequestMode; request_value: string; request_includes_vat: number } | undefined;
   if (!row) return;
   const amounts = proformaRequestAmounts(
-    { subtotalMinor: row.subtotal_minor, taxMinor: row.tax_minor, totalMinor: row.total_minor },
+    { subtotalMinor: row.subtotal_minor, totalMinor: row.total_minor },
     { mode: row.request_mode, value: row.request_value, includesVat: Boolean(row.request_includes_vat) },
     documentCurrencyMinorUnit(sqlite, row.currency_code),
   );
@@ -206,6 +225,17 @@ export function markProformasInvoiced(sqlite: Sqlite, side: ProformaSide, profor
   if (orderId) {
     sqlite.prepare(`UPDATE ${side.table} SET document_status = 'invoiced', ${side.invoice.column} = ?, updated_at = ? WHERE ${side.order.column} = ? AND document_status = 'sent'`).run(invoiceId, now, orderId);
   }
+}
+
+/**
+ * An invoice is credited in full (open: the pro formas copied to it are open
+ * again, keeping the link) or that credit note is voided (closed: they are
+ * invoiced again).
+ */
+export function setProformasOfCreditedInvoice(sqlite: Sqlite, side: ProformaSide, invoiceId: string, open: boolean) {
+  const [from, to] = open ? ["invoiced", "sent"] : ["sent", "invoiced"];
+  sqlite.prepare(`UPDATE ${side.table} SET document_status = ?, updated_at = ? WHERE ${side.invoice.column} = ? AND document_status = ?`)
+    .run(to, new Date().toISOString(), invoiceId, from);
 }
 
 /** An invoice is voided or deleted: the pro formas copied to it are open again. */

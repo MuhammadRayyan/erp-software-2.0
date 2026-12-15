@@ -5,7 +5,7 @@ import type { ModuleKey } from "@/core/permissions/module-access";
 import { getDashboardCounts } from "@/modules/reports/report-service";
 import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-service";
 import { isNavPathVisible } from "@/components/app-shell/nav-customization";
-import { FileText, ShoppingCart, ReceiptText, Truck, FileInput, Package, Banknote, Scale, ContactRound } from "lucide-react";
+import { FileClock, FileText, ShoppingCart, ReceiptText, Truck, FileInput, Package, Banknote, Scale, ContactRound } from "lucide-react";
 import Link from "@/components/ui/link";
 import { PageHeader } from "@/components/page-header";
 
@@ -35,6 +35,7 @@ export default async function ModulesPage({ params }: { params: Promise<{ busine
         { label: "Customers", path: "customers", icon: ContactRound, count: counts.customers, requiredModules: ["sales"] },
         { label: "Sales quotes", path: "sales/quotes", icon: FileText, count: counts.salesQuotes, requiredModules: ["sales"] },
         { label: "Sales orders", path: "sales/orders", icon: ShoppingCart, count: counts.salesOrders, requiredModules: ["sales"] },
+        { label: "Pro forma invoices", path: "sales/proformas", icon: FileClock, count: counts.salesProformas, requiredModules: ["sales"] },
         { label: "Sales invoices", path: "sales/invoices", icon: ReceiptText, count: counts.salesInvoices, requiredModules: ["sales"] },
         { label: "Credit notes", path: "sales/credit-notes", icon: ReceiptText, count: counts.salesCreditNotes, requiredModules: ["sales"] },
       ],
@@ -43,7 +44,9 @@ export default async function ModulesPage({ params }: { params: Promise<{ busine
       title: "Purchases & payables",
       items: [
         { label: "Suppliers", path: "suppliers", icon: Truck, count: counts.suppliers, requiredModules: ["purchases"] },
+        { label: "Purchase quotes", path: "purchases/quotes", icon: FileText, count: counts.purchaseQuotes, requiredModules: ["purchases"] },
         { label: "Purchase orders", path: "purchases/orders", icon: ShoppingCart, count: counts.purchaseOrders, requiredModules: ["purchases"] },
+        { label: "Supplier pro formas", path: "purchases/proformas", icon: FileClock, count: counts.purchaseProformas, requiredModules: ["purchases"] },
         { label: "Purchase invoices", path: "purchases/invoices", icon: FileInput, count: counts.purchaseInvoices, requiredModules: ["purchases"] },
       ],
     },

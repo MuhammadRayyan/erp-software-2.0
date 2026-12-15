@@ -378,11 +378,10 @@ test("Deep Audit Verification: Core Math, Allocations, Invariants & Security", a
     // Close it
     closeSalesOrder(businessId, userId, activeOrderId);
 
-    // Cancelling a completed order must fail
-    assert.throws(
-      () => cancelSalesOrder(businessId, userId, activeOrderId),
-      /A completed sales order cannot be cancelled/i
-    );
+    // An order completed by hand with nothing made from it can still be cancelled
+    cancelSalesOrder(businessId, userId, activeOrderId);
+    const cancelled = sqlite.prepare("SELECT document_status FROM sales_orders WHERE id = ?").get(activeOrderId) as { document_status: string };
+    assert.equal(cancelled.document_status, "cancelled");
   });
 
   await suite.test("8. Full Commercial Purchase Pipeline & Balance Verification", async () => {

@@ -184,7 +184,7 @@ export function DocumentViewActions({
 
         {pdfHref && (
           <Button permission="export" asChild variant="secondary" className="hidden md:inline-flex">
-            <a href={pdfHref} target="_blank" rel="noreferrer"><Download className="size-4" /> Download PDF</a>
+            <a href={pdfHref} target="_blank" rel="noreferrer"><Download className="size-4" /> PDF</a>
           </Button>
         )}
 

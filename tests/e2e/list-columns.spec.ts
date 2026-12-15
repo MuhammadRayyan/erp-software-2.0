@@ -45,7 +45,7 @@ async function ensureSalesOrder(page: Page, businessId: string) {
   await page.goto(`/b/${businessId}/sales/orders`);
 }
 
-const DEFAULT_ORDER_HEADERS = ["Order", "Customer", "Date", "Expected", "Total", "Status", "Invoicing"];
+const DEFAULT_ORDER_HEADERS = ["Order", "Customer", "Date", "Expected", "Total", "Invoiced", "Status", "Invoicing"];
 
 test.describe("List columns chooser", () => {
   test.beforeEach(async ({ page }) => {
@@ -88,7 +88,7 @@ test.describe("List columns chooser", () => {
     await total.getByRole("button", { name: "Move Total up" }).click();
     // Focus stays on the moved row's button, so Alt+↓ / Enter keep working from the keyboard.
     await expect(total.getByRole("button", { name: "Move Total up" })).toBeFocused();
-    expect(await headers(page)).toEqual(["Order", "Customer", "Total", "Date", "Status", "Invoicing"]);
+    expect(await headers(page)).toEqual(["Order", "Customer", "Total", "Date", "Invoiced", "Status", "Invoicing"]);
 
     const handle = chooser.locator('[data-column-id="invoicing_status"] [data-drag-handle]');
     const target = chooser.locator('[data-column-id="customer_name"]');
@@ -98,13 +98,13 @@ test.describe("List columns chooser", () => {
     await page.mouse.down();
     await page.mouse.move(to.x + to.width / 2, to.y + 2, { steps: 12 });
     await page.mouse.up();
-    expect(await headers(page)).toEqual(["Order", "Invoicing", "Customer", "Total", "Date", "Status"]);
+    expect(await headers(page)).toEqual(["Order", "Invoicing", "Customer", "Total", "Date", "Invoiced", "Status"]);
     await shot(page, "02-reordered");
     await saved;
 
     // Same browser after a reload.
     await page.reload();
-    await expect.poll(() => headers(page)).toEqual(["Order", "Invoicing", "Customer", "Total", "Date", "Status"]);
+    await expect.poll(() => headers(page)).toEqual(["Order", "Invoicing", "Customer", "Total", "Date", "Invoiced", "Status"]);
     chooser = await openChooser(page);
     await expect(chooser.getByRole("checkbox", { name: "Expected" })).not.toBeChecked();
     await expect(chooser.getByRole("listitem").first()).toHaveText("Order");
@@ -115,7 +115,7 @@ test.describe("List columns chooser", () => {
     await other.addCookies(await page.context().cookies());
     const otherPage = await other.newPage();
     await otherPage.goto(listUrl);
-    expect(await headers(otherPage)).toEqual(["Order", "Invoicing", "Customer", "Total", "Date", "Status"]);
+    expect(await headers(otherPage)).toEqual(["Order", "Invoicing", "Customer", "Total", "Date", "Invoiced", "Status"]);
     await other.close();
 
     // Reset brings back the default columns and order, and that is saved too.

@@ -6,11 +6,12 @@ import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
-import { TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
+import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import {
   cancelPurchaseOrderAction,
   closePurchaseOrderAction,
+  reopenPurchaseOrderAction,
   createPurchaseOrderRevisionAction,
   deletePurchaseOrderAction,
   duplicatePurchaseOrderAction,
@@ -23,9 +24,12 @@ import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog"
 import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
 
 export function PurchaseOrderViewActions({
-  businessId, orderId, orderNumber, status, inventoryEnabled, hasReceivableItems, emailDefaults, linkedInvoice, invoicing,
+  businessId, orderId, orderNumber, status, closedByHand, inventoryEnabled, hasReceivableItems, emailDefaults, linkedInvoice, invoicing,
 }: {
-  businessId: string; orderId: string; orderNumber: string; status: PurchaseOrderStatus; inventoryEnabled: boolean; hasReceivableItems: boolean; emailDefaults: DocumentEmailDefaults;
+  businessId: string; orderId: string; orderNumber: string; status: PurchaseOrderStatus;
+  /** Closed by hand, not by its bills covering it: it can be reopened, or cancelled while nothing is made from it. */
+  closedByHand: boolean;
+  inventoryEnabled: boolean; hasReceivableItems: boolean; emailDefaults: DocumentEmailDefaults;
   /** Shown when the order has exactly one bill; with more, the flow strip lists them. */
   linkedInvoice?: { id: string; invoice_number: string };
   invoicing: {
@@ -79,21 +83,18 @@ export function PurchaseOrderViewActions({
       ) : undefined}
       close={status === "issued" ? {
         label: "Close order",
-        description: "The order remains available for history.",
+        description: "Nothing more is expected on this order. Bills and goods received stay.",
         run: () => closePurchaseOrderAction(businessId, orderId),
         success: "Purchase order closed",
       } : undefined}
-      cancel={status === "draft" || status === "issued" ? {
+      reopen={status === "closed" && closedByHand && canEdit ? { run: () => reopenPurchaseOrderAction(businessId, orderId), success: "Purchase order reopened" } : undefined}
+      cancel={status === "draft" || status === "issued" || (status === "closed" && closedByHand && !invoicing.hasInvoices) ? {
         label: "Cancel order",
         description: "The order will be retained as cancelled.",
         run: () => cancelPurchaseOrderAction(businessId, orderId),
         success: "Purchase order cancelled",
       } : undefined}
-      deleteDraft={status === "draft" ? {
-        description: "This permanently removes the draft purchase order.",
-        run: () => deletePurchaseOrderAction(businessId, orderId),
-        success: "Draft purchase order deleted",
-      } : undefined}
+      remove={deleteAction(status, "purchase order", () => deletePurchaseOrderAction(businessId, orderId))}
       // Under an approval policy (or without approve rights) a draft is submitted instead of issued.
       issue={status === "draft" && (mustSubmitForApproval ? canEdit : canApprove) ? {
         label: mustSubmitForApproval ? "Submit for approval" : "Issue order",

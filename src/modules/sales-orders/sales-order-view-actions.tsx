@@ -1,16 +1,17 @@
 "use client";
 
 import { useCallback } from "react";
-import { CheckCircle2, FileClock, ReceiptText, ShoppingCart, Truck } from "lucide-react";
+import { CheckCircle2, FileClock, ReceiptText, Truck } from "lucide-react";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
-import { TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
+import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import {
   cancelSalesOrderAction,
   closeSalesOrderAction,
+  reopenSalesOrderAction,
   convertSalesOrderToInvoiceAction,
   previewSalesOrderInvoiceAction,
   createSalesOrderRevisionAction,
@@ -24,12 +25,14 @@ import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog"
 import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
 
 export function SalesOrderViewActions({
-  businessId, orderId, orderNumber, documentStatus, inventoryEnabled, hasDeliverableItems, emailDefaults, linkedInvoice, invoicing,
+  businessId, orderId, orderNumber, documentStatus, closedByHand, inventoryEnabled, hasDeliverableItems, emailDefaults, linkedInvoice, invoicing,
 }: {
   businessId: string;
   orderId: string;
   orderNumber: string;
   documentStatus: SalesOrderStatus;
+  /** Completed by hand, not by its invoices covering it: it can be reopened, or cancelled while nothing is made from it. */
+  closedByHand: boolean;
   inventoryEnabled: boolean;
   hasDeliverableItems: boolean;
   emailDefaults: DocumentEmailDefaults;
@@ -41,7 +44,6 @@ export function SalesOrderViewActions({
   const canCreate = useActionPermission("create");
   const canEdit = useActionPermission("edit");
   const canApprove = useActionPermission("approve");
-  const canCreatePurchase = useActionPermission("create", "purchases");
   const canCreateInventory = useActionPermission("create", "inventory");
   const status = documentStatus;
   const b = `/b/${businessId}`;
@@ -77,32 +79,22 @@ export function SalesOrderViewActions({
               </Link>
             </DropdownMenuItem>
           )}
-          {(status === "active" || status === "completed") && canCreatePurchase && (
-            <DropdownMenuItem permission="create" permissionModule="purchases" asChild>
-              <Link href={`${b}/purchases/orders/new?salesOrderId=${orderId}`}>
-                <ShoppingCart className="size-4" /> Create back-to-back PO
-              </Link>
-            </DropdownMenuItem>
-          )}
         </>
       }
       close={status === "active" ? {
-        label: "Close order",
-        description: "The order remains available for history.",
+        label: "Mark as completed",
+        description: "Nothing more is expected on this order. Invoices already made stay.",
         run: () => closeSalesOrderAction(businessId, orderId),
-        success: "Sales order closed",
+        success: "Sales order completed",
       } : undefined}
-      cancel={status === "draft" || status === "active" ? {
+      reopen={status === "completed" && closedByHand && canEdit ? { run: () => reopenSalesOrderAction(businessId, orderId), success: "Sales order reopened" } : undefined}
+      cancel={status === "draft" || status === "active" || (status === "completed" && closedByHand && !invoicing.hasInvoices) ? {
         label: "Cancel order",
         description: "The order will be retained as cancelled.",
         run: () => cancelSalesOrderAction(businessId, orderId),
         success: "Sales order cancelled",
       } : undefined}
-      deleteDraft={status === "draft" ? {
-        description: "This permanently removes the draft sales order.",
-        run: () => deleteSalesOrderAction(businessId, orderId),
-        success: "Draft sales order deleted",
-      } : undefined}
+      remove={deleteAction(status, "sales order", () => deleteSalesOrderAction(businessId, orderId))}
       issue={status === "draft" && canApprove ? {
         label: "Activate order",
         icon: CheckCircle2,

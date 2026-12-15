@@ -7,7 +7,7 @@ import { copyDocumentTemplate } from "@/modules/document-templates/template-serv
 import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { salesOrderInputSchema } from "./sales-order-input";
-import { createInvoiceFromSalesOrder, previewInvoiceFromSalesOrder, cancelSalesOrder, closeSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, salesOrderStatus, type SalesOrderIntent } from "./sales-order-service";
+import { createInvoiceFromSalesOrder, previewInvoiceFromSalesOrder, cancelSalesOrder, closeSalesOrder, reopenSalesOrder, makeSalesOrderRevisionCurrent, createSalesOrderRevision, deleteSalesOrder, saveSalesOrder, getSalesOrder, issueSalesOrder, salesOrderStatus, type SalesOrderIntent } from "./sales-order-service";
 import { getBusinessDb } from "@/core/db/business";
 import { getBusinessTodayIso } from "@/core/format";
 import { formatZodFieldErrors } from "@/lib/zod-errors";
@@ -43,10 +43,11 @@ export async function saveSalesOrderAction(businessId: string, orderId: string |
   redirect(`${ordersPath(businessId)}/${id}?notice=${encodeURIComponent(notice)}`);
 }
 
-async function runStatusAction(businessId: string, orderId: string, action: "close" | "cancel" | "delete") {
+async function runStatusAction(businessId: string, orderId: string, action: "close" | "reopen" | "cancel" | "delete") {
   try {
-    const { user } = await requirePermission(businessId, "sales", action === "close" ? "edit" : "delete");
+    const { user } = await requirePermission(businessId, "sales", action === "close" || action === "reopen" ? "edit" : "delete");
     if (action === "close") closeSalesOrder(businessId, user.id, orderId);
+    else if (action === "reopen") reopenSalesOrder(businessId, user.id, orderId);
     else if (action === "cancel") cancelSalesOrder(businessId, user.id, orderId);
     else deleteSalesOrder(businessId, user.id, orderId);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
@@ -67,6 +68,10 @@ export async function issueSalesOrderAction(businessId: string, orderId: string)
 
 export async function closeSalesOrderAction(businessId: string, orderId: string) {
   return runStatusAction(businessId, orderId, "close");
+}
+
+export async function reopenSalesOrderAction(businessId: string, orderId: string) {
+  return runStatusAction(businessId, orderId, "reopen");
 }
 
 export async function cancelSalesOrderAction(businessId: string, orderId: string) {

@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { Controller, useWatch } from "react-hook-form";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Select } from "@/components/ui/select";
 import { FieldError } from "@/components/ui/field-error";
+import { fieldErrorProps } from "@/lib/form-errors";
 import { useDocumentTotals } from "@/components/documents/document-calculations";
 import type { TradeDocumentFormSlot } from "@/components/documents/trade-document-form";
 import { formatMoney } from "@/core/format";
@@ -90,56 +91,78 @@ function LinkPicker({ slot, field: name, label, noun, list, onPick }: {
   );
 }
 
-/** How much the pro forma asks for: all of it, a percentage or an amount. */
+const REQUEST_MODE_OPTIONS: { value: ProformaRequestMode; label: string }[] = [
+  { value: "full", label: "Full amount" },
+  { value: "percentage", label: "Percentage" },
+  { value: "amount", label: "Amount" },
+];
+
+/**
+ * How much the pro forma asks for (all of it, a percentage or an amount), in
+ * the pricing options box under "Discount on total" and laid out like it.
+ */
 export function ProformaRequestFields({ slot }: { slot: TradeDocumentFormSlot }) {
   const { control, register, setValue, errors } = slot;
   const mode = (useWatch({ control, name: "requestMode" }) as ProformaRequestMode | undefined) ?? "full";
   const valueError = (errors.requestValue?.message as string | undefined) ?? undefined;
+  const { ref: valueRef, ...valueField } = register("requestValue");
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  // A new mode starts with an empty value: "40" meant 40% and must not become 40.00.
+  function changeMode(next: string) {
+    if (next === mode) return;
+    setValue("requestMode", next, { shouldDirty: true });
+    setValue("requestValue", "", { shouldDirty: true, shouldValidate: Boolean(errors.requestValue) });
+    if (next !== "full") requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
   return (
-    <div className="space-y-3 md:col-span-3">
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="space-y-1.5">
-          <Label>Amount asked for</Label>
-          <SegmentedControl
-            ariaLabel="Amount asked for"
-            size="md"
-            value={mode}
-            onValueChange={(next) => setValue("requestMode", next, { shouldDirty: true })}
-            options={[
-              { value: "full", label: "Full amount" },
-              { value: "percentage", label: "Percentage" },
-              { value: "amount", label: "Amount" },
-            ]}
-          />
-        </div>
-        {mode !== "full" && (
-          <div className="space-y-1.5">
-            <Label htmlFor="requestValue" required>{mode === "percentage" ? "Percentage" : "Amount"}</Label>
-            <div className="flex items-center gap-2">
-              <Input id="requestValue" inputMode="decimal" className={mode === "percentage" ? "w-28" : "w-44"} aria-invalid={Boolean(valueError)} {...register("requestValue")} />
-              {mode === "percentage" && <span className="text-sm text-muted-foreground">%</span>}
-            </div>
+    <div className="space-y-1">
+      <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1.5">
+        <label htmlFor="requestMode" className="text-xs font-medium text-foreground">Amount asked for</label>
+        <div className="flex items-center gap-1.5">
+          <div className="w-[8.5rem] shrink-0">
+            <Select id="requestMode" size="sm" value={mode} onValueChange={changeMode} options={REQUEST_MODE_OPTIONS} />
           </div>
-        )}
-        {mode === "amount" && (
-          <Controller
-            control={control}
-            name="requestIncludesVat"
-            render={({ field }) => (
-              <CheckboxField className="pb-2" label="Amount includes VAT" checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(checked === true)} />
-            )}
-          />
-        )}
-        {mode !== "full" && (
+          {mode !== "full" ? (
+            <>
+              <Input
+                id="requestValue"
+                ref={(node) => {
+                  inputRef.current = node;
+                  valueRef(node);
+                }}
+                aria-label="Amount asked for value"
+                inputMode="decimal"
+                className="money h-8 w-[5.25rem] min-w-0 px-2 text-right text-xs"
+                {...fieldErrorProps("requestValue", valueError)}
+                {...valueField}
+              />
+              {mode === "percentage" ? <span className="text-xs text-muted-foreground">%</span> : null}
+            </>
+          ) : null}
+        </div>
+      </div>
+      {mode !== "full" ? (
+        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+          {mode === "amount" ? (
+            <Controller
+              control={control}
+              name="requestIncludesVat"
+              render={({ field }) => (
+                <CheckboxField className="text-xs" label="Amount includes VAT" checked={Boolean(field.value)} onCheckedChange={(checked) => field.onChange(checked === true)} />
+              )}
+            />
+          ) : null}
           <Controller
             control={control}
             name="showFullValue"
             render={({ field }) => (
-              <CheckboxField className="pb-2" label="Print the full value above it" checked={field.value !== false} onCheckedChange={(checked) => field.onChange(checked === true)} />
+              <CheckboxField className="text-xs" label="Print the full value above it" checked={field.value !== false} onCheckedChange={(checked) => field.onChange(checked === true)} />
             )}
           />
-        )}
-      </div>
+        </div>
+      ) : null}
       <FieldError name="requestValue" message={valueError} />
     </div>
   );

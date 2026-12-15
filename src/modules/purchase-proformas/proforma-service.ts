@@ -19,6 +19,7 @@ import {
   isLiveOrderStatus,
   listProformasFor,
   proformaLinks,
+  proformaDeleteRules,
   proformaOwnAmounts,
   proformaRequestHeader,
   PURCHASE_PROFORMA_SIDE,
@@ -70,6 +71,7 @@ export const purchaseProformaDocument: TradeDocumentConfig = {
   activity: { saveIssueVerb: "Recorded", issueVerb: "Recorded", closeVerb: "Marked as invoiced", revisionSource: "supplier pro forma", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "purchase_proformas", lineTable: "purchase_proforma_lines", headerIdColumn: "id", lineHeaderIdColumn: "proforma_id", documentNumberColumn: "proforma_number" },
   withoutRevisions: true,
+  ...proformaDeleteRules(PURCHASE_PROFORMA_SIDE),
   extraHeader: (data) => ({
     subject: text(data.subject),
     purchase_order_id: text(data.purchaseOrderId),

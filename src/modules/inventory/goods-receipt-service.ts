@@ -10,6 +10,7 @@ import {
   validateProjectReferences,
 } from "@/modules/projects/project-validation";
 import { buildDocumentListWhere } from "@/modules/documents/engine/document-sql";
+import { getOrderFulfilment, PURCHASE_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import {
   deleteStockDocument,
   saveStockDocument,
@@ -177,15 +178,15 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
     purchaseOrderLineId: line.purchaseOrderLineId || null,
     purchaseInvoiceLineId: line.purchaseInvoiceLineId || null,
   }),
-  validateSources(sqlite, data, lines, receiptId) {
+  validateSources(sqlite, data, lines) {
     // An order's lines get new ids when the order is edited (its receipt lines are moved with them).
-    // A receipt entered before that edit still names the old line: it is taken as the order's line
-    // for the same item, and the quantity checks below then apply to that line.
+    // A receipt line naming an old line, or none (its line was removed from the order and put back,
+    // or a line added by hand), is taken as the order's line for the same item.
     if (data.purchaseOrderId) {
       const orderLines = sqlite.prepare("SELECT id, item_id FROM purchase_order_lines WHERE purchase_order_id = ? ORDER BY position").all(data.purchaseOrderId) as { id: string; item_id: string | null }[];
       const onOrder = new Set(orderLines.map((line) => line.id));
       for (const line of lines) {
-        if (!line.purchaseOrderLineId || onOrder.has(line.purchaseOrderLineId)) continue;
+        if (line.purchaseOrderLineId && onOrder.has(line.purchaseOrderLineId)) continue;
         const sameItem = orderLines.find((orderLine) => orderLine.item_id === line.itemId);
         if (sameItem) line.purchaseOrderLineId = sameItem.id;
       }
@@ -195,7 +196,7 @@ const goodsReceiptDocument: StockDocumentConfig<GoodsReceiptData, StoredLine, { 
       purchaseOrderId: data.purchaseOrderId || null,
       purchaseInvoiceId: data.purchaseInvoiceId || null,
       lines,
-    }, receiptId);
+    });
   },
   valueLines: applyPurchaseInvoiceCosts,
   loadPostedState(sqlite, receiptId) {
@@ -344,32 +345,35 @@ export function getReceiptSourceLines(
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   if (source.orderId) {
-    return sqlite.prepare(`
+    // Received on the order as its page shows it (receipts made from its bills count too).
+    const received = getOrderFulfilment(sqlite, PURCHASE_FULFILMENT, source.orderId).doneByLine;
+    return (sqlite.prepare(`
       SELECT pol.id AS source_line_id, pol.item_id, pol.description, pol.quantity_micros,
         pol.unit_price_minor, pol.net_amount_minor, pol.tax_amount_minor, pol.project_id, po.supplier_id,
         po.project_id AS header_project_id, po.currency_code, po.exchange_rate_to_base,
-        c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable,
-        COALESCE((
-          SELECT SUM(grl.quantity_micros)
-          FROM goods_receipt_lines grl
-          INNER JOIN goods_receipts gr
-            ON gr.id = grl.goods_receipt_id AND gr.document_status = 'posted'
-          WHERE grl.purchase_order_line_id = pol.id
-        ), 0) AS completed_micros
+        c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable
       FROM purchase_order_lines pol
       INNER JOIN purchase_orders po ON po.id = pol.purchase_order_id
       LEFT JOIN currencies c ON c.code = po.currency_code
       LEFT JOIN tax_codes tc ON tc.id = pol.tax_code_id
       WHERE po.id = ? AND po.status IN ('issued', 'closed') AND pol.item_id IS NOT NULL
       ORDER BY pol.position
-    `).all(source.orderId) as Record<string, unknown>[];
+    `).all(source.orderId) as Record<string, unknown>[]).map((row): Record<string, unknown> => ({ ...row, completed_micros: received.get(String(row.source_line_id)) ?? 0 }));
   }
   if (source.invoiceId) {
+    // What the bill's own receipts already took, as for a sales invoice's deliveries.
     return sqlite.prepare(`
       SELECT pil.id AS source_line_id, pil.item_id, pil.description, pil.quantity_micros,
         pil.unit_price_minor, pil.net_amount_minor, pil.tax_amount_minor, pil.project_id, pi.supplier_id,
         pi.project_id AS header_project_id, pi.currency_code, pi.exchange_rate_to_base,
-        c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable, 0 AS completed_micros
+        c.minor_unit AS currency_minor_unit, COALESCE(tc.is_recoverable, 1) AS is_recoverable,
+        COALESCE((
+          SELECT SUM(grl.quantity_micros)
+          FROM goods_receipt_lines grl
+          INNER JOIN goods_receipts gr
+            ON gr.id = grl.goods_receipt_id AND gr.document_status = 'posted'
+          WHERE grl.purchase_invoice_line_id = pil.id
+        ), 0) AS completed_micros
       FROM purchase_invoice_lines pil
       INNER JOIN purchase_invoices pi ON pi.id = pil.purchase_invoice_id
       LEFT JOIN currencies c ON c.code = pi.currency_code

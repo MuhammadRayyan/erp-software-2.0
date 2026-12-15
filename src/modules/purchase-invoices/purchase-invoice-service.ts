@@ -1,3 +1,4 @@
+import { logDocumentActivity } from "@/modules/documents/engine/document-sql";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { detachPurchaseInvoiceFilesInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links";
@@ -635,6 +636,7 @@ export function savePurchaseInvoice(
     throw new Error("This change alters the total or VAT of a posted purchase invoice and needs approval. Ask an approver to make it, or record a debit note.");
   }
   let finalStatus = "draft" as PurchaseInvoiceStatus;
+  let copiedProforma: { id: string; number: string } | null = null;
   runImmediateTransaction(context.sqlite, () => {
     let internalNumber: string;
     let shouldPost = intent === "post" && !approvalEval.requiresApproval;
@@ -812,13 +814,18 @@ export function savePurchaseInvoice(
     if (previousOrderId && previousOrderId !== effectiveOrderId) syncPurchaseOrderBilling(context.sqlite, previousOrderId);
     // Copied from a supplier pro forma: it is invoiced (a link for reference; nothing posts from it).
     if (data.purchaseProformaId) {
-      const proforma = context.sqlite.prepare("SELECT supplier_id, document_status FROM purchase_proformas WHERE id = ?").get(data.purchaseProformaId) as { supplier_id: string; document_status: string } | undefined;
+      const proforma = context.sqlite.prepare("SELECT supplier_id, document_status, proforma_number FROM purchase_proformas WHERE id = ?").get(data.purchaseProformaId) as { supplier_id: string; document_status: string; proforma_number: string } | undefined;
       if (proforma && proforma.supplier_id === data.supplierId) {
         markProformasInvoiced(context.sqlite, PURCHASE_PROFORMA_SIDE, data.purchaseProformaId, id, data.proformaCoversOrder && Boolean(effectiveOrderId));
+        copiedProforma = { id: data.purchaseProformaId, number: proforma.proforma_number };
       }
     }
   });
 
+  if (copiedProforma) {
+    const { id: proformaId, number: proformaNumber } = copiedProforma;
+    logDocumentActivity(businessId, "convert", { userId, action: "updated", entityType: "purchase_proforma", entityId: proformaId, entityNumber: proformaNumber, summary: `Copied supplier pro forma ${proformaNumber} to a purchase invoice`, details: { purchaseInvoiceId: id }, sqlite: context.sqlite });
+  }
   const formattedTotal = minorToCurrencyInput(amounts.totalMinor, rate.currencyMinorUnit);
   if (beforeSnapshot) {
     const change = describeAmendment(beforeSnapshot, {

@@ -36,12 +36,15 @@ export function ProjectStakeholders({
   currency,
   customers,
   allCustomers,
+  showAmounts,
 }: {
   businessId: string;
   projectId: string;
   currency: string;
   customers: ProjectCustomerSummary[];
   allCustomers: Array<{ id: string; name: string }>;
+  /** Invoiced / Collected / Outstanding need sales access. */
+  showAmounts: boolean;
 }) {
   const [openAdd, setOpenAdd] = useState(false);
   const [pending, setPending] = useState(false);
@@ -123,9 +126,9 @@ export function ProjectStakeholders({
                 <th>Client / stakeholder</th>
                 <th>Project role</th>
                 <th className="text-right!">Share %</th>
-                <th className="text-right!">Invoiced</th>
-                <th className="text-right!">Collected</th>
-                <th className="text-right!">Outstanding</th>
+                {showAmounts && <th className="text-right!">Invoiced</th>}
+                {showAmounts && <th className="text-right!">Collected</th>}
+                {showAmounts && <th className="text-right!">Outstanding</th>}
                 <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -154,11 +157,13 @@ export function ProjectStakeholders({
                     <td className="money text-right">
                       {c.billingPercentage !== null ? `${c.billingPercentage}%` : "—"}
                     </td>
-                    <td className="money text-right">{formatMoney(c.invoicedMinor, currency)}</td>
-                    <td className="money text-right text-success">{formatMoney(c.collectedMinor, currency)}</td>
-                    <td className="money text-right font-medium">
-                      {formatMoney(c.outstandingMinor, currency)}
-                    </td>
+                    {showAmounts && <td className="money text-right">{formatMoney(c.invoicedMinor, currency)}</td>}
+                    {showAmounts && <td className="money text-right text-success">{formatMoney(c.collectedMinor, currency)}</td>}
+                    {showAmounts && (
+                      <td className="money text-right font-medium">
+                        {formatMoney(c.outstandingMinor, currency)}
+                      </td>
+                    )}
                     <td className="text-right">
                       <div className="flex items-center justify-end gap-1">
                         {!c.isPrimary && canDeleteProject && (

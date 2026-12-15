@@ -77,7 +77,9 @@ export default async function EditInvoicePage({ params }: { params: Promise<{ bu
       orders={orders
         .filter((o) => o.documentStatus === "active" || o.documentStatus === "completed" || o.id === record.invoice.salesOrderId)
         .map((o) => ({ id: o.id, orderNumber: o.order_number, customerId: o.customer_id, date: o.date, customerReference: o.reference ?? "", currencyCode: o.currency_code }))}
-      quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
+      quotes={quotes
+        .filter((q) => !["cancelled", "rejected"].includes(q.documentStatus) || q.id === record.invoice.quoteId)
+        .map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
       currency={access.business.currency}
       currencies={currencySettings.currencies.filter((entry) => entry.is_active || entry.code === record.invoice.currencyCode).map((entry) => ({ code: entry.code, name: entry.name, minorUnit: entry.minor_unit }))}
       rates={currencySettings.rates.map((entry) => ({ id: entry.id, currencyCode: entry.currency_code, rateDate: entry.rate_date, rateToBase: entry.rate_to_base, source: entry.source, sourceReference: entry.source_reference }))}

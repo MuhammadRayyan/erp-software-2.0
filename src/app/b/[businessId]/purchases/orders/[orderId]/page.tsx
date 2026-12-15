@@ -90,7 +90,14 @@ export default async function PurchaseOrderViewPage({
       // Partly invoiced stays pending until the invoices cover the order.
       ...(invoicing.status === "partly_invoiced" ? { statusLabel: "partly_invoiced", state: "pending" as const } : {}),
     },
-    fulfillmentFlowStep(lines, { key: "receipt", label: "Goods receipt", kind: "receipt", inventoryEnabled: access.modules.includes("inventory") }),
+    fulfillmentFlowStep(lines, {
+      key: "receipt",
+      label: "Goods receipt",
+      kind: "receipt",
+      inventoryEnabled: access.modules.includes("inventory"),
+      surplusMicros: record.fulfilment.surplusMicros,
+      documents: record.fulfilment.documents.map((receipt) => ({ id: receipt.id, number: receipt.number, href: `/b/${businessId}/purchases/goods-receipts/${receipt.id}`, status: receipt.status })),
+    }),
   ];
 
   const emailContext = buildDocumentEmailContext(
@@ -148,11 +155,12 @@ export default async function PurchaseOrderViewPage({
           orderId={order.id}
           orderNumber={order.orderNumber}
           status={order.status}
+          closedByHand={order.status === "closed" && !order.closedByInvoicing}
           inventoryEnabled={access.modules.includes("inventory")}
           hasReceivableItems={lines.some((line) => Boolean(line.itemId) && line.remainingMicros > 0)}
           emailDefaults={emailDefaults}
           linkedInvoice={record.relatedInvoices.length === 1 ? { id: record.relatedInvoices[0].id, invoice_number: record.relatedInvoices[0].internal_number } : undefined}
-          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.length > 0 }}
+          invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "debited") }}
         />
       </PageHeader>
       <div className="mb-5">
@@ -322,29 +330,8 @@ export default async function PurchaseOrderViewPage({
           )}
         </section>
 
-        <section className="mt-8 border-t border-border pt-5">
-          <h2 className="text-sm font-semibold">Goods receipts</h2>
-          {record.goodsReceipts.length ? (
-            <div className="mt-3 overflow-x-auto rounded-md border border-border">
-              <table className="data-table min-w-table-sm">
-                <thead><tr><th>Receipt</th><th>Date</th><th>Status</th></tr></thead>
-                <tbody>
-                  {record.goodsReceipts.map((receipt) => (
-                    <tr key={receipt.id}>
-                      <td><Link href={`/b/${businessId}/purchases/goods-receipts/${receipt.id}`} className="tabular font-medium text-primary hover:underline">{receipt.receipt_number}</Link></td>
-                      <td>{formatDate(receipt.date)}</td>
-                      <td><StatusBadge status={receipt.document_status} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="mt-2 text-sm text-muted-foreground">No goods receipts linked yet.</p>
-          )}
-        </section>
+        <LinkedProformas businessId={businessId} side="purchases" rows={listPurchaseProformasFor(businessId, user.id, "order", orderId)} />
       </article>
-      <LinkedProformas businessId={businessId} side="purchases" rows={listPurchaseProformasFor(businessId, user.id, "order", orderId)} />
       </DocumentViewLayout>
     </div>
   );

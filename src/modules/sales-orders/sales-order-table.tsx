@@ -19,6 +19,7 @@ const CONFIG: TradeDocumentTableConfig = {
     { value: "draft", label: "Draft" },
     { value: "active", label: "Active" },
     { value: "completed", label: "Completed" },
+    { value: "superseded", label: "Superseded" },
     { value: "cancelled", label: "Cancelled" },
   ],
   lockedStatuses: ["cancelled", "superseded"],
@@ -52,6 +53,7 @@ export function SalesOrderTable({
     currency_minor_unit: number;
     documentStatus: SalesOrderStatus;
     invoicing_status?: string;
+    invoiced_minor?: number;
     projectIds: string[];
     projectNames: string[];
   }[];
@@ -72,6 +74,7 @@ export function SalesOrderTable({
         currencyMinorUnit: order.currency_minor_unit,
         status: order.documentStatus,
         invoicingStatus: order.invoicing_status,
+        invoicedMinor: order.invoiced_minor,
         projectIds: order.projectIds,
         projectNames: order.projectNames,
       })),

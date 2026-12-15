@@ -20,6 +20,7 @@ const CONFIG: TradeDocumentTableConfig = {
     { value: "sent", label: "Sent" },
     { value: "accepted", label: "Accepted" },
     { value: "rejected", label: "Rejected" },
+    { value: "superseded", label: "Superseded" },
     { value: "cancelled", label: "Cancelled" },
   ],
   lockedStatuses: ["accepted", "rejected", "cancelled", "superseded"],

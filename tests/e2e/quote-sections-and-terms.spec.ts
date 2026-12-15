@@ -142,7 +142,7 @@ test.describe("Quote custom sections and terms & conditions", () => {
     await shot(page, "05-quote-view");
 
     // The PDF downloads.
-    const pdfHref = await page.locator('a:has-text("Download PDF")').first().getAttribute("href");
+    const pdfHref = await page.getByRole("link", { name: "PDF", exact: true }).first().getAttribute("href");
     const pdf = await page.request.get(pdfHref!);
     expect(pdf.status()).toBe(200);
     expect((await pdf.body()).subarray(0, 4).toString()).toBe("%PDF");

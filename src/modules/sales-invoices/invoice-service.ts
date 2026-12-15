@@ -1,6 +1,8 @@
+import { assertQuoteLinkable } from "@/modules/documents/engine/document-sql";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { releaseProformasOfInvoice, SALES_PROFORMA_SIDE } from "@/modules/proformas/proforma-engine";
 import { syncSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
+import { releaseSalesQuoteIfUnused } from "@/modules/documents/engine/order-invoicing";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { randomUUID } from "node:crypto";
@@ -24,7 +26,7 @@ import { allocateNumber, hasDraftReference } from "@/modules/accounting/services
 import { reverseTransaction } from "@/modules/accounting/services/posting-service";
 import { effectiveProjectId, validateProjectReferences } from "@/modules/projects/project-validation";
 import { replaceTaxEntries, reverseTaxEntries } from "@/modules/tax/tax-entry-service";
-import { assertVatDateUnlocked, assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
+import { assertVatDateUnlocked, assertVatSourceUnlocked, assertVoidInSameVatPeriod } from "@/modules/tax/tax-lock-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { saveCustomFieldValuesInTransaction, saveLineCustomFieldValuesInTransaction, getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
 import { invoiceInputSchema, type InvoiceInput } from "./invoice-input";
@@ -832,6 +834,9 @@ export function createInvoice(
   let recordedInvoiceNumber = "";
   const effectiveSalesOrderId = data.salesOrderId || null;
   const effectiveQuoteId = data.quoteId || quoteOfOrder(context.sqlite, effectiveSalesOrderId) || null;
+  if (data.quoteId && data.quoteId !== quoteOfOrder(context.sqlite, effectiveSalesOrderId)) {
+    assertQuoteLinkable(context.sqlite, { table: "sales_quotes", id: data.quoteId, partyColumn: "customer_id", partyId: data.customerId });
+  }
 
   const seller = sellerSnapshot(context.sqlite, getBusinessProfile(businessId, userId));
   const buyer = customerSnapshot(context.sqlite, data.customerId);
@@ -1185,6 +1190,10 @@ export function updateInvoice(
     }
     const effectiveSalesOrderId = data.salesOrderId || ("salesOrderId" in input ? null : current.salesOrderId) || null;
     const effectiveQuoteId = data.quoteId || quoteOfOrder(context.sqlite, effectiveSalesOrderId) || ("quoteId" in input ? null : current.quoteId) || null;
+    // A new quote, or the same quote for a different customer, is checked (not the linked order's own quote).
+    if (data.quoteId && (data.quoteId !== current.quoteId || data.customerId !== current.customerId) && data.quoteId !== quoteOfOrder(context.sqlite, effectiveSalesOrderId)) {
+      assertQuoteLinkable(context.sqlite, { table: "sales_quotes", id: data.quoteId, partyColumn: "customer_id", partyId: data.customerId });
+    }
     if (effectiveSalesOrderId) {
       assertOrderLinkable(context.sqlite, effectiveSalesOrderId, { customerId: data.customerId, currencyCode: rate.currencyCode, keepsLinkOf: [invoiceId, current.replacesInvoiceId] });
     }
@@ -1416,19 +1425,7 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
 
     // The order reopens when what is left no longer covers it.
     syncSalesOrderInvoicing(context.sqlite, invoice.salesOrderId);
-    if (invoice.quoteId) {
-      const remainingCount = context.sqlite.prepare(
-        "SELECT COUNT(*) as c FROM sales_invoices WHERE quote_id = ? AND id != ? AND document_status != 'void'"
-      ).get(invoice.quoteId, invoiceId) as { c: number };
-      const remainingOrders = context.sqlite.prepare(
-        "SELECT COUNT(*) as c FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded')"
-      ).get(invoice.quoteId) as { c: number };
-      if (remainingCount.c === 0 && remainingOrders.c === 0) {
-        context.sqlite.prepare(
-          "UPDATE sales_quotes SET document_status = 'sent' WHERE id = ? AND document_status = 'accepted'"
-        ).run(invoice.quoteId);
-      }
-    }
+    releaseSalesQuoteIfUnused(context.sqlite, invoice.quoteId);
   })();
 
   recordActivity(businessId, {
@@ -1522,6 +1519,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales invoice void");
     assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate);
+    assertVoidInSameVatPeriod(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate, getBusinessTodayIso());
     reverseTransaction(context.sqlite, {
       originalSourceType: "sales_invoice",
       originalSourceId: invoiceId,
@@ -1542,19 +1540,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
     // The order reopens when what is left no longer covers it.
     releaseProformasOfInvoice(context.sqlite, SALES_PROFORMA_SIDE, invoiceId);
     syncSalesOrderInvoicing(context.sqlite, invoice.salesOrderId);
-    if (invoice.quoteId) {
-      const remainingCount = context.sqlite.prepare(
-        "SELECT COUNT(*) as c FROM sales_invoices WHERE quote_id = ? AND id != ? AND document_status != 'void'"
-      ).get(invoice.quoteId, invoiceId) as { c: number };
-      const remainingOrders = context.sqlite.prepare(
-        "SELECT COUNT(*) as c FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded')"
-      ).get(invoice.quoteId) as { c: number };
-      if (remainingCount.c === 0 && remainingOrders.c === 0) {
-        context.sqlite.prepare(
-          "UPDATE sales_quotes SET document_status = 'sent' WHERE id = ? AND document_status = 'accepted'"
-        ).run(invoice.quoteId);
-      }
-    }
+    releaseSalesQuoteIfUnused(context.sqlite, invoice.quoteId);
   }).immediate();
 
   recordActivity(businessId, {

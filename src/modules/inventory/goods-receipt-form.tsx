@@ -241,12 +241,7 @@ export function GoodsReceiptForm({
 
       <section>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold">Items received</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Unit cost updates moving-average valuation; linked PO quantities cannot be exceeded.
-            </p>
-          </div>
+          <h2 className="text-base font-semibold">Items received</h2>
           <div className="flex gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => setShowProjects((value) => !value)}>
               <Columns3 className="size-4" />

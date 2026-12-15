@@ -73,6 +73,14 @@ test("order: saved order applies, new columns slot in after their default neighb
   assert.deepEqual(resolveColumnOrder(defaults, undefined), defaults);
   // Saved before "invoicing" existed: it lands after "status", where it is meant to be.
   assert.deepEqual(resolveColumnOrder(defaults, ["number", "total", "customer", "date", "status"]), ["number", "total", "customer", "date", "status", "invoicing"]);
+  // The order lists' "Invoiced" amount follows the total wherever the user moved it, and shows (no saved choice).
+  const orderList = ["order_number", "customer_name", "date", "total_minor", "invoiced_minor", "documentStatus", "invoicing_status"];
+  assert.deepEqual(
+    resolveColumnOrder(orderList, ["order_number", "documentStatus", "invoicing_status", "customer_name", "date", "total_minor"]),
+    ["order_number", "documentStatus", "invoicing_status", "customer_name", "date", "total_minor", "invoiced_minor"],
+  );
+  const savedBefore = { date: false, $order: ["order_number", "total_minor"] };
+  assert.equal(resolveColumnVisibility(chooserLayoutFor([{ id: "invoiced_minor", header: "Invoiced" }]).entries, savedBefore).invoiced_minor, true);
   // Unknown and duplicate ids are ignored; a new first column goes first.
   assert.deepEqual(resolveColumnOrder(["a", "b", "c"], ["c", "x", "c", "b"]), ["a", "c", "b"]);
 });

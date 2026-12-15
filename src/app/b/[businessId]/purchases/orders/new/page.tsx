@@ -1,16 +1,11 @@
 import { PageHeader } from "@/components/page-header";
-import { randomUUID } from "node:crypto";
-import { plainTextToRichDoc } from "@/modules/document-sections/rich-text";
 import { getTermsSectionOptions } from "@/modules/document-sections/terms-settings-service";
 import { requireModule } from "@/core/permissions/require-module";
 import { getActiveTaxCodes } from "@/modules/accounting/services/tax-code-service";
-import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
-import { itemPriceInput } from "@/modules/currency/conversion";
 import { orderLinesFromQuote } from "@/modules/documents/engine/document-prefill";
 import { getCurrencySettings } from "@/modules/currency/exchange-rate";
 import { PurchaseOrderForm } from "@/modules/purchase-orders/purchase-order-form";
 import { getPurchaseQuote, listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-service";
-import { getSalesOrder } from "@/modules/sales-orders/sales-order-service";
 import { listActiveSuppliers } from "@/modules/suppliers/supplier-service";
 import { listProjectOptions } from "@/modules/projects/project-service";
 import { listInventoryItemOptions } from "@/modules/inventory/inventory-item-service";
@@ -27,7 +22,7 @@ export default async function NewPurchaseOrderPage({
   searchParams,
 }: {
   params: Promise<{ businessId: string }>;
-  searchParams: Promise<{ supplierId?: string; projectId?: string; quoteId?: string; salesOrderId?: string }>;
+  searchParams: Promise<{ supplierId?: string; projectId?: string; quoteId?: string }>;
 }) {
   const { businessId } = await params;
   const query = await searchParams;
@@ -36,7 +31,6 @@ export default async function NewPurchaseOrderPage({
   const formDefaults = getFormDefaults(businessId, user.id, "purchase-order");
 
   const sourceQuote = query.quoteId ? getPurchaseQuote(businessId, user.id, query.quoteId) : null;
-  const sourceSalesOrder = query.salesOrderId ? getSalesOrder(businessId, user.id, query.salesOrderId) : null;
   // Quotes an order can be made from: sent or accepted ones (an accepted quote can take several orders).
   const quotes = listPurchaseQuotes(businessId, user.id, { onlyLatest: true }).filter((quote) => quote.documentStatus === "sent" || quote.documentStatus === "accepted" || quote.id === query.quoteId);
 
@@ -60,7 +54,6 @@ export default async function NewPurchaseOrderPage({
 
   const projectId =
     sourceQuote?.quote.projectId ??
-    sourceSalesOrder?.order.projectId ??
     (projects.some((project) => project.id === query.projectId) ? query.projectId! : "");
 
   const supplierId =
@@ -77,18 +70,6 @@ export default async function NewPurchaseOrderPage({
 
   const lines = sourceQuote?.lines.length
     ? orderLinesFromQuote(sourceQuote.lines, documentCurrency, documentMinorUnit, defaultTax)
-    : sourceSalesOrder?.lines.length
-    ? sourceSalesOrder.lines.map((line) => {
-        const matchingItem = items.find((i) => i.id === line.itemId);
-        return {
-          itemId: line.itemId ?? "",
-          description: line.description,
-          quantity: quantityMicrosToInput(line.quantityMicros),
-          unitPrice: matchingItem ? itemPriceInput(matchingItem.purchasePriceMinor ?? 0, documentMinorUnit) : "0.00",
-          taxCodeId: defaultTax,
-          projectId: line.projectId ?? "",
-        };
-      })
     : [
         {
           itemId: "",
@@ -100,14 +81,8 @@ export default async function NewPurchaseOrderPage({
         },
       ];
 
-  // The supplier's reference: their quotation number from the quote. Our own numbers (the quote, a
-  // back-to-back sales order) are links, never copied here.
+  // The supplier's reference: their quotation number from the quote. Our own quote number is a link, never copied here.
   const reference = sourceQuote?.quote.reference || "";
-
-  // A back-to-back order notes the sales order it was made for.
-  const backToBackNote = sourceSalesOrder?.order.orderNumber
-    ? { id: randomUUID(), sourceId: null, title: "Notes", body: plainTextToRichDoc(`Back-to-back purchase for Sales Order ${sourceSalesOrder.order.orderNumber}`) }
-    : null;
 
   return (
     <div className="page-container">
@@ -122,7 +97,7 @@ export default async function NewPurchaseOrderPage({
       <PurchaseOrderForm
         formExtras={getDocumentFormExtras(businessId, user.id, "purchase-order", null)} termsOptions={termsOptions}
         businessId={businessId}
-        isPrefilled={Boolean(query.quoteId || query.salesOrderId || query.supplierId || query.projectId)}
+        isPrefilled={Boolean(query.quoteId || query.supplierId || query.projectId)}
         suppliers={suppliers.map(({ id, name, defaultCurrencyCode }) => ({ id, name, defaultCurrencyCode }))}
         taxCodes={taxes.map(({ id, name, rateBasisPoints, vatCategory }) => ({ id, name, rateBasisPoints, vatCategory }))}
         projects={projects}
@@ -166,7 +141,7 @@ export default async function NewPurchaseOrderPage({
           reference,
           amountsIncludeTax: sourceQuote ? Boolean(sourceQuote.quote.amountsIncludeTax) : Boolean(formDefaults.amountsIncludeTax),
           ...documentDiscountInputOf(sourceQuote?.quote),
-          ...(sourceQuote ? documentSectionsInputOf(sourceQuote.quote) : { contentSections: [], termsSections: backToBackNote ? [backToBackNote] : [] }),
+          ...(sourceQuote ? documentSectionsInputOf(sourceQuote.quote) : { contentSections: [], termsSections: [] }),
           lines,
         }}
       />

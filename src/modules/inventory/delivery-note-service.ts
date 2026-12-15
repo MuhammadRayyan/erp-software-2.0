@@ -195,6 +195,7 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
     if (data.salesOrderId && !data.salesInvoiceId) {
       const order = sqlite.prepare("SELECT customer_id, document_status FROM sales_orders WHERE id = ?").get(data.salesOrderId) as { customer_id: string; document_status: string } | undefined;
       if (!order || order.customer_id !== data.customerId) throw new Error("The sales order belongs to another customer.");
+      if (order.document_status !== "active" && order.document_status !== "completed") throw new Error(`The sales order is ${order.document_status}: deliver against an active order.`);
     }
     const location = sqlite
       .prepare("SELECT id FROM inventory_locations WHERE id = ? AND is_active = 1")
@@ -216,12 +217,12 @@ const deliveryNoteDocument: StockDocumentConfig<DeliveryNoteData, StoredLine> = 
     grossAmountMinor: 0,
     salesInvoiceLineId: line.salesInvoiceLineId || null,
   }),
-  validateSources(sqlite, data, lines, deliveryId) {
+  validateSources(sqlite, data, lines) {
     validateDeliveryNoteSource(sqlite, {
       customerId: data.customerId,
       salesInvoiceId: data.salesInvoiceId || null,
       lines,
-    }, deliveryId);
+    });
   },
   post: (sqlite, header, lines, replace) => postDelivery(sqlite, header, lines, replace),
   afterVoidMovements(sqlite, delivery) {

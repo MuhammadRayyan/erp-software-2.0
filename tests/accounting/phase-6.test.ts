@@ -17,6 +17,7 @@ const { exportBusinessBackup, importBusinessBackup } = await import("../../src/c
 const { getBusinessAccess, canAccessModule } = await import("../../src/core/permissions/permissions");
 const { calculateTax } = await import("../../src/modules/accounting/calculations/money");
 const { createInvoice, updateInvoice, voidInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
+const { getBusinessTodayIso } = await import("../../src/core/format");
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { savePurchaseInvoice } = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const { saveBankTransaction } = await import("../../src/modules/banking/bank-transaction-service");
@@ -192,10 +193,14 @@ test("Phase 6 UAE VAT working papers and explicit period controls", async (suite
   });
 
   await suite.test("Zero Rated, Exempt and Out-of-Scope remain distinct", () => {
-    createInvoice(businessId, adminId, saleInput("PH6-ZERO", "300.00", codes.zero), "post");
+    const zeroId = createInvoice(businessId, adminId, saleInput("PH6-ZERO", "300.00", codes.zero), "post");
     createInvoice(businessId, adminId, saleInput("PH6-EXEMPT", "400.00", codes.exempt), "post");
     createInvoice(businessId, adminId, saleInput("PH6-OUT-OF-SCOPE", "500.00", codes.outOfScope), "post");
-    const voidedId = createInvoice(businessId, adminId, saleInput("PH6-VOIDED-ZERO", "50.00", codes.zero), "post");
+    // A void reverses VAT today, so it is refused for an invoice in another VAT period (a credit note is the correction)…
+    assert.throws(() => voidInvoice(businessId, adminId, zeroId), /another VAT period/);
+    // …and allowed when the invoice is dated outside any set-up period, like today here.
+    const today = getBusinessTodayIso();
+    const voidedId = createInvoice(businessId, adminId, { ...saleInput("PH6-VOIDED-ZERO", "50.00", codes.zero), invoiceDate: today, taxDate: today, dueDate: today }, "post");
     voidInvoice(businessId, adminId, voidedId);
     const voidedRows = sqlite.prepare("SELECT net_amount_minor FROM tax_entries WHERE source_id = ?").all(voidedId) as { net_amount_minor: number }[];
     assert.equal(voidedRows.reduce((sum, row) => sum + row.net_amount_minor, 0), 0);

@@ -59,7 +59,7 @@ export default async function CustomerStatementPage({
         <div className="flex gap-2 print:hidden">
           <Button permission={"export"} asChild variant="primary">
             <Link href={pdfHref} target="_blank">
-              <FileText className="size-4 mr-1.5" /> Export PDF
+              <FileText className="size-4 mr-1.5" /> PDF
             </Link>
           </Button>
         </div>

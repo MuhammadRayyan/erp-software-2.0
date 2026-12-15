@@ -202,6 +202,76 @@ test("the purchase invoice list shows each bill's order and finds bills by order
   assert.ok(bills.listPurchaseInvoices(businessId, userId, { sort: "orderNumber", dir: "asc" }).length > 0);
 });
 
+test("the order list shows what is billed, with VAT, in the order's currency (posted bills only)", () => {
+  const listed = () => new Map(orders.listPurchaseOrders(businessId, userId).map((row) => [row.id, [row.invoicing_status, row.invoiced_minor] as const]));
+  const noBills = newOrder([{ description: "x", quantity: "1", unitPrice: "100" }]);
+  const draftOrder = newOrder([{ description: "x", quantity: "1", unitPrice: "100" }], {}, "draft");
+
+  // Posted 25% + a draft for the rest + a posted bill then voided: only the posted 25% counts.
+  const mixed = newOrder([{ description: "Mixed", quantity: "1", unitPrice: "1000" }]);
+  billFromOrder(mixed, "percentage", "25");
+  const voided = billFromOrder(mixed, "percentage", "10");
+  bills.voidPurchaseInvoice(businessId, userId, voided);
+  billFromOrder(mixed, "remaining", "", false, "draft");
+
+  // Billed above the order: counts in full.
+  const above = newOrder([{ description: "Above", quantity: "1", unitPrice: "100" }]);
+  billFromOrder(above, "remaining");
+  billFromOrder(above, "amount", "30");
+
+  // A debit note for the bill's full amount takes it out; a partial one leaves it.
+  const debitLine = (price: string) => [{ description: "Returned", quantity: "1", unitPrice: price, expenseAccountId: EXPENSE, taxCodeId: PVAT5, discountType: "none", discountValue: "0" }];
+  const fullDebit = newOrder([{ description: "Cancelled", quantity: "1", unitPrice: "400" }]);
+  const fullDebitBill = billFromOrder(fullDebit, "remaining");
+  debitNotes.saveDebitNote(businessId, userId, { supplierId, purchaseInvoiceId: fullDebitBill, date: today, currencyCode: "AED", lines: debitLine("400") } as never, "post");
+  const partDebit = newOrder([{ description: "Damaged", quantity: "1", unitPrice: "400" }]);
+  const partDebitBill = billFromOrder(partDebit, "remaining");
+  debitNotes.saveDebitNote(businessId, userId, { supplierId, purchaseInvoiceId: partDebitBill, date: today, currencyCode: "AED", lines: debitLine("40") } as never, "post");
+
+  // Reverse charge: self-assessed VAT is not owed to the supplier, so it is not in the billed figure.
+  const reverse = newOrder([{ description: "Imported service", quantity: "1", unitPrice: "1000", taxCodeId: REVERSE }]);
+  billFromOrder(reverse, "percentage", "50");
+
+  let rows = listed();
+  assert.deepEqual(rows.get(noBills), ["not_invoiced", 0]);
+  assert.deepEqual(rows.get(draftOrder), ["not_invoiced", 0], "a draft order has nothing billed (the list shows —)");
+  assert.deepEqual(rows.get(mixed), ["partly_invoiced", 26_250], "250 + 12.50 VAT; the draft and the void bill do not count");
+  assert.deepEqual(rows.get(above), ["invoiced", 13_650], "105 + 31.50: the part above the order counts in full");
+  assert.deepEqual(rows.get(fullDebit), ["not_invoiced", 0], "debited in full: out of the order");
+  assert.deepEqual(rows.get(partDebit), ["invoiced", 42_000], "a partial debit note leaves the billed figure as it was");
+  assert.deepEqual(rows.get(reverse), ["partly_invoiced", 50_000], "half of 1,000, no VAT on top");
+  assert.equal(order(reverse).invoicing.amounts.ordered.total, 100_000);
+  for (const orderId of [mixed, above, partDebit, reverse]) {
+    assert.equal(rows.get(orderId)![1], order(orderId).invoicing.amounts.invoiced.total, "the same figure as the order page");
+  }
+
+  // A bill moved from order A to order B changes both rows.
+  const orderA = newOrder([{ description: "A", quantity: "1", unitPrice: "1000" }]);
+  const orderB = newOrder([{ description: "B", quantity: "1", unitPrice: "1000" }]);
+  const moved = plainBill({ purchaseOrderId: orderA }, "300");
+  rows = listed();
+  assert.deepEqual([rows.get(orderA), rows.get(orderB)], [["partly_invoiced", 31_500], ["not_invoiced", 0]]);
+  bills.savePurchaseInvoice(businessId, userId, {
+    supplierId, supplierInvoiceNumber: bill(moved).invoice.supplierInvoiceNumber, invoiceDate: today, dueDate: today, currencyCode: "AED", purchaseOrderId: orderB,
+    lines: [{ description: "Work", quantity: "1", unitPrice: "300", expenseAccountId: EXPENSE, taxCodeId: PVAT5, discountType: "none", discountValue: "0" }],
+  } as never, "post", moved);
+  rows = listed();
+  assert.deepEqual([rows.get(orderA), rows.get(orderB)], [["not_invoiced", 0], ["partly_invoiced", 31_500]]);
+
+  // A USD order shows its figure in USD (not converted to AED).
+  // (Its own supplier: a party's currency follows its latest document.)
+  const usdSupplier = createSupplier(businessId, userId, { name: "Overseas Steel Inc" } as never) as unknown as string;
+  const usdOrder = newOrder([{ description: "Imported steel", quantity: "1", unitPrice: "1000" }], { supplierId: usdSupplier, currencyCode: "USD", exchangeRateToBase: "3.672500", exchangeRateDate: today, exchangeRateSource: "CBUAE" });
+  assert.equal(order(usdOrder).order.currencyCode, "USD");
+  billFromOrder(usdOrder, "percentage", "40");
+  const usdRow = orders.listPurchaseOrders(businessId, userId).find((row) => row.id === usdOrder)!;
+  assert.deepEqual([usdRow.currency_code, usdRow.invoicing_status, usdRow.invoiced_minor], ["USD", "partly_invoiced", 42_000], "USD 400 + 20 VAT");
+
+  // Pickers skip the billing work: nothing billed is reported.
+  const picker = orders.listPurchaseOrders(businessId, userId, { withInvoicing: false }).find((row) => row.id === mixed)!;
+  assert.deepEqual([picker.invoicing_status, picker.invoiced_minor], ["not_invoiced", 0]);
+});
+
 test("a supplier's quote is ordered in parts: several orders, its quote number carried as the supplier reference", () => {
   const quoteId = id(quotes.savePurchaseQuote(businessId, userId, {
     supplierId, date: today, reference: "GST/Q/2026/114",
@@ -223,7 +293,30 @@ test("a supplier's quote is ordered in parts: several orders, its quote number c
   assert.throws(() => newOrder([{ description: "y", quantity: "1", unitPrice: "1" }], { purchaseQuoteId: cancelledQuote }), /cancelled purchase quote/);
 });
 
-test("goods: a closed order still receives; editing it after a receipt keeps the receipt's lines", () => {
+test("the purchase quote page lists its orders with what each is billed", () => {
+  const quoteId = id(quotes.savePurchaseQuote(businessId, userId, { supplierId, date: today, lines: [poLine({ description: "Lots", quantity: "1", unitPrice: "3000" })] } as never, "issue"));
+  const lot1 = newOrder([{ description: "Lot 1", quantity: "1", unitPrice: "1000" }], { purchaseQuoteId: quoteId });
+  const lot2 = newOrder([{ description: "Lot 2", quantity: "1", unitPrice: "1000" }], { purchaseQuoteId: quoteId });
+  const draftLot = newOrder([{ description: "Lot 3", quantity: "1", unitPrice: "1000" }], { purchaseQuoteId: quoteId }, "draft");
+  const cancelledLot = newOrder([{ description: "Dropped", quantity: "1", unitPrice: "1000" }], { purchaseQuoteId: quoteId });
+  orders.cancelPurchaseOrder(businessId, userId, cancelledLot);
+  billFromOrder(lot1, "remaining");
+  billFromOrder(lot1, "amount", "100"); // above the order
+  billFromOrder(lot2, "percentage", "50", false, "draft");
+  const linked = quotes.getPurchaseQuote(businessId, userId, quoteId)!.linkedOrders;
+  assert.deepEqual(
+    linked.map((o) => [o.id, o.date, o.status, o.invoicing_status, o.total_minor, o.invoiced_minor]),
+    [
+      [lot1, today, "closed", "invoiced", 105_000, 115_500],
+      [lot2, today, "issued", "not_invoiced", 105_000, 0],
+      [draftLot, today, "draft", "not_invoiced", 105_000, 0],
+    ],
+    "oldest first; the cancelled order is left out; the bill above the order counts; a draft bill does not",
+  );
+  assert.equal(linked[0].invoiced_minor, order(lot1).invoicing.amounts.invoiced.total, "the same figure as the order page");
+});
+
+test("goods: a closed order still receives; editing it after a receipt keeps the receipt's lines; no quantity limits", () => {
   const unitId = sqlite.prepare("SELECT id FROM units_of_measure LIMIT 1").pluck().get() as string;
   const itemId = id(saveInventoryItem(businessId, userId, { sku: "STEEL-12", name: "Steel bar 12mm", unitId, salesPrice: "20.00", purchasePrice: "10.00", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
   const otherItem = id(saveInventoryItem(businessId, userId, { sku: "STEEL-16", name: "Steel bar 16mm", unitId, salesPrice: "30.00", purchasePrice: "15.00", salesAccountId: "acct-sales-4000", inventoryAssetAccountId: "acct-inventory-1210", costOfSalesAccountId: "acct-cost-sales-5000", isActive: true } as never));
@@ -231,7 +324,7 @@ test("goods: a closed order still receives; editing it after a receipt keeps the
   const orderId = newOrder([{ itemId, description: "Steel bar 12mm", quantity: "10", unitPrice: "10" }]);
   billFromOrder(orderId, "remaining");
   assert.equal(order(orderId).order.status, "closed", "billed in full before the goods arrived");
-  if (getItemsToReceiveReport) assert.ok(getItemsToReceiveReport(businessId, userId).some((row: { purchase_order_id: string }) => row.purchase_order_id === orderId), "still listed as to receive");
+  if (getItemsToReceiveReport) assert.ok(getItemsToReceiveReport(businessId, userId).some((row: { document_id: string }) => row.document_id === orderId), "still listed as to receive");
   const [line] = goodsReceiptLinesFromSource(businessId, userId, { orderId });
   assert.ok(line, "a closed order's lines can be received");
   saveGoodsReceipt(businessId, userId, { supplierId, purchaseOrderId: orderId, date: today, locationId: location.id, reference: "DN-7781", lines: [{ ...line, quantity: "6" }] } as never, "post");
@@ -244,10 +337,17 @@ test("goods: a closed order still receives; editing it after a receipt keeps the
   // A receipt entered before the edit (naming the old order line) is taken as the same item's line.
   saveGoodsReceipt(businessId, userId, { supplierId, purchaseOrderId: orderId, date: today, locationId: location.id, reference: "DN-7790", lines: [{ ...line, quantity: "2" }] } as never, "post");
   assert.deepEqual(order(orderId).lines.map((l) => l.receivedMicros), [80_000, 0]);
-  assert.throws(() => saveGoodsReceipt(businessId, userId, { supplierId, purchaseOrderId: orderId, date: today, locationId: location.id, lines: [{ ...line, quantity: "3" }] } as never, "post"), /exceeds the remaining/, "still no more than ordered");
-  // Removing an item that was received is refused.
-  assert.throws(() => editOrder(orderId, [{ itemId: otherItem, description: "Steel bar 16mm", quantity: "5", unitPrice: "15" }]), /was received on/);
-  assert.equal(order(orderId).lines.length, 2, "nothing changed");
+  // More than ordered is accepted (as in Manager) and shown as over-received.
+  saveGoodsReceipt(businessId, userId, { supplierId, purchaseOrderId: orderId, date: today, locationId: location.id, lines: [{ ...line, quantity: "3" }] } as never, "post");
+  assert.deepEqual([order(orderId).lines[0].receivedMicros, order(orderId).lines[0].remainingMicros, order(orderId).fulfilment.surplusMicros], [100_000, 0, 10_000]);
+  // Removing an item that was received is allowed now: its receipts stay, counted as over-received.
+  editOrder(orderId, [{ itemId: otherItem, description: "Steel bar 16mm", quantity: "5", unitPrice: "15" }]);
+  const without = order(orderId);
+  assert.deepEqual(without.lines.map((l) => [l.itemId, l.receivedMicros]), [[otherItem, 0]]);
+  assert.equal(without.fulfilment.surplusMicros, 110_000, "all 11 bars received are beyond the order now");
+  assert.equal(without.fulfilment.documents.length, 3, "the receipts still count on the order");
+  const detached = sqlite.prepare("SELECT COUNT(*) FROM goods_receipt_lines grl INNER JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id WHERE gr.purchase_order_id = ? AND grl.purchase_order_line_id IS NULL").pluck().get(orderId);
+  assert.equal(detached, 3, "the removed line's receipt lines are detached, not deleted");
 });
 
 test("reverse charge: an amount including VAT on a self-assessed order is the amount itself", () => {
@@ -291,4 +391,16 @@ test("v76 data fix: our numbers leave purchase references; issued orders already
   assert.deepEqual([order(orderId).order.status, order(orderId).order.closedByInvoicing], ["closed", true]);
   assert.equal(order(partOrder).order.status, "issued", "part billed: stays open");
   assert.deepEqual([order(closedByHand).order.status, order(closedByHand).order.closedByInvoicing], ["closed", false]);
+});
+
+test("a bill debited in full can't come back on a cancelled order (voiding or reducing the debit note)", () => {
+  const orderId = newOrder([{ description: "Valves", quantity: "1", unitPrice: "400" }]);
+  const bill = billFromOrder(orderId, "remaining");
+  const lines = (price: string) => [{ description: "Order cancelled", quantity: "1", unitPrice: price, expenseAccountId: EXPENSE, taxCodeId: PVAT5, discountType: "none", discountValue: "0" }];
+  const note = id(debitNotes.saveDebitNote(businessId, userId, { supplierId, purchaseInvoiceId: bill, date: today, currencyCode: "AED", lines: lines("400") } as never, "post"));
+  assert.equal(order(orderId).order.status, "issued");
+  orders.cancelPurchaseOrder(businessId, userId, orderId);
+  assert.throws(() => debitNotes.voidDebitNote(businessId, userId, note), /would count again on PO-\d+, which has been cancelled/);
+  assert.throws(() => debitNotes.saveDebitNote(businessId, userId, { supplierId, purchaseInvoiceId: bill, date: today, currencyCode: "AED", lines: lines("40") } as never, "post", note), /would count again/);
+  assert.equal(order(orderId).order.status, "cancelled");
 });

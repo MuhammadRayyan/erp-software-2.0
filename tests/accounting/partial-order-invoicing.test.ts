@@ -414,6 +414,129 @@ test("the order list shows each order's invoicing status (posted invoices only)"
   assert.deepEqual([rows.get(none), rows.get(partly), rows.get(full)], ["not_invoiced", "partly_invoiced", "invoiced"]);
 });
 
+test("the order list shows what is invoiced, with VAT, in the order's currency (posted invoices only)", async () => {
+  const creditNotes = await import("../../src/modules/sales-credit-notes/credit-note-service");
+  const listed = () => new Map(orders.listSalesOrders(businessId, userId).map((row) => [row.id, [row.invoicing_status, row.invoiced_minor] as const]));
+  const noInvoices = newOrder([{ description: "x", quantity: "1", unitPrice: "100" }]);
+  const draftOrder = orders.saveSalesOrder(businessId, userId, { customerId, date: today, lines: [orderLine({ description: "x", quantity: "1", unitPrice: "100" })] } as never, "draft");
+
+  // Posted 25% + a draft for the rest + a posted invoice then voided: only the posted 25% counts.
+  const mixed = newOrder([{ description: "Mixed", quantity: "1", unitPrice: "1000" }]);
+  post(convert(mixed, "percentage", "25"));
+  const voided = convert(mixed, "percentage", "10");
+  post(voided);
+  invoices.voidInvoice(businessId, userId, voided);
+  convert(mixed, "remaining");
+
+  // Invoiced above the order: counts in full.
+  const above = newOrder([{ description: "Above", quantity: "1", unitPrice: "100" }]);
+  post(convert(above, "remaining"));
+  post(convert(above, "amount", "30"));
+
+  // A full credit note takes the invoice out; a partial one leaves it.
+  const fullCredit = newOrder([{ description: "Cancelled supply", quantity: "1", unitPrice: "400" }]);
+  const fullCreditInvoice = convert(fullCredit, "remaining");
+  post(fullCreditInvoice);
+  creditNotes.cancelInvoiceWithCreditNote(businessId, userId, fullCreditInvoice);
+  const partCredit = newOrder([{ description: "Discounted", quantity: "1", unitPrice: "400" }]);
+  const partCreditInvoice = convert(partCredit, "remaining");
+  post(partCreditInvoice);
+  creditNotes.saveCreditNote(businessId, userId, {
+    customerId, sourceInvoiceId: partCreditInvoice, date: today, currencyCode: "AED",
+    lines: [{ description: "Discount", quantity: "1", unitPrice: "40", salesAccountId: incomeAccount, taxCodeId: vat5 }],
+  } as never, "post");
+
+  // Re-issued: the void original and its posted replacement are counted once.
+  const reissued = newOrder([{ description: "Re-issued", quantity: "1", unitPrice: "200" }]);
+  const original = convert(reissued, "percentage", "50");
+  post(original);
+  const { newInvoiceId } = reissue.reissueInvoice(businessId, userId, original, "Wrong TRN");
+  post(newInvoiceId);
+
+  let rows = listed();
+  assert.deepEqual(rows.get(noInvoices), ["not_invoiced", 0]);
+  assert.deepEqual(rows.get(draftOrder), ["not_invoiced", 0], "a draft order has nothing invoiced (the list shows —)");
+  assert.deepEqual(rows.get(mixed), ["partly_invoiced", 26_250], "250 + 12.50 VAT; the draft and the void invoice do not count");
+  assert.deepEqual(rows.get(above), ["invoiced", 13_650], "105 + 31.50: the part above the order counts in full");
+  assert.deepEqual(rows.get(fullCredit), ["not_invoiced", 0], "credited in full: out of the order");
+  assert.deepEqual(rows.get(partCredit), ["invoiced", 42_000], "a partial credit note leaves the invoiced figure as it was");
+  assert.deepEqual(rows.get(reissued), ["partly_invoiced", 10_500], "not counted twice");
+  for (const id of [mixed, above, partCredit, reissued]) {
+    assert.equal(rows.get(id)![1], order(id).invoicing.amounts.invoiced.total, "the same figure as the order page");
+  }
+
+  // An invoice moved from order A to order B changes both rows.
+  const orderA = newOrder([{ description: "A", quantity: "1", unitPrice: "1000" }]);
+  const orderB = newOrder([{ description: "B", quantity: "1", unitPrice: "1000" }]);
+  const moved = invoices.createInvoice(businessId, userId, plainInvoice({ salesOrderId: orderA }, [invoiceLine("300", "Advance")]), "post");
+  rows = listed();
+  assert.deepEqual([rows.get(orderA), rows.get(orderB)], [["partly_invoiced", 31_500], ["not_invoiced", 0]]);
+  invoices.updateInvoice(businessId, userId, moved, plainInvoice({ salesOrderId: orderB }, [invoiceLine("300", "Advance")]), "post");
+  rows = listed();
+  assert.deepEqual([rows.get(orderA), rows.get(orderB)], [["not_invoiced", 0], ["partly_invoiced", 31_500]]);
+
+  // A USD order shows its figure in USD (not converted to AED).
+  assert.ok(sqlite.prepare("SELECT 1 FROM currencies WHERE code = 'USD' AND is_active = 1").get(), "the demo data has USD");
+  saveExchangeRate(businessId, userId, { currencyCode: "USD", rateDate: today, rateToBase: "3.672500", source: "CBUAE", sourceReference: "order list" });
+  // (Its own customer: a party's currency follows its latest document.)
+  const usdCustomer = createCustomer(businessId, userId, { name: "Overseas Buyer Inc", isActive: true });
+  const usdOrder = newOrder([{ description: "Export", quantity: "1", unitPrice: "1000" }], { customerId: usdCustomer, currencyCode: "USD", exchangeRateToBase: "3.672500", exchangeRateDate: today, exchangeRateSource: "CBUAE" });
+  assert.equal(order(usdOrder).order.currencyCode, "USD");
+  post(convert(usdOrder, "percentage", "40"));
+  const usdRow = orders.listSalesOrders(businessId, userId).find((r) => r.id === usdOrder)!;
+  assert.deepEqual([usdRow.currency_code, usdRow.invoicing_status, usdRow.invoiced_minor], ["USD", "partly_invoiced", 42_000], "USD 400 + 20 VAT");
+
+  // Pickers skip the invoicing work: nothing invoiced is reported.
+  const picker = orders.listSalesOrders(businessId, userId, { withInvoicing: false }).find((r) => r.id === mixed)!;
+  assert.deepEqual([picker.invoicing_status, picker.invoiced_minor], ["not_invoiced", 0]);
+});
+
+test("the quote page lists its orders with their invoicing, and invoices made straight from it", async () => {
+  const creditNotes = await import("../../src/modules/sales-credit-notes/credit-note-service");
+  const quoteId = quotes.saveSalesQuote(businessId, userId, { customerId, date: today, lines: [orderLine({ description: "Phases", quantity: "1", unitPrice: "3000" })] } as never, "issue");
+  const phase1 = newOrder([{ description: "Phase 1", quantity: "1", unitPrice: "1000" }], { salesQuoteId: quoteId });
+  const phase2 = newOrder([{ description: "Phase 2", quantity: "1", unitPrice: "1000" }], { salesQuoteId: quoteId });
+  const draftPhase = orders.saveSalesOrder(businessId, userId, { customerId, date: today, salesQuoteId: quoteId, lines: [orderLine({ description: "Phase 3", quantity: "1", unitPrice: "1000" })] } as never, "draft");
+  const cancelledPhase = newOrder([{ description: "Dropped", quantity: "1", unitPrice: "1000" }], { salesQuoteId: quoteId });
+  orders.cancelSalesOrder(businessId, userId, cancelledPhase);
+  post(convert(phase1, "percentage", "50"));
+  convert(phase2, "remaining"); // a draft: nothing invoiced yet
+
+  // Straight from the quote: a posted one, a draft, a void one and one credited in full.
+  const direct = invoices.createInvoice(businessId, userId, plainInvoice({ quoteId }, [invoiceLine("200", "Survey")]), "post");
+  const directDraft = invoices.createInvoice(businessId, userId, plainInvoice({ quoteId }, [invoiceLine("50", "Extra")]), "draft");
+  const directVoid = invoices.createInvoice(businessId, userId, plainInvoice({ quoteId }, [invoiceLine("10", "Mistake")]), "post");
+  invoices.voidInvoice(businessId, userId, directVoid);
+  const directCredited = invoices.createInvoice(businessId, userId, plainInvoice({ quoteId }, [invoiceLine("20", "Cancelled")]), "post");
+  creditNotes.cancelInvoiceWithCreditNote(businessId, userId, directCredited);
+
+  const record = quotes.getSalesQuote(businessId, userId, quoteId)!;
+  assert.deepEqual(
+    record.linkedOrders.map((o) => [o.id, o.date, o.document_status, o.invoicing_status, o.total_minor, o.invoiced_minor]),
+    [
+      [phase1, today, "active", "partly_invoiced", 105_000, 52_500],
+      [phase2, today, "active", "not_invoiced", 105_000, 0],
+      [draftPhase, today, "draft", "not_invoiced", 105_000, 0],
+    ],
+    "oldest first; the cancelled order is left out; a draft invoice invoices nothing",
+  );
+  assert.equal(record.linkedOrders[0].invoiced_minor, order(phase1).invoicing.amounts.invoiced.total, "the same figure as the order page");
+  assert.deepEqual(
+    record.directInvoices.map((i) => [i.id, i.document_status, i.payment_status, i.total_minor, i.balance_minor]),
+    [
+      [direct, "posted", "unpaid", 21_000, 21_000],
+      [directDraft, "draft", null, 5_250, null],
+      [directCredited, "posted", "credited", 2_100, 0],
+    ],
+    "not the order's invoices, nor the void one",
+  );
+  assert.ok(record.linkedInvoices.some((i) => i.id === direct) && record.linkedInvoices.length === record.directInvoices.length + 2, "the flow strip still counts every invoice (direct and through orders)");
+
+  // A quote with no orders and no direct invoices has neither.
+  const bare = quotes.saveSalesQuote(businessId, userId, { customerId, date: today, lines: [orderLine({ description: "Bare", quantity: "1", unitPrice: "1" })] } as never, "issue");
+  assert.deepEqual([quotes.getSalesQuote(businessId, userId, bare)!.linkedOrders, quotes.getSalesQuote(businessId, userId, bare)!.directInvoices], [[], []]);
+});
+
 test("the invoice list shows each invoice's order, finds invoices by order number and sorts by it", () => {
   const orderId = newOrder([{ description: "Listed", quantity: "1", unitPrice: "100" }]);
   const orderNumber = order(orderId).order.orderNumber;

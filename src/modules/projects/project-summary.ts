@@ -1,0 +1,61 @@
+/**
+ * The summary cards on a project's overview, in display order. Six show by
+ * default; the rest start hidden and are switched on from "Customize" (one
+ * choice per user for all projects). Sales cards need sales access and
+ * purchase cards purchase access, like the Sales and Purchases tabs; the
+ * ledger cards (Income, Expenses, Profit) need only the projects module.
+ *
+ * Profit-type cards are net of VAT; money owed or paid includes VAT.
+ */
+
+export type ProjectSummaryCard = {
+  id: string;
+  label: string;
+  /** Minor units, base currency. */
+  valueMinor: number;
+  /** Small line under the value. */
+  note: string | null;
+  hidden: boolean;
+};
+
+export type ProjectSummaryFigures = {
+  incomeMinor: number;
+  expensesMinor: number;
+  /** Profit over income (ledger), null without income. */
+  marginPercent: number | null;
+  quotedMinor: number;
+  orderedMinor: number;
+  toInvoiceMinor: number;
+  outstandingMinor: number;
+  collectedMinor: number;
+  advancesMinor: number;
+  committedMinor: number;
+  toPayMinor: number;
+  paidMinor: number;
+};
+
+type Area = "ledger" | "sales" | "purchases";
+
+export function buildProjectSummaryCards(
+  figures: ProjectSummaryFigures,
+  access: { canViewSales: boolean; canViewPurchases: boolean },
+): ProjectSummaryCard[] {
+  const profitMinor = figures.incomeMinor - figures.expensesMinor;
+  const cards: (ProjectSummaryCard & { area: Area })[] = [
+    { id: "income", label: "Income", valueMinor: figures.incomeMinor, note: null, hidden: false, area: "ledger" },
+    { id: "expenses", label: "Expenses", valueMinor: figures.expensesMinor, note: null, hidden: false, area: "ledger" },
+    { id: "profit", label: "Profit", valueMinor: profitMinor, note: figures.marginPercent === null ? null : `${figures.marginPercent.toFixed(1)}% margin`, hidden: false, area: "ledger" },
+    { id: "revised-profit", label: "Revised profit", valueMinor: profitMinor - figures.committedMinor, note: null, hidden: true, area: "purchases" },
+    { id: "quoted", label: "Quoted", valueMinor: figures.quotedMinor, note: null, hidden: true, area: "sales" },
+    { id: "ordered", label: "Ordered", valueMinor: figures.orderedMinor, note: null, hidden: true, area: "sales" },
+    { id: "to-invoice", label: "To invoice", valueMinor: figures.toInvoiceMinor, note: null, hidden: false, area: "sales" },
+    { id: "outstanding", label: "Outstanding", valueMinor: figures.outstandingMinor, note: "incl. VAT", hidden: false, area: "sales" },
+    { id: "collected", label: "Collected", valueMinor: figures.collectedMinor, note: "incl. VAT", hidden: true, area: "sales" },
+    { id: "advances", label: "Advances received", valueMinor: figures.advancesMinor, note: "incl. VAT", hidden: true, area: "sales" },
+    { id: "committed", label: "Committed", valueMinor: figures.committedMinor, note: null, hidden: false, area: "purchases" },
+    { id: "to-pay", label: "To pay", valueMinor: figures.toPayMinor, note: "incl. VAT", hidden: true, area: "purchases" },
+    { id: "paid", label: "Paid", valueMinor: figures.paidMinor, note: "incl. VAT", hidden: true, area: "purchases" },
+  ];
+  const allowed = (area: Area) => area === "ledger" || (area === "sales" ? access.canViewSales : access.canViewPurchases);
+  return cards.flatMap(({ area, ...card }) => (allowed(area) ? [card] : []));
+}

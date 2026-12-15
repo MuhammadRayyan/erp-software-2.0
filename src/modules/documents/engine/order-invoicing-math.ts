@@ -20,6 +20,17 @@ import { priceDocumentLines, type DiscountType } from "@/modules/accounting/calc
 
 export type InvoicingStatus = "not_invoiced" | "partly_invoiced" | "invoiced";
 
+export const INVOICING_STATUSES: readonly InvoicingStatus[] = ["not_invoiced", "partly_invoiced", "invoiced"];
+
+/**
+ * Whether lists show an order's invoicing: only for orders in force (sales:
+ * active, completed; purchases: issued, closed). Drafts, orders awaiting
+ * approval, cancelled and superseded ones show "—".
+ */
+export function showsOrderInvoicing(orderStatus: string) {
+  return orderStatus === "active" || orderStatus === "completed" || orderStatus === "issued" || orderStatus === "closed";
+}
+
 /** Quantities are stored to 4 decimals: 10,000 = one unit. */
 const QUANTITY_UNIT = 10_000;
 /** VAT rounding of new documents (per category), as the line calculator uses. */

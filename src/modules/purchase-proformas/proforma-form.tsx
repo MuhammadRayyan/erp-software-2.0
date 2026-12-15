@@ -68,7 +68,7 @@ export function PurchaseProformaForm({
         afterParty: (slot) => (
           <ProformaLinkFields slot={slot} orders={orders} quotes={quotes} orderField="purchaseOrderId" quoteField="purchaseQuoteId" orderLabel="Purchase order" quoteLabel="Purchase quote" partyField="supplierId" />
         ),
-        header: (slot) => <ProformaRequestFields slot={slot} />,
+        pricing: (slot) => <ProformaRequestFields slot={slot} />,
         afterTotals: (slot) => <ProformaRequestSummary slot={slot} />,
       }}
       onSave={(values, intent) => savePurchaseProformaAction(businessId, proformaId ?? null, values, intent)}

@@ -3,6 +3,7 @@ import { validIsoDate } from "@/core/dates";
 import type { ProjectStatus } from "./project-input";
 import { convertToBase } from "@/modules/currency/conversion";
 import { listProjectCustomers } from "./project-service";
+import { projectAdvancesMinor, projectInvoiceFigures, projectOrderBacklogMinor, sumProjectInvoiceShares } from "./project-figures";
 
 export type ProjectDocumentRow = {
   id: string;
@@ -117,54 +118,6 @@ function normalizeDocuments(rows: Record<string, string | number>[], baseMinorUn
   }));
 }
 
-function attributableReceipts(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], projectId: string) {
-  return sqlite.prepare(`
-    WITH invoice_projects AS (
-      SELECT i.id,
-        COUNT(DISTINCT COALESCE(l.project_id, i.project_id)) AS project_count,
-        MAX(COALESCE(l.project_id, i.project_id)) AS project_id,
-        SUM(CASE WHEN COALESCE(l.project_id, i.project_id) IS NULL THEN 1 ELSE 0 END) AS unassigned_count
-      FROM sales_invoices i
-      INNER JOIN sales_invoice_lines l ON l.invoice_id = i.id
-      GROUP BY i.id
-    )
-    SELECT r.id, r.receipt_number AS number, r.date, r.base_amount_minor AS amount_minor,
-      ra.base_carrying_amount_released AS allocated_minor, i.id AS invoice_id, i.invoice_number
-    FROM receipt_allocations ra
-    INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
-    INNER JOIN sales_invoices i ON i.id = ra.sales_invoice_id
-    INNER JOIN invoice_projects ip ON ip.id = i.id AND ip.project_count = 1 AND ip.unassigned_count = 0 AND ip.project_id = ?
-    ORDER BY r.date DESC, r.created_at DESC
-  `).all(projectId) as {
-    id: string; number: string; date: string; amount_minor: number; allocated_minor: number;
-    invoice_id: string; invoice_number: string;
-  }[];
-}
-
-function attributablePayments(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], projectId: string) {
-  return sqlite.prepare(`
-    WITH invoice_projects AS (
-      SELECT i.id,
-        COUNT(DISTINCT COALESCE(l.project_id, i.project_id)) AS project_count,
-        MAX(COALESCE(l.project_id, i.project_id)) AS project_id,
-        SUM(CASE WHEN COALESCE(l.project_id, i.project_id) IS NULL THEN 1 ELSE 0 END) AS unassigned_count
-      FROM purchase_invoices i
-      INNER JOIN purchase_invoice_lines l ON l.purchase_invoice_id = i.id
-      GROUP BY i.id
-    )
-    SELECT p.id, p.payment_number AS number, p.date, p.base_amount_minor AS amount_minor,
-      pa.base_carrying_amount_released AS allocated_minor, i.id AS invoice_id, i.internal_number AS invoice_number
-    FROM supplier_payment_allocations pa
-    INNER JOIN supplier_payments p ON p.id = pa.payment_id AND p.document_status = 'posted'
-    INNER JOIN purchase_invoices i ON i.id = pa.purchase_invoice_id
-    INNER JOIN invoice_projects ip ON ip.id = i.id AND ip.project_count = 1 AND ip.unassigned_count = 0 AND ip.project_id = ?
-    ORDER BY p.date DESC, p.created_at DESC
-  `).all(projectId) as {
-    id: string; number: string; date: string; amount_minor: number; allocated_minor: number;
-    invoice_id: string; invoice_number: string;
-  }[];
-}
-
 export function getProjectOperationalView(businessId: string, userId: string, projectId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const baseMinorUnit = (sqlite.prepare(`SELECT c.minor_unit FROM currencies c INNER JOIN business_currency_settings bcs ON bcs.base_currency_code = c.code WHERE bcs.id = 'default'`).get() as { minor_unit: number }).minor_unit;
@@ -175,31 +128,13 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
   const notes = normalizeDocuments(creditNotes(sqlite, projectId), baseMinorUnit);
   const orders = normalizeDocuments(purchaseOrders(sqlite, projectId), baseMinorUnit);
   const bills = normalizeDocuments(purchaseInvoices(sqlite, projectId), baseMinorUnit);
-  const receipts = attributableReceipts(sqlite, projectId);
-  const payments = attributablePayments(sqlite, projectId);
-  const postedInvoices = invoices.filter((row) => row.status === "posted");
-  const postedBills = bills.filter((row) => row.status === "posted");
-  // Committed = issued purchase orders (drafts and cancelled ones commit nothing).
-  const nonCancelledOrders = orders.filter((row) => row.status !== "cancelled" && row.status !== "draft");
-
-  const outstanding = sqlite.prepare(`
-    WITH invoice_projects AS (
-      SELECT i.id,
-        COUNT(DISTINCT COALESCE(l.project_id, i.project_id)) AS project_count,
-        MAX(COALESCE(l.project_id, i.project_id)) AS project_id,
-        SUM(CASE WHEN COALESCE(l.project_id, i.project_id) IS NULL THEN 1 ELSE 0 END) AS unassigned_count
-      FROM sales_invoices i
-      INNER JOIN sales_invoice_lines l ON l.invoice_id = i.id
-      WHERE i.document_status = 'posted'
-      GROUP BY i.id
-    )
-    SELECT COALESCE(SUM(MAX(0, i.base_total_minor
-      - COALESCE((SELECT SUM(ra.base_carrying_amount_released) FROM receipt_allocations ra INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted' WHERE ra.sales_invoice_id = i.id), 0)
-      - COALESCE((SELECT SUM(ca.base_carrying_amount_released) FROM sales_credit_note_allocations ca INNER JOIN sales_credit_notes n ON n.id = ca.credit_note_id AND n.document_status = 'posted' WHERE ca.sales_invoice_id = i.id), 0)
-    )), 0) AS amount_minor
-    FROM sales_invoices i
-    INNER JOIN invoice_projects ip ON ip.id = i.id AND ip.project_count = 1 AND ip.unassigned_count = 0 AND ip.project_id = ?
-  `).get(projectId) as { amount_minor: number };
+  // Each project's share of the invoices and bills it is on (shared with the Clients tab).
+  const salesFigures = projectInvoiceFigures(sqlite, projectId, "sales");
+  const purchaseFigures = projectInvoiceFigures(sqlite, projectId, "purchases");
+  const receipts = salesFigures.settlements;
+  const payments = purchaseFigures.settlements;
+  const salesTotals = sumProjectInvoiceShares(salesFigures.invoices);
+  const purchaseTotals = sumProjectInvoiceShares(purchaseFigures.invoices);
 
   const projectNotes = sqlite.prepare(`SELECT id, body, created_by, created_at, updated_at FROM project_notes WHERE project_id = ? ORDER BY created_at DESC`).all(projectId) as {
     id: string; body: string; created_by: string; created_at: string; updated_at: string | null;
@@ -219,7 +154,7 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
     ...projectNotes.map((row) => ({ id: `note-${row.id}`, at: row.created_at, label: "Project note added", amountMinor: null, href: null })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
 
-  const projectCustomers = listProjectCustomers(businessId, userId, projectId);
+  const projectCustomers = listProjectCustomers(businessId, userId, projectId, salesFigures);
 
   return {
     projectCustomers,
@@ -240,12 +175,15 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
       // A quote being revised counts again once its new revision is sent.
       quotedMinor: salesQuotes.filter((row) => row.status === "sent" || row.status === "accepted").reduce((sum, row) => sum + row.netMinor, 0),
       orderedMinor: salesOrders.filter((row) => row.status === "active" || row.status === "completed").reduce((sum, row) => sum + row.netMinor, 0),
-      invoicedMinor: postedInvoices.reduce((sum, row) => sum + row.netMinor, 0),
-      collectedMinor: receipts.reduce((sum, row) => sum + row.allocated_minor, 0),
-      outstandingMinor: outstanding.amount_minor,
-      committedMinor: nonCancelledOrders.reduce((sum, row) => sum + row.netMinor, 0),
-      purchasedMinor: postedBills.reduce((sum, row) => sum + row.netMinor, 0),
-      paidMinor: payments.reduce((sum, row) => sum + row.allocated_minor, 0),
+      // Left to invoice on the sales orders, net (draft invoices held back).
+      toInvoiceMinor: projectOrderBacklogMinor(sqlite, projectId, "sales", baseMinorUnit),
+      collectedMinor: salesTotals.settledMinor,
+      outstandingMinor: salesTotals.openMinor,
+      advancesMinor: projectAdvancesMinor(sqlite, projectId, baseMinorUnit),
+      // Committed = what is not billed yet on issued purchase orders, net.
+      committedMinor: projectOrderBacklogMinor(sqlite, projectId, "purchases", baseMinorUnit),
+      toPayMinor: purchaseTotals.openMinor,
+      paidMinor: purchaseTotals.settledMinor,
     },
   };
 }
@@ -253,7 +191,7 @@ export function getProjectOperationalView(businessId: string, userId: string, pr
 export function getProjectProfitability(
   businessId: string,
   userId: string,
-  filters: { dateFrom?: string; dateTo?: string; status?: string; customerId?: string },
+  filters: { dateFrom?: string; dateTo?: string; status?: string; customerId?: string; projectId?: string },
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const conditions = ["je.status = 'posted'", "a.type IN ('income', 'expense')"];
@@ -264,6 +202,7 @@ export function getProjectProfitability(
   if (dateTo) { conditions.push("je.date <= ?"); values.push(dateTo); }
   const outerConditions: string[] = [];
   if (filters.status && ["draft", "active", "on_hold", "completed", "cancelled"].includes(filters.status)) { outerConditions.push("p.status = ?"); values.push(filters.status); }
+  if (filters.projectId) { outerConditions.push("p.id = ?"); values.push(filters.projectId); }
   if (filters.customerId) {
     outerConditions.push("(p.customer_id = ? OR EXISTS (SELECT 1 FROM project_customers pc WHERE pc.project_id = p.id AND pc.customer_id = ?))");
     values.push(filters.customerId, filters.customerId);

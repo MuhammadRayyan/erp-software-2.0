@@ -21,11 +21,13 @@ export class ProformaRequestError extends Error {}
 
 /** The amounts asked for, in minor units; throws a {@link ProformaRequestError} the person can act on. */
 export function proformaRequestAmounts(
-  document: { subtotalMinor: number; taxMinor: number; totalMinor: number },
+  document: { subtotalMinor: number; totalMinor: number },
   request: ProformaRequest,
   minorUnit: number,
 ): ProformaRequestAmounts {
-  const { subtotalMinor, taxMinor, totalMinor } = document;
+  const { subtotalMinor, totalMinor } = document;
+  // VAT is what the document adds to its net: self-assessed reverse-charge VAT is not asked for.
+  const taxMinor = totalMinor - subtotalMinor;
   if (request.mode === "full") return { subtotalMinor, taxMinor, totalMinor };
   const number = parsePositiveNumber(request.value);
   // VAT on a share of the value before VAT, in proportion.

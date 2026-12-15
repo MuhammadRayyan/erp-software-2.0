@@ -69,6 +69,8 @@ export interface DocumentPricingOptionsProps<TFieldValues extends FieldValues = 
   showDocumentDiscount?: boolean;
   /** The document's currency (a compact DocumentCurrencyFields), first in the box. */
   currency?: React.ReactNode;
+  /** The document's own pricing fields, last in the box (after the discount on total). */
+  extra?: React.ReactNode;
   className?: string;
 }
 
@@ -84,6 +86,7 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
   showAmountsIncludeTaxToggle = false,
   showDocumentDiscount = false,
   currency,
+  extra,
   className,
 }: DocumentPricingOptionsProps<TFieldValues>) {
   const formControl = control as unknown as Control<FieldValues> | undefined;
@@ -108,6 +111,7 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
         />
       ) : null}
       {showDocumentDiscount && formControl ? <DocumentDiscountField control={formControl} /> : null}
+      {extra}
     </div>
   );
 }

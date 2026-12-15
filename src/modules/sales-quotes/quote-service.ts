@@ -4,7 +4,10 @@ import { salesQuoteLines, salesQuotes, customers } from "@/core/db/business-sche
 import { salesQuoteInputSchema, type SalesQuoteInput } from "./quote-input";
 
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
-import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
+import { NOT_INVOICED, listSalesOrderInvoicing } from "@/modules/sales-orders/order-invoicing";
+import { firstLiveInvoice, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
+import { listRelatedSalesInvoices } from "@/modules/sales-invoices/related-invoices";
+import { buildDocumentListWhere, decoratePricedLine, firstReference, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import {
   cancelTradeDocument,
   closeTradeDocument,
@@ -51,11 +54,16 @@ export const salesQuoteDocument: TradeDocumentConfig = {
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Accepted / closed", revisionSource: "quote", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "sales_quotes", lineTable: "sales_quote_lines", headerIdColumn: "id", lineHeaderIdColumn: "quote_id", documentNumberColumn: "quote_number" },
   newRevisionFamily: true,
+  followers: [{ table: "sales_proformas", column: "sales_quote_id", numberColumn: "proforma_number", label: "pro forma" }],
+  referencedBy: (sqlite, quoteId) => firstReference(sqlite, quoteId, [
+    { table: "sales_orders", column: "sales_quote_id", numberColumn: "order_number", label: "order" },
+    { table: "sales_invoices", column: "quote_id", numberColumn: "invoice_number", label: "invoice" },
+  ]),
   liveDownstream(sqlite, quoteId) {
     const order = sqlite.prepare("SELECT order_number FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') LIMIT 1").get(quoteId) as { order_number: string } | undefined;
     if (order) return `order ${order.order_number}`;
-    const invoice = sqlite.prepare("SELECT invoice_number FROM sales_invoices WHERE quote_id = ? AND document_status <> 'void' LIMIT 1").get(quoteId) as { invoice_number: string } | undefined;
-    return invoice ? `invoice ${invoice.invoice_number}` : null;
+    const invoice = firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId);
+    return invoice ? `invoice ${invoice}` : null;
   },
 };
 
@@ -96,9 +104,14 @@ export function getSalesQuote(businessId: string, userId: string, quoteId: strin
   if (!header) return null;
   const lines = context.db.select().from(salesQuoteLines).where(eq(salesQuoteLines.quoteId, quoteId)).orderBy(asc(salesQuoteLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
-  const linkedOrders = context.sqlite
-    .prepare("SELECT id, order_number, document_status, total_minor, currency_code FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') ORDER BY created_at")
-    .all(quoteId) as { id: string; order_number: string; document_status: string; total_minor: number; currency_code: string }[];
+  const orders = context.sqlite
+    .prepare("SELECT id, order_number, order_date AS date, document_status, total_minor, currency_code FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded') ORDER BY created_at")
+    .all(quoteId) as { id: string; order_number: string; date: string; document_status: string; total_minor: number; currency_code: string }[];
+  const invoicing = listSalesOrderInvoicing(context.sqlite, orders.map((order) => order.id));
+  const linkedOrders = orders.map((order) => {
+    const summary = invoicing.get(order.id) ?? NOT_INVOICED;
+    return { ...order, invoicing_status: summary.status, invoiced_minor: summary.invoicedTotalMinor };
+  });
   // Invoices made from this quote directly or through one of its orders.
   const linkedInvoices = context.sqlite
     .prepare(
@@ -115,6 +128,8 @@ export function getSalesQuote(businessId: string, userId: string, quoteId: strin
     lines: lines.map((line) => decoratePricedLine(line, lookups, { headerProjectId: header.quote.projectId, customFields })),
     linkedOrders,
     linkedInvoices,
+    /** Invoices made straight from the quote, without an order (the quote page's "Related invoices"). */
+    directInvoices: listRelatedSalesInvoices(context.sqlite, { directFromQuoteId: quoteId }),
   };
 }
 

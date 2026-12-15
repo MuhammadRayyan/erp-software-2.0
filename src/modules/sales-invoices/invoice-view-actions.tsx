@@ -26,7 +26,6 @@ export function InvoiceViewActions({
   invoiceNumber,
   documentStatus,
   balanceMinor,
-  totalMinor,
   hasDeliveryNotes,
   journalEntryId,
   reversalJournalEntryId,
@@ -37,13 +36,13 @@ export function InvoiceViewActions({
   hasCredits = false,
   eInvoiceLock = null,
   reissuePlan = null,
+  voidable = false,
 }: {
   businessId: string;
   invoiceId: string;
   invoiceNumber: string;
   documentStatus: DocumentStatus;
   balanceMinor: number;
-  totalMinor?: number;
   hasDeliveryNotes?: boolean;
   journalEntryId: string | null;
   reversalJournalEntryId?: string | null;
@@ -57,6 +56,8 @@ export function InvoiceViewActions({
   eInvoiceLock?: string | null;
   /** How Re-issue would cancel this posted invoice; null or blocked hides it. */
   reissuePlan?: ReissuePlan | null;
+  /** The server would accept a void (nothing paid or credited, no delivery notes, e-invoice, period or VAT lock). */
+  voidable?: boolean;
 }) {
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
@@ -78,11 +79,14 @@ export function InvoiceViewActions({
   const [reissueReason, setReissueReason] = useState("");
   const canReceive = documentStatus === "posted" && balanceMinor > 0;
   const canEdit = documentStatus !== "void" && documentStatus !== "pending_approval" && !hasDeliveryNotes && !eInvoiceLock;
-  const canVoid = documentStatus === "posted" && (totalMinor === undefined || balanceMinor === totalMinor) && !eInvoiceLock;
+  const canDelete = useActionPermission("delete");
+  const canVoid = documentStatus === "posted" && voidable && canDelete;
   const showCreditNote = documentStatus === "posted" && canCreate;
   // A full credit note (reason DL8.61.1.A) is the correction for an issued invoice;
   // offered only while nothing has been credited yet.
-  const showCancel = documentStatus === "posted" && canPost && !hasCredits;
+  // One way to cancel at a time: Void while it is still allowed (an invoice the customer never
+  // received), otherwise a full credit note.
+  const showCancel = documentStatus === "posted" && canPost && !hasCredits && !canVoid;
   // Re-issue: rare (e.g. rejected on the customer's portal), so it lives in More.
   const showReissue = documentStatus === "posted" && canCreate && reissuePlan !== null && reissuePlan.method !== "blocked";
   const showPost = documentStatus === "draft" && (mustSubmitForApproval ? canEditPerm : canPost);
@@ -129,7 +133,7 @@ export function InvoiceViewActions({
         }}
         onVoid={canVoid ? {
           label: "Void",
-          description: "The invoice is kept and its amounts are reversed. An invoice with payments against it cannot be voided.",
+          description: "Only for an invoice the customer never received; otherwise create a credit note. The invoice is kept and its amounts are reversed.",
           action: async () => {
             const result = await voidInvoiceAction(businessId, invoiceId);
             if (result.error) throw new Error(result.error);

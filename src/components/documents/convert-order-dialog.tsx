@@ -139,7 +139,8 @@ export function ConvertOrderDialog({
       <DialogContent className="max-w-xl">
         <DialogTitle>{triggerLabel}</DialogTitle>
         <form onSubmit={submit} className="mt-4 space-y-4">
-          {error && <FormError message={error} />}
+          {/* The live check below already says what is wrong with the input: shown once. */}
+          {error && error !== shown?.error && <FormError message={error} />}
           <SegmentedControl
             ariaLabel="How much to invoice"
             size="md"

@@ -143,6 +143,38 @@ export function decoratePricedLine<Line extends PricedLine, AccountKey extends s
 }
 
 /**
+ * A new link to a quote (from an order or an invoice): the party's own
+ * quote, its current revision, not cancelled or rejected. Returns its status.
+ */
+export function assertQuoteLinkable(
+  sqlite: Database.Database,
+  quote: { table: "sales_quotes" | "purchase_quotes"; id: string; partyColumn: "customer_id" | "supplier_id"; partyId: string },
+) {
+  const row = sqlite
+    .prepare(`SELECT quote_number, document_status, ${quote.partyColumn} AS party_id, is_latest_revision FROM ${quote.table} WHERE id = ?`)
+    .get(quote.id) as { quote_number: string; document_status: string; party_id: string; is_latest_revision: number | null } | undefined;
+  if (!row) throw new Error("Quote not found.");
+  if (row.party_id !== quote.partyId) throw new Error(`Quote ${row.quote_number} is for another ${quote.partyColumn === "customer_id" ? "customer" : "supplier"}.`);
+  if (row.document_status === "superseded" || (row.is_latest_revision !== null && Number(row.is_latest_revision) !== 1)) {
+    throw new Error(`Quote ${row.quote_number} has been replaced by a newer revision.`);
+  }
+  if (row.document_status === "cancelled" || row.document_status === "rejected") throw new Error(`Quote ${row.quote_number} is ${row.document_status}.`);
+  return row.document_status;
+}
+
+/** A table whose rows point at a document: "<label> <number>" names the first one. */
+export type DocumentReference = { table: string; column: string; numberColumn: string; label: string };
+
+/** The first row of these tables pointing at a document, e.g. "invoice INV-0004", or null. */
+export function firstReference(sqlite: Database.Database, documentId: string, references: readonly DocumentReference[]): string | null {
+  for (const reference of references) {
+    const row = sqlite.prepare(`SELECT ${reference.numberColumn} AS number FROM ${reference.table} WHERE ${reference.column} = ? LIMIT 1`).get(documentId) as { number: string } | undefined;
+    if (row) return `${reference.label} ${row.number}`;
+  }
+  return null;
+}
+
+/**
  * Activity logging never blocks a committed document change; failures are
  * reported as `[ActivityLog] <entity> <operation> failed:`.
  */

@@ -1,22 +1,27 @@
+import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { salesOrderLines, salesOrders, customers } from "@/core/db/business-schema";
 import { salesOrderInputSchema, type SalesOrderInput } from "./sales-order-input";
 import { getCustomFieldValuesForEntities } from "@/modules/custom-fields/custom-field-service";
-import { createInvoice, derivePaymentStatus, type DocumentStatus } from "@/modules/sales-invoices/invoice-service";
-import { getOrderInvoicing, listOrderInvoicingStatuses, orderInvoiceLinesInput, resyncSalesOrderAfterEdit, type OrderInvoiceChoice } from "./order-invoicing";
+import { createInvoice } from "@/modules/sales-invoices/invoice-service";
+import { listRelatedSalesInvoices } from "@/modules/sales-invoices/related-invoices";
+import { NOT_INVOICED, getOrderInvoicing, listSalesOrderInvoicing, orderInvoiceLinesInput, resyncSalesOrderAfterEdit, type OrderInvoiceChoice } from "./order-invoicing";
+import { firstLiveInvoice, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
+import { getOrderFulfilment, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { defaultInvoiceLineAccountId, documentCurrencyMinorUnit, withLineAccount } from "@/modules/documents/engine/document-input-helpers";
 import { getFormDefaults } from "@/modules/form-defaults/form-defaults-service";
 import { documentSectionsInputOf } from "@/modules/document-sections/sections";
 import { getBusinessTodayIso } from "@/core/format";
 import { addDaysIso } from "@/core/dates";
-import { buildDocumentListWhere, decoratePricedLine, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
+import { buildDocumentListWhere, decoratePricedLine, firstReference, loadLineLookups, withProjectNames } from "@/modules/documents/engine/document-sql";
 import {
   cancelTradeDocument,
   closeTradeDocument,
   createTradeDocumentRevision,
   makeTradeDocumentRevisionCurrent,
   deleteTradeDocument,
+  reopenTradeDocument,
   issueTradeDocument,
   listTradeDocumentRevisions,
   saveTradeDocument,
@@ -64,13 +69,21 @@ export const salesOrderDocument: TradeDocumentConfig = {
     linkFromReference: false,
     // A customer can order a quote in parts (separate LPOs per phase or site).
     allowSeveral: true,
+    keptBy: (sqlite, quoteId) => firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "quote_id", quoteId, true),
   },
   // A completed order can still be edited (extra work); its status follows its invoices again after the save.
   editClosed: true,
   afterSave: (sqlite, orderId) => resyncSalesOrderAfterEdit(sqlite, orderId),
+  reopenable: true,
+  followers: [{ table: "sales_proformas", column: "sales_order_id", numberColumn: "proforma_number", label: "pro forma" }],
+  referencedBy: (sqlite, orderId) => firstReference(sqlite, orderId, [
+    { table: "sales_invoices", column: "sales_order_id", numberColumn: "invoice_number", label: "invoice" },
+    { table: "delivery_notes", column: "sales_order_id", numberColumn: "delivery_number", label: "delivery note" },
+  ]),
   liveDownstream(sqlite, orderId) {
-    const invoice = sqlite.prepare("SELECT invoice_number FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void' LIMIT 1").get(orderId) as { invoice_number: string } | undefined;
-    if (invoice) return `invoice ${invoice.invoice_number}`;
+    // An invoice credited in full no longer counts (the order is open again), so it doesn't hold the order either.
+    const invoice = firstLiveInvoice(sqlite, SALES_ORDER_SIDE, "sales_order_id", orderId);
+    if (invoice) return `invoice ${invoice}`;
     // Delivery notes made from the order itself are linked to it; a revision would lose them (and their quantities).
     const delivery = sqlite.prepare("SELECT delivery_number FROM delivery_notes WHERE sales_order_id = ? AND document_status <> 'void' LIMIT 1").get(orderId) as { delivery_number: string } | undefined;
     return delivery ? `delivery note ${delivery.delivery_number}` : null;
@@ -100,8 +113,11 @@ export function listSalesOrders(
       created_by: string; created_at: string; updated_at: string;
       invoice_count: number; project_id: string | null; project_ids: string | null;
     }[];
-  const statuses = filters?.withInvoicing === false ? new Map() : listOrderInvoicingStatuses(sqlite, rows.filter((row) => row.invoice_count > 0).map((row) => row.id));
-  return withProjectNames(sqlite, rows.map((row) => ({ ...row, invoicing_status: statuses.get(row.id) ?? ("not_invoiced" as const) })));
+  const invoicing = filters?.withInvoicing === false ? new Map<string, typeof NOT_INVOICED>() : listSalesOrderInvoicing(sqlite, rows.filter((row) => row.invoice_count > 0).map((row) => row.id));
+  return withProjectNames(sqlite, rows.map((row) => {
+    const summary = invoicing.get(row.id) ?? NOT_INVOICED;
+    return { ...row, invoicing_status: summary.status, invoiced_minor: summary.invoicedTotalMinor };
+  }));
 }
 
 export function getSalesOrder(businessId: string, userId: string, orderId: string) {
@@ -111,35 +127,9 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
   if (!header) return null;
   const lines = context.db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, orderId)).orderBy(asc(salesOrderLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
-  const relatedInvoices = context.sqlite.prepare(`SELECT si.id, si.invoice_number, si.invoice_date, si.due_date, si.document_status,
-      si.subtotal_minor, si.total_minor, si.currency_code,
-      COALESCE((SELECT SUM(ra.amount_minor) FROM receipt_allocations ra
-        INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted' WHERE ra.sales_invoice_id = si.id), 0) AS paid_minor,
-      COALESCE((SELECT SUM(a.amount_minor) FROM sales_credit_note_allocations a
-        INNER JOIN sales_credit_notes cn ON cn.id = a.credit_note_id AND cn.document_status = 'posted' WHERE a.sales_invoice_id = si.id), 0) AS credited_minor,
-      COALESCE((SELECT SUM(cn.total_minor) FROM sales_credit_notes cn WHERE cn.source_invoice_id = si.id AND cn.document_status = 'posted'), 0) AS credit_noted_minor
-    FROM sales_invoices si WHERE si.sales_order_id = ? AND si.document_status <> 'void'
-    ORDER BY si.invoice_date, si.created_at`).all(orderId) as {
-      id: string; invoice_number: string; invoice_date: string; due_date: string; document_status: DocumentStatus;
-      subtotal_minor: number; total_minor: number; currency_code: string; paid_minor: number; credited_minor: number; credit_noted_minor: number;
-    }[];
-  const goodsReceipts = [] as { id: string; receipt_number: string; date: string; document_status: string }[];
-  // Delivered: posted delivery notes made from this order's invoices, or from the order itself.
-  const deliveredRows = context.sqlite.prepare(
-    `SELECT dnl.item_id, SUM(dnl.quantity_micros) AS delivered_micros
-     FROM delivery_note_lines dnl
-     INNER JOIN delivery_notes dn ON dn.id = dnl.delivery_note_id AND dn.document_status = 'posted'
-     WHERE dn.sales_invoice_id IN (SELECT id FROM sales_invoices WHERE sales_order_id = ? AND document_status <> 'void')
-        OR (dn.sales_invoice_id IS NULL AND dn.sales_order_id = ?)
-     GROUP BY dnl.item_id`
-  ).all(orderId, orderId) as { item_id: string; delivered_micros: number }[];
-  const deliveredPool = new Map(deliveredRows.map((row) => [row.item_id, row.delivered_micros]));
-  const deliveredFor = (itemId: string | null, quantityMicros: number) => {
-    if (!itemId) return 0;
-    const delivered = Math.min(Math.max(0, quantityMicros), deliveredPool.get(itemId) ?? 0);
-    deliveredPool.set(itemId, (deliveredPool.get(itemId) ?? 0) - delivered);
-    return delivered;
-  };
+  const relatedInvoices = listRelatedSalesInvoices(context.sqlite, { orderId });
+  // Delivered: posted delivery notes made from the order or its invoices (one rule with purchase orders).
+  const fulfilment = getOrderFulfilment(context.sqlite, SALES_FULFILMENT, orderId);
   const linkedQuote = header.order.salesQuoteId
     ? (context.sqlite.prepare("SELECT id, quote_number, document_status FROM sales_quotes WHERE id = ?").get(header.order.salesQuoteId) as { id: string; quote_number: string; document_status: string } | undefined)
     : undefined;
@@ -149,25 +139,18 @@ export function getSalesOrder(businessId: string, userId: string, orderId: strin
     project: header.order.projectId ? lookups.projectById.get(header.order.projectId) ?? null : null,
     // "received" is the delivered quantity: the fields keep the order-line shape shared with purchase orders.
     lines: lines.map((line) => {
-      const receivedMicros = deliveredFor(line.itemId, line.quantityMicros);
+      const receivedMicros = fulfilment.doneByLine.get(line.id) ?? 0;
       return decoratePricedLine(line, lookups, {
         headerProjectId: header.order.projectId,
         customFields,
         extra: { receivedMicros, remainingMicros: Math.max(0, line.quantityMicros - receivedMicros) },
       });
     }),
-    relatedInvoices: relatedInvoices.map((invoice) => ({
-      ...invoice,
-      balance_minor: invoice.document_status === "posted" ? Math.max(0, invoice.total_minor - invoice.paid_minor - invoice.credited_minor) : null,
-      // Cancelled by credit notes for its full amount: it no longer counts towards the order (as in
-      // order-invoicing), so it reads as credited, not paid, and stays out of the order's payment figures.
-      payment_status: invoice.document_status === "posted" && invoice.total_minor > 0 && invoice.credit_noted_minor >= invoice.total_minor
-        ? "credited" as const
-        : derivePaymentStatus(invoice.document_status, invoice.total_minor, invoice.paid_minor + invoice.credited_minor, invoice.due_date, invoice.paid_minor),
-    })),
+    relatedInvoices,
     invoicing: getOrderInvoicing(context.sqlite, orderId)!,
     currencyMinorUnit: documentCurrencyMinorUnit(context.sqlite, header.order.currencyCode),
-    goodsReceipts,
+    /** Delivered beyond the order's quantities, and the delivery notes that count on it. */
+    fulfilment: { surplusMicros: fulfilment.surplusMicros, documents: fulfilment.documents },
     linkedQuote,
   };
 }
@@ -182,6 +165,11 @@ export function issueSalesOrder(businessId: string, userId: string, orderId: str
 
 export function closeSalesOrder(businessId: string, userId: string, orderId: string) {
   closeTradeDocument(salesOrderDocument, businessId, userId, orderId);
+}
+
+/** An order completed by hand is active again. */
+export function reopenSalesOrder(businessId: string, userId: string, orderId: string) {
+  reopenTradeDocument(salesOrderDocument, businessId, userId, orderId);
 }
 
 export function cancelSalesOrder(businessId: string, userId: string, orderId: string) {
@@ -222,6 +210,7 @@ export function listSalesOrderRevisions(businessId: string, userId: string, orde
  * until its invoices cover it in full. Returns the new invoice's id.
  */
 export function createInvoiceFromSalesOrder(businessId: string, userId: string, orderId: string, choice: OrderInvoiceChoice = { mode: "remaining" }) {
+  assertMutationPermission(businessId, userId, "sales", "create");
   const orderData = getSalesOrder(businessId, userId, orderId);
   if (!orderData) throw new Error("Order not found.");
   if (orderData.order.documentStatus !== "active" && orderData.order.documentStatus !== "completed") throw new Error("Only an active or completed order can be invoiced.");

@@ -8,7 +8,7 @@ import { copyHeaderCustomFields } from "@/modules/documents/document-extras";
 import { redirect } from "next/navigation";
 import { requireSavePermission, requirePermission } from "@/core/permissions/require-module";
 import { purchaseOrderInputSchema } from "./purchase-order-input";
-import { cancelPurchaseOrder, closePurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, purchaseOrderStatus, previewBillFromPurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
+import { cancelPurchaseOrder, closePurchaseOrder, reopenPurchaseOrder, makePurchaseOrderRevisionCurrent, createPurchaseOrderRevision, deletePurchaseOrder, getPurchaseOrder, issuePurchaseOrder, purchaseOrderStatus, previewBillFromPurchaseOrder, savePurchaseOrder, type PurchaseOrderIntent } from "./purchase-order-service";
 import type { OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import { OrderInvoicingError } from "@/modules/documents/engine/order-invoicing-math";
 import { getBusinessDb } from "@/core/db/business";
@@ -57,10 +57,11 @@ export async function savePurchaseOrderAction(businessId: string, orderId: strin
   redirect(`${ordersPath(businessId)}/${id}?notice=${encodeURIComponent(notice)}`);
 }
 
-async function runStatusAction(businessId: string, orderId: string, action: "close" | "cancel" | "delete") {
+async function runStatusAction(businessId: string, orderId: string, action: "close" | "reopen" | "cancel" | "delete") {
   try {
-    const { user } = await requirePermission(businessId, "purchases", action === "close" ? "edit" : "delete");
+    const { user } = await requirePermission(businessId, "purchases", action === "close" || action === "reopen" ? "edit" : "delete");
     if (action === "close") closePurchaseOrder(businessId, user.id, orderId);
+    else if (action === "reopen") reopenPurchaseOrder(businessId, user.id, orderId);
     else if (action === "cancel") cancelPurchaseOrder(businessId, user.id, orderId);
     else deletePurchaseOrder(businessId, user.id, orderId);
     revalidateDocumentPaths(ordersPath(businessId), orderId);
@@ -90,6 +91,10 @@ export async function issuePurchaseOrderAction(
 
 export async function closePurchaseOrderAction(businessId: string, orderId: string) {
   return runStatusAction(businessId, orderId, "close");
+}
+
+export async function reopenPurchaseOrderAction(businessId: string, orderId: string) {
+  return runStatusAction(businessId, orderId, "reopen");
 }
 
 export async function cancelPurchaseOrderAction(businessId: string, orderId: string) {

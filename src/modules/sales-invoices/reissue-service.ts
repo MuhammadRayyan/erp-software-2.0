@@ -9,7 +9,7 @@ import { copyCustomFieldValuesInTransaction } from "@/modules/custom-fields/cust
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
 import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
-import { assertVatSourceUnlocked } from "@/modules/tax/tax-lock-service";
+import { assertVatSourceUnlocked, assertVoidInSameVatPeriod } from "@/modules/tax/tax-lock-service";
 import { allocatedForInvoice, duplicateInvoice, voidInvoice } from "./invoice-service";
 
 /**
@@ -51,18 +51,33 @@ function planFor(context: Db, invoice: typeof salesInvoices.$inferSelect): Reiss
   if (eInvoiceStatus === "Queued") {
     return { method: "blocked", why: "This invoice's e-invoice is queued for sending. Cancel the submission in E-invoicing first, then re-issue it." };
   }
-  const voidBlocker =
-    (context.sqlite.prepare("SELECT 1 FROM delivery_notes WHERE sales_invoice_id = ? AND document_status != 'void' LIMIT 1").get(invoice.id)
-      ? "It has delivery notes."
-      : null) ??
-    failureMessage(() => assertSourceMutable(context.sqlite, "sales_invoice", invoice.id, "void")) ??
-    failureMessage(() => assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void")) ??
-    failureMessage(() => assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoice.id, invoice.taxDate));
+  const voidBlocker = voidBlockerOf(context, invoice);
   if (!voidBlocker) return { method: "void" };
   const today = getBusinessTodayIso();
   const creditBlocker = failureMessage(() => assertDateNotLocked(context.sqlite, today, "Sales credit note"));
   if (creditBlocker) return { method: "blocked", why: creditBlocker };
   return { method: "credit_note", why: voidBlocker };
+}
+
+/** Why voidInvoice would refuse this invoice (besides payments against it), or null. */
+function voidBlockerOf(context: Db, invoice: typeof salesInvoices.$inferSelect): string | null {
+  return (
+    (context.sqlite.prepare("SELECT 1 FROM delivery_notes WHERE sales_invoice_id = ? AND document_status != 'void' LIMIT 1").get(invoice.id)
+      ? "It has delivery notes."
+      : null) ??
+    failureMessage(() => assertSourceMutable(context.sqlite, "sales_invoice", invoice.id, "void")) ??
+    failureMessage(() => assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void")) ??
+    failureMessage(() => assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales invoice void")) ??
+    failureMessage(() => assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoice.id, invoice.taxDate)) ??
+    failureMessage(() => assertVoidInSameVatPeriod(context.sqlite, "sales_invoice", invoice.id, invoice.taxDate, getBusinessTodayIso()))
+  );
+}
+
+/** Whether the invoice page can offer Void: posted, nothing paid or credited against it, and nothing that voidInvoice refuses. */
+export function canVoidInvoice(businessId: string, userId: string, invoiceId: string): boolean {
+  const context = getBusinessDb(businessId, userId);
+  const invoice = loadInvoice(context, invoiceId);
+  return invoice.documentStatus === "posted" && allocatedForInvoice(context.sqlite, invoice.id) === 0 && voidBlockerOf(context, invoice) === null;
 }
 
 function replacementOf(context: Db, invoiceId: string) {

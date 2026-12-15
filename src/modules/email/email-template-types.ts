@@ -50,6 +50,11 @@ export const SUPPORTED_TEMPLATE_TYPES: { type: string; name: string; description
     description: "Official purchase order issued to vendors and suppliers.",
   },
   {
+    type: "purchase-proforma",
+    name: "Supplier Pro Forma",
+    description: "Sent to a supplier with their pro forma as recorded (for example with an advance payment).",
+  },
+  {
     type: "debit-note",
     name: "Debit Note",
     description: "Sent to a supplier with a debit note.",
@@ -125,6 +130,14 @@ Let us know if you have any questions.`,
     body: `Hello {{customer_name}},
 
 Please find our quote request {{document_number}} attached. We would appreciate your best price and delivery time.`,
+  },
+  "purchase-proforma": {
+    subject: "Your pro forma {{document_number}} - {{business_name}}",
+    body: `Hello {{customer_name}},
+
+Please find attached your pro forma {{document_number}} for {{total_amount}}, as recorded by us.
+
+Let us know if anything needs correcting.`,
   },
   "debit-note": {
     subject: "Debit Note {{document_number}} from {{business_name}}",

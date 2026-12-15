@@ -6,6 +6,7 @@ import { getBusinessDb } from "@/core/db/business";
 import { minorToInput, parseMoneyToMinor } from "@/modules/accounting/calculations/money";
 import { inventoryItemInputSchema, type InventoryItemInput } from "./inventory-item-input";
 import { averageUnitCostMicros } from "./inventory-valuation";
+import { itemOrderLinesFulfilment, outstandingByItem, PURCHASE_FULFILMENT, SALES_FULFILMENT } from "@/modules/documents/engine/order-fulfilment";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 function validateAccounts(sqlite: ReturnType<typeof getBusinessDb>["sqlite"], data: ReturnType<typeof inventoryItemInputSchema.parse>) {
@@ -21,7 +22,12 @@ function price(value: string | undefined, label: string) {
   return value ? parseMoneyToMinor(value, label) : null;
 }
 
-export function listInventoryItems(businessId: string, userId: string, options?: { activeOnly?: boolean; search?: string }) {
+export function listInventoryItems(
+  businessId: string,
+  userId: string,
+  /** `withOutstanding: false` for pickers (skips working out what is still to receive and deliver). */
+  options?: { activeOnly?: boolean; search?: string; withOutstanding?: boolean },
+) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const conditions: string[] = [];
   const values: string[] = [];
@@ -33,35 +39,32 @@ export function listInventoryItems(businessId: string, userId: string, options?:
   const rows = sqlite.prepare(`
     SELECT i.*, (SELECT u.code FROM units_of_measure u WHERE u.id = i.unit_id) AS unit_name,
       COALESCE(SUM(m.quantity_delta_micros), 0) AS quantity_micros,
-      COALESCE(SUM(m.value_delta_minor), 0) AS value_minor,
-      COALESCE((SELECT SUM(pol.quantity_micros - COALESCE((SELECT SUM(grl.quantity_micros)
-        FROM goods_receipt_lines grl INNER JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id
-        WHERE grl.purchase_order_line_id = pol.id AND gr.document_status = 'posted'), 0))
-        FROM purchase_order_lines pol INNER JOIN purchase_orders po ON po.id = pol.purchase_order_id
-        WHERE pol.item_id = i.id AND po.status NOT IN ('cancelled', 'closed')), 0) AS to_receive_micros,
-      COALESCE((SELECT SUM(sil.quantity_micros - COALESCE((SELECT SUM(dnl.quantity_micros)
-        FROM delivery_note_lines dnl INNER JOIN delivery_notes dn ON dn.id = dnl.delivery_note_id
-        WHERE dnl.sales_invoice_line_id = sil.id AND dn.document_status = 'posted'), 0))
-        FROM sales_invoice_lines sil INNER JOIN sales_invoices si ON si.id = sil.invoice_id
-        WHERE sil.item_id = i.id AND si.document_status = 'posted'), 0) AS to_deliver_micros
+      COALESCE(SUM(m.value_delta_minor), 0) AS value_minor
     FROM inventory_items i
     LEFT JOIN inventory_movements m ON m.item_id = i.id
     ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
     GROUP BY i.id
     ORDER BY i.name, i.sku
   `).all(...values) as Array<Record<string, unknown> & { quantity_micros: number; value_minor: number }>;
+  // To receive / to deliver: one rule on both sides (order-fulfilment), the same figures as the item page.
+  const toReceive = options?.withOutstanding === false ? new Map<string, number>() : outstandingByItem(sqlite, PURCHASE_FULFILMENT);
+  const toDeliver = options?.withOutstanding === false ? new Map<string, number>() : outstandingByItem(sqlite, SALES_FULFILMENT);
   return rows.map((row) => ({
     ...row,
     average_unit_cost_micros: averageUnitCostMicros(row.value_minor, row.quantity_micros),
+    to_receive_micros: toReceive.get(String(row.id)) ?? 0,
+    to_deliver_micros: toDeliver.get(String(row.id)) ?? 0,
   })) as Array<Record<string, unknown> & {
     quantity_micros: number;
     value_minor: number;
     average_unit_cost_micros: number;
+    to_receive_micros: number;
+    to_deliver_micros: number;
   }>;
 }
 
 export const listInventoryItemOptions = cache((businessId: string, userId: string) => {
-  return listInventoryItems(businessId, userId, { activeOnly: true }).map((row) => ({
+  return listInventoryItems(businessId, userId, { activeOnly: true, withOutstanding: false }).map((row) => ({
     id: String(row.id), sku: row.sku as string | null, name: String(row.name), unitName: String(row.unit_name),
     salesPriceMinor: row.sales_price_minor as number | null, purchasePriceMinor: row.purchase_price_minor as number | null,
     salesAccountId: String(row.sales_account_id), inventoryAssetAccountId: String(row.inventory_asset_account_id),
@@ -96,19 +99,19 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
     FROM inventory_movements m INNER JOIN inventory_locations l ON l.id = m.location_id
     WHERE m.item_id = ? ORDER BY m.date DESC, m.created_at DESC LIMIT 100
   `).all(itemId) as Record<string, unknown>[];
-  const purchases = sqlite.prepare(`
-    SELECT po.id, po.order_number, po.date, po.expected_date, po.status, s.name AS supplier_name,
-      pol.quantity_micros AS ordered_micros,
-      COALESCE(SUM(CASE WHEN gr.document_status = 'posted' THEN grl.quantity_micros ELSE 0 END), 0) AS received_micros
+  // Received per order line as the order's page shows it (receipts made from its bills count too).
+  const receivedByLine = itemOrderLinesFulfilment(sqlite, PURCHASE_FULFILMENT, itemId);
+  const purchases = (sqlite.prepare(`
+    SELECT pol.id AS line_id, po.id, po.order_number, po.date, po.expected_date, po.status, s.name AS supplier_name,
+      pol.quantity_micros AS ordered_micros
     FROM purchase_order_lines pol
     INNER JOIN purchase_orders po ON po.id = pol.purchase_order_id
     INNER JOIN suppliers s ON s.id = po.supplier_id
-    LEFT JOIN goods_receipt_lines grl ON grl.purchase_order_line_id = pol.id
-    LEFT JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id
-    WHERE pol.item_id = ? GROUP BY pol.id ORDER BY po.date DESC, po.created_at DESC
-  `).all(itemId) as { id: string; order_number: string; date: string; expected_date: string | null; status: string; supplier_name: string; ordered_micros: number; received_micros: number }[];
+    WHERE pol.item_id = ? AND po.status <> 'superseded' ORDER BY po.date DESC, po.created_at DESC, pol.position
+  `).all(itemId) as { line_id: string; id: string; order_number: string; date: string; expected_date: string | null; status: string; supplier_name: string; ordered_micros: number }[])
+    .map((row) => ({ ...row, received_micros: receivedByLine.get(row.line_id) ?? 0 }));
   const sales = sqlite.prepare(`
-    SELECT si.id, si.invoice_number, si.invoice_date, si.due_date, si.document_status, c.name AS customer_name,
+    SELECT sil.id AS line_id, si.id, si.invoice_number, si.invoice_date, si.due_date, si.document_status, c.name AS customer_name,
       sil.quantity_micros AS required_micros,
       COALESCE(SUM(CASE WHEN dn.document_status = 'posted' THEN dnl.quantity_micros ELSE 0 END), 0) AS delivered_micros
     FROM sales_invoice_lines sil
@@ -117,7 +120,7 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
     LEFT JOIN delivery_note_lines dnl ON dnl.sales_invoice_line_id = sil.id
     LEFT JOIN delivery_notes dn ON dn.id = dnl.delivery_note_id
     WHERE sil.item_id = ? GROUP BY sil.id ORDER BY si.invoice_date DESC, si.created_at DESC
-  `).all(itemId) as { id: string; invoice_number: string; invoice_date: string; due_date: string; document_status: string; customer_name: string; required_micros: number; delivered_micros: number }[];
+  `).all(itemId) as { line_id: string; id: string; invoice_number: string; invoice_date: string; due_date: string; document_status: string; customer_name: string; required_micros: number; delivered_micros: number }[];
   const totalQuantity = locations.reduce((sum, row) => sum + row.quantity_micros, 0);
   const totalValue = locations.reduce((sum, row) => sum + row.value_minor, 0);
   return {
@@ -127,8 +130,9 @@ export function getInventoryItem(businessId: string, userId: string, itemId: str
     quantityMicros: totalQuantity,
     valueMinor: totalValue,
     averageUnitCostMicros: averageUnitCostMicros(totalValue, totalQuantity),
-    toReceiveMicros: purchases.filter((row) => !["cancelled", "closed"].includes(row.status)).reduce((sum, row) => sum + Math.max(0, row.ordered_micros - row.received_micros), 0),
-    toDeliverMicros: sales.filter((row) => row.document_status === "posted").reduce((sum, row) => sum + Math.max(0, row.required_micros - row.delivered_micros), 0),
+    // The same rule as the items list (order-fulfilment).
+    toReceiveMicros: outstandingByItem(sqlite, PURCHASE_FULFILMENT, itemId).get(itemId) ?? 0,
+    toDeliverMicros: outstandingByItem(sqlite, SALES_FULFILMENT, itemId).get(itemId) ?? 0,
     purchases,
     sales,
   };

@@ -56,19 +56,22 @@ const sO = (orderId: string) => so.getSalesOrder(b, u, orderId)!;
 
 test("the amount asked for: the owner's three examples", () => {
   // Example 3: 40% advance of 61,840 + VAT 3,092 → 24,736 + 1,236.80 = 25,972.80.
-  assert.deepEqual(proformaRequestAmounts({ subtotalMinor: 6_184_000, taxMinor: 309_200, totalMinor: 6_493_200 }, { mode: "percentage", value: "40", includesVat: false }, 2),
+  assert.deepEqual(proformaRequestAmounts({ subtotalMinor: 6_184_000, totalMinor: 6_493_200 }, { mode: "percentage", value: "40", includesVat: false }, 2),
     { subtotalMinor: 2_473_600, taxMinor: 123_680, totalMinor: 2_597_280 });
   // Example 2: 50% of 10,050 + VAT → 5,025 + 251.25 = 5,276.25.
-  assert.deepEqual(proformaRequestAmounts({ subtotalMinor: 1_005_000, taxMinor: 50_250, totalMinor: 1_055_250 }, { mode: "percentage", value: "50", includesVat: false }, 2),
+  assert.deepEqual(proformaRequestAmounts({ subtotalMinor: 1_005_000, totalMinor: 1_055_250 }, { mode: "percentage", value: "50", includesVat: false }, 2),
     { subtotalMinor: 502_500, taxMinor: 25_125, totalMinor: 527_625 });
   // Example 1: 25% of the total with VAT (63,840) → 15,960.
-  assert.deepEqual(proformaRequestAmounts({ subtotalMinor: 6_080_000, taxMinor: 304_000, totalMinor: 6_384_000 }, { mode: "amount", value: "15960", includesVat: true }, 2),
+  assert.deepEqual(proformaRequestAmounts({ subtotalMinor: 6_080_000, totalMinor: 6_384_000 }, { mode: "amount", value: "15960", includesVat: true }, 2),
     { subtotalMinor: 1_520_000, taxMinor: 76_000, totalMinor: 1_596_000 });
   // An amount without VAT gets VAT added; a bad value says what is wrong.
-  assert.equal(proformaRequestAmounts({ subtotalMinor: 100_000, taxMinor: 5_000, totalMinor: 105_000 }, { mode: "amount", value: "400.00", includesVat: false }, 2).totalMinor, 42_000);
-  assert.throws(() => proformaRequestAmounts({ subtotalMinor: 100_000, taxMinor: 5_000, totalMinor: 105_000 }, { mode: "percentage", value: "120", includesVat: false }, 2), /between 0 and 100/);
-  assert.throws(() => proformaRequestAmounts({ subtotalMinor: 100_000, taxMinor: 5_000, totalMinor: 105_000 }, { mode: "amount", value: "2000", includesVat: true }, 2), /more than the total/);
-  assert.throws(() => proformaRequestAmounts({ subtotalMinor: 100_000, taxMinor: 5_000, totalMinor: 105_000 }, { mode: "amount", value: "1e3", includesVat: false }, 2), /amount above zero/);
+  assert.equal(proformaRequestAmounts({ subtotalMinor: 100_000, totalMinor: 105_000 }, { mode: "amount", value: "400.00", includesVat: false }, 2).totalMinor, 42_000);
+  assert.throws(() => proformaRequestAmounts({ subtotalMinor: 100_000, totalMinor: 105_000 }, { mode: "percentage", value: "120", includesVat: false }, 2), /between 0 and 100/);
+  assert.throws(() => proformaRequestAmounts({ subtotalMinor: 100_000, totalMinor: 105_000 }, { mode: "amount", value: "2000", includesVat: true }, 2), /more than the total/);
+  assert.throws(() => proformaRequestAmounts({ subtotalMinor: 100_000, totalMinor: 105_000 }, { mode: "amount", value: "1e3", includesVat: false }, 2), /amount above zero/);
+  // Reverse charge: the supplier adds no VAT (it is self-assessed), so none is asked for.
+  assert.deepEqual(proformaRequestAmounts({ subtotalMinor: 100_000, totalMinor: 100_000 }, { mode: "percentage", value: "40", includesVat: false }, 2),
+    { subtotalMinor: 40_000, taxMinor: 0, totalMinor: 40_000 });
 });
 
 test("a sales pro forma never posts and is numbered in its own series", () => {
@@ -187,8 +190,8 @@ test("what is refused and what is allowed", () => {
   assert.throws(() => spf.cancelSalesProforma(b, u, forQuote), /cannot be cancelled/);
   spf.reopenSalesProforma(b, u, forQuote);
   assert.equal(sP(forQuote).proforma.documentStatus, "sent");
-  // Only drafts are deleted; a receipt for another customer's pro forma is refused.
-  assert.throws(() => spf.deleteSalesProforma(b, u, forQuote), /Only a draft/);
+  // Only drafts and cancelled ones are deleted; a receipt for another customer's pro forma is refused.
+  assert.throws(() => spf.deleteSalesProforma(b, u, forQuote), /Only a draft or cancelled/);
   const draft = salesProforma({}, undefined, "draft");
   spf.deleteSalesProforma(b, u, draft);
   assert.equal(sP(draft), null);
@@ -198,6 +201,18 @@ test("what is refused and what is allowed", () => {
   const receipt = rc.createReceipt(b, u, { customerId, date: today, bankAccountId: bank, amount: "100", salesProformaId: withReceipt } as never);
   spf.cancelSalesProforma(b, u, withReceipt);
   assert.equal((sqlite.prepare("SELECT sales_proforma_id AS p, document_status AS s FROM receipts WHERE id = ?").get(id(receipt)) as { p: string; s: string }).s, "posted");
+  // A cancelled pro forma is deleted once no live receipt names it; a void receipt just lets go of it.
+  assert.throws(() => spf.deleteSalesProforma(b, u, withReceipt), /referred to by receipt/);
+  rc.voidReceipt(b, u, id(receipt));
+  spf.deleteSalesProforma(b, u, withReceipt);
+  assert.equal(sP(withReceipt), null);
+  assert.equal((sqlite.prepare("SELECT sales_proforma_id AS p FROM receipts WHERE id = ?").get(id(receipt)) as { p: string | null }).p, null);
+  // The cancelled pro forma for the cancelled order goes too; the order's other links stay.
+  spf.cancelSalesProforma(b, u, linked);
+  spf.deleteSalesProforma(b, u, linked);
+  assert.equal(sP(linked), null);
+  const deleted = sqlite.prepare("SELECT summary FROM activity_logs WHERE entity_id = ? AND action = 'deleted'").get(linked) as { summary: string };
+  assert.match(deleted.summary, /^Deleted cancelled pro forma invoice/);
 });
 
 test("supplier pro forma: advance paid, then the supplier's invoice through the purchase order", () => {
@@ -253,4 +268,17 @@ test("a foreign-currency pro forma or order copied to a tax invoice takes the CB
   const orderId = salesOrder([sLine("Consulting days", "1000", "3")], { ...usd, date: yesterday });
   const fromOrder = so.createInvoiceFromSalesOrder(b, u, orderId, { mode: "remaining" });
   assert.deepEqual(rateOf(id(fromOrder)), { rate: "3.672500", date: today, source: "CBUAE" });
+});
+
+test("an invoice credited in full opens its pro formas; voiding that credit note invoices them again", async () => {
+  const creditNotes = await import("../../src/modules/sales-credit-notes/credit-note-service");
+  const pf = id(spf.saveSalesProforma(b, u, { customerId, date: today, requestMode: "full", lines: [sLine("Advance", "1000")] } as never, "issue"));
+  const invoiceId = id(spf.createInvoiceFromSalesProforma(b, u, pf, { mode: "remaining" }));
+  si.postInvoice(b, u, invoiceId);
+  assert.equal(sP(pf).proforma.documentStatus, "invoiced");
+  creditNotes.cancelInvoiceWithCreditNote(b, u, invoiceId);
+  assert.equal(sP(pf).proforma.documentStatus, "sent");
+  const note = (sqlite.prepare("SELECT id FROM sales_credit_notes WHERE source_invoice_id = ? AND document_status = 'posted'").get(invoiceId) as { id: string }).id;
+  creditNotes.voidCreditNote(b, u, note);
+  assert.equal(sP(pf).proforma.documentStatus, "invoiced");
 });

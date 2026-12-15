@@ -13,6 +13,55 @@ import {
   type ProjectCustomerRole,
   type ProjectCustomerInput,
 } from "./project-input";
+import {
+  projectInvoiceFigures,
+  sumProjectInvoiceShares,
+  type ProjectInvoiceFigures,
+  type ProjectInvoiceShare,
+} from "./project-figures";
+
+/**
+ * Customer documents that can carry a project on the header or on a line.
+ * One list for every check that asks which customers a project has dealt with.
+ */
+const CUSTOMER_DOCUMENTS = [
+  { table: "sales_quotes", lines: "sales_quote_lines", parent: "quote_id" },
+  { table: "sales_orders", lines: "sales_order_lines", parent: "order_id" },
+  { table: "sales_proformas", lines: "sales_proforma_lines", parent: "proforma_id" },
+  { table: "sales_invoices", lines: "sales_invoice_lines", parent: "invoice_id" },
+  { table: "sales_credit_notes", lines: "sales_credit_note_lines", parent: "credit_note_id" },
+  { table: "delivery_notes", lines: "delivery_note_lines", parent: "delivery_note_id" },
+] as const;
+
+/** `customer_id` of every customer document on the project (named parameter `@projectId`). */
+const PROJECT_CUSTOMER_DOCUMENTS_SQL = CUSTOMER_DOCUMENTS.map(({ table, lines, parent }) => `
+  SELECT d.customer_id FROM ${table} d
+  WHERE d.project_id = @projectId OR EXISTS (SELECT 1 FROM ${lines} l WHERE l.${parent} = d.id AND l.project_id = @projectId)`,
+).join("\n  UNION ALL");
+
+/**
+ * Every table that refers to a project, other than its client list (deleted
+ * with it). A project used by any of them, or with notes or files, is kept.
+ */
+export const PROJECT_REFERENCE_TABLES = [
+  "sales_quotes", "sales_quote_lines",
+  "sales_orders", "sales_order_lines",
+  "sales_proformas", "sales_proforma_lines",
+  "sales_invoices", "sales_invoice_lines",
+  "sales_credit_notes", "sales_credit_note_lines",
+  "delivery_notes", "delivery_note_lines",
+  "purchase_quotes", "purchase_quote_lines",
+  "purchase_orders", "purchase_order_lines",
+  "purchase_proformas", "purchase_proforma_lines",
+  "purchase_invoices", "purchase_invoice_lines",
+  "debit_notes", "debit_note_lines",
+  "goods_receipts", "goods_receipt_lines",
+  "stock_adjustments", "inventory_movements",
+  "inbound_einvoice_lines",
+  "bank_transaction_lines",
+  "journal_lines", "tax_entries",
+  "project_notes", "project_attachments",
+] as const;
 
 export type ProjectListRow = {
   id: string;
@@ -42,6 +91,7 @@ export type ProjectCustomerSummary = {
   billingPercentage: number | null;
   isPrimary: boolean;
   notes: string | null;
+  /** Invoiced less credit notes, VAT included. */
   invoicedMinor: number;
   collectedMinor: number;
   outstandingMinor: number;
@@ -159,41 +209,32 @@ export const listProjectOptions = cache((businessId: string, userId: string) => 
   });
 });
 
-export function listProjectCustomers(businessId: string, userId: string, projectId: string): ProjectCustomerSummary[] {
+/**
+ * The project's clients with what was invoiced to each under the project (less
+ * credit notes), what they paid and what they still owe, in base currency, VAT
+ * included: Invoiced − Collected = Outstanding on every row. Uses the same
+ * invoice shares as the project overview, so the clients add up to its
+ * Collected and Outstanding.
+ */
+export function listProjectCustomers(
+  businessId: string,
+  userId: string,
+  projectId: string,
+  salesFigures?: ProjectInvoiceFigures,
+): ProjectCustomerSummary[] {
   const { sqlite } = getBusinessDb(businessId, userId);
+  const figures = salesFigures ?? projectInvoiceFigures(sqlite, projectId, "sales");
+  const byCustomer = new Map<string, ProjectInvoiceShare[]>();
+  for (const row of figures.invoices) byCustomer.set(row.partyId, [...(byCustomer.get(row.partyId) ?? []), row]);
   const rows = sqlite.prepare(`
-    WITH customer_invoices AS (
-      SELECT 
-        i.customer_id,
-        COALESCE(SUM(l.net_amount_minor), 0) AS invoiced_net_minor,
-        COALESCE(SUM(l.gross_amount_minor), 0) AS invoiced_gross_minor
-      FROM sales_invoices i
-      INNER JOIN sales_invoice_lines l ON l.invoice_id = i.id
-      WHERE i.document_status = 'posted' AND (COALESCE(l.project_id, i.project_id) = ?)
-      GROUP BY i.customer_id
-    ),
-    customer_receipts AS (
-      SELECT 
-        i.customer_id,
-        COALESCE(SUM(ra.base_carrying_amount_released), 0) AS collected_minor
-      FROM receipt_allocations ra
-      INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted'
-      INNER JOIN sales_invoices i ON i.id = ra.sales_invoice_id
-      WHERE (i.project_id = ? OR EXISTS (SELECT 1 FROM sales_invoice_lines l WHERE l.invoice_id = i.id AND l.project_id = ?))
-      GROUP BY i.customer_id
-    )
-    SELECT 
+    SELECT
       pc.id, pc.project_id, pc.customer_id, c.name AS customer_name, c.email AS customer_email, c.phone AS customer_phone,
-      pc.role, pc.billing_percentage, pc.is_primary, pc.notes, pc.created_at,
-      COALESCE(ci.invoiced_gross_minor, 0) AS invoiced_minor,
-      COALESCE(cr.collected_minor, 0) AS collected_minor
+      pc.role, pc.billing_percentage, pc.is_primary, pc.notes, pc.created_at
     FROM project_customers pc
     INNER JOIN customers c ON c.id = pc.customer_id
-    LEFT JOIN customer_invoices ci ON ci.customer_id = pc.customer_id
-    LEFT JOIN customer_receipts cr ON cr.customer_id = pc.customer_id
     WHERE pc.project_id = ?
     ORDER BY pc.is_primary DESC, pc.role, c.name
-  `).all(projectId, projectId, projectId, projectId) as {
+  `).all(projectId) as {
     id: string;
     project_id: string;
     customer_id: string;
@@ -205,26 +246,27 @@ export function listProjectCustomers(businessId: string, userId: string, project
     is_primary: number;
     notes: string | null;
     created_at: string;
-    invoiced_minor: number;
-    collected_minor: number;
   }[];
 
-  return rows.map((r) => ({
-    id: r.id,
-    projectId: r.project_id,
-    customerId: r.customer_id,
-    customerName: r.customer_name,
-    customerEmail: r.customer_email,
-    customerPhone: r.customer_phone,
-    role: r.role,
-    billingPercentage: r.billing_percentage,
-    isPrimary: Boolean(r.is_primary),
-    notes: r.notes,
-    invoicedMinor: r.invoiced_minor,
-    collectedMinor: r.collected_minor,
-    outstandingMinor: Math.max(0, r.invoiced_minor - r.collected_minor),
-    createdAt: r.created_at,
-  }));
+  return rows.map((r) => {
+    const totals = sumProjectInvoiceShares(byCustomer.get(r.customer_id) ?? []);
+    return {
+      id: r.id,
+      projectId: r.project_id,
+      customerId: r.customer_id,
+      customerName: r.customer_name,
+      customerEmail: r.customer_email,
+      customerPhone: r.customer_phone,
+      role: r.role,
+      billingPercentage: r.billing_percentage,
+      isPrimary: Boolean(r.is_primary),
+      notes: r.notes,
+      invoicedMinor: totals.baseMinor - totals.creditedMinor,
+      collectedMinor: totals.settledMinor,
+      outstandingMinor: totals.openMinor,
+      createdAt: r.created_at,
+    };
+  });
 }
 
 export function getProject(businessId: string, userId: string, projectId: string) {
@@ -366,17 +408,11 @@ export function updateProject(businessId: string, userId: string, projectId: str
   
   if (data.customerId) {
     const mismatch = sqlite.prepare(`
-      SELECT 1 FROM (
-        SELECT customer_id FROM sales_invoices i WHERE i.project_id = ? OR EXISTS (
-          SELECT 1 FROM sales_invoice_lines l WHERE l.invoice_id = i.id AND l.project_id = ?)
-        UNION ALL
-        SELECT customer_id FROM sales_credit_notes n WHERE n.project_id = ? OR EXISTS (
-          SELECT 1 FROM sales_credit_note_lines l WHERE l.credit_note_id = n.id AND l.project_id = ?)
-      ) linked 
-      WHERE customer_id <> ? 
-        AND customer_id NOT IN (SELECT customer_id FROM project_customers WHERE project_id = ?)
+      SELECT 1 FROM (${PROJECT_CUSTOMER_DOCUMENTS_SQL}) linked
+      WHERE customer_id <> @customerId
+        AND customer_id NOT IN (SELECT customer_id FROM project_customers WHERE project_id = @projectId)
       LIMIT 1
-    `).get(projectId, projectId, projectId, projectId, data.customerId, projectId);
+    `).get({ projectId, customerId: data.customerId });
     if (mismatch) throw new Error("Selected project has documents belonging to an unassociated customer.");
   }
 
@@ -478,27 +514,8 @@ export function removeProjectCustomer(businessId: string, userId: string, projec
   }
 
   const linked = sqlite.prepare(`
-    SELECT 1 FROM (
-      SELECT 1 FROM sales_invoices i WHERE i.customer_id = ? AND (i.project_id = ? OR EXISTS (SELECT 1 FROM sales_invoice_lines l WHERE l.invoice_id = i.id AND l.project_id = ?))
-      UNION ALL
-      SELECT 1 FROM sales_orders o WHERE o.customer_id = ? AND (o.project_id = ? OR EXISTS (SELECT 1 FROM sales_order_lines l WHERE l.order_id = o.id AND l.project_id = ?))
-      UNION ALL
-      SELECT 1 FROM sales_quotes q WHERE q.customer_id = ? AND (q.project_id = ? OR EXISTS (SELECT 1 FROM sales_quote_lines l WHERE l.quote_id = q.id AND l.project_id = ?))
-      UNION ALL
-      SELECT 1 FROM sales_proformas f WHERE f.customer_id = ? AND (f.project_id = ? OR EXISTS (SELECT 1 FROM sales_proforma_lines l WHERE l.proforma_id = f.id AND l.project_id = ?))
-      UNION ALL
-      SELECT 1 FROM sales_credit_notes n WHERE n.customer_id = ? AND (n.project_id = ? OR EXISTS (SELECT 1 FROM sales_credit_note_lines l WHERE l.credit_note_id = n.id AND l.project_id = ?))
-      UNION ALL
-      SELECT 1 FROM delivery_notes d WHERE d.customer_id = ? AND (d.project_id = ? OR EXISTS (SELECT 1 FROM delivery_note_lines l WHERE l.delivery_note_id = d.id AND l.project_id = ?))
-    ) LIMIT 1
-  `).get(
-    customerId, projectId, projectId,
-    customerId, projectId, projectId,
-    customerId, projectId, projectId,
-    customerId, projectId, projectId,
-    customerId, projectId, projectId,
-    customerId, projectId, projectId,
-  );
+    SELECT 1 FROM (${PROJECT_CUSTOMER_DOCUMENTS_SQL}) linked WHERE customer_id = @customerId LIMIT 1
+  `).get({ projectId, customerId });
 
   if (linked) {
     throw new Error("Cannot remove customer because transactions have already been billed or quoted to them under this project.");
@@ -542,25 +559,9 @@ export function deleteProject(businessId: string, userId: string, projectId: str
   if (!existing) throw new Error("Project not found.");
   const linked = sqlite.prepare(`
     SELECT 1 FROM (
-      SELECT project_id FROM sales_invoices WHERE project_id = ?
-      UNION ALL SELECT project_id FROM sales_invoice_lines WHERE project_id = ?
-      UNION ALL SELECT project_id FROM sales_credit_notes WHERE project_id = ?
-      UNION ALL SELECT project_id FROM sales_credit_note_lines WHERE project_id = ?
-      UNION ALL SELECT project_id FROM purchase_orders WHERE project_id = ?
-      UNION ALL SELECT project_id FROM purchase_order_lines WHERE project_id = ?
-      UNION ALL SELECT project_id FROM purchase_invoice_lines WHERE project_id = ?
-      UNION ALL SELECT project_id FROM goods_receipts WHERE project_id = ?
-      UNION ALL SELECT project_id FROM goods_receipt_lines WHERE project_id = ?
-      UNION ALL SELECT project_id FROM delivery_notes WHERE project_id = ?
-      UNION ALL SELECT project_id FROM delivery_note_lines WHERE project_id = ?
-      UNION ALL SELECT project_id FROM stock_adjustments WHERE project_id = ?
-      UNION ALL SELECT project_id FROM inventory_movements WHERE project_id = ?
-      UNION ALL SELECT project_id FROM bank_transaction_lines WHERE project_id = ?
-      UNION ALL SELECT project_id FROM journal_lines WHERE project_id = ?
-      UNION ALL SELECT project_id FROM project_notes WHERE project_id = ?
-      UNION ALL SELECT project_id FROM project_attachments WHERE project_id = ?
+      ${PROJECT_REFERENCE_TABLES.map((table) => `SELECT 1 FROM ${table} WHERE project_id = @projectId`).join("\n      UNION ALL ")}
     ) LIMIT 1
-  `).get(...Array(18).fill(projectId));
+  `).get({ projectId });
   if (linked) throw new Error("Cannot delete this project because it has related documents or activity.");
   sqlite.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
 

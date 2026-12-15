@@ -5,7 +5,7 @@ import { Banknote, ReceiptText, RotateCcw, Send } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
-import { TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
+import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
 import type { AmountBreakdown, OrderInvoiceMode } from "@/modules/documents/engine/order-invoicing-math";
@@ -111,11 +111,7 @@ export function SalesProformaViewActions({
         run: () => cancelSalesProformaAction(businessId, proformaId),
         success: "Pro forma invoice cancelled",
       } : undefined}
-      deleteDraft={status === "draft" ? {
-        description: "This permanently removes the draft pro forma invoice.",
-        run: () => deleteSalesProformaAction(businessId, proformaId),
-        success: "Draft pro forma invoice deleted",
-      } : undefined}
+      remove={deleteAction(status, "pro forma invoice", () => deleteSalesProformaAction(businessId, proformaId))}
       issue={status === "draft" && canApprove ? {
         label: "Issue pro forma",
         icon: Send,

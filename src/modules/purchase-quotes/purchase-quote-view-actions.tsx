@@ -1,10 +1,10 @@
 "use client";
 
-import { FileClock, ReceiptText, Send, ShoppingCart } from "lucide-react";
+import { FileClock, Send, ShoppingCart } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
-import { TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
+import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import {
   cancelPurchaseQuoteAction,
@@ -52,13 +52,7 @@ export function PurchaseQuoteViewActions({
             </Link>
           </DropdownMenuItem>
         )}
-        {(status === "sent" || status === "accepted") && !hasOrders && canCreate ? (
-          <DropdownMenuItem permission="create" asChild>
-            <Link href={`${b}/purchases/invoices/new?quoteId=${quoteId}`}>
-              <ReceiptText className="size-4" /> Create purchase invoice
-            </Link>
-          </DropdownMenuItem>
-        ) : status === "accepted" && hasOrders && canCreate ? (
+        {status === "accepted" && hasOrders && canCreate ? (
           // A further order for the quote (another delivery or batch): starts as a new order filled from it.
           <DropdownMenuItem permission="create" asChild>
             <Link href={`${b}/purchases/orders/new?quoteId=${quoteId}`}>
@@ -82,11 +76,7 @@ export function PurchaseQuoteViewActions({
         run: () => cancelPurchaseQuoteAction(businessId, quoteId),
         success: "Purchase quote cancelled",
       } : undefined}
-      deleteDraft={status === "draft" ? {
-        description: "This permanently removes the draft purchase quote.",
-        run: () => deletePurchaseQuoteAction(businessId, quoteId),
-        success: "Draft purchase quote deleted",
-      } : undefined}
+      remove={deleteAction(status, "purchase quote", () => deletePurchaseQuoteAction(businessId, quoteId))}
       issue={status === "draft" && canApprove ? {
         label: "Issue quote",
         icon: Send,

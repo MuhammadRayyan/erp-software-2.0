@@ -187,7 +187,9 @@ export default async function NewInvoicePage({
           orders={orders
             .filter((o) => o.documentStatus === "active" || o.documentStatus === "completed" || o.id === sourceOrder?.order.id)
             .map((o) => ({ id: o.id, orderNumber: o.order_number, customerId: o.customer_id, date: o.date, customerReference: o.reference ?? "", currencyCode: o.currency_code }))}
-          quotes={quotes.map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
+          quotes={quotes
+            .filter((q) => !["cancelled", "rejected"].includes(q.documentStatus) || q.id === sourceQuote?.quote.id)
+            .map((q) => ({ id: q.id, quoteNumber: q.quote_number, customerId: q.customer_id, date: q.date }))}
           customFields={customFields}
           lineCustomFields={lineCustomFields}
           currency={access.business.currency}

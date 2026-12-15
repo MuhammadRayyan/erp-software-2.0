@@ -26,7 +26,7 @@ import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoice
 import { listSentEmails } from "@/modules/email/email-service";
 import { parseMailboxes } from "@/modules/email/email-driver";
 import { KpiCards, type KpiCardData } from "./kpi-cards";
-import { OverviewCustomization, OverviewCardGate, OverviewCustomizeMenu, OverviewSection } from "./overview-customization";
+import { CardCustomization, CardCustomizeMenu, CardGate, CustomizableSection } from "@/components/card-customization";
 import { getPayablesDueSummary } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getNextVatReturn, getUnreconciledStatementSummary } from "@/modules/reports/overview-metrics-service";
 import { OverviewControls, type ServerDateRange } from "./overview-controls";
@@ -264,8 +264,10 @@ export default async function OverviewPage({
         initialChartData={initialChartData}
         financialView={
           isChartView ? null : (
-          <OverviewCustomization
+          <CardCustomization
             businessId={businessId}
+            cardsKey="overview-cards"
+            sectionsKey="overview-sections"
             cards={cards.map(({ id, label }) => ({ id, label }))}
             sections={overviewSections}
             cardSnapshot={columnSnapshots["overview-cards"]}
@@ -274,12 +276,12 @@ export default async function OverviewPage({
           <div className="space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               {/* Only "Posted sales" depends on the period; the picker goes when that card is hidden. */}
-              <OverviewCardGate ids={PERIOD_CARD_IDS}>
+              <CardGate ids={PERIOD_CARD_IDS}>
                 <OverviewControls from={from} to={to} serverRange={serverRange} businessId={businessId} />
-              </OverviewCardGate>
-              <div className="ml-auto"><OverviewCustomizeMenu /></div>
+              </CardGate>
+              <div className="ml-auto"><CardCustomizeMenu /></div>
             </div>
-            {pendingApprovals.length > 0 && <OverviewSection id="approvals-banner">
+            {pendingApprovals.length > 0 && <CustomizableSection id="approvals-banner">
               <Callout tone="warning" icon={ShieldCheck}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="font-medium text-foreground">
@@ -294,12 +296,12 @@ export default async function OverviewPage({
                   </Button>
                 </div>
               </Callout>
-            </OverviewSection>}
+            </CustomizableSection>}
             <KpiCards cards={cards} />
-            {canViewReports && <OverviewSection id="financial-summary"><FinancialSummary businessId={businessId} userId={user.id} currency={currency} /></OverviewSection>}
+            {canViewReports && <CustomizableSection id="financial-summary"><FinancialSummary businessId={businessId} userId={user.id} currency={currency} /></CustomizableSection>}
             {!cards.length && !canViewReports && <PermissionDenied module="financial overview" returnHref={`/b/${businessId}/settings/profile`} returnLabel="Open your profile" />}
             <div className="flex flex-col gap-5 lg:flex-row">
-              {canViewSales && <OverviewSection id="recent-invoices" className="min-w-0 lg:flex-[2]"><section className="data-panel h-full">
+              {canViewSales && <CustomizableSection id="recent-invoices" className="min-w-0 lg:flex-[2]"><section className="data-panel h-full">
                 <div className="flex h-12 items-center justify-between border-b border-border px-4">
                   <h2 className="font-semibold">Recent invoices</h2>
                   <Link href={`/b/${businessId}/sales/invoices`} className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
@@ -348,9 +350,9 @@ export default async function OverviewPage({
                     <p className="mt-1 text-sm text-muted-foreground">Create an invoice to see it listed here.</p>
                   </div>
                 )}
-              </section></OverviewSection>}
+              </section></CustomizableSection>}
               {showEmailsWidget && (
-                <OverviewSection id="recent-emails" className="min-w-0 lg:flex-1"><section className="data-panel h-full">
+                <CustomizableSection id="recent-emails" className="min-w-0 lg:flex-1"><section className="data-panel h-full">
                   <div className="flex h-12 items-center justify-between border-b border-border px-4">
                     <h2 className="flex items-center gap-2 font-semibold">
                       <Mail className="size-4 text-muted-foreground" /> Recent emails
@@ -384,11 +386,11 @@ export default async function OverviewPage({
                       <p className="mt-1 text-sm text-muted-foreground">Open an invoice and use the Email action.</p>
                     </div>
                   )}
-                </section></OverviewSection>
+                </section></CustomizableSection>
               )}
             </div>
               {showPdcsNav && pdcSummary && hasActivePdcs && (
-                <OverviewSection id="pdc-tracker"><section className="data-panel">
+                <CustomizableSection id="pdc-tracker"><section className="data-panel">
                   <div className="flex h-12 items-center justify-between border-b border-border px-4">
                     <h2 className="flex items-center gap-2 font-semibold">
                       <Landmark className="size-4 text-primary" /> Post-dated cheques
@@ -445,10 +447,10 @@ export default async function OverviewPage({
                       No cheques due in the next 30 days.
                     </div>
                   )}
-                </section></OverviewSection>
+                </section></CustomizableSection>
               )}
           </div>
-          </OverviewCustomization>
+          </CardCustomization>
           )
         }
       />

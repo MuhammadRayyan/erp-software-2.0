@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
-import { selectComboboxByIndex } from "./helpers/combobox";
+import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
 
 // Set PROFORMA_SHOTS to a folder to save screenshots of each step.
 const shotsDir = process.env.PROFORMA_SHOTS;
@@ -50,12 +50,26 @@ test.describe("Pro forma invoices", () => {
     await expect(page).toHaveURL(/\/sales\/proformas\/new\?orderId=/);
     await expect(page.getByLabel("Customer PO no.")).toHaveValue(po);
     await expect(page.getByLabel("Line 1 unit price")).toHaveValue("60000.00");
-    await page.getByRole("radio", { name: "Percentage", exact: true }).or(page.getByRole("button", { name: "Percentage", exact: true })).first().click();
+    const askedFor = page.getByRole("combobox", { name: "Amount asked for" });
+    await expect(askedFor).toHaveAttribute("data-value", "full");
+    await expect(page.locator("#requestValue")).toHaveCount(0);
+    await selectComboboxOption(page, askedFor, "percentage");
+    await page.locator("#requestValue").fill("40");
+    // Another mode starts empty: 40% must not quietly become 40.00.
+    await selectComboboxOption(page, askedFor, "amount");
+    await expect(page.locator("#requestValue")).toHaveValue("");
+    await selectComboboxOption(page, askedFor, "percentage");
     await page.locator("#requestValue").fill("40");
     await expect(page.locator('[aria-label="Amount asked for"]').last()).toContainText("25,200.00");
     await shot(page, "01-proforma-form");
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-PF-\d+$/);
+    // Editing the draft opens on the saved choice.
+    const draftUrl = page.url().split("?")[0];
+    await page.goto(`${draftUrl}/edit`);
+    await expect(askedFor).toHaveAttribute("data-value", "percentage");
+    await expect(page.locator("#requestValue")).toHaveValue("40");
+    await page.goto(draftUrl);
     await page.getByRole("button", { name: "Issue pro forma" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^PF-\d+$/);
     const proformaUrl = page.url().split("?")[0];
@@ -123,7 +137,7 @@ test.describe("Pro forma invoices", () => {
     await expect(page).toHaveURL(/\/purchases\/proformas\/new\?orderId=/);
     const supplierNo = `006${Date.now() % 100000}`;
     await page.getByLabel("Supplier pro forma no.").fill(supplierNo);
-    await page.getByRole("radio", { name: "Amount", exact: true }).or(page.getByRole("button", { name: "Amount", exact: true })).first().click();
+    await selectComboboxOption(page, page.getByRole("combobox", { name: "Amount asked for" }), "amount");
     await page.locator("#requestValue").fill("15960");
     await page.getByRole("checkbox", { name: "Amount includes VAT" }).click();
     await page.getByRole("button", { name: "Save draft" }).click();

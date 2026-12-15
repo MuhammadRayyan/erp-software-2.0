@@ -1,3 +1,4 @@
+import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { customers, salesProformaLines, salesProformas } from "@/core/db/business-schema";
@@ -20,6 +21,7 @@ import {
   listProformasFor,
   markProformasInvoiced,
   proformaLinks,
+  proformaDeleteRules,
   proformaOwnAmounts,
   proformaRequestHeader,
   reopenProforma,
@@ -71,6 +73,7 @@ export const salesProformaDocument: TradeDocumentConfig = {
   activity: { saveIssueVerb: "Issued", issueVerb: "Issued", closeVerb: "Marked as invoiced", revisionSource: "pro forma invoice", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "sales_proformas", lineTable: "sales_proforma_lines", headerIdColumn: "id", lineHeaderIdColumn: "proforma_id", documentNumberColumn: "proforma_number" },
   withoutRevisions: true,
+  ...proformaDeleteRules(SALES_PROFORMA_SIDE),
   extraHeader: (data) => ({
     subject: text(data.subject),
     sales_order_id: text(data.salesOrderId),
@@ -203,6 +206,7 @@ export function previewInvoiceFromSalesProforma(businessId: string, userId: stri
  * too. Returns the invoice's id.
  */
 export function createInvoiceFromSalesProforma(businessId: string, userId: string, proformaId: string, choice: OrderInvoiceChoice) {
+  assertMutationPermission(businessId, userId, "sales", "create");
   const record = getSalesProforma(businessId, userId, proformaId);
   if (!record) throw new Error("Pro forma invoice not found.");
   if (record.proforma.documentStatus !== "sent") throw new Error("Only an issued pro forma invoice can be copied to an invoice.");

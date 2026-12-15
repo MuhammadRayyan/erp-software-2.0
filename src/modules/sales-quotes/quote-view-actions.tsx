@@ -4,7 +4,7 @@ import { FileClock, ReceiptText, Send, ShoppingCart } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
-import { TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
+import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import {
   cancelSalesQuoteAction,
@@ -84,11 +84,7 @@ export function SalesQuoteViewActions({
         run: () => cancelSalesQuoteAction(businessId, quoteId),
         success: "Sales quote cancelled",
       } : undefined}
-      deleteDraft={status === "draft" ? {
-        description: "This permanently removes the draft sales quote.",
-        run: () => deleteSalesQuoteAction(businessId, quoteId),
-        success: "Draft sales quote deleted",
-      } : undefined}
+      remove={deleteAction(status, "sales quote", () => deleteSalesQuoteAction(businessId, quoteId))}
       issue={status === "draft" && canApprove ? {
         label: "Issue quote",
         icon: Send,
@@ -110,7 +106,8 @@ export function SalesQuoteViewActions({
         : linkedInvoice ? { href: `${b}/sales/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.invoice_number}`, icon: ReceiptText }
         : undefined
       }
-      convert={status === "sent" && canCreate ? {
+      // Also an accepted quote that nothing was made from yet (accepted by hand).
+      convert={(status === "sent" || (status === "accepted" && !hasOrders && !linkedInvoice)) && canCreate ? {
         label: "Convert to order",
         run: async () => {
           const result = await convertSalesQuoteToOrderAction(businessId, quoteId);

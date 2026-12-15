@@ -79,7 +79,13 @@ export function createDocumentRevision(
 
   const rootId = source.root_quote_id || source.root_order_id || source[config.headerIdColumn];
   const originalBaseNumber = source.base_quote_number || source.base_order_number;
-  const baseNumber = originalBaseNumber || source[config.documentNumberColumn].replace(/-R\d+$/, "");
+  // The family's base is the original's number (stripping "-R…" would break a prefix such as "SO-R").
+  const root = sqlite
+    .prepare(`SELECT ${config.documentNumberColumn} AS number, revision_number FROM ${config.headerTable} WHERE ${config.headerIdColumn} = ?`)
+    .get(rootId) as { number: string; revision_number: number | null } | undefined;
+  const baseNumber =
+    originalBaseNumber ||
+    (root && !Number(root.revision_number) ? root.number : source[config.documentNumberColumn].replace(/-R\d+$/, ""));
 
   // Find all revisions in this family to determine next revision number
   // Also check if there is an active draft revision to prevent concurrent drafts.
@@ -215,11 +221,19 @@ export function createDocumentRevision(
   return newDocumentId;
 }
 
+/**
+ * Deletes a draft revision and makes the revision it replaced current again,
+ * with the status it had before. `beforeDelete` runs first, inside the
+ * transaction, with the id of the revision that will be restored (null for a
+ * plain draft): documents pointing at the draft are moved or released there.
+ * Returns the restored revision's id, or null.
+ */
 export function deleteDraftRevision(
   sqlite: Database.Database,
   config: RevisionEngineConfig,
-  documentId: string
-): void {
+  documentId: string,
+  beforeDelete?: (restoredId: string | null) => void,
+): string | null {
   validateRevisionConfig(config);
   const doc = sqlite
     .prepare(`SELECT * FROM ${config.headerTable} WHERE ${config.headerIdColumn} = ?`)
@@ -233,22 +247,23 @@ export function deleteDraftRevision(
   const rootCol = config.headerTable.includes("quote") ? "root_quote_id" : "root_order_id";
   const rootId = doc[rootCol] || doc[config.headerIdColumn];
 
-  sqlite.transaction(() => {
-    // 1. Delete the draft
-    sqlite.prepare(`DELETE FROM ${config.headerTable} WHERE ${config.headerIdColumn} = ?`).run(documentId);
-
-    // 2. Restore the revision this draft replaced (or, for older data, the
-    //    highest remaining one) with the status it had before.
+  return sqlite.transaction(() => {
+    // The revision this draft replaced (or, for older data, the highest
+    // remaining one), restored with the status it had before.
     const replaced = doc.previous_revision_id
       ? (sqlite.prepare(`SELECT * FROM ${config.headerTable} WHERE ${config.headerIdColumn} = ?`).get(doc.previous_revision_id) as any)
       : undefined;
     const previous = replaced ?? (sqlite
       .prepare(
-        `SELECT * FROM ${config.headerTable} WHERE ${rootCol} = ? OR ${config.headerIdColumn} = ? ORDER BY revision_number DESC LIMIT 1`
+        `SELECT * FROM ${config.headerTable} WHERE (${rootCol} = ? OR ${config.headerIdColumn} = ?) AND ${config.headerIdColumn} <> ? ORDER BY revision_number DESC LIMIT 1`
       )
-      .get(rootId, rootId) as any);
+      .get(rootId, rootId, documentId) as any);
+    const restoredId: string | null = previous ? previous[config.headerIdColumn] : null;
 
-    if (previous) {
+    beforeDelete?.(restoredId);
+    sqlite.prepare(`DELETE FROM ${config.headerTable} WHERE ${config.headerIdColumn} = ?`).run(documentId);
+
+    if (restoredId) {
       const statusCol = config.statusColumn || "document_status";
       const fallbackStatus = config.headerTable.includes("order") ? (config.headerTable === "purchase_orders" ? "issued" : "active") : "sent";
       const now = new Date().toISOString();
@@ -264,7 +279,8 @@ export function deleteDraftRevision(
               updated_at = ?
           WHERE ${config.headerIdColumn} = ?
         `)
-        .run(fallbackStatus, now, previous[config.headerIdColumn]);
+        .run(fallbackStatus, now, restoredId);
     }
+    return restoredId;
   }).immediate();
 }

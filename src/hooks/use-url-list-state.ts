@@ -26,6 +26,7 @@ const clientListParsers = {
   type: parseAsString.withDefault(""),
   category: parseAsString.withDefault(""),
   module: parseAsString.withDefault(""),
+  invoicing: parseAsString.withDefault(""),
   sort: parseAsString.withDefault(""),
   dir: parseAsStringEnum<ListSortDir>([...LIST_SORT_DIRS]).withDefault("desc"),
   page: parseAsInteger.withDefault(1),
@@ -44,7 +45,8 @@ export type ClientListFilterKey =
   | "direction"
   | "type"
   | "category"
-  | "module";
+  | "module"
+  | "invoicing";
 
 export function useUrlListState(options?: {
   defaultSort?: string;
@@ -124,6 +126,7 @@ export function useUrlListState(options?: {
       type: "",
       category: "",
       module: "",
+      invoicing: "",
       page: 1,
     });
   }, [setState]);
@@ -158,6 +161,7 @@ export function useUrlListState(options?: {
     type: state.type,
     category: state.category,
     moduleFilter: state.module,
+    invoicing: state.invoicing,
     sorting,
     page,
     pageSize,
