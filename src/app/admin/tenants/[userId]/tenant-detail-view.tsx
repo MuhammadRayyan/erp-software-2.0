@@ -2,22 +2,24 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronLeft } from "lucide-react";
-import Link from "@/components/ui/link";
+import { ChevronDown } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
+import { Breadcrumbs } from "@/components/breadcrumbs";
+import { EmptyState } from "@/components/empty-state";
 import { ListTableCard } from "@/components/ui/data-table";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { formatDate } from "@/core/format";
+import { cn } from "@/lib/cn";
 import { DEFAULT_TRIAL_DAYS, PLAN_KEYS, PLANS, planOf, trialLastDayForLength, type PlanKey } from "@/core/admin/plans";
 import { Select } from "@/components/ui/select";
 import { getModuleDefinition, moduleKeys, type ModuleKey } from "@/core/permissions/module-access";
 import type { AdminBusinessSummaryRow, TenantDetails } from "@/core/admin/tenant-service";
 import { AccountActionsMenu } from "../../account-actions";
-import { AdminSection, ModuleChecklist } from "../../admin-ui";
+import { AccountStatusBadge, AdminSection, ModuleChecklist, accountStatusOf } from "../../admin-ui";
 import { BusinessesTable } from "../../businesses-table";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { updateAccountPlanAction, updateTenantModulesAction, updateTenantQuotasAction } from "../../actions";
@@ -119,7 +121,13 @@ function LimitsSection({ details }: { details: TenantDetails }) {
         <FormField label="Team members" htmlFor="max-users" hint={`${usedUsers} in use`} error={errors.users}>
           <Input id="max-users" type="number" min={1} value={maxUsers} disabled={locked} onChange={(e) => setMaxUsers(e.target.value)} />
         </FormField>
-        <Button type="submit" className="sm:mt-[22px]" disabled={!dirty || locked} loading={pending}>
+        {/* Hidden, not removed, on a set plan so the fields line up with the Plan card above. */}
+        <Button
+          type="submit"
+          className={cn("sm:mt-[22px]", locked && "max-sm:hidden sm:invisible")}
+          disabled={!dirty || locked}
+          loading={pending}
+        >
           Save
         </Button>
       </form>
@@ -153,14 +161,16 @@ function ModulesSection({ details }: { details: TenantDetails }) {
     <AdminSection
       title="Modules"
       actions={
-        <>
-          <Button variant="ghost" size="sm" onClick={() => setValue([...moduleKeys])} disabled={pending || locked}>
-            Select all
-          </Button>
-          <Button size="sm" onClick={save} disabled={!dirty || locked} loading={pending}>
-            Save
-          </Button>
-        </>
+        locked ? undefined : (
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setValue([...moduleKeys])} disabled={pending}>
+              Select all
+            </Button>
+            <Button size="sm" onClick={save} disabled={!dirty} loading={pending}>
+              Save
+            </Button>
+          </>
+        )
       }
     >
       <ModuleChecklist value={value} onChange={setValue} disabled={pending || locked} />
@@ -170,84 +180,71 @@ function ModulesSection({ details }: { details: TenantDetails }) {
 
 function TeamSection({ details }: { details: TenantDetails }) {
   const rows = details.subUsers;
+  if (rows.length === 0) return <EmptyState title="No team members yet" />;
   return (
-    <section>
-      <ListTableCard>
-        {rows.length === 0 ? (
-          <div className="px-4 py-10 text-center text-sm text-muted-foreground">No team members yet.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table min-w-table-md">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Business</th>
-                  <th>Role</th>
-                  <th>Modules</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((u) => (
-                  <tr key={`${u.userId}-${u.businessId}`}>
-                    <td className="py-2">
-                      <p className="font-medium text-foreground">{u.name}</p>
-                      <p className="text-xs text-muted-foreground">{u.email}</p>
-                    </td>
-                    <td>{u.businessName}</td>
-                    <td>{u.role === "administrator" ? "Administrator" : "Standard"}</td>
-                    <td className="col-wrap text-muted-foreground">
-                      {u.role === "administrator"
-                        ? "All"
-                        : u.modules.map((m) => getModuleDefinition(m)?.label.split(" ")[0] ?? m).join(", ") || "None"}
-                    </td>
-                    <td>
-                      <Badge tone={u.status === "active" ? "success" : "warning"}>
-                        {u.status === "active" ? "Active" : "Suspended"}
-                      </Badge>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </ListTableCard>
-    </section>
+    <ListTableCard>
+      <div className="overflow-x-auto">
+        <table className="data-table min-w-table-md">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Business</th>
+              <th>Role</th>
+              <th>Modules</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((u) => (
+              <tr key={`${u.userId}-${u.businessId}`}>
+                <td className="py-2">
+                  <p className="font-medium text-foreground">{u.name}</p>
+                  <p className="text-xs text-muted-foreground">{u.email}</p>
+                </td>
+                <td>{u.businessName}</td>
+                <td>{u.role === "administrator" ? "Administrator" : "Standard"}</td>
+                <td className="col-wrap text-muted-foreground">
+                  {u.role === "administrator"
+                    ? "All"
+                    : u.modules.map((m) => getModuleDefinition(m)?.label.split(" ")[0] ?? m).join(", ") || "None"}
+                </td>
+                <td>
+                  <Badge tone={u.status === "active" ? "success" : "warning"}>
+                    {u.status === "active" ? "Active" : "Suspended"}
+                  </Badge>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </ListTableCard>
   );
 }
 
 export function TenantDetailView({ details, businessRows }: { details: TenantDetails; businessRows: AdminBusinessSummaryRow[] }) {
   const { user } = details;
-  const state = user.status === "suspended" ? "suspended" : user.invited ? "invited" : "active";
-  const badge = {
-    active: { tone: "success", label: "Active" },
-    invited: { tone: "info", label: "Invited" },
-    suspended: { tone: "warning", label: "Suspended" },
-  } as const;
   const teamCount = new Set(details.subUsers.map((u) => u.userId)).size;
   const plan = user.plan;
 
   return (
     <>
-      <Link
-        href="/admin"
-        className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ChevronLeft className="size-3.5" /> Accounts
-      </Link>
+      <Breadcrumbs items={[{ label: "Accounts", href: "/admin" }, { label: user.name }]} />
 
       <PageHeader
         title={user.name}
         titleClassName="truncate"
         badges={
           <>
-            <Badge tone={badge[state].tone}>{badge[state].label}</Badge>
+            <AccountStatusBadge status={accountStatusOf(user)} />
             {plan.planKey !== "custom" && <Badge tone="neutral">{planOf(plan.planKey).label}</Badge>}
-            {plan.readOnly && state !== "suspended" && <Badge tone="warning">Read-only</Badge>}
           </>
         }
-        description={<>{user.email} · Created {formatDate(new Date(user.createdAt).toISOString().slice(0, 10))}</>}
+        meta={
+          <p className="mt-1 text-xs text-muted-foreground">
+            {user.email} · Created {formatDate(new Date(user.createdAt).toISOString().slice(0, 10))}
+          </p>
+        }
       >
         <AccountActionsMenu
           account={{ id: user.id, name: user.name, email: user.email, status: user.status, invited: user.invited, accountStatus: plan.status }}
@@ -263,8 +260,8 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
         ariaLabel="Account sections"
         tabs={[
           {
-            value: "permissions",
-            label: "Permissions",
+            value: "plan",
+            label: "Plan and modules",
             content: (
               <div className="space-y-5">
                 {/* Keyed so a plan change (which sets limits and modules) shows the new values. */}

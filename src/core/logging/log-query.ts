@@ -1,6 +1,7 @@
 import "server-only";
 import { getSystemSqlite } from "@/core/db/system";
 import type { LogLevel } from "@/core/logger";
+import { redactLogEntry } from "./describe-log";
 
 export interface LogRow {
   id: string;
@@ -22,8 +23,13 @@ export interface LogFilters {
   userId?: string;
   /** "error" (default) = errors only; "warn" = warnings and errors; "all" = everything stored. */
   level?: "error" | "warn" | "all";
-  /** Matches the message, details, person (name or email) or business name. */
+  /** Matches the message, details, person (name or email), business name or reference. */
   search?: string;
+  /**
+   * A business administrator's view: rows come back without stack traces or
+   * server paths (redactLogEntry), and search never matches the hidden details.
+   */
+  redacted?: boolean;
   limit?: number;
 }
 
@@ -43,12 +49,17 @@ export function listLogs(filters: LogFilters = {}): LogRow[] {
   else if (filters.level !== "all") where.push("l.level = 'error'");
   const search = filters.search?.trim();
   if (search) {
-    where.push("(l.message LIKE ? OR l.metadata_json LIKE ? OR u.name LIKE ? OR u.email LIKE ? OR b.name LIKE ? OR l.trace_id = ?)");
     const like = `%${search.replace(/[%_]/g, "")}%`;
-    args.push(like, like, like, like, like, search);
+    if (filters.redacted) {
+      where.push("(l.message LIKE ? OR u.name LIKE ? OR u.email LIKE ? OR l.trace_id = ? OR l.id = ? OR (json_valid(l.metadata_json) AND json_extract(l.metadata_json, '$.digest') = ?))");
+      args.push(like, like, like, search, search, search);
+    } else {
+      where.push("(l.message LIKE ? OR l.metadata_json LIKE ? OR u.name LIKE ? OR u.email LIKE ? OR b.name LIKE ? OR l.trace_id = ? OR l.id = ?)");
+      args.push(like, like, like, like, like, search, search);
+    }
   }
   const limit = Math.min(Math.max(filters.limit ?? 200, 1), 500);
-  return getSystemSqlite()
+  const rows = getSystemSqlite()
     .prepare(
       `SELECT l.id, l.level, l.message, l.trace_id AS traceId, l.business_id AS businessId, b.name AS businessName,
               l.user_id AS userId, u.name AS userName, u.email AS userEmail, l.metadata_json AS metadataJson,
@@ -61,6 +72,7 @@ export function listLogs(filters: LogFilters = {}): LogRow[] {
         LIMIT ${limit}`,
     )
     .all(...args) as LogRow[];
+  return filters.redacted ? rows.map(redactLogEntry) : rows;
 }
 
 /** People who appear in the logs (for the person filter), optionally for one business. */

@@ -181,7 +181,7 @@ export function PartyTable<T extends PartyTableRow>({
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
-                    <Link href={`${basePath}/${party.id}/statement`}>
+                    <Link href={`${basePath}/${party.id}?tab=statement`}>
                       <BookOpenText className="size-4 text-muted-foreground" /> Statement
                     </Link>
                   </DropdownMenuItem>

@@ -178,6 +178,26 @@ test("reverse-charge and import tax codes are purchase-only", () => {
   assert.equal(taxCodeUsableFor({ direction: "purchases", vatCategory: "standard" }, "sales"), false);
 });
 
+test("tax code changes are recorded in the activity log, with what changed", () => {
+  const base = { rate: "5", direction: "both", vatCategory: "standard", isRecoverable: true, salesTaxAccountId: "acct-vat-payable-2100", purchaseTaxAccountId: "acct-input-vat-2110", isActive: true, exemptionReasonCode: "" };
+  createTaxCode(businessId, userId, { ...base, name: "Logged VAT 5%" } as never);
+  const id = sqlite.prepare("SELECT id FROM tax_codes WHERE name = 'Logged VAT 5%'").pluck().get() as string;
+  // Only Active changes: an activate/deactivate entry.
+  updateTaxCode(businessId, userId, id, { ...base, name: "Logged VAT 5%", isActive: false } as never);
+  // Active and the rate change together: an update that says it was activated, with the old values.
+  updateTaxCode(businessId, userId, id, { ...base, name: "Logged VAT 5%", rate: "0", isActive: true } as never);
+  const rows = sqlite.prepare("SELECT action, summary, details_json FROM activity_logs WHERE entity_type = 'tax_code' AND entity_id = ? ORDER BY rowid").all(id) as { action: string; summary: string; details_json: string | null }[];
+  assert.deepEqual(rows.map((row) => [row.action, row.summary]), [
+    ["created", 'Created tax code "Logged VAT 5%"'],
+    ["updated", 'Deactivated tax code "Logged VAT 5%"'],
+    ["updated", 'Updated tax code "Logged VAT 5%" (activated)'],
+  ]);
+  const last = JSON.parse(rows[2].details_json ?? "{}");
+  assert.equal(last.rateBasisPoints, 0);
+  assert.equal(last.previous.rateBasisPoints, 500);
+  assert.equal(last.previous.isActive, false);
+});
+
 test("an old reverse-charge code saved as 'both' is refused on every sales document and still works on purchases", () => {
   const now = new Date().toISOString();
   sqlite.prepare(`INSERT INTO tax_codes (id, name, rate_basis_points, sales_tax_account_id, purchase_tax_account_id, direction, vat_category, is_recoverable, is_active, created_at, updated_at)

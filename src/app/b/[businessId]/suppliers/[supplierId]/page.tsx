@@ -1,31 +1,192 @@
 import { PageHeader } from "@/components/page-header";
 import Link from "@/components/ui/link";
-import { StatusBadge } from "@/components/status-badge";
-import { Mail, Pencil, Phone, ScrollText, Tag } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { requireModule } from "@/core/permissions/require-module";
+import { StatusBadge } from "@/components/status-badge";
+import { TabNav } from "@/components/ui/tab-indicator";
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { formatDate, formatMoney, getBusinessTodayIso, getBusinessDateIso } from "@/core/format";
+import { requireModule } from "@/core/permissions/require-module";
 import { getPartyCreditOverview } from "@/modules/settlement/party-credit-service";
 import { PartyCreditOverview } from "@/modules/settlement/party-credit-overview";
 import { formatCustomFieldValue } from "@/modules/custom-fields/custom-field-display";
 import { getCustomFieldValuesForEntities, listCustomFieldDefinitions } from "@/modules/custom-fields/custom-field-service";
+import { listDebitNotes } from "@/modules/debit-notes/debit-note-service";
 import { listPurchaseInvoices } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { listPurchaseOrders } from "@/modules/purchase-orders/purchase-order-service";
+import { listPurchaseQuotes } from "@/modules/purchase-quotes/purchase-quote-service";
 import { getSupplierAccountingSummary } from "@/modules/reports/supplier-statement-service";
+import { PartyAgingSummary, PartyStatementPanel } from "@/modules/reports/party-statement-panel";
 import { listSupplierPayments } from "@/modules/supplier-payments/supplier-payment-service";
 import { getSupplier } from "@/modules/suppliers/supplier-service";
-import { Breadcrumbs } from "@/components/breadcrumbs";
-
+import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
 import { partyAddressLines } from "@/modules/shared/party-identity";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 
-export default async function SupplierPage({ params, searchParams }: { params: Promise<{ businessId: string; supplierId: string }>; searchParams: Promise<{ notice?: string }> }) { const { businessId, supplierId } = await params; const { notice } = await searchParams; const { user, access } = await requireModule(businessId, "purchases"); const supplier = getSupplier(businessId, user.id, supplierId); if (!supplier) notFound(); const customFieldDefinitions = listCustomFieldDefinitions(businessId, user.id, "supplier"); const customFieldValues = customFieldDefinitions.length ? getCustomFieldValuesForEntities(businessId, user.id, "supplier", [supplierId]).get(supplierId) ?? {} : {}; const orders = listPurchaseOrders(businessId, user.id, { supplierId, withInvoicing: false }).filter((order) => order.status !== "superseded"); const invoices = listPurchaseInvoices(businessId, user.id, { supplierId }); const payments = listSupplierPayments(businessId, user.id, supplierId); const summary = getSupplierAccountingSummary(businessId, user.id, supplierId); const credit = getPartyCreditOverview(businessId, user.id, "supplier", supplierId); const currency = access.business.currency; return <div className="page-container"><NoticeToast message={notice} /><Breadcrumbs businessId={businessId} items={[{ label: "Suppliers", href: `/b/${businessId}/suppliers` }, { label: supplier.name }]} /><PageHeader title={supplier.name} badges={<Badge tone={supplier.isActive ? "success" : "neutral"}>{supplier.isActive ? "Active" : "Inactive"}</Badge>} description={`Supplier · Added ${formatDate(getBusinessDateIso(supplier.createdAt))}`}><Button asChild variant="secondary"><Link href={`/b/${businessId}/suppliers/${supplierId}/statement`}><ScrollText className="size-4" /> Statement</Link></Button><Button press permission={"edit"} asChild variant="secondary"><Link href={`/b/${businessId}/suppliers/${supplierId}/edit`}><Pencil className="size-4" /> Edit</Link></Button></PageHeader>
-  <section aria-label="Supplier accounting summary" className="mb-5 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-4"><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Outstanding payable</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.outstandingMinor, currency)}</p></div><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Total purchased</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.totalPurchasedMinor, currency)}</p></div><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Total paid</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.totalPaidMinor - summary.totalRefundedMinor, currency)}</p></div><div className="bg-surface-raised px-4 py-3"><p className="text-xs text-muted-foreground">Debit notes</p><p className="money mt-1 text-base font-semibold">{formatMoney(summary.totalDebitedMinor, currency)}</p></div></section>
-    <PartyCreditOverview businessId={businessId} side="supplier" baseCurrencyCode={currency} today={getBusinessTodayIso()} totalBaseMinor={credit.totalBaseMinor} sources={credit.sources.map((source) => ({ kind: source.kind, sourceId: source.sourceId, number: source.number, date: source.date, currencyCode: source.currencyCode, minorUnit: source.minorUnit, totalMinor: source.totalMinor, allocatedMinor: source.allocatedMinor, refundedMinor: source.refundedMinor, unallocatedMinor: source.unallocatedMinor, openDocuments: source.openDocuments, bankAccounts: source.bankAccounts }))} />
-  <div className="grid gap-5 lg:grid-cols-[0.7fr_1.3fr]"><div className="space-y-5"><section className="rounded-lg border border-border bg-surface-raised p-5"><h2 className="text-base font-semibold">Contact details</h2><dl className="mt-4 space-y-4"><div><dt className="text-xs text-muted-foreground">Email</dt><dd className="mt-1 flex items-center gap-2"><Mail className="size-4 text-muted-foreground" />{supplier.email || "Not provided"}</dd></div><div><dt className="text-xs text-muted-foreground">Phone</dt><dd className="mt-1 flex items-center gap-2"><Phone className="size-4 text-muted-foreground" />{supplier.phone || "Not provided"}</dd></div><div><dt className="text-xs text-muted-foreground">{supplier.trn ? taxIdLabel(supplier.trn) : "TRN"}</dt><dd className="mt-1 tabular">{supplier.trn || "Not provided"}</dd></div><div><dt className="text-xs text-muted-foreground">Address</dt><dd className="mt-1 whitespace-pre-wrap text-sm">{partyAddressLines(supplier).join("\n") || "Not provided"}</dd></div><div><dt className="text-xs text-muted-foreground">Payment terms</dt><dd className="mt-1 text-sm">{supplier.paymentTermsDays ? `${supplier.paymentTermsDays} days` : "Immediate / none"}</dd></div>{supplier.electronicAddress && <div><dt className="text-xs text-muted-foreground">TIN No.</dt><dd className="mt-1 tabular">{supplier.electronicAddress}</dd></div>}</dl></section>{customFieldDefinitions.length > 0 && (<section aria-label="Custom fields" className="rounded-lg border border-border bg-surface-raised p-5"><div className="flex items-center gap-2"><Tag className="size-4 text-muted-foreground" aria-hidden /><h2 className="text-base font-semibold">Custom fields</h2></div><dl className="mt-4 grid gap-x-6 gap-y-4 sm:grid-cols-2">{customFieldDefinitions.map((definition) => <div key={definition.id} className="border-l-2 border-border-strong pl-3"><dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{definition.name}</dt><dd className="mt-0.5 text-sm font-medium text-foreground">{formatCustomFieldValue(definition.fieldType, customFieldValues[definition.id])}</dd></div>)}</dl></section>)}</div><section className="data-panel"><div className="flex h-12 items-center justify-between border-b border-border px-4"><h2 className="font-semibold">Recent purchase invoices</h2>{invoices.length > 0 && <Link href={`/b/${businessId}/purchases/invoices?supplierId=${supplierId}`} className="text-xs font-medium text-primary hover:underline">View all</Link>}</div>{invoices.length ? <div className="overflow-x-auto"><table className="data-table min-w-table-md"><thead><tr><th>Bill</th><th>Date</th><th className="text-right!">Total</th><th className="text-right!">Balance</th><th>Status</th></tr></thead><tbody>{invoices.slice(0, 8).map((invoice) => <tr key={invoice.id}><td><Link href={`/b/${businessId}/purchases/invoices/${invoice.id}`} className="tabular font-medium text-primary hover:underline">{invoice.internal_number}</Link></td><td>{formatDate(invoice.invoice_date)}</td><td className="money text-right">{formatMoney(invoice.total_minor, invoice.currency_code, invoice.currency_minor_unit)}</td><td className="money text-right">{invoice.document_status === "posted" ? formatMoney(invoice.balanceMinor, invoice.currency_code, invoice.currency_minor_unit) : "—"}</td><td><StatusBadge status={invoice.paymentStatus ?? invoice.document_status} /></td></tr>)}</tbody></table></div> : <p className="px-4 py-8 text-center text-sm text-muted-foreground">No purchase invoices yet.</p>}</section></div>
-  <section className="data-panel mt-5"><div className="flex h-12 items-center justify-between border-b border-border px-4"><h2 className="font-semibold">Recent purchase orders</h2>{orders.length > 0 && <Link href={`/b/${businessId}/purchases/orders?supplierId=${supplierId}`} className="text-xs font-medium text-primary hover:underline">View all</Link>}</div>{orders.length ? <div className="overflow-x-auto"><table className="data-table min-w-table-md"><thead><tr><th>Order</th><th>Date</th><th className="text-right!">Total</th><th>Status</th></tr></thead><tbody>{orders.slice(0, 8).map((order) => <tr key={order.id}><td><Link href={`/b/${businessId}/purchases/orders/${order.id}`} className="tabular font-medium text-primary hover:underline">{order.order_number}</Link></td><td>{formatDate(order.date)}</td><td className="money text-right">{formatMoney(order.total_minor, order.currency_code, order.currency_minor_unit)}</td><td><StatusBadge status={order.status} /></td></tr>)}</tbody></table></div> : <p className="px-4 py-8 text-center text-sm text-muted-foreground">No purchase orders yet.</p>}</section>
-  <section className="data-panel mt-5"><div className="flex h-12 items-center justify-between border-b border-border px-4"><h2 className="font-semibold">Recent payments</h2>{payments.length > 0 && <Link href={`/b/${businessId}/purchases/payments?q=${encodeURIComponent(supplier.name)}`} className="text-xs font-medium text-primary hover:underline">View all</Link>}</div>{payments.length ? <div className="overflow-x-auto"><table className="data-table min-w-table-md"><thead><tr><th>Payment</th><th>Date</th><th>Invoice</th><th>Reference</th><th className="text-right!">Amount</th></tr></thead><tbody>{payments.slice(0, 8).map((payment) => <tr key={payment.id}><td><Link href={`/b/${businessId}/purchases/payments/${payment.id}`} className="tabular font-medium text-primary hover:underline">{payment.payment_number}</Link></td><td>{formatDate(payment.date)}</td><td>{payment.invoice_id ? <Link href={`/b/${businessId}/purchases/invoices/${payment.invoice_id}`} className="tabular text-primary hover:underline">{payment.internal_number}</Link> : <span className="text-muted-foreground">Unallocated</span>}</td><td className="text-muted-foreground">{payment.reference || "—"}</td><td className="money text-right">{formatMoney(payment.amount_minor, payment.currency_code, payment.currency_minor_unit)}</td></tr>)}</tbody></table></div> : <p className="px-4 py-8 text-center text-sm text-muted-foreground">No supplier payments yet.</p>}</section>
-  </div>; }
+const TABS = ["overview", "transactions", "statement", "credit"] as const;
+type Tab = (typeof TABS)[number];
+const TAB_LABELS: Record<Tab, string> = { overview: "Overview", transactions: "Transactions", statement: "Statement", credit: "Credit" };
+
+const DOCUMENT_VIEWS = ["invoices", "payments", "debit-notes", "orders", "quotes"] as const;
+type DocumentView = (typeof DOCUMENT_VIEWS)[number];
+
+export default async function SupplierPage({ params, searchParams }: {
+  params: Promise<{ businessId: string; supplierId: string }>;
+  searchParams: Promise<{ notice?: string; tab?: string; view?: string; from?: string; to?: string; currency?: string }>;
+}) {
+  const { businessId, supplierId } = await params;
+  const query = await searchParams;
+  const { user, access } = await requireModule(businessId, "purchases");
+  const supplier = getSupplier(businessId, user.id, supplierId);
+  if (!supplier) notFound();
+  const currency = access.business.currency;
+  const pageHref = `/b/${businessId}/suppliers/${supplierId}`;
+  const summary = getSupplierAccountingSummary(businessId, user.id, supplierId);
+  const credit = getPartyCreditOverview(businessId, user.id, "supplier", supplierId);
+
+  const visibleTabs = TABS.filter((tab) => tab !== "credit" || credit.sources.length > 0);
+  const tab: Tab = (visibleTabs as readonly string[]).includes(query.tab ?? "") ? (query.tab as Tab) : "overview";
+  const tabHref = (key: Tab) => (key === "overview" ? pageHref : `${pageHref}?tab=${key}`);
+
+  return <div className="page-container">
+    <NoticeToast message={query.notice} />
+    <Breadcrumbs businessId={businessId} items={[{ label: "Suppliers", href: `/b/${businessId}/suppliers` }, { label: supplier.name }]} />
+    <PageHeader
+      title={supplier.name}
+      badges={!supplier.isActive && <Badge tone="neutral">Inactive</Badge>}
+      description={`Added ${formatDate(getBusinessDateIso(supplier.createdAt))}`}
+    >
+      <Button press permission="edit" asChild variant="secondary"><Link href={`${pageHref}/edit`}><Pencil className="size-4" /> Edit</Link></Button>
+    </PageHeader>
+    <PartyFigures
+      label="Supplier accounting summary"
+      figures={[
+        { label: "Outstanding payable", value: formatMoney(summary.outstandingMinor, currency), href: summary.outstandingMinor ? tabHref("statement") : undefined },
+        { label: "Total purchased", value: formatMoney(summary.totalPurchasedMinor, currency), href: tabHref("transactions") },
+        { label: "Total paid", value: formatMoney(summary.totalPaidMinor - summary.totalRefundedMinor, currency), href: `${pageHref}?tab=transactions&view=payments` },
+        { label: "Debit notes", value: formatMoney(summary.totalDebitedMinor, currency), href: `${pageHref}?tab=transactions&view=debit-notes` },
+        { label: "Unused credit", value: formatMoney(credit.totalBaseMinor, currency), href: credit.sources.length ? tabHref("credit") : undefined },
+      ]}
+    />
+    <TabNav className="mb-5" ariaLabel="Supplier sections" active={tab} items={visibleTabs.map((key) => ({ key, label: TAB_LABELS[key], href: tabHref(key) }))} />
+
+    {tab === "overview" && <SupplierOverview businessId={businessId} userId={user.id} supplier={supplier} />}
+    {tab === "transactions" && <SupplierTransactions businessId={businessId} userId={user.id} supplierId={supplierId} supplierName={supplier.name} pageHref={pageHref} view={query.view} />}
+    {tab === "statement" && (
+      <PartyStatementPanel businessId={businessId} userId={user.id} side="supplier" partyId={supplierId} pageHref={tabHref("statement")} filters={query} />
+    )}
+    {tab === "credit" && (
+      <PartyCreditOverview businessId={businessId} side="supplier" baseCurrencyCode={currency} today={getBusinessTodayIso()} totalBaseMinor={credit.totalBaseMinor} sources={credit.sources.map((source) => ({ kind: source.kind, sourceId: source.sourceId, number: source.number, date: source.date, currencyCode: source.currencyCode, minorUnit: source.minorUnit, totalMinor: source.totalMinor, allocatedMinor: source.allocatedMinor, refundedMinor: source.refundedMinor, unallocatedMinor: source.unallocatedMinor, openDocuments: source.openDocuments, bankAccounts: source.bankAccounts }))} />
+    )}
+  </div>;
+}
+
+type Supplier = NonNullable<ReturnType<typeof getSupplier>>;
+
+function SupplierOverview({ businessId, userId, supplier }: { businessId: string; userId: string; supplier: Supplier }) {
+  const definitions = listCustomFieldDefinitions(businessId, userId, "supplier");
+  const values = definitions.length ? getCustomFieldValuesForEntities(businessId, userId, "supplier", [supplier.id]).get(supplier.id) ?? {} : {};
+  return <div className="grid items-start gap-5 lg:grid-cols-[1.5fr_1fr]">
+    <div className="space-y-5">
+    <PartyDetailsCard
+      title="Details"
+      details={[
+        { label: "Email", value: supplier.email },
+        { label: "Phone", value: supplier.phone },
+        { label: supplier.trn ? taxIdLabel(supplier.trn) : "TRN", value: supplier.trn && <span className="tabular">{supplier.trn}</span> },
+        ...(supplier.electronicAddress ? [{ label: "TIN No.", value: <span className="tabular">{supplier.electronicAddress}</span> }] : []),
+        { label: "Payment terms", value: supplier.paymentTermsDays ? `${supplier.paymentTermsDays} days` : "Immediate" },
+        { label: "Address", value: partyAddressLines(supplier).join("\n"), wide: true },
+      ]}
+    />
+    {definitions.length > 0 && (
+      <PartyDetailsCard
+        title="Custom fields"
+        details={definitions.map((definition) => ({ label: definition.name, value: formatCustomFieldValue(definition.fieldType, values[definition.id]) }))}
+      />
+    )}
+    </div>
+    <PartyAgingSummary businessId={businessId} userId={userId} side="supplier" partyId={supplier.id} statementHref={`/b/${businessId}/suppliers/${supplier.id}?tab=statement`} />
+  </div>;
+}
+
+function SupplierTransactions({ businessId, userId, supplierId, supplierName, pageHref, view: requestedView }: {
+  businessId: string; userId: string; supplierId: string; supplierName: string; pageHref: string; view?: string;
+}) {
+  const invoices = listPurchaseInvoices(businessId, userId, { supplierId });
+  const payments = listSupplierPayments(businessId, userId, supplierId);
+  const debitNotes = listDebitNotes(businessId, userId, { supplierId });
+  const orders = listPurchaseOrders(businessId, userId, { supplierId, withInvoicing: false }).filter((order) => order.status !== "superseded");
+  const quotes = listPurchaseQuotes(businessId, userId, { supplierId, onlyLatest: true });
+  const href = (key: DocumentView) => `${pageHref}?tab=transactions&view=${key}`;
+  const base = `/b/${businessId}/purchases`;
+  const counts: Record<DocumentView, number> = { invoices: invoices.length, payments: payments.length, "debit-notes": debitNotes.length, orders: orders.length, quotes: quotes.length };
+  // With no choice made, open the first kind of document this party has.
+  const view: DocumentView = (DOCUMENT_VIEWS as readonly string[]).includes(requestedView ?? "")
+    ? (requestedView as DocumentView)
+    : DOCUMENT_VIEWS.find((key) => counts[key] > 0) ?? "invoices";
+  const labels: Record<DocumentView, string> = { invoices: "Purchase invoices", payments: "Payments", "debit-notes": "Debit notes", orders: "Orders", quotes: "Quotes" };
+
+  return <>
+    <PartySubNav ariaLabel="Transaction types" active={view} items={DOCUMENT_VIEWS.map((key) => ({ key, label: labels[key], count: counts[key], href: href(key) }))} />
+    {view === "invoices" && <PartyDocumentList
+      label="Purchase invoices" rows={invoices} emptyText="No purchase invoices" minWidth="min-w-table-lg"
+      viewAllHref={`${base}/invoices?supplierId=${supplierId}`}
+      columns={[
+        { header: "Invoice", cell: (row) => <DocumentNumberLink href={`${base}/invoices/${row.id}`}>{row.internal_number}</DocumentNumberLink> },
+        { header: "Supplier invoice", cell: (row) => <span className="tabular text-muted-foreground">{row.supplier_invoice_number || "—"}</span> },
+        { header: "Date", cell: (row) => formatDate(row.invoice_date) },
+        { header: "Total", align: "right", cell: (row) => formatMoney(row.total_minor, row.currency_code, row.currency_minor_unit) },
+        { header: "Balance", align: "right", cell: (row) => (row.document_status === "posted" ? formatMoney(row.balanceMinor, row.currency_code, row.currency_minor_unit) : "—") },
+        { header: "Status", cell: (row) => <StatusBadge status={row.paymentStatus ?? row.document_status} /> },
+      ]}
+    />}
+    {view === "payments" && <PartyDocumentList
+      label="Payments" rows={payments} emptyText="No payments"
+      viewAllHref={`${base}/payments?q=${encodeURIComponent(supplierName)}`}
+      columns={[
+        { header: "Payment", cell: (row) => <DocumentNumberLink href={`${base}/payments/${row.id}`}>{row.payment_number}</DocumentNumberLink> },
+        { header: "Date", cell: (row) => formatDate(row.date) },
+        { header: "Invoice", cell: (row) => (row.invoice_id ? <Link href={`${base}/invoices/${row.invoice_id}`} className="tabular text-primary hover:underline">{row.internal_number}</Link> : <span className="text-muted-foreground">Unallocated</span>) },
+        { header: "Reference", cell: (row) => <span className="text-muted-foreground">{row.reference || "—"}</span> },
+        { header: "Amount", align: "right", cell: (row) => formatMoney(row.amount_minor, row.currency_code, row.currency_minor_unit) },
+      ]}
+    />}
+    {view === "debit-notes" && <PartyDocumentList
+      label="Debit notes" rows={debitNotes} emptyText="No debit notes"
+      viewAllHref={`${base}/debit-notes?supplierId=${supplierId}`}
+      columns={[
+        { header: "Debit note", cell: (row) => <DocumentNumberLink href={`${base}/debit-notes/${row.id}`}>{row.debit_note_number}</DocumentNumberLink> },
+        { header: "Date", cell: (row) => formatDate(row.debit_note_date) },
+        { header: "Reference", cell: (row) => <span className="text-muted-foreground">{row.reference || "—"}</span> },
+        { header: "Total", align: "right", cell: (row) => formatMoney(row.total_minor, row.currency_code, row.currency_minor_unit) },
+        { header: "Status", cell: (row) => <StatusBadge status={row.document_status} /> },
+      ]}
+    />}
+    {view === "orders" && <PartyDocumentList
+      label="Orders" rows={orders} emptyText="No purchase orders"
+      viewAllHref={`${base}/orders?supplierId=${supplierId}`}
+      columns={[
+        { header: "Order", cell: (row) => <DocumentNumberLink href={`${base}/orders/${row.id}`}>{row.order_number}</DocumentNumberLink> },
+        { header: "Date", cell: (row) => formatDate(row.date) },
+        { header: "Reference", cell: (row) => <span className="text-muted-foreground">{row.reference || "—"}</span> },
+        { header: "Total", align: "right", cell: (row) => formatMoney(row.total_minor, row.currency_code, row.currency_minor_unit) },
+        { header: "Status", cell: (row) => <StatusBadge status={row.status} /> },
+      ]}
+    />}
+    {view === "quotes" && <PartyDocumentList
+      label="Quotes" rows={quotes} emptyText="No purchase quotes"
+      viewAllHref={`${base}/quotes?supplierId=${supplierId}`}
+      columns={[
+        { header: "Quote", cell: (row) => <DocumentNumberLink href={`${base}/quotes/${row.id}`}>{row.quote_number}</DocumentNumberLink> },
+        { header: "Date", cell: (row) => formatDate(row.date) },
+        { header: "Valid until", cell: (row) => (row.expected_date ? formatDate(row.expected_date) : "—") },
+        { header: "Total", align: "right", cell: (row) => formatMoney(row.total_minor, row.currency_code, row.currency_minor_unit) },
+        { header: "Status", cell: (row) => <StatusBadge status={row.documentStatus} /> },
+      ]}
+    />}
+  </>;
+}

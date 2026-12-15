@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ListToolbar, ToolbarSelect } from "@/components/list-toolbar";
 import { ListPagination, type PaginationInfo } from "@/components/list-pagination";
 import { ListTableCard } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/core/format";
 import { AUDIT_ACTIONS, type AuditEventRow } from "@/core/admin/audit-actions";
@@ -108,12 +109,10 @@ export function AuditLogTable({
         />
         <ToolbarSelect value={action} onChange={(value) => setParam("action", value)} ariaLabel="Action" options={ACTION_OPTIONS} />
       </ListToolbar>
-      <ListTableCard>
-        {rows.length === 0 ? (
-          <div className="px-4 py-12 text-center text-sm text-muted-foreground">
-            {filtered ? "No events match your filters." : "No events yet."}
-          </div>
-        ) : (
+      {rows.length === 0 ? (
+        <EmptyState title={filtered ? "No events match these filters" : "No events yet"} />
+      ) : (
+        <ListTableCard>
           <div className="overflow-x-auto">
             <table className="data-table min-w-table-xl">
               <thead>
@@ -150,8 +149,8 @@ export function AuditLogTable({
               </tbody>
             </table>
           </div>
-        )}
-      </ListTableCard>
+        </ListTableCard>
+      )}
       {pagination.total > 0 ? (
         <ListPagination pathname={pathname} searchParams={new URLSearchParams(searchParams.toString())} info={pagination} className="mt-3" />
       ) : null}

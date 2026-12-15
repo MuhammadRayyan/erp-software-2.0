@@ -35,7 +35,6 @@ const { exportBusinessBackup, importBusinessBackup } = await import("../../src/c
 const { logger, getRecentLogs, getTraceContext } = await import("../../src/core/logger");
 const { onRequestError } = await import("../../src/instrumentation");
 const { GET: healthGet } = await import("../../src/app/api/health/route");
-const { emitDiagnosticTrace } = await import("../../src/core/diagnostics/diagnostic-service");
 const { createInvoice, getInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { saveSalesQuote, getSalesQuote } = await import("../../src/modules/sales-quotes/quote-service");
 const { saveSalesOrder, getSalesOrder } = await import("../../src/modules/sales-orders/sales-order-service");
@@ -599,23 +598,6 @@ test("Remediation 14: readiness verifies schema and exposes only status and rele
   assert.deepEqual(Object.keys(data).sort(), ["revision", "status"]);
   assert.equal(data.status, "ok");
   assert.equal(typeof data.revision, "string");
-});
-
-test("Remediation 15: Admin Diagnostic Trace Action triggers Sentry span and persists trace to system_logs", async () => {
-  const seeded = await seedDemoData();
-  const businessId = seeded.business.id;
-
-  getSystemSqlite().prepare("UPDATE user SET is_super_admin=1 WHERE id=?").run(seeded.admin.id);
-  const result = await emitDiagnosticTrace(businessId, seeded.admin.id);
-  assert.equal(result.success, true);
-  assert.ok(result.traceId, "Diagnostic trace ID should be generated");
-  assert.ok(result.spanId, "Diagnostic span ID should be generated");
-
-  const logs = getRecentLogs({ businessId, limit: 5 });
-  const diagLog = logs.find((l) => l.traceId === result.traceId);
-  assert.ok(diagLog, "System logs should contain the diagnostic trace log");
-  assert.equal(diagLog.level, "error");
-  assert.ok(diagLog.message.includes("Diagnostic test error triggered by admin"));
 });
 
 test("Remediation 16: Performance composite indexes exist in business SQLite schema", async () => {

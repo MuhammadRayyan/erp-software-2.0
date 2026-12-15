@@ -298,12 +298,12 @@ export async function sendGlobalTestEmail(recipientEmail: string): Promise<{
     from: { name: "UAE Manager Platform", email: senderEmail },
     to: [{ email: recipient }],
     subject: `[Test] UAE Manager Platform Email Verification (${now.slice(0, 10)})`,
-    bodyText: `Hello,\n\nThis is a platform test email from UAE Manager Engine Diagnostics.\n\nDriver: ${driver.name}\nHost: ${status.host || "Local"}\nPort: ${status.port || "N/A"}\nTimestamp: ${now}\n\nPlatform transactional delivery is operational.\n\nRegards,\nUAE Manager Super-Admin Console`,
+    bodyText: `Hello,\n\nThis is a platform test email sent from System health in UAE Manager.\n\nDriver: ${driver.name}\nHost: ${status.host || "Local"}\nPort: ${status.port || "N/A"}\nTimestamp: ${now}\n\nPlatform transactional delivery is operational.\n\nRegards,\nUAE Manager Super-Admin Console`,
     bodyHtml: `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 540px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff;">
         <h2 style="color: #0f172a; margin-top: 0; font-size: 20px;">✓ Platform Outbound Email Verified</h2>
         <p style="color: #475569; font-size: 14px; line-height: 1.6;">
-          This verification email was initiated from the <strong>Engine Health & Telemetry</strong> dashboard in UAE Manager.
+          This verification email was sent from <strong>System health</strong> in UAE Manager.
         </p>
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; margin: 18px 0; font-size: 13px; color: #334155;">
           <div><strong>Active Driver:</strong> ${driver.name.toUpperCase()}</div>

@@ -153,7 +153,7 @@ export function ApprovalsClient({
         header: "Document",
         enableHiding: false,
         cell: ({ row }: { row: { original: ApprovalRequestRecord } }) => (
-          <Link href={row.original.entityUrl} className="font-mono text-xs font-semibold text-primary hover:underline">
+          <Link href={row.original.entityUrl} className="tabular font-medium text-primary hover:underline">
             {row.original.entityNumber}
           </Link>
         ),

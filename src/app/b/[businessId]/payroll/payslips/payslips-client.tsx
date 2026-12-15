@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { BookCheck, FileSpreadsheet, Play, Plus } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/empty-state";
 import { type PayslipRecord, type EmployeeRecord } from "@/modules/payroll/services/payroll-service";
 import { PayslipTable } from "@/modules/payroll/payslip-table";
 import { PayRunDialog } from "./pay-run-dialog";
@@ -24,6 +25,13 @@ export function PayslipsClient({ businessId, payslips, employees, currency, serv
   const router = useRouter();
   const [payRunOpen, setPayRunOpen] = useState(false);
   const [wpsOpen, setWpsOpen] = useState(false);
+  const newPayslipButton = (
+    <Button permission="create" asChild>
+      <Link href={`/b/${businessId}/payroll/payslips/new`}>
+        <Plus className="size-4" /> New payslip
+      </Link>
+    </Button>
+  );
 
   return (
     <>
@@ -41,18 +49,18 @@ export function PayslipsClient({ businessId, payslips, employees, currency, serv
             <BookCheck className="size-4 text-primary" /> Post gratuity accrual
           </Link>
         </Button>
-        <Button permission="create" asChild>
-          <Link href={`/b/${businessId}/payroll/payslips/new`}>
-            <Plus className="size-4" /> New payslip
-          </Link>
-        </Button>
+        {newPayslipButton}
       </PageHeader>
-      <PayslipTable
-        businessId={businessId}
-        serverSnapshot={serverSnapshot}
-        payslips={payslips}
-        currency={currency}
-      />
+      {payslips.length === 0 ? (
+        <EmptyState title="No payslips yet" action={newPayslipButton} />
+      ) : (
+        <PayslipTable
+          businessId={businessId}
+          serverSnapshot={serverSnapshot}
+          payslips={payslips}
+          currency={currency}
+        />
+      )}
 
       <PayRunDialog
         businessId={businessId}

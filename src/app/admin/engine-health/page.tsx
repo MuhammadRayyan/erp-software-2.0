@@ -13,7 +13,7 @@ export default async function AdminEngineHealthPage() {
   const initialData = await getEngineDiagnosticsAction();
 
   return (
-    <div className="page-container">
+    <div className="page-container max-w-5xl">
       <EngineHealthView initialData={initialData} />
     </div>
   );

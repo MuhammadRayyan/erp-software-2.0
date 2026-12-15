@@ -14,35 +14,39 @@ import {
 } from "@/modules/settings/settings-registry";
 
 function SettingRow({ item, showSections = false }: { item: ResolvedSettingItem; showSections?: boolean }) {
+  const sections = showSections ? item.sections ?? [] : [];
   return (
-    <li>
-      <Link
-        href={item.href}
-        className="group flex items-center gap-3 rounded-md px-2.5 py-2 transition-colors hover:bg-surface-muted"
-      >
-        <item.icon className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-primary" />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground group-hover:text-primary">
-          {item.pageTitle ? <span className="text-muted-foreground">{item.pageTitle} › </span> : null}
-          {item.title}
-        </span>
-        {item.badge && (
-          <Badge tone={item.tone ?? "neutral"} className="shrink-0 px-1.5 py-0 text-[10px] font-medium leading-tight">
-            {item.badge}
-          </Badge>
+    <li className="group/row relative flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-surface-muted/70">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-muted-foreground transition-colors group-hover/row:border-primary/30 group-hover/row:text-primary">
+        <item.icon className="size-4" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          {/* The title link covers the whole row; section links sit above it. */}
+          <Link href={item.href} className="min-w-0 truncate text-sm font-medium text-foreground after:absolute after:inset-0 after:rounded-lg group-hover/row:text-primary">
+            {item.pageTitle ? <span className="text-muted-foreground">{item.pageTitle} › </span> : null}
+            {item.title}
+          </Link>
+          {item.badge && (
+            <Badge tone={item.tone ?? "neutral"} className="shrink-0 px-1.5 py-0 text-[10px] font-medium leading-tight">
+              {item.badge}
+            </Badge>
+          )}
+        </div>
+        {sections.length > 0 && (
+          <ul className="relative z-10 mt-0.5 flex flex-wrap items-center text-xs text-muted-foreground">
+            {sections.map((section, index) => (
+              <li key={section.id} className="flex items-center">
+                {index > 0 && <span aria-hidden className="px-1.5 text-muted-foreground/50">·</span>}
+                <Link href={section.href} className="transition-colors hover:text-primary hover:underline">
+                  {section.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
         )}
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-      </Link>
-      {showSections && item.sections?.length ? (
-        <ul className="mb-1 ms-[2.15rem] flex flex-wrap gap-x-3 gap-y-0.5 pe-2">
-          {item.sections.map((section) => (
-            <li key={section.id}>
-              <Link href={section.href} className="text-xs text-muted-foreground transition-colors hover:text-primary hover:underline">
-                {section.title}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      </div>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground/40 transition-transform group-hover/row:translate-x-0.5 group-hover/row:text-primary" aria-hidden />
     </li>
   );
 }
@@ -87,7 +91,7 @@ export function SettingsHubClient({
         value={query}
         onChange={updateQuery}
         placeholder="Search settings"
-        className="w-full sm:w-full md:w-full"
+        className="w-full sm:w-80"
       />
 
       {searching ? (
@@ -101,7 +105,7 @@ export function SettingsHubClient({
             }
           />
         ) : (
-          <section className="rounded-xl border border-border bg-surface-raised p-2">
+          <section aria-label="Matching settings" className="rounded-xl border border-border bg-surface-raised p-1.5">
             <ul>
               {results.map((item) => (
                 <SettingRow key={item.id} item={item} />
@@ -112,11 +116,12 @@ export function SettingsHubClient({
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {groups.map((group) => (
-            <section key={group.id} className="rounded-xl border border-border bg-surface-raised p-2">
-              <h2 className="px-2.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <section key={group.id} aria-labelledby={`settings-group-${group.id}`} className="rounded-xl border border-border bg-surface-raised">
+              <h2 id={`settings-group-${group.id}`} className="flex items-center gap-2 border-b border-border px-4 py-3 text-sm font-semibold">
+                <group.icon className="size-4 text-muted-foreground" aria-hidden />
                 {group.category}
               </h2>
-              <ul>
+              <ul className="p-1.5">
                 {group.items.map((item) => (
                   <SettingRow key={item.id} item={item} showSections />
                 ))}

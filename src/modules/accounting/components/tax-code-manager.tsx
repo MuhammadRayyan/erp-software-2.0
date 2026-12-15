@@ -1,11 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Pencil, Plus } from "lucide-react";
+import { MoreHorizontal, Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
+import { useActionPermission } from "@/components/permissions-provider";
+import { isRowOpenClick } from "@/components/ui/data-table";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import type { BatchActionResult } from "@/modules/shared/batch";
 import { useColumns, type PlainColumn } from "@/components/columns-dropdown";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
@@ -47,6 +52,22 @@ const VAT_CATEGORY_OPTIONS = [
   { value: "reverse_charge", label: "Reverse charge" },
   { value: "import", label: "Import" },
 ];
+const TAX_CODE_NOUN = { one: "tax code", many: "tax codes" };
+
+function toInput(code: TaxCodeRow): TaxCodeInput {
+  return {
+    name: code.name,
+    rate: rateBasisPointsToPercent(code.rateBasisPoints),
+    direction: code.direction,
+    vatCategory: code.vatCategory ?? "out_of_scope",
+    salesTaxAccountId: code.salesTaxAccountId ?? "",
+    purchaseTaxAccountId: code.purchaseTaxAccountId ?? "",
+    isRecoverable: code.isRecoverable,
+    exemptionReasonCode: (code.exemptionReasonCode ?? "") as TaxCodeInput["exemptionReasonCode"],
+    isActive: code.isActive,
+  };
+}
+
 const EXEMPTION_REASON_OPTIONS = [{ value: "", label: "Not set" }, ...EXEMPTION_REASON_CODES.map((reason) => ({ value: reason.code, label: `${reason.code} — ${reason.name}` }))];
 
 export function TaxCodeManager({
@@ -67,21 +88,21 @@ export function TaxCodeManager({
   const [serverError, setServerError] = useState("");
   const [pending, setPending] = useState(false);
 
+  const canEdit = useActionPermission("edit");
+
   function open(code?: TaxCodeRow) {
     setEditing(code ?? null);
-    setValues(code ? {
-      name: code.name,
-      rate: rateBasisPointsToPercent(code.rateBasisPoints),
-      direction: code.direction,
-      vatCategory: code.vatCategory ?? "out_of_scope",
-      salesTaxAccountId: code.salesTaxAccountId ?? "",
-      purchaseTaxAccountId: code.purchaseTaxAccountId ?? "",
-      isRecoverable: code.isRecoverable,
-      exemptionReasonCode: (code.exemptionReasonCode ?? "") as TaxCodeInput["exemptionReasonCode"],
-      isActive: code.isActive,
-    } : { name: "", rate: "0", direction: "both", vatCategory: "out_of_scope", salesTaxAccountId: "", purchaseTaxAccountId: "", isRecoverable: false, isActive: true, exemptionReasonCode: "" });
+    setValues(code ? toInput(code) : { name: "", rate: "0", direction: "both", vatCategory: "out_of_scope", salesTaxAccountId: "", purchaseTaxAccountId: "", isRecoverable: false, isActive: true, exemptionReasonCode: "" });
     setErrors({});
     setServerError("");
+  }
+
+  /** The row menu's Activate / Deactivate: the dialog's save with only "Active" changed. */
+  async function setActive(code: TaxCodeRow, active: boolean): Promise<BatchActionResult> {
+    const result = await saveTaxCodeAction(businessId, code.id, { ...toInput(code), isActive: active });
+    return result.error
+      ? { successCount: 0, failedCount: 1, errors: [{ id: code.id, number: code.name, error: result.error }] }
+      : { successCount: 1, failedCount: 0, errors: [] };
   }
 
   async function save() {
@@ -112,9 +133,31 @@ export function TaxCodeManager({
       <div className="mb-4 flex justify-end gap-2">{dropdown}<Button permission="edit" onClick={() => open()}><Plus className="size-4" /> New tax code</Button></div>
       <div className="data-panel overflow-x-auto">
         <table className="data-table min-w-table-2xl">
-          <thead><tr>{shownColumns.map((column) => <th key={column.id} className={column.headerClassName}>{column.header}</th>)}<th className="w-20"><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr>{shownColumns.map((column) => <th key={column.id} className={column.headerClassName}>{column.header}</th>)}<th className="w-12"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{taxCodes.map((code) => (
-            <tr key={code.id}>{shownColumns.map((column) => <td key={column.id} className={column.className}>{column.cell(code)}</td>)}<td><Button press permission={"edit"} variant="ghost" size="sm" onClick={() => open(code)}><Pencil className="size-3.5" /> Edit</Button></td></tr>
+            <tr key={code.id} className={canEdit ? "cursor-pointer" : undefined} onClick={canEdit ? (event) => { if (isRowOpenClick(event)) open(code); } : undefined}>
+              {shownColumns.map((column) => <td key={column.id} className={column.className}>{column.cell(code)}</td>)}
+              <td className="text-right">
+                {canEdit ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${code.name}`}>
+                        <MoreHorizontal className="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-44">
+                      <DropdownMenuItem permission="edit" onSelect={() => open(code)}>
+                        <Pencil className="size-4 text-muted-foreground" /> Edit
+                      </DropdownMenuItem>
+                      {/* A code still waiting for its VAT category is activated from the dialog, where the category is chosen. */}
+                      {code.vatCategory ? (
+                        <RowActiveMenuItem id={code.id} active={code.isActive} noun={TAX_CODE_NOUN} setActive={(_ids, active) => setActive(code, active)} />
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
+              </td>
+            </tr>
           ))}</tbody>
         </table>
       </div>

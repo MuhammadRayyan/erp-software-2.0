@@ -413,7 +413,7 @@ export function FindAndRecodeView({
               {selectedLines.length} line{selectedLines.length === 1 ? "" : "s"} selected
             </span>
             <span className="text-xs text-muted-foreground">
-              Total net: <span className="font-mono font-bold text-foreground">{selectedNetSummary}</span>
+              Total net: <span className="money font-bold text-foreground">{selectedNetSummary}</span>
             </span>
           </div>
 
@@ -545,7 +545,7 @@ export function FindAndRecodeView({
                       <Link
                         href={getSourceLink(line)}
                         onClick={(e) => e.stopPropagation()}
-                        className="font-mono text-xs font-semibold text-primary hover:underline"
+                        className="tabular font-medium text-primary hover:underline"
                       >
                         {line.sourceNumber}
                       </Link>
@@ -560,10 +560,10 @@ export function FindAndRecodeView({
                     </td>
                     <td className="text-xs text-muted-foreground">{line.taxCodeName || "—"}</td>
                     <td className="text-xs text-muted-foreground">{line.projectName || "—"}</td>
-                    <td className="money text-right font-mono text-xs">
+                    <td className="money text-right text-xs">
                       {formatMoney(line.netAmountMinor, line.currencyCode)}
                     </td>
-                    <td className="money text-right font-mono text-xs font-semibold">
+                    <td className="money text-right text-xs font-semibold">
                       {formatMoney(line.grossAmountMinor, line.currencyCode)}
                     </td>
                   </tr>

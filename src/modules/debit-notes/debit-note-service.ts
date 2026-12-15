@@ -113,11 +113,15 @@ export type DebitNoteIntent = "draft" | "post";
 export function listDebitNotes(
   businessId: string,
   userId: string,
-  filters?: { from?: string; to?: string },
+  filters?: { supplierId?: string; from?: string; to?: string },
 ) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const where: string[] = [];
   const params: string[] = [];
+  if (filters?.supplierId) {
+    where.push("n.supplier_id = ?");
+    params.push(filters.supplierId);
+  }
   if (filters?.from) {
     where.push("n.debit_note_date >= ?");
     params.push(filters.from);

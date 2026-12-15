@@ -83,7 +83,7 @@ export function EngineHealthView({ initialData }: { initialData: EngineDiagnosti
               ["Environment", data.processInfo.environment],
               ["Node.js", data.processInfo.nodeVersion],
               ["CPU cores", data.processInfo.cpuCores],
-              ["Server memory", `${(usedSystemMb / 1024).toFixed(1)} of ${(data.processInfo.totalSystemMemoryMb / 1024).toFixed(1)} GB used`],
+              ["Server memory", `${(usedSystemMb / 1024).toFixed(1)} GB of ${(data.processInfo.totalSystemMemoryMb / 1024).toFixed(1)} GB`],
             ]}
           />
         </AdminSection>
@@ -91,7 +91,12 @@ export function EngineHealthView({ initialData }: { initialData: EngineDiagnosti
         <AdminSection title="Database">
           <Facts
             rows={[
-              ["Status", data.database.status === "connected" ? "Connected" : "Error"],
+              [
+                "Status",
+                <Badge key="db" tone={data.database.status === "connected" ? "success" : "danger"}>
+                  {data.database.status === "connected" ? "Connected" : "Error"}
+                </Badge>,
+              ],
               ["Journal mode", data.database.journalMode.toUpperCase()],
               ["System database", formatBytes(data.database.totalSizeBytes)],
               ["Business databases", `${data.tenancy.totalBusinesses} · ${formatBytes(data.businessDataBytes)}`],

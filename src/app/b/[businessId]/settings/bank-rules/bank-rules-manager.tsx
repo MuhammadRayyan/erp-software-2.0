@@ -22,6 +22,8 @@ import { Select } from "@/components/ui/select";
 import type { BankRule, BankRuleDirection, BankRuleMatchField, BankRuleMatchType } from "@/modules/banking/bank-rule-service";
 import { deleteBankRuleAction, saveBankRuleAction, toggleBankRuleActiveAction } from "@/modules/banking/actions";
 import { Callout } from "@/components/ui/callout";
+import { isRowOpenClick } from "@/components/ui/data-table";
+import { cn } from "@/lib/cn";
 
 type AccountOption = { id: string; name: string; type: string };
 type TaxCodeOption = { id: string; name: string; rateBasisPoints: number };
@@ -204,7 +206,7 @@ export function BankRulesManager({
         id: "name",
         header: "Rule name",
         enableHiding: false,
-        className: "py-2.5 px-3 font-semibold text-foreground",
+        className: "font-medium",
         cell: (rule) => (
           <>
             <div className="flex items-center gap-1.5">
@@ -212,7 +214,7 @@ export function BankRulesManager({
               <span>{rule.name}</span>
             </div>
             {rule.auto_description && (
-              <p className="text-[10px] text-muted-foreground mt-0.5 line-clamp-1">
+              <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
                 Description: &ldquo;{rule.auto_description}&rdquo;
               </p>
             )}
@@ -222,7 +224,6 @@ export function BankRulesManager({
       {
         id: "direction",
         header: "Type",
-        className: "py-2.5 px-3",
         cell: (rule) => (
           <Badge tone={rule.direction === "money_in" ? "success" : rule.direction === "money_out" ? "warning" : "neutral"}>
             {rule.direction === "money_in" ? "Money in" : rule.direction === "money_out" ? "Money out" : "Both"}
@@ -232,35 +233,34 @@ export function BankRulesManager({
       {
         id: "match",
         header: "Match",
-        className: "py-2.5 px-3",
         cell: (rule) => (
           <>
             <span className="font-medium text-muted-foreground">
               {MATCH_FIELD_OPTIONS.find((option) => option.value === rule.match_field)?.label ?? rule.match_field}
             </span>{" "}
-            <span className="text-[11px] text-muted-foreground/75">
+            <span className="text-muted-foreground">
               {(MATCH_TYPE_OPTIONS.find((option) => option.value === rule.match_type)?.label ?? rule.match_type).toLowerCase()}
             </span>{" "}
-            <code className="rounded bg-surface-muted px-1.5 py-0.5 text-foreground font-mono text-[11px] border border-border/60">
+            <code className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
               &ldquo;{rule.match_text}&rdquo;
             </code>
           </>
         ),
       },
-      { id: "account", header: "Account", className: "py-2.5 px-3 font-medium text-foreground", cell: (rule) => rule.target_account_name || "—" },
-      { id: "taxCode", header: "Tax code", className: "py-2.5 px-3 text-muted-foreground", cell: (rule) => rule.target_tax_code_name || "No VAT (0%)" },
+      { id: "account", header: "Account", cell: (rule) => rule.target_account_name || "—" },
+      { id: "taxCode", header: "Tax code", className: "text-muted-foreground", cell: (rule) => rule.target_tax_code_name || "No VAT (0%)" },
       {
         id: "bankAccount",
         header: "Bank account",
-        className: "py-2.5 px-3 text-muted-foreground",
+        className: "text-muted-foreground",
         cell: (rule) =>
           rule.bank_account_name ? (
-            <span className="font-medium text-foreground">{rule.bank_account_name}</span>
+            <span className="text-foreground">{rule.bank_account_name}</span>
           ) : (
-            <span className="italic text-muted-foreground/70">All accounts</span>
+            <span>All accounts</span>
           ),
       },
-      { id: "status", header: "Status", className: "py-2.5 px-3", cell: (rule) => <StatusBadge status={rule.is_active ? "active" : "inactive"} /> },
+      { id: "status", header: "Status", cell: (rule) => <StatusBadge status={rule.is_active ? "active" : "inactive"} /> },
     ],
     [],
   );
@@ -299,72 +299,67 @@ export function BankRulesManager({
           }
         />
       ) : (
-        <div className="data-panel overflow-hidden border border-border rounded-lg bg-surface-raised">
-          <div className="overflow-x-auto">
-            <table className="data-table min-w-table-xl w-full text-left text-xs">
-              <thead className="bg-surface border-b border-border text-muted-foreground uppercase tracking-wider text-[10px]">
-                <tr>
-                  {shownColumns.map((column) => (
-                    <th key={column.id} className="py-2.5 px-3 font-semibold">
-                      {column.header}
-                    </th>
-                  ))}
-                  <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {filteredRules.map((rule) => {
-                  return (
-                    <tr
-                      key={rule.id}
-                      className={`hover:bg-surface-muted/30 transition-colors ${
-                        !rule.is_active ? "opacity-60 bg-surface-muted/10" : ""
-                      }`}
-                    >
-                      {shownColumns.map((column) => (
-                        <td key={column.id} className={column.className}>
-                          {column.cell(rule)}
-                        </td>
-                      ))}
-
-                      <td className="py-2.5 px-3 text-right">
-                        {canEdit ? (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="size-7 text-muted-foreground hover:text-foreground"
-                                aria-label={`Actions for ${rule.name}`}
-                              >
-                                <MoreHorizontal className="size-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-44">
-                              <DropdownMenuItem onSelect={() => openEditModal(rule)}>
-                                <Edit2 className="size-4 text-muted-foreground" /> Edit
-                              </DropdownMenuItem>
-                              <DropdownMenuItem disabled={pending} onSelect={() => handleToggle(rule.id, rule.is_active)}>
-                                {rule.is_active ? (
-                                  <><CircleSlash className="size-4 text-muted-foreground" /> Deactivate</>
-                                ) : (
-                                  <><CircleCheck className="size-4 text-muted-foreground" /> Activate</>
-                                )}
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => handleDelete(rule.id)}>
-                                <Trash2 className="size-4" /> Delete
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        ) : null}
+        <div className="data-panel">
+          <table className="data-table min-w-table-xl">
+            <thead>
+              <tr>
+                {shownColumns.map((column) => (
+                  <th key={column.id}>{column.header}</th>
+                ))}
+                <th className="w-12"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRules.map((rule) => {
+                return (
+                  <tr
+                    key={rule.id}
+                    className={cn(canEdit && "cursor-pointer", !rule.is_active && "opacity-60")}
+                    onClick={canEdit ? (event) => { if (isRowOpenClick(event)) openEditModal(rule); } : undefined}
+                  >
+                    {shownColumns.map((column) => (
+                      <td key={column.id} className={column.className}>
+                        {column.cell(rule)}
                       </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                    ))}
+
+                    <td className="text-right">
+                      {canEdit ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 text-muted-foreground hover:text-foreground"
+                              aria-label={`Actions for ${rule.name}`}
+                            >
+                              <MoreHorizontal className="size-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-44">
+                            <DropdownMenuItem onSelect={() => openEditModal(rule)}>
+                              <Edit2 className="size-4 text-muted-foreground" /> Edit
+                            </DropdownMenuItem>
+                            <DropdownMenuItem disabled={pending} onSelect={() => handleToggle(rule.id, rule.is_active)}>
+                              {rule.is_active ? (
+                                <><CircleSlash className="size-4 text-muted-foreground" /> Deactivate</>
+                              ) : (
+                                <><CircleCheck className="size-4 text-muted-foreground" /> Activate</>
+                              )}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => handleDelete(rule.id)}>
+                              <Trash2 className="size-4" /> Delete
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 

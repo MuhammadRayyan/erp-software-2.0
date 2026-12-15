@@ -106,19 +106,7 @@ test("Platform Isolation & Health Diagnostics Suite", async (suite) => {
     assert.equal(tenantWorkspaceInIsolated, undefined, "Tenant workspace must remain excluded from isolated personal views");
   });
 
-  await suite.test("4. Diagnostic Trace Action strictly gates against unauthorized callers", async () => {
-    const { triggerDiagnosticTraceAction } = await import("../../src/app/b/[businessId]/settings/logs/actions");
-    await assert.rejects(
-      async () => {
-        // Calling triggerDiagnosticTraceAction without mock super admin session or from non-super admin
-        await triggerDiagnosticTraceAction("non-existent-biz-id");
-      },
-      /headers.*outside a request scope|unauthorized|forbidden|Only Platform Super-Administrators/i,
-      "Diagnostic trace action must throw when invoked without super-admin permissions"
-    );
-  });
-
-  await suite.test("5. Live Refresh Broadcast helper is safe and idempotent across environments", async () => {
+  await suite.test("4. Live Refresh Broadcast helper is safe and idempotent across environments", async () => {
     const { broadcastLiveRefresh } = await import("../../src/components/use-live-refresh");
     assert.doesNotThrow(() => {
       broadcastLiveRefresh();

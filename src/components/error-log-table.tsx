@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Copy } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { SearchInput, ToolbarSelect } from "@/components/list-toolbar";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { formatDateTime } from "@/core/format";
-import { describeLog, parseLogMetadata } from "@/core/logging/describe-log";
+import { describeLog, logReference, parseLogMetadata } from "@/core/logging/describe-log";
+import { copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 
 export interface ErrorLogRow {
@@ -37,44 +38,79 @@ const LEVEL_DOT: Record<ErrorLogRow["level"], string> = {
   debug: "bg-muted-foreground/50",
 };
 
+/** Raw message, page, digest and stack, for platform admins. The reference is shown above it. */
 function technicalDetails(row: ErrorLogRow): string {
   const metadata = parseLogMetadata(row.metadataJson);
   const error = metadata.error as { name?: string; message?: string; stack?: string } | undefined;
   const lines = [row.message];
   if (typeof metadata.path === "string") lines.push(`Page: ${metadata.path}`);
-  if (row.traceId) lines.push(`Reference: ${row.traceId}`);
   if (typeof metadata.digest === "string") lines.push(`Digest: ${metadata.digest}`);
   if (error?.stack) lines.push("", error.stack);
   else if (error?.message && error.message !== row.message) lines.push("", error.message);
   return lines.join("\n");
 }
 
-function LogEntry({ row, showBusiness }: { row: ErrorLogRow; showBusiness: boolean }) {
+function Reference({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <span>Reference</span>
+      <code className="font-mono text-[11.5px] text-foreground select-all">{value}</code>
+      <button
+        type="button"
+        aria-label="Copy reference"
+        onClick={async () => {
+          if (await copyToClipboard(value)) {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          }
+        }}
+        className="grid size-6 place-items-center rounded text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+      </button>
+    </div>
+  );
+}
+
+function LogEntry({ row, showBusiness, showDetails }: { row: ErrorLogRow; showBusiness: boolean; showDetails: boolean }) {
   const [open, setOpen] = useState(false);
   const description = describeLog(row);
   const who = row.userName ? `${row.userName}${row.userEmail ? ` (${row.userEmail})` : ""}` : "System";
-  return (
-    <li className="border-b border-border/60 last:border-b-0">
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-muted/50"
-      >
-        <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", LEVEL_DOT[row.level])} aria-label={row.level} />
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-foreground">{description.title}</span>
-          {description.cause ? <span className="block text-xs text-muted-foreground">{description.cause}</span> : null}
-          <span className="mt-1 block text-xs text-muted-foreground">
-            {[formatDateTime(row.createdAt), who, showBusiness ? row.businessName : null, description.where]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
+  const summary = (
+    <>
+      <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", LEVEL_DOT[row.level])} aria-label={row.level} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium text-foreground">{description.title}</span>
+        {description.cause ? <span className="block text-xs text-muted-foreground">{description.cause}</span> : null}
+        <span className="mt-1 block text-xs text-muted-foreground">
+          {[formatDateTime(row.createdAt), who, showBusiness ? row.businessName : null, description.where]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
-        <ChevronDown className={cn("mt-1 size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
-      </button>
-      {open ? (
-        <pre className="mx-4 mb-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-muted px-3 py-2 font-mono text-[11.5px] leading-relaxed text-muted-foreground">
+      </span>
+    </>
+  );
+  return (
+    <li className="border-b border-border/60 pb-2 last:border-b-0">
+      {showDetails ? (
+        <button
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          className="flex w-full items-start gap-3 px-4 pt-3 pb-1 text-left transition-colors hover:bg-surface-muted/50"
+        >
+          {summary}
+          <ChevronDown className={cn("mt-1 size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
+        </button>
+      ) : (
+        <div className="flex items-start gap-3 px-4 pt-3 pb-1">{summary}</div>
+      )}
+      <div className="pr-4 pl-9">
+        <Reference value={logReference(row)} />
+      </div>
+      {showDetails && open ? (
+        <pre className="mx-4 mt-1 mb-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-muted px-3 py-2 font-mono text-[11.5px] leading-relaxed text-muted-foreground">
           {technicalDetails(row)}
         </pre>
       ) : null}
@@ -85,15 +121,21 @@ function LogEntry({ row, showBusiness }: { row: ErrorLogRow; showBusiness: boole
 /**
  * Errors recorded for a business (its administrators) or the whole platform
  * (platform admins). Filters live in the URL and are applied on the server.
+ * Business administrators see the description and a reference to quote; the
+ * raw message and stack (`showDetails`, on for the platform view) are for
+ * platform admins. Business pages should pass rows through `redactLogEntry`.
  */
 export function ErrorLogTable({
   rows,
   users,
   showBusiness = false,
+  showDetails = showBusiness,
 }: {
   rows: ErrorLogRow[];
   users: Array<{ id: string; name: string; email: string }>;
   showBusiness?: boolean;
+  /** Raw message, page and stack behind an expander. Defaults to `showBusiness` (the platform view). */
+  showDetails?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname() ?? "";
@@ -141,7 +183,7 @@ export function ErrorLogTable({
       ) : (
         <ul className="rounded-lg border border-border bg-surface-raised">
           {rows.map((row) => (
-            <LogEntry key={row.id} row={row} showBusiness={showBusiness} />
+            <LogEntry key={row.id} row={row} showBusiness={showBusiness} showDetails={showDetails} />
           ))}
         </ul>
       )}

@@ -1,7 +1,5 @@
-import Link from "@/components/ui/link";
 import { statSync } from "node:fs";
 import { notFound } from "next/navigation";
-import { Button } from "@/components/ui/button";
 import { ErrorLogTable } from "@/components/error-log-table";
 import { SettingsShell } from "@/components/settings-shell";
 import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
@@ -14,7 +12,7 @@ import { SystemHealthClient, type SystemHealthData } from "./system-health-clien
 
 export const metadata = { title: "Error log" };
 
-function systemHealthData(businessId: string, directoryKey: string): SystemHealthData {
+function systemHealthData(directoryKey: string): SystemHealthData {
   // 1. Process & Memory Metrics
   const uptimeSeconds = Math.round(process.uptime());
   const mem = process.memoryUsage();
@@ -54,7 +52,6 @@ function systemHealthData(businessId: string, directoryKey: string): SystemHealt
   const sysWalSizeBytes = sysWalStat?.size ?? 0;
 
   return {
-    businessId,
     uptimeSeconds,
     environment: process.env.NODE_ENV ?? "development",
     nodeVersion: process.version,
@@ -83,8 +80,8 @@ function systemHealthData(businessId: string, directoryKey: string): SystemHealt
 
 /**
  * Errors recorded in this business, for its administrators: who hit them, on
- * which page, and the likely cause in plain words. Platform admins also get the
- * server's health (memory, databases, telemetry).
+ * which page, the likely cause in plain words and a reference to quote (no
+ * stacks or server paths). Platform admins also get the server's health.
  */
 export default async function ErrorLogPage({
   params,
@@ -106,6 +103,7 @@ export default async function ErrorLogPage({
     userId: text("user"),
     level: level === "warn" || level === "all" ? (level as LogFilters["level"]) : "error",
     search: text("q"),
+    redacted: true,
   });
 
   const tabs: SettingsTab[] = [
@@ -115,16 +113,7 @@ export default async function ErrorLogPage({
     tabs.push({
       value: "health",
       label: "System health",
-      content: (
-        <div className="space-y-4">
-          <div className="flex justify-end">
-            <Button asChild variant="secondary" size="sm">
-              <Link href="/admin/engine-health">Platform engine health</Link>
-            </Button>
-          </div>
-          <SystemHealthClient initialData={systemHealthData(businessId, access.business.directoryKey)} />
-        </div>
-      ),
+      content: <SystemHealthClient initialData={systemHealthData(access.business.directoryKey)} />,
     });
   }
 

@@ -292,9 +292,9 @@ export function PayslipTable({
           density={density}
           framed={false}
           minWidth="min-w-table-xl"
-          noResultsMessage={payslips.length === 0 ? "No payslips yet" : "No payslips match these filters"}
-          noResultsSubtext={payslips.length === 0 ? "Create one with New payslip, or run payroll for everyone with Generate pay run." : "Try a different search or status."}
-          onClearFilters={payslips.length === 0 ? undefined : clearFilters}
+          noResultsMessage="No payslips match these filters"
+          noResultsSubtext="Try a different search or status."
+          onClearFilters={clearFilters}
           getRowHref={(row: PayslipRecord) => `/b/${businessId}/payroll/payslips/${row.id}`}
         />
 

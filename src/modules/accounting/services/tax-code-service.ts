@@ -4,6 +4,7 @@ import { cache } from "react";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { accounts, taxCodes } from "@/core/db/business-schema";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { taxCodeInputSchema, type TaxCodeInput } from "../tax-code-input";
 
 function rateToBasisPoints(rate: string) {
@@ -66,10 +67,12 @@ export function createTaxCode(businessId: string, userId: string, input: TaxCode
   );
   validateRequiredMappings(data, rateBasisPoints, salesTaxAccountId, purchaseTaxAccountId);
   const now = new Date().toISOString();
-  getBusinessDb(businessId, userId).db
+  const id = randomUUID();
+  const context = getBusinessDb(businessId, userId);
+  context.db
     .insert(taxCodes)
     .values({
-      id: randomUUID(),
+      id,
       name: data.name,
       rateBasisPoints,
       direction: data.direction,
@@ -83,6 +86,34 @@ export function createTaxCode(businessId: string, userId: string, input: TaxCode
       updatedAt: now,
     })
     .run();
+  logTaxCodeActivity(businessId, userId, context.sqlite, "created", id, `Created tax code "${data.name}"`, data, rateBasisPoints);
+}
+
+function logTaxCodeActivity(
+  businessId: string,
+  userId: string,
+  sqlite: ReturnType<typeof getBusinessDb>["sqlite"],
+  action: "created" | "updated",
+  taxCodeId: string,
+  summary: string,
+  data: TaxCodeInput,
+  rateBasisPoints: number,
+  previous?: Record<string, unknown>,
+) {
+  try {
+    recordActivity(businessId, {
+      userId,
+      action,
+      entityType: "tax_code",
+      entityId: taxCodeId,
+      entityNumber: data.name,
+      summary,
+      details: { name: data.name, rateBasisPoints, vatCategory: data.vatCategory, direction: data.direction, isActive: data.isActive, ...(previous ? { previous } : {}) },
+      sqlite,
+    });
+  } catch (error) {
+    console.error("[ActivityLog] tax code change failed:", error);
+  }
 }
 
 export function updateTaxCode(
@@ -131,6 +162,24 @@ export function updateTaxCode(
     })
     .where(eq(taxCodes.id, taxCodeId))
     .run();
+  const otherChanges =
+    current.name !== data.name ||
+    current.rateBasisPoints !== rateBasisPoints ||
+    current.direction !== data.direction ||
+    current.vatCategory !== data.vatCategory ||
+    current.isRecoverable !== data.isRecoverable ||
+    (current.salesTaxAccountId ?? null) !== salesTaxAccountId ||
+    (current.purchaseTaxAccountId ?? null) !== purchaseTaxAccountId;
+  const summary = current.isActive !== data.isActive && !otherChanges
+    ? `${data.isActive ? "Activated" : "Deactivated"} tax code "${data.name}"`
+    : `Updated tax code "${data.name}"${current.isActive !== data.isActive ? ` (${data.isActive ? "activated" : "deactivated"})` : ""}`;
+  logTaxCodeActivity(businessId, userId, context.sqlite, "updated", taxCodeId, summary, data, rateBasisPoints, {
+    name: current.name,
+    rateBasisPoints: current.rateBasisPoints,
+    vatCategory: current.vatCategory,
+    direction: current.direction,
+    isActive: current.isActive,
+  });
 }
 
 // Push the is_active filter to SQL instead of JS to avoid a full table scan.

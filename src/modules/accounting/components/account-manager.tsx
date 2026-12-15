@@ -15,6 +15,7 @@ import { useTableDensity } from "@/components/use-table-density";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { isRowOpenClick } from "@/components/ui/data-table";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/core/format";
 import { accountTypes } from "../account-types";
@@ -106,7 +107,7 @@ export function AccountManager({
         enableHiding: false,
         cell: (account) => (
           <>
-            <span className="font-medium">{account.name}</span>
+            <span className={canEdit ? "font-medium text-primary hover:underline" : "font-medium"}>{account.name}</span>
             {account.isSystem && <Badge className="ml-2">System</Badge>}
           </>
         ),
@@ -129,7 +130,7 @@ export function AccountManager({
         ),
       },
     ],
-    [businessId, currency],
+    [businessId, canEdit, currency],
   );
   const { dropdown, shownColumns } = useColumns({ storageKey: "chart-of-accounts", businessId, columns });
 
@@ -155,14 +156,14 @@ export function AccountManager({
                   <thead><tr>{shownColumns.map((column) => <th key={column.id} className={column.headerClassName}>{column.header}</th>)}<th className="w-12"><span className="sr-only">Actions</span></th></tr></thead>
                   <tbody>
                     {rows.map((account) => (
-                      <tr key={account.id}>
+                      <tr key={account.id} className={canEdit ? "cursor-pointer" : undefined} onClick={canEdit ? (event) => { if (isRowOpenClick(event)) openEditor(account); } : undefined}>
                         {shownColumns.map((column) => (
                           <td key={column.id} className={column.className}>{column.cell(account)}</td>
                         ))}
-                        <td>
+                        <td className="text-right">
                           {(canEdit || canViewReports || (!account.isSystem && canDelete)) ? (
                             <DropdownMenu>
-                              <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for ${account.name}`}><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
+                              <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${account.name}`}><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
                                 <DropdownMenuItem permission="edit" onSelect={() => openEditor(account)}><Pencil className="size-4" /> Edit</DropdownMenuItem>
                                 <DropdownMenuItem permission="view" permissionModule="reports" asChild>
