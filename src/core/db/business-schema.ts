@@ -1778,7 +1778,7 @@ export const eInvoiceDocuments = sqliteTable(
     submittedAt: text("submitted_at"),
     acceptedAt: text("accepted_at"),
     rejectedAt: text("rejected_at"),
-    /** Reporting deadline: 14 business days from the transaction (MD 197/2026). */
+    /** Reporting deadline (domain/deadline.ts): 14 calendar days for a VAT registrant's 380/381, else 14 business days (v79). */
     reportDueDate: text("report_due_date"),
     /** Where a rejection happened; only `provider` (before transmission) leaves the source editable. */
     rejectionStage: text("rejection_stage", { enum: ["provider", "exchange", "reporting"] }),

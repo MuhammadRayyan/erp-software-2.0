@@ -218,6 +218,11 @@ test("buyer identity: IBT-046 is the TIN (scheme 0235) only without a TRN, never
   assert.match(offNetwork[0].message, message);
   assert.deepEqual(buyerIssues(row({ einvoice_delivery: "not_on_einvoicing", tin: "1987654321" })).filter((i) => i.severity === "error"), []);
   assert.deepEqual(buyerIssues(row({ einvoice_delivery: "not_on_einvoicing", tin: "0987654321" })).map((i) => i.ruleId), ["BUYER_TIN"]);
+  // A ten-digit Peppol ID of another scheme is not a UAE TIN: without a TRN or TIN the buyer is still unidentified.
+  const otherScheme = buyerIssues(row({ electronic_address: "1234567890", electronic_address_scheme: "0060" })).filter((i) => i.severity === "error");
+  assert.deepEqual(otherScheme.map((i) => i.ruleId), ["BUYER_IDENTIFIER"]);
+  assert.deepEqual(buyerIssues(row({ electronic_address: "1234567890", electronic_address_scheme: "0060", tin: "1987654321" })).filter((i) => i.severity === "error"), []);
+  assert.deepEqual(buyerIssues(row({ electronic_address: "1234567890", electronic_address_scheme: "0235" })).filter((i) => i.severity === "error"), [], "a 0235 TIN address identifies the buyer (ibr-135-ae)");
 });
 
 test("customer input: TIN format, delivery choice, predefined endpoints and TINs typed as the electronic address", async () => {
@@ -251,4 +256,17 @@ test("customer input: TIN format, delivery choice, predefined endpoints and TINs
   // Another scheme is a Peppol ID: kept on the network, cleared off it.
   assert.deepEqual(ok({ electronicAddress: "5901234123457", electronicAddressScheme: "0088" }), { tin: "", einvoiceDelivery: "network", electronicAddress: "5901234123457", electronicAddressScheme: "0088" });
   assert.deepEqual(ok({ einvoiceDelivery: "not_on_einvoicing", tin: "1987654321", electronicAddress: "5901234123457", electronicAddressScheme: "0088" }), { tin: "1987654321", einvoiceDelivery: "not_on_einvoicing", electronicAddress: "", electronicAddressScheme: "" });
+  // A TIN equal to the TRN's first 10 digits is derived, not stored, so it follows a corrected TRN; another TIN is kept.
+  assert.equal(ok({ trn: "100234567800003", tin: "1002345678" }).tin, "");
+  assert.equal(ok({ trn: "100234567800003", tin: "1112223334" }).tin, "1112223334");
+  assert.equal(ok({ trn: "100234567800003", tin: "1002345678", electronicAddress: "1002345678" }).electronicAddress, "");
+  // The chosen delivery wins over a stale predefined endpoint left in the electronic address.
+  assert.deepEqual(ok({ einvoiceDelivery: "deemed_supply", electronicAddress: "9900000098" }), { tin: "", einvoiceDelivery: "deemed_supply", electronicAddress: "", electronicAddressScheme: "" });
+  assert.equal(ok({ einvoiceDelivery: "network", electronicAddress: "9900000098" }).einvoiceDelivery, "not_on_einvoicing");
+  // The Peppol ID scheme must be on the PINT AE list (checked only when an ID is entered).
+  const badScheme = parse({ electronicAddress: "5901234123457", electronicAddressScheme: "9999" });
+  assert.equal(badScheme.success, false);
+  assert.deepEqual(badScheme.error!.issues.map((issue) => issue.path.join(".")), ["electronicAddressScheme"]);
+  assert.equal(ok({ electronicAddress: "", electronicAddressScheme: "9999" }).electronicAddressScheme, "", "no ID, no scheme");
+  assert.equal(ok({ electronicAddress: "123456789", electronicAddressScheme: "0192" }).electronicAddressScheme, "0192");
 });

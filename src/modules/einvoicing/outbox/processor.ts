@@ -12,6 +12,7 @@ import {
   parseValidation,
   SYSTEM_ACTOR,
   upgradeStaleSpecification,
+  rebuildLegacyBuyerIdentifier,
   type EInvoiceDocumentRow,
   type ValidationRecord,
 } from "./document-service";
@@ -167,6 +168,9 @@ export async function handleSubmitJob(sqlite: Database.Database, businessId: str
   // (Failed and Submitting ones are resent unchanged: their payload may already be at the provider.)
   if (row.status === "Queued") {
     row = upgradeStaleSpecification(sqlite, businessId, row.id, now);
+    if (!row || row.status !== "Queued") return;
+    // Queued before v79 with the registration number as the buyer identifier: rebuilt from the customer (never sent, D9).
+    row = rebuildLegacyBuyerIdentifier(sqlite, { businessId, userId: SYSTEM_ACTOR.userId, documentId: row.id, now });
     if (!row || row.status !== "Queued") return;
   }
   const validatedHash = row.status === "Submitting" ? null : row.payload_hash;

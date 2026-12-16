@@ -525,8 +525,13 @@ const V79_PREDEFINED_ENDPOINTS: Record<string, string> = {
   "9900000098": "not_on_einvoicing",
   "9900000099": "export_not_on_peppol",
 };
-/** v79: open e-invoices whose report-by date is recomputed: never transmitted (or refused by the provider before transmission). */
-const V79_OPEN_EINVOICE_WHERE = "(d.status IN ('NeedsData', 'Ready', 'Queued', 'Held', 'Failed') OR (d.status = 'Rejected' AND d.rejection_stage = 'provider'))";
+/**
+ * v79: e-invoices whose report-by date is recomputed: every status the register
+ * treats as open (einvoice-service OPEN_STATUSES), sent ones not yet accepted
+ * included. The date is not part of the payload or its hash. Accepted and
+ * NotApplicable documents keep theirs.
+ */
+const V79_OPEN_EINVOICE_WHERE = "d.status IN ('NeedsData', 'Ready', 'Queued', 'Submitting', 'Submitted', 'Rejected', 'Failed', 'Held')";
 
 /**
  * v79: customers get a real TIN and an e-invoice delivery choice (MoF
@@ -552,8 +557,9 @@ const V79_OPEN_EINVOICE_WHERE = "(d.status IN ('NeedsData', 'Ready', 'Queued', '
  * (380 / 381) are due 14 calendar days after the date of supply (Ministerial
  * Decision 243/2025 Art. 6(4), unchanged by MD 197/2026; VAT Decree-Law
  * Art. 67(1) and 62(2)); the stored date of open documents of those types is
- * recomputed (480 / 81 keep 14 business days). Only documents with a date
- * have one: they were built for a VAT-registered seller.
+ * recomputed (480 / 81 keep 14 business days; accepted ones keep their
+ * date). Only documents with a date have one: they were built for a
+ * VAT-registered seller.
  */
 export function migrateCustomerTinAndEInvoiceDelivery(sqlite: Database.Database) {
   addColumnIfMissing(sqlite, "customers", "tin", "TEXT");

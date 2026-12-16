@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -25,9 +26,9 @@ const { createCustomer, updateCustomer, getCustomer } = await import("../../src/
 const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const { saveEInvoiceSettings } = await import("../../src/modules/einvoicing/settings-service");
-const { getEInvoiceDocumentBySource, parseValidation, JOB_SUBMIT, JOB_POLL, JOB_VALIDATE } = await import("../../src/modules/einvoicing/outbox/document-service");
+const { getEInvoiceDocumentBySource, parseValidation, rebuildLegacyBuyerIdentifier, hasLegacyBuyerIdentifier, JOB_SUBMIT, JOB_POLL, JOB_VALIDATE } = await import("../../src/modules/einvoicing/outbox/document-service");
 const { handleSubmitJob, handlePollJob, handleValidateJob } = await import("../../src/modules/einvoicing/outbox/processor");
-const { submitEInvoice, recheckEInvoice } = await import("../../src/modules/einvoicing/einvoice-service");
+const { submitEInvoice, submitAllReadyEInvoices, recheckEInvoice } = await import("../../src/modules/einvoicing/einvoice-service");
 const { readBuyerParty } = await import("../../src/modules/einvoicing/mapping/parties");
 const { validatePintAe, pintArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/validator");
 const Database = (await import("better-sqlite3")).default;
@@ -217,6 +218,75 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
     assert.equal(after.report_due_date, "2026-12-10", "a sent document's date is never recomputed");
   });
 
+  await t.test("a snapshot built before v79 (licence number as IBT-046) is rebuilt with the TIN before it is sent; never once sent", async () => {
+    sqlite.prepare("DELETE FROM einvoice_documents WHERE status IN ('Ready', 'Queued')").run();
+    /** Makes a Ready document look as v78 built it: IBT-046 = the registration number, no scheme. */
+    const asBuiltBeforeV79 = (sourceId: string) => {
+      const row = doc(sourceId);
+      const canonical = JSON.parse(row.canonical_json!);
+      canonical.buyer.identifier = canonical.buyer.legalRegistration?.id ?? "CN-7654321";
+      delete canonical.buyer.identifierScheme;
+      const xml = row.xml_payload!.replace(/(<cac:PartyIdentification>\s*)<cbc:ID schemeID="0235">\d+<\/cbc:ID>/, `$1<cbc:ID>${canonical.buyer.identifier}</cbc:ID>`);
+      assert.notEqual(xml, row.xml_payload);
+      sqlite.prepare("UPDATE einvoice_documents SET canonical_json = ?, xml_payload = ?, payload_hash = ? WHERE id = ?")
+        .run(JSON.stringify(canonical), xml, createHash("sha256").update(xml, "utf8").digest("hex"), row.id);
+      assert.equal(hasLegacyBuyerIdentifier(doc(sourceId)), true);
+      return doc(sourceId);
+    };
+    const withTin = customer("Legacy TIN Shop", { einvoiceDelivery: "not_on_einvoicing", tin: "1333444555", ...licence });
+    const withoutTin = customer("Legacy No TIN Shop", { einvoiceDelivery: "not_on_einvoicing", tin: "1666777888", ...licence });
+
+    // Send: rebuilt from the customer, then queued and sent with the TIN.
+    const sendNow = invoice(withTin, [{ unitPrice: "20.00" }]);
+    asBuiltBeforeV79(sendNow);
+    submitEInvoice(businessId, adminId, doc(sendNow).id);
+    assert.equal(doc(sendNow).status, "Queued");
+    assert.equal(hasLegacyBuyerIdentifier(doc(sendNow)), false);
+    await drain();
+    assert.equal(doc(sendNow).status, "Accepted");
+    assert.match(buyerXml(doc(sendNow).xml_payload!), /<cbc:ID schemeID="0235">1333444555</);
+    assert.doesNotMatch(buyerXml(doc(sendNow).xml_payload!), /<cac:PartyIdentification>\s*<cbc:ID>CN-7654321/);
+    assertOfficiallyValid(doc(sendNow).xml_payload!, "rebuilt legacy snapshot");
+
+    // Already queued before v79: the submit job rebuilds it and sends the TIN.
+    const queued = invoice(withTin, [{ unitPrice: "21.00" }]);
+    submitEInvoice(businessId, adminId, doc(queued).id);
+    asBuiltBeforeV79(queued);
+    await drain();
+    assert.equal(doc(queued).status, "Accepted");
+    assert.match(buyerXml(doc(queued).xml_payload!), /<cbc:ID schemeID="0235">1333444555</);
+    const sentPayload = sqlite.prepare("SELECT payload_hash FROM einvoice_submissions WHERE document_id = ?").all(doc(queued).id) as { payload_hash: string }[];
+    assert.deepEqual(sentPayload.map((entry) => entry.payload_hash), [doc(queued).payload_hash], "only the rebuilt payload was sent");
+    assert.ok(sqlite.prepare("SELECT 1 FROM activity_logs WHERE action = 'einvoice_rebuilt' AND entity_id = ?").get(queued), "the rebuild is in the activity log");
+
+    // The customer has no TIN any more: the rebuild needs data, so nothing is sent; Send all skips it and sends the rest.
+    const needsTin = invoice(withoutTin, [{ unitPrice: "22.00" }]);
+    asBuiltBeforeV79(needsTin);
+    sqlite.prepare("UPDATE customers SET tin = NULL WHERE id = ?").run(withoutTin);
+    const fine = invoice(withTin, [{ unitPrice: "23.00" }]);
+    assert.equal(submitAllReadyEInvoices(businessId, adminId), 1);
+    assert.equal(doc(needsTin).status, "NeedsData");
+    assert.deepEqual(errors(doc(needsTin)).map((issue) => issue.ruleId), ["BUYER_IDENTIFIER"]);
+    assert.equal(doc(fine).status, "Queued");
+    assert.throws(() => submitEInvoice(businessId, adminId, doc(needsTin).id), /Fix the listed issues/);
+    await drain();
+
+    // A document with an earlier send attempt is never rebuilt (D9): Send refuses and points to Check again.
+    const attempted = invoice(withTin, [{ unitPrice: "24.00" }]);
+    const legacy = asBuiltBeforeV79(attempted);
+    sqlite.prepare("UPDATE einvoice_documents SET attempt_count = 1 WHERE id = ?").run(legacy.id);
+    assert.throws(() => submitEInvoice(businessId, adminId, legacy.id), /Check again/);
+    assert.equal(doc(attempted).status, "Ready");
+    assert.equal(doc(attempted).canonical_json, legacy.canonical_json);
+    assert.equal(doc(attempted).payload_hash, legacy.payload_hash);
+    // A Failed one (it may be at the provider) is left exactly as it is.
+    sqlite.prepare("UPDATE einvoice_documents SET status = 'Failed' WHERE id = ?").run(legacy.id);
+    rebuildLegacyBuyerIdentifier(sqlite, { businessId, userId: adminId, documentId: legacy.id });
+    assert.equal(doc(attempted).canonical_json, legacy.canonical_json);
+    assert.equal(doc(attempted).status, "Failed");
+    sqlite.prepare("UPDATE einvoice_documents SET status = 'Ready', attempt_count = 0 WHERE id = ?").run(legacy.id);
+  });
+
   await t.test("v79 data migration: predefined endpoints and TINs leave the electronic address; open report-by dates are recomputed", () => {
     sqlite.prepare("DELETE FROM data_migration_log WHERE migration_version = 79").run();
     const raw = (name: string, values: { trn?: string | null; country?: string | null; address: string; scheme?: string | null }) => {
@@ -247,7 +317,11 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
     sqlite.prepare("UPDATE einvoice_documents SET status = 'Rejected', rejection_stage = 'reporting' WHERE id = ?").run(doc(rejectedAfterSend).id);
     const failed380 = invoice(buyer, [{ unitPrice: "13.00" }], "2026-12-24");
     sqlite.prepare("UPDATE einvoice_documents SET status = 'Failed', attempt_count = 1 WHERE id = ?").run(doc(failed380).id);
-    for (const row of [doc(ready380), doc(ready480), doc(needsData381, "sales_credit_note"), doc(submitted380), doc(rejectedAfterSend), doc(failed380)]) {
+    const accepted380 = invoice(buyer, [{ unitPrice: "14.00" }], "2026-12-24");
+    sqlite.prepare("UPDATE einvoice_documents SET status = 'Accepted', attempt_count = 1 WHERE id = ?").run(doc(accepted380).id);
+    const notApplicable380 = invoice(buyer, [{ unitPrice: "15.00" }], "2026-12-24");
+    sqlite.prepare("UPDATE einvoice_documents SET status = 'NotApplicable' WHERE id = ?").run(doc(notApplicable380).id);
+    for (const row of [doc(ready380), doc(ready480), doc(needsData381, "sales_credit_note"), doc(submitted380), doc(rejectedAfterSend), doc(failed380), doc(accepted380), doc(notApplicable380)]) {
       sqlite.prepare("UPDATE einvoice_documents SET report_due_date = '2027-01-13' WHERE id = ?").run(row.id);
     }
     const payloadsBefore = new Map([ready380, failed380, submitted380].map((id) => [id, doc(id).payload_hash]));
@@ -287,13 +361,16 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
     assert.deepEqual(customerLog(groupMember), [["tin=1112223334", "0235:1112223334"]]);
     for (const untouched of [gln, abroad, notTin]) assert.deepEqual(customerLog(untouched), []);
 
-    // Open tax invoices and tax credit notes: 14 calendar days. 480, sent and rejected-after-transmission: unchanged.
+    // Open tax invoices and tax credit notes (every status the register treats as open, sent ones included): 14 calendar days.
+    // 480 / 81, accepted and not applicable: unchanged.
     assert.equal(doc(ready380).report_due_date, "2027-01-07");
     assert.equal(doc(needsData381, "sales_credit_note").report_due_date, "2027-01-07");
     assert.equal(doc(failed380).report_due_date, "2027-01-07");
+    assert.equal(doc(submitted380).report_due_date, "2027-01-07");
+    assert.equal(doc(rejectedAfterSend).report_due_date, "2027-01-07");
     assert.equal(doc(ready480).report_due_date, "2027-01-13");
-    assert.equal(doc(submitted380).report_due_date, "2027-01-13");
-    assert.equal(doc(rejectedAfterSend).report_due_date, "2027-01-13");
+    assert.equal(doc(accepted380).report_due_date, "2027-01-13");
+    assert.equal(doc(notApplicable380).report_due_date, "2027-01-13");
     assert.deepEqual(customerLog(doc(ready380).id), [["2027-01-07", "2027-01-13"]]);
     for (const [id, hash] of payloadsBefore) assert.equal(doc(id).payload_hash, hash, "no payload is rebuilt by the migration");
 

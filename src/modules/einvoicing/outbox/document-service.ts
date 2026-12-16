@@ -112,7 +112,8 @@ export function logEInvoiceActivity(
   const number = sourceNumber(sqlite, row.source_type, row.source_id)?.number;
   const label = row.source_type === "sales_invoice" ? "invoice" : "credit note";
   recordActivity(businessId, {
-    ...actor,
+    // Background work passes only the system id; it is logged under the e-invoicing actor.
+    ...(actor.userId === SYSTEM_ACTOR.userId ? SYSTEM_ACTOR : actor),
     action: `einvoice_${event}`,
     entityType: row.source_type,
     entityId: row.source_id,
@@ -418,4 +419,56 @@ export function upgradeStaleSpecification(sqlite: Database.Database, businessId:
     );
     return getEInvoiceDocument(sqlite, documentId);
   }).immediate();
+}
+
+/**
+ * True when the snapshot identifies a buyer without a TRN by the identifier
+ * the mapper used before business schema v79: the registration (trade
+ * licence) number in IBT-046, with no scheme. Since v79 IBT-046 is the
+ * buyer's TIN with scheme 0235 (MoF Guidelines V2.1 §18.2.1).
+ */
+export function hasLegacyBuyerIdentifier(row: Pick<EInvoiceDocumentRow, "canonical_json">) {
+  let canonical: CanonicalDocument | null;
+  try {
+    canonical = parseCanonical(row.canonical_json);
+  } catch {
+    return false;
+  }
+  const buyer = canonical?.buyer;
+  return Boolean(buyer && !buyer.trn && buyer.identifier && !buyer.identifierScheme);
+}
+
+/**
+ * Before an unsent document is queued or sent: a snapshot with the pre-v79
+ * buyer identifier is rebuilt from the customer record (as "Check again"
+ * does), so the registration number is never sent as IBT-046. A queued
+ * document stays queued when the rebuild is Ready (it may become NeedsData:
+ * then its submission is cancelled). Documents with any earlier send attempt
+ * are never rebuilt (D9); the caller refuses to send those. Returns the
+ * current row.
+ */
+export function rebuildLegacyBuyerIdentifier(
+  sqlite: Database.Database,
+  input: { businessId: string; userId: string; documentId: string; now?: Date },
+): EInvoiceDocumentRow | undefined {
+  const row = getEInvoiceDocument(sqlite, input.documentId);
+  if (!row || !hasLegacyBuyerIdentifier(row) || !upgradable(sqlite, row)) return row;
+  const now = input.now ?? new Date();
+  sqlite.transaction(() => {
+    const wasQueued = row.status === "Queued";
+    if (wasQueued) {
+      sqlite.prepare("UPDATE einvoice_documents SET status = 'Ready', updated_at = ? WHERE id = ? AND status = 'Queued'").run(now.toISOString(), row.id);
+      cancelJobs(sqlite, [JOB_SUBMIT], row.id, "Cancelled: rebuilt with the buyer's TIN", now);
+    }
+    buildAndStore(sqlite, { businessId: input.businessId, userId: input.userId, sourceType: row.source_type, sourceId: row.source_id, reason: "recheck", now });
+    const after = getEInvoiceDocument(sqlite, row.id);
+    if (wasQueued && after?.status === "Ready") {
+      sqlite.prepare("UPDATE einvoice_documents SET status = 'Queued', updated_at = ? WHERE id = ? AND status = 'Ready'").run(now.toISOString(), row.id);
+      enqueueOrExpediteJob(sqlite, { kind: JOB_SUBMIT, dedupeKey: row.id, payload: { documentId: row.id } }, now);
+    }
+    logEInvoiceActivity(sqlite, input.businessId, { userId: input.userId }, row, "rebuilt",
+      `rebuilt from the customer record before sending: the buyer is identified by its TIN, not its registration number${after?.status === "NeedsData" ? "; needs data" : ""}`,
+      { status: after?.status });
+  }).immediate();
+  return getEInvoiceDocument(sqlite, row.id);
 }

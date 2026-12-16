@@ -19,6 +19,8 @@ import {
   sourceNumber,
   unqueueEInvoice,
   upgradeStaleSpecification,
+  rebuildLegacyBuyerIdentifier,
+  hasLegacyBuyerIdentifier,
   type EInvoiceDocumentRow,
   type EInvoiceStatus,
 } from "./outbox/document-service";
@@ -58,7 +60,9 @@ export function submitEInvoice(businessId: string, userId: string, documentId: s
   const { sqlite, row: found } = requireDocument(businessId, userId, documentId);
   requireActive(sqlite);
   // Built under an older PINT AE release and never sent: regenerate it under the current one first.
-  const row = isStaleSpecification(sqlite, found) ? upgradeStaleSpecification(sqlite, businessId, found.id) ?? found : found;
+  const upgraded = isStaleSpecification(sqlite, found) ? upgradeStaleSpecification(sqlite, businessId, found.id) ?? found : found;
+  // Built before v79 with the registration number as the buyer identifier: rebuilt from the customer first (never once sent, D9).
+  const row = rebuildLegacyBuyerIdentifier(sqlite, { businessId, userId, documentId: upgraded.id }) ?? upgraded;
   if (row.status === "Rejected" && row.rejection_stage !== "provider") {
     throw new Error("This e-invoice was rejected after it was transmitted and cannot be sent again. Correct it with a credit note.");
   }
@@ -66,6 +70,9 @@ export function submitEInvoice(businessId: string, userId: string, documentId: s
     throw new Error(row.status === "NeedsData" ? "Fix the listed issues first, then check again." : `An e-invoice in status ${row.status} cannot be submitted.`);
   }
   if (!row.xml_payload) throw new Error("Click \"Check again\" to build the e-invoice first.");
+  if (hasLegacyBuyerIdentifier(row)) {
+    throw new Error("This e-invoice identifies the customer by its registration number, which is no longer allowed. Click \"Check again\" to rebuild it with the customer's TIN.");
+  }
   const now = new Date();
   sqlite.transaction(() => {
     const changed = sqlite.prepare(`
@@ -84,8 +91,23 @@ export function submitAllReadyEInvoices(businessId: string, userId: string) {
   const sqlite = context(businessId, userId);
   requireActive(sqlite);
   const ids = (sqlite.prepare("SELECT id FROM einvoice_documents WHERE status = 'Ready' AND xml_payload IS NOT NULL ORDER BY created_at").all() as { id: string }[]).map((r) => r.id);
-  for (const id of ids) submitEInvoice(businessId, userId, id);
-  return ids.length;
+  let queued = 0;
+  for (const id of ids) {
+    // A document rebuilt on the way (pre-v79 buyer identifier) may now need data; it is left for the user, the rest still go.
+    const before = getEInvoiceDocument(sqlite, id);
+    if (before && hasLegacyBuyerIdentifier(before)) {
+      try {
+        submitEInvoice(businessId, userId, id);
+        queued += 1;
+      } catch {
+        // Listed as Needs data, or (sent before) waiting for "Check again".
+      }
+      continue;
+    }
+    submitEInvoice(businessId, userId, id);
+    queued += 1;
+  }
+  return queued;
 }
 
 /** Retry a Failed document now instead of waiting for the backoff. */

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { normalizeTrnInput, validateUaeTrn } from "@/modules/tax/trn-validation";
 import { parseEmirate } from "@/modules/einvoicing/domain/codelists/emirates";
 import { LEGAL_REGISTRATION_TYPE_CODES } from "@/modules/einvoicing/domain/codelists/registration-types";
+import { ELECTRONIC_ADDRESS_SCHEMES } from "@/modules/einvoicing/domain/codelists/generated/electronic-address-schemes";
 
 /** Peppol participant scheme for the UAE (TIN-based endpoint); mirrors the e-invoicing codelists. */
 const UAE_ENDPOINT_SCHEME = "0235";
@@ -73,11 +74,25 @@ export function refinePartyIdentity(data: PartyIdentityValues, ctx: z.Refinement
   }
 }
 
+const ELECTRONIC_ADDRESS_SCHEME_CODES: ReadonlySet<string> = new Set(ELECTRONIC_ADDRESS_SCHEMES.map((scheme) => scheme.code));
+
+/**
+ * Customers: a Peppol ID's scheme must be one PINT AE accepts (its EAS code
+ * list), checked when an ID is entered; an empty scheme means 0235. Not
+ * applied to suppliers, whose form has no scheme field to show the error on.
+ */
+export function refineElectronicAddressScheme(data: { electronicAddress?: string; electronicAddressScheme?: string }, ctx: z.RefinementCtx) {
+  const scheme = data.electronicAddressScheme?.trim();
+  if (data.electronicAddress?.trim() && scheme && !ELECTRONIC_ADDRESS_SCHEME_CODES.has(scheme)) {
+    ctx.addIssue({ code: "custom", path: ["electronicAddressScheme"], message: "Choose a scheme from the list" });
+  }
+}
+
 /**
  * Stores a UAE TRN digits-only and an emirate as its slug. The electronic
- * address scheme is not entered on the form: it defaults to the UAE scheme
- * (0235) when an address is given and is cleared when there is none, so a
- * stray scheme can never block saving.
+ * address scheme defaults to the UAE scheme (0235) when an address is given
+ * (the supplier form has no scheme field; on the customer form an empty
+ * scheme means 0235) and is cleared when there is none.
  */
 export function normalisePartyIdentity<T extends PartyIdentityValues>(data: T): T {
   const electronicAddress = data.electronicAddress?.trim() ?? "";

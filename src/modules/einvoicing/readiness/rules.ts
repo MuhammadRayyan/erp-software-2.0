@@ -123,7 +123,8 @@ export function buyerIssues(buyer: CanonicalParty, options: { customerId?: strin
   // registration number (MoF Guidelines V2.1 §18.2.1), so a buyer with neither waits for data.
   if (!buyer.endpoint) {
     found.push(issue("BUYER_ENDPOINT", "buyer.endpoint", NO_TRN_OR_TIN, ["ibt-049"], fix));
-  } else if (!/^1\d{9}$/.test(buyer.endpoint.id) && !buyer.trn && blank(buyer.identifier)) {
+  } else if (!(buyer.endpoint.scheme === "0235" && /^1\d{9}$/.test(buyer.endpoint.id)) && !buyer.trn && blank(buyer.identifier)) {
+    // Only a UAE TIN address (0235 + 1XXXXXXXXX) identifies the buyer by itself; a Peppol ID of another scheme does not.
     found.push(issue("BUYER_IDENTIFIER", "buyer.identifier", NO_TRN_OR_TIN, ["ibr-135-ae"], fix));
   }
   if (!blank(buyer.identifier) && buyer.identifierScheme === "0235" && !/^1\d{9}$/.test(buyer.identifier!)) {
