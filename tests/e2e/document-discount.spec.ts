@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
+import { documentPaper } from "./helpers/paper";
 
 // Set DOCUMENT_DISCOUNT_SHOTS to a folder to save screenshots of each step.
 const shotsDir = process.env.DOCUMENT_DISCOUNT_SHOTS;
@@ -54,8 +55,10 @@ test.describe("Discount on total", () => {
 
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+$/);
-    const sheet = page.locator("#printable-document-sheet");
+    const sheet = documentPaper(page);
     await expect(sheet).toContainText("Taxable amount");
+    await expect(sheet).toContainText("90.00");
+    await expect(sheet).toContainText("4.50");
     await expect(sheet).toContainText("94.50");
     await shot(page, "03-document");
 
@@ -88,7 +91,11 @@ test.describe("Discount on total", () => {
     await expect(totalsRow(page, /^Total$/)).toContainText("283.50");
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-PO-\d+$/);
-    await expect(page.locator("#printable-document-sheet")).toContainText("283.50");
+    const sheet = documentPaper(page);
+    await expect(sheet).toContainText("Taxable amount");
+    await expect(sheet).toContainText("270.00");
+    await expect(sheet).toContainText("13.50");
+    await expect(sheet).toContainText("283.50");
     await shot(page, "04-purchase-order");
   });
 });

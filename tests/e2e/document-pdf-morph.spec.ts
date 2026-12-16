@@ -109,9 +109,13 @@ test.describe("Document paper view: changes morph in place", () => {
       const panel = page.getByRole("region", { name: "Fields" });
       await expect(panel).toBeVisible();
       await expect(fieldsButton).toHaveAttribute("aria-expanded", "true");
-      const paperBox = (await paper(page).boundingBox())!;
-      const panelBox = (await panel.boundingBox())!;
-      expect(panelBox.x, "the panel is to the right of the paper").toBeGreaterThanOrEqual(paperBox.x + paperBox.width);
+      // Measured once the panel has slid open (the columns ease over 200ms).
+      await expect
+        .poll(async () => {
+          const [paperBox, panelBox] = [(await paper(page).boundingBox())!, (await panel.boundingBox())!];
+          return panelBox.x - (paperBox.x + paperBox.width);
+        }, { message: "the panel is to the right of the paper" })
+        .toBeGreaterThanOrEqual(0);
       // The first group is open, the others are folded.
       await expect(panel.getByRole("button", { name: /^Header/ })).toHaveAttribute("aria-expanded", "true");
       const customerGroup = panel.getByRole("button", { name: /^Customer/ });

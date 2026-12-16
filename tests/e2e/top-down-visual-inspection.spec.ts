@@ -3,6 +3,7 @@ import { openDemoBusiness } from './helpers/session';
 import { selectComboboxOption } from './helpers/combobox';
 import { enterPricesExcludingVat } from "./helpers/tax-inclusive";
 import { saveDraftThen } from "./helpers/document-actions";
+import { documentPaper, documentPaperFrame } from "./helpers/paper";
 
 test.describe('Top-Down Visual and Architecture Flow Verification', () => {
   let businessId = '';
@@ -33,30 +34,23 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await expect(backLink).toBeVisible();
     await expect(backLink).toHaveAttribute('href', `/b/${businessId}/sales/invoices`);
 
-    // 2. Check Paper Document Sheet container
-    const paperSheet = page.locator('#printable-document-sheet');
-    await expect(paperSheet).toBeVisible();
-    await expect(paperSheet).toHaveClass(/print-document-paper/);
+    // 2. The paper: the PDF's own HTML in a frame on the page
+    await expect(documentPaperFrame(page)).toBeVisible();
+    // Print CSS: the sheet around the frame drops its shadow and fills the printed page.
+    await expect(documentPaperFrame(page).locator('xpath=..')).toHaveClass(/print-document-paper/);
+    const paperSheet = documentPaper(page);
+    const invoiceNumber = (await page.locator('h1.page-title').textContent())!.trim();
 
-    // 3. Check Paper Document Header elements
-    await expect(paperSheet.getByRole('heading', { level: 1 })).toBeVisible(); // Company Name
-    await expect(paperSheet.getByRole('heading', { level: 2 })).toBeVisible(); // Document title (e.g. TAX INVOICE)
-    await expect(paperSheet.locator('p.font-mono')).toBeVisible(); // Document Number
-    await expect(paperSheet.locator('text=BILL TO')).toBeVisible(); // Customer label
-    await expect(paperSheet.locator('text=Date:')).toBeVisible();
+    // 3. Paper header: business name, document title, number, customer label, date
+    await expect(paperSheet.locator('.l-company').first()).not.toBeEmpty(); // Company Name
+    await expect(paperSheet.locator('.l-title').first()).toContainText(/INVOICE/); // Document title (e.g. TAX INVOICE)
+    await expect(paperSheet).toContainText(invoiceNumber); // Document Number
+    await expect(paperSheet).toContainText('BILL TO'); // Customer label
+    await expect(paperSheet).toContainText('Date');
 
-    // 4. Check Paper Document Items & Totals table
-    await expect(paperSheet.locator('table')).toBeVisible();
+    // 4. Items & totals
+    await expect(paperSheet.locator('table').first()).toBeVisible();
     await expect(paperSheet.getByText('Subtotal')).toBeVisible();
-    // 5. Check Remittance Advice & Signatures if configured
-    const remittance = paperSheet.locator('text=Payment Instructions / Remittance Advice');
-    if (await remittance.isVisible()) {
-      await expect(remittance).toBeVisible();
-    }
-    const signature = paperSheet.locator('text=Prepared By');
-    if (await signature.isVisible()) {
-      await expect(signature).toBeVisible();
-    }
 
     // Take screenshot of Document Paper View
     await page.screenshot({ path: 'test-results/visual/01-sales-invoice-paper-view.png', fullPage: true });
@@ -89,7 +83,8 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     const docTab = page.getByRole('tab', { name: 'Document', exact: true });
     await expect(docTab).toBeVisible();
     await docTab.click();
-    await expect(paperSheet).toBeVisible();
+    await expect(documentPaperFrame(page)).toBeVisible();
+    await expect(paperSheet).toContainText(invoiceNumber);
 
     // 8. No Print button: PDF (or Ctrl+P) covers printing
     await expect(page.getByRole('button', { name: /^Print$/i })).toHaveCount(0);
@@ -170,9 +165,9 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await saveDraftThen(page, /Issue Quote/i);
 
     // Wait for the quote view to load
-    await expect(page.locator('#printable-document-sheet')).toBeVisible({ timeout: 20000 });
-    const quotePaper = page.locator('#printable-document-sheet');
-    await expect(quotePaper.getByRole('heading', { name: 'SALES QUOTE' })).toBeVisible();
+    await expect(documentPaperFrame(page)).toBeVisible({ timeout: 20000 });
+    const quotePaper = documentPaper(page);
+    await expect(quotePaper.locator('.l-title').first()).toHaveText('SALES QUOTE');
     await expect(quotePaper.locator('text=Custom Consulting Services')).toBeVisible();
 
     // Math check: 10 * 100 = 1,000.00 subtotal. VAT 5% = 50.00. Total = 1,050.00 AED
@@ -195,9 +190,9 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await saveDraftThen(page, /Activate Order|Issue Order/i);
 
     // Wait for issued order paper canvas
-    await expect(page.locator('#printable-document-sheet')).toBeVisible({ timeout: 15000 });
-    const orderPaper = page.locator('#printable-document-sheet');
-    await expect(orderPaper.getByRole('heading', { name: 'SALES ORDER' })).toBeVisible();
+    await expect(page.locator('h1.page-title')).toHaveText(/^SO-\d+$/, { timeout: 15000 });
+    const orderPaper = documentPaper(page);
+    await expect(orderPaper.locator('.l-title').first()).toHaveText('SALES ORDER');
     await expect(orderPaper.locator('text=1,050.00').first()).toBeVisible();
 
     await page.screenshot({ path: 'test-results/visual/06-order-flow-paper.png', fullPage: true });
@@ -215,9 +210,9 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await saveDraftThen(page, /Post Invoice/i);
 
     // Wait for posted invoice paper canvas
-    await expect(page.locator('#printable-document-sheet')).toBeVisible({ timeout: 15000 });
-    const invoicePaper = page.locator('#printable-document-sheet');
-    await expect(invoicePaper.getByRole('heading', { name: /INVOICE/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Record receipt', exact: true }).first()).toBeVisible({ timeout: 15000 });
+    const invoicePaper = documentPaper(page);
+    await expect(invoicePaper.locator('.l-title').first()).toContainText(/INVOICE/i);
     await expect(invoicePaper.locator('text=1,050.00').first()).toBeVisible();
 
     await page.screenshot({ path: 'test-results/visual/07-invoice-flow-paper.png', fullPage: true });
@@ -242,9 +237,8 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     const billLink = page.locator('table tbody tr a').first();
     if (await billLink.isVisible()) {
       await billLink.click();
-      const billPaper = page.locator('#printable-document-sheet');
-      await expect(billPaper).toBeVisible();
-      await expect(billPaper.getByRole('heading', { name: 'PURCHASE INVOICE' })).toBeVisible();
+      await expect(documentPaperFrame(page)).toBeVisible();
+      await expect(documentPaper(page).locator('.l-title').first()).toHaveText('PURCHASE INVOICE');
       await page.screenshot({ path: 'test-results/visual/09-purchase-bill-paper.png', fullPage: true });
 
       // Copy to Debit Note
@@ -257,9 +251,8 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
           const postDnBtn = page.getByRole('button', { name: /post debit note/i });
           if (await postDnBtn.isVisible({ timeout: 10000 })) {
             await postDnBtn.click();
-            await expect(page.locator('#printable-document-sheet')).toBeVisible({ timeout: 15000 });
-            const dnPaper = page.locator('#printable-document-sheet');
-            await expect(dnPaper.getByRole('heading', { name: 'DEBIT NOTE' })).toBeVisible();
+            await expect(documentPaperFrame(page)).toBeVisible({ timeout: 15000 });
+            await expect(documentPaper(page).locator('.l-title').first()).toHaveText('DEBIT NOTE', { timeout: 15000 });
             await page.screenshot({ path: 'test-results/visual/11-debit-note-paper.png', fullPage: true });
           }
         }
@@ -271,9 +264,8 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     const poLink = page.locator('table tbody tr a').first();
     if (await poLink.isVisible()) {
       await poLink.click();
-      const poPaper = page.locator('#printable-document-sheet');
-      await expect(poPaper).toBeVisible();
-      await expect(poPaper.getByRole('heading', { name: 'PURCHASE ORDER' })).toBeVisible();
+      await expect(documentPaperFrame(page)).toBeVisible();
+      await expect(documentPaper(page).locator('.l-title').first()).toHaveText('PURCHASE ORDER');
       await page.screenshot({ path: 'test-results/visual/10-purchase-order-paper.png', fullPage: true });
     }
 
@@ -282,9 +274,8 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     const dnLink = page.locator('table tbody tr a').first();
     if (await dnLink.isVisible()) {
       await dnLink.click();
-      const dnPaper = page.locator('#printable-document-sheet');
-      await expect(dnPaper).toBeVisible();
-      await expect(dnPaper.getByRole('heading', { name: 'DEBIT NOTE' })).toBeVisible();
+      await expect(documentPaperFrame(page)).toBeVisible();
+      await expect(documentPaper(page).locator('.l-title').first()).toHaveText('DEBIT NOTE');
       await page.screenshot({ path: 'test-results/visual/11-debit-note-paper.png', fullPage: true });
     }
 

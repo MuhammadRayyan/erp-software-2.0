@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 import { selectComboboxByIndex } from "./helpers/combobox";
+import { paperField } from "./helpers/paper";
 
 // Set PO_BILLING_SHOTS to a folder to save screenshots of each step.
 const shotsDir = process.env.PO_BILLING_SHOTS;
@@ -60,7 +61,7 @@ test.describe("Billing a purchase order in parts", () => {
     await expect(page.locator("h1.page-title")).toHaveText(/^PO-\d+$/);
     const orderUrl = page.url().split("?")[0];
     const orderNumber = (await page.locator("h1.page-title").textContent())!.trim();
-    await expect(page.locator("#printable-document-sheet")).toContainText(`Your ref.: ${ref}`);
+    await expect(paperField(page, "Your ref.")).toContainText(ref);
     await openDetails(page);
     await expect(page.locator("dt", { hasText: "Supplier reference" })).toBeVisible();
 
@@ -70,8 +71,7 @@ test.describe("Billing a purchase order in parts", () => {
     await expect(page.getByLabel("Line 1 quantity")).toHaveValue("1");
     await shot(page, "01-bill-form-50");
     await saveAndPostBill(page, `INV-A-${Date.now()}`);
-    const sheet = page.locator("#printable-document-sheet");
-    await expect(sheet).toContainText(`PO no.: ${orderNumber}`);
+    await expect(paperField(page, "PO no.")).toContainText(orderNumber);
 
     await page.goto(orderUrl);
     await expect(page.getByText("Partly invoiced").first()).toBeVisible();

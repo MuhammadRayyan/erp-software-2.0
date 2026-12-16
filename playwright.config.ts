@@ -1,4 +1,4 @@
-import { defineConfig, devices } from "@playwright/test";
+import { chromium, defineConfig, devices } from "@playwright/test";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
@@ -14,6 +14,9 @@ const root = browserDataDir();
 // Specs that read the databases directly (src/core/db/paths) resolve them from the
 // same disposable directory as the server; workers inherit this environment.
 process.env.ERP_DATA_DIR = root;
+// Every trade document prints its PDF through Chromium (puppeteer-core ships no browser). Production
+// sets PUPPETEER_EXECUTABLE_PATH; here the server uses the Chromium Playwright installed for the specs.
+const pdfChromium = process.env.PUPPETEER_EXECUTABLE_PATH ?? (existsSync(chromium.executablePath()) ? chromium.executablePath() : undefined);
 // ERP_BROWSER_PORT lets several shards run side by side on one machine.
 const port = Number(process.env.ERP_BROWSER_PORT ?? 3310);
 const baseURL = `http://localhost:${port}`;
@@ -69,6 +72,7 @@ export default defineConfig({
       BETTER_AUTH_URL: baseURL,
       BETTER_AUTH_TRUSTED_ORIGINS: baseURL,
       SENTRY_DSN: "http://synthetic@127.0.0.1:9/1",
+      ...(pdfChromium ? { PUPPETEER_EXECUTABLE_PATH: pdfChromium } : {}),
     },
   },
 });

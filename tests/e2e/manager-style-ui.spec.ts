@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
+import { documentPaper } from "./helpers/paper";
 
 // Set MANAGER_UI_SHOTS to a folder to save screenshots of each step.
 const shotsDir = process.env.MANAGER_UI_SHOTS;
@@ -143,11 +144,13 @@ test.describe("Manager-style UI", () => {
     await page.getByLabel("Line 1 unit price").fill("100");
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+$/);
-    const sheet = page.locator("#printable-document-sheet");
+    const sheet = documentPaper(page);
     await expect(sheet).toContainText("Second line: labour");
-    const lineBreaksShown = await sheet.getByText("Second line: labour", { exact: false }).first().evaluate((el) => getComputedStyle(el).whiteSpace);
-    expect(["pre-line", "pre-wrap"]).toContain(lineBreaksShown);
-    await expect(sheet.locator("b")).toHaveCount(0); // HTML in a description is text, not markup
+    // Each line of the description starts on its own line on the paper.
+    const cellText = await sheet.getByText("Second line: labour", { exact: false }).first().evaluate((el) => (el as HTMLElement).innerText);
+    expect(cellText).toMatch(/old tyres\.\s*\n\s*Second line: labour\s*\n\s*Third line:/);
+    await expect(sheet).toContainText("Third line: <b>not bold</b>"); // HTML in a description is text, not markup
+    await expect(sheet.locator("b")).toHaveCount(0);
     await shot(page, "03-saved-document");
   });
 
