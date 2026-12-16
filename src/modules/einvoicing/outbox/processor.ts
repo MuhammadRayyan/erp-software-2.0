@@ -170,8 +170,8 @@ export async function handleSubmitJob(sqlite: Database.Database, businessId: str
   if (row.status === "Queued") {
     row = upgradeStaleSpecification(sqlite, businessId, row.id, now);
     if (!row || row.status !== "Queued") return;
-    // Built before v79 with the registration number as the buyer identifier and never attempted: not sent;
-    // "Check again" rebuilds it. (With an earlier attempt it is resent unchanged, D9.)
+    // Built before v79 with the registration number as the buyer identifier: not sent; "Check again" rebuilds it.
+    // (Only a payload already transmitted, Failed or Submitting, is resent unchanged, D9.)
     if (blocksLegacyBuyerIdentifier(sqlite, row)) {
       const moved = sqlite.prepare("UPDATE einvoice_documents SET status = 'Ready', last_error = ?, updated_at = ? WHERE id = ? AND status = 'Queued'")
         .run(LEGACY_BUYER_MESSAGE, now.toISOString(), row.id).changes;

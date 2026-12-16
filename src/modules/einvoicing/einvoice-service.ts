@@ -55,6 +55,9 @@ function requireActive(sqlite: ReturnType<typeof context>) {
   return settings;
 }
 
+/** A refusal the user can act on (wrong state, missing data, Check again first), as opposed to an unexpected failure. */
+class EInvoiceRefusal extends Error {}
+
 /** Queue a Ready (or rejected) document for submission. Returns true once it is queued; refusals throw. */
 export function submitEInvoice(businessId: string, userId: string, documentId: string): true {
   assertMutationPermission(businessId, userId, "einvoicing", "submit");
@@ -63,21 +66,21 @@ export function submitEInvoice(businessId: string, userId: string, documentId: s
   // Built under an older PINT AE release and never sent: regenerate it under the current one first.
   const row = isStaleSpecification(sqlite, found) ? upgradeStaleSpecification(sqlite, businessId, found.id) ?? found : found;
   if (row.status === "Rejected" && row.rejection_stage !== "provider") {
-    throw new Error("This e-invoice was rejected after it was transmitted and cannot be sent again. Correct it with a credit note.");
+    throw new EInvoiceRefusal("This e-invoice was rejected after it was transmitted and cannot be sent again. Correct it with a credit note.");
   }
   if (row.status !== "Ready" && row.status !== "Rejected") {
-    throw new Error(row.status === "NeedsData" ? "Fix the listed issues first, then check again." : `An e-invoice in status ${row.status} cannot be submitted.`);
+    throw new EInvoiceRefusal(row.status === "NeedsData" ? "Fix the listed issues first, then check again." : `An e-invoice in status ${row.status} cannot be submitted.`);
   }
-  if (!row.xml_payload) throw new Error("Click \"Check again\" to build the e-invoice first.");
-  // Built before v79 with the registration number as the buyer identifier and never attempted: rebuilt by "Check again" first.
-  if (blocksLegacyBuyerIdentifier(sqlite, row)) throw new Error(LEGACY_BUYER_MESSAGE);
+  if (!row.xml_payload) throw new EInvoiceRefusal("Click \"Check again\" to build the e-invoice first.");
+  // Built before v79 with the registration number as the buyer identifier, and this payload never transmitted: "Check again" first.
+  if (blocksLegacyBuyerIdentifier(sqlite, row)) throw new EInvoiceRefusal(LEGACY_BUYER_MESSAGE);
   const now = new Date();
   sqlite.transaction(() => {
     const changed = sqlite.prepare(`
       UPDATE einvoice_documents SET status = 'Queued', rejection_stage = NULL, last_error = NULL, next_attempt_at = NULL, updated_at = ?
       WHERE id = ? AND (status = 'Ready' OR (status = 'Rejected' AND rejection_stage = 'provider'))
     `).run(now.toISOString(), row.id).changes;
-    if (!changed) throw new Error("The e-invoice changed meanwhile. Refresh and try again.");
+    if (!changed) throw new EInvoiceRefusal("The e-invoice changed meanwhile. Refresh and try again.");
     enqueueOrExpediteJob(sqlite, { kind: JOB_SUBMIT, dedupeKey: row.id, payload: { documentId: row.id } }, now);
     logEInvoiceActivity(sqlite, businessId, { userId }, row, "queued", row.status === "Rejected" ? "resubmitted after a rejection" : "queued for submission");
   }).immediate();
@@ -107,7 +110,8 @@ export function submitAllReadyEInvoices(businessId: string, userId: string): { q
     try {
       if (submitEInvoice(businessId, userId, id)) queued += 1;
     } catch (error) {
-      logger.error("Send all: an e-invoice could not be queued", { error, businessId, userId, metadata: { documentId: id } });
+      if (error instanceof EInvoiceRefusal) logger.warn("Send all: an e-invoice was not queued", { businessId, userId, metadata: { documentId: id, reason: error.message } });
+      else logger.error("Send all: an e-invoice could not be queued", { error, businessId, userId, metadata: { documentId: id } });
       skipped += 1;
     }
   }
@@ -425,8 +429,11 @@ export function listEInvoiceRegister(businessId: string, userId: string, filter:
   const inProgressCount = (sqlite.prepare(`SELECT COUNT(*) AS n FROM einvoice_documents d WHERE ${IN_PROGRESS_SQL}`).get() as { n: number }).n;
   const openCount = OPEN_STATUSES.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
   const allCount = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  // What "Send all" would queue: Ready documents with a payload, less pre-v79 snapshots that need "Check again".
+  const sendableCount = (sqlite.prepare("SELECT * FROM einvoice_documents WHERE status = 'Ready' AND xml_payload IS NOT NULL").all() as EInvoiceDocumentRow[])
+    .filter((row) => !blocksLegacyBuyerIdentifier(sqlite, row)).length;
   return {
-    counts: { ...counts, overdue: overdueCount, attention: attentionCount, in_progress: inProgressCount, open: openCount, all: allCount } as Record<string, number>,
+    counts: { ...counts, overdue: overdueCount, attention: attentionCount, in_progress: inProgressCount, open: openCount, all: allCount, sendable: sendableCount } as Record<string, number>,
     rows: rows.map((row): RegisterRow => {
       const validation = parseValidation(row.validation_json as string | null);
       const firstIssue = validation.readiness.find((entry) => entry.severity === "error")?.message

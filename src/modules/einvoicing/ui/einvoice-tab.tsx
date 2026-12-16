@@ -202,6 +202,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
       active={panel.active}
       canSubmit={panel.can.submit}
       canConfigure={panel.can.configure}
+      checkAgainFirst={Boolean(doc?.legacyBuyerIdentifier)}
       autoRefresh={doc ? ["Queued", "Submitting", "Submitted"].includes(doc.status) || (doc.status === "Failed" && Boolean(doc.nextAttemptAt)) : false}
     />
   );
