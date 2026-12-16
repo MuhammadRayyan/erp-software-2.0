@@ -583,7 +583,7 @@ export function recodeSelectedLines(
 
       const customer = sqlite.prepare("SELECT name FROM customers WHERE id = ?").get(inv.customer_id) as { name: string };
       // Accounts and projects are internal; a tax-code change alters the issued document.
-      assertSourceMutable(sqlite, "sales_invoice", invoiceId, payload.action.type === "taxCode" ? "fiscal" : "internal");
+      assertSourceMutable(sqlite, "sales_invoice", invoiceId, payload.action.type === "taxCode" ? "fiscal" : "internal", { businessId, userId });
 
       for (const lineId of lineIds) {
         if (payload.action.type === "account") {

@@ -1178,7 +1178,7 @@ export function updateInvoice(
   // the next fiscal number when the invoice is posted (D1).
   let documentNumber = current.invoiceNumber;
   runImmediateTransaction(context.sqlite, () => {
-    assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal");
+    assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal", { businessId, userId });
     if (current.documentStatus === "posted") {
       assertDateNotLocked(context.sqlite, current.invoiceDate, "Sales invoice");
       assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, current.taxDate);
@@ -1418,7 +1418,7 @@ export function deleteInvoice(businessId: string, userId: string, invoiceId: str
   if (invoice.documentStatus !== "draft") throw new Error("Only draft invoices can be deleted.");
 
   context.sqlite.transaction(() => {
-    assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "delete");
+    assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "delete", { businessId, userId });
     // Pro formas copied to this draft are open again (before the row goes: they point at it).
     releaseProformasOfInvoice(context.sqlite, SALES_PROFORMA_SIDE, invoiceId);
     context.db.delete(salesInvoices).where(eq(salesInvoices.id, invoiceId)).run();
@@ -1515,7 +1515,7 @@ export function voidInvoice(businessId: string, userId: string, invoiceId: strin
   }
   const now = new Date().toISOString();
   context.sqlite.transaction(() => {
-    assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "void");
+    assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "void", { businessId, userId });
     assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales invoice void");
     assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoiceId, invoice.taxDate);
@@ -1662,7 +1662,7 @@ export function revertSalesInvoiceToDraft(businessId: string, userId: string, in
   if (row.document_status !== "pending_approval") {
     throw new Error(`Cannot return invoice in "${row.document_status}" status to draft.`);
   }
-  assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal");
+  assertSourceMutable(context.sqlite, "sales_invoice", invoiceId, "fiscal", { businessId, userId });
   context.sqlite
     .prepare("UPDATE sales_invoices SET document_status = 'draft', updated_at = ? WHERE id = ?")
     .run(new Date().toISOString(), invoiceId);

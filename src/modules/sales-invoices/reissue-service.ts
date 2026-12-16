@@ -7,7 +7,8 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { assertDateNotLocked } from "@/modules/accounting/services/financial-lock-service";
 import { copyCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { copyDocumentTemplate } from "@/modules/document-templates/template-service";
-import { assertSourceMutable } from "@/modules/documents/source-mutability";
+import { sourceLockReason } from "@/modules/documents/source-mutability";
+import { eInvoicingAllowedForAccount } from "@/modules/einvoicing/account-module";
 import { cancelInvoiceWithCreditNote } from "@/modules/sales-credit-notes/credit-note-service";
 import { assertVatSourceUnlocked, assertVoidInSameVatPeriod } from "@/modules/tax/tax-lock-service";
 import { allocatedForInvoice, duplicateInvoice, voidInvoice } from "./invoice-service";
@@ -46,9 +47,10 @@ function planFor(context: Db, invoice: typeof salesInvoices.$inferSelect): Reiss
     return { method: "blocked", why: "This invoice has receipts or credit notes against it. Remove them first, or correct it with a credit note." };
   }
   // A queued e-invoice has not been sent yet: cancelling the submission lets the invoice be voided
-  // instead of being sent and then credited (the customer would receive both).
+  // instead of being sent and then credited (the customer would receive both). While the account's
+  // e-invoicing module is off nothing is being sent, and voiding takes it off the queue itself.
   const eInvoiceStatus = (context.sqlite.prepare("SELECT status FROM einvoice_documents WHERE source_type = 'sales_invoice' AND source_id = ?").get(invoice.id) as { status: string } | undefined)?.status;
-  if (eInvoiceStatus === "Queued") {
+  if (eInvoiceStatus === "Queued" && eInvoicingAllowedForAccount(context.business.id)) {
     return { method: "blocked", why: "This invoice's e-invoice is queued for sending. Cancel the submission in E-invoicing first, then re-issue it." };
   }
   const voidBlocker = voidBlockerOf(context, invoice);
@@ -65,7 +67,7 @@ function voidBlockerOf(context: Db, invoice: typeof salesInvoices.$inferSelect):
     (context.sqlite.prepare("SELECT 1 FROM delivery_notes WHERE sales_invoice_id = ? AND document_status != 'void' LIMIT 1").get(invoice.id)
       ? "It has delivery notes."
       : null) ??
-    failureMessage(() => assertSourceMutable(context.sqlite, "sales_invoice", invoice.id, "void")) ??
+    sourceLockReason(context.sqlite, "sales_invoice", invoice.id, "void", context.business.id) ??
     failureMessage(() => assertDateNotLocked(context.sqlite, invoice.invoiceDate, "Sales invoice void")) ??
     failureMessage(() => assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales invoice void")) ??
     failureMessage(() => assertVatSourceUnlocked(context.sqlite, "sales_invoice", invoice.id, invoice.taxDate)) ??

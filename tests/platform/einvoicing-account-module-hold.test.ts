@@ -22,7 +22,11 @@ const Queue = await import("../../src/core/jobs/job-queue");
 const { createCustomer, updateCustomer } = await import("../../src/modules/customers/customer-service");
 const { saveBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { createAccount } = await import("../../src/modules/accounting/services/account-service");
-const { createInvoice, updateInvoice, voidInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
+const { createInvoice, updateInvoice, voidInvoice, deleteInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
+const { canVoidInvoice, getReissuePlan } = await import("../../src/modules/sales-invoices/reissue-service");
+const { saveCreditNote, voidCreditNote } = await import("../../src/modules/sales-credit-notes/credit-note-service");
+const { assertSourceMutable } = await import("../../src/modules/documents/source-mutability");
+const { eInvoiceSourceLock } = await import("../../src/modules/einvoicing/einvoice-service");
 const { saveEInvoiceSettings } = await import("../../src/modules/einvoicing/settings-service");
 const { eInvoicingAllowedForAccount } = await import("../../src/modules/einvoicing/account-module");
 const Outbox = await import("../../src/modules/einvoicing/outbox/document-service");
@@ -81,6 +85,13 @@ function prepare(businessId: string, userId: string) {
     settings,
     post: (price: string) => createInvoice(businessId, userId, input(price), "post"),
     amend: (id: string, price: string) => updateInvoice(businessId, userId, id, input(price), "post"),
+    /** Posts a credit note against `invoiceId`, or amends the posted note `noteId`. */
+    credit: (invoiceId: string, price: string, noteId?: string) => saveCreditNote(businessId, userId, {
+      customerId, sourceInvoiceId: invoiceId, date: "2026-11-25", currencyCode: "AED", exchangeRateToBase: "1", amountsIncludeTax: false,
+      supplyEmirate: "dubai", reason: "Service partly returned", einvoiceReasonCode: "DL8.61.1.B",
+      lines: [{ description: "Service returned", quantity: "1", unitPrice: price, salesAccountId: salesAccount, taxCodeId: vat5, itemId: "" }],
+    } as never, "post", noteId),
+    noteDoc: (sourceId: string) => Outbox.getEInvoiceDocumentBySource(sqlite, "sales_credit_note", sourceId),
     editCustomer: (changes: Record<string, unknown>) => updateCustomer(businessId, userId, customerId, { ...customer, ...changes } as never),
     doc: (sourceId: string) => Outbox.getEInvoiceDocumentBySource(sqlite, "sales_invoice", sourceId),
     jobs: (dedupeKey: string) => sqlite.prepare("SELECT kind, status, attempts, run_at, last_error FROM background_jobs WHERE dedupe_key = ? ORDER BY created_at").all(dedupeKey) as
@@ -178,8 +189,7 @@ test("module off: the e-invoice is frozen at posting as usual, nothing is valida
   assert.equal(A.doc(ready)!.status, "Queued", "and, in automatic mode, queues it");
   assert.match(A.doc(ready)!.xml_payload!, /99 Changed Street/, "the amendment takes the customer as it is now");
 
-  // As always, a queued invoice is locked until its submission is cancelled.
-  assert.throws(() => voidInvoice(businessA, ownerA, posted), /queued for e-invoice submission/);
+  // (A queued invoice may be amended or voided while the module is off: see the test below.)
   // One posted in manual mode (Ready) may still be voided; it is never sent.
   A.sqlite.prepare("UPDATE business_einvoice_settings SET submission_mode = 'manual'").run();
   const voided = A.post("105.00");
@@ -300,4 +310,151 @@ test("module off with e-invoicing disabled in the business: postings build and q
   assert.equal(A.doc(id), undefined);
   assert.deepEqual(A.jobs(`sales_invoice:${id}`), []);
   setModules(ownerA, null);
+});
+
+// Owner decision 2026-12-16 ("Let them be edited"): while the module is off, a
+// Queued invoice or credit note can be amended or voided like a Ready one. The
+// change first takes it off the queue (logged for the person making it), inside
+// the same transaction; the normal path then rebuilds it (queued again, held)
+// or makes it not applicable. Failed and sent documents keep their locks; with
+// the module on, Queued stays locked as before.
+test("module off: a queued invoice or credit note may be amended or voided; back on, only the amended content is sent, once", async () => {
+  setModules(ownerA, null);
+  A.settings();
+  const cancelled = (sourceId: string) => A.sqlite.prepare("SELECT user_id, summary FROM activity_logs WHERE action = 'einvoice_cancelled' AND entity_id = ?").all(sourceId) as { user_id: string; summary: string }[];
+  const byKind = (documentId: string) => A.jobs(documentId).map((j) => `${j.kind}:${j.status}`).sort();
+
+  // An accepted invoice to credit, and a failed one (it may already be at the provider).
+  const base = A.post("300.00");
+  kick();
+  await pass();
+  assert.equal(A.doc(base)?.status, "Accepted");
+  A.settings({ mockScenario: "transport_error" });
+  const failed = A.post("123.00");
+  kick();
+  await pass({ rounds: 1 });
+  assert.equal(A.doc(failed)?.status, "Failed");
+  A.settings();
+
+  // Queued in automatic mode, not run yet.
+  const amended = A.post("120.00");
+  const voided = A.post("121.00");
+  const rolledBack = A.post("122.00");
+  const note = A.credit(base, "20.00");
+  const voidedNote = A.credit(base, "10.00");
+  for (const id of [amended, voided, rolledBack]) assert.equal(A.doc(id)?.status, "Queued");
+  for (const id of [note, voidedNote]) assert.equal(A.noteDoc(id)?.status, "Queued", JSON.stringify(A.noteDoc(id)?.validation_json));
+
+  // ---- Module on: queued stays locked with today's message, everywhere.
+  assert.throws(() => A.amend(amended, "150.00"), /This invoice is queued for e-invoice submission\. Cancel the submission first, then edit it\./);
+  assert.throws(() => voidInvoice(businessA, ownerA, voided), /queued for e-invoice submission/);
+  assert.throws(() => A.credit(base, "25.00", note), /This credit note is queued for e-invoice submission/);
+  assert.throws(() => voidCreditNote(businessA, ownerA, voidedNote), /queued for e-invoice submission/);
+  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", amended)!, /queued/);
+  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_credit_note", note)!, /queued/);
+  assert.equal(getReissuePlan(businessA, ownerA, voided).method, "blocked");
+  assert.equal(canVoidInvoice(businessA, ownerA, voided), false);
+  assert.deepEqual(cancelled(amended), []);
+
+  // ---- The platform admin switches e-invoicing off.
+  setModules(ownerA, withoutEInvoicing);
+  assert.equal(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", amended), null, "the page offers Edit");
+  assert.equal(eInvoiceSourceLock(businessA, ownerA, "sales_credit_note", note), null);
+  assert.equal(canVoidInvoice(businessA, ownerA, voided), true, "the page offers Void");
+  assert.equal(getReissuePlan(businessA, ownerA, voided).method, "void", "re-issue voids it");
+  assert.equal(A.doc(voided)?.status, "Queued", "asking changed nothing");
+
+  // Failed (may have reached the provider) and accepted documents keep their locks.
+  assert.throws(() => voidInvoice(businessA, ownerA, failed), /may already have reached the provider/);
+  assert.throws(() => A.amend(failed, "130.00"), /may already have reached the provider/);
+  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", failed)!, /may already have reached/);
+  assert.match(eInvoiceSourceLock(businessA, ownerA, "sales_invoice", base)!, /accepted as an e-invoice/);
+  assert.equal(A.doc(failed)?.status, "Failed");
+  // Deleting is for drafts only, which never have an e-invoice.
+  assert.throws(() => deleteInvoice(businessA, ownerA, amended), /Only draft invoices can be deleted/);
+  // Internal changes (accounts, projects) never touched the queue and still do not.
+  assertSourceMutable(A.sqlite, "sales_invoice", amended, "internal", { businessId: businessA, userId: ownerA });
+  assert.equal(A.doc(amended)?.status, "Queued");
+
+  // A change that fails after the guard rolls back: still queued, jobs and log untouched.
+  const queuedBefore = A.doc(rolledBack)!;
+  const jobsBefore = A.jobs(queuedBefore.id);
+  assert.deepEqual(byKind(queuedBefore.id), [`${Outbox.JOB_SUBMIT}:pending`, `${Outbox.JOB_VALIDATE}:pending`], "a queued document waits with both jobs");
+  A.sqlite.prepare("UPDATE business_accounting_settings SET financial_lock_date = '2026-11-30' WHERE id = 'default'").run();
+  try {
+    assert.throws(() => voidInvoice(businessA, ownerA, rolledBack), /closed/);
+    assert.throws(() => A.amend(rolledBack, "160.00"), /closed/);
+  } finally {
+    A.sqlite.prepare("UPDATE business_accounting_settings SET financial_lock_date = NULL WHERE id = 'default'").run();
+  }
+  assert.deepEqual(A.doc(rolledBack), queuedBefore, "the e-invoice is still queued, unchanged");
+  assert.deepEqual(A.jobs(queuedBefore.id), jobsBefore);
+  assert.deepEqual(cancelled(rolledBack), []);
+
+  // Amend a queued invoice: taken off the queue, rebuilt from the amended invoice, queued again (held).
+  const first = A.doc(amended)!;
+  A.amend(amended, "150.00");
+  const second = A.doc(amended)!;
+  assert.equal(second.id, first.id);
+  assert.equal(second.uuid, first.uuid, "same e-invoice, same UUID");
+  assert.equal(second.status, "Queued", "automatic mode queues the rebuilt e-invoice again");
+  assert.notEqual(second.payload_hash, first.payload_hash);
+  assert.match(second.xml_payload!, />150\.00</);
+  assert.match(second.xml_payload!, />157\.50</, "VAT recomputed");
+  assert.doesNotMatch(second.xml_payload!, />120\.00<|>126\.00</);
+  assert.deepEqual(byKind(first.id), [`${Outbox.JOB_SUBMIT}:dead`, `${Outbox.JOB_SUBMIT}:pending`, `${Outbox.JOB_VALIDATE}:pending`],
+    "the old submission is cancelled, a new one waits; the pending validation is reused");
+  assert.match(A.jobs(first.id).find((j) => j.status === "dead")!.last_error!, /switched off for this account/);
+  assert.deepEqual(cancelled(amended).map((row) => row.user_id), [ownerA], "logged in the name of the person who changed it");
+  assert.match(cancelled(amended)[0].summary, /submission cancelled; e-invoicing is switched off for this account/);
+  // Amended again while still off: the same cycle.
+  A.amend(amended, "175.00");
+  const final = A.doc(amended)!;
+  assert.equal(final.status, "Queued");
+  assert.match(final.xml_payload!, />175\.00</);
+  assert.equal(cancelled(amended).length, 2);
+  assert.equal(A.jobs(first.id).filter((j) => j.status === "pending").length, 2, "one submit and one validate wait");
+
+  // Void a queued invoice: not applicable, nothing left to run.
+  voidInvoice(businessA, ownerA, voided);
+  const voidedDoc = A.doc(voided)!;
+  assert.equal(voidedDoc.status, "NotApplicable");
+  assert.ok(A.jobs(voidedDoc.id).every((j) => j.status === "dead"), JSON.stringify(A.jobs(voidedDoc.id)));
+  assert.equal(cancelled(voided).length, 1);
+
+  // Credit notes: amend and void.
+  const noteFirst = A.noteDoc(note)!;
+  A.credit(base, "25.00", note);
+  const noteFinal = A.noteDoc(note)!;
+  assert.equal(noteFinal.status, "Queued");
+  assert.notEqual(noteFinal.payload_hash, noteFirst.payload_hash);
+  assert.match(noteFinal.xml_payload!, />25\.00</);
+  assert.equal(cancelled(note).length, 1);
+  voidCreditNote(businessA, ownerA, voidedNote);
+  const voidedNoteDoc = A.noteDoc(voidedNote)!;
+  assert.equal(voidedNoteDoc.status, "NotApplicable");
+  assert.ok(A.jobs(voidedNoteDoc.id).every((j) => j.status === "dead"));
+
+  // Nothing is sent while off.
+  const transmissions = A.transmissions();
+  await pass({ scan: true });
+  assert.equal(A.transmissions(), transmissions);
+  assert.equal(A.doc(amended)?.status, "Queued");
+
+  // ---- Back on: the amended documents are sent once, with the amended content; voided ones never.
+  A.sqlite.prepare("UPDATE background_jobs SET run_at = ? WHERE dedupe_key = ?").run(new Date(Date.now() - 1000).toISOString(), A.doc(failed)!.id);
+  setModules(ownerA, null);
+  await pass({ scan: true, rounds: 10 });
+  assert.equal(A.doc(amended)?.status, "Accepted");
+  assert.deepEqual(A.transmittedHashes(final.uuid), [final.payload_hash], "sent once, as last amended");
+  assert.equal(A.noteDoc(note)?.status, "Accepted");
+  assert.deepEqual(A.transmittedHashes(noteFinal.uuid), [noteFinal.payload_hash]);
+  assert.equal(A.doc(rolledBack)?.status, "Accepted", "the untouched queued invoice is sent as it was");
+  assert.deepEqual(A.transmittedHashes(queuedBefore.uuid), [queuedBefore.payload_hash]);
+  assert.equal(A.doc(failed)?.status, "Accepted", "the failed one is retried as before");
+  assert.equal(A.doc(voided)?.status, "NotApplicable");
+  assert.deepEqual(A.transmittedHashes(voidedDoc.uuid), []);
+  assert.equal(A.noteDoc(voidedNote)?.status, "NotApplicable");
+  assert.deepEqual(A.transmittedHashes(voidedNoteDoc.uuid), []);
+  assert.equal(Queue.nextDueAt(A.sqlite), null, "nothing left waiting");
 });

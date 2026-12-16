@@ -278,6 +278,49 @@ export function recordEInvoiceAtPosting(
   }
 }
 
+/**
+ * Takes a Queued document back to Ready and cancels its pending submission.
+ * A pending validate job stays: a Ready document is validated early as usual,
+ * and a rebuild reuses it. Returns false when the document is no longer
+ * Queued (the queue may be sending it already). Runs inside the caller's
+ * transaction.
+ */
+export function unqueueEInvoice(
+  sqlite: Database.Database,
+  businessId: string,
+  actor: { userId: string },
+  row: Pick<EInvoiceDocumentRow, "id" | "source_type" | "source_id">,
+  note: { summary: string; jobReason: string },
+  now = new Date(),
+) {
+  const changed = sqlite.prepare("UPDATE einvoice_documents SET status = 'Ready', updated_at = ? WHERE id = ? AND status = 'Queued'").run(now.toISOString(), row.id).changes;
+  if (!changed) return false;
+  cancelJobs(sqlite, [JOB_SUBMIT], row.id, note.jobReason, now);
+  logEInvoiceActivity(sqlite, businessId, actor, row, "cancelled", note.summary);
+  return true;
+}
+
+/**
+ * A Queued document that the guard let through (the account's e-invoicing
+ * module is off) is taken off the queue before its source changes, inside the
+ * writer's transaction: a failed change leaves it Queued. The writer's own
+ * e-invoice step then treats it as Ready (rebuild, or not applicable on void).
+ */
+export function releaseQueuedForSourceChange(
+  sqlite: Database.Database,
+  actor: { businessId: string; userId: string },
+  sourceType: EInvoiceSourceType,
+  sourceId: string,
+) {
+  const row = sqlite.prepare("SELECT id, source_type, source_id FROM einvoice_documents WHERE source_type = ? AND source_id = ? AND status = 'Queued'")
+    .get(sourceType, sourceId) as Pick<EInvoiceDocumentRow, "id" | "source_type" | "source_id"> | undefined;
+  if (!row) return;
+  unqueueEInvoice(sqlite, actor.businessId, { userId: actor.userId }, row, {
+    summary: "submission cancelled; e-invoicing is switched off for this account",
+    jobReason: "Cancelled: the document was changed while e-invoicing is switched off for this account",
+  });
+}
+
 /** Voiding the source of an unsent e-invoice makes it not applicable (the guard blocks voiding a sent one). */
 export function recordSourceVoided(sqlite: Database.Database, input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string }) {
   return recordEInvoiceAtPosting(sqlite, { ...input, reason: "amended" });

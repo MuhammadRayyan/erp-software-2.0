@@ -32,7 +32,8 @@ import { fatalIssues, runSchematron, validatorAvailable, type SchematronRecord }
  * the runner does not claim the validate and submit jobs (`holdWhile` in
  * jobs.ts): queued, failed and ready documents keep their status and resume
  * when it is back on. Polling continues. Building is never held: the snapshot
- * is frozen at posting.
+ * is frozen at posting. Meanwhile a queued document may be amended or voided:
+ * the change takes it off the queue first (assertSourceMutable).
  */
 const SUBMIT_LEASE_MS = 5 * 60_000;
 const POLL_DELAY_MS = 30_000;
