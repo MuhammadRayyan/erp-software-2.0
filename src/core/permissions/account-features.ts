@@ -32,6 +32,9 @@ export type AccountFeatureDefinition = {
 
 export const ACCOUNT_FEATURES = [
   { key: "pdf.print_fields", label: "Print fields on each document", group: "PDFs", defaultOn: true },
+  // The server refuses custom HTML templates; the Advanced editor itself is
+  // hidden only, since its layouts save in the same shape as Simple ones (and
+  // stay editable in Simple).
   { key: "pdf.advanced_editor", label: "Advanced PDF editor and HTML templates", group: "PDFs", defaultOn: true },
   { key: "email.send_documents", label: "Email documents", group: "Email", defaultOn: true },
   { key: "purchases.bill_scanning", label: "Scan bills with AI", module: "purchases", defaultOn: true },

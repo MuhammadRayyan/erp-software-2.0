@@ -7,7 +7,6 @@ import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Checkbox } from "@/components/ui/checkbox";
 import { PageHeader } from "@/components/page-header";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { EmptyState } from "@/components/empty-state";
@@ -22,7 +21,7 @@ import { getModuleDefinition, moduleKeys, type ModuleKey } from "@/core/permissi
 import { ACCOUNT_FEATURES, type AccountFeatureDefinition, type AccountFeatureKey } from "@/core/permissions/account-features";
 import type { AdminBusinessSummaryRow, TenantDetails } from "@/core/admin/tenant-service";
 import { AccountActionsMenu } from "../../account-actions";
-import { AccountStatusBadge, AdminSection, ModuleChecklist, accountStatusOf } from "../../admin-ui";
+import { AccountStatusBadge, AdminSection, ChecklistCard, ModuleChecklist, accountStatusOf } from "../../admin-ui";
 import { BusinessesTable } from "../../businesses-table";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { updateAccountFeaturesAction, updateAccountPlanAction, updateTenantModulesAction, updateTenantQuotasAction } from "../../actions";
@@ -262,26 +261,16 @@ function FeaturesSection({ details }: { details: TenantDetails }) {
             <div className="grid gap-2 sm:grid-cols-2">
               {group.features.map((feature) => {
                 const on = available(feature);
-                const checked = on && Boolean(value[feature.key]);
-                const id = `feature-${feature.key}`;
                 return (
-                  <label
+                  <ChecklistCard
                     key={feature.key}
-                    htmlFor={id}
-                    className={cn(
-                      "flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-border px-3 py-2.5 transition-colors hover:bg-surface-muted",
-                      checked && "border-primary/40 bg-primary/5",
-                      (!on || pending) && "cursor-default hover:bg-transparent",
-                    )}
-                  >
-                    <Checkbox
-                      id={id}
-                      checked={checked}
-                      disabled={!on || pending}
-                      onCheckedChange={(next) => setValue((current) => ({ ...current, [feature.key]: next === true }))}
-                    />
-                    <span className={cn("min-w-0 flex-1 text-[13px] font-medium", on ? "text-foreground" : "text-muted-foreground")}>{feature.label}</span>
-                  </label>
+                    id={`feature-${feature.key}`}
+                    label={feature.label}
+                    checked={on && Boolean(value[feature.key])}
+                    disabled={!on || pending}
+                    muted={!on}
+                    onCheckedChange={(next) => setValue((current) => ({ ...current, [feature.key]: next }))}
+                  />
                 );
               })}
             </div>

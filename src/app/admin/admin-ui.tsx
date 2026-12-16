@@ -75,6 +75,41 @@ export function AdminSection({
   );
 }
 
+/** One tick-box card of a checklist grid (modules, features). */
+export function ChecklistCard({
+  id,
+  label,
+  checked,
+  disabled,
+  muted,
+  note,
+  onCheckedChange,
+}: {
+  id: string;
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  /** Greyed label: the item can't be used (e.g. a feature of a module that is off). */
+  muted?: boolean;
+  note?: string;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className={cn(
+        "flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-border px-3 py-2.5 transition-colors hover:bg-surface-muted",
+        checked && "border-primary/40 bg-primary/5",
+        disabled && "cursor-default hover:bg-transparent",
+      )}
+    >
+      <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={(next) => onCheckedChange(next === true)} />
+      <span className={cn("min-w-0 flex-1 text-[13px] font-medium", muted ? "text-muted-foreground" : "text-foreground")}>{label}</span>
+      {note && <span className="shrink-0 text-xs text-muted-foreground">{note}</span>}
+    </label>
+  );
+}
+
 /** Checkbox grid of product modules. Settings is always on. */
 export function ModuleChecklist({
   value,
@@ -90,30 +125,19 @@ export function ModuleChecklist({
     <div className="grid gap-2 sm:grid-cols-2">
       {definitions.map((mod) => {
         const locked = mod.key === "settings";
-        const checked = locked || value.includes(mod.key);
-        const id = `module-${mod.key}`;
         return (
-          <label
+          <ChecklistCard
             key={mod.key}
-            htmlFor={id}
-            className={cn(
-              "flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-border px-3 py-2.5 transition-colors hover:bg-surface-muted",
-              checked && "border-primary/40 bg-primary/5",
-              (locked || disabled) && "cursor-default hover:bg-transparent",
-            )}
-          >
-            <Checkbox
-              id={id}
-              checked={checked}
-              disabled={locked || disabled}
-              onCheckedChange={(next) => {
-                if (locked) return;
-                onChange(next ? [...value, mod.key] : value.filter((m) => m !== mod.key));
-              }}
-            />
-            <span className="min-w-0 flex-1 text-[13px] font-medium text-foreground">{mod.label}</span>
-            {locked && <span className="shrink-0 text-xs text-muted-foreground">Always on</span>}
-          </label>
+            id={`module-${mod.key}`}
+            label={mod.label}
+            checked={locked || value.includes(mod.key)}
+            disabled={locked || disabled}
+            note={locked ? "Always on" : undefined}
+            onCheckedChange={(next) => {
+              if (locked) return;
+              onChange(next ? [...value, mod.key] : value.filter((m) => m !== mod.key));
+            }}
+          />
         );
       })}
     </div>

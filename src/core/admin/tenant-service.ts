@@ -1288,8 +1288,12 @@ export function updateAccountOwner(
       })
       .where(eq(users.id, tenantUserId))
       .run();
-    // Links already emailed to the old address must not open the account.
-    if (emailChanged) revokeUserSignInLinks(tenantUserId);
+    // Links already emailed to the old address must not open the account, and
+    // whoever is signed in signs in again with the new email.
+    if (emailChanged) {
+      revokeUserSignInLinks(tenantUserId);
+      getSystemDb().delete(sessions).where(eq(sessions.userId, tenantUserId)).run();
+    }
     recordAuditEvent({
       action: "account.owner_updated",
       actorUserId: superAdminUserId,
@@ -1301,7 +1305,7 @@ export function updateAccountOwner(
         targetEmail: input.email,
         from: { ...(nameChanged ? { name: target.name } : {}), ...(emailChanged ? { email: target.email } : {}) },
         to: { ...(nameChanged ? { name: input.name } : {}), ...(emailChanged ? { email: input.email } : {}) },
-        ...(emailChanged ? { signInLinksRevoked: true } : {}),
+        ...(emailChanged ? { signInLinksRevoked: true, sessionsRevoked: true } : {}),
       },
     });
   }).immediate();
@@ -1383,7 +1387,7 @@ export function deleteAccount(tenantUserId: string, confirmEmail: string, superA
     const blocking = businessesBlockingAccountDelete(tenantUserId);
     if (blocking.length) {
       throw new Error(
-        `This account still owns ${blocking.length} ${blocking.length === 1 ? "business" : "businesses"}. Delete or move ${blocking.length === 1 ? "it" : "them"} first.`,
+        `This account still owns ${blocking.length} ${blocking.length === 1 ? "business" : "businesses"}. Delete ${blocking.length === 1 ? "it" : "them"} first.`,
       );
     }
     const teamUsers = orphanedTeamUsersOf(tenantUserId);

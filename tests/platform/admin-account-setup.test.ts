@@ -185,13 +185,20 @@ test("edit owner: name and email, unique email, old links die, platform admins r
     from: { email: "old@setup.test" },
     to: { email: "new.address@setup.test" },
     signInLinksRevoked: true,
+    sessionsRevoked: true,
   });
 
   // An account with a password: its reset link dies too, it stays Active and can still be found by the new email.
   const { token: resetToken } = I.createPasswordResetToken("other@setup.test");
   assert.equal(I.verifyPasswordResetToken(resetToken).valid, true);
+  const signedIn = new Date();
+  sql().prepare(`INSERT INTO session (id, expiresAt, token, createdAt, updatedAt, userId) VALUES (?, ?, ?, ?, ?, ?)`)
+    .run("other-session", signedIn.getTime() + 86_400_000, "other-session-token", signedIn.getTime(), signedIn.getTime(), other.id);
+  T.updateAccountOwner(other.id, { name: "Other renamed", email: "other@setup.test" }, sa.userId);
+  assert.equal((sql().prepare(`SELECT COUNT(*) AS n FROM session WHERE userId = ?`).get(other.id) as { n: number }).n, 1, "a name change keeps them signed in");
   T.updateAccountOwner(other.id, { name: "Other", email: "other.new@setup.test" }, sa.userId);
   assert.equal(I.verifyPasswordResetToken(resetToken).valid, false);
+  assert.equal((sql().prepare(`SELECT COUNT(*) AS n FROM session WHERE userId = ?`).get(other.id) as { n: number }).n, 0, "an email change signs them out");
   assert.equal(statusOf(other.id), "active");
   const credential = sql().prepare(`SELECT accountId FROM account WHERE userId = ?`).get(other.id) as { accountId: string };
   assert.equal(credential.accountId, other.id, "the credential row is keyed by user id, not email");
@@ -218,10 +225,10 @@ test("delete account: refused while it owns a business; removes it and its orpha
   // A user the neighbour created (never touched).
   const neighbourStaff = await M.createAndAddBusinessUser(neighbourBiz.id, neighbour.id, { name: "N Staff", email: "neighbour.staff@setup.test", password: "password123", role: "standard", modules: ["sales"] });
 
-  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 2 businesses\. Delete or move them first/);
+  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 2 businesses\. Delete them first/);
   B.deleteBusiness(second.id, sa.userId, "Leaving Second");
   B.archiveBusiness(main.id, owner.id);
-  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 1 business\. Delete or move it first/, "archived still counts");
+  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 1 business\. Delete it first/, "archived still counts");
   B.deleteBusiness(main.id, sa.userId, "Leaving Main");
 
   // Confirmation and permission refusals.
