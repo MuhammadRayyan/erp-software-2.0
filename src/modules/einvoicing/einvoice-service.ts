@@ -19,7 +19,8 @@ import {
   sourceNumber,
   unqueueEInvoice,
   upgradeStaleSpecification,
-  rebuildLegacyBuyerIdentifier,
+  upgradeLegacyBuyerIdentifier,
+  isLegacyBuyerUpgradable,
   hasLegacyBuyerIdentifier,
   type EInvoiceDocumentRow,
   type EInvoiceStatus,
@@ -61,8 +62,11 @@ export function submitEInvoice(businessId: string, userId: string, documentId: s
   requireActive(sqlite);
   // Built under an older PINT AE release and never sent: regenerate it under the current one first.
   const upgraded = isStaleSpecification(sqlite, found) ? upgradeStaleSpecification(sqlite, businessId, found.id) ?? found : found;
-  // Built before v79 with the registration number as the buyer identifier: rebuilt from the customer first (never once sent, D9).
-  const row = rebuildLegacyBuyerIdentifier(sqlite, { businessId, userId, documentId: upgraded.id }) ?? upgraded;
+  // Built before v79 with the registration number as the buyer identifier: its buyer is upgraded first (never once sent, D9).
+  const row = upgradeLegacyBuyerIdentifier(sqlite, { businessId, userId, documentId: upgraded.id }) ?? upgraded;
+  // Queued by this call's upgrade (automatic submission): done. A document that was already queued
+  // still refuses below, so a double click queues once.
+  if (row.status === "Queued" && found.status !== "Queued") return;
   if (row.status === "Rejected" && row.rejection_stage !== "provider") {
     throw new Error("This e-invoice was rejected after it was transmitted and cannot be sent again. Correct it with a credit note.");
   }
@@ -85,29 +89,28 @@ export function submitEInvoice(businessId: string, userId: string, documentId: s
   }).immediate();
 }
 
-/** Queue every Ready document (register bulk action). Returns how many were queued. */
-export function submitAllReadyEInvoices(businessId: string, userId: string) {
+/**
+ * Queue every Ready document (register bulk action). A document that cannot
+ * go (its buyer identifier upgrade found missing data, or it needs "Check
+ * again") is skipped and counted; the rest still go.
+ */
+export function submitAllReadyEInvoices(businessId: string, userId: string): { queued: number; skipped: number } {
   assertMutationPermission(businessId, userId, "einvoicing", "submit");
   const sqlite = context(businessId, userId);
   requireActive(sqlite);
   const ids = (sqlite.prepare("SELECT id FROM einvoice_documents WHERE status = 'Ready' AND xml_payload IS NOT NULL ORDER BY created_at").all() as { id: string }[]).map((r) => r.id);
   let queued = 0;
+  let skipped = 0;
   for (const id of ids) {
-    // A document rebuilt on the way (pre-v79 buyer identifier) may now need data; it is left for the user, the rest still go.
-    const before = getEInvoiceDocument(sqlite, id);
-    if (before && hasLegacyBuyerIdentifier(before)) {
-      try {
-        submitEInvoice(businessId, userId, id);
-        queued += 1;
-      } catch {
-        // Listed as Needs data, or (sent before) waiting for "Check again".
-      }
-      continue;
+    try {
+      submitEInvoice(businessId, userId, id);
+      if (getEInvoiceDocument(sqlite, id)?.status === "Queued") queued += 1;
+      else skipped += 1;
+    } catch {
+      skipped += 1;
     }
-    submitEInvoice(businessId, userId, id);
-    queued += 1;
   }
-  return queued;
+  return { queued, skipped };
 }
 
 /** Retry a Failed document now instead of waiting for the backoff. */
@@ -262,6 +265,8 @@ export type EInvoicePanelData = {
     /** Built under an older PINT AE release and not sent yet: it is regenerated under the current one before sending. */
     staleSpecification: boolean;
     currentSpecificationVersion: string;
+    /** Built before v79 with the registration number as the buyer identifier: upgraded to the TIN on Send. */
+    legacyBuyerIdentifier: boolean;
   } | null;
   attempts: EInvoiceAttempt[];
   can: { view: boolean; submit: boolean; configure: boolean };
@@ -337,6 +342,7 @@ export function getEInvoicePanel(businessId: string, userId: string, sourceType:
       rebuildable: isRebuildable(row),
       staleSpecification: isStaleSpecification(sqlite, row),
       currentSpecificationVersion: CURRENT_PINT_AE_VERSION,
+      legacyBuyerIdentifier: isLegacyBuyerUpgradable(sqlite, row),
     },
   };
 }

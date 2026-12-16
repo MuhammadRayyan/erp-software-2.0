@@ -570,7 +570,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     recheckEInvoice(businessId, adminId, "sales_invoice", needsData);
     assert.equal(doc(needsData).status, "NeedsData");
     const readyCount = (sqlite.prepare("SELECT COUNT(*) AS n FROM einvoice_documents WHERE status = 'Ready'").get() as { n: number }).n;
-    assert.equal(submitAllReadyEInvoices(businessId, adminId), readyCount);
+    assert.deepEqual(submitAllReadyEInvoices(businessId, adminId), { queued: readyCount, skipped: 0 });
     assert.equal(doc(ready).status, "Queued");
     assert.equal(doc(needsData).status, "NeedsData");
     sqlite.prepare("UPDATE inventory_items SET hs_code = '847130' WHERE id = ?").run(laptop);

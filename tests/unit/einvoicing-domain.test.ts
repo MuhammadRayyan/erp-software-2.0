@@ -268,5 +268,6 @@ test("customer input: TIN format, delivery choice, predefined endpoints and TINs
   assert.equal(badScheme.success, false);
   assert.deepEqual(badScheme.error!.issues.map((issue) => issue.path.join(".")), ["electronicAddressScheme"]);
   assert.equal(ok({ electronicAddress: "", electronicAddressScheme: "9999" }).electronicAddressScheme, "", "no ID, no scheme");
+  assert.deepEqual(ok({ einvoiceDelivery: "not_on_einvoicing", tin: "1987654321", electronicAddress: "5901234123457", electronicAddressScheme: "9999" }).electronicAddressScheme, "", "off the network a stale scheme is not checked, and is cleared");
   assert.equal(ok({ electronicAddress: "123456789", electronicAddressScheme: "0192" }).electronicAddressScheme, "0192");
 });

@@ -78,10 +78,12 @@ const ELECTRONIC_ADDRESS_SCHEME_CODES: ReadonlySet<string> = new Set(ELECTRONIC_
 
 /**
  * Customers: a Peppol ID's scheme must be one PINT AE accepts (its EAS code
- * list), checked when an ID is entered; an empty scheme means 0235. Not
+ * list), checked when an ID is entered on the network; an empty scheme means 0235. Not
  * applied to suppliers, whose form has no scheme field to show the error on.
  */
-export function refineElectronicAddressScheme(data: { electronicAddress?: string; electronicAddressScheme?: string }, ctx: z.RefinementCtx) {
+export function refineElectronicAddressScheme(data: { electronicAddress?: string; electronicAddressScheme?: string; einvoiceDelivery?: string }, ctx: z.RefinementCtx) {
+  // Off the network the Peppol ID is not used (and is cleared on save), so its scheme is not checked.
+  if ((data.einvoiceDelivery ?? "network") !== "network") return;
   const scheme = data.electronicAddressScheme?.trim();
   if (data.electronicAddress?.trim() && scheme && !ELECTRONIC_ADDRESS_SCHEME_CODES.has(scheme)) {
     ctx.addIssue({ code: "custom", path: ["electronicAddressScheme"], message: "Choose a scheme from the list" });

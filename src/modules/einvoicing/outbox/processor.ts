@@ -12,7 +12,8 @@ import {
   parseValidation,
   SYSTEM_ACTOR,
   upgradeStaleSpecification,
-  rebuildLegacyBuyerIdentifier,
+  upgradeLegacyBuyerIdentifier,
+  hasLegacyBuyerIdentifier,
   type EInvoiceDocumentRow,
   type ValidationRecord,
 } from "./document-service";
@@ -169,9 +170,17 @@ export async function handleSubmitJob(sqlite: Database.Database, businessId: str
   if (row.status === "Queued") {
     row = upgradeStaleSpecification(sqlite, businessId, row.id, now);
     if (!row || row.status !== "Queued") return;
-    // Queued before v79 with the registration number as the buyer identifier: rebuilt from the customer (never sent, D9).
-    row = rebuildLegacyBuyerIdentifier(sqlite, { businessId, userId: SYSTEM_ACTOR.userId, documentId: row.id, now });
+    // Queued before v79 with the registration number as the buyer identifier: its buyer is upgraded first.
+    row = upgradeLegacyBuyerIdentifier(sqlite, { businessId, userId: SYSTEM_ACTOR.userId, documentId: row.id, now });
     if (!row || row.status !== "Queued") return;
+    // Still the old identifier: it had an earlier attempt, so it is not rebuilt here (D9) and not sent either.
+    if (hasLegacyBuyerIdentifier(row)) {
+      const message = "Not sent: this e-invoice identifies the customer by its registration number. Click \"Check again\" to rebuild it with the customer's TIN.";
+      const moved = sqlite.prepare("UPDATE einvoice_documents SET status = 'Ready', last_error = ?, updated_at = ? WHERE id = ? AND status = 'Queued'")
+        .run(message, now.toISOString(), row.id).changes;
+      if (moved) logEInvoiceActivity(sqlite, businessId, SYSTEM_ACTOR, row, "not_sent", "not sent: the buyer is identified by its registration number; Check again rebuilds it");
+      return;
+    }
   }
   const validatedHash = row.status === "Submitting" ? null : row.payload_hash;
   if (validatedHash !== null && !(await ensureValidated(sqlite, businessId, row, now))) return;

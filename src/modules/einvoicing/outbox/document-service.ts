@@ -6,6 +6,8 @@ import { parseCanonical, type CanonicalDocument } from "@/modules/einvoicing/dom
 import { reportingDueDate } from "@/modules/einvoicing/domain/deadline";
 import { notApplicableReason } from "@/modules/einvoicing/mapping/applicability";
 import { buildCanonicalDocument, type EInvoiceSourceType } from "@/modules/einvoicing/mapping/build-canonical";
+import { readBuyerParty } from "@/modules/einvoicing/mapping/parties";
+import { logger } from "@/core/logger";
 import { CURRENT_PINT_AE_VERSION, generateXml } from "@/modules/einvoicing/pint-ae/registry";
 import { documentIssues, hasBlockingIssues, type ReadinessIssue } from "@/modules/einvoicing/readiness/rules";
 import { eInvoicingActive, readEInvoiceSettings } from "@/modules/einvoicing/settings-service";
@@ -438,37 +440,87 @@ export function hasLegacyBuyerIdentifier(row: Pick<EInvoiceDocumentRow, "canonic
   return Boolean(buyer && !buyer.trn && buyer.identifier && !buyer.identifierScheme);
 }
 
+/** True while an unsent document with the pre-v79 buyer identifier can still be upgraded (never sent, D9). */
+export function isLegacyBuyerUpgradable(sqlite: Database.Database, row: EInvoiceDocumentRow) {
+  return hasLegacyBuyerIdentifier(row) && upgradable(sqlite, row);
+}
+
 /**
- * Before an unsent document is queued or sent: a snapshot with the pre-v79
- * buyer identifier is rebuilt from the customer record (as "Check again"
- * does), so the registration number is never sent as IBT-046. A queued
- * document stays queued when the rebuild is Ready (it may become NeedsData:
- * then its submission is cancelled). Documents with any earlier send attempt
- * are never rebuilt (D9); the caller refuses to send those. Returns the
- * current row.
+ * Upgrades an unsent snapshot that identifies a buyer without a TRN by its
+ * registration number (pre-v79) before it is queued or sent: only the buyer
+ * party is replaced from the customer record (TIN as IBT-046, scheme 0235);
+ * seller, lines, amounts, payment and the PINT AE version stay as frozen
+ * (plan 6.8: snapshots are never rebuilt from live master data). Readiness is
+ * re-run and the XML regenerated, like the PINT AE version upgrade. A queued
+ * document stays queued unless the buyer now needs data. Documents with any
+ * earlier send attempt are left alone (D9). A failure is recorded on the
+ * document as a build error (NeedsData) and in the error log, never thrown.
+ * Returns the current row.
  */
-export function rebuildLegacyBuyerIdentifier(
+export function upgradeLegacyBuyerIdentifier(
   sqlite: Database.Database,
   input: { businessId: string; userId: string; documentId: string; now?: Date },
 ): EInvoiceDocumentRow | undefined {
-  const row = getEInvoiceDocument(sqlite, input.documentId);
-  if (!row || !hasLegacyBuyerIdentifier(row) || !upgradable(sqlite, row)) return row;
   const now = input.now ?? new Date();
-  sqlite.transaction(() => {
-    const wasQueued = row.status === "Queued";
-    if (wasQueued) {
-      sqlite.prepare("UPDATE einvoice_documents SET status = 'Ready', updated_at = ? WHERE id = ? AND status = 'Queued'").run(now.toISOString(), row.id);
-      cancelJobs(sqlite, [JOB_SUBMIT], row.id, "Cancelled: rebuilt with the buyer's TIN", now);
+  const nowIso = now.toISOString();
+  try {
+    return sqlite.transaction(() => {
+      const row = getEInvoiceDocument(sqlite, input.documentId);
+      if (!row || !isLegacyBuyerUpgradable(sqlite, row)) return row;
+      const canonical = parseCanonical(row.canonical_json)!;
+      const current = readBuyerParty(sqlite, canonical.buyer.customerId);
+      if (!current) throw new Error("Customer not found.");
+      // Only the buyer party; the buyer reference (IBT-010) stays as frozen.
+      const buyer: CanonicalDocument["buyer"] = { ...current };
+      delete (buyer as Partial<typeof current>).buyerReference;
+      const document: CanonicalDocument = { ...canonical, buyer };
+      const precedingId = document.creditNote?.precedingInvoice?.id;
+      const precedingEInvoiceStatus = precedingId
+        ? (sqlite.prepare("SELECT status FROM einvoice_documents WHERE source_type = 'sales_invoice' AND source_id = ?").get(precedingId) as { status: string } | undefined)?.status ?? null
+        : undefined;
+      const readiness = documentIssues(document, { calculationVersion: document.source.calculationVersion, precedingEInvoiceStatus });
+      const blocked = hasBlockingIssues(readiness);
+      const xml = blocked ? null : generateXml(document);
+      const hash = xml ? payloadHash(xml) : null;
+      const schematron = hash ? pendingSchematron(document.specificationVersion, hash) : null;
+      const status: EInvoiceStatus = blocked ? "NeedsData" : row.status === "Queued" ? "Queued" : "Ready";
+      const changed = sqlite.prepare(`
+        UPDATE einvoice_documents SET canonical_json = ?, xml_payload = ?, payload_hash = ?, validation_json = ?,
+          status = ?, rejection_stage = NULL, validated_at = NULL, last_error = NULL, updated_at = ?
+        WHERE id = ? AND status = ? AND canonical_json IS ? AND attempt_count = 0
+      `).run(
+        JSON.stringify(document), xml, hash, JSON.stringify({ readiness, schematron } satisfies ValidationRecord),
+        status, nowIso, row.id, row.status, row.canonical_json,
+      ).changes;
+      if (!changed) return getEInvoiceDocument(sqlite, row.id);
+      if (status === "NeedsData") cancelJobs(sqlite, [JOB_SUBMIT, JOB_POLL], row.id, "Cancelled: the buyer needs a TRN or TIN", now);
+      else enqueueOrExpediteJob(sqlite, { kind: JOB_VALIDATE, dedupeKey: row.id, payload: { documentId: row.id } }, now);
+      if (status === "Queued") enqueueOrExpediteJob(sqlite, { kind: JOB_SUBMIT, dedupeKey: row.id, payload: { documentId: row.id } }, now);
+      logEInvoiceActivity(sqlite, input.businessId, { userId: input.userId }, row, "buyer_identifier_upgraded",
+        `buyer identified by its TIN instead of its registration number (Guidelines V2.1 §18.2.1)${status === "NeedsData" ? "; the customer needs a TRN or TIN" : ""}`,
+        { status, identifier: buyer.identifier });
+      return getEInvoiceDocument(sqlite, row.id);
+    }).immediate();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error("E-invoice buyer identifier upgrade failed", { error, businessId: input.businessId, userId: input.userId, metadata: { documentId: input.documentId } });
+    try {
+      sqlite.transaction(() => {
+        const validation: ValidationRecord = {
+          readiness: [{ ruleId: "BUILD_ERROR", field: "document", severity: "error", message: `The e-invoice could not be built: ${message}`, specRules: [], fix: { target: "document" } }],
+          schematron: null,
+          buildError: message,
+        };
+        const changed = sqlite.prepare(`
+          UPDATE einvoice_documents SET status = 'NeedsData', xml_payload = NULL, payload_hash = NULL, validation_json = ?, rejection_stage = NULL,
+            last_error = NULL, updated_at = ?
+          WHERE id = ? AND status IN ('NeedsData', 'Ready', 'Queued', 'Rejected') AND attempt_count = 0
+        `).run(JSON.stringify(validation), nowIso, input.documentId).changes;
+        if (changed) cancelJobs(sqlite, [JOB_SUBMIT, JOB_POLL], input.documentId, `Cancelled: ${message}`, now);
+      }).immediate();
+    } catch (inner) {
+      logger.error("Could not record the e-invoice buyer identifier upgrade failure", { error: inner, businessId: input.businessId, metadata: { documentId: input.documentId } });
     }
-    buildAndStore(sqlite, { businessId: input.businessId, userId: input.userId, sourceType: row.source_type, sourceId: row.source_id, reason: "recheck", now });
-    const after = getEInvoiceDocument(sqlite, row.id);
-    if (wasQueued && after?.status === "Ready") {
-      sqlite.prepare("UPDATE einvoice_documents SET status = 'Queued', updated_at = ? WHERE id = ? AND status = 'Ready'").run(now.toISOString(), row.id);
-      enqueueOrExpediteJob(sqlite, { kind: JOB_SUBMIT, dedupeKey: row.id, payload: { documentId: row.id } }, now);
-    }
-    logEInvoiceActivity(sqlite, input.businessId, { userId: input.userId }, row, "rebuilt",
-      `rebuilt from the customer record before sending: the buyer is identified by its TIN, not its registration number${after?.status === "NeedsData" ? "; needs data" : ""}`,
-      { status: after?.status });
-  }).immediate();
-  return getEInvoiceDocument(sqlite, row.id);
+    return getEInvoiceDocument(sqlite, input.documentId);
+  }
 }
