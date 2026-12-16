@@ -28,7 +28,7 @@ const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/cr
 const { saveEInvoiceSettings } = await import("../../src/modules/einvoicing/settings-service");
 const { getEInvoiceDocumentBySource, parseValidation, hasLegacyBuyerIdentifier, JOB_SUBMIT, JOB_POLL, JOB_VALIDATE } = await import("../../src/modules/einvoicing/outbox/document-service");
 const { handleSubmitJob, handlePollJob, handleValidateJob } = await import("../../src/modules/einvoicing/outbox/processor");
-const { submitEInvoice, submitAllReadyEInvoices, recheckEInvoice, retryEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister } = await import("../../src/modules/einvoicing/einvoice-service");
+const { submitEInvoice, submitAllReadyEInvoices, recheckEInvoice, retryEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister, getEInvoicePanel } = await import("../../src/modules/einvoicing/einvoice-service");
 const { getSystemSqlite } = await import("../../src/core/db/system");
 const { readBuyerParty } = await import("../../src/modules/einvoicing/mapping/parties");
 const { validatePintAe, pintArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/validator");
@@ -219,7 +219,7 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
     assert.equal(after.report_due_date, "2026-12-10", "a sent document's date is never recomputed");
   });
 
-  await t.test("pre-v79 snapshots (licence number as IBT-046) are never sent as they are unless already attempted (D9)", async (tt) => {
+  await t.test("pre-v79 snapshots (licence number as IBT-046) are never sent as they are unless that payload is already at the provider (D9)", async (tt) => {
     sqlite.prepare("DELETE FROM einvoice_documents WHERE status IN ('Ready', 'Queued', 'NeedsData', 'Failed', 'Rejected', 'Held')").run();
     const GUARD = /Check again first: the customer's TIN replaces the registration number\./;
     const settings = (submissionMode: "manual" | "auto_on_post") => saveEInvoiceSettings(businessId, adminId, {
@@ -344,31 +344,68 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
       }
     });
 
-    await tt.test("already attempted (D9): resent with the stored payload unchanged", async () => {
-      // Failed, then Retry.
+    /** Records that the provider of the document's environment received this exact payload (as the submit job does before calling out). */
+    const recordTransmission = (row: { id: string; uuid: string; payload_hash: string | null; environment: string }) => {
+      const nowIso = new Date().toISOString();
+      sqlite.prepare(`INSERT INTO einvoice_submissions (id, document_id, provider_key, provider_environment, attempt_number, status, submitted_at, created_at, idempotency_key, payload_hash)
+        VALUES (?, ?, 'mock', ?, 1, 'Submitted', ?, ?, ?, ?)`).run(`sub-${row.id}`, row.id, row.environment, nowIso, nowIso, `${row.uuid}:${row.payload_hash}`, row.payload_hash);
+      sqlite.prepare("UPDATE einvoice_documents SET attempt_count = 1 WHERE id = ?").run(row.id);
+    };
+
+    await tt.test("exception (D9): a payload already at the provider is resent unchanged; an attempt count alone is not enough", async () => {
+      // Failed after its payload was transmitted: Retry resends it unchanged.
       const failed = invoice(tinCustomer, [{ unitPrice: "27.00" }]);
       const failedLegacy = asBuiltBeforeV79(failed);
-      sqlite.prepare("UPDATE einvoice_documents SET status = 'Failed', attempt_count = 1 WHERE id = ?").run(failedLegacy.id);
+      recordTransmission(failedLegacy);
+      sqlite.prepare("UPDATE einvoice_documents SET status = 'Failed' WHERE id = ?").run(failedLegacy.id);
       retryEInvoice(businessId, adminId, failedLegacy.id);
       await drain();
       assert.equal(doc(failed).status, "Accepted");
-      assert.deepEqual(sentHashes(failedLegacy.id), [failedLegacy.payload_hash]);
-      // Ready after an attempt (for example released from Held after a Failed attempt): Send goes, unchanged.
-      const ready = invoice(tinCustomer, [{ unitPrice: "28.00" }]);
-      const readyLegacy = asBuiltBeforeV79(ready);
-      sqlite.prepare("UPDATE einvoice_documents SET attempt_count = 1 WHERE id = ?").run(readyLegacy.id);
-      assert.equal(submitEInvoice(businessId, adminId, readyLegacy.id), true);
+      assert.deepEqual(sentHashes(failedLegacy.id), [failedLegacy.payload_hash, failedLegacy.payload_hash], "the same payload again");
+      // Failed, transmitted, held after a restore and released: Send resends it unchanged.
+      const held = invoice(tinCustomer, [{ unitPrice: "28.00" }]);
+      const heldLegacy = asBuiltBeforeV79(held);
+      recordTransmission(heldLegacy);
+      sqlite.prepare("UPDATE einvoice_documents SET status = 'Held' WHERE id = ?").run(heldLegacy.id);
+      releaseHeldEInvoice(businessId, adminId, heldLegacy.id);
+      assert.equal(submitEInvoice(businessId, adminId, heldLegacy.id), true);
       await drain();
-      assert.equal(doc(ready).status, "Accepted");
-      assert.deepEqual(sentHashes(readyLegacy.id), [readyLegacy.payload_hash]);
-      assert.equal(doc(ready).canonical_json, readyLegacy.canonical_json);
-      // Rejected at the provider after an attempt: Send resends it unchanged as well.
-      const rejected = invoice(tinCustomer, [{ unitPrice: "29.00" }]);
+      assert.equal(doc(held).status, "Accepted");
+      assert.equal(doc(held).canonical_json, heldLegacy.canonical_json);
+      // Ready with an attempt count but no transmission of this payload: blocked.
+      const counted = invoice(tinCustomer, [{ unitPrice: "29.00" }]);
+      const countedLegacy = asBuiltBeforeV79(counted);
+      sqlite.prepare("UPDATE einvoice_documents SET attempt_count = 1 WHERE id = ?").run(countedLegacy.id);
+      assert.throws(() => submitEInvoice(businessId, adminId, countedLegacy.id), GUARD);
+      // Rejected at the provider after an attempt: the provider refused it, so it is blocked; Check again, then it sends with the TIN.
+      const rejected = invoice(tinCustomer, [{ unitPrice: "30.00" }]);
       const rejectedLegacy = asBuiltBeforeV79(rejected);
-      sqlite.prepare("UPDATE einvoice_documents SET status = 'Rejected', rejection_stage = 'provider', attempt_count = 1 WHERE id = ?").run(rejectedLegacy.id);
-      submitEInvoice(businessId, adminId, rejectedLegacy.id);
-      await drain();
-      assert.deepEqual(sentHashes(rejectedLegacy.id), [rejectedLegacy.payload_hash]);
+      recordTransmission(rejectedLegacy);
+      sqlite.prepare("UPDATE einvoice_documents SET status = 'Rejected', rejection_stage = 'provider' WHERE id = ?").run(rejectedLegacy.id);
+      assert.throws(() => submitEInvoice(businessId, adminId, rejectedLegacy.id), GUARD);
+      await checkAgainAndSend(rejected, "provider-rejected after Check again");
+    });
+
+    await tt.test("an environment change (mock → disabled → mock) clears the attempt: an attempted legacy document is blocked", async () => {
+      const id = invoice(tinCustomer, [{ unitPrice: "31.00" }]);
+      const legacy = asBuiltBeforeV79(id);
+      recordTransmission(legacy);
+      sqlite.prepare("UPDATE einvoice_documents SET status = 'Failed' WHERE id = ?").run(legacy.id);
+      saveEInvoiceSettings(businessId, adminId, {
+        enabled: false, aspEnvironment: "disabled", submissionMode: "manual", mockScenario: "accepted",
+        legalRegistrationType: "TL", legalRegistrationAuthority: "Dubai DET", defaultPaymentMeansCode: "30", defaultPaymentBankAccountId: bank,
+      } as never);
+      settings("manual");
+      const reset = doc(id);
+      assert.deepEqual([reset.status, reset.environment, reset.attempt_count], ["Ready", "mock", 0]);
+      assert.throws(() => submitEInvoice(businessId, adminId, reset.id), GUARD);
+      assert.equal(getEInvoicePanel(businessId, adminId, "sales_invoice", id).document?.legacyBuyerIdentifier, true, "the tab offers Check again instead of Send");
+      const sendable = () => listEInvoiceRegister(businessId, adminId, "all").counts.sendable;
+      const before = sendable();
+      recheckEInvoice(businessId, adminId, "sales_invoice", id);
+      assert.equal(sendable(), before + 1, "counted in Send N ready only once checked again");
+      assert.equal(getEInvoicePanel(businessId, adminId, "sales_invoice", id).document?.legacyBuyerIdentifier, false);
+      await checkAgainAndSend(id, "after the environment change and Check again");
     });
 
     await tt.test("a customer switched to Consumer: Check again makes the legacy document not applicable", () => {

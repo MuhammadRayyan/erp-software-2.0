@@ -443,11 +443,21 @@ export const LEGACY_BUYER_MESSAGE = "Check again first: the customer's TIN repla
 
 /**
  * True when a document must not be sent as it is: its snapshot carries the
- * pre-v79 buyer identifier and it was never attempted, so nothing of it can be
- * at the provider; "Check again" rebuilds it from the customer. A document
- * with an earlier attempt is the one exception: it is resent unchanged (D9),
- * because the provider may already hold that payload.
+ * pre-v79 buyer identifier; "Check again" rebuilds it from the customer. The
+ * one exception (D9): this exact payload is still out at the provider of the
+ * document's environment — a live attempt count and a submission row with its
+ * payload hash there (in practice Failed, Submitting and their releases from
+ * Held) — so it is resent unchanged because the provider may hold it. A
+ * provider-stage rejection (the provider refused it) and a count cleared by an
+ * environment change do not exempt it.
  */
 export function blocksLegacyBuyerIdentifier(sqlite: Database.Database, row: EInvoiceDocumentRow) {
-  return hasLegacyBuyerIdentifier(row) && !hasEarlierAttempt(sqlite, row);
+  if (!hasLegacyBuyerIdentifier(row)) return false;
+  if (row.attempt_count === 0 || row.status === "Rejected") return true;
+  const transmitted = sqlite.prepare(`
+    SELECT 1 FROM einvoice_submissions
+    WHERE document_id = ? AND payload_hash IS ? AND (provider_environment IS NULL OR provider_environment = ?)
+    LIMIT 1
+  `).get(row.id, row.payload_hash, row.environment);
+  return !transmitted;
 }

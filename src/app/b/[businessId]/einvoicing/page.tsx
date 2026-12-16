@@ -55,7 +55,7 @@ export default async function EInvoiceRegisterPage({
     <div className="page-container">
       <LiveRefresh />
       <PageHeader title="E-invoicing">
-        <RegisterBulkActions businessId={businessId} canSubmit={canSubmit && active} readyCount={counts.Ready ?? 0} needsDataCount={counts.NeedsData ?? 0} />
+        <RegisterBulkActions businessId={businessId} canSubmit={canSubmit && active} readyCount={counts.sendable ?? 0} needsDataCount={counts.NeedsData ?? 0} />
         <Button asChild variant="secondary">
           <Link href={`/b/${businessId}/settings/einvoicing`}><Settings className="size-4" /> Settings</Link>
         </Button>
