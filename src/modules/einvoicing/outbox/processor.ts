@@ -1,13 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import { enqueueOrExpediteJob, retryDelayMs, type ClaimedJob } from "@/core/jobs/job-queue";
+import { enqueueOrExpediteJob, JobDeferred, retryDelayMs, type ClaimedJob } from "@/core/jobs/job-queue";
 import { providerFor } from "@/modules/einvoicing/providers/registry";
 import { ProviderTransportError, type ProviderEnvironment, type ProviderOutcome } from "@/modules/einvoicing/providers/types";
 import { eInvoicingActive, readEInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { eInvoicingAllowedForAccount } from "@/modules/einvoicing/account-module";
-import type { EInvoiceSourceType } from "@/modules/einvoicing/mapping/build-canonical";
 import {
-  buildHeldEInvoice,
   getEInvoiceDocument,
   JOB_POLL,
   logEInvoiceActivity,
@@ -31,11 +29,14 @@ import { fatalIssues, runSchematron, validatorAvailable, type SchematronRecord }
  * original outcome instead of receiving a second document.
  *
  * While the platform admin has switched the account's e-invoicing module off,
- * the runner does not claim these jobs at all (`holdWhile` in jobs.ts): queued,
- * failed and submitted documents keep their status and resume when it is back on.
+ * the runner does not claim the validate and submit jobs (`holdWhile` in
+ * jobs.ts): queued, failed and ready documents keep their status and resume
+ * when it is back on. Polling continues. Building is never held: the snapshot
+ * is frozen at posting.
  */
 const SUBMIT_LEASE_MS = 5 * 60_000;
 const POLL_DELAY_MS = 30_000;
+const MODULE_OFF = "E-invoicing is switched off for this account.";
 
 /** Retry later without counting against the document (the job backs off). */
 class EInvoiceRetryLater extends Error {
@@ -94,6 +95,8 @@ async function ensureValidated(sqlite: Database.Database, businessId: string, ro
 
 /** einvoice.validate: validates a Ready document's payload early, so problems show before submission. */
 export async function handleValidateJob(sqlite: Database.Database, businessId: string, payload: { documentId: string }, now = new Date()) {
+  // The runner holds these jobs while the module is off; this covers a switch-off between claim and run.
+  if (!eInvoicingAllowedForAccount(businessId)) throw new JobDeferred(MODULE_OFF);
   // A document built under an older PINT AE release and never sent is first regenerated under the current one.
   const row = upgradeStaleSpecification(sqlite, businessId, payload.documentId, now);
   if (!row || (row.status !== "Ready" && row.status !== "Queued")) return;
@@ -144,17 +147,12 @@ function providerContext(sqlite: Database.Database, environment: ProviderEnviron
   return { sqlite, environment, config, now };
 }
 
-/** einvoice.build: builds the e-invoice of a document posted while the account's e-invoicing module was off. */
-export function handleBuildJob(sqlite: Database.Database, businessId: string, payload: { sourceType: EInvoiceSourceType; sourceId: string }, now = new Date()) {
-  buildHeldEInvoice(sqlite, businessId, payload, now);
-}
-
 /** einvoice.submit: sends one queued (or failed, or interrupted) document to the provider. */
 export async function handleSubmitJob(sqlite: Database.Database, businessId: string, job: Pick<ClaimedJob, "attempts" | "maxAttempts"> & { payload: { documentId: string } }, now = new Date()) {
   let row = getEInvoiceDocument(sqlite, job.payload.documentId);
   if (!row || !["Queued", "Failed", "Submitting"].includes(row.status)) return;
   // The runner holds these jobs while the module is off; this covers a switch-off between claim and send.
-  if (!eInvoicingAllowedForAccount(businessId)) throw new EInvoiceRetryLater("E-invoicing is switched off for this account.");
+  if (!eInvoicingAllowedForAccount(businessId)) throw new JobDeferred(MODULE_OFF);
   const settings = readEInvoiceSettings(sqlite);
   const environment = settings.aspEnvironment;
   if (!eInvoicingActive(settings) || environment === "disabled") {

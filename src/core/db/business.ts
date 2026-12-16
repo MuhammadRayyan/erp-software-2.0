@@ -235,7 +235,7 @@ export function getBusinessDbForSystem(businessId: string) {
  * or switched by the platform admin): legal reporting of e-invoices already
  * issued must continue. Every other job waits until the account is writable.
  */
-export const READ_ONLY_ACCOUNT_JOB_KINDS: readonly string[] = ["einvoice.build", "einvoice.validate", "einvoice.submit", "einvoice.poll"];
+export const READ_ONLY_ACCOUNT_JOB_KINDS: readonly string[] = ["einvoice.validate", "einvoice.submit", "einvoice.poll"];
 
 /**
  * Which background work may run for a business: "none" under the same rules

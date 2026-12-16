@@ -9,7 +9,7 @@ import { businessJobMode, openBusinessDatabase, READ_ONLY_ACCOUNT_JOB_KINDS } fr
 import { getBusinessPaths } from "@/core/db/paths";
 import { getSystemDb } from "@/core/db/system";
 import { businesses } from "@/core/db/system-schema";
-import { claimDueJobs, completeJob, failJob, nextDueAt, type ClaimedJob } from "./job-queue";
+import { claimDueJobs, completeJob, deferJob, failJob, isJobDeferred, nextDueAt, type ClaimedJob } from "./job-queue";
 
 /**
  * In-process background runner (E-invoicing plan, Phase 0.6).
@@ -30,6 +30,9 @@ import { claimDueJobs, completeJob, failJob, nextDueAt, type ClaimedJob } from "
  *   example a module the account has switched off): they are not claimed, so
  *   never failed and no attempt is counted, and run from the first pass after
  *   the hold ends (the next scan finds them).
+ * - A handler that finds it cannot run yet for a reason outside the job (the
+ *   hold began between claim and run) throws `JobDeferred`: the job goes back
+ *   to pending without counting the attempt.
  */
 type JobContext = { sqlite: Database.Database; businessId: string; job: ClaimedJob };
 export type JobHandler = (context: JobContext) => Promise<void> | void;
@@ -132,7 +135,8 @@ async function runBusiness(businessId: string) {
       await handler({ sqlite, businessId, job });
       completeJob(sqlite, job.id, owner);
     } catch (error) {
-      failJob(sqlite, job, owner, error);
+      if (isJobDeferred(error)) deferJob(sqlite, job, owner, error.delayMs);
+      else failJob(sqlite, job, owner, error);
     }
   }
   const next = nextDueAt(sqlite, mode === "read_only" ? READ_ONLY_ACCOUNT_JOB_KINDS : undefined, held);

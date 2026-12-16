@@ -121,6 +121,38 @@ export function completeJob(sqlite: Database.Database, jobId: string, owner: str
   `).run(nowIso, nowIso, jobId, owner);
 }
 
+/**
+ * Thrown by a handler when its job cannot run yet for a reason outside the job
+ * itself (not a failure, for example a module switched off between claim and
+ * run): the runner puts the job back with `deferJob`, without counting the attempt.
+ */
+export class JobDeferred extends Error {
+  readonly delayMs: number;
+  constructor(message: string, delayMs = 60_000) {
+    super(message);
+    this.name = "JobDeferred";
+    this.delayMs = delayMs;
+  }
+}
+
+/** By name as well: Next.js may load this module more than once (see runner.ts). */
+export function isJobDeferred(error: unknown): error is JobDeferred {
+  return error instanceof JobDeferred || (error instanceof Error && error.name === "JobDeferred");
+}
+
+/**
+ * Puts a claimed job back to pending, due after `delayMs`, and gives back the
+ * attempt its claim counted. `last_error` is left as it was.
+ */
+export function deferJob(sqlite: Database.Database, job: ClaimedJob, owner: string, delayMs: number, now = new Date()) {
+  const nowIso = now.toISOString();
+  sqlite.prepare(`
+    UPDATE background_jobs
+    SET status = 'pending', attempts = MAX(attempts - 1, 0), run_at = ?, lease_owner = NULL, lease_until = NULL, updated_at = ?
+    WHERE id = ? AND lease_owner = ?
+  `).run(new Date(now.getTime() + delayMs).toISOString(), nowIso, job.id, owner);
+}
+
 /** Schedules a retry with backoff, or marks the job dead after its last attempt. */
 export function failJob(sqlite: Database.Database, job: ClaimedJob, owner: string, error: unknown, now = new Date()) {
   const nowIso = now.toISOString();
