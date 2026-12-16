@@ -107,12 +107,31 @@ test("PINT AE 1.0.4 generator matches the committed golden file", () => {
 
 test("guard blocks fiscal changes only while the e-invoice is locked", () => {
   const fake = (status: string, rejection_stage: string | null = null) => ({ prepare: () => ({ get: () => ({ status, rejection_stage }) }) }) as never;
-  assert.equal(eInvoiceLockReason(fake("Ready"), "sales_invoice", "x", "fiscal"), null);
-  assert.equal(eInvoiceLockReason(fake("Accepted"), "sales_invoice", "x", "internal"), null);
-  assert.match(eInvoiceLockReason(fake("Accepted"), "sales_invoice", "x", "void")!, /credit note/);
-  assert.match(eInvoiceLockReason(fake("Queued"), "sales_credit_note", "x", "fiscal")!, /queued/);
-  assert.equal(eInvoiceLockReason(fake("Rejected", "provider"), "sales_invoice", "x", "fiscal"), null);
-  assert.match(eInvoiceLockReason(fake("Rejected", "reporting"), "sales_invoice", "x", "fiscal")!, /after it was transmitted/);
+  const on = () => true;
+  assert.equal(eInvoiceLockReason(fake("Ready"), "sales_invoice", "x", "fiscal", on), null);
+  assert.equal(eInvoiceLockReason(fake("Accepted"), "sales_invoice", "x", "internal", on), null);
+  assert.match(eInvoiceLockReason(fake("Accepted"), "sales_invoice", "x", "void", on)!, /credit note/);
+  assert.match(eInvoiceLockReason(fake("Queued"), "sales_credit_note", "x", "fiscal", on)!, /queued/);
+  assert.equal(eInvoiceLockReason(fake("Rejected", "provider"), "sales_invoice", "x", "fiscal", on), null);
+  assert.match(eInvoiceLockReason(fake("Rejected", "reporting"), "sales_invoice", "x", "fiscal", on)!, /after it was transmitted/);
+});
+
+test("guard: with the account's e-invoicing module off only Queued opens up; the module is asked only for Queued", () => {
+  const fake = (status: string, rejection_stage: string | null = null) => ({ prepare: () => ({ get: () => ({ status, rejection_stage }) }) }) as never;
+  let asked = 0;
+  const off = () => { asked += 1; return false; };
+  for (const change of ["fiscal", "void", "delete"] as const) {
+    assert.equal(eInvoiceLockReason(fake("Queued"), "sales_invoice", "x", change, off), null, change);
+    assert.equal(eInvoiceLockReason(fake("Queued"), "sales_credit_note", "x", change, off), null, change);
+  }
+  assert.equal(asked, 6);
+  asked = 0;
+  for (const status of ["Submitting", "Submitted", "Accepted", "Failed", "Held"]) {
+    assert.notEqual(eInvoiceLockReason(fake(status), "sales_invoice", "x", "fiscal", off), null, status);
+    assert.notEqual(eInvoiceLockReason(fake(status), "sales_invoice", "x", "void", off), null, status);
+  }
+  assert.match(eInvoiceLockReason(fake("Rejected", "exchange"), "sales_invoice", "x", "void", off)!, /after it was transmitted/);
+  assert.equal(asked, 0, "the account is not looked up for other statuses");
 });
 
 test("UI status helpers: deadlines, attention and the list lock agree with the guard", async () => {
@@ -140,7 +159,7 @@ test("UI status helpers: deadlines, attention and the list lock agree with the g
   for (const status of statuses) {
     db.prepare("DELETE FROM einvoice_documents").run();
     db.prepare("INSERT INTO einvoice_documents VALUES ('sales_invoice', 'x', ?, NULL)").run(status);
-    assert.equal(eInvoiceLocksSource(status), eInvoiceLockReason(db, "sales_invoice", "x", "fiscal") !== null, status);
+    assert.equal(eInvoiceLocksSource(status), eInvoiceLockReason(db, "sales_invoice", "x", "fiscal", () => true) !== null, status);
   }
   db.close();
 });

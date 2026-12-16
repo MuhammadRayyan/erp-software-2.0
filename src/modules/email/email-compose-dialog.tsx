@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { RichTextEditor } from "@/components/ui/rich-text-editor-lazy";
 import { FormError } from "@/components/form-error";
 import { cn } from "@/lib/cn";
+import { useAccountFeature } from "@/components/permissions-provider";
 import { getEmailAttachmentLimitAction, sendDocumentEmailAction, type SendDocumentEmailResult } from "./actions";
 import { MAX_EXTRA_ATTACHMENTS, archiveRejection, attachmentRejection, formatFileSize, isZipName, type EmailAttachmentLimit } from "./attachment-rules";
 import { documentEmailLabel } from "./email-document-labels";
@@ -23,22 +24,7 @@ import type { DocumentEmailDefaults } from "./email-defaults";
 
 export type { DocumentEmailDefaults };
 
-/**
- * Compose window for emailing a document. The message (with the signature
- * already added below it) is edited as formatted text, never as HTML source.
- * On send, the server cleans the message, wraps it in the business's email
- * layout, attaches the PDF and records it in Sent Emails.
- */
-export function DocumentEmailDialog({
-  open,
-  onOpenChange,
-  businessId,
-  documentType,
-  documentId,
-  documentNumber,
-  defaults,
-  pdfAvailable,
-}: {
+type DocumentEmailDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   businessId: string;
@@ -48,7 +34,29 @@ export function DocumentEmailDialog({
   defaults: DocumentEmailDefaults;
   /** Whether the PDF can be attached. Defaults to true. */
   pdfAvailable?: boolean;
-}) {
+};
+
+/**
+ * Compose window for emailing a document. The message (with the signature
+ * already added below it) is edited as formatted text, never as HTML source.
+ * On send, the server cleans the message, wraps it in the business's email
+ * layout, attaches the PDF and records it in Sent Emails. Never shown while
+ * the platform admin has emailing documents off for the account.
+ */
+export function DocumentEmailDialog(props: DocumentEmailDialogProps) {
+  return useAccountFeature("email.send_documents") ? <DocumentEmailCompose {...props} /> : null;
+}
+
+function DocumentEmailCompose({
+  open,
+  onOpenChange,
+  businessId,
+  documentType,
+  documentId,
+  documentNumber,
+  defaults,
+  pdfAvailable,
+}: DocumentEmailDialogProps) {
   const router = useRouter();
   const [to, setTo] = useState(defaults.to);
   const [cc, setCc] = useState("");

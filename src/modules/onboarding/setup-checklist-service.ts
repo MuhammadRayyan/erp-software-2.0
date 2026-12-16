@@ -1,5 +1,6 @@
 import "server-only";
 import { getBusinessDb } from "@/core/db/business";
+import { hasAccountFeature } from "@/core/permissions/permissions";
 import { listPreferences, upsertPreferences } from "@/modules/preferences/preference-service";
 
 /**
@@ -58,7 +59,7 @@ export function getSetupChecklist(businessId: string, userId: string, now = new 
     .prepare("SELECT trn, created_at, updated_at FROM business_tax_settings WHERE id = 'default'")
     .get() as { trn: string | null; created_at: string; updated_at: string } | undefined;
 
-  const steps: SetupStep[] = [
+  const allSteps: SetupStep[] = [
     {
       key: "company",
       title: "Add your company details",
@@ -111,6 +112,8 @@ export function getSetupChecklist(businessId: string, userId: string, now = new 
       done: count(sqlite, "SELECT COUNT(*) AS n FROM journal_entries WHERE source_type = 'opening_balance'") > 0,
     },
   ];
+  // No "Connect your email" while the platform admin has emailing documents off for the account.
+  const steps = allSteps.filter((step) => step.key !== "email" || hasAccountFeature(businessId, userId, "email.send_documents"));
 
   const required = steps.filter((step) => !step.optional);
   const doneCount = required.filter((step) => step.done).length;

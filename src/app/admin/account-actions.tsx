@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Eye, KeyRound, Mail, MoreHorizontal, PauseCircle, Pencil, PlayCircle } from "lucide-react";
+import { Check, Copy, Eye, KeyRound, Mail, MoreHorizontal, PauseCircle, Pencil, PlayCircle, Trash2, UserPen } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -14,15 +14,19 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { FormError } from "@/components/form-error";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { copyToClipboard } from "@/lib/clipboard";
+import { actionErrorMessage, isRedirectError } from "@/lib/action-result";
 import {
+  deleteAccountAction,
   resendAccountInviteAction,
   resetTenantPasswordAction,
   sendAccountPasswordResetAction,
   setAccountReadOnlyAction,
   toggleTenantSuspensionAction,
+  updateAccountOwnerAction,
 } from "./actions";
 
 function generatePassword(): string {
@@ -167,20 +171,187 @@ function SetPasswordDialog({
   );
 }
 
+function EditOwnerDialog({
+  account,
+  open,
+  onOpenChange,
+}: {
+  account: { id: string; name: string; email: string };
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const router = useRouter();
+  const [name, setName] = useState(account.name);
+  const [email, setEmail] = useState(account.email);
+  const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  const [formError, setFormError] = useState("");
+  const [pending, setPending] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const next: typeof errors = {};
+    if (name.trim().length < 2) next.name = "Enter at least 2 characters.";
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) next.email = "Enter a valid email address.";
+    setErrors(next);
+    if (Object.keys(next).length) return;
+    setPending(true);
+    setFormError("");
+    const result = await updateAccountOwnerAction(account.id, { name: name.trim(), email: email.trim().toLowerCase() });
+    setPending(false);
+    if (result.error) {
+      const fields = result.fieldErrors ?? {};
+      if (fields.name || fields.email) return setErrors({ name: fields.name?.[0], email: fields.email?.[0] });
+      return setFormError(result.error);
+    }
+    toast.success("Owner saved");
+    onOpenChange(false);
+    router.refresh();
+  }
+
+  return (
+    <DialogRoot
+      open={open}
+      onOpenChange={(next) => {
+        if (pending) return;
+        onOpenChange(next);
+        if (next) {
+          setName(account.name);
+          setEmail(account.email);
+        }
+        setErrors({});
+        setFormError("");
+      }}
+    >
+      <DialogContent className="max-w-lg" aria-describedby={undefined}>
+        <DialogTitle>Edit owner</DialogTitle>
+        <form onSubmit={submit} noValidate className="mt-4 space-y-4">
+          {formError && <FormError message={formError} />}
+          <FormField label="Owner name" htmlFor="owner-name" required error={errors.name}>
+            <Input id="owner-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          </FormField>
+          <FormField label="Email" htmlFor="owner-email" required error={errors.email}>
+            <Input id="owner-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </FormField>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" disabled={pending} onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={pending}>Save</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </DialogRoot>
+  );
+}
+
+/** Permanent delete of an account, confirmed by typing its email. The action goes back to the accounts list. */
+function DeleteAccountDialog({
+  account,
+  open,
+  onOpenChange,
+}: {
+  account: { id: string; name: string; email: string };
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const matches = typed.trim().toLowerCase() === account.email.trim().toLowerCase();
+
+  async function submit(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (!matches || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const result = await deleteAccountAction(account.id, typed);
+      if (result?.error) return setError(result.error);
+      toast.success(`${account.name} deleted`);
+    } catch (err) {
+      if (isRedirectError(err)) {
+        toast.success(`${account.name} deleted`);
+        return;
+      }
+      setError(actionErrorMessage(err, "Could not delete the account. Try again."));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <DialogRoot
+      open={open}
+      onOpenChange={(next) => {
+        if (pending) return;
+        if (!next) {
+          setTyped("");
+          setError("");
+        }
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent role="alertdialog">
+        <DialogTitle>Delete {account.name}?</DialogTitle>
+        <DialogDescription>
+          Their sign-in is removed, with the team members they added who aren&apos;t in any other business. This can&apos;t be undone.
+        </DialogDescription>
+        <form onSubmit={submit} className="mt-5 space-y-4">
+          <FormField label="Type the account email to confirm" htmlFor={`delete-account-${account.id}`}>
+            <Input
+              id={`delete-account-${account.id}`}
+              value={typed}
+              autoComplete="off"
+              disabled={pending}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+          </FormField>
+          {error ? <FormError message={error} /> : null}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" disabled={pending} onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="danger" loading={pending} disabled={!matches}>
+              Delete account
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </DialogRoot>
+  );
+}
+
 export type AccountRef = {
   id: string;
   name: string;
   email: string;
   status: "active" | "suspended";
+  /** Hasn't set a password yet. */
   invited: boolean;
+  /** An invite went out (system v13); with `invited`, false means "Not invited". */
+  inviteSent: boolean;
   /** System v12 account status: read_only is the platform admin's switch. */
   accountStatus: "active" | "trialing" | "read_only";
 };
 
-/** Menu for an account: email a sign-in link, set a password, make read-only or active, suspend or reactivate. */
-export function AccountActionsMenu({ account, trigger }: { account: AccountRef; trigger?: React.ReactNode }) {
+/**
+ * Menu for an account: send an invite or a reset link, set a password, make
+ * read-only or active, suspend or reactivate; on the account page
+ * (`ownerActions`) also edit the owner and delete the account.
+ */
+export function AccountActionsMenu({
+  account,
+  trigger,
+  ownerActions = false,
+}: {
+  account: AccountRef;
+  trigger?: React.ReactNode;
+  ownerActions?: boolean;
+}) {
   const router = useRouter();
   const [setPasswordOpen, setSetPasswordOpen] = useState(false);
+  const [editOwnerOpen, setEditOwnerOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -248,8 +419,16 @@ export function AccountActionsMenu({ account, trigger }: { account: AccountRef; 
           )}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
+          {ownerActions && (
+            <>
+              <DropdownMenuItem onSelect={() => setEditOwnerOpen(true)}>
+                <UserPen className="size-4" /> Edit owner
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuItem onSelect={sendLink} disabled={account.status === "suspended" || sending}>
-            <Mail className="size-4" /> {account.invited ? "Resend invite" : "Email reset link"}
+            <Mail className="size-4" /> {!account.invited ? "Email reset link" : account.inviteSent ? "Resend invite" : "Send invite"}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setSetPasswordOpen(true)}>
             <KeyRound className="size-4" /> Set a password
@@ -266,10 +445,24 @@ export function AccountActionsMenu({ account, trigger }: { account: AccountRef; 
             {suspending ? <PauseCircle className="size-4" /> : <PlayCircle className="size-4" />}
             {suspending ? "Suspend" : "Reactivate"}
           </DropdownMenuItem>
+          {ownerActions && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => setDeleteOpen(true)}>
+                <Trash2 className="size-4" /> Delete account
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
 
       <SetPasswordDialog account={account} open={setPasswordOpen} onOpenChange={setSetPasswordOpen} />
+      {ownerActions && (
+        <>
+          <EditOwnerDialog account={account} open={editOwnerOpen} onOpenChange={setEditOwnerOpen} />
+          <DeleteAccountDialog account={account} open={deleteOpen} onOpenChange={setDeleteOpen} />
+        </>
+      )}
       <ConfirmDialog
         open={readOnlyOpen}
         onOpenChange={(next) => {

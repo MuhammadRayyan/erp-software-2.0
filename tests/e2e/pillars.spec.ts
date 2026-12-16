@@ -341,7 +341,7 @@ test("Pillar 3: selectable per-user approval policy, Maker submission, Approver 
   await expect(approvalSelect).toHaveAttribute("data-value", "rules");
   await selectComboboxOption(page, approvalSelect, "always");
   await page.getByRole("tab", { name: "Permissions", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Purchases & bills", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Purchases & bills: Full access", exact: true }).check();
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(page.getByText(/Saved .* access/i)).toBeVisible();
 

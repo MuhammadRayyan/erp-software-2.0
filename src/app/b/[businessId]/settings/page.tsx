@@ -27,6 +27,7 @@ export default async function SettingsPage({
         vatRegistered={tax.vatRegistered}
         isSuperAdmin={Boolean(user.isSuperAdmin)}
         isAdmin={access.membership.role === "administrator"}
+        features={access.features}
         initialQuery={queryParams.q}
       />
     </div>

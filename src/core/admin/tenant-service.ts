@@ -14,6 +14,16 @@ import {
   users,
 } from "@/core/db/system-schema";
 import { moduleKeys, parseAllowedModules, parseModules, type ModuleKey } from "@/core/permissions/permissions";
+import {
+  ACCOUNT_FEATURES,
+  accountFeatureOverridesJson,
+  defaultAccountFeatures,
+  isAccountFeatureKey,
+  parseAccountFeatureOverrides,
+  resolveAccountFeatures,
+  type AccountFeatureKey,
+  type AccountFeatures,
+} from "@/core/permissions/account-features";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { recordAdminViewIfDue, recordAuditEvent, recordAuditEventOrLog } from "./audit-service";
 import { noteJobEnqueued } from "@/core/jobs/runner";
@@ -58,10 +68,10 @@ export const createTenantSchema = z
   .object({
     name: z.string().trim().min(2, "Name must be at least 2 characters."),
     email: z.string().trim().email("Invalid email address.").transform((val) => val.toLowerCase()),
-    /** true (default): email a link so the owner sets their own password. */
+    /** Email a link so the owner sets their own password (the dialog never does: it sends invites from the account page). */
     sendInvite: z.boolean().default(false),
-    /** Required when sendInvite is false. */
-    password: z.string().optional(),
+    /** Optional: without a password or an invite the account is "Not invited" until one is sent. */
+    password: z.string().min(8, "Password must be at least 8 characters.").optional(),
     maxBusinesses: z.coerce.number().int().min(1, "Max businesses must be at least 1.").default(3),
     maxUsers: z.coerce.number().int().min(1, "Max sub-users must be at least 1.").default(5),
     /** Omitted or every module = no limit. */
@@ -70,10 +80,6 @@ export const createTenantSchema = z
     plan: z.enum(PLAN_KEYS).default("custom"),
     /** Trial only: its length in days, today (Asia/Dubai) being day one. */
     trialDays: z.coerce.number().int().min(1, "A trial lasts at least 1 day.").max(MAX_TRIAL_DAYS, `A trial lasts at most ${MAX_TRIAL_DAYS} days.`).optional(),
-  })
-  .refine((v) => v.sendInvite || (v.password?.length ?? 0) >= 8, {
-    message: "Password must be at least 8 characters.",
-    path: ["password"],
   });
 
 export type CreateTenantInput = z.input<typeof createTenantSchema>;
@@ -94,8 +100,10 @@ export type TenantSummaryRow = {
   storageFormatted: string;
   /** null = every module allowed */
   allowedModuleCount: number | null;
-  /** Created with an invite and hasn't set a password yet. */
+  /** Hasn't set a password yet. */
   invited: boolean;
+  /** An invite was emailed or handed out (system v13 `invite_sent_at`); false with `invited` = "Not invited". */
+  inviteSent: boolean;
   /** Plan state (system v12): plan, trial end, read-only. */
   plan: AccountState;
 };
@@ -305,6 +313,7 @@ function buildTenantSummaryRows(
       storageFormatted: formatBytes(storageBytes),
       allowedModuleCount: u.allowedModulesJson ? parseAllowedModules(u.allowedModulesJson).length : null,
       invited: !snapshot.userIdsWithPassword.has(u.id),
+      inviteSent: Boolean(u.inviteSentAt),
       plan: resolveAccountState(u),
     };
   });
@@ -455,8 +464,12 @@ export type TenantDetails = {
     allowedModules: ModuleKey[] | null;
     /** Hasn't set a password yet. */
     invited: boolean;
+    /** An invite was emailed or handed out (system v13); false with `invited` = "Not invited". */
+    inviteSent: boolean;
     /** Plan state (system v12): plan, trial end, read-only. */
     plan: AccountState;
+    /** Account features (system v13), resolved: defaults, then overrides, and off where the module is off. */
+    features: AccountFeatures;
   };
   businesses: {
     id: string;
@@ -558,7 +571,12 @@ export function getTenantDetails(tenantUserId: string): TenantDetails | null {
       createdByUserId: user.createdByUserId ?? null,
       allowedModules: user.allowedModulesJson ? parseAllowedModules(user.allowedModulesJson) : null,
       invited: !db.select().from(authAccounts).where(eq(authAccounts.userId, user.id)).all().some((a) => Boolean(a.password)),
+      inviteSent: Boolean(user.inviteSentAt),
       plan: resolveAccountState(user),
+      features: resolveAccountFeatures(
+        user.accountFeaturesJson,
+        user.allowedModulesJson ? parseAllowedModules(user.allowedModulesJson) : undefined,
+      ),
     },
     businesses: businessList,
     subUsers,
@@ -578,12 +596,13 @@ export async function createTenantAccount(
     throw new Error("PERMISSION_DENIED: Only super-administrators can provision tenant accounts.");
   }
 
-  const existing = db.select().from(users).where(eq(users.email, input.email)).get();
+  const existing = sqlite.prepare(`SELECT 1 FROM "user" WHERE lower(trim("email")) = ?`).get(input.email);
   if (existing) {
     throw new Error(`DUPLICATE_EMAIL: A user with email '${input.email}' already exists.`);
   }
 
-  const hashedPassword = input.sendInvite ? null : await hashPassword(input.password!);
+  // An invite wins over a password; with neither the account waits for an invite from its page.
+  const hashedPassword = input.sendInvite || !input.password ? null : await hashPassword(input.password);
   const userId = crypto.randomUUID();
   const now = Date.now();
   const isoNow = new Date().toISOString();
@@ -667,6 +686,8 @@ async function sendAccountInvite(userId: string) {
   if (user.status === "suspended") throw new Error("Reactivate the account before sending an invite.");
   const link = generateInvitationLink(user.id, null, user.email);
   const token = new URL(link).searchParams.get("token") ?? "";
+  // A live invite link now exists: emailed, or shown to the platform admin to send themselves.
+  getSystemDb().update(users).set({ inviteSentAt: new Date().toISOString() }).where(eq(users.id, user.id)).run();
   if (!isPlatformEmailLive()) return { link, emailSent: false, emailError: EMAIL_NOT_SET_UP };
   const sent = await sendAccountWelcomeEmail({ to: user.email, ownerName: user.name, inviteToken: token });
   return { link, emailSent: sent.success, emailError: sent.error };
@@ -987,6 +1008,8 @@ export function updateTenantModules(tenantUserId: string, modules: string[], sup
     });
   })();
 
+  // E-invoicing work held while the module was off resumes now, not at the next scan.
+  if (allowed.includes("einvoicing")) wakeAccountJobs(tenantUserId);
   return { success: true, allowedModules: stored ? allowed : null };
 }
 
@@ -1161,3 +1184,233 @@ export function setAccountReadOnly(tenantUserId: string, readOnly: boolean, supe
   return state;
 }
 
+
+// ------------------------------------------------------------------ account setup (system v13)
+
+/** An active platform admin, for the account functions below. */
+function requireActivePlatformAdmin(superAdminUserId: string, what: string) {
+  const admin = getSystemDb().select().from(users).where(eq(users.id, superAdminUserId)).get();
+  if (!admin?.isSuperAdmin || admin.status !== "active") {
+    throw new Error(`PERMISSION_DENIED: Only the platform admin can ${what}.`);
+  }
+  return admin;
+}
+
+/**
+ * Switches account features on or off (see core/permissions/account-features).
+ * `features` may name some or all features; unknown keys are ignored. Only what
+ * differs from the defaults is stored. Editable on every plan. Nothing is
+ * written (and nothing audited) when nothing changes.
+ */
+export function updateAccountFeatures(
+  tenantUserId: string,
+  features: Record<string, boolean>,
+  superAdminUserId: string,
+) {
+  requireActivePlatformAdmin(superAdminUserId, "change an account's features");
+  const existing = getSystemDb().select().from(users).where(eq(users.id, tenantUserId)).get();
+  if (existing?.isSuperAdmin) throw new Error("The platform admin always has every feature.");
+  const tenant = requireAccountOwner(tenantUserId);
+
+  const before = { ...defaultAccountFeatures(), ...parseAccountFeatureOverrides(tenant.accountFeaturesJson) };
+  const after = { ...before };
+  for (const [key, enabled] of Object.entries(features)) {
+    if (isAccountFeatureKey(key) && typeof enabled === "boolean") after[key] = enabled;
+  }
+  const changed = ACCOUNT_FEATURES.map((feature) => feature.key as AccountFeatureKey).filter((key) => before[key] !== after[key]);
+  if (changed.length === 0) return { changed: false, features: after };
+
+  const stored = accountFeatureOverridesJson(after);
+  const now = new Date().toISOString();
+  getSystemSqlite().transaction(() => {
+    getSystemDb().update(users).set({ accountFeaturesJson: stored, updatedAt: new Date(now) }).where(eq(users.id, tenantUserId)).run();
+    recordAuditEvent({
+      action: "account.features_changed",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: tenantUserId,
+      at: now,
+      metadata: {
+        targetEmail: tenant.email,
+        from: Object.fromEntries(changed.map((key) => [key, before[key]])),
+        to: Object.fromEntries(changed.map((key) => [key, after[key]])),
+      },
+    });
+  }).immediate();
+  return { changed: true, features: after };
+}
+
+export const accountOwnerSchema = z.object({
+  name: z.string().trim().min(2, "Name must be at least 2 characters."),
+  email: z.string().trim().toLowerCase().pipe(z.string().email("Enter a valid email address.")),
+});
+
+/**
+ * Changes the account holder's name and sign-in email. A new email must not
+ * belong to anyone else; outstanding invite and reset links (sent to the old
+ * address) stop working, and an account that hasn't set a password goes back
+ * to "Not invited" until an invite goes to the new address.
+ */
+export function updateAccountOwner(
+  tenantUserId: string,
+  rawInput: z.input<typeof accountOwnerSchema>,
+  superAdminUserId: string,
+) {
+  requireActivePlatformAdmin(superAdminUserId, "edit an account");
+  const input = accountOwnerSchema.parse(rawInput);
+  const target = getSystemDb().select().from(users).where(eq(users.id, tenantUserId)).get();
+  if (!target) throw new Error("Account not found.");
+  if (target.isSuperAdmin) throw new Error("Platform admins are edited on the admins page.");
+  if (!target.isTenantAdmin) throw new Error("This person is a team member, not an account holder.");
+
+  const emailChanged = input.email !== target.email.trim().toLowerCase();
+  const nameChanged = input.name !== target.name;
+  if (!emailChanged && !nameChanged) return { changed: false };
+
+  const now = new Date().toISOString();
+  const sqlite = getSystemSqlite();
+  sqlite.transaction(() => {
+    if (emailChanged) {
+      const taken = sqlite
+        .prepare(`SELECT 1 FROM "user" WHERE lower(trim("email")) = ? AND "id" != ?`)
+        .get(input.email, tenantUserId);
+      if (taken) throw new Error(`DUPLICATE_EMAIL: A user with email '${input.email}' already exists.`);
+    }
+    const hasPassword = userHasPassword(tenantUserId);
+    getSystemDb()
+      .update(users)
+      .set({
+        name: input.name,
+        email: input.email,
+        ...(emailChanged && !hasPassword ? { inviteSentAt: null } : {}),
+        updatedAt: new Date(now),
+      })
+      .where(eq(users.id, tenantUserId))
+      .run();
+    // Links already emailed to the old address must not open the account, and
+    // whoever is signed in signs in again with the new email.
+    if (emailChanged) {
+      revokeUserSignInLinks(tenantUserId);
+      getSystemDb().delete(sessions).where(eq(sessions.userId, tenantUserId)).run();
+    }
+    recordAuditEvent({
+      action: "account.owner_updated",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: tenantUserId,
+      at: now,
+      metadata: {
+        targetEmail: input.email,
+        from: { ...(nameChanged ? { name: target.name } : {}), ...(emailChanged ? { email: target.email } : {}) },
+        to: { ...(nameChanged ? { name: input.name } : {}), ...(emailChanged ? { email: input.email } : {}) },
+        ...(emailChanged ? { signInLinksRevoked: true, sessionsRevoked: true } : {}),
+      },
+    });
+  }).immediate();
+  return { changed: true };
+}
+
+/**
+ * Businesses that keep an account from being deleted: every business it owns
+ * that is still there (archived and suspended included), and businesses
+ * without an owner where it is the first administrator (accounts from before
+ * owners were recorded).
+ */
+function businessesBlockingAccountDelete(tenantUserId: string) {
+  const sqlite = getSystemSqlite();
+  return (sqlite
+    .prepare(`
+      SELECT b."id", b."name" FROM "businesses" b
+      WHERE b."status" != 'trash' AND (
+        b."owner_user_id" = ?
+        OR (b."owner_user_id" IS NULL AND (
+          SELECT m."user_id" FROM "business_memberships" m
+          WHERE m."business_id" = b."id" AND m."role" = 'administrator'
+          ORDER BY m."created_at" ASC LIMIT 1
+        ) = ?)
+      )
+    `)
+    .all(tenantUserId, tenantUserId)) as { id: string; name: string }[];
+}
+
+/**
+ * Team members an account created that belong to no business any more: those
+ * it created, and those they created in turn. Never platform admins or other
+ * account holders, and never anyone still in a business (of any account).
+ */
+function orphanedTeamUsersOf(tenantUserId: string) {
+  const sqlite = getSystemSqlite();
+  const creators = [tenantUserId];
+  const found = new Map<string, string>();
+  while (creators.length) {
+    const creator = creators.shift()!;
+    const rows = sqlite
+      .prepare(`
+        SELECT u."id", u."email" FROM "user" u
+        WHERE u."created_by_user_id" = ? AND u."id" != ?
+          AND COALESCE(u."is_super_admin", 0) = 0 AND COALESCE(u."is_tenant_admin", 0) = 0
+          AND NOT EXISTS (SELECT 1 FROM "business_memberships" m WHERE m."user_id" = u."id")
+      `)
+      .all(creator, tenantUserId) as { id: string; email: string }[];
+    for (const row of rows) {
+      if (found.has(row.id)) continue;
+      found.set(row.id, row.email);
+      creators.push(row.id);
+    }
+  }
+  return [...found].map(([id, email]) => ({ id, email }));
+}
+
+/**
+ * Permanently deletes an account holder: their user row (sessions, sign-in
+ * and settings go with it) and the team members they created that no longer
+ * belong to any business. Refused while the account still owns a business,
+ * for platform admins and for yourself. `confirmEmail` must equal the
+ * account's email.
+ */
+export function deleteAccount(tenantUserId: string, confirmEmail: string, superAdminUserId: string) {
+  requireActivePlatformAdmin(superAdminUserId, "delete accounts");
+  if (tenantUserId === superAdminUserId) throw new Error("You can't delete your own account.");
+  const target = getSystemDb().select().from(users).where(eq(users.id, tenantUserId)).get();
+  if (!target) throw new Error("Account not found.");
+  if (target.isSuperAdmin) throw new Error("Platform admins can't be deleted here. Remove them on the admins page first.");
+  if (!target.isTenantAdmin) throw new Error("This person is a team member, not an account holder.");
+  if ((confirmEmail ?? "").trim().toLowerCase() !== target.email.trim().toLowerCase()) {
+    throw new Error("Type the account's email exactly to delete it.");
+  }
+
+  const now = new Date().toISOString();
+  const sqlite = getSystemSqlite();
+  const result = sqlite.transaction(() => {
+    const blocking = businessesBlockingAccountDelete(tenantUserId);
+    if (blocking.length) {
+      throw new Error(
+        `This account still owns ${blocking.length} ${blocking.length === 1 ? "business" : "businesses"}. Delete ${blocking.length === 1 ? "it" : "them"} first.`,
+      );
+    }
+    const teamUsers = orphanedTeamUsersOf(tenantUserId);
+    for (const id of [...teamUsers.map((u) => u.id), tenantUserId]) {
+      revokeUserSignInLinks(id);
+      getSystemDb().delete(users).where(eq(users.id, id)).run();
+    }
+    recordAuditEvent({
+      action: "account.deleted",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: tenantUserId,
+      at: now,
+      metadata: {
+        targetEmail: target.email,
+        name: target.name,
+        plan: target.planKey,
+        teamUsersRemoved: teamUsers.length,
+        ...(teamUsers.length ? { teamUserEmails: teamUsers.map((u) => u.email) } : {}),
+      },
+    });
+    return { teamUsersRemoved: teamUsers.length };
+  }).immediate();
+  return result;
+}

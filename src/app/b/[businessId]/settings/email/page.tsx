@@ -2,7 +2,7 @@ import Link from "@/components/ui/link";
 import { Callout } from "@/components/ui/callout";
 import { SettingsShell } from "@/components/settings-shell";
 import { SettingsTabs, type SettingsTab } from "@/components/settings-tabs";
-import { requireModule } from "@/core/permissions/require-module";
+import { requireAccountFeature, requireModule } from "@/core/permissions/require-module";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { EmailStylePicker } from "@/modules/email/components/email-style-picker";
@@ -21,6 +21,7 @@ export const metadata = {
 export default async function EmailSettingsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
   const { user, access } = await requireModule(businessId, "settings");
+  await requireAccountFeature(businessId, "email.send_documents");
   const isAdmin = access.membership.role === "administrator";
 
   const tabs: SettingsTab[] = [];

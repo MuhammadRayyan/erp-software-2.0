@@ -11,7 +11,7 @@ export const metadata = { title: "Sent emails" };
 
 export default async function SentEmailsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
-  const { user } = await requireAnyModule(businessId, ["sales", "purchases"]);
+  const { user, access } = await requireAnyModule(businessId, ["sales", "purchases"]);
   const emails = listSentEmails(businessId, user.id) as unknown as SentEmailRow[];
   const columnSnapshots = decodeColumnSnapshots(listPreferences(businessId, user.id));
 
@@ -30,7 +30,7 @@ export default async function SentEmailsPage({ params }: { params: Promise<{ bus
         <EmptyState
           icon={<Mail className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No sent emails yet"
-          description="Open a sales or purchase document and use the Email action to send it. Every send is recorded here."
+          description={access.features["email.send_documents"] ? "Open a sales or purchase document and use the Email action to send it. Every send is recorded here." : undefined}
         />
       )}
     </div>

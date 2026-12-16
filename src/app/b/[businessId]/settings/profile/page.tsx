@@ -6,6 +6,7 @@ import { requireUser } from "@/core/auth/session";
 import { getBusinessForUser } from "@/core/businesses/business-service";
 import { getSystemDb } from "@/core/db/system";
 import { userSettings } from "@/core/db/system-schema";
+import { hasAccountFeature } from "@/core/permissions/permissions";
 import { AppearanceForm } from "@/modules/appearance/appearance-form";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import { SignatureEditorCard } from "@/modules/email/components/signature-editor-card";
@@ -46,14 +47,16 @@ export default async function ProfilePage({ params }: { params: Promise<{ busine
             content: (
               <div className="space-y-5">
                 <ProfileClient user={{ id: user.id, name: user.name, email: user.email }} role={access.membership.role} />
-                <SignatureEditorCard
-                  businessId={businessId}
-                  kind="personal"
-                  title="Your email signature"
-                  description="Added under the emails you send. Leave it empty to use the business signature."
-                  initialHtml={getEmailSignatures(businessId, user.id).personal}
-                  logoUrl={getBusinessProfile(businessId, user.id).logoUrl}
-                />
+                {hasAccountFeature(businessId, user.id, "email.send_documents") ? (
+                  <SignatureEditorCard
+                    businessId={businessId}
+                    kind="personal"
+                    title="Your email signature"
+                    description="Added under the emails you send. Leave it empty to use the business signature."
+                    initialHtml={getEmailSignatures(businessId, user.id).personal}
+                    logoUrl={getBusinessProfile(businessId, user.id).logoUrl}
+                  />
+                ) : null}
               </div>
             ),
           },

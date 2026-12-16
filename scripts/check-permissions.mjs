@@ -12,6 +12,24 @@ const readActions = new Set(["view", "export"]);
 // Personal preferences and actor-scoped notifications are scoped to the current actor, not business administration capabilities.
 const personal = new Set(["upsertPreferences", "clearPreferences", "markNotificationRead", "markAllNotificationsRead", "savePersonalSignature"]);
 
+/**
+ * Commands behind an account feature (src/core/permissions/account-features.ts):
+ * the platform admin can switch the feature off for an account, so each must
+ * call assertAccountFeature(businessId, userId, "<feature>") itself, or call an
+ * imported function that does (one hop, like the guards above). Add a command
+ * here when a feature gates it.
+ */
+const featureGatedCommands = [
+  { file: "src/modules/document-templates/template-service.ts", name: "setDocumentFieldOverrides", feature: "pdf.print_fields" },
+  { file: "src/modules/document-templates/template-service.ts", name: "createDocumentTemplate", feature: "pdf.advanced_editor" },
+  { file: "src/modules/document-templates/template-service.ts", name: "saveDocumentTemplateSettings", feature: "pdf.advanced_editor" },
+  { file: "src/modules/email/email-service.ts", name: "sendEmail", feature: "email.send_documents" },
+  { file: "src/modules/email/document-email-send.ts", name: "sendDocumentEmail", feature: "email.send_documents" },
+  { file: "src/modules/email/email-settings-service.ts", name: "verifyAndSendTestEmail", feature: "email.send_documents" },
+  { file: "src/modules/bill-scans/bill-scan-service.ts", name: "uploadAndReadBill", feature: "purchases.bill_scanning" },
+  { file: "src/modules/bill-scans/bill-scan-service.ts", name: "setBillReadingEnabled", feature: "purchases.bill_scanning" },
+];
+
 /** "@/modules/x/y" or "./y" → the scanned "src/modules/x/y.ts" path, if any. */
 function resolveImport(fromFile, specifier) {
   let base;
@@ -27,6 +45,8 @@ const commands = [];
 // Exported functions whose own body asserts a domain guard, keyed "file#name",
 // with whether those guards only ask for view/export ("read") or not ("write").
 const directlyGuarded = new Map();
+// Every exported function, keyed "file#name": its body and the file's imports (for the feature rule).
+const exportedFunctions = new Map();
 for (const file of files) {
   const source = fs.readFileSync(file, "utf8"), ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   // Local name → "file#exportedName" for named imports of scanned modules.
@@ -45,6 +65,7 @@ for (const file of files) {
     if (!ts.isFunctionDeclaration(node) || !node.body || !node.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
     const name = node.name?.text ?? "", params = node.parameters.map(p => p.name.getText(ast));
     const bodyText = node.body.getText(ast);
+    exportedFunctions.set(`${file}#${name}`, { body: node.body, imports });
     const guardKind = classifyGuards(node.body);
     if (guardKind) directlyGuarded.set(`${file}#${name}`, guardKind);
     if (!mutationName.test(name) || !params.includes("businessId") || !params.includes("userId")) continue;
@@ -136,5 +157,43 @@ for (const command of commands) {
     failures.push(`${command.file}: ${command.name} writes behind ${kind === "read" ? "a view/export guard only" : "a guard whose action is not a literal"}; call assertAccountWritable(businessId, userId) so read-only accounts are refused`);
   } else readOnlyChecked++;
 }
+/** The features a function body asserts: the literal third argument of each assertAccountFeature call. */
+function assertedFeatures(body) {
+  const found = new Set();
+  const visit = node => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "assertAccountFeature") {
+      const feature = node.arguments[2];
+      if (feature && ts.isStringLiteralLike(feature)) found.add(feature.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(body);
+  return found;
+}
+
+/** Whether a function asserts `feature` itself or calls an imported function that does (one hop). */
+function checksFeature({ body, imports }, feature) {
+  if (assertedFeatures(body).has(feature)) return true;
+  let found = false;
+  const visit = node => {
+    if (found) return;
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const target = exportedFunctions.get(imports.get(node.expression.text));
+      if (target && assertedFeatures(target.body).has(feature)) { found = true; return; }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(body);
+  return found;
+}
+
+const featureKeys = new Set([...fs.readFileSync("src/core/permissions/account-features.ts", "utf8").matchAll(/\bkey: "([^"]+)"/g)].map(match => match[1]));
+for (const gated of featureGatedCommands) {
+  const fn = exportedFunctions.get(`${gated.file}#${gated.name}`);
+  if (!featureKeys.has(gated.feature)) failures.push(`${gated.file}: ${gated.name} is listed under feature "${gated.feature}", which is not in account-features.ts`);
+  else if (!fn) failures.push(`${gated.file}: ${gated.name} is listed as feature-gated but is not an exported function there (renamed or moved? update featureGatedCommands)`);
+  else if (!checksFeature(fn, gated.feature)) failures.push(`${gated.file}: ${gated.name} must call assertAccountFeature(businessId, userId, "${gated.feature}") so the server refuses it while the account has that feature off`);
+}
+
 if (failures.length) { console.error(failures.join("\n")); process.exitCode = 1; }
-else console.log(`Permission boundary coverage: ${commands.length} business command functions guarded (${delegated} by delegating to a guarded command); ${readOnlyChecked} refuse read-only accounts. Runtime denial tests remain required.`);
+else console.log(`Permission boundary coverage: ${commands.length} business command functions guarded (${delegated} by delegating to a guarded command); ${readOnlyChecked} refuse read-only accounts; ${featureGatedCommands.length} feature-gated commands check their account feature. Runtime denial tests remain required.`);

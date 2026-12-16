@@ -95,7 +95,11 @@ export function EInvoiceListCell({ status, documentHref }: { status: EInvoiceSta
   );
 }
 
-/** Statuses that always lock the source document (mirrors guard.ts; a rejection depends on its stage, so it is left to the server). */
+/**
+ * Statuses that lock the source document (mirrors guard.ts; a rejection depends on its stage,
+ * so it is left to the server). Lists get statuses only with e-invoicing access, so a queued
+ * document is not locked here while the account's e-invoicing module is off (nor by guard.ts).
+ */
 export function eInvoiceLocksSource(status: EInvoiceStatus | undefined) {
   return status === "Queued" || status === "Submitting" || status === "Submitted" || status === "Accepted" || status === "Failed" || status === "Held";
 }

@@ -11,6 +11,11 @@ const LABEL: Record<MutableSourceType, string> = { sales_invoice: "invoice", sal
  * - Queued, Submitting, Submitted, Accepted, Failed (retrying) and Held block
  *   fiscal changes, void and delete. `internal` changes (ledger accounts,
  *   projects) stay allowed: they never reach the customer or the FTA.
+ * - Except Queued while the platform admin has switched the account's
+ *   e-invoicing module off (owner decision 2026-12-16): nothing is being sent
+ *   then, so the document changes like a Ready one and assertSourceMutable()
+ *   takes it back off the queue first. `moduleOn` is asked only for a Queued
+ *   document.
  * - Rejected blocks too, unless the provider refused it before transmission
  *   (a validation rejection): then it may be corrected and resent with the
  *   same number.
@@ -20,6 +25,7 @@ export function eInvoiceLockReason(
   sourceType: MutableSourceType,
   sourceId: string,
   change: SourceChange,
+  moduleOn: () => boolean,
 ): string | null {
   if (change === "internal" || change === "post") return null;
   const row = sqlite.prepare("SELECT status, rejection_stage FROM einvoice_documents WHERE source_type = ? AND source_id = ?")
@@ -31,6 +37,7 @@ export function eInvoiceLockReason(
     : "Correct it with a new invoice or credit note.";
   switch (row.status) {
     case "Queued":
+      if (!moduleOn()) return null;
       return `This ${label} is queued for e-invoice submission. Cancel the submission first, then edit it.`;
     case "Submitting":
     case "Submitted":

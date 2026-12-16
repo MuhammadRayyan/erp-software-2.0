@@ -1,5 +1,5 @@
 import { getBusinessDb } from "@/core/db/business";
-import { cancelJobs, enqueueOrExpediteJob } from "@/core/jobs/job-queue";
+import { enqueueOrExpediteJob } from "@/core/jobs/job-queue";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { getBusinessTodayIso } from "@/core/format";
@@ -17,6 +17,7 @@ import {
   parseValidation,
   recordEInvoiceAtPosting,
   sourceNumber,
+  unqueueEInvoice,
   upgradeStaleSpecification,
   type EInvoiceDocumentRow,
   type EInvoiceStatus,
@@ -25,7 +26,7 @@ import { fatalIssues, validatorAvailable } from "./outbox/validation";
 import { readSellerParty } from "./mapping/parties";
 import { sellerIssues } from "./readiness/rules";
 import { eInvoicingActive, readEInvoiceSettings } from "./settings-service";
-import { eInvoiceLockReason } from "./guard";
+import { sourceLockReason } from "@/modules/documents/source-mutability";
 import { CURRENT_PINT_AE_VERSION } from "./pint-ae/versions";
 
 /**
@@ -105,12 +106,9 @@ export function retryEInvoice(businessId: string, userId: string, documentId: st
 export function cancelQueuedEInvoice(businessId: string, userId: string, documentId: string) {
   assertMutationPermission(businessId, userId, "einvoicing", "submit");
   const { sqlite, row } = requireDocument(businessId, userId, documentId);
-  const now = new Date();
   sqlite.transaction(() => {
-    const changed = sqlite.prepare("UPDATE einvoice_documents SET status = 'Ready', updated_at = ? WHERE id = ? AND status = 'Queued'").run(now.toISOString(), row.id).changes;
+    const changed = unqueueEInvoice(sqlite, businessId, { userId }, row, { summary: "submission cancelled; back to Ready", jobReason: "Cancelled by the user" });
     if (!changed) throw new Error("This e-invoice is no longer queued (it may be sending already).");
-    cancelJobs(sqlite, [JOB_SUBMIT], row.id, "Cancelled by the user", now);
-    logEInvoiceActivity(sqlite, businessId, { userId }, row, "cancelled", "submission cancelled; back to Ready");
   }).immediate();
 }
 
@@ -177,7 +175,7 @@ export function releaseHeldEInvoice(businessId: string, userId: string, document
 
 /** Why the document's e-invoice blocks edits and voids (null when it does not): hides those actions in the UI. */
 export function eInvoiceSourceLock(businessId: string, userId: string, sourceType: EInvoiceSourceType, sourceId: string) {
-  return eInvoiceLockReason(context(businessId, userId), sourceType, sourceId, "fiscal");
+  return sourceLockReason(context(businessId, userId), sourceType, sourceId, "fiscal", businessId);
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   matchesSettingQuery,
   type ResolvedSettingItem,
 } from "@/modules/settings/settings-registry";
+import type { AccountFeatures } from "@/core/permissions/account-features";
 
 function SettingRow({ item, showSections = false }: { item: ResolvedSettingItem; showSections?: boolean }) {
   const sections = showSections ? item.sections ?? [] : [];
@@ -56,19 +57,21 @@ export function SettingsHubClient({
   vatRegistered,
   isSuperAdmin = false,
   isAdmin = true,
+  features,
   initialQuery,
 }: {
   businessId: string;
   vatRegistered: boolean;
   isSuperAdmin?: boolean;
   isAdmin?: boolean;
+  features?: AccountFeatures;
   initialQuery?: string;
 }) {
   const [query, setQuery] = useState(initialQuery ?? "");
 
   const groups = useMemo(
-    () => getVisibleSettingsGroups({ businessId, vatRegistered, isAdmin, isSuperAdmin, hasSettingsModule: true }),
-    [businessId, vatRegistered, isSuperAdmin, isAdmin],
+    () => getVisibleSettingsGroups({ businessId, vatRegistered, isAdmin, isSuperAdmin, hasSettingsModule: true, features }),
+    [businessId, vatRegistered, isSuperAdmin, isAdmin, features],
   );
 
   const searching = query.trim().length > 0;

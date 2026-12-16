@@ -260,7 +260,7 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       const current = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
       if (!current) throw new Error("Credit note not found.");
       if (current.documentStatus === "void") throw new Error("A void credit note cannot be edited.");
-      assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "fiscal");
+      assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "fiscal", { businessId, userId });
       if (current.documentStatus === "posted") {
         assertDateNotLocked(context.sqlite, current.date, "Sales credit note");
         assertVatSourceUnlocked(context.sqlite, "sales_credit_note", noteId, current.taxDate);
@@ -478,7 +478,7 @@ export function deleteCreditNote(businessId: string, userId: string, noteId: str
   assertMutationPermission(businessId, userId, "sales", "delete");
   const context = getBusinessDb(businessId, userId); const note = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
   if (!note) throw new Error("Credit note not found."); if (note.documentStatus !== "draft") throw new Error("Only draft credit notes can be deleted.");
-  assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "delete");
+  assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "delete", { businessId, userId });
   context.db.delete(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).run();
 
   try {
@@ -505,7 +505,7 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
   }
   const now = new Date().toISOString();
   context.sqlite.transaction(() => {
-    assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "void");
+    assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "void", { businessId, userId });
     assertDateNotLocked(context.sqlite, note.date, "Sales credit note void");
     assertDateNotLocked(context.sqlite, getBusinessTodayIso(), "Sales credit note void");
     assertVatSourceUnlocked(context.sqlite, "sales_credit_note", noteId, note.taxDate);

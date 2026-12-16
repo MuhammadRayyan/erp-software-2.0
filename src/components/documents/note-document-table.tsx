@@ -209,7 +209,7 @@ export function NoteDocumentTable({
         enableSorting: false,
         cell: ({ row }: any) => {
           const note: NoteDocumentRow = row.original;
-          // An e-invoice that is queued, sent or accepted locks the note (credit notes only have one).
+          // An e-invoice that is queued (module on), sent or accepted locks the note (credit notes only have one).
           const canEdit = note.status !== "void" && !eInvoiceLocksSource(eInvoiceStatuses?.[note.id]);
           const hasUpper = (canEdit && canEditPerm) || canExportPerm;
           const invoiceLink = config.invoice && note.invoiceId ? config.invoice : null;

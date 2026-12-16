@@ -13,6 +13,7 @@ import {
 import { getSystemDb } from "@/core/db/system";
 import { users } from "@/core/db/system-schema";
 import { assertMutationPermission, assertSavePermission } from "./mutation-permissions";
+import type { AccountFeatureKey } from "./account-features";
 
 export async function requireModule(businessId: string, module: ModuleKey) {
   const user = await requireUser();
@@ -28,6 +29,19 @@ export async function requireAnyModule(businessId: string, modules: readonly Mod
   if (!access) redirect("/businesses");
   const hasAny = modules.some((m) => hasActionPermission(businessId, user.id, m, "view"));
   if (!hasAny) redirect(`/b/${businessId}/forbidden?module=${modules.join(",")}`);
+  return { user, access };
+}
+
+/**
+ * Page guard for a part of the product the platform admin can switch off for
+ * the whole account (account-features.ts). Pages behind a feature call it
+ * themselves: layouts do not re-run on client navigation.
+ */
+export async function requireAccountFeature(businessId: string, feature: AccountFeatureKey) {
+  const user = await requireUser();
+  const access = getBusinessAccess(businessId, user.id);
+  if (!access) redirect("/businesses");
+  if (!access.features[feature]) redirect(`/b/${businessId}/forbidden?feature=${feature}`);
   return { user, access };
 }
 

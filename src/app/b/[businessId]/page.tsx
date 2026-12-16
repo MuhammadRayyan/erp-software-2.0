@@ -12,6 +12,7 @@ export default async function BusinessRoot({ params }: { params: Promise<{ busin
   const target = resolveDefaultLandingPath(
     hiddenNavPaths,
     access ? new Set(access.modules) : undefined,
+    access?.features,
   );
   redirect(`/b/${businessId}${target}`);
 }

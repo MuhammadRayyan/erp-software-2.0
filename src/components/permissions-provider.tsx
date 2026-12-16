@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext } from "react";
 import { usePathname } from "next/navigation";
 import { hasPermission, moduleForBusinessPath, type ModuleCapabilities, type ModuleKey, type ActionKey } from "@/core/permissions/module-access";
+import type { AccountFeatureKey, AccountFeatures } from "@/core/permissions/account-features";
 
 const PermissionsContext = createContext<{
   capabilities: ModuleCapabilities;
@@ -10,6 +11,7 @@ const PermissionsContext = createContext<{
   isSuperAdmin: boolean;
   requiresApproval: boolean;
   readOnly: boolean;
+  features?: AccountFeatures;
 } | null>(null);
 const DocumentWorkflowContext = createContext<ActionKey | undefined>(undefined);
 export function PermissionsProvider({
@@ -18,6 +20,7 @@ export function PermissionsProvider({
   isSuperAdmin = false,
   requiresApproval = false,
   readOnly = false,
+  features,
   children,
 }: {
   capabilities: ModuleCapabilities;
@@ -26,10 +29,12 @@ export function PermissionsProvider({
   requiresApproval?: boolean;
   /** The account is read-only (trial ended or switched by the platform admin): view and export only. */
   readOnly?: boolean;
+  /** The account's features (switched by the platform admin for the whole account). */
+  features?: AccountFeatures;
   children: React.ReactNode;
 }) {
   return (
-    <PermissionsContext.Provider value={{ capabilities, isAdministrator, isSuperAdmin, requiresApproval, readOnly }}>
+    <PermissionsContext.Provider value={{ capabilities, isAdministrator, isSuperAdmin, requiresApproval, readOnly, features }}>
       {children}
     </PermissionsContext.Provider>
   );
@@ -44,6 +49,15 @@ export function usePermissions() {
     hasSettingsModule: Boolean(context?.capabilities?.settings?.length),
     readOnly: context?.readOnly ?? false,
   };
+}
+
+/**
+ * Whether the account has `feature`. Outside a business (no provider) or
+ * before features are passed, everything counts as on: the server still checks.
+ */
+export function useAccountFeature(feature: AccountFeatureKey): boolean {
+  const context = useContext(PermissionsContext);
+  return context?.features?.[feature] ?? true;
 }
 
 export function useApprovalPolicy() {

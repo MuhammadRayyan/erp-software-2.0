@@ -28,7 +28,7 @@ export function CreditNoteViewActions({
   documentStatus: CreditNoteStatus;
   journalEntryId: string | null;
   emailDefaults: DocumentEmailDefaults;
-  /** Set when the e-invoice is queued, sent or accepted: editing and voiding are blocked. */
+  /** Set when the e-invoice is queued (module on), sent or accepted: editing and voiding are blocked. */
   eInvoiceLock?: string | null;
 }) {
   return (

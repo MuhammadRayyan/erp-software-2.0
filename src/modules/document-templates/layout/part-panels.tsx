@@ -368,7 +368,8 @@ export function ItemPanel({
   onPage: (page: LayoutItem[]) => void;
   onSettings: OnSettings;
   onFields: OnFields;
-  onAdvanced: () => void;
+  /** Absent while the advanced editor is off for the account: such a block is then only moved, hidden or deleted. */
+  onAdvanced?: () => void;
 }) {
   if (isPartType(item.type)) {
     const type: PartType = item.type;
@@ -385,6 +386,7 @@ export function ItemPanel({
   }
   const plain = PLAIN_FIELDS[item.type];
   if (plain) return <FieldList fields={plain} props={item.props ?? {}} onProps={onProps} settings={settings} onSettings={onSettings} />;
+  if (!onAdvanced) return null;
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">Edit this block in Advanced.</p>

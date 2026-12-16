@@ -73,14 +73,18 @@ export function cancelJobs(sqlite: Database.Database, kinds: string[], dedupeKey
   `).run(reason, nowIso, nowIso, ...kinds, dedupeKey).changes;
 }
 
-/** Earliest time any job (of `kinds` only, when given) in this database becomes due, or null when nothing is pending. */
-export function nextDueAt(sqlite: Database.Database, kinds?: readonly string[]): string | null {
+/**
+ * Earliest time any job (of `kinds` only, when given, and never of
+ * `excludeKinds`) in this database becomes due, or null when nothing is pending.
+ */
+export function nextDueAt(sqlite: Database.Database, kinds?: readonly string[], excludeKinds: readonly string[] = []): string | null {
   if (kinds && kinds.length === 0) return null;
-  const kindFilter = kinds ? ` AND kind IN (${kinds.map(() => "?").join(", ")})` : "";
+  const kindFilter = (kinds ? ` AND kind IN (${kinds.map(() => "?").join(", ")})` : "")
+    + (excludeKinds.length ? ` AND kind NOT IN (${excludeKinds.map(() => "?").join(", ")})` : "");
   const row = sqlite.prepare(`
     SELECT MIN(CASE WHEN status = 'running' THEN lease_until ELSE run_at END) AS due
     FROM background_jobs WHERE status IN ('pending', 'failed', 'running')${kindFilter}
-  `).get(...(kinds ?? [])) as { due: string | null };
+  `).get(...(kinds ?? []), ...excludeKinds) as { due: string | null };
   return row.due;
 }
 
@@ -115,6 +119,38 @@ export function completeJob(sqlite: Database.Database, jobId: string, owner: str
     UPDATE background_jobs SET status = 'done', lease_owner = NULL, lease_until = NULL, last_error = NULL, updated_at = ?, finished_at = ?
     WHERE id = ? AND lease_owner = ?
   `).run(nowIso, nowIso, jobId, owner);
+}
+
+/**
+ * Thrown by a handler when its job cannot run yet for a reason outside the job
+ * itself (not a failure, for example a module switched off between claim and
+ * run): the runner puts the job back with `deferJob`, without counting the attempt.
+ */
+export class JobDeferred extends Error {
+  readonly delayMs: number;
+  constructor(message: string, delayMs = 60_000) {
+    super(message);
+    this.name = "JobDeferred";
+    this.delayMs = delayMs;
+  }
+}
+
+/** By name as well: Next.js may load this module more than once (see runner.ts). */
+export function isJobDeferred(error: unknown): error is JobDeferred {
+  return error instanceof JobDeferred || (error instanceof Error && error.name === "JobDeferred");
+}
+
+/**
+ * Puts a claimed job back to pending, due after `delayMs`, and gives back the
+ * attempt its claim counted. `last_error` is left as it was.
+ */
+export function deferJob(sqlite: Database.Database, job: ClaimedJob, owner: string, delayMs: number, now = new Date()) {
+  const nowIso = now.toISOString();
+  sqlite.prepare(`
+    UPDATE background_jobs
+    SET status = 'pending', attempts = MAX(attempts - 1, 0), run_at = ?, lease_owner = NULL, lease_until = NULL, updated_at = ?
+    WHERE id = ? AND lease_owner = ?
+  `).run(new Date(now.getTime() + delayMs).toISOString(), nowIso, job.id, owner);
 }
 
 /** Schedules a retry with backoff, or marks the job dead after its last attempt. */
