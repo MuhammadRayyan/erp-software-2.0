@@ -3,6 +3,7 @@ import { enqueueOrExpediteJob } from "@/core/jobs/job-queue";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { hasActionPermission } from "@/core/permissions/permissions";
 import { getBusinessTodayIso } from "@/core/format";
+import { logger } from "@/core/logger";
 import { parseCanonical } from "./domain/canonical";
 import type { EInvoiceSourceType } from "./mapping/build-canonical";
 import {
@@ -19,9 +20,8 @@ import {
   sourceNumber,
   unqueueEInvoice,
   upgradeStaleSpecification,
-  upgradeLegacyBuyerIdentifier,
-  isLegacyBuyerUpgradable,
-  hasLegacyBuyerIdentifier,
+  blocksLegacyBuyerIdentifier,
+  LEGACY_BUYER_MESSAGE,
   type EInvoiceDocumentRow,
   type EInvoiceStatus,
 } from "./outbox/document-service";
@@ -55,18 +55,13 @@ function requireActive(sqlite: ReturnType<typeof context>) {
   return settings;
 }
 
-/** Queue a Ready (or rejected) document for submission. */
-export function submitEInvoice(businessId: string, userId: string, documentId: string) {
+/** Queue a Ready (or rejected) document for submission. Returns true once it is queued; refusals throw. */
+export function submitEInvoice(businessId: string, userId: string, documentId: string): true {
   assertMutationPermission(businessId, userId, "einvoicing", "submit");
   const { sqlite, row: found } = requireDocument(businessId, userId, documentId);
   requireActive(sqlite);
   // Built under an older PINT AE release and never sent: regenerate it under the current one first.
-  const upgraded = isStaleSpecification(sqlite, found) ? upgradeStaleSpecification(sqlite, businessId, found.id) ?? found : found;
-  // Built before v79 with the registration number as the buyer identifier: its buyer is upgraded first (never once sent, D9).
-  const row = upgradeLegacyBuyerIdentifier(sqlite, { businessId, userId, documentId: upgraded.id }) ?? upgraded;
-  // Queued by this call's upgrade (automatic submission): done. A document that was already queued
-  // still refuses below, so a double click queues once.
-  if (row.status === "Queued" && found.status !== "Queued") return;
+  const row = isStaleSpecification(sqlite, found) ? upgradeStaleSpecification(sqlite, businessId, found.id) ?? found : found;
   if (row.status === "Rejected" && row.rejection_stage !== "provider") {
     throw new Error("This e-invoice was rejected after it was transmitted and cannot be sent again. Correct it with a credit note.");
   }
@@ -74,9 +69,8 @@ export function submitEInvoice(businessId: string, userId: string, documentId: s
     throw new Error(row.status === "NeedsData" ? "Fix the listed issues first, then check again." : `An e-invoice in status ${row.status} cannot be submitted.`);
   }
   if (!row.xml_payload) throw new Error("Click \"Check again\" to build the e-invoice first.");
-  if (hasLegacyBuyerIdentifier(row)) {
-    throw new Error("This e-invoice identifies the customer by its registration number, which is no longer allowed. Click \"Check again\" to rebuild it with the customer's TIN.");
-  }
+  // Built before v79 with the registration number as the buyer identifier and never attempted: rebuilt by "Check again" first.
+  if (blocksLegacyBuyerIdentifier(sqlite, row)) throw new Error(LEGACY_BUYER_MESSAGE);
   const now = new Date();
   sqlite.transaction(() => {
     const changed = sqlite.prepare(`
@@ -87,26 +81,33 @@ export function submitEInvoice(businessId: string, userId: string, documentId: s
     enqueueOrExpediteJob(sqlite, { kind: JOB_SUBMIT, dedupeKey: row.id, payload: { documentId: row.id } }, now);
     logEInvoiceActivity(sqlite, businessId, { userId }, row, "queued", row.status === "Rejected" ? "resubmitted after a rejection" : "queued for submission");
   }).immediate();
+  return true;
 }
 
 /**
- * Queue every Ready document (register bulk action). A document that cannot
- * go (its buyer identifier upgrade found missing data, or it needs "Check
- * again") is skipped and counted; the rest still go.
+ * Queue every Ready document (register bulk action). A pre-v79 snapshot that
+ * must be checked again is skipped with the reason on the document (shown in
+ * the register); anything else that fails is logged and skipped; the rest go.
  */
 export function submitAllReadyEInvoices(businessId: string, userId: string): { queued: number; skipped: number } {
   assertMutationPermission(businessId, userId, "einvoicing", "submit");
   const sqlite = context(businessId, userId);
   requireActive(sqlite);
   const ids = (sqlite.prepare("SELECT id FROM einvoice_documents WHERE status = 'Ready' AND xml_payload IS NOT NULL ORDER BY created_at").all() as { id: string }[]).map((r) => r.id);
+  const markSkipped = sqlite.prepare("UPDATE einvoice_documents SET last_error = ?, updated_at = ? WHERE id = ? AND status = 'Ready' AND last_error IS NOT ?");
   let queued = 0;
   let skipped = 0;
   for (const id of ids) {
+    const row = getEInvoiceDocument(sqlite, id);
+    if (row && blocksLegacyBuyerIdentifier(sqlite, row)) {
+      markSkipped.run(LEGACY_BUYER_MESSAGE, new Date().toISOString(), id, LEGACY_BUYER_MESSAGE);
+      skipped += 1;
+      continue;
+    }
     try {
-      submitEInvoice(businessId, userId, id);
-      if (getEInvoiceDocument(sqlite, id)?.status === "Queued") queued += 1;
-      else skipped += 1;
-    } catch {
+      if (submitEInvoice(businessId, userId, id)) queued += 1;
+    } catch (error) {
+      logger.error("Send all: an e-invoice could not be queued", { error, businessId, userId, metadata: { documentId: id } });
       skipped += 1;
     }
   }
@@ -265,7 +266,7 @@ export type EInvoicePanelData = {
     /** Built under an older PINT AE release and not sent yet: it is regenerated under the current one before sending. */
     staleSpecification: boolean;
     currentSpecificationVersion: string;
-    /** Built before v79 with the registration number as the buyer identifier: upgraded to the TIN on Send. */
+    /** Built before v79 with the registration number as the buyer identifier and Send is offered: "Check again" first. */
     legacyBuyerIdentifier: boolean;
   } | null;
   attempts: EInvoiceAttempt[];
@@ -342,7 +343,7 @@ export function getEInvoicePanel(businessId: string, userId: string, sourceType:
       rebuildable: isRebuildable(row),
       staleSpecification: isStaleSpecification(sqlite, row),
       currentSpecificationVersion: CURRENT_PINT_AE_VERSION,
-      legacyBuyerIdentifier: isLegacyBuyerUpgradable(sqlite, row),
+      legacyBuyerIdentifier: blocksLegacyBuyerIdentifier(sqlite, row) && (row.status === "Ready" || (row.status === "Rejected" && row.rejection_stage === "provider")),
     },
   };
 }

@@ -28,9 +28,8 @@ const { saveCreditNote } = await import("../../src/modules/sales-credit-notes/cr
 const { saveEInvoiceSettings } = await import("../../src/modules/einvoicing/settings-service");
 const { getEInvoiceDocumentBySource, parseValidation, hasLegacyBuyerIdentifier, JOB_SUBMIT, JOB_POLL, JOB_VALIDATE } = await import("../../src/modules/einvoicing/outbox/document-service");
 const { handleSubmitJob, handlePollJob, handleValidateJob } = await import("../../src/modules/einvoicing/outbox/processor");
-const { submitEInvoice, submitAllReadyEInvoices, recheckEInvoice, retryEInvoice, cancelQueuedEInvoice } = await import("../../src/modules/einvoicing/einvoice-service");
+const { submitEInvoice, submitAllReadyEInvoices, recheckEInvoice, retryEInvoice, cancelQueuedEInvoice, releaseHeldEInvoice, listEInvoiceRegister } = await import("../../src/modules/einvoicing/einvoice-service");
 const { getSystemSqlite } = await import("../../src/core/db/system");
-const { getRecentLogs } = await import("../../src/core/logger");
 const { readBuyerParty } = await import("../../src/modules/einvoicing/mapping/parties");
 const { validatePintAe, pintArtefactsAvailable } = await import("../../src/modules/einvoicing/pint-ae/validator");
 const Database = (await import("better-sqlite3")).default;
@@ -220,8 +219,9 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
     assert.equal(after.report_due_date, "2026-12-10", "a sent document's date is never recomputed");
   });
 
-  await t.test("pre-v79 snapshots (licence number as IBT-046): only the buyer is upgraded before sending; never once sent", async (tt) => {
-    sqlite.prepare("DELETE FROM einvoice_documents WHERE status IN ('Ready', 'Queued', 'NeedsData', 'Failed', 'Rejected')").run();
+  await t.test("pre-v79 snapshots (licence number as IBT-046) are never sent as they are unless already attempted (D9)", async (tt) => {
+    sqlite.prepare("DELETE FROM einvoice_documents WHERE status IN ('Ready', 'Queued', 'NeedsData', 'Failed', 'Rejected', 'Held')").run();
+    const GUARD = /Check again first: the customer's TIN replaces the registration number\./;
     const settings = (submissionMode: "manual" | "auto_on_post") => saveEInvoiceSettings(businessId, adminId, {
       enabled: true, aspEnvironment: "mock", submissionMode, mockScenario: "accepted",
       legalRegistrationType: "TL", legalRegistrationAuthority: "Dubai DET", defaultPaymentMeansCode: "30", defaultPaymentBankAccountId: bank,
@@ -241,191 +241,152 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
     };
     const sentHashes = (documentId: string) => (sqlite.prepare("SELECT payload_hash FROM einvoice_submissions WHERE document_id = ? ORDER BY attempt_number").all(documentId) as { payload_hash: string }[]).map((entry) => entry.payload_hash);
     const activity = (sourceId: string) => (sqlite.prepare("SELECT action FROM activity_logs WHERE entity_id = ? ORDER BY rowid").all(sourceId) as { action: string }[]).map((entry) => entry.action);
+    const liveSubmitJobs = (documentId: string) => (sqlite.prepare("SELECT COUNT(*) AS n FROM background_jobs WHERE dedupe_key = ? AND kind = ? AND status IN ('pending', 'running', 'failed')").get(documentId, JOB_SUBMIT) as { n: number }).n;
     const tinCustomer = customer("Legacy TIN Shop", { einvoiceDelivery: "not_on_einvoicing", tin: "1333444555", ...licence });
     const hasTin = (xml: string) => /<cac:PartyIdentification>\s*<cbc:ID schemeID="0235">1333444555<\/cbc:ID>/.test(buyerXml(xml));
+    /** Check again, then Send, then the queue: accepted with the TIN and valid. */
+    const checkAgainAndSend = async (id: string, label: string) => {
+      recheckEInvoice(businessId, adminId, "sales_invoice", id);
+      assert.equal(hasLegacyBuyerIdentifier(doc(id)), false);
+      submitEInvoice(businessId, adminId, doc(id).id);
+      await drain();
+      assert.equal(doc(id).status, "Accepted", label);
+      assert.ok(hasTin(doc(id).xml_payload!), label);
+      assertOfficiallyValid(doc(id).xml_payload!, label);
+    };
 
-    await tt.test("Send: the buyer is replaced, seller, lines and version stay frozen; one activity entry", async () => {
+    await tt.test("Send refuses and changes nothing; Check again rebuilds it with the TIN, then it goes", async () => {
       const id = invoice(tinCustomer, [{ unitPrice: "20.00" }]);
       const legacy = asBuiltBeforeV79(id);
-      const before = JSON.parse(legacy.canonical_json!);
-      // Master data changed after posting: the customer is renamed (the buyer), the business moves (the seller).
-      sqlite.prepare("UPDATE customers SET name = 'Legacy TIN Shop Renamed' WHERE id = ?").run(tinCustomer);
-      sqlite.prepare("UPDATE business_profile SET address_line_1 = '99 Moved Street'").run();
-      submitEInvoice(businessId, adminId, legacy.id);
-      const upgraded = doc(id);
-      assert.equal(upgraded.status, "Queued");
-      const after = JSON.parse(upgraded.canonical_json!);
-      assert.deepEqual({ ...after, buyer: null }, { ...before, buyer: null }, "everything but the buyer is the frozen snapshot");
-      assert.equal(after.seller.address.line1, "1 Sheikh Zayed Road");
-      assert.equal(after.buyer.legalName, "Legacy TIN Shop Renamed");
-      assert.deepEqual([after.buyer.identifier, after.buyer.identifierScheme], ["1333444555", "0235"]);
-      assert.equal(upgraded.uuid, legacy.uuid);
-      assert.equal(upgraded.specification_version, legacy.specification_version);
-      const log = activity(id);
-      assert.equal(log.filter((action) => action === "einvoice_buyer_identifier_upgraded").length, 1);
-      assert.equal(log.at(-1), "einvoice_queued");
-      assert.ok(!log.slice(log.indexOf("einvoice_buyer_identifier_upgraded")).includes("einvoice_rechecked"), "no second 'built' entry");
-      await drain();
-      assert.equal(doc(id).status, "Accepted");
-      assert.ok(hasTin(doc(id).xml_payload!));
-      assert.doesNotMatch(doc(id).xml_payload!, /99 Moved Street/);
-      assert.deepEqual(sentHashes(upgraded.id), [doc(id).payload_hash]);
-      assertOfficiallyValid(doc(id).xml_payload!, "upgraded legacy snapshot");
-      sqlite.prepare("UPDATE business_profile SET address_line_1 = '1 Sheikh Zayed Road'").run();
-      sqlite.prepare("UPDATE customers SET name = 'Legacy TIN Shop' WHERE id = ?").run(tinCustomer);
+      assert.throws(() => submitEInvoice(businessId, adminId, legacy.id), GUARD);
+      assert.deepEqual([doc(id).status, doc(id).canonical_json, doc(id).payload_hash], ["Ready", legacy.canonical_json, legacy.payload_hash]);
+      assert.equal(liveSubmitJobs(legacy.id), 0);
+      await checkAgainAndSend(id, "Send after Check again");
+      assert.deepEqual(sentHashes(legacy.id), [doc(id).payload_hash], "only the rebuilt payload was sent");
     });
 
-    await tt.test("queued before v79 with no attempt: the submit job upgrades it and sends the TIN", async () => {
-      const id = invoice(tinCustomer, [{ unitPrice: "21.00" }]);
+    await tt.test("Send all skips the legacy one with the reason on it, queues the normal one", async () => {
+      const legacyId = invoice(tinCustomer, [{ unitPrice: "21.00" }]);
+      const legacy = asBuiltBeforeV79(legacyId);
+      const normal = invoice(tinCustomer, [{ unitPrice: "22.00" }]);
+      const normalBefore = doc(normal);
+      assert.deepEqual(submitAllReadyEInvoices(businessId, adminId), { queued: 1, skipped: 1 });
+      assert.equal(doc(legacyId).status, "Ready");
+      assert.match(doc(legacyId).last_error!, GUARD);
+      assert.equal(doc(legacyId).payload_hash, legacy.payload_hash);
+      const listed = listEInvoiceRegister(businessId, adminId, "all").rows.find((row) => row.sourceId === legacyId)!;
+      assert.match(listed.issue!, GUARD, "the register shows why it was skipped");
+      // A normal document is never touched by the guard.
+      assert.equal(doc(normal).status, "Queued");
+      assert.equal(doc(normal).canonical_json, normalBefore.canonical_json);
+      assert.equal(doc(normal).payload_hash, normalBefore.payload_hash);
+      // Again: still skipped, nothing else changes.
+      assert.deepEqual(submitAllReadyEInvoices(businessId, adminId), { queued: 0, skipped: 1 });
+      await drain();
+      assert.equal(doc(normal).status, "Accepted");
+      assert.deepEqual(sentHashes(legacy.id), []);
+      await checkAgainAndSend(legacyId, "Send all case after Check again");
+      assert.equal(doc(legacyId).last_error, null);
+    });
+
+    await tt.test("queued with no attempt: the job does not send it, moves it back to Ready with the reason", async () => {
+      const id = invoice(tinCustomer, [{ unitPrice: "23.00" }]);
       submitEInvoice(businessId, adminId, doc(id).id);
       const legacy = asBuiltBeforeV79(id);
       assert.equal(legacy.status, "Queued");
       await drain();
-      assert.equal(doc(id).status, "Accepted");
-      assert.ok(hasTin(doc(id).xml_payload!));
-      assert.deepEqual(sentHashes(legacy.id), [doc(id).payload_hash], "only the upgraded payload was sent");
-      assert.ok(activity(id).includes("einvoice_buyer_identifier_upgraded"));
-    });
-
-    await tt.test("queued with an earlier attempt: the job does not send it, moves it back to Ready and asks for Check again", async () => {
-      const id = invoice(tinCustomer, [{ unitPrice: "22.00" }]);
-      submitEInvoice(businessId, adminId, doc(id).id);
-      const legacy = asBuiltBeforeV79(id);
-      sqlite.prepare("UPDATE einvoice_documents SET attempt_count = 1 WHERE id = ?").run(legacy.id);
-      await drain();
-      const row = doc(id);
-      assert.equal(row.status, "Ready");
-      assert.match(row.last_error!, /Check again/);
+      assert.equal(doc(id).status, "Ready");
+      assert.match(doc(id).last_error!, GUARD);
       assert.deepEqual(sentHashes(legacy.id), []);
-      assert.equal(row.payload_hash, legacy.payload_hash);
-      assert.ok(activity(id).includes("einvoice_not_sent"));
-      assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM background_jobs WHERE dedupe_key = ? AND kind = ? AND status IN ('pending', 'running', 'failed')").get(legacy.id, JOB_SUBMIT) as { n: number }).n, 0, "the job finished");
-      assert.throws(() => submitEInvoice(businessId, adminId, legacy.id), /Check again/);
-      // Check again rebuilds it from the customer; then it goes.
-      recheckEInvoice(businessId, adminId, "sales_invoice", id);
-      assert.equal(hasLegacyBuyerIdentifier(doc(id)), false);
-      submitEInvoice(businessId, adminId, legacy.id);
-      await drain();
-      assert.equal(doc(id).status, "Accepted");
-      assert.ok(hasTin(doc(id).xml_payload!));
-    });
-
-    await tt.test("Failed with an attempt: Retry resends the stored payload unchanged (it may be at the provider, D9)", async () => {
-      const id = invoice(tinCustomer, [{ unitPrice: "23.00" }]);
-      const legacy = asBuiltBeforeV79(id);
-      sqlite.prepare("UPDATE einvoice_documents SET status = 'Failed', attempt_count = 1 WHERE id = ?").run(legacy.id);
-      retryEInvoice(businessId, adminId, legacy.id);
-      await drain();
-      assert.equal(doc(id).status, "Accepted");
       assert.equal(doc(id).payload_hash, legacy.payload_hash);
-      assert.deepEqual(sentHashes(legacy.id), [legacy.payload_hash]);
-      assert.ok(!activity(id).includes("einvoice_buyer_identifier_upgraded"));
+      assert.equal(liveSubmitJobs(legacy.id), 0, "the job finished");
+      assert.ok(activity(id).includes("einvoice_not_sent"));
+      await checkAgainAndSend(id, "worker case after Check again");
     });
 
-    await tt.test("rejected by the provider (attempted): Send refuses, Check again rebuilds, then it goes", async () => {
+    await tt.test("released from Held (never attempted): Send refuses until Check again", async () => {
       const id = invoice(tinCustomer, [{ unitPrice: "24.00" }]);
       const legacy = asBuiltBeforeV79(id);
-      sqlite.prepare("UPDATE einvoice_documents SET status = 'Rejected', rejection_stage = 'provider', attempt_count = 1 WHERE id = ?").run(legacy.id);
-      assert.throws(() => submitEInvoice(businessId, adminId, legacy.id), /Check again/);
-      assert.equal(doc(id).canonical_json, legacy.canonical_json);
-      recheckEInvoice(businessId, adminId, "sales_invoice", id);
+      sqlite.prepare("UPDATE einvoice_documents SET status = 'Held' WHERE id = ?").run(legacy.id);
+      releaseHeldEInvoice(businessId, adminId, legacy.id);
+      await drain();
       assert.equal(doc(id).status, "Ready");
-      submitEInvoice(businessId, adminId, legacy.id);
-      await drain();
-      assert.ok(hasTin(doc(id).xml_payload!));
+      assert.throws(() => submitEInvoice(businessId, adminId, legacy.id), GUARD);
+      assert.deepEqual(sentHashes(legacy.id), []);
+      await checkAgainAndSend(id, "released case after Check again");
     });
 
-    await tt.test("a legacy credit note is upgraded the same way and keeps its reference and reason", async () => {
-      const invoiceId = invoice(tinCustomer, [{ unitPrice: "25.00" }]);
-      const noteId = creditNote(tinCustomer, invoiceId, [{ unitPrice: "5.00" }], "2026-11-21");
-      const legacy = asBuiltBeforeV79(noteId, "sales_credit_note");
-      const before = JSON.parse(legacy.canonical_json!);
-      submitEInvoice(businessId, adminId, legacy.id);
-      const after = JSON.parse(doc(noteId, "sales_credit_note").canonical_json!);
-      assert.deepEqual(after.creditNote, before.creditNote);
-      assert.equal(after.buyer.identifier, "1333444555");
-      await drain();
-      assert.equal(doc(noteId, "sales_credit_note").status, "Accepted");
-      assertOfficiallyValid(doc(noteId, "sales_credit_note").xml_payload!, "upgraded legacy credit note");
-    });
-
-    await tt.test("customer without a TIN: the upgrade needs data, nothing is sent; Send all queues the rest and counts it", async () => {
-      const noTin = customer("Legacy No TIN Shop", { einvoiceDelivery: "not_on_einvoicing", tin: "1666777888", ...licence });
-      const needsTin = invoice(noTin, [{ unitPrice: "26.00" }]);
-      asBuiltBeforeV79(needsTin);
-      sqlite.prepare("UPDATE customers SET tin = NULL WHERE id = ?").run(noTin);
-      const fine = invoice(tinCustomer, [{ unitPrice: "27.00" }]);
-      const legacyFine = invoice(tinCustomer, [{ unitPrice: "28.00" }]);
-      asBuiltBeforeV79(legacyFine);
-      const ready = (sqlite.prepare("SELECT COUNT(*) AS n FROM einvoice_documents WHERE status = 'Ready' AND xml_payload IS NOT NULL").get() as { n: number }).n;
-      assert.deepEqual(submitAllReadyEInvoices(businessId, adminId), { queued: ready - 1, skipped: 1 });
-      assert.equal(doc(needsTin).status, "NeedsData");
-      assert.deepEqual(errors(doc(needsTin)).map((issue) => issue.ruleId), ["BUYER_IDENTIFIER"]);
-      assert.equal(doc(fine).status, "Queued");
-      assert.equal(doc(legacyFine).status, "Queued");
-      assert.throws(() => submitEInvoice(businessId, adminId, doc(needsTin).id), /Fix the listed issues/);
-      await drain();
-      assert.deepEqual(sentHashes(doc(needsTin).id), []);
-    });
-
-    await tt.test("automatic submission: Send and Send all on a legacy Ready document succeed", async () => {
+    await tt.test("automatic submission: a legacy document is refused, a new posting is queued and sent as usual", async () => {
       settings("auto_on_post");
       try {
-        const a = invoice(tinCustomer, [{ unitPrice: "29.00" }]);
-        const b = invoice(tinCustomer, [{ unitPrice: "30.00" }]);
-        for (const id of [a, b]) {
-          // Queued at posting; taken back to Ready as Cancel does, then made pre-v79.
-          cancelQueuedEInvoice(businessId, adminId, doc(id).id);
-          asBuiltBeforeV79(id);
-        }
-        submitEInvoice(businessId, adminId, doc(a).id);
-        assert.equal(doc(a).status, "Queued");
-        // A second click on a queued document still refuses (it is queued once).
-        assert.throws(() => submitEInvoice(businessId, adminId, doc(a).id), /cannot be submitted/);
-        assert.deepEqual(submitAllReadyEInvoices(businessId, adminId), { queued: 1, skipped: 0 });
+        const id = invoice(tinCustomer, [{ unitPrice: "25.00" }]);
+        assert.equal(doc(id).status, "Queued", "auto-queued at posting");
+        cancelQueuedEInvoice(businessId, adminId, doc(id).id);
+        const legacy = asBuiltBeforeV79(id);
+        assert.throws(() => submitEInvoice(businessId, adminId, legacy.id), GUARD);
+        // Queued directly (as an older queue would hold it): the job puts it back.
+        sqlite.prepare("UPDATE einvoice_documents SET status = 'Queued' WHERE id = ?").run(legacy.id);
+        sqlite.prepare("INSERT INTO background_jobs (id, kind, payload_json, dedupe_key, status, run_at, max_attempts, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', ?, 8, ?, ?)")
+          .run(`legacy-${legacy.id}`, JOB_SUBMIT, JSON.stringify({ documentId: legacy.id }), legacy.id, new Date().toISOString(), new Date().toISOString(), new Date().toISOString());
+        const fresh = invoice(tinCustomer, [{ unitPrice: "26.00" }]);
         await drain();
-        for (const id of [a, b]) {
-          assert.equal(doc(id).status, "Accepted");
-          assert.ok(hasTin(doc(id).xml_payload!));
-        }
+        assert.equal(doc(id).status, "Ready");
+        assert.deepEqual(sentHashes(legacy.id), []);
+        assert.equal(doc(fresh).status, "Accepted");
+        // Check again in automatic mode queues it; the queue sends it with the TIN.
+        recheckEInvoice(businessId, adminId, "sales_invoice", id);
+        assert.equal(doc(id).status, "Queued");
+        await drain();
+        assert.equal(doc(id).status, "Accepted");
+        assert.ok(hasTin(doc(id).xml_payload!));
       } finally {
         settings("manual");
       }
     });
 
-    await tt.test("a failure during the upgrade is a build error (Needs data, error log), never a failing job", async () => {
-      const corrupt = (id: string) => {
-        const row = doc(id);
-        const canonical = JSON.parse(row.canonical_json!);
-        canonical.currency = "USD"; // the generator refuses it
-        sqlite.prepare("UPDATE einvoice_documents SET canonical_json = ? WHERE id = ?").run(JSON.stringify(canonical), row.id);
-        return row.id;
-      };
-      const viaSend = invoice(tinCustomer, [{ unitPrice: "31.00" }]);
-      asBuiltBeforeV79(viaSend);
-      const sendId = corrupt(viaSend);
-      assert.throws(() => submitEInvoice(businessId, adminId, sendId), /Fix the listed issues/);
-      assert.equal(doc(viaSend).status, "NeedsData");
-      assert.deepEqual(errors(doc(viaSend)).map((issue) => issue.ruleId), ["BUILD_ERROR"]);
-      assert.equal(doc(viaSend).xml_payload, null);
-      assert.ok(getRecentLogs({ businessId, level: "error", limit: 20 }).some((entry) => entry.message === "E-invoice buyer identifier upgrade failed"), "in the error log");
-
-      const viaJob = invoice(tinCustomer, [{ unitPrice: "32.00" }]);
-      submitEInvoice(businessId, adminId, doc(viaJob).id);
-      asBuiltBeforeV79(viaJob);
-      const jobId = corrupt(viaJob);
+    await tt.test("already attempted (D9): resent with the stored payload unchanged", async () => {
+      // Failed, then Retry.
+      const failed = invoice(tinCustomer, [{ unitPrice: "27.00" }]);
+      const failedLegacy = asBuiltBeforeV79(failed);
+      sqlite.prepare("UPDATE einvoice_documents SET status = 'Failed', attempt_count = 1 WHERE id = ?").run(failedLegacy.id);
+      retryEInvoice(businessId, adminId, failedLegacy.id);
       await drain();
-      assert.equal(doc(viaJob).status, "NeedsData");
-      assert.deepEqual(errors(doc(viaJob)).map((issue) => issue.ruleId), ["BUILD_ERROR"]);
-      assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM background_jobs WHERE dedupe_key = ? AND kind = ? AND status IN ('pending', 'running', 'failed')").get(jobId, JOB_SUBMIT) as { n: number }).n, 0);
-      assert.deepEqual(sentHashes(jobId), []);
+      assert.equal(doc(failed).status, "Accepted");
+      assert.deepEqual(sentHashes(failedLegacy.id), [failedLegacy.payload_hash]);
+      // Ready after an attempt (for example released from Held after a Failed attempt): Send goes, unchanged.
+      const ready = invoice(tinCustomer, [{ unitPrice: "28.00" }]);
+      const readyLegacy = asBuiltBeforeV79(ready);
+      sqlite.prepare("UPDATE einvoice_documents SET attempt_count = 1 WHERE id = ?").run(readyLegacy.id);
+      assert.equal(submitEInvoice(businessId, adminId, readyLegacy.id), true);
+      await drain();
+      assert.equal(doc(ready).status, "Accepted");
+      assert.deepEqual(sentHashes(readyLegacy.id), [readyLegacy.payload_hash]);
+      assert.equal(doc(ready).canonical_json, readyLegacy.canonical_json);
+      // Rejected at the provider after an attempt: Send resends it unchanged as well.
+      const rejected = invoice(tinCustomer, [{ unitPrice: "29.00" }]);
+      const rejectedLegacy = asBuiltBeforeV79(rejected);
+      sqlite.prepare("UPDATE einvoice_documents SET status = 'Rejected', rejection_stage = 'provider', attempt_count = 1 WHERE id = ?").run(rejectedLegacy.id);
+      submitEInvoice(businessId, adminId, rejectedLegacy.id);
+      await drain();
+      assert.deepEqual(sentHashes(rejectedLegacy.id), [rejectedLegacy.payload_hash]);
     });
 
-    await tt.test("refusals on the Send path come first: nothing is upgraded", () => {
-      const id = invoice(tinCustomer, [{ unitPrice: "33.00" }]);
+    await tt.test("a customer switched to Consumer: Check again makes the legacy document not applicable", () => {
+      const switching = customer("Legacy Switching Buyer", { einvoiceDelivery: "not_on_einvoicing", tin: "1444555666", ...licence });
+      const id = invoice(switching, [{ unitPrice: "30.00" }]);
+      const legacy = asBuiltBeforeV79(id);
+      updateCustomer(businessId, adminId, switching, { name: "Legacy Switching Buyer", ...address, ...licence, einvoicePartyKind: "consumer" } as never);
+      assert.throws(() => submitEInvoice(businessId, adminId, legacy.id), GUARD);
+      recheckEInvoice(businessId, adminId, "sales_invoice", id);
+      assert.equal(doc(id).status, "NotApplicable");
+      assert.match(doc(id).not_applicable_reason!, /Consumer/);
+      assert.deepEqual(sentHashes(legacy.id), []);
+    });
+
+    await tt.test("refusals on the Send path come first and change nothing", () => {
+      const id = invoice(tinCustomer, [{ unitPrice: "31.00" }]);
       const legacy = asBuiltBeforeV79(id);
       assert.throws(() => submitEInvoice(businessId, seeded.standard.id, legacy.id), /PERMISSION_DENIED/);
-      assert.equal(doc(id).canonical_json, legacy.canonical_json);
       const system = getSystemSqlite();
       const status = (system.prepare(`SELECT account_status AS s FROM "user" WHERE id = ?`).get(adminId) as { s: string }).s;
       system.prepare(`UPDATE "user" SET account_status = 'read_only' WHERE id = ?`).run(adminId);
@@ -435,31 +396,7 @@ test("E-invoicing: buyer TIN, delivery choice and report-by dates (v79)", async 
       } finally {
         system.prepare(`UPDATE "user" SET account_status = ? WHERE id = ?`).run(status, adminId);
       }
-      assert.equal(doc(id).canonical_json, legacy.canonical_json);
-      assert.equal(doc(id).status, "Ready");
-    });
-
-    await tt.test("e-invoicing module switched off for the account: nothing is sent; the queued job waits", async () => {
-      const id = invoice(tinCustomer, [{ unitPrice: "34.00" }]);
-      const legacy = asBuiltBeforeV79(id);
-      const system = getSystemSqlite();
-      const modules = (system.prepare(`SELECT allowed_modules_json AS m FROM "user" WHERE id = ?`).get(adminId) as { m: string | null }).m;
-      const withoutEInvoicing = JSON.stringify(["sales", "purchases", "accounting", "banking", "inventory", "reports", "settings"]);
-      system.prepare(`UPDATE "user" SET allowed_modules_json = ? WHERE id = ?`).run(withoutEInvoicing, adminId);
-      try {
-        assert.throws(() => submitEInvoice(businessId, adminId, legacy.id), /PERMISSION_DENIED|e-invoicing/i);
-        await drain();
-        assert.deepEqual(sentHashes(legacy.id), [], "nothing transmitted while the module is off");
-        assert.equal(doc(id).canonical_json, legacy.canonical_json, "a refused Send upgrades nothing");
-        assert.equal(doc(id).status, "Ready");
-      } finally {
-        system.prepare(`UPDATE "user" SET allowed_modules_json = ? WHERE id = ?`).run(modules, adminId);
-      }
-      // Back on: Send upgrades and sends it.
-      submitEInvoice(businessId, adminId, legacy.id);
-      await drain();
-      assert.equal(doc(id).status, "Accepted");
-      assert.ok(hasTin(doc(id).xml_payload!));
+      assert.deepEqual([doc(id).status, doc(id).canonical_json, doc(id).last_error], ["Ready", legacy.canonical_json, null]);
     });
   });
 
