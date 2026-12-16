@@ -154,6 +154,7 @@ export default async function BusinessLayout({ children, params }: { children: R
         isSuperAdmin={isSuper}
         requiresApproval={access.requiresApproval}
         readOnly={access.readOnly}
+        features={access.features}
       >
         <OptionalFieldsProvider asTickBoxes={getOptionalFieldsAsTickBoxes(businessId, user.id)}>
         {canOpenForm ? children : (

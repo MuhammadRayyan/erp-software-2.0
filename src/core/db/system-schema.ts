@@ -28,7 +28,11 @@ export const users = sqliteTable("user", {
   /** ISO instant the trial ends (midnight after its last day, Asia/Dubai); null when not on a trial. */
   trialEndsAt: text("trial_ends_at"),
   accountStatus: text("account_status", { enum: ["active", "trialing", "read_only"] }).notNull().default("active"),
-}, (table) => [index("user_created_by_user_idx").on(table.createdByUserId)]);
+  /** System v13: features that differ from their defaults (see core/permissions/account-features.ts); null = all defaults. */
+  accountFeaturesJson: text("account_features_json"),
+  /** System v13: when the account's invite was last emailed (ISO); null = never sent. */
+  inviteSentAt: text("invite_sent_at"),
+},(table) => [index("user_created_by_user_idx").on(table.createdByUserId)]);
 
 export const userSettings = sqliteTable("user_settings", {
   userId: text("user_id")

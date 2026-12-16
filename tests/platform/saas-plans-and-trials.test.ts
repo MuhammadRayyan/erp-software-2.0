@@ -145,8 +145,8 @@ test("v12: existing accounts stay Custom and active with their limits and module
   assert.throws(() => db.prepare(`UPDATE "user" SET account_status = 'paused'`).run(), /CHECK constraint/);
   db.close();
 
-  // The live database is on v12 and the seeded owner behaves as before.
-  assert.equal((sys.prepare("SELECT MAX(version) AS v FROM schema_migrations").get() as { v: number }).v, 12);
+  // The live database is on v12 or later and the seeded owner behaves as before.
+  assert.ok((sys.prepare("SELECT MAX(version) AS v FROM schema_migrations").get() as { v: number }).v >= 12);
   const access = P.getBusinessAccess(businessId, owner)!;
   assert.equal(access.readOnly, false);
   assert.equal(access.account.planKey, "custom");

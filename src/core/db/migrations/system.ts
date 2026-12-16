@@ -338,4 +338,27 @@ export const systemMigrations = [
       }
     },
   },
+  {
+    version: 13,
+    name: "account_features_and_invite_sent",
+    up(sqlite) {
+      // Account features: only what differs from the defaults in code, so
+      // NULL (every existing account) keeps everything it has today.
+      const cols = (sqlite.prepare(`PRAGMA table_info("user")`).all() as { name: string }[]).map((c) => c.name);
+      if (!cols.includes("account_features_json")) {
+        sqlite.exec(`ALTER TABLE "user" ADD COLUMN "account_features_json" TEXT;`);
+      }
+      // An account can now be created without an invite. Until v13 anyone
+      // without a password had always been emailed an invite (creating an
+      // account needed an invite or a password), so they keep showing "Invited".
+      if (!cols.includes("invite_sent_at")) {
+        sqlite.exec(`ALTER TABLE "user" ADD COLUMN "invite_sent_at" TEXT;`);
+        sqlite.exec(`
+          UPDATE "user"
+          SET "invite_sent_at" = strftime('%Y-%m-%dT%H:%M:%fZ', "createdAt" / 1000.0, 'unixepoch')
+          WHERE NOT EXISTS (SELECT 1 FROM "account" WHERE "account"."userId" = "user"."id" AND "account"."password" IS NOT NULL AND "account"."password" != '');
+        `);
+      }
+    },
+  },
 ] satisfies readonly SqliteMigration[];

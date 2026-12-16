@@ -4,6 +4,7 @@ import { businesses, memberships, users } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
 import { accountReadOnlyMessage, READ_ONLY_ACTIONS, type AccountState } from "@/core/admin/plans";
 import { accountStateForOwnerId, accountStateForUser } from "./account-state";
+import { ACCOUNT_FEATURE_OFF_MESSAGE, allAccountFeatures, resolveAccountFeatures, type AccountFeatureKey } from "./account-features";
 import {
   moduleKeys,
   parseModules,
@@ -75,8 +76,11 @@ function resolveBusinessAccount(business: typeof businesses.$inferSelect) {
     : undefined;
   const allowedModules = !owner || owner.isSuperAdmin ? [...moduleKeys] : parseAllowedModules(owner.allowedModulesJson);
   const ownerSuspended = Boolean(owner && !owner.isSuperAdmin && owner.status === "suspended");
+  // Features follow the account like modules do (system v13).
+  const features = !owner || owner.isSuperAdmin ? allAccountFeatures() : resolveAccountFeatures(owner.accountFeaturesJson, allowedModules);
   return {
     allowedModules,
+    features,
     business: ownerSuspended && business.status === "active" ? { ...business, status: "suspended" as const } : business,
     ownerSuspended,
     account: accountStateForUser(owner),
@@ -133,6 +137,7 @@ export const getBusinessAccess = cache((businessId: string, userId: string) => {
       modules,
       capabilities,
       allowedModules: account.allowedModules,
+      features: account.features,
       ownerSuspended: account.ownerSuspended,
       account: account.account,
       readOnly,
@@ -167,6 +172,8 @@ export const getBusinessAccess = cache((businessId: string, userId: string) => {
         modules: [...account.allowedModules],
         capabilities: restrictCapabilities(getFullCapabilities(), account.allowedModules),
         allowedModules: account.allowedModules,
+        // The platform admin sees the account's features, as with its modules.
+        features: account.features,
         ownerSuspended: account.ownerSuspended,
         account: account.account,
         // The platform admin is never held back by an account's plan.
@@ -223,6 +230,21 @@ export function requireBusinessAdministratorAccess(businessId: string, userId: s
 }
 
 export type BusinessAccess = NonNullable<ReturnType<typeof getBusinessAccess>>;
+
+/** Whether the account behind this business has `feature` (false without access). */
+export function hasAccountFeature(businessId: string, userId: string, feature: AccountFeatureKey): boolean {
+  return getBusinessAccess(businessId, userId)?.features[feature] ?? false;
+}
+
+/**
+ * Refuses when the account behind this business has `feature` switched off
+ * (for everyone, administrators and the platform admin included).
+ */
+export function assertAccountFeature(businessId: string, userId: string, feature: AccountFeatureKey) {
+  if (!hasAccountFeature(businessId, userId, feature)) {
+    throw new Error(`FEATURE_NOT_ENABLED: ${ACCOUNT_FEATURE_OFF_MESSAGE}`);
+  }
+}
 
 export function canAccessModule(businessId: string, userId: string, module: ModuleKey): boolean {
   return getBusinessAccess(businessId, userId)?.modules.includes(module) ?? false;
