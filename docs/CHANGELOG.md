@@ -4,6 +4,14 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-16 (Platform admin: account setup and account features; system schema v13)
+
+- **New account is a short form** (*Admin → New account*): owner name, email, plan, trial days, and on Custom the *Businesses* and *Users* limits (*Team members* is now *Users*). It creates the account without sending anything or setting a password and opens the account page. Status reads *Active* (password set), *Invited* (invite sent) or *Not invited*.
+- **The account page holds the actions**: *Send invite* (then *Resend invite*, or *Email reset link* once a password is set), *Set password*, *Read-only*, *Suspend*, and new *Edit owner* (name and email; an email change signs the owner out and kills old invite and reset links) and *Delete account* (type the email to confirm; refused while the account owns businesses; removes team users left with no business). Tabs: *Plan and limits*, *Features*, *Businesses*, *Team*.
+- **Account features** (*Features* tab, any plan): *Print fields on each document*, *Advanced PDF editor and HTML templates*, *Email documents*, *Scan bills with AI*. A feature that is off is hidden for everyone in every business of the account (administrators and the visiting platform admin too) and refused by the server; what it made is kept and prints as before. Invites and password resets are never affected. Features live in code (`src/core/permissions/account-features.ts`) and an account stores only its differences (`user.account_features_json`, **system migration v13**, which also adds `invite_sent_at`), so later ones, such as vertical features for one kind of business, need no migration. Changes are in the admin audit log.
+- **E-invoicing switched off for an account** (its module): the e-invoice is still built at posting; validation and sending wait and resume when it is switched back on (status checks of documents already sent continue). Meanwhile invoices and credit notes waiting to be sent can be amended or voided; the waiting submission is cancelled in the same change.
+- **Users and permissions** shows each person's rights as a table: modules in groups, tick columns *Full access*, *View*, *Create*, *Edit*, *Delete*, *Approve* (post and approve, one right) and *Export*. Stored permissions are unchanged.
+
 ## 2026-12-15 (PDF templates: one editor)
 
 - **One template editor.** The Standard, Designer and Blocks editors are replaced by one editor over one page (*Settings → PDF templates → a template*). The page is a list of parts (Header, Customer and details, Subject, Sections, Line items, Totals, Bank details, Notes, Terms, Signature and footer) plus free blocks.
