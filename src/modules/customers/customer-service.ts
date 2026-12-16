@@ -169,6 +169,8 @@ function customerColumns(data: ReturnType<typeof customerInputSchema.parse>, bas
     email: data.email || null,
     phone: data.phone || null,
     ...partyIdentityColumns(data),
+    tin: data.tin || null,
+    einvoiceDelivery: data.einvoiceDelivery,
     buyerReference: data.buyerReference || null,
     einvoicePartyKind: data.einvoicePartyKind,
     deliveryAddress: data.deliveryAddress || null,

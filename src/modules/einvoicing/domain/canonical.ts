@@ -49,8 +49,14 @@ export type CanonicalParty = {
   trn: string | null;
   /** IBT-034 / IBT-049. */
   endpoint: { scheme: string; id: string } | null;
-  /** IBT-046: buyer identifier, sent when the buyer has no TRN (ibr-135-ae). */
+  /**
+   * IBT-046: buyer identifier, sent when the buyer has no TRN (ibr-135-ae):
+   * the buyer's UAE TIN (MoF Guidelines V2.1 §18.2.1). Snapshots built before
+   * business schema v79 may hold the registration number here.
+   */
   identifier: string | null;
+  /** IBT-046-1: ISO/IEC 6523 scheme of the identifier, 0235 for a UAE TIN. Optional; absent in older snapshots. */
+  identifierScheme?: string | null;
   legalRegistration: CanonicalLegalRegistration | null;
   address: CanonicalAddress;
 };

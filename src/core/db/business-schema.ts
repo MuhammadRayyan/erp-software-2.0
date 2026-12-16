@@ -100,6 +100,10 @@ export const customers = sqliteTable("customers", {
   countryCode: text("country_code"),
   buyerReference: text("buyer_reference"),
   einvoicePartyKind: text("einvoice_party_kind", { enum: ["business", "government", "consumer"] }).notNull().default("business"),
+  /** The buyer's 10-digit UAE TIN when it is not the first 10 digits of the TRN, or the buyer has no TRN (v79). */
+  tin: text("tin"),
+  /** How e-invoices reach the buyer; the electronic address is derived from it (v79, buyer-delivery.ts). */
+  einvoiceDelivery: text("einvoice_delivery", { enum: ["network", "not_on_einvoicing", "deemed_supply", "export_not_on_peppol"] }).notNull().default("network"),
   defaultCurrencyCode: text("default_currency_code").notNull().default("AED").references(() => currencies.code),
   paymentTermsDays: integer("payment_terms_days").notNull().default(0),
   paymentTermsId: text("payment_terms_id"),
@@ -1774,7 +1778,7 @@ export const eInvoiceDocuments = sqliteTable(
     submittedAt: text("submitted_at"),
     acceptedAt: text("accepted_at"),
     rejectedAt: text("rejected_at"),
-    /** Reporting deadline: 14 business days from the transaction (MD 197/2026). */
+    /** Reporting deadline (domain/deadline.ts): 14 calendar days for a VAT registrant's 380/381, else 14 business days (v79). */
     reportDueDate: text("report_due_date"),
     /** Where a rejection happened; only `provider` (before transmission) leaves the source editable. */
     rejectionStage: text("rejection_stage", { enum: ["provider", "exchange", "reporting"] }),

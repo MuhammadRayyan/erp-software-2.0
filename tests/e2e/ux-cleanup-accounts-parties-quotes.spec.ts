@@ -49,7 +49,7 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("customer form: no legal name, currency or placeholders; TIN No. replaces the scheme pair and never blocks saving", async ({ page }) => {
+  test("customer form: no legal name, currency or placeholders; TIN and e-invoice delivery replace the scheme pair and never block saving", async ({ page }) => {
     const businessId = demoBusinessId();
     await page.goto(`/b/${businessId}/customers`);
     await expect(page.getByText("The people and companies you sell to.")).toHaveCount(0);
@@ -68,8 +68,13 @@ test.describe("UX clean-up: overview, parties, quotes, accounts", () => {
     const name = `UX Cleanup Customer ${Date.now()}`;
     await page.getByLabel(/Customer name/).fill(name);
     await setEInvoicingOpen(page, true);
-    await expect(page.getByLabel("TIN No.", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "About TIN No." })).toBeVisible();
+    await expect(page.getByLabel("TIN", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "About TIN" })).toBeVisible();
+    await expect(page.getByLabel("TIN No.", { exact: true })).toHaveCount(0);
+    // How e-invoices reach the customer is one select; a Peppol ID sits behind its tick box.
+    await expect(page.locator("#einvoiceDelivery")).toContainText("UAE e-invoicing network");
+    await expect(page.getByRole("button", { name: "Deemed supply" })).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: "Peppol ID" })).not.toBeChecked();
     // Issuing authority is the app's searchable dropdown: starts collapsed, lists
     // the authorities, and still takes a value that is not listed.
     const authority = page.locator("#legalRegistrationAuthority");

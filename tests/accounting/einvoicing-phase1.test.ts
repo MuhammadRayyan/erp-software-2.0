@@ -187,7 +187,9 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
         assert.match(row.xml_payload!, /<cbc:AllowanceTotalAmount currencyID="AED">/, `${label}: allowance total`);
       }
       if (label.startsWith("VAT point")) assert.match(row.xml_payload!, /<cbc:TaxPointDate>2026-11-18</);
-      assert.equal(row.report_due_date, label.startsWith("VAT point") ? "2026-12-08" : "2026-12-10", `${label}: 14 business days from the VAT point date`);
+      // Tax invoices (380): the VAT Law's 14 calendar days from the date of supply; commercial invoices (480): 14 business days.
+      const due = label.startsWith("out-of-scope") ? "2026-12-10" : label.startsWith("VAT point") ? "2026-12-02" : "2026-12-04";
+      assert.equal(row.report_due_date, due, `${label}: report-by date from the VAT point date`);
     }
   });
 
@@ -287,15 +289,16 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.match(doc(fx).not_applicable_reason!, /Not supported yet/);
   });
 
-  await t.test("buyer not on UAE e-invoicing (9900000098) without a TRN uses its registration number", () => {
+  await t.test("buyer not on UAE e-invoicing (9900000098) without a TRN is identified by its TIN, never its registration number", () => {
     const offNetwork = createCustomer(businessId, adminId, {
       name: "Small Shop", countryCode: "AE", addressLine1: "Shop 4, Souk", city: "Sharjah", countrySubdivision: "sharjah",
-      electronicAddress: "9900000098", electronicAddressScheme: "0235", legalRegistrationIdentifier: "SHJ-55821", legalRegistrationType: "TL", legalRegistrationAuthority: "Sharjah SEDD",
+      einvoiceDelivery: "not_on_einvoicing", tin: "1987654321", legalRegistrationIdentifier: "SHJ-55821", legalRegistrationType: "TL", legalRegistrationAuthority: "Sharjah SEDD",
     } as never);
     const id = createInvoice(businessId, adminId, invoiceInput([{ unitPrice: "210.00" }], { customerId: offNetwork }), "post");
     assert.equal(doc(id).status, "Ready", JSON.stringify(parseValidation(doc(id).validation_json).readiness));
     assert.match(doc(id).xml_payload!, /<cbc:EndpointID schemeID="0235">9900000098</);
-    assert.match(doc(id).xml_payload!, /<cac:PartyIdentification>/);
+    assert.match(doc(id).xml_payload!, /<cac:PartyIdentification>\s*<cbc:ID schemeID="0235">1987654321<\/cbc:ID>/);
+    assert.doesNotMatch(doc(id).xml_payload!, /<cac:PartyIdentification>\s*<cbc:ID[^>]*>SHJ-55821</);
     assertOfficiallyValid(doc(id).xml_payload!, "predefined endpoint 98");
   });
 
@@ -500,7 +503,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     assert.ok(register.counts.Accepted >= 1);
     const needsData = listEInvoiceRegister(businessId, adminId, "NeedsData");
     assert.ok(needsData.rows.every((row) => row.status === "NeedsData" && row.issue));
-    // Documents dated 2026-11-20 are due 2026-12-10; overdue is relative to the
+    // Tax invoices dated 2026-11-20 are due 2026-12-04; overdue is relative to the
     // business's (UAE) today, which is a day ahead of UTC after 20:00 UTC.
     const today = getBusinessTodayIso();
     const overdue = listEInvoiceRegister(businessId, adminId, "overdue");
@@ -567,7 +570,7 @@ test("E-invoicing Phase 1: snapshot, readiness, XML, outbox, guard", async (t) =
     recheckEInvoice(businessId, adminId, "sales_invoice", needsData);
     assert.equal(doc(needsData).status, "NeedsData");
     const readyCount = (sqlite.prepare("SELECT COUNT(*) AS n FROM einvoice_documents WHERE status = 'Ready'").get() as { n: number }).n;
-    assert.equal(submitAllReadyEInvoices(businessId, adminId), readyCount);
+    assert.deepEqual(submitAllReadyEInvoices(businessId, adminId), { queued: readyCount, skipped: 0 });
     assert.equal(doc(ready).status, "Queued");
     assert.equal(doc(needsData).status, "NeedsData");
     sqlite.prepare("UPDATE inventory_items SET hs_code = '847130' WHERE id = ?").run(laptop);

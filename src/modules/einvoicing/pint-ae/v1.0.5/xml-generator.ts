@@ -68,7 +68,7 @@ function writeAllowanceTaxCategory(w: XmlWriter, vat: CanonicalVat) {
 function writeParty(w: XmlWriter, wrapper: "cac:AccountingSupplierParty" | "cac:AccountingCustomerParty", party: CanonicalParty) {
   w.group(wrapper, () => w.group("cac:Party", () => {
     if (party.endpoint) w.leaf("cbc:EndpointID", party.endpoint.id, { schemeID: party.endpoint.scheme });
-    if (party.identifier) w.group("cac:PartyIdentification", () => w.leaf("cbc:ID", party.identifier));
+    if (party.identifier) w.group("cac:PartyIdentification", () => w.leaf("cbc:ID", party.identifier, party.identifierScheme ? { schemeID: party.identifierScheme } : undefined));
     if (party.tradingName) w.group("cac:PartyName", () => w.leaf("cbc:Name", party.tradingName));
     w.group("cac:PostalAddress", () => {
       w.leaf("cbc:StreetName", party.address.line1);

@@ -112,7 +112,8 @@ export function logEInvoiceActivity(
   const number = sourceNumber(sqlite, row.source_type, row.source_id)?.number;
   const label = row.source_type === "sales_invoice" ? "invoice" : "credit note";
   recordActivity(businessId, {
-    ...actor,
+    // Background work passes only the system id; it is logged under the e-invoicing actor.
+    ...(actor.userId === SYSTEM_ACTOR.userId ? SYSTEM_ACTOR : actor),
     action: `einvoice_${event}`,
     entityType: row.source_type,
     entityId: row.source_id,
@@ -213,7 +214,7 @@ function buildAndStore(
     xml,
     hash,
     validation: { readiness, schematron },
-    reportDueDate: reason ? null : reportingDueDate(context.taxDate),
+    reportDueDate: reason ? null : reportingDueDate(context.taxDate, { typeCode: document.typeCode, sellerVatRegistered: context.sellerVatRegistered }),
     now: nowIso,
   });
   if (status === "Ready" && schematron?.status === "pending") {
@@ -418,4 +419,35 @@ export function upgradeStaleSpecification(sqlite: Database.Database, businessId:
     );
     return getEInvoiceDocument(sqlite, documentId);
   }).immediate();
+}
+
+/**
+ * True when the snapshot identifies a buyer without a TRN by the identifier
+ * the mapper used before business schema v79: the registration (trade
+ * licence) number in IBT-046, with no scheme. Since v79 IBT-046 is the
+ * buyer's TIN with scheme 0235 (MoF Guidelines V2.1 §18.2.1).
+ */
+export function hasLegacyBuyerIdentifier(row: Pick<EInvoiceDocumentRow, "canonical_json">) {
+  let canonical: CanonicalDocument | null;
+  try {
+    canonical = parseCanonical(row.canonical_json);
+  } catch {
+    return false;
+  }
+  const buyer = canonical?.buyer;
+  return Boolean(buyer && !buyer.trn && buyer.identifier && !buyer.identifierScheme);
+}
+
+/** Why a pre-v79 snapshot is not sent; "Check again" rebuilds it (with the TIN, applicability re-checked). */
+export const LEGACY_BUYER_MESSAGE = "Check again first: the customer's TIN replaces the registration number.";
+
+/**
+ * True when a document must not be sent as it is: its snapshot carries the
+ * pre-v79 buyer identifier and it was never attempted, so nothing of it can be
+ * at the provider; "Check again" rebuilds it from the customer. A document
+ * with an earlier attempt is the one exception: it is resent unchanged (D9),
+ * because the provider may already hold that payload.
+ */
+export function blocksLegacyBuyerIdentifier(sqlite: Database.Database, row: EInvoiceDocumentRow) {
+  return hasLegacyBuyerIdentifier(row) && !hasEarlierAttempt(sqlite, row);
 }

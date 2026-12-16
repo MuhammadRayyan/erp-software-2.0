@@ -407,6 +407,11 @@ export const businessMigrations = [
     // touched, so the e-invoice locks do not apply.
     up: (sqlite: Database.Database) => addColumnIfMissing(sqlite, "document_template_choices", "overrides_json", "TEXT"),
   },
+  {
+    version: 79,
+    name: "customer_tin_and_einvoice_delivery",
+    up: migrateCustomerTinAndEInvoiceDelivery,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 
@@ -512,6 +517,111 @@ export function migratePurchaseOrderBilling(sqlite: Database.Database) {
             WHEN purchase_orders.base_subtotal_minor <> 0 THEN pi.base_subtotal_minor * 1.0 * purchase_orders.subtotal_minor / purchase_orders.base_subtotal_minor
             ELSE 0 END), 0)
         FROM purchase_invoices pi WHERE pi.purchase_order_id = purchase_orders.id AND pi.document_status = 'posted') >= subtotal_minor`);
+}
+
+/** v79: the predefined buyer endpoints and the delivery choice each one becomes. */
+const V79_PREDEFINED_ENDPOINTS: Record<string, string> = {
+  "9900000097": "deemed_supply",
+  "9900000098": "not_on_einvoicing",
+  "9900000099": "export_not_on_peppol",
+};
+/**
+ * v79: e-invoices whose report-by date is recomputed: every status the register
+ * treats as open (einvoice-service OPEN_STATUSES), sent ones not yet accepted
+ * included. The date is not part of the payload or its hash. Accepted and
+ * NotApplicable documents keep theirs.
+ */
+const V79_OPEN_EINVOICE_WHERE = "d.status IN ('NeedsData', 'Ready', 'Queued', 'Submitting', 'Submitted', 'Rejected', 'Failed', 'Held')";
+
+/**
+ * v79: customers get a real TIN and an e-invoice delivery choice (MoF
+ * E-Invoicing Guidelines V2.1, 25 Nov 2026, §18.2.1: IBT-046 carries a UAE
+ * buyer's TIN, never its trade licence number). Only the customers table and
+ * einvoice_documents.report_due_date are written: no invoice or credit note
+ * row is touched (the e-invoice locks do not apply) and no stored payload or
+ * snapshot changes (D9); unsent e-invoices pick up the customer change on
+ * "Check again".
+ *
+ * The old customer field `electronic_address` was labelled "TIN No." and the
+ * "Special cases" buttons wrote 9900000097/98/99 into it. With a UAE scheme
+ * (0235 or none):
+ * - 9900000097/98/99 becomes the delivery choice; the address is cleared.
+ * - A 10-digit value starting with 1 on a UAE customer is a TIN: equal to the
+ *   TRN's first 10 digits it is redundant (the TIN is derived from the TRN)
+ *   and cleared; otherwise (a tax-group member, or no TRN) it moves to `tin`.
+ *   Either way the electronic address the e-invoice carries stays the same.
+ * Anything else (another scheme, a foreign customer, another number) stays as
+ * the explicit electronic address. Every change is in data_migration_log.
+ *
+ * Report-by dates: a VAT-registered seller's tax invoices and tax credit notes
+ * (380 / 381) are due 14 calendar days after the date of supply (Ministerial
+ * Decision 243/2025 Art. 6(4), unchanged by MD 197/2026; VAT Decree-Law
+ * Art. 67(1) and 62(2)); the stored date of open documents of those types is
+ * recomputed (480 / 81 keep 14 business days; accepted ones keep their
+ * date). Only documents with a date have one: they were built for a
+ * VAT-registered seller.
+ */
+export function migrateCustomerTinAndEInvoiceDelivery(sqlite: Database.Database) {
+  addColumnIfMissing(sqlite, "customers", "tin", "TEXT");
+  addColumnIfMissing(sqlite, "customers", "einvoice_delivery",
+    "TEXT NOT NULL DEFAULT 'network' CHECK (einvoice_delivery IN ('network', 'not_on_einvoicing', 'deemed_supply', 'export_not_on_peppol'))");
+  const now = new Date().toISOString();
+  const log = sqlite.prepare(`
+    INSERT INTO data_migration_log (migration_version, entity_type, entity_id, field, kept_value, dropped_value, note, created_at)
+    VALUES (79, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const customers = sqlite.prepare(`
+    SELECT id, trn, country_code, tin, electronic_address, electronic_address_scheme FROM customers
+    WHERE electronic_address IS NOT NULL AND TRIM(electronic_address) <> ''
+  `).all() as { id: string; trn: string | null; country_code: string | null; tin: string | null; electronic_address: string; electronic_address_scheme: string | null }[];
+  const setDelivery = sqlite.prepare("UPDATE customers SET einvoice_delivery = ?, electronic_address = NULL, electronic_address_scheme = NULL, updated_at = ? WHERE id = ?");
+  const setTin = sqlite.prepare("UPDATE customers SET tin = ?, electronic_address = NULL, electronic_address_scheme = NULL, updated_at = ? WHERE id = ?");
+  const clearAddress = sqlite.prepare("UPDATE customers SET electronic_address = NULL, electronic_address_scheme = NULL, updated_at = ? WHERE id = ?");
+  for (const row of customers) {
+    const address = row.electronic_address.trim();
+    const scheme = (row.electronic_address_scheme ?? "").trim();
+    if (scheme && scheme !== "0235") continue;
+    const stored = `${scheme || "0235"}:${address}`;
+    const delivery = V79_PREDEFINED_ENDPOINTS[address];
+    if (delivery) {
+      setDelivery.run(delivery, now, row.id);
+      log.run("customer", row.id, "electronic_address", `einvoice_delivery=${delivery}`, stored,
+        "Predefined endpoint moved to the customer's e-invoice delivery choice.", now);
+      continue;
+    }
+    const country = (row.country_code ?? "").trim().toUpperCase();
+    if (!/^1\d{9}$/.test(address) || (country && country !== "AE") || (row.tin ?? "").trim()) continue;
+    const trnDigits = (row.trn ?? "").replace(/\D/g, "");
+    const tinFromTrn = trnDigits.length === 15 ? trnDigits.slice(0, 10) : null;
+    if (tinFromTrn === address) {
+      clearAddress.run(now, row.id);
+      log.run("customer", row.id, "electronic_address", null, stored,
+        "The \"TIN No.\" value was the TRN's first 10 digits, which the e-invoice uses by default.", now);
+    } else {
+      setTin.run(address, now, row.id);
+      log.run("customer", row.id, "electronic_address", `tin=${address}`, stored,
+        "The \"TIN No.\" value moved to the customer's TIN; the e-invoice electronic address is unchanged.", now);
+    }
+  }
+
+  const due = sqlite.prepare(`
+    SELECT d.id, d.report_due_date AS old_date,
+      date(CASE d.source_type
+        WHEN 'sales_invoice' THEN (SELECT COALESCE(NULLIF(si.tax_date, ''), si.invoice_date) FROM sales_invoices si WHERE si.id = d.source_id)
+        ELSE (SELECT COALESCE(NULLIF(cn.tax_date, ''), cn.date) FROM sales_credit_notes cn WHERE cn.id = d.source_id)
+      END, '+14 days') AS new_date
+    FROM einvoice_documents d
+    WHERE d.report_due_date IS NOT NULL AND ${V79_OPEN_EINVOICE_WHERE}
+      AND json_extract(d.canonical_json, '$.typeCode') IN ('380', '381')
+  `).all() as { id: string; old_date: string; new_date: string | null }[];
+  const setDue = sqlite.prepare("UPDATE einvoice_documents SET report_due_date = ? WHERE id = ?");
+  for (const row of due) {
+    if (!row.new_date || row.new_date === row.old_date) continue;
+    setDue.run(row.new_date, row.id);
+    log.run("einvoice_document", row.id, "report_due_date", row.new_date, row.old_date,
+      "Tax invoice / tax credit note: 14 calendar days from the date of supply (MD 243/2025 Art. 6(4); VAT Decree-Law Art. 67(1), 62(2)).", now);
+  }
 }
 
 const PROFORMA_HEADER_SQL = `

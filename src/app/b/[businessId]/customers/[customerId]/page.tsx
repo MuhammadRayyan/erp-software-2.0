@@ -28,6 +28,7 @@ import { listSalesQuotes } from "@/modules/sales-quotes/quote-service";
 import { DocumentNumberLink, PartyDetailsCard, PartyDocumentList, PartyFigures, PartySubNav } from "@/modules/shared/party-page";
 import { partyAddressLines } from "@/modules/shared/party-identity";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
+import { BUYER_DELIVERY_OPTIONS } from "@/modules/einvoicing/domain/codelists/buyer-delivery";
 
 const TABS = ["overview", "transactions", "statement", "credit", "projects"] as const;
 type Tab = (typeof TABS)[number];
@@ -101,7 +102,9 @@ function CustomerOverview({ businessId, userId, customer, currency }: { business
         { label: "Email", value: customer.email },
         { label: "Phone", value: customer.phone },
         { label: customer.trn ? taxIdLabel(customer.trn) : "TRN", value: customer.trn && <span className="tabular">{customer.trn}</span> },
-        ...(customer.electronicAddress ? [{ label: "TIN No.", value: <span className="tabular">{customer.electronicAddress}</span> }] : []),
+        ...(customer.tin ? [{ label: "TIN", value: <span className="tabular">{customer.tin}</span> }] : []),
+        ...(customer.einvoiceDelivery !== "network" ? [{ label: "E-invoice delivery", value: BUYER_DELIVERY_OPTIONS.find((option) => option.value === customer.einvoiceDelivery)?.label }] : []),
+        ...(customer.electronicAddress ? [{ label: "Peppol ID", value: <span className="tabular">{customer.electronicAddressScheme ? `${customer.electronicAddressScheme}:` : ""}{customer.electronicAddress}</span> }] : []),
         { label: "Payment terms", value: customer.paymentTermsDays ? `${customer.paymentTermsDays} days` : "Immediate" },
         { label: "Credit limit", value: customer.creditLimitMinor ? <span className="money">{formatMoney(customer.creditLimitMinor, currency)}</span> : "No limit" },
         { label: "Address", value: partyAddressLines(customer).join("\n") },
