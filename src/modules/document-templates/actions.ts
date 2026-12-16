@@ -12,18 +12,24 @@ import {
   deleteDocumentTemplate,
   renameDocumentTemplate,
   saveDocumentTemplateSettings,
+  setDocumentFieldOverrides,
   setTemplateDefault,
   setTemplateDocumentTypes,
 } from "./template-service";
+import { FIELD_KEY_PATTERN, FIELD_OVERRIDES_MAX_KEYS } from "./field-overrides";
 
 export type SettingsResult = { error?: string };
 
 const idSchema = z.string().trim().min(1).max(100);
 const typesSchema = z.array(z.string().max(40)).max(20);
+const fieldChoicesSchema = z
+  .record(z.string().regex(FIELD_KEY_PATTERN), z.boolean())
+  .refine((fields) => Object.keys(fields).length <= FIELD_OVERRIDES_MAX_KEYS, `A document can change up to ${FIELD_OVERRIDES_MAX_KEYS} fields.`)
+  .nullable();
 const createTemplateSchema = z.object({
   name: z.string().max(60),
   copyFromId: idSchema.nullable().optional(),
-  designType: z.enum(["standard", "designer", "blocks"]).optional(),
+  preset: z.string().max(40).nullable().optional(),
 });
 
 /** Anyone who can open Settings creates templates and changes their own (the service checks who owns one). */
@@ -127,5 +133,24 @@ export async function changeDocumentTemplateAction(
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "Could not change the template.") };
+  }
+}
+
+/** Which PDF fields one document prints differently from its template (null: back to the template). */
+export async function setDocumentFieldOverridesAction(
+  businessId: string,
+  documentType: string,
+  documentId: string,
+  fields: Record<string, boolean> | null,
+): Promise<SettingsResult> {
+  try {
+    const documentModule = getDocumentPdfModule(documentType);
+    if (!documentModule) throw new Error("This document type has no templates.");
+    const { user } = await requirePermission(businessId, documentModule, "edit");
+    setDocumentFieldOverrides(businessId, user.id, documentType, idSchema.parse(documentId), fieldChoicesSchema.parse(fields));
+    revalidatePath(`/b/${businessId}`, "layout");
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not change the PDF fields.") };
   }
 }

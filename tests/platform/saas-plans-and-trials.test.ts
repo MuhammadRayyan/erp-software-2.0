@@ -55,12 +55,10 @@ const { generateDocumentPdf } = await import("../../src/modules/document-templat
 const Extractor = await import("../../src/modules/document-templates/document-data-extractor");
 const { templateSettingsSchema } = await import("../../src/modules/document-templates/template-settings");
 const { renderLayoutDocument, STARTING_LAYOUT } = await import("../../src/modules/document-templates/layout/layout-html");
-const { designToLayout, parseDesign } = await import("../../src/modules/document-templates/layout/design");
+const { expandPage, presetPage } = await import("../../src/modules/document-templates/layout/parts");
 const { composeHtmlTemplate } = await import("../../src/modules/document-templates/html-templates/render");
 const { documentWatermark } = await import("../../src/modules/document-templates/document-watermark");
 const { ModernDocumentTemplate } = await import("../../src/modules/document-templates/react-pdf/modern-document-template");
-const { ClassicDocumentTemplate } = await import("../../src/modules/document-templates/react-pdf/classic-document-template");
-const { MinimalDocumentTemplate } = await import("../../src/modules/document-templates/react-pdf/minimal-document-template");
 const { ClassicStatementDocument } = await import("../../src/modules/document-templates/react-pdf/statement-template");
 
 const sys = getSystemSqlite();
@@ -580,16 +578,16 @@ test("TRIAL watermark on every renderer for trial accounts, absent otherwise", (
     const variant = Extractor.resolveDocumentVariant("sales-invoice", settingsFor("modern"), data);
     const has = (text: string) => /\bTRIAL\b/.test(text);
 
-    // Standard designs (react-pdf): modern, classic, minimal.
-    for (const [name, Component] of [["modern", ModernDocumentTemplate], ["classic", ClassicDocumentTemplate], ["minimal", MinimalDocumentTemplate]] as const) {
+    // The Standard layout (react-pdf; receipts, payments, payslips).
+    for (const [name, Component] of [["modern", ModernDocumentTemplate]] as const) {
       const tree = (Component as (p: unknown) => unknown)({ data, settings: settingsFor(name), variant });
       assert.equal(has(printedText(tree).join(" ")), trial, `${label}: ${name}`);
     }
-    // Designer and Blocks designs (HTML printed by Chromium).
+    // Pages of blocks and of parts (HTML printed by Chromium).
     const blocks = renderLayoutDocument(STARTING_LAYOUT, { data, variant, settings: settingsFor("layout") });
     assert.equal(blocks.includes("data-watermark") && has(blocks), trial, `${label}: blocks`);
-    const designer = renderLayoutDocument(designToLayout(parseDesign(undefined)), { data, variant, settings: settingsFor("designer") });
-    assert.equal(designer.includes("data-watermark") && has(designer), trial, `${label}: designer`);
+    const parts = renderLayoutDocument(expandPage(presetPage("two-boxes")), { data, variant, settings: settingsFor("layout") });
+    assert.equal(parts.includes("data-watermark") && has(parts), trial, `${label}: page of parts`);
     // Custom HTML: added even though the template does not print it.
     const custom = composeHtmlTemplate("<html><body><h1>{{invoiceNumber}}</h1></body></html>", data, settingsFor("custom-html"));
     assert.equal(custom.includes("data-watermark") && has(custom), trial, `${label}: custom html`);

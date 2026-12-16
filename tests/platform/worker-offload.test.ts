@@ -130,6 +130,9 @@ test("batch PDFs are rendered in a worker, in order, with per-document failures 
     businessId: importedBusinessId, userId, businessName: access.business.name, baseCurrency: access.business.currency,
     documentType: "sales-invoice", documentIds: [ids[0], "missing-invoice", ids[1], ids[2]],
   };
+  // The server loads the PDF driver at start-up (instrumentation.ts); so does this test.
+  const { preloadHtmlPdfRenderer } = await import("../../src/modules/document-templates/html-templates/browser-pool");
+  await preloadHtmlPdfRenderer();
   const { value: items, maxGapMs } = await measureMainThread(async () => {
     const collected = [];
     for await (const item of generateDocumentPdfsInWorker(payload)) collected.push(item);

@@ -2,10 +2,22 @@ import { assertAccountWritable, assertBusinessAdministrator, assertMutationPermi
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { TYPE_LABELS } from "./template-labels";
+import { PAGE_MODEL, normalizeTemplateSettings, pageModelOf, presetPage, presetByKey, standardLookFromPage } from "./layout/parts";
+import { logger } from "@/core/logger";
+import { PRINT_FIELDS_VERSION, fieldStates } from "./print-fields";
+import {
+  applyOverrides,
+  describeFieldChoiceChanges,
+  parseFieldOverrides,
+  pruneFieldChoices,
+  serializeFieldOverrides,
+  type FieldChoices,
+  type FieldOverrides,
+} from "./field-overrides";
 import {
   defaultSettings,
   settingsForDocumentType,
@@ -92,10 +104,32 @@ function parseSettings(json: string | null | undefined): TemplateSettings | null
   }
 }
 
+/** The built-in design: always in the current print-field version (new fields on). */
+const CURRENT_DEFAULTS: TemplateSettings = { ...defaultSettings, fieldsVersion: PRINT_FIELDS_VERSION };
+
 /** The stored settings of a template (the built-in one is always the built-in design). */
 function storedSettings(row: TemplateRow): TemplateSettings {
-  if (row.is_builtin) return defaultSettings;
-  return parseSettings(row.settings_json) ?? defaultSettings;
+  // Every design is read as the one page model (layout/parts.ts): older
+  // Designer and Standard designs are converted as they are read.
+  if (row.is_builtin) return normalizeTemplateSettings(CURRENT_DEFAULTS);
+  return normalizeTemplateSettings(parseSettings(row.settings_json) ?? CURRENT_DEFAULTS);
+}
+
+/**
+ * The page model and print-field version a template was saved in (before
+ * reading converts it): the editor names what its first save changes.
+ * Custom HTML templates and the built-in one count as current.
+ */
+export type StoredTemplateVersion = { pageModel: number; fieldsVersion: number };
+
+function storedVersion(row: TemplateRow): StoredTemplateVersion {
+  const current = { pageModel: PAGE_MODEL, fieldsVersion: PRINT_FIELDS_VERSION };
+  if (row.is_builtin) return current;
+  const parsed = parseSettings(row.settings_json);
+  if (!parsed) return current;
+  const fieldsVersion = parsed.fieldsVersion ?? 0;
+  if (parsed.templateType === "custom-html") return { pageModel: PAGE_MODEL, fieldsVersion };
+  return { pageModel: parsed.templateType === "layout" && parsed.layout ? pageModelOf(parsed.layout as never) : 0, fieldsVersion };
 }
 
 function summary(row: TemplateRow): DocumentTemplateSummary {
@@ -175,11 +209,27 @@ function defaultTemplateId(sqlite: Database.Database, documentType: string): str
   return defaults.get(documentType) ?? defaults.get(ALL_DOCUMENTS) ?? BUILTIN_TEMPLATE_ID;
 }
 
-function choiceOf(sqlite: Database.Database, documentType: string, documentId: string): string | null {
+type ChoiceRow = { template_id: string; overrides_json: string | null };
+
+function choiceRowOf(sqlite: Database.Database, documentType: string, documentId: string): ChoiceRow | null {
   const found = sqlite
-    .prepare("SELECT template_id FROM document_template_choices WHERE document_type = ? AND document_id = ?")
-    .get(documentType, documentId) as { template_id: string } | undefined;
-  return found?.template_id ?? null;
+    .prepare("SELECT template_id, overrides_json FROM document_template_choices WHERE document_type = ? AND document_id = ?")
+    .get(documentType, documentId) as ChoiceRow | undefined;
+  return found ?? null;
+}
+
+function choiceOf(sqlite: Database.Database, documentType: string, documentId: string): string | null {
+  return choiceRowOf(sqlite, documentType, documentId)?.template_id ?? null;
+}
+
+/** A choice row's field overrides; unreadable JSON prints as the template (logged, never thrown). */
+function overridesOf(choice: ChoiceRow | null, context: { businessId: string; documentType: string; documentId: string }): FieldOverrides | null {
+  if (!choice?.overrides_json) return null;
+  const overrides = parseFieldOverrides(choice.overrides_json);
+  if (!overrides) {
+    logger.warn("Unreadable PDF field overrides ignored", { businessId: context.businessId, metadata: { documentType: context.documentType, documentId: context.documentId } });
+  }
+  return overrides;
 }
 
 /** The template a document prints with (see the module comment). */
@@ -189,17 +239,23 @@ function resolveTemplateId(sqlite: Database.Database, documentType: string, docu
 
 function settingsOf(sqlite: Database.Database, templateId: string, documentType: string): TemplateSettings {
   const found = row(sqlite, templateId) ?? row(sqlite, BUILTIN_TEMPLATE_ID);
-  const settings = settingsForDocumentType(found ? storedSettings(found) : defaultSettings, documentType);
-  // Receipts, payments and payslips have no blocks of their own: a Blocks or
-  // Designer "all documents" default prints them with the standard layout.
-  if (!isTemplateDocumentType(documentType) && (settings.templateType === "layout" || settings.templateType === "designer")) return { ...settings, templateType: "modern" };
+  const settings = settingsForDocumentType(found ? storedSettings(found) : normalizeTemplateSettings(CURRENT_DEFAULTS), documentType);
+  // Receipts, payments and payslips have no page of their own: they print
+  // with the Standard layout, showing what the template's page shows.
+  if (!isTemplateDocumentType(documentType)) return standardLookFromPage(settings);
   return settings;
 }
 
-/** Settings one document prints with. */
+/**
+ * Settings one document prints with: its template, then its own field
+ * choices (field-overrides.ts). Every print path comes through here: the
+ * single PDF, the batch worker, the email attachment and the paper view.
+ */
 export function getDocumentTemplateSettings(businessId: string, userId: string, documentType: string, documentId: string): TemplateSettings {
   const { sqlite } = getBusinessDb(businessId, userId);
-  return settingsOf(sqlite, resolveTemplateId(sqlite, documentType, documentId), documentType);
+  const choice = choiceRowOf(sqlite, documentType, documentId);
+  const settings = settingsOf(sqlite, choice?.template_id ?? defaultTemplateId(sqlite, documentType), documentType);
+  return applyOverrides(settings, overridesOf(choice, { businessId, documentType, documentId }));
 }
 
 /** Settings a new document of a type would print with (its default template). */
@@ -233,21 +289,40 @@ export function recordDocumentTemplateInTransaction(
   documentType: string,
   documentId: string,
   sources: { documentType: string; documentId: string | null | undefined }[] = [],
+  options: { copyFieldOverrides?: boolean } = {},
 ) {
   if (!isTemplateDocumentType(documentType) || choiceOf(sqlite, documentType, documentId)) return;
   let templateId: string | null = null;
+  let overridesJson: string | null = null;
   for (const source of sources) {
     if (!source.documentId) continue;
-    const candidate = choiceOf(sqlite, source.documentType, source.documentId);
-    const candidateRow = candidate ? row(sqlite, candidate) : undefined;
-    if (candidateRow && offeredFor(candidateRow, documentType)) {
+    const candidate = choiceRowOf(sqlite, source.documentType, source.documentId);
+    const candidateRow = candidate ? row(sqlite, candidate.template_id) : undefined;
+    if (candidate && candidateRow && offeredFor(candidateRow, documentType)) {
       templateId = candidateRow.id;
+      // A conversion (quote → order → invoice) never carries the source's own
+      // field choices; a copy of the same document (a revision) asks for them.
+      if (options.copyFieldOverrides && source.documentType === documentType) overridesJson = copyableOverrides(candidate);
       break;
     }
   }
   setChoice(sqlite, documentType, documentId, templateId ?? defaultTemplateId(sqlite, documentType));
+  if (overridesJson) setOverridesJson(sqlite, documentType, documentId, overridesJson);
 }
 
+/** A choice's overrides as they are copied: readable ones re-serialised, unreadable ones dropped. */
+function copyableOverrides(choice: ChoiceRow): string | null {
+  const overrides = parseFieldOverrides(choice.overrides_json);
+  return overrides ? JSON.stringify(overrides) : null;
+}
+
+function setOverridesJson(sqlite: Database.Database, documentType: string, documentId: string, overridesJson: string | null) {
+  sqlite
+    .prepare("UPDATE document_template_choices SET overrides_json = ? WHERE document_type = ? AND document_id = ?")
+    .run(overridesJson, documentType, documentId);
+}
+
+/** Records a document's template; its field overrides, if any, stay (base keeps the template they were made on). */
 function setChoice(sqlite: Database.Database, documentType: string, documentId: string, templateId: string) {
   sqlite
     .prepare(`
@@ -303,7 +378,112 @@ export function changeDocumentTemplate(businessId: string, userId: string, docum
       sqlite,
     });
   } catch (error) {
-    console.error("[ActivityLog] template change failed:", error);
+    logger.error("Document template change activity log entry failed", { error, businessId, userId, metadata: { documentType, documentId, templateId } });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// A document's own field choices (field-overrides.ts)
+
+export type DocumentFieldOverridesState = {
+  overrides: FieldOverrides | null;
+  /** The template the document prints with, and a hash of its settings (for "changed since"). */
+  templateId: string | null;
+  templateStamp: string | null;
+  /** What the template itself shows, per print field this document type can print and the template has somewhere for. */
+  templateFields: Record<string, boolean>;
+};
+
+/**
+ * A short hash of a template's stored settings: what a document's field
+ * choices were made against. Renaming a template or changing where it is
+ * used leaves it as it is; the built-in template changes only with the
+ * registry version.
+ */
+function templateStamp(sqlite: Database.Database, templateId: string): string | null {
+  const found = row(sqlite, templateId);
+  if (!found) return null;
+  const source = found.is_builtin ? `builtin:${PRINT_FIELDS_VERSION}` : (found.settings_json ?? "");
+  return createHash("sha256").update(source).digest("hex").slice(0, 16);
+}
+
+/** A document's field choices and its template's last change. Types without templates have none. */
+export function getDocumentFieldOverrides(businessId: string, userId: string, documentType: string, documentId: string): DocumentFieldOverridesState {
+  if (!isTemplateDocumentType(documentType)) return { overrides: null, templateId: null, templateStamp: null, templateFields: {} };
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const choice = choiceRowOf(sqlite, documentType, documentId);
+  const templateId = choice?.template_id ?? defaultTemplateId(sqlite, documentType);
+  const states = fieldStates(settingsOf(sqlite, templateId, documentType), documentType);
+  return {
+    overrides: overridesOf(choice, { businessId, documentType, documentId }),
+    templateId,
+    templateStamp: templateStamp(sqlite, templateId),
+    templateFields: Object.fromEntries(Object.entries(states).filter(([, state]) => state.available).map(([key, state]) => [key, state.on])),
+  };
+}
+
+/**
+ * Sets which PDF fields one document prints differently from its template
+ * (null or no choices: back to the template). Posted documents and submitted
+ * e-invoices included: this only changes how the PDF looks, never the
+ * document, its e-invoice or its ledger. Needs edit permission on the
+ * document's module, like changing its template; recorded in the activity log.
+ * A document with no recorded template gets one (the current default), so the
+ * choices stay tied to the template they were made on.
+ */
+export function setDocumentFieldOverrides(businessId: string, userId: string, documentType: string, documentId: string, fields: Record<string, unknown> | null) {
+  assertType(documentType);
+  const documentModule = getDocumentPdfModule(documentType);
+  if (!documentModule) throw new Error("This document type has no templates.");
+  assertMutationPermission(businessId, userId, documentModule, "edit"); // also refuses a read-only account
+  const { sqlite } = getBusinessDb(businessId, userId);
+  const target = DOCUMENT_TABLES[documentType];
+  const document = sqlite.prepare(`SELECT ${target.number} AS number FROM ${target.table} WHERE id = ?`).get(documentId) as
+    | { number: string | null }
+    | undefined;
+  if (!document) throw new Error("Document not found.");
+
+  let before: FieldChoices = {};
+  let after: FieldChoices = {};
+  sqlite
+    .transaction(() => {
+      const choice = choiceRowOf(sqlite, documentType, documentId);
+      before = parseFieldOverrides(choice?.overrides_json)?.fields ?? {};
+      if (!fields && !choice) return; // nothing recorded, nothing to reset
+      const templateId = choice?.template_id ?? defaultTemplateId(sqlite, documentType);
+      const settings = settingsOf(sqlite, templateId, documentType);
+      // A custom HTML template has no fields: choices made on another template stay as they are (a reset still clears them).
+      if (fields && settings.templateType === "custom-html") throw new Error("This document's template is custom HTML, which has no fields to choose.");
+      after = fields ? pruneFieldChoices(fields, { settings, documentType }) : {};
+      if (!choice && Object.keys(after).length === 0) return;
+      const json = serializeFieldOverrides(after, {
+        templateId,
+        templateStamp: templateStamp(sqlite, templateId),
+        fieldsVersion: PRINT_FIELDS_VERSION,
+      });
+      if (!choice) setChoice(sqlite, documentType, documentId, templateId);
+      sqlite
+        .prepare("UPDATE document_template_choices SET overrides_json = ?, updated_at = ? WHERE document_type = ? AND document_id = ?")
+        .run(json, new Date().toISOString(), documentType, documentId);
+    })
+    .immediate();
+
+  const reset = Object.keys(after).length === 0;
+  const changes = describeFieldChoiceChanges(before, after, documentType);
+  if (!changes) return; // saved again unchanged (the base is re-stamped), nothing to record
+  try {
+    recordActivity(businessId, {
+      userId,
+      action: "updated",
+      entityType: target.entity,
+      entityId: documentId,
+      entityNumber: document.number,
+      summary: reset ? "PDF fields reset to template" : `PDF fields changed: ${changes}`,
+      details: { fields: after },
+      sqlite,
+    });
+  } catch (error) {
+    logger.error("Document field overrides activity log entry failed", { error, businessId, userId, metadata: { documentType, documentId } });
   }
 }
 
@@ -345,7 +525,7 @@ export function listTemplates(businessId: string, userId: string): TemplateListE
 export function getDocumentTemplate(businessId: string, userId: string, templateId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const found = row(sqlite, templateId);
-  return found ? { ...summary(found), settings: storedSettings(found), canChange: canChange(businessId, userId, found) } : null;
+  return found ? { ...summary(found), settings: storedSettings(found), storedVersion: storedVersion(found), canChange: canChange(businessId, userId, found) } : null;
 }
 
 /** Default template per document type ("*" = all documents; types without an override are absent). */
@@ -353,6 +533,15 @@ export function getTemplateDefaults(businessId: string, userId: string): Record<
   const { sqlite } = getBusinessDb(businessId, userId);
   const defaults = Object.fromEntries(defaultsMap(sqlite));
   return { [ALL_DOCUMENTS]: BUILTIN_TEMPLATE_ID, ...defaults };
+}
+
+/** Business activity log entry for a change to a PDF template (never blocks the change). */
+function logTemplate(businessId: string, userId: string, sqlite: Database.Database, action: "created" | "updated" | "deleted", templateId: string, summary: string, details?: Record<string, unknown>) {
+  try {
+    recordActivity(businessId, { userId, action, entityType: "settings", entityId: templateId, summary, details: { area: "pdf-templates", ...details }, sqlite });
+  } catch (error) {
+    logger.error("PDF template activity log entry failed", { error, businessId, userId, metadata: { templateId, action } });
+  }
 }
 
 /** Sets the default for all documents ("*") or for one type; null removes a type's override. */
@@ -363,6 +552,7 @@ export function setTemplateDefault(businessId: string, userId: string, scope: st
   if (!templateId) {
     if (scope === ALL_DOCUMENTS) throw new Error("Choose the template for all documents.");
     sqlite.prepare("DELETE FROM document_template_defaults WHERE document_type = ?").run(scope);
+    logTemplate(businessId, userId, sqlite, "updated", scope, `Default PDF template for ${(TYPE_LABELS[scope] ?? scope).toLowerCase()}s cleared`);
     return;
   }
   const template = requireRow(sqlite, templateId);
@@ -376,13 +566,18 @@ export function setTemplateDefault(businessId: string, userId: string, scope: st
       ON CONFLICT(document_type) DO UPDATE SET template_id = excluded.template_id, updated_at = excluded.updated_at
     `)
     .run(scope, templateId, new Date().toISOString());
+  logTemplate(businessId, userId, sqlite, "updated", templateId, `PDF template "${template.name}" set as the default for ${scope === ALL_DOCUMENTS ? "all documents" : (TYPE_LABELS[scope] ?? scope).toLowerCase() + "s"}`);
 }
 
-/** Clones a template (the built-in one included) under a new name; returns the new id. */
+/**
+ * A new template: a copy of another one (the built-in one included), or a
+ * fresh page from one of the starting designs (layout/parts.ts), or a custom
+ * HTML template. Returns the new id.
+ */
 export function createDocumentTemplate(
   businessId: string,
   userId: string,
-  input: { name: string; copyFromId?: string | null; documentTypes?: readonly string[]; designType?: "standard" | "designer" | "blocks" },
+  input: { name: string; copyFromId?: string | null; documentTypes?: readonly string[]; preset?: string | null },
 ): string {
   assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
   assertAccountWritable(businessId, userId);
@@ -390,11 +585,13 @@ export function createDocumentTemplate(
   const { sqlite } = getBusinessDb(businessId, userId);
   const source = requireRow(sqlite, input.copyFromId || BUILTIN_TEMPLATE_ID);
   const copied = storedSettings(source);
-  // A new template (not a clone) starts in the editor the user picked.
-  const settings =
-    input.designType === "designer" ? { ...copied, templateType: "designer" as const }
-    : input.designType === "blocks" ? { ...copied, templateType: "layout" as const }
-    : copied;
+  // An unknown design name starts from the default design, stored under its real name.
+  const preset = input.copyFromId || !input.preset || input.preset === "custom-html" ? null : presetByKey(input.preset);
+  const settings: TemplateSettings = preset
+    ? { ...copied, ...preset.look, templateType: "layout", layout: presetPage(preset.key) as TemplateSettings["layout"] }
+    : !input.copyFromId && input.preset === "custom-html"
+      ? { ...copied, templateType: "custom-html", layout: null }
+      : copied;
   const types = input.documentTypes ? cleanTypes(input.documentTypes) : parseTypes(source.document_types);
   const id = randomUUID();
   const now = new Date().toISOString();
@@ -403,6 +600,7 @@ export function createDocumentTemplate(
       "INSERT INTO document_templates (id, name, is_builtin, document_types, created_by, settings_json, custom_html, created_at, updated_at) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)",
     )
     .run(id, name, JSON.stringify(types), userId, JSON.stringify(settings), settings.customHtml || null, now, now);
+  logTemplate(businessId, userId, sqlite, "created", id, `PDF template "${name}" created`, input.copyFromId ? { copiedFrom: input.copyFromId } : { preset: preset?.key ?? input.preset ?? null });
   return id;
 }
 
@@ -410,8 +608,9 @@ export function renameDocumentTemplate(businessId: string, userId: string, templ
   assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
   assertAccountWritable(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
-  requireEditable(sqlite, templateId, businessId, userId);
+  const before = requireEditable(sqlite, templateId, businessId, userId);
   sqlite.prepare("UPDATE document_templates SET name = ?, updated_at = ? WHERE id = ?").run(cleanName(name), new Date().toISOString(), templateId);
+  logTemplate(businessId, userId, sqlite, "updated", templateId, `PDF template "${before.name}" renamed to "${cleanName(name)}"`);
 }
 
 /**
@@ -422,7 +621,7 @@ export function setTemplateDocumentTypes(businessId: string, userId: string, tem
   assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
   assertAccountWritable(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
-  requireEditable(sqlite, templateId, businessId, userId);
+  const template = requireEditable(sqlite, templateId, businessId, userId);
   const types = cleanTypes(documentTypes);
   sqlite
     .transaction(() => {
@@ -436,6 +635,7 @@ export function setTemplateDocumentTypes(businessId: string, userId: string, tem
       for (const choice of stale) setChoice(sqlite, choice.document_type, choice.document_id, defaultTemplateId(sqlite, choice.document_type));
     })
     .immediate();
+  logTemplate(businessId, userId, sqlite, "updated", templateId, types.length ? `PDF template "${template.name}" used for ${types.map((t) => (TYPE_LABELS[t] ?? t).toLowerCase() + "s").join(", ")}` : `PDF template "${template.name}" used for all documents`, { documentTypes: types });
 }
 
 export function saveDocumentTemplateSettings(businessId: string, userId: string, templateId: string, settings: unknown) {
@@ -443,10 +643,11 @@ export function saveDocumentTemplateSettings(businessId: string, userId: string,
   assertAccountWritable(businessId, userId);
   const parsed = templateSettingsSchema.parse(settings);
   const { sqlite } = getBusinessDb(businessId, userId);
-  requireEditable(sqlite, templateId, businessId, userId);
+  const template = requireEditable(sqlite, templateId, businessId, userId);
   sqlite
     .prepare("UPDATE document_templates SET settings_json = ?, custom_html = ?, updated_at = ? WHERE id = ?")
     .run(JSON.stringify(parsed), parsed.customHtml || null, new Date().toISOString(), templateId);
+  logTemplate(businessId, userId, sqlite, "updated", templateId, `PDF template "${template.name}" saved`);
 }
 
 /**
@@ -457,7 +658,7 @@ export function deleteDocumentTemplate(businessId: string, userId: string, templ
   assertMutationPermission(businessId, userId, "settings", "view"); // anyone who can open Settings; requireEditable checks ownership
   assertAccountWritable(businessId, userId);
   const { sqlite } = getBusinessDb(businessId, userId);
-  requireEditable(sqlite, templateId, businessId, userId);
+  const template = requireEditable(sqlite, templateId, businessId, userId);
   let documentsReset = 0;
   sqlite
     .transaction(() => {
@@ -471,6 +672,7 @@ export function deleteDocumentTemplate(businessId: string, userId: string, templ
       documentsReset = used.length;
     })
     .immediate();
+  logTemplate(businessId, userId, sqlite, "deleted", templateId, `PDF template "${template.name}" deleted${documentsReset ? `; ${documentsReset} document${documentsReset === 1 ? "" : "s"} moved to the default template` : ""}`);
   return { documentsReset };
 }
 
@@ -502,10 +704,17 @@ export function saveTemplateSettings(businessId: string, userId: string, documen
   setTemplateDefault(businessId, userId, scope, id);
 }
 
-/** A duplicated document keeps the template of the one it was copied from. */
+/**
+ * A copy of a document (duplicate, re-issue) keeps the template of the one it
+ * was copied from, and its own field choices.
+ */
 export function copyDocumentTemplate(businessId: string, userId: string, documentType: string, fromId: string, toId: string) {
   if (!isTemplateDocumentType(documentType)) return;
   const { sqlite } = getBusinessDb(businessId, userId);
-  const source = choiceOf(sqlite, documentType, fromId);
-  if (source) setChoice(sqlite, documentType, toId, source);
+  const source = choiceRowOf(sqlite, documentType, fromId);
+  if (!source) return;
+  sqlite.transaction(() => {
+    setChoice(sqlite, documentType, toId, source.template_id);
+    setOverridesJson(sqlite, documentType, toId, copyableOverrides(source));
+  })();
 }

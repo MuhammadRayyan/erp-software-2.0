@@ -5,6 +5,7 @@ import { getBusinessProfile } from "@/modules/business-profile/business-profile-
 import { templateSettingsSchema } from "@/modules/document-templates/template-settings";
 import { sampleBankDetails } from "@/modules/document-templates/bank-details";
 import { getSampleData } from "@/modules/document-templates/sample-data";
+import { logger } from "@/core/logger";
 
 export const runtime = "nodejs";
 
@@ -34,7 +35,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error("PDF Preview Error:", error);
+    logger.error("Template PDF preview failed", { error, businessId: (await params).businessId });
     return new NextResponse("Internal Server Error", { status: 500 });
   }
 }
@@ -76,12 +77,12 @@ export async function POST(
       },
     });
   } catch (error) {
-    console.error("PDF Preview POST Error:", error);
     const message = error instanceof Error ? error.message : String(error);
-    // Handlebars parse errors from a custom HTML template: show the user what is wrong.
+    // Handlebars parse errors from a custom HTML template: show the user what is wrong (their input, not a failure).
     if (/Parse error|Expecting|Missing helper|not defined in|Unclosed|doesn't match/i.test(message)) {
       return previewError(422, `Your custom HTML has an error: ${message.split("\n").slice(0, 4).join(" ").slice(0, 300)}`);
     }
+    logger.error("Template PDF preview failed", { error, businessId: (await params).businessId });
     return previewError(500, "The preview could not be created. Try again, or undo your last change.");
   }
 }

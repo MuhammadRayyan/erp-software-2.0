@@ -1,9 +1,10 @@
 /**
- * Layout templates ("Blocks (beta)" in the app): a page built from blocks in rows and
- * columns, edited with Puck (see layout-editor.tsx). This module turns a
- * layout plus one document's data into HTML: the same functions draw each
- * block in the editor canvas and in the printed PDF (through Chromium), so
- * what is edited is what prints.
+ * The blocks a template page prints with: plain blocks in rows and columns
+ * (what the smart parts of parts.ts expand into, and what Advanced edits
+ * with Puck, layout-editor.tsx). This module turns a page plus one
+ * document's data into HTML: the same functions draw each block in both
+ * editors and in the printed PDF (through Chromium), so what is edited is
+ * what prints.
  *
  * Plain functions over plain data (no React rendering on the server). Every
  * value from the document is escaped; images are data: URLs only.
@@ -12,18 +13,51 @@ import { BULLET_GLYPHS, bulletStyleOf, type RichBlock, type RichDoc, type RichIn
 import { resolveColumnWidths, tableTotalRow, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
+import { HEX_COLOR } from "../template-settings";
 import { documentWatermark, watermarkOverlayHtml } from "../document-watermark";
+import { fontFaceCss, fontFamilyCss } from "./fonts";
+import { imageSize } from "./image-size";
+import { A4_HEIGHT_PT, A4_WIDTH_PT, LAST_PAGE_FOOTER, MAX_FRAME_IMAGE_PT, MIN_CONTENT_PT, PAGE_NUMBER_STRIP_PT } from "./page-frame";
+
+export { needsLastPagePlacement, placeLastPageFooter, printedPageHeightPt } from "./page-frame";
 
 /** What a block draws from: the document, its labels, and the template's look. */
 export type LayoutContext = {
   data: DocumentTemplateData;
   variant: DocumentTemplateVariant;
   settings: TemplateSettings;
+  /** Drawn as it prints (the paper view and the PDF): a block with nothing to print on this document leaves no trace. */
+  print?: boolean;
 };
 
 /** One block as Puck stores it: a type and its props (slot props hold nested blocks). */
 export type LayoutItem = { type: string; props: Record<string, unknown> & { id?: string } };
 export type LayoutData = { content: LayoutItem[]; root?: { props?: Record<string, unknown> } };
+
+/** Blocks inside columns and zones are printed and read at most this deep (a stored page could nest without end). */
+export const MAX_NESTING = 4;
+
+/** Whether a block is switched off: it stays where it is but does not print. */
+export const isHidden = (item: LayoutItem) => item.props?.hidden === true;
+/** A block switched off (kept in place with its options). */
+export const hideBlock = (item: LayoutItem): LayoutItem => ({ ...item, props: { ...item.props, hidden: true } });
+/** A block switched on again. */
+export function showBlock(item: LayoutItem): LayoutItem {
+  if (!isHidden(item)) return item;
+  const props = { ...item.props };
+  delete props.hidden;
+  return { ...item, props };
+}
+
+/** The usable items of a stored list: objects with a type (null, strings… are dropped), each with props. */
+export function layoutItems(value: unknown): LayoutItem[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): LayoutItem[] => {
+    if (!entry || typeof entry !== "object" || typeof (entry as LayoutItem).type !== "string") return [];
+    const item = entry as LayoutItem;
+    return [item.props && typeof item.props === "object" && !Array.isArray(item.props) ? item : { ...item, props: {} }];
+  });
+}
 
 function escapeHtml(value: unknown): string {
   return String(value ?? "")
@@ -35,13 +69,36 @@ function escapeHtml(value: unknown): string {
 }
 
 const lines = (value: string | undefined) => escapeHtml(value).replace(/\r?\n/g, "<br>");
-const safeColor = (value: unknown, fallback: string) => (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback);
+const safeColor = (value: unknown, fallback: string) => (typeof value === "string" && HEX_COLOR.test(value) ? value : fallback);
 /** Only a whole base64 image data URL (nothing after the data), escaped for an attribute. */
 const safeImage = (value: unknown) =>
   typeof value === "string" && /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/i.test(value) ? escapeHtml(value) : "";
 const str = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
 const bool = (value: unknown, fallback = true) => (typeof value === "boolean" ? value : fallback);
 const align = (value: unknown) => (value === "center" || value === "right" ? value : "left");
+/**
+ * A block's alignment as CSS. "auto" follows the zone it sits in: the PDF
+ * resolves it before drawing (parts.ts zoneBlocks); the Advanced canvas sets
+ * --l-align / --l-justify on each zone. Anywhere else it is left.
+ */
+const textAlign = (value: unknown) => (value === "auto" ? "var(--l-align,left)" : align(value));
+const justify = (value: unknown) => (value === "auto" ? "var(--l-justify,flex-start)" : align(value) === "right" ? "flex-end" : align(value) === "center" ? "center" : "flex-start");
+
+/** Show switches a block prints off when they were never set; every other show switch prints on. */
+const FLAGS_OFF_UNLESS_SET: Record<string, readonly string[]> = { LineItems: ["showProject"], DocumentDetails: ["showSellerTrn"] };
+
+/**
+ * Whether a block's show switch is on: its stored value, else what the block
+ * prints when it was never set (the print-field registry reads switches
+ * through this, so it and the PDF agree).
+ */
+export function shownFlag(type: string, props: Record<string, unknown>, key: string): boolean {
+  const value = props[key];
+  if (typeof value === "boolean") return value;
+  // Phone, e-mail and website each have a switch; blocks saved before them have one "contact" switch.
+  if (type === "CompanyDetails" && (key === "showPhone" || key === "showEmail" || key === "showWebsite")) return bool(props.showContact);
+  return !(FLAGS_OFF_UNLESS_SET[type] ?? []).includes(key);
+}
 
 function accent(ctx: LayoutContext) {
   return safeColor(ctx.settings.primaryColor, "#356fd0");
@@ -106,33 +163,36 @@ type BlockRenderer = (props: Record<string, unknown>, ctx: LayoutContext) => str
 
 const logo: BlockRenderer = (props, ctx) => {
   const src = safeImage(ctx.settings.logoUrl) || safeImage(ctx.data.logoUrl);
-  const height = props.size === "small" ? 40 : props.size === "large" ? 96 : 64;
-  if (!src) return `<div class="l-empty" style="text-align:${align(props.align)}">Logo</div>`;
-  return `<div style="text-align:${align(props.align)}"><img src="${src}" alt="" style="max-height:${height}px;max-width:100%"></div>`;
+  const height = props.size === "small" ? 40 : props.size === "large" ? 96 : props.size === "xlarge" ? 128 : 64;
+  if (!src) return `<div class="l-empty" style="text-align:${textAlign(props.align)}">Logo</div>`;
+  return `<div style="text-align:${textAlign(props.align)}"><img src="${src}" alt="" style="max-height:${height}px;max-width:100%"></div>`;
 };
 
 const companyDetails: BlockRenderer = (props, ctx) => {
   const { data } = ctx;
+  const on = (key: string) => shownFlag("CompanyDetails", props, key);
+  const contactLine = [on("showPhone") ? data.companyPhone : undefined, on("showEmail") ? data.companyEmail : undefined, on("showWebsite") ? data.companyWebsite : undefined].filter(Boolean);
+  const tagline = str(props.tagline).trim();
   const parts = [
-    bool(props.showName) ? `<div class="l-company" style="color:${accent(ctx)}">${escapeHtml(data.companyName)}</div>` : "",
-    bool(props.showAddress) && data.companyAddress ? `<div>${lines(data.companyAddress)}</div>` : "",
-    bool(props.showContact) && (data.companyPhone || data.companyEmail)
-      ? `<div>${[data.companyPhone, data.companyEmail, data.companyWebsite].filter(Boolean).map(escapeHtml).join(" · ")}</div>`
-      : "",
-    bool(props.showTrn) && data.sellerTrn ? `<div>TRN: ${escapeHtml(data.sellerTrn)}</div>` : "",
+    on("showName") ? `<div class="l-company" style="color:${accent(ctx)}">${escapeHtml(data.companyName)}</div>` : "",
+    tagline ? `<div class="l-tagline">${lines(tagline)}</div>` : "",
+    on("showAddress") && data.companyAddress ? `<div>${lines(data.companyAddress)}</div>` : "",
+    contactLine.length ? `<div>${contactLine.map(escapeHtml).join(" · ")}</div>` : "",
+    on("showTrn") && data.sellerTrn ? `<div>TRN: ${escapeHtml(data.sellerTrn)}</div>` : "",
   ];
-  return `<div class="l-muted" style="text-align:${align(props.align)}">${parts.join("")}</div>`;
+  return `<div class="l-muted" style="text-align:${textAlign(props.align)}">${parts.join("")}</div>`;
 };
 
 /** Our details as a box (heading bar with our name, then label : value rows), beside the customer box. */
 const companyBox: BlockRenderer = (props, ctx) => {
   const { data } = ctx;
+  const on = (key: string) => shownFlag("CompanyBox", props, key);
   const color = safeColor(props.color, accent(ctx));
   const rows: [string, string | undefined][] = [
-    ["Address", data.companyAddress],
-    ["Phone", data.companyPhone],
-    ["E-mail", data.companyEmail],
-    ["TRN", data.sellerTrn],
+    ["Address", on("showAddress") ? data.companyAddress : undefined],
+    ["Phone", on("showPhone") ? data.companyPhone : undefined],
+    ["E-mail", on("showEmail") ? data.companyEmail : undefined],
+    ["TRN", on("showTrn") ? data.sellerTrn : undefined],
   ];
   const boxed = props.box !== "none";
   return `<div class="${boxed ? "l-box" : ""}">${heading(data.companyName, props.headingStyle ?? "bar", color)}<div class="${boxed ? "l-pad" : ""}">${labelRows(rows, props.labelStyle)}</div></div>`;
@@ -142,33 +202,40 @@ const documentTitle: BlockRenderer = (props, ctx) => {
   const size = props.size === "small" ? 16 : props.size === "large" ? 28 : 22;
   const color = props.color === "text" ? "#111827" : accent(ctx);
   const text = str(props.text).trim() || ctx.variant.title;
-  const note = ctx.data.titleNote ? `<div style="text-align:${align(props.align)};font-size:11px;color:#6b7280;margin-top:2px">${escapeHtml(ctx.data.titleNote)}</div>` : "";
-  return `<div class="l-title" style="text-align:${align(props.align)};font-size:${size}px;color:${color}">${escapeHtml(text)}</div>${note}`;
+  const note = ctx.data.titleNote ? `<div style="text-align:${textAlign(props.align)};font-size:11px;color:#6b7280;margin-top:2px">${escapeHtml(ctx.data.titleNote)}</div>` : "";
+  return `<div class="l-title" style="text-align:${textAlign(props.align)};font-size:${size}px;color:${color}">${escapeHtml(text)}</div>${note}`;
 };
 
 const documentDetails: BlockRenderer = (props, ctx) => {
   const { data } = ctx;
-  const due = ctx.variant.showDueDate ? data.dueDate?.replace(/^Due:\s*/i, "") : undefined;
+  const on = (key: string) => shownFlag("DocumentDetails", props, key);
+  const due = ctx.variant.showDueDate && data.dueDate && data.dueDate !== "-" ? data.dueDate : undefined;
+  // The data names its own second date (Valid until, Delivery date, Invoice…); a label typed on the block wins.
+  const typedDue = str(props.dueLabel).trim();
+  const dueLabel = typedDue && typedDue.toLowerCase() !== "due date" ? typedDue : data.dueLabel || typedDue || "Due date";
   const rows: [string, string | undefined][] = [
-    [str(props.numberLabel, "Number"), data.invoiceNumber],
-    [str(props.dateLabel, "Date"), data.invoiceDate],
-    ...(data.revisedDate ? ([[str(props.revisedLabel, "Revised"), data.revisedDate]] as [string, string][]) : []),
-    ...(due ? ([[str(props.dueLabel, "Due date"), due]] as [string, string][]) : []),
-    ...((data.references ?? []).map((entry) => [entry.label, entry.value]) as [string, string][]),
-    ...(bool(props.showSellerTrn, false) && data.sellerTrn ? ([["TRN", data.sellerTrn]] as [string, string][]) : []),
+    ...(on("showNumber") ? ([[str(props.numberLabel, "Number"), data.invoiceNumber]] as [string, string][]) : []),
+    ...(on("showDate") ? ([[str(props.dateLabel, "Date"), data.invoiceDate]] as [string, string][]) : []),
+    // Only when it differs from the issue date (a UAE tax invoice must then show it, Art. 59(1)(f)).
+    ...(on("showSupplyDate") && data.supplyDate ? ([["Date of supply", data.supplyDate]] as [string, string][]) : []),
+    ...(on("showRevised") && data.revisedDate ? ([[str(props.revisedLabel, "Revised"), data.revisedDate]] as [string, string][]) : []),
+    ...(on("showDue") && due ? ([[dueLabel, due]] as [string, string][]) : []),
+    ...(on("showReferences") ? ((data.references ?? []).map((entry) => [entry.label, entry.value]) as [string, string][]) : []),
+    ...(on("showSellerTrn") && data.sellerTrn ? ([["TRN", data.sellerTrn]] as [string, string][]) : []),
   ];
-  return `<div style="display:flex;justify-content:${align(props.align) === "right" ? "flex-end" : align(props.align) === "center" ? "center" : "flex-start"}"><div>${labelRows(rows, props.labelStyle)}</div></div>`;
+  return `<div style="display:flex;justify-content:${justify(props.align)}"><div>${labelRows(rows, props.labelStyle)}</div></div>`;
 };
 
 const party: BlockRenderer = (props, ctx) => {
   const { data } = ctx;
   const color = safeColor(props.color, accent(ctx));
   const title = str(props.title).trim() || ctx.variant.partyLabel;
+  const on = (key: string) => shownFlag("Party", props, key);
   const rows: [string, string | undefined][] = [
-    ["Address", bool(props.showAddress) ? data.customerAddress : undefined],
-    ["E-mail", bool(props.showEmail) ? data.customerEmail : undefined],
-    ["Phone", bool(props.showPhone) ? data.customerPhone : undefined],
-    ["TRN", bool(props.showTrn) && ctx.variant.showBuyerTrn ? data.customerTrn : undefined],
+    ["Address", on("showAddress") ? data.customerAddress : undefined],
+    ["E-mail", on("showEmail") ? data.customerEmail : undefined],
+    ["Phone", on("showPhone") ? data.customerPhone : undefined],
+    ["TRN", on("showTrn") && ctx.variant.showBuyerTrn ? data.customerTrn : undefined],
   ];
   const boxed = props.box === "border";
   return `<div class="${boxed ? "l-box" : ""}">${heading(title, props.headingStyle ?? "bar", color)}<div class="${boxed ? "l-pad" : ""}"><div class="l-strong">${escapeHtml(data.customerName)}</div>${labelRows(rows, props.labelStyle)}</div></div>`;
@@ -176,6 +243,8 @@ const party: BlockRenderer = (props, ctx) => {
 
 /** Where to pay: always the bank account from Banking → Accounts (bank-details.ts), plus the template's payment note. */
 const bankDetails: BlockRenderer = (props, ctx) => {
+  // Only documents a customer pays from print it (document-capabilities.ts), whatever the template shows.
+  if (!ctx.variant.showBank) return `<div class="l-empty">Bank details (not printed on this document)</div>`;
   const bank = ctx.data.bank;
   const note = str(ctx.settings.paymentInstructions).trim();
   if (!bank && !note) return `<div class="l-empty">Bank details (add a bank account with an IBAN in Banking → Accounts)</div>`;
@@ -206,25 +275,35 @@ function tableClass(borders: string) {
   return borders === "grid" ? "l-table l-grid" : borders === "rows" ? "l-table l-rows" : "l-table";
 }
 
+type LineRow = DocumentTemplateData["lines"][number];
+
 const lineItems: BlockRenderer = (props, ctx) => {
   const { data, variant, settings } = ctx;
   const style = tableStyle(props, ctx);
-  const showTax = variant.showTax && settings.showTaxColumn && data.lines.some((line) => line.tax);
-  const showDiscount = settings.showDiscountColumn && data.lines.some((line) => line.discount);
-  const numbered = bool(props.numbered);
-  const cols: { label: string; align: "left" | "right" | "center"; width?: string; cell: (line: DocumentTemplateData["lines"][number], index: number) => string }[] = [
-    ...(numbered ? [{ label: "#", align: "center" as const, width: "28px", cell: (_l: unknown, index: number) => String(index + 1) }] : []),
+  // Columns: the block's own switches (print fields); empty columns are left out.
+  const on = (key: string) => shownFlag("LineItems", props, key);
+  const showTax = variant.showTax && on("showTax") && data.lines.some((line) => line.tax);
+  const showDiscount = on("showDiscount") && data.lines.some((line) => line.discount);
+  const showProject = on("showProject") && data.lines.some((line) => line.project);
+  const showUnit = on("showUnit") && data.lines.some((line) => line.unit);
+  const showNotes = on("showLineNotes");
+  const showLineFields = on("showLineCustomFields");
+  const cols: { label: string; align: "left" | "right" | "center"; width?: string; cell: (line: LineRow, index: number) => string }[] = [
+    ...(on("numbered") ? [{ label: "#", align: "center" as const, width: "28px", cell: (_l: unknown, index: number) => String(index + 1) }] : []),
     {
       label: settings.customDescriptionLabel || "Description",
       align: "left",
-      cell: (line) => `${lines(line.description)}${line.note ? `<div class="l-muted">${lines(line.note)}</div>` : ""}${(line.customFields ?? []).map((f) => `<div class="l-muted">${escapeHtml(f.name)}: ${escapeHtml(f.value)}</div>`).join("")}`,
+      cell: (line) =>
+        `${lines(line.description)}${showNotes && line.note ? `<div class="l-muted">${lines(line.note)}</div>` : ""}${showLineFields ? (line.customFields ?? []).map((f) => `<div class="l-muted">${escapeHtml(f.name)}: ${escapeHtml(f.value)}</div>`).join("") : ""}`,
     },
-    { label: settings.customQuantityLabel || "Qty", align: "right", width: "60px", cell: (line) => escapeHtml(line.quantity) },
-    ...(bool(props.showUnit) && data.lines.some((line) => line.unit) ? [{ label: "Unit", align: "center" as const, width: "50px", cell: (line: DocumentTemplateData["lines"][number]) => escapeHtml(line.unit) }] : []),
-    { label: settings.customUnitPriceLabel || "Unit price", align: "right", width: "90px", cell: (line) => escapeHtml(line.unitPrice) },
-    ...(showDiscount ? [{ label: settings.customDiscountLabel || "Discount", align: "right" as const, width: "70px", cell: (line: DocumentTemplateData["lines"][number]) => escapeHtml(line.discount) }] : []),
-    ...(showTax ? [{ label: settings.customTaxLabel || "Tax", align: "right" as const, width: "80px", cell: (line: DocumentTemplateData["lines"][number]) => escapeHtml(line.tax) }] : []),
-    { label: settings.customAmountLabel || "Amount", align: "right", width: "100px", cell: (line) => escapeHtml(line.amount) },
+    ...(on("showQuantity") ? [{ label: settings.customQuantityLabel || "Qty", align: "right" as const, width: "60px", cell: (line: LineRow) => escapeHtml(line.quantity) }] : []),
+    ...(showProject ? [{ label: "Project", align: "left" as const, width: "90px", cell: (line: LineRow) => escapeHtml(line.project) }] : []),
+    ...(showUnit ? [{ label: "Unit", align: "center" as const, width: "50px", cell: (line: LineRow) => escapeHtml(line.unit) }] : []),
+    ...(on("showUnitPrice") ? [{ label: settings.customUnitPriceLabel || "Unit price", align: "right" as const, width: "90px", cell: (line: LineRow) => escapeHtml(line.unitPrice) }] : []),
+    ...(showDiscount ? [{ label: settings.customDiscountLabel || "Discount", align: "right" as const, width: "70px", cell: (line: LineRow) => escapeHtml(line.discount) }] : []),
+    // The tax code with its rate ("UAE VAT 5%") on one line.
+    ...(showTax ? [{ label: settings.customTaxLabel || "Tax", align: "right" as const, width: "80px", cell: (line: LineRow) => `<span style="white-space:nowrap">${escapeHtml(line.tax)}</span>` }] : []),
+    ...(on("showAmount") ? [{ label: settings.customAmountLabel || "Amount", align: "right" as const, width: "100px", cell: (line: LineRow) => escapeHtml(line.amount) }] : []),
   ];
   const headRow = cols
     .map((col) => `<th style="background:${style.head};color:${style.headText};text-align:${col.align}${col.width ? `;width:${col.width}` : ""}">${escapeHtml(col.label)}</th>`)
@@ -232,12 +311,12 @@ const lineItems: BlockRenderer = (props, ctx) => {
   const body = data.lines
     .map((line, index) => `<tr${style.zebra && index % 2 ? ' class="l-zebra"' : ""}>${cols.map((col) => `<td style="text-align:${col.align}">${col.cell(line, index)}</td>`).join("")}</tr>`)
     .join("");
-  // Totals inside the table, under the amount column (as on many printed tax invoices).
-  const foot = props.totalsInTable
-    ? `<tfoot>${totalRows(props, ctx)
-        .map(([label, value, strong]) => `<tr class="${strong ? "l-grand" : ""}"><td colspan="${cols.length - 1}" style="text-align:right;font-weight:${strong ? 700 : 600}">${escapeHtml(label)}</td><td style="text-align:right">${escapeHtml(value)}</td></tr>`)
-        .join("")}</tfoot>`
-    : "";
+  // Totals inside the table, under the last column (as on many printed tax invoices); a table of the description alone puts each label beside its value.
+  const totalRow = ([label, value, strong]: [string, string, boolean]) =>
+    cols.length > 1
+      ? `<tr class="${strong ? "l-grand" : ""}"><td colspan="${cols.length - 1}" style="text-align:right;font-weight:${strong ? 700 : 600}">${escapeHtml(label)}</td><td style="text-align:right">${escapeHtml(value)}</td></tr>`
+      : `<tr class="${strong ? "l-grand" : ""}"><td style="text-align:right"><span style="font-weight:${strong ? 700 : 600}">${escapeHtml(label)}</span>&nbsp;&nbsp;${escapeHtml(value)}</td></tr>`;
+  const foot = props.totalsInTable ? `<tfoot>${totalRows(props, ctx).map(totalRow).join("")}</tfoot>` : "";
   return `<table class="${tableClass(style.borders)}"><thead><tr>${headRow}</tr></thead><tbody>${body}</tbody>${foot}</table>`;
 };
 
@@ -258,21 +337,47 @@ function totalRows(props: Record<string, unknown>, ctx: LayoutContext): [string,
 
 function wordsBand(props: Record<string, unknown>, ctx: LayoutContext) {
   const color = accent(ctx);
-  return bool(props.showInWords) && ctx.data.totalInWords
+  return shownFlag("Totals", props, "showInWords") && ctx.data.totalInWords
     ? `<div class="l-words" style="background:${props.wordsStyle === "bar" ? color : "#f3f4f6"};color:${props.wordsStyle === "bar" ? "#fff" : "#111827"}">${escapeHtml(ctx.data.totalInWords)}</div>`
     : "";
 }
 
+/**
+ * Under the totals: the exchange rate with the base-currency totals and VAT (a UAE tax invoice in
+ * a foreign currency must show the VAT in AED and the rate, Executive Regulation Art. 59(1)(k)),
+ * and the reverse-charge statement (Art. 59(1)(l)).
+ */
+function totalsNotes(props: Record<string, unknown>, ctx: LayoutContext) {
+  const notes = [
+    shownFlag("Totals", props, "showForeign") && ctx.data.foreignDetail ? ctx.data.foreignDetail : "",
+    shownFlag("Totals", props, "showReverseCharge") && ctx.data.reverseChargeNote ? ctx.data.reverseChargeNote : "",
+  ].filter(Boolean);
+  return notes.map((note) => `<div class="l-total-note">${lines(note)}</div>`).join("");
+}
+
+/**
+ * A sales credit note's values (Executive Regulation Art. 60(1)(e)): the value on the tax invoice, the
+ * correct value, the difference and the VAT on the difference in AED. Always printed with the totals.
+ */
+function creditValues(props: Record<string, unknown>, ctx: LayoutContext) {
+  const rows = (ctx.data.creditNoteValues ?? []).filter((row) => row.value);
+  if (!rows.length) return "";
+  const width = !props.inTable && props.width === "full" ? "100%" : "50%";
+  return `<table class="l-totals l-credit-values" style="width:${width};margin-left:auto">${rows
+    .map((row) => `<tr><td>${escapeHtml(row.label)}</td><td style="text-align:right">${escapeHtml(row.value)}</td></tr>`)
+    .join("")}</table>`;
+}
+
 const totals: BlockRenderer = (props, ctx) => {
   const color = accent(ctx);
-  // Totals printed inside the line items table: only the amount in words is left here.
-  if (props.inTable) return wordsBand(props, ctx);
+  // Totals printed inside the line items table: only the amount in words, the credit note values and the notes are left here.
+  if (props.inTable) return `${wordsBand(props, ctx)}${creditValues(props, ctx)}${totalsNotes(props, ctx)}`;
   const rows = totalRows(props, ctx);
   const width = props.width === "full" ? "100%" : "50%";
   const table = `<table class="l-totals" style="width:${width};margin-left:auto">${rows
     .map(([label, value, strong]) => `<tr class="${strong ? "l-grand" : ""}" style="${strong ? `color:${color};border-top:1.5px solid ${color}` : ""}"><td>${escapeHtml(label)}</td><td style="text-align:right">${escapeHtml(value)}</td></tr>`)
     .join("")}</table>`;
-  return `${heading(str(props.title), "bar", color)}${table}${wordsBand(props, ctx)}`;
+  return `${heading(str(props.title), "bar", color)}${table}${wordsBand(props, ctx)}${creditValues(props, ctx)}${totalsNotes(props, ctx)}`;
 };
 
 function contentSectionHtml(section: ContentSection, props: Record<string, unknown>, ctx: LayoutContext) {
@@ -287,13 +392,13 @@ function contentSectionHtml(section: ContentSection, props: Record<string, unkno
   const widths = resolveColumnWidths(section);
   const total = section.totalRow ? tableTotalRow(section) : null;
   const head = `${section.numberRows ? `<th style="background:${style.head};color:${style.headText};width:${widths.numberColumn}%">#</th>` : ""}${section.columns
-    .map((col, i) => `<th style="background:${style.head};color:${style.headText};text-align:${col.align};width:${widths.columns[i]}%">${escapeHtml(col.label)}</th>`)
+    .map((col, i) => `<th style="background:${style.head};color:${style.headText};text-align:${align(col.align)};width:${widths.columns[i]}%">${escapeHtml(col.label)}</th>`)
     .join("")}`;
   const body = section.rows
-    .map((row, index) => `<tr${style.zebra && index % 2 ? ' class="l-zebra"' : ""}>${section.numberRows ? `<td style="text-align:center">${index + 1}</td>` : ""}${section.columns.map((col, i) => `<td style="text-align:${col.align}">${lines(row.cells[i])}</td>`).join("")}</tr>`)
+    .map((row, index) => `<tr${style.zebra && index % 2 ? ' class="l-zebra"' : ""}>${section.numberRows ? `<td style="text-align:center">${index + 1}</td>` : ""}${section.columns.map((col, i) => `<td style="text-align:${align(col.align)}">${lines(row.cells[i])}</td>`).join("")}</tr>`)
     .join("");
   const totalRow = total
-    ? `<tr class="l-grand">${section.numberRows ? `<td>${total.label === "number" ? "Total" : ""}</td>` : ""}${total.cells.map((cell, i) => `<td style="text-align:${section.columns[i]?.align ?? "left"}">${i === total.label ? "Total" : escapeHtml(cell)}</td>`).join("")}</tr>`
+    ? `<tr class="l-grand">${section.numberRows ? `<td>${total.label === "number" ? "Total" : ""}</td>` : ""}${total.cells.map((cell, i) => `<td style="text-align:${align(section.columns[i]?.align)}">${i === total.label ? "Total" : escapeHtml(cell)}</td>`).join("")}</tr>`
     : "";
   return `${title}<table class="${tableClass(style.borders)}"><thead><tr>${head}</tr></thead><tbody>${body}${totalRow}</tbody></table>`;
 }
@@ -302,7 +407,8 @@ const sections: BlockRenderer = (props, ctx) => {
   const placement = props.placement === "below" ? "below" : "above";
   const list = (ctx.data.contentSections ?? []).filter((section) => section.placement === placement);
   if (!list.length) return `<div class="l-empty">Sections ${placement} the lines (none on this document)</div>`;
-  return list.map((section) => `<div class="l-section">${contentSectionHtml(section, props, ctx)}</div>`).join("");
+  // data-section: lets checks (and the e2e suite) find a section by its title.
+  return list.map((section) => `<div class="l-section" data-section="${escapeHtml(section.title ?? "")}">${contentSectionHtml(section, props, ctx)}</div>`).join("");
 };
 
 function termsHtml(section: DocumentTermsSection, props: Record<string, unknown>) {
@@ -319,7 +425,7 @@ const terms: BlockRenderer = (props, ctx) => {
   const heading = str(props.title).trim();
   if (!list.length && !ctx.data.terms) return `<div class="l-empty">Terms and conditions (none on this document)</div>`;
   const body = list.length ? list.map((section) => termsHtml(section, props)).join("") : `<div>${lines(ctx.data.terms)}</div>`;
-  return `${heading ? `<div class="l-terms-title">${escapeHtml(heading)}</div>` : ""}${body}`;
+  return `<div data-terms>${heading ? `<div class="l-terms-title">${escapeHtml(heading)}</div>` : ""}${body}</div>`;
 };
 
 const customFields: BlockRenderer = (props, ctx) => {
@@ -328,23 +434,36 @@ const customFields: BlockRenderer = (props, ctx) => {
   return labelRows(fields.map((field) => [field.name, field.value]), props.labelStyle);
 };
 
+/** The document's own notes. */
+const notes: BlockRenderer = (props, ctx) => {
+  const value = str(ctx.data.notes).trim();
+  if (!value) return `<div class="l-empty">Notes (none on this document)</div>`;
+  const title = typeof props.title === "string" ? props.title.trim() : "Notes";
+  return `${heading(title, props.headingStyle ?? "plain", safeColor(props.color, accent(ctx)))}<div>${lines(value)}</div>`;
+};
+
 const text: BlockRenderer = (props) => {
   const value = str(props.text);
   if (!value.trim()) return `<div class="l-empty">Text</div>`;
   const weight = props.bold ? "font-weight:700;" : "";
   const boxed = props.boxed ? "border:1px solid #d1d5db;border-radius:4px;padding:8px 10px;" : "";
-  return `<div style="text-align:${align(props.align)};${weight}${boxed}">${lines(value)}</div>`;
+  return `<div style="text-align:${textAlign(props.align)};${weight}${boxed}">${lines(value)}</div>`;
 };
 
 const signature: BlockRenderer = (props, ctx) => {
-  const image = safeImage(ctx.settings.signatureImageUrl);
+  // A customer's signature line prints without the company's signature image.
+  const image = shownFlag("Signature", props, "showImage") ? safeImage(ctx.settings.signatureImageUrl) : "";
   const label = str(props.label).trim() || ctx.settings.signatureLabel || "Authorized Signatory";
-  return `<div style="text-align:${align(props.align)}"><div style="height:56px">${image ? `<img src="${image}" alt="" style="max-height:56px">` : ""}</div><div style="display:inline-block;min-width:180px;border-top:1px solid #6b7280;padding-top:4px">${escapeHtml(label)}</div></div>`;
+  return `<div style="text-align:${textAlign(props.align)}"><div style="height:56px">${image ? `<img src="${image}" alt="" style="max-height:56px">` : ""}</div><div style="display:inline-block;min-width:180px;border-top:1px solid #6b7280;padding-top:4px">${escapeHtml(label)}</div></div>`;
 };
 
-const spacer: BlockRenderer = (props) => {
+const spacer: BlockRenderer = (props, ctx) => {
   const height = props.size === "small" ? 8 : props.size === "large" ? 32 : 16;
-  return props.line ? `<div style="height:${height / 2}px"></div><hr style="border:0;border-top:1px solid #d1d5db;margin:0"><div style="height:${height / 2}px"></div>` : `<div style="height:${height}px"></div>`;
+  if (!props.line) return `<div style="height:${height}px"></div>`;
+  // The line: grey by default, or the template colour / a colour of its own (a band under the header).
+  const color = props.lineColor === "accent" ? accent(ctx) : safeColor(props.lineColor, "#d1d5db");
+  const thickness = Math.min(Math.max(Math.round(Number(props.thickness) || 1), 1), 12);
+  return `<div style="height:${height / 2}px"></div><hr style="border:0;border-top:${thickness}px solid ${color};margin:0"><div style="height:${height / 2}px"></div>`;
 };
 
 export const LAYOUT_BLOCKS: Record<string, BlockRenderer> = {
@@ -361,6 +480,7 @@ export const LAYOUT_BLOCKS: Record<string, BlockRenderer> = {
   Terms: terms,
   BankDetails: bankDetails,
   CustomFields: customFields,
+  Notes: notes,
   Text: text,
   Signature: signature,
   Spacer: spacer,
@@ -380,37 +500,46 @@ export const COLUMN_SLOTS = ["column1", "column2", "column3"] as const;
 /** Row blocks (columns side by side); named variants show their name in the editor's outline. */
 export const ROW_TYPES = new Set(["Columns", "HeaderRow", "DetailsRow", "FooterRow"]);
 
-/** Draws one block (Columns recursively); unknown types draw nothing. */
-export function renderBlockHtml(item: LayoutItem, ctx: LayoutContext): string {
+/** Draws one block (Columns recursively, to a limited depth); unknown types, unusable and hidden items draw nothing. */
+export function renderBlockHtml(item: LayoutItem, ctx: LayoutContext, depth = 0): string {
+  if (!item || typeof item !== "object" || typeof item.type !== "string") return "";
+  // A hidden block stays where it is (in its zone or column) but does not print.
+  if (item.props && typeof item.props === "object" && item.props.hidden === true) return "";
   if (ROW_TYPES.has(item.type)) {
+    if (depth >= MAX_NESTING) return "";
     const props = item.props ?? {};
     const widths = columnWidths(props);
     const gap = props.gap === "none" ? 0 : props.gap === "large" ? 24 : 12;
     const valign = props.verticalAlign === "center" ? "middle" : props.verticalAlign === "bottom" ? "bottom" : "top";
     const cells = widths
       .map((width, i) => {
-        const children = Array.isArray(props[COLUMN_SLOTS[i]]) ? (props[COLUMN_SLOTS[i]] as LayoutItem[]) : [];
-        return `<td style="width:${width}%;vertical-align:${valign};padding:0 ${i < widths.length - 1 ? gap / 2 : 0}px 0 ${i > 0 ? gap / 2 : 0}px">${children.map((child) => renderBlockHtml(child, ctx)).join("")}</td>`;
+        const children = layoutItems(props[COLUMN_SLOTS[i]]);
+        return `<td style="width:${width}%;vertical-align:${valign};padding:0 ${i < widths.length - 1 ? gap / 2 : 0}px 0 ${i > 0 ? gap / 2 : 0}px">${children.map((child) => renderBlockHtml(child, ctx, depth + 1)).join("")}</td>`;
       })
       .join("");
     return `<table class="l-columns"><tr>${cells}</tr></table>`;
   }
-  const renderer = LAYOUT_BLOCKS[item.type];
-  return renderer ? `<div class="l-block">${renderer(item.props ?? {}, ctx)}</div>` : "";
+  const renderer = Object.hasOwn(LAYOUT_BLOCKS, item.type) ? LAYOUT_BLOCKS[item.type] : undefined;
+  // Bank details print only on documents a customer pays from: elsewhere nothing, not even the block's space.
+  if (item.type === "BankDetails" && ctx.print && !ctx.variant.showBank) return "";
+  return renderer ? `<div class="l-block">${renderer(item.props && typeof item.props === "object" ? item.props : {}, ctx)}</div>` : "";
 }
 
-/** Shared stylesheet of the blocks (editor canvas and PDF). */
+/** Shared stylesheet of the blocks (editor canvas, paper view and PDF). */
 export function layoutCss(settings: TemplateSettings) {
-  const font = { Inter: "Inter", Roboto: "Roboto", "Open Sans": "'Open Sans'", Lato: "Lato" }[settings.fontName] ?? "Inter";
   const size = settings.fontSize === "small" ? 9.5 : settings.fontSize === "large" ? 11.5 : 10.5;
+  // The font files: /fonts/pdf/… in the browser; the PDF renderer embeds them (html-templates/render.ts).
   return `
-.l-page{font-family:${font},Arial,Helvetica,sans-serif;font-size:${size}pt;color:#111827;line-height:1.4}
+${fontFaceCss(settings.fontName)}
+.l-page{font-family:${fontFamilyCss(settings.fontName)};font-size:${size}pt;color:#111827;line-height:1.4}
 .l-page *{box-sizing:border-box}
+.l-page img{display:inline-block;vertical-align:middle;max-width:100%;height:auto}
 .l-block{margin:0 0 10px}
 .l-columns{width:100%;border-collapse:collapse;margin:0 0 4px}
 .l-columns>tbody>tr>td,.l-columns>tr>td{padding-top:0;padding-bottom:0}
 .l-title{font-weight:700;letter-spacing:.02em}
 .l-company{font-weight:700;font-size:1.25em;margin-bottom:2px}
+.l-tagline{font-style:italic;margin-bottom:2px}
 .l-muted{color:#4b5563}
 .l-strong{font-weight:700;margin-bottom:2px}
 .l-label{color:#374151;font-weight:600;white-space:nowrap;padding-right:4px}
@@ -429,6 +558,8 @@ export function layoutCss(settings: TemplateSettings) {
 .l-table thead{display:table-header-group}.l-table tr{page-break-inside:avoid}
 .l-totals{border-collapse:collapse}.l-totals td{padding:3px 6px}.l-grand td{font-weight:700;font-size:1.08em;padding-top:5px}
 .l-words{margin-top:6px;padding:4px 8px;font-weight:600;text-align:center}
+.l-credit-values{margin-top:6px;border-top:1px solid #d1d5db}
+.l-total-note{margin-top:4px;font-size:.85em;color:#4b5563;text-align:right}
 .l-section{margin-bottom:10px}
 .l-terms-title{font-weight:700;text-align:center;text-decoration:underline;margin-bottom:6px}
 .l-rich p{margin:0 0 3px}.l-list{margin:0 0 3px}.l-li{display:flex;gap:6px}.l-marker{flex:none;min-width:12px}
@@ -437,61 +568,193 @@ export function layoutCss(settings: TemplateSettings) {
 `;
 }
 
-/** A complete HTML document for Chromium to print (margins come from page.pdf). */
-export function renderLayoutDocument(layout: LayoutData, ctx: LayoutContext, options: { forPrint?: boolean; pagePadding?: boolean } = {}): string {
-  const body = (layout.content ?? []).map((item) => renderBlockHtml(item, ctx)).join("");
-  const pt = (value: number | undefined) => `${value ?? 40}pt`;
-  // On screen the page margins are padding; in the PDF Chromium applies them.
-  const padding = options.pagePadding ? `padding:${pt(ctx.settings.marginTop)} ${pt(ctx.settings.marginRight)} ${pt(ctx.settings.marginBottom)} ${pt(ctx.settings.marginLeft)};` : "";
-  // Trial accounts: TRIAL across the page (Designer and Blocks designs alike).
-  const watermark = ctx.data.trial ? watermarkOverlayHtml(documentWatermark(ctx.data.status, undefined, true)!) : "";
-  return `<!doctype html><html><head><meta charset="utf-8"><style>${layoutCss(ctx.settings)}</style></head><body style="margin:0;background:#fff"><div class="l-page${options.forPrint === false ? "" : " l-print"}" style="${padding}">${body}</div>${watermark}</body></html>`;
+// ---------------------------------------------------------------------------
+// The page: margins, letterhead (header/footer images, background, pre-printed paper), page numbers, watermark
+
+type FrameImage = { src: string; heightPt: number };
+
+const round = (value: number) => Math.round(value * 100) / 100;
+
+/** A full-width header or footer image with its printed height; null when it is missing or unreadable. */
+function frameImage(value: unknown): FrameImage | null {
+  const src = safeImage(value);
+  const size = src ? imageSize(value) : null;
+  if (!src || !size) return null;
+  return { src, heightPt: Math.min(round((A4_WIDTH_PT * size.height) / size.width), MAX_FRAME_IMAGE_PT) };
 }
 
-/** Parses a stored layout; anything unusable becomes the starting layout. */
+const margin = (value: unknown, max: number) => (typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), max) : 40);
+
+/** What the page draws around the blocks, worked out once from the settings. */
+export function pageFrame(settings: TemplateSettings) {
+  const mode = settings.letterheadMode ?? "digital";
+  let header = mode === "images" ? frameImage(settings.headerImageUrl) : null;
+  let footer = mode === "images" ? frameImage(settings.footerImageUrl) : null;
+  const background = mode === "background" && frameImage(settings.letterheadBackgroundUrl) ? safeImage(settings.letterheadBackgroundUrl) : "";
+  const pageNumbers = settings.showPageNumbers === true;
+  const repeat = settings.imagesRepeat === "first-last" ? "first-last" : "every-page";
+  // Overlap: the images sit behind the text, which starts at the margins.
+  const overlap = settings.imagesSpace === "overlap";
+  let top = margin(settings.marginTop, 300);
+  let bottom = margin(settings.marginBottom, 300);
+  const left = margin(settings.marginLeft, 150);
+  const right = margin(settings.marginRight, 150);
+  // Margins and images never leave less than MIN_CONTENT_PT of a page for the document.
+  const room = A4_HEIGHT_PT - (pageNumbers ? PAGE_NUMBER_STRIP_PT : 0) - MIN_CONTENT_PT;
+  const used = top + bottom + (overlap ? 0 : (header?.heightPt ?? 0) + (footer?.heightPt ?? 0));
+  if (used > room) {
+    const scale = room / used;
+    top = round(top * scale);
+    bottom = round(bottom * scale);
+    if (header) header = { ...header, heightPt: round(header.heightPt * scale) };
+    if (footer) footer = { ...footer, heightPt: round(footer.heightPt * scale) };
+  }
+  /** The page height kept clear of each image (0 when text may run over it). */
+  const headerSpace = overlap ? 0 : (header?.heightPt ?? 0);
+  const footerSpace = overlap ? 0 : (footer?.heightPt ?? 0);
+  return { mode, header, footer, background, pageNumbers, repeat, overlap, headerSpace, footerSpace, top, bottom, left, right } as const;
+}
+
+const imageCss = "display:block;width:100%;height:100%;object-fit:contain";
+
+/**
+ * A complete HTML document for one document on one template.
+ *
+ * Printed (default): A4 pages with no printer margins (`@page{margin:0}`,
+ * page.pdf with preferCSSPageSize); the template margins are the padding of
+ * `.l-frame`, cloned onto every page. Header/footer images on every page are
+ * fixed (Chromium repeats fixed elements on each page); "first page header,
+ * last page footer" puts the header in the flow and the footer on the last
+ * page (see placeLastPageFooter). A background image is the page's own background.
+ *
+ * On screen (`pagePadding`): one A4-wide sheet, at least one page tall, with
+ * the header image at the top, the footer image at the bottom and the
+ * background repeated every page height.
+ */
+export function renderLayoutDocument(layout: LayoutData, ctx: LayoutContext, options: { forPrint?: boolean; pagePadding?: boolean } = {}): string {
+  const printed = options.forPrint === false ? ctx : { ...ctx, print: true };
+  const body = layoutItems(layout?.content).map((item) => renderBlockHtml(item, printed)).join("");
+  const frame = pageFrame(ctx.settings);
+  const { header, footer } = frame;
+  const pageClass = `l-page${options.forPrint === false ? "" : " l-print"}`;
+  // Draft, void, superseded… or the template's own watermark text; a trial account's always says TRIAL.
+  const watermarkText = documentWatermark(ctx.data.status, ctx.settings.watermarkText, ctx.data.trial);
+  // In the template's own font (embedded in the PDF), not a system fallback.
+  const watermark = watermarkText ? watermarkOverlayHtml(watermarkText, fontFamilyCss(ctx.settings.fontName)) : "";
+  const head = (css: string) => `<!doctype html><html><head><meta charset="utf-8"><style>${layoutCss(ctx.settings)}${css}</style></head>`;
+  const image = (item: FrameImage) => `<img src="${item.src}" alt="" style="${imageCss}">`;
+
+  if (options.pagePadding) {
+    const css = `
+html,body{margin:0;background:#fff}
+.l-sheet{position:relative;min-height:297mm;box-sizing:border-box${frame.background ? `;background:url("${frame.background}") center top/100% 297mm repeat-y` : ""}}
+.l-sheet-head{height:${header?.heightPt ?? 0}pt${frame.overlap ? ";position:absolute;top:0;left:0;right:0" : ""}}
+.l-sheet-foot{position:absolute;left:0;right:0;bottom:0;height:${footer?.heightPt ?? 0}pt}
+.l-sheet>.l-page{position:relative;z-index:1}`;
+    const padding = `padding:${frame.top}pt ${frame.right}pt ${round(frame.bottom + frame.footerSpace)}pt ${frame.left}pt`;
+    return `${head(css)}<body><div class="l-sheet">${header ? `<div class="l-sheet-head">${image(header)}</div>` : ""}<div class="${pageClass}" style="${padding}">${body}</div>${footer ? `<div class="l-sheet-foot">${image(footer)}</div>` : ""}</div>${watermark}</body></html>`;
+  }
+
+  const everyPage = frame.repeat === "every-page";
+  const padTop = round(frame.top + (everyPage ? frame.headerSpace : 0));
+  const padBottom = round(frame.bottom + (everyPage ? frame.footerSpace : 0));
+  const font = fontFamilyCss(ctx.settings.fontName);
+  const pageRule = [
+    "size:A4",
+    frame.pageNumbers ? `margin:0 0 ${PAGE_NUMBER_STRIP_PT}pt 0` : "margin:0",
+    frame.background ? `background:url("${frame.background}") 0 0/100% 100% no-repeat` : "",
+  ].filter(Boolean).join(";");
+  const pageNumbers = frame.pageNumbers
+    ? `@bottom-right{content:"Page " counter(page) " of " counter(pages);font:7.5pt ${font};color:#6b7280;padding-right:${frame.right}pt;vertical-align:top}`
+    : "";
+  const css = `
+@page{${pageRule};${pageNumbers}}
+html,body{margin:0;background:transparent}
+.l-frame{position:relative;z-index:1;padding:${padTop}pt ${frame.right}pt ${padBottom}pt ${frame.left}pt;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.l-fixed-head{position:fixed;top:0;left:0;right:0;height:${header?.heightPt ?? 0}pt}
+.l-fixed-foot{position:fixed;bottom:0;left:0;right:0;height:${footer?.heightPt ?? 0}pt}
+.l-first-head{height:${header?.heightPt ?? 0}pt;margin:-${frame.top}pt -${frame.right}pt ${frame.top}pt -${frame.left}pt}
+.l-first-head-behind{position:absolute;top:0;left:0;right:0;z-index:0;height:${header?.heightPt ?? 0}pt}
+.l-last-spacer{height:${frame.footerSpace}pt}
+.l-last-foot{position:absolute;left:0;right:0;height:${footer?.heightPt ?? 0}pt${frame.overlap ? ";z-index:-1" : ""}}`;
+
+  const fixed = everyPage
+    ? `${header ? `<div class="l-fixed-head">${image(header)}</div>` : ""}${footer ? `<div class="l-fixed-foot">${image(footer)}</div>` : ""}`
+    : "";
+  const firstHead = !everyPage && header && !frame.overlap ? `<div class="l-first-head">${image(header)}</div>` : "";
+  // Overlap: page 1's header image sits behind the text, at the top of the first page.
+  const firstHeadBehind = !everyPage && header && frame.overlap ? `<div class="l-first-head-behind">${image(header)}</div>` : "";
+  // The last-page footer: a spacer of its height ends the document, so nothing ever runs under it.
+  const lastFoot = !everyPage && footer
+    ? `<div class="l-last-spacer"></div><div class="l-last-foot" data-last-page-footer="${footer.heightPt}" style="${LAST_PAGE_FOOTER}">${image(footer)}</div>`
+    : "";
+  return `${head(css)}<body${frame.pageNumbers ? " data-page-numbers" : ""}>${fixed}${firstHeadBehind}<div class="l-frame">${firstHead}<div class="${pageClass}">${body}</div>${lastFoot}</div>${watermark}</body></html>`;
+}
+
+/** Parses a stored layout (unusable items dropped); anything unusable becomes the starting layout. */
 export function parseLayout(value: unknown): LayoutData {
-  if (value && typeof value === "object" && Array.isArray((value as LayoutData).content)) return value as LayoutData;
+  if (value && typeof value === "object" && Array.isArray((value as LayoutData).content)) {
+    const layout = value as LayoutData;
+    const content = layoutItems(layout.content);
+    return content.length === layout.content.length && content.every((item, index) => item === layout.content[index]) ? layout : { ...layout, content };
+  }
   return STARTING_LAYOUT;
 }
 
 let idCounter = 0;
-/** A block with a fresh id (Puck needs one per block). */
-export const block = (type: string, props: Record<string, unknown> = {}): LayoutItem => ({ type, props: { id: `${type}-${++idCounter}`, ...props } });
+/**
+ * A block. `id`: its id when it is stored (derived from its part's id, so it
+ * never collides across sessions); without one it gets a passing id, good
+ * only for drawing (expanded parts).
+ */
+export const block = (type: string, props: Record<string, unknown> = {}, id?: string): LayoutItem => ({ type, props: { id: id ?? `${type}-${++idCounter}`, ...props } });
 
-/** The layout a new "Blocks (beta)" template starts from: logo | title | details, party boxes, lines, totals, terms. */
+/** A page of plain blocks (logo | title | details, party boxes, lines, totals, terms): what an unusable stored page prints as. */
 export const STARTING_LAYOUT: LayoutData = {
   root: { props: {} },
   content: [
-    block("HeaderRow", {
-      columns: 3,
-      split: "equal",
-      gap: "medium",
-      verticalAlign: "top",
-      column1: [block("Logo", { size: "medium", align: "left" }), block("CompanyDetails", { showName: true, showAddress: true, showContact: true, showTrn: true, align: "left" })],
-      column2: [block("DocumentTitle", { align: "center", size: "medium", color: "accent" })],
-      column3: [block("DocumentDetails", { align: "right", labelStyle: "table", numberLabel: "Number", dateLabel: "Date", revisedLabel: "Revised", dueLabel: "Due date" })],
-    }),
-    block("DetailsRow", {
-      columns: 2,
-      split: "equal",
-      gap: "medium",
-      verticalAlign: "top",
-      column1: [block("Party", { headingStyle: "bar", box: "border", labelStyle: "table", showAddress: true, showEmail: true, showPhone: true, showTrn: true })],
-      column2: [block("CustomFields", { labelStyle: "table" })],
-    }),
-    block("Subject", { style: "bar" }),
-    block("Sections", { placement: "above", borders: "grid", headingStyle: "bar" }),
-    block("LineItems", { borders: "grid", numbered: true, showUnit: true, zebra: false }),
-    block("Totals", { width: "half", showInWords: true, wordsStyle: "bar" }),
-    block("Sections", { placement: "below", borders: "grid", headingStyle: "bar" }),
-    block("Terms", { title: "TERMS & CONDITIONS", headingStyle: "bar" }),
-    block("FooterRow", {
-      columns: 2,
-      split: "equal",
-      gap: "medium",
-      verticalAlign: "bottom",
-      column1: [block("Text", { text: "", align: "left" })],
-      column2: [block("Signature", { align: "right" })],
-    }),
+    block(
+      "HeaderRow",
+      {
+        columns: 3,
+        split: "equal",
+        gap: "medium",
+        verticalAlign: "top",
+        column1: [block("Logo", { size: "medium", align: "left" }, "start-logo"), block("CompanyDetails", { showName: true, showAddress: true, showContact: true, showTrn: true, align: "left" }, "start-company")],
+        column2: [block("DocumentTitle", { align: "center", size: "medium", color: "accent" }, "start-title")],
+        column3: [block("DocumentDetails", { align: "right", labelStyle: "table", numberLabel: "Number", dateLabel: "Date", revisedLabel: "Revised", dueLabel: "Due date" }, "start-details")],
+      },
+      "start-header",
+    ),
+    block(
+      "DetailsRow",
+      {
+        columns: 2,
+        split: "equal",
+        gap: "medium",
+        verticalAlign: "top",
+        column1: [block("Party", { headingStyle: "bar", box: "border", labelStyle: "table", showAddress: true, showEmail: true, showPhone: true, showTrn: true }, "start-party")],
+        column2: [block("CustomFields", { labelStyle: "table" }, "start-fields")],
+      },
+      "start-parties",
+    ),
+    block("Subject", { style: "bar" }, "start-subject"),
+    block("Sections", { placement: "above", borders: "grid", headingStyle: "bar" }, "start-sections-above"),
+    block("LineItems", { borders: "grid", numbered: true, showUnit: true, zebra: false }, "start-lines"),
+    block("Totals", { width: "half", showInWords: true, wordsStyle: "bar" }, "start-totals"),
+    block("Sections", { placement: "below", borders: "grid", headingStyle: "bar" }, "start-sections-below"),
+    block("Terms", { title: "TERMS & CONDITIONS", headingStyle: "bar" }, "start-terms"),
+    block(
+      "FooterRow",
+      {
+        columns: 2,
+        split: "equal",
+        gap: "medium",
+        verticalAlign: "bottom",
+        column1: [block("Text", { text: "", align: "left" }, "start-footer-text")],
+        column2: [block("Signature", { align: "right" }, "start-signature")],
+      },
+      "start-footer",
+    ),
   ],
 };

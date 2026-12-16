@@ -22,11 +22,11 @@ function escapeHtml(value: string) {
 }
 
 /**
- * A watermark layer for HTML that Chromium prints (Designer, Blocks and custom
+ * A watermark layer for HTML that Chromium prints (template pages and custom
  * HTML designs). `position: fixed` repeats it on every printed page.
  */
-export function watermarkOverlayHtml(text: string) {
-  return `<div data-watermark aria-hidden="true" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:2147483647"><div style="transform:rotate(-32deg);font:900 88px/1.1 Helvetica,Arial,sans-serif;letter-spacing:.08em;color:#71717a;opacity:.12;white-space:pre-line;text-align:center">${escapeHtml(text)}</div></div>`;
+export function watermarkOverlayHtml(text: string, fontFamily = "Helvetica,Arial,sans-serif") {
+  return `<div data-watermark aria-hidden="true" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:2147483647"><div style="transform:rotate(-32deg);font:700 88px/1.1 ${fontFamily.replace(/[<>"]/g, "")};letter-spacing:.08em;color:#71717a;opacity:.12;white-space:pre-line;text-align:center">${escapeHtml(text)}</div></div>`;
 }
 
 /** `html` with the watermark layer added at the end of its body (or appended). */

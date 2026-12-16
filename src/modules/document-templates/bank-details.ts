@@ -3,9 +3,10 @@ import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { formatIban } from "@/modules/banking/iban";
 import type { PrintedBankDetails } from "./types";
+import { typesThatPrint } from "./document-capabilities";
 
 /** Documents a customer pays from: they print where to pay. */
-const BANK_DETAIL_TYPES = new Set(["sales-invoice", "sales-quote", "sales-order", "sales-proforma"]);
+const BANK_DETAIL_TYPES = new Set(typesThatPrint("bankAccount"));
 
 type BankRow = { bank_name: string | null; account_number_masked: string | null; iban: string | null; swift_bic: string | null };
 

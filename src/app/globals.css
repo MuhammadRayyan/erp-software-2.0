@@ -413,6 +413,13 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 .erp-reveal { animation: erp-reveal 150ms ease-out; }
 
+/* View transitions (an occasional whole-page change, e.g. picking a PDF starting design):
+   a short cross-fade. The global reduced-motion rule does not reach these pseudo-elements. */
+::view-transition-group(root) { animation-duration: 180ms; animation-timing-function: cubic-bezier(0.2, 0, 0.38, 0.9); }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
 /* Toasts: neutral surface; the icon carries the status. On arrival they grow
    out of the corner slightly (the `scale` property composes with the transform
    sonner animates, so its slide and stacking are untouched). */

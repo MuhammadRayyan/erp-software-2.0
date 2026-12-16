@@ -164,8 +164,10 @@ test("Pillar 1: line-level custom fields in Document Grid & PDF filter", async (
   const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
 
   // Printed preview filters out showOnPdf=false while keeping showOnPdf=true
-  await expect(page.getByText("SN-E2E-777")).toBeVisible();
-  await expect(page.getByText("SECRET-MARGIN-99")).toHaveCount(0);
+  // (the paper view is the PDF's own HTML in a frame)
+  const paper = page.frameLocator("iframe[title='Document']").locator("body");
+  await expect(paper.getByText("SN-E2E-777")).toBeVisible();
+  await expect(paper.getByText("SECRET-MARGIN-99")).toHaveCount(0);
 
   // Both values are persisted in DB for internal line tracking
   const lineIdRow = query<{ id: string }>("SELECT id FROM sales_invoice_lines WHERE invoice_id = ? LIMIT 1", invoiceId);

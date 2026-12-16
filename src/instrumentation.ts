@@ -8,6 +8,9 @@ export async function register() {
     getTrustedOrigins();
     await import("./sentry.server.config");
 
+    // PDFs print through Chromium; load its driver now rather than during the first PDF request.
+    void import("@/modules/document-templates/html-templates/browser-pool").then((pool) => pool.preloadHtmlPdfRenderer()).catch(() => undefined);
+
     const { cleanStaleScratch } = await import("@/core/db/paths");
     cleanStaleScratch();
     const { startMemoryMonitor } = await import("@/core/memory-monitor");

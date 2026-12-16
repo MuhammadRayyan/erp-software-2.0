@@ -284,3 +284,13 @@ export function getHtmlPdfPoolStats() {
     launchCount: state.launchCount,
   };
 }
+
+/**
+ * Loads puppeteer-core ahead of the first PDF. Loading it takes ~200 ms of
+ * main-thread time, which would otherwise stall the first PDF request (and
+ * batch PDFs, whose HTML pages print on the main thread). Called at server
+ * start-up from instrumentation.ts; it does not start a browser.
+ */
+export async function preloadHtmlPdfRenderer(): Promise<void> {
+  await import("puppeteer-core");
+}

@@ -1,3 +1,4 @@
+import { DOCUMENT_CAPABILITIES, canPrint } from "./document-capabilities";
 import { isTrialBusiness } from "@/core/permissions/account-state";
 import { printedBankDetails } from "./bank-details";
 import { parseContentSections, parseDocumentTermsSections, printableContentSections, printableTermsSections, termsSectionsToPlainText, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
@@ -5,7 +6,7 @@ import { documentDiscountSummary, lineDocumentDiscountGross } from "@/modules/ac
 import { getBusinessDb } from "@/core/db/business";
 import { formatDate, formatMajorMoney, formatMoney, getCurrencyMinorUnit } from "@/core/format";
 import { amountInWords } from "@/lib/amount-in-words";
-import { quantityMicrosToInput } from "@/modules/accounting/calculations/money";
+import { quantityMicrosToInput, rateBasisPointsToPercent } from "@/modules/accounting/calculations/money";
 import { formatPartyAddress } from "@/modules/shared/party-identity";
 import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
 import { getPurchaseOrder } from "@/modules/purchase-orders/purchase-order-service";
@@ -31,7 +32,7 @@ import { averageUnitCostMicros, formatUnitCostMicros } from "@/modules/inventory
 import { getCustomFieldPairsForEntity, getLineCustomFieldPairsByLineId } from "@/modules/custom-fields/custom-field-service";
 import { HEADER_CUSTOM_FIELD_ENTITY } from "@/modules/documents/document-extras-input";
 import { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
-import { getDocumentTemplateOptions, getDocumentTemplateSettings } from "./template-service";
+import { getDocumentFieldOverrides, getDocumentTemplateOptions, getDocumentTemplateSettings } from "./template-service";
 import type { DocumentTemplatePickerData } from "./components/document-template-picker";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { type TemplateSettings } from "./template-settings";
@@ -92,6 +93,27 @@ function settlementRows(input: {
   ];
 }
 
+type PrintedTaxCode = { name: string; rate_basis_points: number; vat_category: string | null };
+
+/**
+ * What a line's tax column prints: the tax code with its rate, as a UAE tax
+ * invoice must show the rate of tax per line (Executive Regulation Art.
+ * 59(1)(h)). The rate is added when the code's name does not already say it
+ * ("Standard" → "Standard 5%", "VAT 5%" stays); exempt supplies say "Exempt".
+ */
+export function lineTaxLabel(code: PrintedTaxCode): string {
+  const name = code.name.trim();
+  const rate = code.vat_category === "exempt" ? "Exempt" : code.vat_category === "out_of_scope" ? "Out of scope" : `${rateBasisPointsToPercent(code.rate_basis_points)}%`;
+  const said = rate.endsWith("%")
+    ? new RegExp(`(^|[^\\d.])${rate.replace(".", "\\.")}`).test(name)
+    : name.toLowerCase().includes(rate.toLowerCase());
+  if (!name) return rate;
+  return said ? name : `${name} ${rate}`;
+}
+
+/** The reverse-charge statement on a tax invoice (see where it is set for the source). */
+export const REVERSE_CHARGE_NOTE = "Reverse charge: the recipient is required to account for the VAT on this supply under Article 48 of Federal Decree-Law No. 8 of 2017 on Value Added Tax.";
+
 export function buildDocumentTemplateData(
   businessId: string,
   userId: string,
@@ -115,7 +137,11 @@ export function buildDocumentTemplateData(
   let contentSections: ContentSection[] = [];
   let termsSections: DocumentTermsSection[] = [];
   let dateLabel = "";
+  // The second date line: what it is ("Due date", "Valid until"…) and its value.
   let dueLabel: string | undefined = undefined;
+  let dueValue: string | undefined = undefined;
+  // Sales invoices and credit notes: the lines' tax codes, to print the reverse-charge statement.
+  let salesTaxCodeIds: (string | null | undefined)[] = [];
   let foreignDetail: string | undefined = undefined;
   let status: string | undefined = undefined;
   let subtotalMinor = 0;
@@ -129,6 +155,20 @@ export function buildDocumentTemplateData(
   let wordsMinor: number | null = null;
   // Unit codes for line units (unit_id on every document line table).
   const unitCodes = new Map((getBusinessDb(businessId, userId).sqlite.prepare("SELECT id, code FROM units_of_measure").all() as { id: string; code: string }[]).map((unit) => [unit.id, unit.code]));
+  // Tax codes, for the tax column (name with its rate).
+  const taxCodes = new Map((getBusinessDb(businessId, userId).sqlite.prepare("SELECT id, name, rate_basis_points, vat_category FROM tax_codes").all() as (PrintedTaxCode & { id: string })[]).map((code) => [code.id, code]));
+  const taxOf = (line: unknown) => {
+    const record = line as { taxCodeId?: string | null; tax_code_id?: string | null; taxCode?: { id?: string; name?: string } | null };
+    const code = taxCodes.get(record.taxCodeId ?? record.tax_code_id ?? record.taxCode?.id ?? "");
+    if (code) return lineTaxLabel(code);
+    // A line that carries only its tax code's name still prints it.
+    return record.taxCode?.name || undefined;
+  };
+  // Sales invoices and credit notes: the date of supply when it is not the issue date (Art. 59(1)(f)).
+  let supplyDate: string | undefined = undefined;
+  // Sales credit notes: the values Art. 60(1)(e) asks for (worked out once the title is known).
+  let creditNoteValues: DocumentTemplateData["creditNoteValues"];
+  let creditBasis: { note: NonNullable<ReturnType<typeof getCreditNote>>["note"]; invoice: NonNullable<ReturnType<typeof getCreditNote>>["invoice"]; foreign: boolean } | null = null;
   const unitCodeOf = (line: unknown) => {
     const record = line as { unitId?: string | null; unit_id?: string | null };
     const unitId = record.unitId ?? record.unit_id;
@@ -186,7 +226,9 @@ export function buildDocumentTemplateData(
     docTerms = record.invoice.terms || undefined;
     docSubject = record.invoice.subject || undefined;
     dateLabel = formatDate(record.invoice.invoiceDate);
-    dueLabel = `Due: ${formatDate(record.invoice.dueDate)}`;
+    if (record.invoice.taxDate && record.invoice.taxDate !== record.invoice.invoiceDate) supplyDate = formatDate(record.invoice.taxDate);
+    dueLabel = "Due date";
+    dueValue = formatDate(record.invoice.dueDate);
     addReference("PO no.", record.invoice.reference);
     addReference("Order no.", record.linkedOrder?.order_number);
     if (currency !== baseCurrency) {
@@ -197,6 +239,7 @@ export function buildDocumentTemplateData(
     ({ contentSections, termsSections } = printableDocumentSections(record.invoice));
     taxMinor = record.invoice.taxMinor;
     totalMinor = record.invoice.totalMinor;
+    salesTaxCodeIds = record.lines.map((line) => line.taxCodeId);
     const lineCfMap = getLineCustomFieldPairsByLineId(businessId, userId, "sales_invoice_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description,
@@ -210,7 +253,7 @@ export function buildDocumentTemplateData(
           : (line as any).discountType === "fixed"
           ? formatMajorMoney((line as any).discountValue, currency)
           : undefined,
-      tax: line.taxCode ? `${line.taxCode.name}` : undefined,
+      tax: taxOf(line),
       project: line.project?.name,
       customFields: lineCfMap.get(line.id),
     }));
@@ -232,7 +275,8 @@ export function buildDocumentTemplateData(
     docNotes = (record.invoice as any).notes || undefined;
     docTerms = (record.invoice as any).terms || undefined;
     dateLabel = formatDate(record.invoice.invoiceDate);
-    dueLabel = `Due: ${formatDate(record.invoice.dueDate)}`;
+    dueLabel = "Due date";
+    dueValue = formatDate(record.invoice.dueDate);
     // The supplier's numbers and our order, under the dates.
     addReference("Supplier invoice no.", record.invoice.supplierInvoiceNumber);
     addReference("PO no.", record.order?.orderNumber);
@@ -258,7 +302,7 @@ export function buildDocumentTemplateData(
           : (line as any).discountType === "fixed"
           ? formatMajorMoney((line as any).discountValue, currency)
           : undefined,
-      tax: (line as any).taxCode ? `${(line as any).taxCode.name}` : undefined,
+      tax: taxOf(line),
       project: (line as any).project?.name,
       customFields: lineCfMap.get(line.id),
     }));
@@ -282,11 +326,13 @@ export function buildDocumentTemplateData(
     docNotes = (record.order as any).notes || undefined;
     docTerms = (record.order as any).terms || undefined;
     dateLabel = formatDate((record.order as any).date || (record.order as any).orderDate);
-    dueLabel = (record.order as any).expectedDate
-      ? `Expected Date: ${formatDate((record.order as any).expectedDate)}`
-      : (record.order as any).deliveryDate
-      ? `Delivery Date: ${formatDate((record.order as any).deliveryDate)}`
-      : undefined;
+    if ((record.order as any).expectedDate) {
+      dueLabel = "Expected date";
+      dueValue = formatDate((record.order as any).expectedDate);
+    } else if ((record.order as any).deliveryDate) {
+      dueLabel = "Delivery date";
+      dueValue = formatDate((record.order as any).deliveryDate);
+    }
     if (currency !== baseCurrency) {
       foreignDetail = `Rate: 1 ${currency} = ${record.order.exchangeRateToBase} ${baseCurrency} • Base Total: ${formatMoney(record.order.baseTotalMinor, baseCurrency)}`;
     }
@@ -308,7 +354,7 @@ export function buildDocumentTemplateData(
           : (line as any).discountType === "fixed"
           ? formatMajorMoney((line as any).discountValue, currency)
           : undefined,
-      tax: line.taxCode ? `${line.taxCode.name}` : undefined,
+      tax: taxOf(line),
       customFields: lineCfMap.get(line.id),
     }));
   } else if (documentType === "sales-credit-note") {
@@ -335,7 +381,9 @@ export function buildDocumentTemplateData(
     docNotes = (record.note as any).notes || undefined;
     docTerms = (record.note as any).terms || undefined;
     dateLabel = formatDate(record.note.date);
-    dueLabel = `Invoice: ${record.invoice.invoiceNumber} (${formatDate(record.invoice.invoiceDate)})`;
+    if (record.note.taxDate && record.note.taxDate !== record.note.date) supplyDate = formatDate(record.note.taxDate);
+    dueLabel = "Invoice";
+    dueValue = `${record.invoice.invoiceNumber} (${formatDate(record.invoice.invoiceDate)})`;
     if ((record.note as any).reason) { docSubject = String((record.note as any).reason); subjectLabel = "Reason"; }
     if (currency !== baseCurrency) {
       foreignDetail = `Original Rate: 1 ${currency} = ${record.note.exchangeRateToBase} ${baseCurrency} (${record.note.exchangeRateSource}, ${record.note.exchangeRateDate}) • Base Carrying Reduction: ${formatMoney(record.note.baseTotalMinor, baseCurrency)} • Base VAT: ${formatMoney(record.note.baseTaxMinor, baseCurrency)}`;
@@ -345,6 +393,9 @@ export function buildDocumentTemplateData(
     ({ contentSections, termsSections } = printableDocumentSections(record.note));
     taxMinor = record.note.taxMinor;
     totalMinor = record.note.totalMinor;
+    salesTaxCodeIds = record.lines.map((line) => line.taxCodeId);
+    // The values a tax credit note must show (Art. 60(1)(e)); printed below once the title is known.
+    creditBasis = { note: record.note, invoice: record.invoice, foreign: currency !== baseCurrency };
     const creditLineFields = getLineCustomFieldPairsByLineId(businessId, userId, "sales_credit_note_line", record.lines.map((l) => l.id), { forPdf: true });
     rows = record.lines.map((line) => ({
       description: line.description,
@@ -358,7 +409,7 @@ export function buildDocumentTemplateData(
           : (line as any).discountType === "fixed"
           ? formatMajorMoney((line as any).discountValue, currency)
           : undefined,
-      tax: line.taxCode ? `${line.taxCode.name}` : undefined,
+      tax: taxOf(line),
       project: line.project?.name,
       customFields: creditLineFields.get(line.id),
     }));
@@ -379,7 +430,10 @@ export function buildDocumentTemplateData(
     docNotes = (record.note as any).notes || undefined;
     docTerms = (record.note as any).terms || undefined;
     dateLabel = formatDate(record.note.debitNoteDate);
-    dueLabel = (record.note as any).purchaseInvoiceNumber ? `Bill: ${(record.note as any).purchaseInvoiceNumber}` : undefined;
+    if ((record.note as any).purchaseInvoiceNumber) {
+      dueLabel = "Bill";
+      dueValue = String((record.note as any).purchaseInvoiceNumber);
+    }
     if ((record.note as any).reason) { docSubject = String((record.note as any).reason); subjectLabel = "Reason"; }
     subtotalMinor = record.note.subtotalMinor;
     documentDiscount = documentDiscountSummary(record.note, record.lines);
@@ -399,7 +453,7 @@ export function buildDocumentTemplateData(
           : (line as any).discountType === "fixed"
           ? formatMajorMoney((line as any).discountValue, currency)
           : undefined,
-      tax: (line as any).taxCode ? `${(line as any).taxCode.name}` : undefined,
+      tax: taxOf(line),
       customFields: debitLineFields.get(line.id),
     }));
   } else if (documentType === "sales-quote") {
@@ -421,7 +475,10 @@ export function buildDocumentTemplateData(
     docTerms = record.quote.terms || undefined;
     docSubject = record.quote.subject || undefined;
     dateLabel = formatDate(record.quote.quoteDate);
-    dueLabel = record.quote.expiryDate ? `Valid Until: ${formatDate(record.quote.expiryDate)}` : undefined;
+    if (record.quote.expiryDate) {
+      dueLabel = "Valid until";
+      dueValue = formatDate(record.quote.expiryDate);
+    }
     addReference("Your ref.", record.quote.reference);
     if (currency !== baseCurrency) {
       foreignDetail = `Rate: 1 ${currency} = ${record.quote.exchangeRateToBase} ${baseCurrency} • Base Total: ${formatMoney(record.quote.baseTotalMinor, baseCurrency)}`;
@@ -444,7 +501,7 @@ export function buildDocumentTemplateData(
           : (line as any).discountType === "fixed"
           ? formatMajorMoney((line as any).discountValue, currency)
           : undefined,
-      tax: line.taxCode ? `${line.taxCode.name}` : undefined,
+      tax: taxOf(line),
       project: line.project?.name,
       customFields: lineCfMap.get(line.id),
     }));
@@ -470,7 +527,10 @@ export function buildDocumentTemplateData(
     docTerms = proforma.terms || undefined;
     docSubject = proforma.subject || undefined;
     dateLabel = formatDate(proforma.proformaDate);
-    dueLabel = proforma.expiryDate ? `Valid Until: ${formatDate(proforma.expiryDate)}` : undefined;
+    if (proforma.expiryDate) {
+      dueLabel = "Valid until";
+      dueValue = formatDate(proforma.expiryDate);
+    }
     addReference(sales ? "Your PO no." : "Supplier pro forma no.", proforma.reference);
     addReference(sales ? "Order no." : "Our PO no.", record.links.order?.number);
     addReference("Quote no.", record.links.quote?.number);
@@ -500,7 +560,7 @@ export function buildDocumentTemplateData(
       unitPrice: formatMoney(line.unitPriceMinor, currency),
       amount: formatMoney(line.grossAmountMinor + lineDocumentDiscountGross(line), currency),
       discount: line.discountType === "percentage" ? `${line.discountValue}%` : line.discountType === "fixed" ? formatMajorMoney(line.discountValue, currency) : undefined,
-      tax: line.taxCode ? `${line.taxCode.name}` : undefined,
+      tax: taxOf(line),
       project: line.project?.name,
       customFields: lineFields.get(line.id),
     }));
@@ -523,7 +583,10 @@ export function buildDocumentTemplateData(
     docTerms = (record.order as any).terms || undefined;
     docSubject = record.order.subject || undefined;
     dateLabel = formatDate(record.order.orderDate);
-    dueLabel = record.order.deliveryDate ? `Delivery Date: ${formatDate(record.order.deliveryDate)}` : undefined;
+    if (record.order.deliveryDate) {
+      dueLabel = "Delivery date";
+      dueValue = formatDate(record.order.deliveryDate);
+    }
     addReference("PO no.", record.order.reference);
     if (currency !== baseCurrency) {
       foreignDetail = `Rate: 1 ${currency} = ${record.order.exchangeRateToBase} ${baseCurrency} • Base Total: ${formatMoney(record.order.baseTotalMinor, baseCurrency)}`;
@@ -546,7 +609,7 @@ export function buildDocumentTemplateData(
           : (line as any).discountType === "fixed"
           ? formatMajorMoney((line as any).discountValue, currency)
           : undefined,
-      tax: line.taxCode ? `${line.taxCode.name}` : undefined,
+      tax: taxOf(line),
       project: line.project?.name,
       customFields: lineCfMap.get(line.id),
     }));
@@ -569,7 +632,10 @@ export function buildDocumentTemplateData(
     docNotes = (record.quote as any).notes || undefined;
     docTerms = (record.quote as any).terms || undefined;
     dateLabel = formatDate(record.quote.quoteDate);
-    dueLabel = record.quote.expiryDate ? `Valid Until: ${formatDate(record.quote.expiryDate)}` : undefined;
+    if (record.quote.expiryDate) {
+      dueLabel = "Valid until";
+      dueValue = formatDate(record.quote.expiryDate);
+    }
     if (currency !== baseCurrency) {
       foreignDetail = `Rate: 1 ${currency} = ${record.quote.exchangeRateToBase} ${baseCurrency} • Base Total: ${formatMoney(record.quote.baseTotalMinor, baseCurrency)}`;
     }
@@ -591,7 +657,7 @@ export function buildDocumentTemplateData(
           : (line as any).discountType === "fixed"
           ? formatMajorMoney((line as any).discountValue, currency)
           : undefined,
-      tax: line.taxCode ? `${line.taxCode.name}` : undefined,
+      tax: taxOf(line),
       customFields: lineCfMap.get(line.id),
     }));
   } else if (documentType === "goods-receipt") {
@@ -606,7 +672,8 @@ export function buildDocumentTemplateData(
     partyName = String(record.receipt.supplier_name);
     partyHref = (record.receipt as any).supplier_id ? `/b/${businessId}/suppliers/${(record.receipt as any).supplier_id}` : undefined;
     dateLabel = formatDate(String(record.receipt.date));
-    dueLabel = `Location: ${String(record.receipt.location_code)} - ${String(record.receipt.location_name)}`;
+    dueLabel = "Location";
+    dueValue = `${String(record.receipt.location_code)} - ${String(record.receipt.location_name)}`;
     docNotes = (record.receipt as any).notes || undefined;
     taxMinor = 0;
     totalMinor = record.lines.reduce((sum, line) => sum + Number(line.value_minor), 0);
@@ -627,7 +694,8 @@ export function buildDocumentTemplateData(
     partyName = String(record.delivery.customer_name);
     partyHref = (record.delivery as any).customer_id ? `/b/${businessId}/customers/${(record.delivery as any).customer_id}` : undefined;
     dateLabel = formatDate(String(record.delivery.date));
-    dueLabel = `Location: ${String(record.delivery.location_code)} - ${String(record.delivery.location_name)}`;
+    dueLabel = "Location";
+    dueValue = `${String(record.delivery.location_code)} - ${String(record.delivery.location_name)}`;
     addReference("PO no.", record.delivery.reference);
     addReference("Order no.", record.delivery.order_number);
     addReference("Invoice no.", record.delivery.invoice_number);
@@ -656,7 +724,10 @@ export function buildDocumentTemplateData(
     partyName = String(record.receipt.customer_name);
     partyHref = (record.receipt as any).customer_id ? `/b/${businessId}/customers/${(record.receipt as any).customer_id}` : undefined;
     dateLabel = formatDate(String(record.receipt.date));
-    dueLabel = record.receipt.bank_account_name ? `Account: ${String(record.receipt.bank_account_name)}` : undefined;
+    if (record.receipt.bank_account_name) {
+      dueLabel = "Account";
+      dueValue = String(record.receipt.bank_account_name);
+    }
     if (currency !== baseCurrency) {
       foreignDetail = `Rate: 1 ${currency} = ${record.receipt.exchange_rate_to_base} ${baseCurrency} (${record.receipt.exchange_rate_source}, ${record.receipt.exchange_rate_date}) • Base Total: ${formatMoney(record.receipt.base_amount_minor, baseCurrency)}`;
       if (Number(record.receipt.realized_fx_amount_minor) !== 0) {
@@ -699,7 +770,10 @@ export function buildDocumentTemplateData(
     partyName = String(record.payment.supplier_name);
     partyHref = (record.payment as any).supplier_id ? `/b/${businessId}/suppliers/${(record.payment as any).supplier_id}` : undefined;
     dateLabel = formatDate(String(record.payment.date));
-    dueLabel = record.payment.bank_account_name ? `Paid From: ${String(record.payment.bank_account_name)}` : undefined;
+    if (record.payment.bank_account_name) {
+      dueLabel = "Paid from";
+      dueValue = String(record.payment.bank_account_name);
+    }
     if (currency !== baseCurrency) {
       foreignDetail = `Rate: 1 ${currency} = ${record.payment.exchange_rate_to_base} ${baseCurrency} (${record.payment.exchange_rate_source}, ${record.payment.exchange_rate_date}) • Base Total: ${formatMoney(record.payment.base_amount_minor, baseCurrency)}`;
       if (Number(record.payment.realized_fx_amount_minor) !== 0) {
@@ -742,7 +816,10 @@ export function buildDocumentTemplateData(
     partyPhone = record.employee.phone || undefined;
     docNotes = record.payslip.notes || undefined;
     dateLabel = formatDate(record.payslip.date);
-    dueLabel = record.payslip.periodDescription ? `Period: ${record.payslip.periodDescription}` : undefined;
+    if (record.payslip.periodDescription) {
+      dueLabel = "Period";
+      dueValue = record.payslip.periodDescription;
+    }
     subtotalMinor = record.payslip.grossAmountMinor;
     taxMinor = 0;
     totalMinor = record.payslip.netAmountMinor;
@@ -831,9 +908,51 @@ export function buildDocumentTemplateData(
     }
   }
 
+  // UAE VAT: where the customer accounts for the VAT (reverse charge), the tax invoice must say so
+  // and name the provision. Executive Regulation (Cabinet Decision 52 of 2017, as amended up to
+  // Cabinet Decision 149 of 2026) Art. 59(1)(l); the reverse charge is Art. 48 of Federal
+  // Decree-Law No. 8 of 2017 (Clause 3: domestic supplies of designated goods), as the Regulation
+  // itself cites it (Arts. 27(4), 59(5)). Source: MoF consolidated text,
+  // https://tax.gov.ae/datafolder/Files/Legislation/2026/Law-No-8-of-2017-and-its-amendments--09-2026.pdf
+  // (checked 2026-12-15). Printed on credit notes too, so a note correcting such an invoice says the same.
+  const reverseChargeIds = [...new Set(salesTaxCodeIds.filter((id): id is string => Boolean(id)))];
+  const reverseCharge = canPrint(documentType, "reverseCharge") && reverseChargeIds.length > 0 && Boolean(
+    getBusinessDb(businessId, userId).sqlite
+      .prepare(`SELECT 1 FROM tax_codes WHERE vat_category = 'reverse_charge' AND id IN (${reverseChargeIds.map(() => "?").join(",")}) LIMIT 1`)
+      .get(...reverseChargeIds),
+  );
+
   // UAE VAT: a supplier with a TRN issues "Tax Invoice" / "Tax Credit Note".
   if (resolvedSellerTrn && documentType === "sales-invoice") title = "TAX INVOICE";
   if (resolvedSellerTrn && documentType === "sales-credit-note") title = "TAX CREDIT NOTE";
+
+  // UAE VAT, Executive Regulation Art. 60(1)(e) (as amended to Cabinet Decision 149 of 2026; MoF consolidated text
+  // checked 2026-12-15): a tax credit note shows the value of the supply on the tax invoice, the correct value, the
+  // difference and the VAT on it in AED. After an earlier credit note on the same invoice, "the value on the tax
+  // invoice" is the value it left: earlier means posted (void ones never count) before this note was posted (its
+  // posted_at; rows from before posted_at existed fall back to created_at); a draft counts every posted note.
+  // A foreign-currency note shows all four in AED: the base amounts stored when each document was posted (each line
+  // converted at the invoice's stored rate and rounded to the fils, ROUND_HALF_UP, convertDocumentLinesToBase), so
+  // the rows add up to the amounts in the ledger and the VAT return.
+  if (creditBasis && title === "TAX CREDIT NOTE") {
+    const { note, invoice, foreign } = creditBasis;
+    const postedAt = note.documentStatus === "draft" ? null : (note.postedAt ?? note.createdAt);
+    const earlier = getBusinessDb(businessId, userId).sqlite.prepare(
+      `SELECT COALESCE(SUM(subtotal_minor), 0) AS net, COALESCE(SUM(base_subtotal_minor), 0) AS baseNet, COUNT(*) AS n FROM sales_credit_notes
+       WHERE source_invoice_id = ? AND id <> ? AND document_status = 'posted'
+         AND (? IS NULL OR COALESCE(posted_at, created_at) < ? OR (COALESCE(posted_at, created_at) = ? AND created_at < ?))`,
+    ).get(invoice.id, documentId, postedAt, postedAt, postedAt, note.createdAt) as { net: number; baseNet: number; n: number };
+    const money = foreign ? (minor: number) => formatMoney(minor, baseCurrency) : (minor: number) => formatMoney(minor, currency);
+    const shown = foreign ? invoice.baseSubtotalMinor - Number(earlier.baseNet) : invoice.subtotalMinor - Number(earlier.net);
+    const difference = foreign ? note.baseSubtotalMinor : note.subtotalMinor;
+    const suffix = foreign ? ` (${baseCurrency})` : "";
+    creditNoteValues = [
+      { label: `${earlier.n > 0 ? "Value on the tax invoice after earlier credit notes" : "Value on the tax invoice"}${suffix}`, value: money(shown) },
+      { label: `Correct value${suffix}`, value: money(shown - difference) },
+      { label: `Difference${suffix}`, value: money(difference) },
+      { label: `VAT on the difference (${baseCurrency})`, value: formatMoney(note.baseTaxMinor, baseCurrency) },
+    ];
+  }
 
   // A revision prints the original date as its date and its own date as "Revised".
   const revisable = ({ "sales-quote": salesQuoteDocument, "purchase-quote": purchaseQuoteDocument, "sales-order": salesOrderDocument, "purchase-order": purchaseOrderDocument } as Record<string, TradeDocumentConfig | undefined>)[documentType];
@@ -861,9 +980,12 @@ export function buildDocumentTemplateData(
     customerEmail: partyEmail,
     customerPhone: partyPhone,
     subject: docSubject,
-    subjectLabel,
+    // Never empty when there is a subject ({{subjectLabel}} in custom HTML).
+    subjectLabel: docSubject ? (subjectLabel ?? "Subject") : undefined,
     invoiceDate: dateLabel,
-    dueDate: dueLabel,
+    supplyDate,
+    dueDate: dueValue,
+    dueLabel: dueValue ? dueLabel : undefined,
     revisedDate: revisionDates ? formatDate(revisionDates.revisedDate) : undefined,
     references: references.length ? references : undefined,
     lines: rows,
@@ -874,15 +996,17 @@ export function buildDocumentTemplateData(
     tax: formatMoney(taxMinor, currency),
     total: formatMoney(totalMinor, currency),
     // Stock documents carry no amount to spell out.
-    totalInWords: documentType === "goods-receipt" || documentType === "delivery-note" ? undefined : amountInWords(wordsMinor ?? totalMinor, currency, getCurrencyMinorUnit(currency)),
+    totalInWords: DOCUMENT_CAPABILITIES[documentType] && !canPrint(documentType, "amountInWords") ? undefined : amountInWords(wordsMinor ?? totalMinor, currency, getCurrencyMinorUnit(currency)),
     extraTotals,
     onlyExtraTotals: onlyExtraTotals || undefined,
+    creditNoteValues,
     titleNote,
     notes: docNotes,
     terms: docTerms,
     contentSections: contentSections.length ? contentSections : undefined,
     termsSections: termsSections.length ? termsSections : undefined,
     foreignDetail,
+    reverseChargeNote: reverseCharge ? REVERSE_CHARGE_NOTE : undefined,
     customFields: customFields.length ? customFields : undefined,
     status,
     trial: isTrialBusiness(businessId) || undefined,
@@ -920,6 +1044,7 @@ export function getDocumentViewData(
   const settings = getDocumentTemplateSettings(businessId, userId, documentType, documentId);
   const variant = resolveDocumentVariant(documentType, settings, extracted.data);
   const pdfUrl = `/api/businesses/${businessId}/documents/${documentType}/${documentId}/pdf`;
+  const fieldState = getDocumentFieldOverrides(businessId, userId, documentType, documentId);
 
   return {
     ...extracted,
@@ -934,6 +1059,9 @@ export function getDocumentViewData(
       documentId,
       module: getDocumentPdfModule(documentType),
       ...getDocumentTemplateOptions(businessId, userId, documentType, documentId),
+      fieldOverrides: fieldState.overrides,
+      templateStamp: fieldState.templateStamp,
+      templateFields: fieldState.templateFields,
     },
   };
 }

@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 import { selectComboboxByIndex } from "./helpers/combobox";
+import { documentPaper, paperField } from "./helpers/paper";
 
 // Set PARTIAL_ORDER_SHOTS to a folder to save screenshots of each step.
 const shotsDir = process.env.PARTIAL_ORDER_SHOTS;
@@ -60,7 +61,7 @@ test.describe("Partial invoicing of a sales order", () => {
     await expect(page.locator("h1.page-title")).toHaveText(/^SO-\d+$/);
     const orderUrl = page.url().split("?")[0];
     const orderNumber = (await page.locator("h1.page-title").textContent())!.trim();
-    await expect(page.locator("#printable-document-sheet")).toContainText(`PO no.: ${po}`);
+    await expect(paperField(page, "PO no.")).toContainText(po);
     await openDetails(page);
     await expect(page.locator("dt", { hasText: "Customer PO no." }).first()).toBeVisible();
 
@@ -69,11 +70,11 @@ test.describe("Partial invoicing of a sales order", () => {
     await shot(page, "01-convert-dialog-percentage");
     await dialog.getByRole("button", { name: "Create draft invoice" }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${businessId}/sales/invoices/[a-f0-9-]{36}`));
-    const sheet = page.locator("#printable-document-sheet");
+    const sheet = documentPaper(page);
     await expect(sheet).toContainText("25,000.00");
     await expect(sheet).toContainText("1,250.00");
-    await expect(sheet).toContainText(`PO no.: ${po}`);
-    await expect(sheet).toContainText(`Order no.: ${orderNumber}`);
+    await expect(paperField(page, "PO no.")).toContainText(po);
+    await expect(paperField(page, "Order no.")).toContainText(orderNumber);
     await shot(page, "02-first-invoice");
     await postInvoice(page);
 
@@ -93,7 +94,7 @@ test.describe("Partial invoicing of a sales order", () => {
     await shot(page, "03-convert-dialog-amount-with-vat");
     await dialog.getByRole("button", { name: "Create draft invoice" }).click();
     await expect(page).toHaveURL(/\/sales\/invoices\//);
-    await expect(page.locator("#printable-document-sheet")).toContainText("21,000.00");
+    await expect(documentPaper(page)).toContainText("21,000.00");
     const secondUrl = page.url().split("?")[0];
 
     // 3. The rest, also a draft: nothing is left, but the order is not completed by drafts.
@@ -104,7 +105,7 @@ test.describe("Partial invoicing of a sales order", () => {
     dialog = await convert(page, "Remaining", undefined, "5,000.00");
     await dialog.getByRole("button", { name: "Create draft invoice" }).click();
     await expect(page).toHaveURL(/\/sales\/invoices\//);
-    await expect(page.locator("#printable-document-sheet")).toContainText("5,000.00");
+    await expect(documentPaper(page)).toContainText("5,000.00");
     const thirdUrl = page.url().split("?")[0];
     await page.goto(orderUrl);
     await expect(page.getByText("Active").first()).toBeVisible();
@@ -155,7 +156,7 @@ test.describe("Partial invoicing of a sales order", () => {
     dialog = await convert(page, "Remaining", undefined, "4,000.00");
     await dialog.getByRole("button", { name: "Create draft invoice" }).click();
     await expect(page).toHaveURL(/\/sales\/invoices\//);
-    const variationSheet = page.locator("#printable-document-sheet");
+    const variationSheet = documentPaper(page);
     await expect(variationSheet).toContainText("Variation: extra partitions");
     await expect(variationSheet).not.toContainText("Fit-out works");
     await postInvoice(page);

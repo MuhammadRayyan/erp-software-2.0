@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** A colour as templates store it: #rrggbb. */
+export const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
 /** Title and column labels: set per document type inside a template (typeWording). */
 const WORDING_KEYS = [
   "customDocumentTitle",
@@ -32,7 +35,17 @@ export const templateSettingsSchema = z.object({
   templateType: z.enum(["modern", "classic", "minimal", "custom-html", "layout", "designer"]).default("modern"),
 
   // Letterhead & Paper Layout
-  letterheadMode: z.enum(["digital", "preprinted", "background"]).default("digital"),
+  /**
+   * digital: the app draws everything; images: a header and/or footer image;
+   * background: a full-page image behind every page; preprinted: nothing is
+   * drawn, the margins keep the paper's own letterhead clear. Images uploaded
+   * stay stored whatever is chosen, and print again when "images" is chosen.
+   */
+  letterheadMode: z.enum(["digital", "images", "background", "preprinted"]).default("digital"),
+  /** Header and footer images on every page, or the header on the first page and the footer on the last. */
+  imagesRepeat: z.enum(["every-page", "first-last"]).default("every-page"),
+  /** "reserve": text stays clear of the header/footer images; "overlap": text may run over them (corner artwork), from the top and bottom margins. */
+  imagesSpace: z.enum(["reserve", "overlap"]).default("reserve"),
   letterheadBackgroundUrl: z.string().nullable().optional().default(null),
   marginTop: z.number().min(0).max(300).default(40),
   marginBottom: z.number().min(0).max(300).default(40),
@@ -47,8 +60,8 @@ export const templateSettingsSchema = z.object({
   logoSize: z.enum(["small", "medium", "large"]).default("medium"),
   headerImageUrl: z.string().nullable().optional(),
   footerImageUrl: z.string().nullable().optional(),
-  primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#356fd0"),
-  accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().default("#64748b"),
+  primaryColor: z.string().regex(HEX_COLOR).default("#356fd0"),
+  accentColor: z.string().regex(HEX_COLOR).optional().default("#64748b"),
   fontName: z.enum(["Inter", "Roboto", "Open Sans", "Lato"]).default("Inter"),
   fontSize: z.enum(["small", "normal", "large"]).default("normal"),
   headerText: z.string().max(250).optional().default(""),
@@ -75,7 +88,8 @@ export const templateSettingsSchema = z.object({
   showPaymentTerms: z.boolean().default(true),
   showNotes: z.boolean().default(true),
   showCustomFields: z.boolean().default(true),
-  showPageNumbers: z.boolean().default(true),
+  /** Page numbers on the page model are off unless ticked (unset = off); converted Standard templates keep theirs on. */
+  showPageNumbers: z.boolean().optional(),
 
   // Bank details: printed from Banking → Accounts (bank-details.ts); the template only shows them and adds a note.
   showPaymentInstructions: z.boolean().default(false),
@@ -100,15 +114,24 @@ export const templateSettingsSchema = z.object({
    */
   typeWording: z.record(z.string().max(40), wordingSchema).optional().default({}),
 
-  /** "Blocks (beta)": the page as blocks in rows and columns (Puck data; see layout/layout-html.ts). */
+  /** The page (templateType "layout"): smart parts and plain blocks as Puck data (layout/parts.ts, layout/layout-html.ts). */
   layout: z
     .object({ content: z.array(z.unknown()).max(200), root: z.unknown().optional() })
     .passthrough()
+    .refine((layout) => JSON.stringify(layout).length <= 500_000, "The page is too large to save.")
     .nullable()
     .optional()
     .default(null),
 
-  /** "Designer (beta)": parts, order and options picked in the click-to-edit designer (layout/design.ts). */
+  /**
+   * The print-field registry version the template was saved at
+   * (print-fields.ts PRINT_FIELDS_VERSION); absent on templates saved before
+   * it (read as 0). Fields added since take their value for older templates
+   * when it is read (layout/parts.ts normalizeTemplateSettings).
+   */
+  fieldsVersion: z.number().int().min(0).max(1_000_000).optional(),
+
+  /** Older Designer templates' design, read only to convert them to the page (layout/design.ts, parts.ts). */
   design: z.record(z.string(), z.unknown()).nullable().optional().default(null),
 });
 
@@ -117,6 +140,8 @@ export type TemplateSettings = z.infer<typeof templateSettingsSchema>;
 export const defaultSettings: TemplateSettings = {
   templateType: "modern",
   letterheadMode: "digital",
+  imagesRepeat: "every-page",
+  imagesSpace: "reserve",
   letterheadBackgroundUrl: null,
   marginTop: 40,
   marginBottom: 40,
@@ -153,7 +178,6 @@ export const defaultSettings: TemplateSettings = {
   showPaymentTerms: true,
   showNotes: true,
   showCustomFields: true,
-  showPageNumbers: true,
   showPaymentInstructions: false,
   paymentInstructions: "",
   showSignatureBlock: false,

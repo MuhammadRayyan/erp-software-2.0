@@ -129,16 +129,15 @@ test.describe("Quote custom sections and terms & conditions", () => {
     await expect(page.locator("h1.page-title")).toHaveText(/^DRAFT-SQ-\d+$/);
     const quoteUrl = page.url();
 
-    // The document view shows the sections and terms.
-    const sheet = page.locator("#printable-document-sheet");
-    await expect(sheet.locator("[data-paper-section='OmniLeak Features']")).toContainText("Leak location accuracy +/- 1m");
-    await expect(sheet.locator("[data-paper-section='OmniLeak Features'] th").first()).toHaveText("#");
-    await expect(sheet.locator("[data-paper-section='OmniLeak Features'] li", { hasText: "Protocol Modbus" })).toBeVisible();
-    await expect(sheet.locator("[data-paper-section='Sensing Cable BOQ']")).toContainText("Overhead pipe tray to the right-hand room");
-    await expect(sheet.locator("[data-paper-section='Sensing Cable BOQ'] tr").last()).toContainText("120");
-    await expect(sheet.locator("[data-paper-terms]")).toContainText("Payment Terms");
-    await expect(sheet.locator("[data-paper-terms]")).toContainText("Client arranges access permits");
-    await expect(sheet.locator("[data-paper-terms]")).toContainText("10% retention");
+    // The document view shows the sections and terms (the paper view is the PDF's own HTML in a frame).
+    const sheet = page.frameLocator("iframe[title='Document']").locator("body");
+    await expect(sheet.locator("[data-section='OmniLeak Features']")).toContainText("Leak location accuracy +/- 1m");
+    await expect(sheet.locator("[data-section='OmniLeak Features']")).toContainText("Protocol Modbus");
+    await expect(sheet.locator("[data-section='Sensing Cable BOQ']")).toContainText("Overhead pipe tray to the right-hand room");
+    await expect(sheet.locator("[data-section='Sensing Cable BOQ'] tr").last()).toContainText("120");
+    await expect(sheet.locator("[data-terms]")).toContainText("Payment Terms");
+    await expect(sheet.locator("[data-terms]")).toContainText("Client arranges access permits");
+    await expect(sheet.locator("[data-terms]")).toContainText("10% retention");
     await shot(page, "05-quote-view");
 
     // The PDF downloads.
@@ -160,7 +159,7 @@ test.describe("Quote custom sections and terms & conditions", () => {
     await shot(page, "06-quote-edit");
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page).toHaveURL(quoteUrl);
-    await expect(sheet.locator("[data-paper-section='Product Detail']")).toHaveCount(0);
-    await expect(sheet.locator("[data-paper-terms]")).not.toContainText("10% retention");
+    await expect(sheet.locator("[data-section='Product Detail']")).toHaveCount(0);
+    await expect(sheet.locator("[data-terms]")).not.toContainText("10% retention");
   });
 });

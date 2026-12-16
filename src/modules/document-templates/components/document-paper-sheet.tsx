@@ -3,6 +3,7 @@ import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import type { TemplateSettings } from "../template-settings";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { documentWatermark } from "../document-watermark";
+import { standardDueText } from "../due-date";
 import { PaperContentSections, PaperTermsSections } from "./paper-section-blocks";
 import { LayoutPaper } from "./layout-paper";
 
@@ -19,7 +20,7 @@ export function DocumentPaperSheet({
   variant,
   className = "",
 }: DocumentPaperSheetProps) {
-  // Blocks (beta) and Designer (beta) templates draw the same HTML as their PDF.
+  // Page-model templates draw the same HTML as their PDF.
   if (settings.templateType === "layout" || settings.templateType === "designer") return <LayoutPaper data={data} settings={settings} variant={variant} className={className} />;
   const primaryColor = settings.primaryColor || "#2563eb";
   const activeLogo = settings.logoUrl || data.logoUrl;
@@ -165,10 +166,8 @@ export function DocumentPaperSheet({
               )}
               {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
                 <p className="break-words">
-                  <span className="text-slate-400">
-                    {/^(due|expected|delivery|expiry|valid until|invoice|account|location|paid from):/i.test(data.dueDate) ? "" : "Due: "}
-                  </span>
-                  <span className="font-medium text-slate-800">{data.dueDate}</span>
+                  <span className="text-slate-400">{data.dueLabel ? "" : "Due: "}</span>
+                  <span className="font-medium text-slate-800">{standardDueText(data)}</span>
                 </p>
               )}
               {data.references?.map((entry) => (
@@ -353,6 +352,11 @@ export function DocumentPaperSheet({
                 {data.foreignDetail}
               </p>
             )}
+            {data.reverseChargeNote && (
+              <p className="pt-2 text-[10px] text-slate-500 font-medium text-right leading-tight">
+                {data.reverseChargeNote}
+              </p>
+            )}
           </div>
         </div>
 
@@ -363,7 +367,7 @@ export function DocumentPaperSheet({
         <PaperContentSections sections={data.contentSections} placement="below" color={primaryColor} />
 
         {/* Structured Bank & Remittance Box */}
-        {settings.showPaymentInstructions && (data.bank || settings.paymentInstructions) && (
+        {variant.showBank && settings.showPaymentInstructions && (data.bank || settings.paymentInstructions) && (
           <div className="my-3 p-4 rounded-md border border-slate-200 bg-slate-50/70 text-xs">
             <p className="font-bold uppercase tracking-wider text-[11px] mb-2" style={{ color: primaryColor }}>
               Payment & Bank Remittance

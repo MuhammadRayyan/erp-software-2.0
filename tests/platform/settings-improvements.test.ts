@@ -279,7 +279,8 @@ test("unconfigured documents inherit brand styling from sales-invoice master tem
   // Now, sales-quote, sales-order, and purchase-order without explicit configs inherit the sales-invoice brand!
   const inheritedQuote = getTemplateSettings(businessId, adminId, "sales-quote");
   assert.equal(inheritedQuote.primaryColor, "#7c3aed");
-  assert.equal(inheritedQuote.templateType, "classic");
+  // Standard designs are read as the one page model (layout/parts.ts).
+  assert.equal(inheritedQuote.templateType, "layout");
   assert.equal(inheritedQuote.fontName, "Lato");
   assert.equal(inheritedQuote.watermarkText, "ORIGINAL");
   assert.equal(inheritedQuote.signatureLabel, "Chief Financial Officer");
@@ -299,7 +300,7 @@ test("unconfigured documents inherit brand styling from sales-invoice master tem
 
   const customPO = getTemplateSettings(businessId, adminId, "purchase-order");
   assert.equal(customPO.primaryColor, "#dc2626");
-  assert.equal(customPO.templateType, "minimal");
+  assert.equal(customPO.templateType, "layout");
 
   // sales-quote still inherits sales-invoice styling
   const stillInheritedQuote = getTemplateSettings(businessId, adminId, "sales-quote");

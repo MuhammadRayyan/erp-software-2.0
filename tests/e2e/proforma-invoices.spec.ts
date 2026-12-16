@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 import { selectComboboxByIndex, selectComboboxOption } from "./helpers/combobox";
+import { documentPaper, paperField } from "./helpers/paper";
 
 // Set PROFORMA_SHOTS to a folder to save screenshots of each step.
 const shotsDir = process.env.PROFORMA_SHOTS;
@@ -73,12 +74,12 @@ test.describe("Pro forma invoices", () => {
     await page.getByRole("button", { name: "Issue pro forma" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^PF-\d+$/);
     const proformaUrl = page.url().split("?")[0];
-    const sheet = page.locator("#printable-document-sheet");
+    const sheet = documentPaper(page);
     await expect(sheet).toContainText("PRO FORMA INVOICE");
     await expect(sheet).toContainText("Not a tax invoice");
     await expect(sheet).toContainText("40% advance");
     await expect(sheet).toContainText("25,200.00");
-    await expect(sheet).toContainText(`Your PO no.: ${po}`);
+    await expect(paperField(page, "Your PO no.")).toContainText(po);
     await shot(page, "02-proforma-issued");
     const proformaId = proformaUrl.split("/").pop()!;
     for (const kind of ["sales-proforma"]) {
@@ -111,7 +112,7 @@ test.describe("Pro forma invoices", () => {
     await dialog.getByRole("radio", { name: "Full" }).or(dialog.getByRole("button", { name: "Full", exact: true })).first().click();
     await dialog.getByRole("button", { name: "Create draft invoice" }).click();
     await expect(page).toHaveURL(new RegExp(`/b/${businessId}/sales/invoices/[a-f0-9-]{36}`));
-    await expect(page.locator("#printable-document-sheet")).toContainText("63,000.00");
+    await expect(documentPaper(page)).toContainText("63,000.00");
     await shot(page, "03-tax-invoice");
 
     await page.goto(proformaUrl);
@@ -143,8 +144,8 @@ test.describe("Pro forma invoices", () => {
     await page.getByRole("button", { name: "Save draft" }).click();
     await page.getByRole("button", { name: "Record pro forma" }).click();
     await expect(page.locator("h1.page-title")).toHaveText(/^PPF-\d+$/);
-    await expect(page.locator("#printable-document-sheet")).toContainText(`Supplier pro forma no.: ${supplierNo}`);
-    await expect(page.locator("#printable-document-sheet")).toContainText("15,960.00");
+    await expect(paperField(page, "Supplier pro forma no.")).toContainText(supplierNo);
+    await expect(documentPaper(page)).toContainText("15,960.00");
     const proformaUrl = page.url().split("?")[0];
     await shot(page, "04-supplier-proforma");
     const pdf = await page.request.get(`/api/businesses/${businessId}/documents/purchase-proforma/${proformaUrl.split("/").pop()}/pdf`);

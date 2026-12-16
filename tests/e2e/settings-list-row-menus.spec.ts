@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { demoBusinessId, openDemoBusiness } from "./helpers/session";
 
 // Tax codes, custom fields, bank rules and the chart of accounts open a row on
-// click and keep their actions in the row "⋯" menu, like every other list.
+// click. Settings lists show Edit and Delete on the row and keep the rest in
+// the row "⋯" menu.
 // Payroll lists with no records show the shared empty state; a filter that
 // matches nothing keeps the table's no-match card.
 
@@ -29,7 +30,7 @@ test.describe("Settings lists: row click and row menu", () => {
     await openDemoBusiness(page);
   });
 
-  test("tax codes: row opens the editor; menu holds Edit and one Activate / Deactivate toggle", async ({ page }) => {
+  test("tax codes: row and its Edit button open the editor; menu holds one Activate / Deactivate toggle", async ({ page }) => {
     const businessId = demoBusinessId();
     const name = `Row menu tax ${stamp()}`;
     await page.goto(`/b/${businessId}/settings/tax?tab=codes`);
@@ -41,7 +42,8 @@ test.describe("Settings lists: row click and row menu", () => {
 
     const row = page.locator("tr", { hasText: name });
     await expect(row).toContainText("Active");
-    await expect(row.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+    // Tax codes are never deleted, only deactivated.
+    await expect(row.getByRole("button", { name: `Delete ${name}`, exact: true })).toHaveCount(0);
 
     // Clicking the row opens the same dialog the menu's Edit opens.
     await row.getByText(name, { exact: true }).click();
@@ -49,8 +51,13 @@ test.describe("Settings lists: row click and row menu", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toBeHidden();
 
+    await row.getByRole("button", { name: `Edit ${name}`, exact: true }).click();
+    await expect(page.getByRole("dialog").getByRole("heading", { name: "Edit tax code" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+
     let menu = await openRowMenu(page, name);
-    await expect(menu.getByRole("menuitem", { name: "Edit", exact: true })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Edit", exact: true })).toHaveCount(0);
     await expect(menu.getByRole("menuitem", { name: "Activate", exact: true })).toHaveCount(0);
     // Choosing a menu item must not also open the row's editor.
     await menu.getByRole("menuitem", { name: "Deactivate", exact: true }).click();
@@ -65,7 +72,7 @@ test.describe("Settings lists: row click and row menu", () => {
     await expect(row.getByText("Inactive", { exact: true })).toHaveCount(0);
   });
 
-  test("custom fields: row opens the editor; Move up / Move down / Delete live in the menu", async ({ page }) => {
+  test("custom fields: row opens the editor; Move up / Move down live in the menu, Delete on the row", async ({ page }) => {
     const businessId = demoBusinessId();
     const { createCustomFieldDefinition } = await import("../../src/modules/custom-fields/custom-field-service");
     const admin = await adminId();
@@ -99,8 +106,7 @@ test.describe("Settings lists: row click and row menu", () => {
     await page.keyboard.press("Escape");
 
     for (const name of [first, second]) {
-      menu = await openRowMenu(page, name);
-      await menu.getByRole("menuitem", { name: "Delete", exact: true }).click();
+      await customers.getByRole("button", { name: `Delete ${name}`, exact: true }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Delete field" }).click();
       await expect(customers.locator("tr", { hasText: name })).toHaveCount(0);
     }
@@ -124,8 +130,11 @@ test.describe("Settings lists: row click and row menu", () => {
     await expect(dialog.getByRole("heading", { name: "Edit bank rule" })).toBeVisible();
     await page.keyboard.press("Escape");
 
+    await expect(row.getByRole("button", { name: `Edit ${name}`, exact: true })).toBeVisible();
+    await expect(row.getByRole("button", { name: `Delete ${name}`, exact: true })).toBeVisible();
     const menu = await openRowMenu(page, name);
     await expect(menu.getByRole("menuitem", { name: "Deactivate", exact: true })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Delete", exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });

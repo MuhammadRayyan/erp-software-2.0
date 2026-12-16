@@ -346,9 +346,16 @@ test.describe("Sprint 3 UI & Workflow Modernization", () => {
     await page.getByRole("button", { name: "New template" }).click();
     await page.locator("#template-name").fill(`CSP template ${Date.now()}`);
     await page.getByRole("button", { name: "Create and edit" }).click();
-    await expect(page.locator('object[type="application/pdf"][data^="blob:"]')).toBeVisible({
-      timeout: 20_000,
-    });
+    // Preview PDF opens a new tab and fills it with the real PDF (headless Chromium has no PDF viewer,
+    // so the tab itself is not inspected: the PDF request and the new tab are).
+    const [preview, pdf] = await Promise.all([
+      page.waitForEvent("popup"),
+      page.waitForResponse((response) => response.url().includes("/document-templates/preview-pdf"), { timeout: 20_000 }),
+      page.getByRole("button", { name: "Preview PDF" }).click(),
+    ]);
+    expect(pdf.status()).toBe(200);
+    expect(pdf.headers()["content-type"]).toContain("application/pdf");
+    await preview.close();
 
     const cspViolations = await page.evaluate(
       () => (window as typeof window & { __cspViolations?: unknown[] }).__cspViolations ?? [],

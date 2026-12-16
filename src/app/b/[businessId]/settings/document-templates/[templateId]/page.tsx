@@ -6,6 +6,7 @@ import { TemplateEditor } from "@/modules/document-templates/template-editor";
 import { getSampleData } from "@/modules/document-templates/sample-data";
 import { sampleBankDetails } from "@/modules/document-templates/bank-details";
 import { TemplateUsage } from "@/modules/document-templates/components/template-usage";
+import { TemplateTitle } from "@/modules/document-templates/components/template-title";
 import { getDocumentTemplate, TEMPLATE_DOCUMENT_TYPES } from "@/modules/document-templates/template-service";
 
 export const metadata = { title: "Edit PDF template" };
@@ -26,13 +27,15 @@ export default async function EditDocumentTemplatePage({ params }: { params: Pro
   const sampleData = Object.fromEntries(previewTypes.map((type) => [type, getSampleData(type, access.business.name, profile, access.business.currency, sampleBankDetails(businessId, user.id, type, profile.legalName || access.business.name))]));
 
   return (
-    <SettingsShell businessId={businessId} title={template.name} maxWidth="max-w-7xl" backHref={listHref} backLabel="PDF templates">
+    <SettingsShell businessId={businessId} title={template.name} titleSlot={<TemplateTitle businessId={businessId} templateId={template.id} name={template.name} />} maxWidth="max-w-7xl" backHref={listHref} backLabel="PDF templates">
       <TemplateEditor
         key={template.id}
         businessId={businessId}
         templateId={template.id}
         templateName={template.name}
         initialSettings={template.settings}
+        storedVersion={template.storedVersion}
+        allDocuments={template.documentTypes.length === 0}
         previewTypes={previewTypes}
         profileLogoUrl={profile.logoUrl}
         sampleData={sampleData}

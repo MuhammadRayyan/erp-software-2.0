@@ -1,15 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { MoreHorizontal, Pencil, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
+import { ListRowActions } from "@/components/list-row-actions";
 import { useActionPermission } from "@/components/permissions-provider";
 import { isRowOpenClick } from "@/components/ui/data-table";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { BatchActionResult } from "@/modules/shared/batch";
 import { useColumns, type PlainColumn } from "@/components/columns-dropdown";
 import { CheckboxField } from "@/components/ui/checkbox-field";
@@ -133,29 +133,22 @@ export function TaxCodeManager({
       <div className="mb-4 flex justify-end gap-2">{dropdown}<Button permission="edit" onClick={() => open()}><Plus className="size-4" /> New tax code</Button></div>
       <div className="data-panel overflow-x-auto">
         <table className="data-table min-w-table-2xl">
-          <thead><tr>{shownColumns.map((column) => <th key={column.id} className={column.headerClassName}>{column.header}</th>)}<th className="w-12"><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr>{shownColumns.map((column) => <th key={column.id} className={column.headerClassName}>{column.header}</th>)}<th className="w-24"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{taxCodes.map((code) => (
             <tr key={code.id} className={canEdit ? "cursor-pointer" : undefined} onClick={canEdit ? (event) => { if (isRowOpenClick(event)) open(code); } : undefined}>
               {shownColumns.map((column) => <td key={column.id} className={column.className}>{column.cell(code)}</td>)}
               <td className="text-right">
-                {canEdit ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${code.name}`}>
-                        <MoreHorizontal className="size-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-44">
-                      <DropdownMenuItem permission="edit" onSelect={() => open(code)}>
-                        <Pencil className="size-4 text-muted-foreground" /> Edit
-                      </DropdownMenuItem>
-                      {/* A code still waiting for its VAT category is activated from the dialog, where the category is chosen. */}
-                      {code.vatCategory ? (
-                        <RowActiveMenuItem id={code.id} active={code.isActive} noun={TAX_CODE_NOUN} setActive={(_ids, active) => setActive(code, active)} />
-                      ) : null}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : null}
+                <ListRowActions
+                  name={code.name}
+                  onEdit={() => open(code)}
+                  reserveMenuSpace={canEdit}
+                  menu={
+                    // A code still waiting for its VAT category is activated from the dialog, where the category is chosen.
+                    canEdit && code.vatCategory ? (
+                      <RowActiveMenuItem id={code.id} active={code.isActive} noun={TAX_CODE_NOUN} setActive={(_ids, active) => setActive(code, active)} />
+                    ) : null
+                  }
+                />
               </td>
             </tr>
           ))}</tbody>

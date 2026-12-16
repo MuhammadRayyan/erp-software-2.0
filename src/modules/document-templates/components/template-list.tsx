@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
-import { Blocks, Copy, FileText, Lock, MoreHorizontal, MousePointerClick, Pencil, Plus, Trash2, Type } from "lucide-react";
-import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
+import { Code2, Copy, Lock, Plus, Type } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/form-error";
 import { FormField } from "@/components/ui/form-field";
@@ -13,14 +12,16 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { isRowOpenClick } from "@/components/ui/data-table";
+import { ListRowActions } from "@/components/list-row-actions";
+import { cn } from "@/lib/cn";
 import { useActionPermission } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { createDocumentTemplateAction, deleteDocumentTemplateAction, renameDocumentTemplateAction } from "../actions";
 import { TYPE_LABELS } from "../template-labels";
+import { DEFAULT_PRESET_KEY, PAGE_PRESETS } from "../layout/parts";
 import type { TemplateListEntry } from "../template-service";
-
-const LAYOUT_LABELS: Record<string, string> = { modern: "Modern", classic: "Classic", minimal: "Minimal", "custom-html": "Custom HTML", layout: "Blocks (beta)", designer: "Designer (beta)" };
 
 /** "All documents" or the document types a template is used for. */
 function usedForLabel(documentTypes: string[]) {
@@ -33,13 +34,9 @@ function defaultLabel(defaultFor: string[]) {
 }
 
 type DialogState = { kind: "new" } | { kind: "clone"; fromId: string } | { kind: "rename"; template: TemplateListEntry } | null;
-type DesignType = "standard" | "designer" | "blocks";
 
-const DESIGN_TYPES: { value: DesignType; title: string; description: string; icon: React.ReactNode }[] = [
-  { value: "standard", title: "Standard", description: "Ready layouts, change colours, wording and options", icon: <FileText className="size-4" /> },
-  { value: "designer", title: "Designer (beta)", description: "Pick a design, click any part to change it", icon: <MousePointerClick className="size-4" /> },
-  { value: "blocks", title: "Blocks (beta)", description: "Drag blocks into rows and columns", icon: <Blocks className="size-4" /> },
-];
+/** Starting designs of a new template: the page presets, or custom HTML. */
+const STARTS = [...PAGE_PRESETS.map((preset) => ({ key: preset.key, label: preset.label })), { key: "custom-html", label: "Custom HTML" }];
 
 /**
  * Settings → PDF templates: the business's templates. The built-in Standard
@@ -52,7 +49,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
   const [dialog, setDialog] = useState<DialogState>(null);
   const [name, setName] = useState("");
   const [fromId, setFromId] = useState("");
-  const [designType, setDesignType] = useState<DesignType>("standard");
+  const [preset, setPreset] = useState(DEFAULT_PRESET_KEY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -60,7 +57,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
 
   function startNew() {
     setName("");
-    setDesignType("standard");
+    setPreset(DEFAULT_PRESET_KEY);
     setError("");
     setDialog({ kind: "new" });
   }
@@ -84,7 +81,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
     setBusy(true);
     setError("");
     if (dialog.kind !== "rename") {
-      const result = await createDocumentTemplateAction(businessId, dialog.kind === "new" ? { name, designType } : { name, copyFromId: fromId || null });
+      const result = await createDocumentTemplateAction(businessId, dialog.kind === "new" ? { name, preset } : { name, copyFromId: fromId || null });
       setBusy(false);
       if (result.error || !result.id) return setError(result.error ?? "Could not create the template.");
       setDialog(null);
@@ -124,60 +121,58 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
         </Button>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
+      <div className="overflow-hidden rounded-lg border border-border bg-surface-raised shadow-sm">
         <ul className="divide-y divide-border">
           {templates.map((template) => {
             const isDefault = defaultLabel(template.defaultFor);
+            const opens = canEdit && template.canChange;
             return (
-              <li key={template.id} className="flex items-center gap-3 px-4 py-3" data-settings-row={template.name}>
+              <li
+                key={template.id}
+                data-settings-row={template.name}
+                className={cn("flex items-center gap-3 px-4 py-3 transition-colors duration-100", opens && "cursor-pointer hover:bg-surface-muted/60")}
+                onClick={opens ? (event) => { if (isRowOpenClick(event)) router.push(editHref(template.id)); } : undefined}
+              >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    {!template.canChange ? (
-                      <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                        {template.name}
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                      {template.name}
+                      {!template.canChange ? (
                         <Lock className="size-3.5 text-muted-foreground" aria-label={template.isBuiltin ? "Built-in, cannot be edited" : "Created by someone else; clone it to change it"} />
-                      </span>
-                    ) : (
-                      <Link href={editHref(template.id)} className="text-sm font-semibold text-foreground hover:text-primary">
-                        {template.name}
-                      </Link>
-                    )}
+                      ) : null}
+                    </span>
                     {isDefault ? <Badge tone="info" className="text-xs">{isDefault}</Badge> : null}
                     {template.isBuiltin ? <Badge tone="neutral" className="text-xs">Built-in</Badge> : null}
                   </div>
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {usedForLabel(template.documentTypes)} · {LAYOUT_LABELS[template.layout] ?? template.layout}
+                  <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
+                    {usedForLabel(template.documentTypes)}
+                    {template.layout === "custom-html" ? " · Custom HTML" : ""}
                     {template.usedBy ? ` · ${template.usedBy} document${template.usedBy === 1 ? "" : "s"}` : ""}
                   </p>
                 </div>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" disabled={!canEdit} className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${template.name}`}>
-                      <MoreHorizontal className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-44">
-                    {template.canChange ? (
-                      <DropdownMenuItem onSelect={() => router.push(editHref(template.id))}>
-                        <Pencil className="size-4" /> Edit
-                      </DropdownMenuItem>
-                    ) : null}
-                    <DropdownMenuItem onSelect={() => startClone(template)}>
-                      <Copy className="size-4" /> Clone
-                    </DropdownMenuItem>
-                    {template.canChange ? (
+                <ListRowActions
+                  name={template.name}
+                  editPermission="view"
+                  deletePermission="view"
+                  canEdit={template.canChange}
+                  canDelete={template.canChange}
+                  editHref={editHref(template.id)}
+                  onDelete={() => remove(template)}
+                  menu={
+                    canEdit ? (
                       <>
-                        <DropdownMenuItem onSelect={() => startRename(template)}>
-                          <Type className="size-4" /> Rename
+                        <DropdownMenuItem onSelect={() => startClone(template)}>
+                          <Copy className="size-4 text-muted-foreground" /> Clone
                         </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => remove(template)}>
-                          <Trash2 className="size-4" /> Delete
-                        </DropdownMenuItem>
+                        {template.canChange ? (
+                          <DropdownMenuItem onSelect={() => startRename(template)}>
+                            <Type className="size-4 text-muted-foreground" /> Rename
+                          </DropdownMenuItem>
+                        ) : null}
                       </>
-                    ) : null}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                    ) : null
+                  }
+                />
               </li>
             );
           })}
@@ -194,17 +189,17 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
               </FormField>
               {dialog?.kind === "new" ? (
                 <div className="space-y-1.5">
-                  <span className="text-sm font-medium text-foreground">Design type</span>
-                  <ChoiceCardGroup ariaLabel="Design type" className="grid-cols-1 gap-2">
-                    {DESIGN_TYPES.map((type) => (
+                  <span className="block text-sm font-medium text-foreground">Starting design</span>
+                  <ChoiceCardGroup ariaLabel="Starting design" className="grid-cols-2 gap-2">
+                    {STARTS.map((start) => (
                       <ChoiceCard
-                        key={type.value}
-                        selected={designType === type.value}
-                        onSelect={() => setDesignType(type.value)}
-                        icon={type.icon}
-                        title={type.title}
-                        description={type.description}
-                        className="p-3"
+                        key={start.key}
+                        size="compact"
+                        className="px-3 py-2"
+                        selected={preset === start.key}
+                        onSelect={() => setPreset(start.key)}
+                        icon={start.key === "custom-html" ? <Code2 /> : undefined}
+                        title={start.label}
                       />
                     ))}
                   </ChoiceCardGroup>

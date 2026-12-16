@@ -180,9 +180,11 @@ test("a quote saves its sections and terms, revisions copy them, and the PDF and
       const file = path.join(process.env.ERP_DATA_DIR!, `${templateType}.pdf`);
       writeFileSync(file, pdf);
       const text = execFileSync("pdftotext", ["-layout", file, "-"]).toString();
-      for (const expected of ["OmniLeak Features", "Redundancy loop back", "Product Detail", "Country of Origin", "Sensing Cable BOQ", "Overhead pipe tray to the right-hand room", "135", "TERMS & CONDITIONS", "Payment Terms", "50% Advance with PO"]) {
+      for (const expected of ["OmniLeak Features", "Redundancy loop back", "Product Detail", "Country of Origin", "Sensing Cable BOQ", "Overhead pipe tray to the right-hand room", "135", "Payment Terms", "50% Advance with PO"]) {
         assert.ok(text.includes(expected), `${templateType} PDF shows "${expected}"`);
       }
+      // A quote prints as its design's page: the Classic starting design titles the terms.
+      if (templateType === "classic") assert.ok(text.includes("TERMS & CONDITIONS"), "classic PDF titles the terms");
       assert.ok(!text.includes("not printed"), "hidden section stays off the PDF");
     }
   }
