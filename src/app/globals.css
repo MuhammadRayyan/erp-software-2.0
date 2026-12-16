@@ -194,7 +194,13 @@ button, a { -webkit-tap-highlight-color: transparent; }
   animation: erp-fade-in 150ms ease-out;
 }
 
-.page-container { margin-inline: auto; width: 100%; max-width: 1280px; padding: 22px 26px 40px; }
+/* Pages fill the content area at every width (lists, reports, documents).
+   In the components layer so a page can still cap itself with a max-w-*
+   utility; a capped page stays left-aligned with the title and sidebar. */
+@layer components {
+  .page-container { width: 100%; padding: 22px 26px 40px; }
+  @media (min-width: 1536px) { .page-container { padding-inline: 32px; } }
+}
 
 .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
 .page-title { font-size: 24px; line-height: 1.25; font-weight: 650; letter-spacing: -0.025em; }
@@ -304,10 +310,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .data-table tbody tr:hover td { background: var(--surface-muted); }
 .data-table tbody tr:active td { background: color-mix(in srgb, var(--surface-muted) 80%, var(--border)); }
 
-/* Hover reveal for row actions */
-.data-table tbody tr .row-actions { opacity: 0; transition: opacity 120ms ease; }
-.data-table tbody tr:hover .row-actions,
-.data-table tbody tr:focus-within .row-actions { opacity: 1; }
 
 @media (max-width: 767px) {
   .page-container { padding: 16px 14px 28px; }

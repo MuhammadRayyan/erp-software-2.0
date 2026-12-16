@@ -67,6 +67,16 @@ export function InventoryLocationTable({
 
   const columns: any[] = useMemo(
     () => [
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: "w-16" },
+        cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
+          <InventoryLocationRowActions businessId={businessId} locationId={row.original.id} locationName={row.original.name} />
+        ),
+      },
       { accessorKey: "code", header: "Code", meta: { className: "tabular" } },
       {
         accessorKey: "name",
@@ -106,16 +116,6 @@ export function InventoryLocationTable({
         header: "Status",
         cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
           <StatusBadge status={row.original.is_active ? "active" : "inactive"} />
-        ),
-      },
-      {
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        enableSorting: false,
-        enableHiding: false,
-        meta: { className: "w-16 text-right" },
-        cell: ({ row }: { row: { original: InventoryLocationRow } }) => (
-          <InventoryLocationRowActions businessId={businessId} locationId={row.original.id} locationName={row.original.name} />
         ),
       },
     ],

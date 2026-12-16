@@ -80,6 +80,7 @@ export function ResetPasswordForm({
         </div>
         <PasswordInput
           id="password"
+          autoComplete="new-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           autoFocus
@@ -91,6 +92,7 @@ export function ResetPasswordForm({
         <Label htmlFor="confirmPassword">Confirm new password</Label>
         <PasswordInput
           id="confirmPassword"
+          autoComplete="new-password"
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
           required

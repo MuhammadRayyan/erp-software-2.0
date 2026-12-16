@@ -36,7 +36,7 @@ export default async function BusinessesPage() {
   }));
 
   return (
-    <main className="page-container max-w-[960px]">
+    <main className="page-container mx-auto max-w-[960px]">
       <PageHeader
         title="My businesses"
         description={

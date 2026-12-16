@@ -296,7 +296,6 @@ export function ApprovalsClient({
         <EmptyState
           icon={<ShieldCheck className="mx-auto mb-3 size-8 text-muted-foreground/60" />}
           title="No approval requests yet"
-          description="When approval rules are on, documents waiting for approval appear here."
         />
       ) : (
         <>

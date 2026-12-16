@@ -10,7 +10,7 @@ export function SettingsShell({
   title,
   description,
   children,
-  maxWidth = "max-w-5xl",
+  maxWidth = "",
   actions,
   backHref,
   backLabel,
@@ -23,6 +23,7 @@ export function SettingsShell({
   /** Data about the record shown (e.g. a member's email), not explanatory copy. */
   description?: React.ReactNode;
   children: React.ReactNode;
+  /** Optional cap (e.g. "max-w-4xl") for a page that is a single form; lists use the full width. */
   maxWidth?: string;
   actions?: React.ReactNode;
   backHref?: string;
@@ -34,7 +35,7 @@ export function SettingsShell({
   const resolvedBackLabel = backLabel ?? (hasSettingsModule ? "Settings" : "Overview");
 
   return (
-    <div className={`page-container ${maxWidth} space-y-5`}>
+    <div className={`page-container space-y-5 ${maxWidth}`.trim()}>
       <Link
         href={resolvedBackHref}
         className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"

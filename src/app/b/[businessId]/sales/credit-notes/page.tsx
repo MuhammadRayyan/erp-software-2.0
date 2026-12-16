@@ -46,7 +46,6 @@ export default async function CreditNotesPage({
         <EmptyState
           icon={<FileMinus2 className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No sales credit notes yet"
-          description="Create one from a posted invoice when a customer needs a credit."
         />
       )}
     </div>

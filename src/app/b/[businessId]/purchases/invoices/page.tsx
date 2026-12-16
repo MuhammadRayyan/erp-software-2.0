@@ -106,7 +106,6 @@ export default async function PurchaseInvoicesPage({
         <EmptyState
           icon={<FileInput className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No purchase invoices yet"
-          description="Create your first purchase invoice."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/invoices/new`}>

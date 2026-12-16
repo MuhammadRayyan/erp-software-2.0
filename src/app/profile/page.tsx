@@ -23,7 +23,7 @@ export default async function ProfilePage() {
 
   return (
     <TopShell user={user}>
-      <main className="page-container max-w-5xl space-y-5">
+      <main className="page-container mx-auto max-w-5xl space-y-5">
         <Link
           href={backHref}
           className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"

@@ -88,7 +88,7 @@ export function BankTransactionForm({ businessId, transactionId, bankAccounts, c
   const accountOptions = counterAccounts.filter((account) => !["bank", "cash", "accounts_receivable", "accounts_payable"].includes(account.subtype));
   const defaultTax = taxCodes.find((tax) => tax.vatCategory === "out_of_scope")?.id ?? taxCodes[0]?.id ?? "";
   const availableTaxCodes = taxCodes.filter((tax) => [type === "money_in" ? "sales" : "purchases", "both"].includes(tax.direction) && !isSelfAssessedVatCategory(tax.vatCategory));
-  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="space-y-7" noValidate>
+  return <form onSubmit={handleSubmit(save, focusFirstInvalidField)} className="max-w-4xl space-y-7" noValidate>
     {initial.statementLineId && <Callout tone="info">This transaction matches a bank statement line, so its type and total can’t change.</Callout>}
     <DraftRecoveryBanner hasDraft={draftRecovery.hasDraft} savedAt={draftRecovery.savedAt} onRestore={draftRecovery.restoreDraft} onDiscard={draftRecovery.discardDraft} />
     {serverError && <FormError message={serverError} />}

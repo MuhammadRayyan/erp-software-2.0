@@ -65,6 +65,21 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
   const columns = useMemo(
     () => [
       {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: "w-10" },
+        cell: ({ row }: { row: { original: TRow } }) => (
+          <SettlementRowActions
+            config={config}
+            businessId={businessId}
+            documentNumber={String(row.original[numberKey])}
+            partyId={String(row.original[partyIdKey])}
+          />
+        ),
+      },
+      {
         accessorKey: numberKey,
         header: config.shortNoun,
         enableHiding: false,
@@ -100,21 +115,6 @@ export function SettlementDocumentTable<TRow extends SettlementListRowBase>({
         accessorKey: "document_status",
         header: "Status",
         cell: ({ row }: { row: { original: TRow } }) => <StatusBadge status={row.original.document_status} />,
-      },
-      {
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        enableSorting: false,
-        enableHiding: false,
-        meta: { className: "w-14 text-right" },
-        cell: ({ row }: { row: { original: TRow } }) => (
-          <SettlementRowActions
-            config={config}
-            businessId={businessId}
-            documentNumber={String(row.original[numberKey])}
-            partyId={String(row.original[partyIdKey])}
-          />
-        ),
       },
     ],
     [Party, baseCurrency, businessId, config, listHref, numberKey, partyIdKey, partyNameKey],

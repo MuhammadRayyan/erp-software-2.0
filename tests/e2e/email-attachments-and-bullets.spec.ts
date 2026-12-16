@@ -30,7 +30,7 @@ test.describe("Bullet styles and email attachments", () => {
   test("files are added to an email with their sizes, within the limit; programs are refused", async ({ page }) => {
     const businessId = demoBusinessId();
     await page.goto(`/b/${businessId}/sales/invoices`);
-    await page.locator("tbody tr").first().click();
+    await page.locator('tbody tr a:not([aria-label^="Edit "])').first().click();
     await page.waitForURL(/\/sales\/invoices\/[0-9a-f-]{36}/);
     await page.goto(`${page.url().split("?")[0]}?composeEmail=1`);
     const dialog = page.getByRole("dialog");

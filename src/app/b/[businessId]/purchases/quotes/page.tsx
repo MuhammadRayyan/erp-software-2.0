@@ -52,7 +52,6 @@ export default async function PurchaseQuotesPage({
         <EmptyState
           icon={<FileText className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No purchase quotes yet"
-          description="Create your first purchase quote."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/quotes/new`}>

@@ -29,7 +29,7 @@ export default async function EditDocumentTemplatePage({ params }: { params: Pro
   const sampleData = Object.fromEntries(previewTypes.map((type) => [type, getSampleData(type, access.business.name, profile, access.business.currency, sampleBankDetails(businessId, user.id, type, profile.legalName || access.business.name))]));
 
   return (
-    <SettingsShell businessId={businessId} title={template.name} titleSlot={<TemplateTitle businessId={businessId} templateId={template.id} name={template.name} />} maxWidth="max-w-7xl" backHref={listHref} backLabel="PDF templates">
+    <SettingsShell businessId={businessId} title={template.name} titleSlot={<TemplateTitle businessId={businessId} templateId={template.id} name={template.name} />} backHref={listHref} backLabel="PDF templates">
       <TemplateEditor
         key={template.id}
         businessId={businessId}

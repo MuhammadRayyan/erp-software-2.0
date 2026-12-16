@@ -13,7 +13,7 @@ export default async function NewBusinessPage() {
   const user = await requireUser();
   if (!canCreateBusinesses(assertActiveUser(user.id))) redirect("/businesses");
   return (
-    <main className="page-container max-w-[850px]">
+    <main className="page-container mx-auto max-w-[850px]">
       <Link href="/businesses" className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> My businesses</Link>
       <PageHeader title="New business" />
       <BusinessForm />

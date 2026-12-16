@@ -22,7 +22,6 @@ export default async function CustomizeNavigationPage({
     <SettingsShell
       businessId={businessId}
       title="Customize menu"
-      maxWidth="max-w-5xl"
     >
       <NavCustomizationForm
         businessId={businessId}

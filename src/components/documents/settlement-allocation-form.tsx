@@ -431,7 +431,7 @@ export function SettlementAllocationForm({
 
   return (
     <>
-    <form onSubmit={handleSubmit((v) => submit(v, "view"), focusFirstInvalidField)} className="space-y-6 pb-8" noValidate>
+    <form onSubmit={handleSubmit((v) => submit(v, "view"), focusFirstInvalidField)} className="max-w-6xl space-y-6 pb-8" noValidate>
       <DraftRecoveryBanner
         hasDraft={draftRecovery.hasDraft}
         savedAt={draftRecovery.savedAt}

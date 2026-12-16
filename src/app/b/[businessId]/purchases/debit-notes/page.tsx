@@ -46,7 +46,6 @@ export default async function DebitNoteListPage({
         <EmptyState
           icon={<ReceiptText className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No debit notes yet"
-          description="Create your first debit note."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/debit-notes/new`}>

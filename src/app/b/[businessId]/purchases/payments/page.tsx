@@ -99,7 +99,6 @@ export default async function SupplierPaymentsPage({
       ) : (
         <EmptyState
           title="No supplier payments yet"
-          description="Record a payment you made to a supplier."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/payments/new`}>

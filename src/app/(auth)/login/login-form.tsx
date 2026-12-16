@@ -38,7 +38,9 @@ export function LoginForm({
     event.preventDefault();
     setPending(true);
     setError("");
-    const form = new FormData(event.currentTarget);
+    // currentTarget is cleared once the handler awaits, so keep the element.
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
 
     try {
       localStorage.setItem("uae_manager_remember_me", String(rememberMe));
@@ -58,6 +60,12 @@ export function LoginForm({
       if (result.error) {
         setError(result.error.message ?? "Sign in failed. Check your details and try again.");
         setPending(false);
+        // Keep the email, clear the password and put the cursor back in it.
+        const passwordInput = formElement.elements.namedItem("password");
+        if (passwordInput instanceof HTMLInputElement) {
+          passwordInput.value = "";
+          passwordInput.focus();
+        }
         return;
       }
 

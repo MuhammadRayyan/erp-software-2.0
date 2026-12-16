@@ -62,7 +62,7 @@ test.describe("Sprint 2 browser verification", () => {
     // 2. Customers DataTable server search & zero-match toolbar preservation
     await page.goto(`/b/${f.businessId}/customers`);
     await expect(page.getByRole("heading", { name: "Customers" })).toBeVisible();
-    const firstCustomerName = (await page.locator("table tbody tr td a").first().textContent())?.trim();
+    const firstCustomerName = (await page.locator('table tbody tr td a:not([aria-label^="Edit "])').first().textContent())?.trim();
     expect(firstCustomerName).toBeTruthy();
     const customerSearch = page.getByPlaceholder("Search customers…");
     await customerSearch.fill(firstCustomerName!);
@@ -111,7 +111,7 @@ test.describe("Sprint 2 browser verification", () => {
     expect(backupZip.file("business.sqlite")).toBeTruthy();
 
     await page.goto(`/b/${f.businessId}/sales/invoices`);
-    const firstInvoiceHref = await page.locator(`table tbody a[href^="/b/${f.businessId}/sales/invoices/"]`).first().getAttribute("href");
+    const firstInvoiceHref = await page.locator(`table tbody a[href^="/b/${f.businessId}/sales/invoices/"]:not([aria-label^="Edit "])`).first().getAttribute("href");
     const invoiceId = firstInvoiceHref?.split("/").pop();
     expect(invoiceId && invoiceId !== "new").toBeTruthy();
 

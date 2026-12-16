@@ -106,7 +106,7 @@ export function EosbClient({ businessId, employees, currency = "AED" }: EosbClie
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="grid max-w-6xl grid-cols-1 items-start gap-6 lg:grid-cols-12">
       {/* Left Column: Calculation Parameters Form */}
       <div className="lg:col-span-5 rounded-lg border border-border bg-surface-raised p-5 space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">

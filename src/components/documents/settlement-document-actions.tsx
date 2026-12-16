@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpenText, CheckCircle2, ContactRound, MoreHorizontal, Truck } from "lucide-react";
+import { BookOpenText, CheckCircle2, ContactRound, Truck } from "lucide-react";
 import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { ListRowActions } from "@/components/list-row-actions";
 import { DocumentViewActions } from "@/components/document-view-actions";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
@@ -141,14 +142,12 @@ export function SettlementRowActions({
   const Party = cap(config.party);
   const partyHref = `/b/${businessId}${config.partyPath}/${partyId}`;
   return (
-    <div className="flex items-center justify-end gap-1">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${documentNumber}`}>
-            <MoreHorizontal className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
+    <ListRowActions
+      placement="start"
+      name={documentNumber}
+      menuWidth="w-48"
+      menu={
+        <>
           <DropdownMenuItem asChild>
             <Link href={partyHref}>
               <PartyIcon className="size-4 text-muted-foreground" /> {Party} profile
@@ -159,8 +158,8 @@ export function SettlementRowActions({
               <BookOpenText className="size-4 text-muted-foreground" /> {Party} statement
             </Link>
           </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+        </>
+      }
+    />
   );
 }

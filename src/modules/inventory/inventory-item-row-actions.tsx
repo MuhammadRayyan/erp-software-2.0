@@ -1,20 +1,9 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import {
-  MoreHorizontal,
-  FileEdit,
-  ClipboardPlus,
-  BarChart3,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { ClipboardPlus, BarChart3 } from "lucide-react";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { ListRowActions } from "@/components/list-row-actions";
 import { useActionPermission } from "@/components/permissions-provider";
 
 export function InventoryItemRowActions({
@@ -26,43 +15,30 @@ export function InventoryItemRowActions({
   itemId: string;
   itemName: string;
 }) {
-  const canEdit = useActionPermission("edit");
   const canCreate = useActionPermission("create");
   const canViewReports = useActionPermission("view", "reports");
-  const hasLower = canCreate || canViewReports;
-  if (!canEdit && !hasLower) return null;
   return (
-    <div className="flex items-center justify-end gap-1">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7 text-muted-foreground hover:text-foreground"
-            aria-label={`Actions for ${itemName}`}
-          >
-            <MoreHorizontal className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
-          <DropdownMenuItem permission="edit" asChild>
-            <Link href={`/b/${businessId}/inventory/items/${itemId}/edit`}>
-              <FileEdit className="size-4 text-muted-foreground" /> Edit item
-            </Link>
-          </DropdownMenuItem>
-          {canEdit && hasLower && <DropdownMenuSeparator />}
-          <DropdownMenuItem permission="create" asChild>
-            <Link href={`/b/${businessId}/inventory/adjustments/new?itemId=${itemId}`}>
-              <ClipboardPlus className="size-4 text-muted-foreground" /> Adjust stock
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem permission="view" permissionModule="reports" asChild>
-            <Link href={`/b/${businessId}/reports/inventory-movement?itemId=${itemId}`}>
-              <BarChart3 className="size-4 text-muted-foreground" /> Stock movement report
-            </Link>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+    <ListRowActions
+      placement="start"
+      name={itemName}
+      editHref={`/b/${businessId}/inventory/items/${itemId}/edit`}
+      menuWidth="w-52"
+      menu={
+        canCreate || canViewReports ? (
+          <>
+            <DropdownMenuItem permission="create" asChild>
+              <Link href={`/b/${businessId}/inventory/adjustments/new?itemId=${itemId}`}>
+                <ClipboardPlus className="size-4 text-muted-foreground" /> Adjust stock
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem permission="view" permissionModule="reports" asChild>
+              <Link href={`/b/${businessId}/reports/inventory-movement?itemId=${itemId}`}>
+                <BarChart3 className="size-4 text-muted-foreground" /> Stock movement report
+              </Link>
+            </DropdownMenuItem>
+          </>
+        ) : undefined
+      }
+    />
   );
 }

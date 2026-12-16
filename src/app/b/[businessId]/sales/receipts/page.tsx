@@ -93,7 +93,6 @@ export default async function ReceiptsPage({
       ) : (
         <EmptyState
           title="No receipts yet"
-          description="Record a payment you received from a customer."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/receipts/new`}>

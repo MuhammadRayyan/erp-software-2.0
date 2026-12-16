@@ -20,7 +20,7 @@ export default async function SettingsPage({
   const tax = getTaxSettings(businessId, user.id);
 
   return (
-    <div className="page-container max-w-5xl space-y-5">
+    <div className="page-container space-y-5">
       <PageHeader title="Settings" />
       <SettingsHubClient
         businessId={businessId}

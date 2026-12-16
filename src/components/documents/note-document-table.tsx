@@ -2,14 +2,14 @@
 
 import { useMemo } from "react";
 import Link from "@/components/ui/link";
-import { Download, FileEdit, FileText, MoreHorizontal } from "lucide-react";
+import { Download, FileText } from "lucide-react";
 import { useTable } from "@tanstack/react-table";
 import { clientListTableFeatures } from "@/components/ui/table-features";
 import { useActionPermission } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { ListRowActions } from "@/components/list-row-actions";
 import { useColumns } from "@/components/columns-dropdown";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -94,7 +94,6 @@ export function NoteDocumentTable({
   eInvoiceStatuses?: Record<string, EInvoiceStatus> | null;
 }) {
   const { density } = useTableDensity();
-  const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
   const listState = useUrlListState();
   const { query, status, projectId, fromDate: urlFromDate, toDate: urlToDate, sorting, setFilter, setPage, setPageSize, onSortingChange, resetFilters, buildPagination } = listState;
@@ -133,6 +132,48 @@ export function NoteDocumentTable({
 
   const columns: any[] = useMemo(
     () => [
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        meta: { className: "w-16" },
+        enableSorting: false,
+        cell: ({ row }: any) => {
+          const note: NoteDocumentRow = row.original;
+          // An e-invoice that is queued (module on), sent or accepted locks the note (credit notes only have one).
+          const canEdit = note.status !== "void" && !eInvoiceLocksSource(eInvoiceStatuses?.[note.id]);
+          const invoiceLink = config.invoice && note.invoiceId ? config.invoice : null;
+          const menu = canExportPerm || invoiceLink ? (
+            <>
+              <DropdownMenuItem permission="export" asChild>
+                <a href={`/api/businesses/${businessId}/documents/${config.kind}/${note.id}/pdf`} target="_blank" rel="noreferrer">
+                  <Download className="size-4 text-muted-foreground" /> Download PDF
+                </a>
+              </DropdownMenuItem>
+              {invoiceLink && (
+                <>
+                  {canExportPerm && <DropdownMenuSeparator />}
+                  <DropdownMenuItem asChild>
+                    <Link href={`/b/${businessId}${invoiceLink.basePath}/${note.invoiceId}`}>
+                      <FileText className="size-4 text-muted-foreground" /> {invoiceLink.menuLabel}
+                    </Link>
+                  </DropdownMenuItem>
+                </>
+              )}
+            </>
+          ) : undefined;
+          return (
+            <ListRowActions
+              placement="start"
+              name={note.number}
+              editHref={`${listHref}/${note.id}/edit`}
+              canEdit={canEdit}
+              menu={menu}
+              menuWidth="w-48"
+              reserveMenuSpace
+            />
+          );
+        },
+      },
       {
         id: ids.number,
         accessorKey: "number",
@@ -202,58 +243,8 @@ export function NoteDocumentTable({
           <EInvoiceListCell status={eInvoiceStatuses[row.original.id]} documentHref={`${listHref}/${row.original.id}`} />
         ),
       }] : []),
-      {
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        meta: { className: "w-12 text-right" },
-        enableSorting: false,
-        cell: ({ row }: any) => {
-          const note: NoteDocumentRow = row.original;
-          // An e-invoice that is queued (module on), sent or accepted locks the note (credit notes only have one).
-          const canEdit = note.status !== "void" && !eInvoiceLocksSource(eInvoiceStatuses?.[note.id]);
-          const hasUpper = (canEdit && canEditPerm) || canExportPerm;
-          const invoiceLink = config.invoice && note.invoiceId ? config.invoice : null;
-          const hasLower = Boolean(invoiceLink);
-          if (!hasUpper && !hasLower) return null;
-          return (
-            <div className="flex items-center justify-end gap-1">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${note.number}`}>
-                    <MoreHorizontal className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  {canEdit && (
-                    <DropdownMenuItem permission="edit" asChild>
-                      <Link href={`${listHref}/${note.id}/edit`}>
-                        <FileEdit className="size-4 text-muted-foreground" /> Edit {config.documentType.charAt(0).toLowerCase()}{config.documentType.slice(1)}
-                      </Link>
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem permission="export" asChild>
-                    <a href={`/api/businesses/${businessId}/documents/${config.kind}/${note.id}/pdf`} target="_blank" rel="noreferrer">
-                      <Download className="size-4 text-muted-foreground" /> Download PDF
-                    </a>
-                  </DropdownMenuItem>
-                  {invoiceLink && (
-                    <>
-                      {hasUpper && hasLower && <DropdownMenuSeparator />}
-                      <DropdownMenuItem asChild>
-                        <Link href={`/b/${businessId}${invoiceLink.basePath}/${note.invoiceId}`}>
-                          <FileText className="size-4 text-muted-foreground" /> {invoiceLink.menuLabel}
-                        </Link>
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          );
-        },
-      },
     ],
-    [businessId, canEditPerm, canExportPerm, config, eInvoiceStatuses, ids, listHref],
+    [businessId, canExportPerm, config, eInvoiceStatuses, ids, listHref],
   );
 
   const csvColumns = useMemo(

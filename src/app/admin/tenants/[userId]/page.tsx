@@ -19,7 +19,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ u
     .map((b) => ({ ...b, storageBytes: owned.get(b.id)!.storageBytes, storageFormatted: owned.get(b.id)!.storageFormatted }));
 
   return (
-    <div className="page-container max-w-5xl space-y-5">
+    <div className="page-container max-w-6xl space-y-5">
       <TenantDetailView details={details} businessRows={businessRows} />
     </div>
   );

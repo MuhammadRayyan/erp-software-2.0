@@ -29,8 +29,10 @@ export function BatchActionBar({
   if (selectedCount === 0) return null;
 
   return (
-    <div className="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 erp-rise-in">
-      <div className="flex items-center gap-3 rounded-xl border border-border-strong bg-surface/95 px-4 py-2.5 shadow-2xl backdrop-blur-md">
+    // Sticky inside the list's own column, so it centres on the content area
+    // (not the window, which would put it off-centre beside the sidebar).
+    <div className="pointer-events-none sticky bottom-6 z-40 mt-3 flex justify-center erp-rise-in">
+      <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-3 rounded-xl border border-border-strong bg-surface/95 px-4 py-2.5 shadow-2xl backdrop-blur-md">
         <div className="flex items-center gap-2 border-r border-border pr-3">
           <CheckSquare className="size-4 text-primary" />
           <span className="text-xs font-semibold">
@@ -47,7 +49,7 @@ export function BatchActionBar({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {onExportSelected && (
             <Button
               permission="export"

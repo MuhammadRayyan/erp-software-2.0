@@ -46,7 +46,6 @@ export default async function SalesProformaListPage({
         <EmptyState
           icon={<FileClock className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No pro forma invoices yet"
-          description="Ask a customer for an advance before the tax invoice."
           action={newButton}
         />
       )}

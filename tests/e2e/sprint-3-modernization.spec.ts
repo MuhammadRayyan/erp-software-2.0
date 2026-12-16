@@ -493,7 +493,7 @@ test.describe("Phase 3 UX Unification", () => {
     // Ensure at least one quote exists; grab its quote number from first row link
     const firstRow = page.locator("tbody tr").first();
     await expect(firstRow).toBeVisible();
-    const firstQuoteNumber = (await firstRow.locator("a").first().innerText()).trim();
+    const firstQuoteNumber = (await firstRow.locator('a:not([aria-label^="Edit "])').first().innerText()).trim();
     expect(firstQuoteNumber.length).toBeGreaterThan(0);
 
     // 1. Keyboard sort on Date column header

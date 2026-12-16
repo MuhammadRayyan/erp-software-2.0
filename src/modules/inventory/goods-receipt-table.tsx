@@ -30,7 +30,6 @@ const goodsReceiptTable: StockDocumentTableConfig<GoodsReceiptRow> = {
   totalLabel: "Total received value",
   plural: "goods receipts",
   dateLabel: "Receipt",
-  editLabel: "Edit receipt",
 };
 
 export function GoodsReceiptTable(props: {

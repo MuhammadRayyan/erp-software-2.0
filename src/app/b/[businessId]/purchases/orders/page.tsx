@@ -50,7 +50,6 @@ export default async function PurchaseOrdersPage({
         <EmptyState
           icon={<ShoppingCart className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No purchase orders yet"
-          description="Create your first purchase order."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/orders/new`}>

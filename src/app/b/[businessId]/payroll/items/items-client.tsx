@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTable } from "@tanstack/react-table";
 import { clientListTableFeatures } from "@/components/ui/table-features";
-import { Plus, MoreHorizontal, FileEdit, CheckCircle2, Ban } from "lucide-react";
+import { Plus, CheckCircle2, Ban } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { PageHeader } from "@/components/page-header";
@@ -14,7 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/empty-state";
 import { StatusBadge } from "@/components/status-badge";
 import { ListToolbar, SearchInput, ToolbarSelect, ActiveFiltersRow, FilterChip } from "@/components/list-toolbar";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { ListRowActions } from "@/components/list-row-actions";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { useColumns } from "@/components/columns-dropdown";
 import { DensityToggle } from "@/components/density-toggle";
@@ -95,6 +96,43 @@ export function ItemsClient({ businessId, items, accounts, serverSnapshot }: Ite
   const columns: any[] = useMemo(
     () => [
       {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        meta: { className: "w-16" },
+        cell: ({ row }: { row: { original: PayslipItemRecord } }) => {
+          const item = row.original;
+          return (
+            <ListRowActions
+              placement="start"
+              name={item.name}
+              onEdit={() => {
+                setSelectedItem(item);
+                setDialogOpen(true);
+              }}
+              menuWidth="w-48"
+              menu={
+                canEdit ? (
+                  <DropdownMenuItem permission="edit" onClick={() => handleToggleItemActive(item)}>
+                    {item.isActive ? (
+                      <>
+                        <Ban className="size-4 text-danger" />
+                        <span className="text-danger">Mark inactive</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="size-4 text-success" />
+                        <span className="text-success">Mark active</span>
+                      </>
+                    )}
+                  </DropdownMenuItem>
+                ) : undefined
+              }
+            />
+          );
+        },
+      },
+      {
         accessorKey: "name",
         header: "Item name",
         enableHiding: false,
@@ -141,57 +179,6 @@ export function ItemsClient({ businessId, items, accounts, serverSnapshot }: Ite
         cell: ({ row }: { row: { original: PayslipItemRecord } }) => (
           <StatusBadge status={row.original.isActive ? "active" : "inactive"} />
         ),
-      },
-      {
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        enableSorting: false,
-        meta: { className: "w-12 text-right" },
-        cell: ({ row }: { row: { original: PayslipItemRecord } }) => {
-          if (!canEdit) return null;
-          const item = row.original;
-          return (
-            <div className="flex items-center justify-end gap-1">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 text-muted-foreground hover:text-foreground"
-                    aria-label={`Actions for ${item.name}`}
-                  >
-                    <MoreHorizontal className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem
-                    permission="edit"
-                    onClick={() => {
-                      setSelectedItem(item);
-                      setDialogOpen(true);
-                    }}
-                  >
-                    <FileEdit className="size-4 text-muted-foreground" /> Edit item
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem permission="edit" onClick={() => handleToggleItemActive(item)}>
-                    {item.isActive ? (
-                      <>
-                        <Ban className="size-4 text-danger" />
-                        <span className="text-danger">Mark inactive</span>
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="size-4 text-success" />
-                        <span className="text-success">Mark active</span>
-                      </>
-                    )}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          );
-        },
       },
     ],
     [canEdit, handleToggleItemActive],

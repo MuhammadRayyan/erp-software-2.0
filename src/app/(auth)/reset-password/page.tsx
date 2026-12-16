@@ -1,6 +1,6 @@
 import Link from "@/components/ui/link";
 import { AlertCircle, ArrowLeft } from "lucide-react";
-import { BrandMark } from "@/components/brand-mark";
+import { AuthSplitLayout } from "@/components/auth-split-layout";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { verifyPasswordResetToken } from "@/core/permissions/invitation-service";
@@ -21,67 +21,38 @@ export default async function ResetPasswordPage({
   const verification = verifyPasswordResetToken(token);
 
   return (
-    <main className="grid min-h-dvh place-items-center p-4 sm:p-8">
-      <div className="grid w-full max-w-[980px] overflow-hidden rounded-xl border border-border bg-surface-raised shadow-2xl dark:shadow-none md:grid-cols-[1.05fr_0.95fr]">
-        <section className="relative hidden min-h-[570px] overflow-hidden border-r border-border bg-surface-muted p-10 text-foreground md:flex md:flex-col dark:bg-surface dark:text-foreground">
-          <BrandMark />
-          <div className="my-auto max-w-sm">
-            <p className="mb-4 text-xs font-semibold tracking-[0.15em] text-primary uppercase">
-              Account security
+    <AuthSplitLayout
+      eyebrow="Account security"
+      heading="Safe, fast password recovery."
+      text="Protect your business books with robust password encryption and automatic session revoking." bars={[50, 70, 60, 80, 65, 90, 75, 100, 85]}
+    >
+      {!verification.valid || !verification.data ? (
+        <div className="space-y-5">
+          <Callout tone="warning" icon={AlertCircle}>
+            <p className="font-semibold">Reset link expired or invalid</p>
+            <p className="mt-0.5 text-muted-foreground">
+              {verification.error ||
+                "This password reset link is invalid or has expired. Please request a new password reset link."}
             </p>
-            <h2 className="text-[38px] leading-[1.08] font-semibold tracking-[-0.045em]">
-              Safe, fast password recovery.
-            </h2>
-            <p className="mt-5 max-w-xs text-[15px] leading-7 text-muted-foreground">
-              Protect your business books with robust password encryption and automatic session revoking.
-            </p>
+          </Callout>
+          <div className="flex flex-col gap-2">
+            <Button asChild className="w-full">
+              <Link href="/forgot-password">Request new reset link</Link>
+            </Button>
+            <Button asChild variant="ghost" className="w-full gap-2">
+              <Link href="/login">
+                <ArrowLeft className="size-4" /> Return to sign in
+              </Link>
+            </Button>
           </div>
-          <div className="grid grid-cols-3 gap-2" aria-hidden="true">
-            {[50, 70, 60, 80, 65, 90, 75, 100, 85].map((height, index) => (
-              <span
-                key={index}
-                className="flex h-14 items-end rounded-md border border-border bg-white/45 p-2 dark:border-border dark:bg-white/[0.03]"
-              >
-                <span className="w-full rounded-[2px] bg-primary/45" style={{ height: `${height}%` }} />
-              </span>
-            ))}
-          </div>
-        </section>
-
-        <section className="flex min-h-[540px] items-center px-6 py-10 sm:px-12 md:min-h-[570px]">
-          <div className="mx-auto w-full max-w-sm">
-            <BrandMark className="mb-10 md:hidden" />
-
-            {!verification.valid || !verification.data ? (
-              <div className="space-y-5">
-                <Callout tone="warning" icon={AlertCircle}>
-                  <p className="font-semibold">Reset link expired or invalid</p>
-                  <p className="mt-0.5 text-muted-foreground">
-                    {verification.error ||
-                      "This password reset link is invalid or has expired. Please request a new password reset link."}
-                  </p>
-                </Callout>
-                <div className="flex flex-col gap-2">
-                  <Button asChild className="w-full">
-                    <Link href="/forgot-password">Request new reset link</Link>
-                  </Button>
-                  <Button asChild variant="ghost" className="w-full gap-2">
-                    <Link href="/login">
-                      <ArrowLeft className="size-4" /> Return to sign in
-                    </Link>
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <ResetPasswordForm
-                token={token}
-                email={verification.data.email}
-                userName={verification.data.name}
-              />
-            )}
-          </div>
-        </section>
-      </div>
-    </main>
+        </div>
+      ) : (
+        <ResetPasswordForm
+          token={token}
+          email={verification.data.email}
+          userName={verification.data.name}
+        />
+      )}
+    </AuthSplitLayout>
   );
 }

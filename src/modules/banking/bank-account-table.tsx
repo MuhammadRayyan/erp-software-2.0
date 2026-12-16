@@ -75,6 +75,22 @@ export function BankAccountTable({
   const columns: any[] = useMemo(
     () => [
       {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: "w-16" },
+        cell: ({ row }: { row: { original: BankAccountRow } }) => (
+          <BankAccountRowActions
+            businessId={businessId}
+            accountId={row.original.id}
+            accountName={row.original.name}
+            isCashAccount={Boolean(row.original.is_cash_account)}
+            isActive={Boolean(row.original.is_active)}
+          />
+        ),
+      },
+      {
         accessorKey: "name",
         header: "Account",
         enableHiding: false,
@@ -129,22 +145,6 @@ export function BankAccountTable({
         header: "Status",
         cell: ({ row }: { row: { original: BankAccountRow } }) => (
           <StatusBadge status={row.original.is_active ? "active" : "inactive"} />
-        ),
-      },
-      {
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        enableSorting: false,
-        enableHiding: false,
-        meta: { className: "w-16 text-right" },
-        cell: ({ row }: { row: { original: BankAccountRow } }) => (
-          <BankAccountRowActions
-            businessId={businessId}
-            accountId={row.original.id}
-            accountName={row.original.name}
-            isCashAccount={Boolean(row.original.is_cash_account)}
-            isActive={Boolean(row.original.is_active)}
-          />
         ),
       },
     ],

@@ -50,7 +50,6 @@ export default async function QuoteListPage({
         <EmptyState
           icon={<ReceiptText className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No sales quotes yet"
-          description="Create your first sales quote for a customer."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/quotes/new`}>

@@ -55,7 +55,7 @@ test.describe('Evaluation Suite D: Document Lifecycle Transitions', () => {
     
     // Navigate back to Invoice
     await page.goto(`/b/${businessId}/sales/invoices`);
-    await page.getByRole('row', { name: customerName }).first().getByRole('link').first().click();
+    await page.getByRole('row', { name: customerName }).first().getByRole('link', { name: /^INV-/ }).first().click();
     await expect(page.getByRole('heading', { name: /INV-/i })).toBeVisible({ timeout: 15000 });
 
     // Edit action is hidden and direct /edit navigation is locked once a Delivery Note exists

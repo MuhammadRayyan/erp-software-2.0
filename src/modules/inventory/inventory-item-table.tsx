@@ -70,6 +70,16 @@ export function InventoryItemTable({
   const columns: any[] = useMemo(
     () => [
       {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: "w-16" },
+        cell: ({ row }: { row: { original: InventoryItemRow } }) => (
+          <InventoryItemRowActions businessId={businessId} itemId={row.original.id} itemName={row.original.name} />
+        ),
+      },
+      {
         accessorKey: "sku",
         header: "SKU",
         meta: { className: "tabular text-muted-foreground" },
@@ -135,16 +145,6 @@ export function InventoryItemTable({
         header: "Status",
         cell: ({ row }: { row: { original: InventoryItemRow } }) => (
           <StatusBadge status={row.original.is_active ? "active" : "inactive"} />
-        ),
-      },
-      {
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        enableSorting: false,
-        enableHiding: false,
-        meta: { className: "w-16 text-right" },
-        cell: ({ row }: { row: { original: InventoryItemRow } }) => (
-          <InventoryItemRowActions businessId={businessId} itemId={row.original.id} itemName={row.original.name} />
         ),
       },
     ],

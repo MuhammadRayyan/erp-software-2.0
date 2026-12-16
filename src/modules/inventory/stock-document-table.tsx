@@ -54,7 +54,6 @@ export type StockDocumentTableConfig<Row extends StockDocumentRow> = {
   plural: string;
   /** Date filter aria prefix, e.g. "Delivery". */
   dateLabel: string;
-  editLabel: string;
 };
 
 export function StockDocumentTable<Row extends StockDocumentRow>({
@@ -95,6 +94,21 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
   const columns: any[] = useMemo(
     () => [
       {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: "w-16" },
+        cell: ({ row }: { row: { original: Row } }) => (
+          <StockDocumentRowActions
+            number={config.number(row.original)}
+            documentStatus={row.original.document_status}
+            editHref={`${basePath}/${row.original.id}/edit`}
+            pdfHref={`/api/businesses/${businessId}/documents/${config.pdfType}/${row.original.id}/pdf`}
+          />
+        ),
+      },
+      {
         accessorKey: config.numberKey,
         header: config.numberHeader,
         enableHiding: false,
@@ -131,22 +145,6 @@ export function StockDocumentTable<Row extends StockDocumentRow>({
         accessorKey: "document_status",
         header: "Status",
         cell: ({ row }: { row: { original: Row } }) => <StatusBadge status={row.original.document_status} />,
-      },
-      {
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        enableSorting: false,
-        enableHiding: false,
-        meta: { className: "w-16 text-right" },
-        cell: ({ row }: { row: { original: Row } }) => (
-          <StockDocumentRowActions
-            number={config.number(row.original)}
-            documentStatus={row.original.document_status}
-            editHref={`${basePath}/${row.original.id}/edit`}
-            editLabel={config.editLabel}
-            pdfHref={`/api/businesses/${businessId}/documents/${config.pdfType}/${row.original.id}/pdf`}
-          />
-        ),
       },
     ],
     [businessId, currency, basePath, config],

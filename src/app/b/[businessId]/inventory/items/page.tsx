@@ -51,7 +51,6 @@ export default async function InventoryItemsPage({
         <EmptyState
           icon={<Package className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No inventory items yet"
-          description="Create an item before receiving or delivering stock."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/inventory/items/new`}>Create first item</Link>

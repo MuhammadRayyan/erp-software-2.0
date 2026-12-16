@@ -46,7 +46,6 @@ export default async function GoodsReceiptsPage({
       ) : (
         <EmptyState
           title="No goods receipts yet"
-          description="Record a supplier receipt from a purchase order or directly."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/purchases/goods-receipts/new`}>Create goods receipt</Link>

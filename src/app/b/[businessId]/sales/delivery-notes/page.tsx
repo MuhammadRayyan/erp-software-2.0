@@ -43,7 +43,6 @@ export default async function DeliveryNotesPage({
       ) : (
         <EmptyState
           title="No delivery notes yet"
-          description="Create a delivery from a posted sales invoice or directly."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/sales/delivery-notes/new`}>Create delivery note</Link>

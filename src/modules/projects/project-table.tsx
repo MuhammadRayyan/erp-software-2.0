@@ -2,13 +2,13 @@
 
 import Link from "@/components/ui/link";
 import { useMemo } from "react";
-import { MoreHorizontal, FileEdit, ReceiptText, FileInput, BarChart3 } from "lucide-react";
+import { ReceiptText, FileInput, BarChart3 } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { useTable } from "@tanstack/react-table";
 import { clientListTableFeatures } from "@/components/ui/table-features";
 import { ListToolbar, SearchInput, ToolbarSelect, DateRangeFilter, ActiveFiltersRow, FilterChip } from "@/components/list-toolbar";
-import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { ListRowActions } from "@/components/list-row-actions";
 import { useColumns } from "@/components/columns-dropdown";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -33,7 +33,6 @@ export function ProjectTable({
   serverSnapshot?: import("@/components/use-column-visibility").ColumnVisibility;
 }) {
   const { density } = useTableDensity();
-  const canEditProject = useActionPermission("edit", "projects");
   const canCreateSales = useActionPermission("create", "sales");
   const canCreatePurchases = useActionPermission("create", "purchases");
   const canViewReports = useActionPermission("view", "reports");
@@ -62,6 +61,49 @@ export function ProjectTable({
   
   const columns: any[] = useMemo(
     () => [
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        meta: { className: "w-16" },
+        enableSorting: false,
+        cell: ({ row }: any) => {
+          const prj = row.original;
+          const hasSecondaryActions = canCreateSales || canCreatePurchases || canViewReports;
+          return (
+            <ListRowActions
+              placement="start"
+              name={prj.code}
+              editHref={`/b/${prj.businessId}/projects/${prj.id}/edit`}
+              menuWidth="w-52"
+              menu={
+                hasSecondaryActions ? (
+                  <>
+                    {canCreateSales && (
+                      <DropdownMenuItem permission="create" permissionModule="sales" asChild>
+                        <Link href={`/b/${prj.businessId}/sales/invoices/new?projectId=${prj.id}`}>
+                          <ReceiptText className="size-4 text-muted-foreground" /> New invoice
+                        </Link>
+                      </DropdownMenuItem>
+                    )}
+                    {canCreatePurchases && (
+                      <DropdownMenuItem permission="create" permissionModule="purchases" asChild>
+                        <Link href={`/b/${prj.businessId}/purchases/invoices/new?projectId=${prj.id}`}>
+                          <FileInput className="size-4 text-muted-foreground" /> New bill
+                        </Link>
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem permission="view" permissionModule="reports" asChild>
+                      <Link href={`/b/${prj.businessId}/reports/project-profitability?projectId=${prj.id}`}>
+                        <BarChart3 className="size-4 text-muted-foreground" /> Profitability report
+                      </Link>
+                    </DropdownMenuItem>
+                  </>
+                ) : undefined
+              }
+            />
+          );
+        },
+      },
       {
         accessorKey: "code",
         header: "Project",
@@ -131,57 +173,8 @@ export function ProjectTable({
           </span>
         ),
       },
-      {
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        meta: { className: "w-12 text-right" },
-        enableSorting: false,
-        cell: ({ row }: any) => {
-          const prj = row.original;
-          const hasSecondaryActions = canCreateSales || canCreatePurchases || canViewReports;
-          if (!canEditProject && !hasSecondaryActions) return null;
-          return (
-            <div className="flex items-center justify-end gap-1">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${prj.code}`}>
-                    <MoreHorizontal className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                  <DropdownMenuItem permission="edit" asChild>
-                    <Link href={`/b/${prj.businessId}/projects/${prj.id}/edit`}>
-                      <FileEdit className="size-4 text-muted-foreground" /> Edit project
-                    </Link>
-                  </DropdownMenuItem>
-                  {canEditProject && hasSecondaryActions && <DropdownMenuSeparator />}
-                  {canCreateSales && (
-                    <DropdownMenuItem permission="create" permissionModule="sales" asChild>
-                      <Link href={`/b/${prj.businessId}/sales/invoices/new?projectId=${prj.id}`}>
-                        <ReceiptText className="size-4 text-muted-foreground" /> New invoice
-                      </Link>
-                    </DropdownMenuItem>
-                  )}
-                  {canCreatePurchases && (
-                    <DropdownMenuItem permission="create" permissionModule="purchases" asChild>
-                      <Link href={`/b/${prj.businessId}/purchases/invoices/new?projectId=${prj.id}`}>
-                        <FileInput className="size-4 text-muted-foreground" /> New bill
-                      </Link>
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem permission="view" permissionModule="reports" asChild>
-                    <Link href={`/b/${prj.businessId}/reports/project-profitability?projectId=${prj.id}`}>
-                      <BarChart3 className="size-4 text-muted-foreground" /> Profitability report
-                    </Link>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          );
-        },
-      },
     ],
-    [canCreatePurchases, canCreateSales, canEditProject, canViewReports],
+    [canCreatePurchases, canCreateSales, canViewReports],
   );
 
   const { pagination, paginationInfo } = buildPagination(rows.length);

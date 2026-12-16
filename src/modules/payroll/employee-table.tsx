@@ -1,14 +1,14 @@
 "use client";
 
 import { useMemo } from "react";
-import { MoreHorizontal, FileEdit, CheckCircle2, Ban } from "lucide-react";
+import { CheckCircle2, Ban } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { useTable } from "@tanstack/react-table";
 import { clientListTableFeatures } from "@/components/ui/table-features";
 import { StatusBadge } from "@/components/status-badge";
 import { ListToolbar, SearchInput, ToolbarSelect, ActiveFiltersRow, FilterChip } from "@/components/list-toolbar";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { ListRowActions } from "@/components/list-row-actions";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { ClientListPagination } from "@/components/list-pagination";
 import { ExportCsvButton } from "@/components/export-csv-button";
@@ -71,6 +71,41 @@ export function EmployeeTable({
   }, [employees, query, statusFilter]);
 
   const columns: any[] = useMemo(() => [
+    {
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      meta: { className: "w-16" },
+      enableSorting: false,
+      enableHiding: false,
+      cell: ({ row }: any) => {
+        const emp = row.original;
+        return (
+          <ListRowActions
+            placement="start"
+            name={emp.name}
+            onEdit={() => onEditEmployee(emp)}
+            menuWidth="w-48"
+            menu={
+              canEdit ? (
+                <DropdownMenuItem permission="edit" onClick={() => onToggleActive(emp)}>
+                  {emp.isActive ? (
+                    <>
+                      <Ban className="size-4 text-danger" />
+                      <span className="text-danger">Mark inactive</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="size-4 text-success" />
+                      <span className="text-success">Mark active</span>
+                    </>
+                  )}
+                </DropdownMenuItem>
+              ) : undefined
+            }
+          />
+        );
+      },
+    },
     {
       accessorKey: "name",
       header: "Employee",
@@ -151,52 +186,6 @@ export function EmployeeTable({
       cell: ({ row }: any) => (
         <StatusBadge status={row.original.isActive ? "active" : "inactive"} />
       ),
-    },
-    {
-      id: "actions",
-      header: () => <span className="sr-only">Actions</span>,
-      meta: { className: "w-12 text-right" },
-      enableSorting: false,
-      enableHiding: false,
-      cell: ({ row }: any) => {
-        if (!canEdit) return null;
-        const emp = row.original;
-        return (
-          <div className="flex items-center justify-end gap-1">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-7 text-muted-foreground hover:text-foreground"
-                  aria-label={`Actions for ${emp.name}`}
-                >
-                  <MoreHorizontal className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem permission="edit" onClick={() => onEditEmployee(emp)}>
-                  <FileEdit className="size-4 text-muted-foreground" /> Edit employee
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem permission="edit" onClick={() => onToggleActive(emp)}>
-                  {emp.isActive ? (
-                    <>
-                      <Ban className="size-4 text-danger" />
-                      <span className="text-danger">Mark inactive</span>
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="size-4 text-success" />
-                      <span className="text-success">Mark active</span>
-                    </>
-                  )}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        );
-      },
     },
   ], [canEdit, currency, onEditEmployee, onToggleActive]);
 

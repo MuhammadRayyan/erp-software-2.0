@@ -25,7 +25,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
     await expect(page.getByRole('heading', { name: 'Sales Invoices' })).toBeVisible();
 
     // Click on the first invoice link in the table
-    const firstInvoiceLink = page.locator('table tbody tr a').first();
+    const firstInvoiceLink = page.locator('table tbody tr a:not([aria-label^="Edit "])').first();
     await expect(firstInvoiceLink).toBeVisible();
     await firstInvoiceLink.click();
 
@@ -223,7 +223,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
 
     // 1. Customer Receipts
     await page.goto(`/b/${businessId}/sales/receipts`);
-    const receiptLink = page.locator('table tbody tr a').first();
+    const receiptLink = page.locator('table tbody tr a:not([aria-label^="Edit "])').first();
     if (await receiptLink.isVisible()) {
       await receiptLink.click();
       const receiptPaper = page.locator('#printable-document-sheet');
@@ -234,7 +234,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
 
     // 2. Purchase Bills (Invoices)
     await page.goto(`/b/${businessId}/purchases/invoices`);
-    const billLink = page.locator('table tbody tr a').first();
+    const billLink = page.locator('table tbody tr a:not([aria-label^="Edit "])').first();
     if (await billLink.isVisible()) {
       await billLink.click();
       await expect(documentPaperFrame(page)).toBeVisible();
@@ -261,7 +261,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
 
     // 3. Purchase Orders
     await page.goto(`/b/${businessId}/purchases/orders`);
-    const poLink = page.locator('table tbody tr a').first();
+    const poLink = page.locator('table tbody tr a:not([aria-label^="Edit "])').first();
     if (await poLink.isVisible()) {
       await poLink.click();
       await expect(documentPaperFrame(page)).toBeVisible();
@@ -271,7 +271,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
 
     // 4. Debit Notes
     await page.goto(`/b/${businessId}/purchases/debit-notes`);
-    const dnLink = page.locator('table tbody tr a').first();
+    const dnLink = page.locator('table tbody tr a:not([aria-label^="Edit "])').first();
     if (await dnLink.isVisible()) {
       await dnLink.click();
       await expect(documentPaperFrame(page)).toBeVisible();
@@ -281,7 +281,7 @@ test.describe('Top-Down Visual and Architecture Flow Verification', () => {
 
     // 5. Supplier Payments
     await page.goto(`/b/${businessId}/purchases/payments`);
-    const payLink = page.locator('table tbody tr a').first();
+    const payLink = page.locator('table tbody tr a:not([aria-label^="Edit "])').first();
     if (await payLink.isVisible()) {
       await payLink.click();
       const payPaper = page.locator('#printable-document-sheet');

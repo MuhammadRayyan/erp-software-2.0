@@ -8,7 +8,7 @@ import { debounce, useQueryStates } from "nuqs";
 import { toast } from "@/lib/toast";
 import { broadcastLiveRefresh } from "@/components/use-live-refresh";
 import { useActionPermission, useApprovalPolicy } from "@/components/permissions-provider";
-import { MoreHorizontal, FileEdit, Download, CircleDollarSign, CheckCircle2, FileArchive, Ban } from "lucide-react";
+import { Download, CircleDollarSign, CheckCircle2, FileArchive, Ban } from "lucide-react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
 import { useColumns } from "@/components/columns-dropdown";
@@ -16,7 +16,8 @@ import { ListToolbar, SearchInput, ToolbarSelect, DateRangeFilter, StatusFilterS
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { ListRowActions } from "@/components/list-row-actions";
 import { formatDate, formatMoney, minorToDecimalString, getBusinessTodayIso } from "@/core/format";
 import type { InvoiceListSummary } from "@/modules/shared/list-query-helpers";
 import type { BatchActionResult } from "@/modules/shared/batch";
@@ -173,7 +174,6 @@ export function InvoiceListTable({
   const router = useRouter();
   const { requiresApproval } = useApprovalPolicy();
   const canPost = useActionPermission("post");
-  const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
   const canCreatePerm = useActionPermission("create");
   const mustSubmitForApproval = requiresApproval || !canPost;
@@ -340,10 +340,11 @@ export function InvoiceListTable({
       cols.push({ ...extra.column, id: extra.id, meta: { ...extra.column.meta, label: extra.label, defaultHidden: !extra.defaultVisible } });
     }
 
-    cols.push({
+    // Row actions sit right after the tick box, next to the number (see ListRowActions).
+    cols.splice(1, 0, {
       id: "actions",
       header: () => <span className="sr-only">Actions</span>,
-      meta: { className: "w-12 text-right" },
+      meta: { className: "w-16" },
       enableSorting: false,
       cell: ({ row }: any) => {
         const inv: InvoiceListRow = row.original;
@@ -355,52 +356,45 @@ export function InvoiceListTable({
         const isPosted = inv.documentStatus === "posted";
         const canPay = isPosted && inv.balanceMinor > 0;
         const links = isPosted ? (config.rowLinks ?? []) : [];
-        const hasUpper = (canEdit && canEditPerm) || canExportPerm;
         const hasLower = (canPay || links.length > 0) && canCreatePerm;
-        if (!hasUpper && !hasLower) return null;
+        const menu = canExportPerm || hasLower ? (
+          <>
+            <DropdownMenuItem permission="export" asChild>
+              <a href={`/api/businesses/${businessId}/documents/${config.pdfKind}/${inv.id}/pdf`} target="_blank" rel="noreferrer">
+                <Download className="size-4 text-muted-foreground" /> Download PDF
+              </a>
+            </DropdownMenuItem>
+            {canExportPerm && hasLower && <DropdownMenuSeparator />}
+            {canPay && (
+              <DropdownMenuItem permission="create" onSelect={() => setPaymentTarget({ businessId, documentId: inv.id })}>
+                <CircleDollarSign className="size-4 text-muted-foreground" /> {config.payment.label}
+              </DropdownMenuItem>
+            )}
+            {links.map((link) => (
+              <DropdownMenuItem key={link.label} permission="create" asChild>
+                <Link href={`/b/${businessId}${link.href(inv)}`}>
+                  <link.icon className="size-4 text-muted-foreground" /> {link.label}
+                </Link>
+              </DropdownMenuItem>
+            ))}
+          </>
+        ) : undefined;
         return (
-          <div className="flex items-center justify-end gap-1">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${inv.number}`}>
-                  <MoreHorizontal className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                {canEdit && (
-                  <DropdownMenuItem permission="edit" asChild>
-                    <Link href={`${listHref}/${inv.id}/edit`}>
-                      <FileEdit className="size-4 text-muted-foreground" /> Edit {config.noun.one}
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem permission="export" asChild>
-                  <a href={`/api/businesses/${businessId}/documents/${config.pdfKind}/${inv.id}/pdf`} target="_blank" rel="noreferrer">
-                    <Download className="size-4 text-muted-foreground" /> Download PDF
-                  </a>
-                </DropdownMenuItem>
-                {hasUpper && hasLower && <DropdownMenuSeparator />}
-                {canPay && (
-                  <DropdownMenuItem permission="create" onSelect={() => setPaymentTarget({ businessId, documentId: inv.id })}>
-                    <CircleDollarSign className="size-4 text-muted-foreground" /> {config.payment.label}
-                  </DropdownMenuItem>
-                )}
-                {links.map((link) => (
-                  <DropdownMenuItem key={link.label} permission="create" asChild>
-                    <Link href={`/b/${businessId}${link.href(inv)}`}>
-                      <link.icon className="size-4 text-muted-foreground" /> {link.label}
-                    </Link>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+          <ListRowActions
+            placement="start"
+            name={inv.number}
+            editHref={`${listHref}/${inv.id}/edit`}
+            canEdit={canEdit}
+            menu={menu}
+            menuWidth="w-48"
+            reserveMenuSpace
+          />
         );
       },
     });
 
     return cols;
-  }, [businessId, canCreatePerm, canEditPerm, canExportPerm, config, extraColumns, isEditLocked, listHref]);
+  }, [businessId, canCreatePerm, canExportPerm, config, extraColumns, isEditLocked, listHref]);
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });
 

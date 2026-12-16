@@ -46,7 +46,6 @@ export default async function PurchaseProformaListPage({
         <EmptyState
           icon={<FileClock className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No supplier pro formas yet"
-          description="Record a supplier's pro forma invoice and the advance you pay against it."
           action={newButton}
         />
       )}

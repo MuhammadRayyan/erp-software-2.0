@@ -11,6 +11,8 @@ import type { ActionKey } from "@/core/permissions/module-access";
 import { cn } from "@/lib/cn";
 
 const ICON_BUTTON = "size-8 text-muted-foreground hover:text-foreground";
+/** Inside data-table rows, where every density must fit (still above the 24px target minimum). */
+const ICON_BUTTON_ROW = "size-7 text-muted-foreground hover:text-foreground";
 
 function IconTip({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -22,10 +24,11 @@ function IconTip({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * The actions at the end of a list row: a visible Edit (pencil) and Delete
+ * The actions of a list row: a visible Edit (pencil) and Delete
  * (red bin) and a "⋯" menu for everything else (Make default, Move, Activate /
- * Deactivate, Clone…). Settings lists use it through `SettingsListManager`;
- * tables and hand-built lists put it in their last cell.
+ * Deactivate, Clone…). Settings lists use it through `SettingsListManager`
+ * and put it in their last cell; data-table lists use `placement="start"`,
+ * the cell right after the tick box.
  *
  * Each button shows only when its handler is given, the user has the
  * permission and the `can*` flag allows it. The menu shows only when `menu`
@@ -44,6 +47,7 @@ export function ListRowActions({
   menuWidth = "w-44",
   reserveMenuSpace = false,
   disabled = false,
+  placement = "end",
   className,
 }: {
   /** The row's name, for the buttons' accessible labels ("Edit Net 30"). */
@@ -62,28 +66,40 @@ export function ListRowActions({
   /** Keep the "⋯" slot empty when this row has no menu, so icons line up with rows that do. */
   reserveMenuSpace?: boolean;
   disabled?: boolean;
+  /**
+   * "start": the first cell of a data table (after the tick box), so the
+   * buttons stay next to the record's number on wide screens and on phones.
+   * "end": the last cell, as settings lists use it.
+   */
+  placement?: "start" | "end";
   className?: string;
 }) {
-  const editAllowed = useActionPermission(editPermission) && canEdit && Boolean(onEdit || editHref);
+  const editPermitted = useActionPermission(editPermission);
+  const editAllowed = editPermitted && canEdit && Boolean(onEdit || editHref);
   const deleteAllowed = useActionPermission(deletePermission) && canDelete && Boolean(onDelete);
   if (!editAllowed && !deleteAllowed && !menu) return null;
+  const atStart = placement === "start";
+  const iconButton = atStart ? ICON_BUTTON_ROW : ICON_BUTTON;
 
   return (
-    <div className={cn("flex shrink-0 items-center justify-end gap-0.5", className)} data-no-row-click>
+    <div className={cn("flex shrink-0 items-center gap-0.5", atStart ? "justify-start" : "justify-end", className)} data-no-row-click>
       {editAllowed ? (
         <IconTip label="Edit">
           {editHref ? (
-            <Button asChild variant="ghost" size="icon" disabled={disabled} className={ICON_BUTTON}>
+            <Button asChild variant="ghost" size="icon" disabled={disabled} className={iconButton}>
               <Link href={editHref} aria-label={`Edit ${name}`}>
                 <Pencil className="size-4" />
               </Link>
             </Button>
           ) : (
-            <Button type="button" variant="ghost" size="icon" disabled={disabled} className={ICON_BUTTON} aria-label={`Edit ${name}`} onClick={onEdit}>
+            <Button type="button" variant="ghost" size="icon" disabled={disabled} className={iconButton} aria-label={`Edit ${name}`} onClick={onEdit}>
               <Pencil className="size-4" />
             </Button>
           )}
         </IconTip>
+      ) : atStart && editPermitted && Boolean(onEdit || editHref) ? (
+        // Locked rows (void, paid, submitted e-invoice…) keep the pencil's slot so "⋯" lines up.
+        <span className="size-7" aria-hidden="true" />
       ) : null}
       {deleteAllowed ? (
         <IconTip label="Delete">
@@ -92,7 +108,7 @@ export function ListRowActions({
             variant="ghost"
             size="icon"
             disabled={disabled}
-            className={cn(ICON_BUTTON, "text-danger hover:bg-danger/10 hover:text-danger")}
+            className={cn(iconButton, "text-danger hover:bg-danger/10 hover:text-danger")}
             aria-label={`Delete ${name}`}
             onClick={onDelete}
           >
@@ -103,16 +119,16 @@ export function ListRowActions({
       {menu ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" disabled={disabled} className={ICON_BUTTON} aria-label={`Actions for ${name}`}>
+            <Button variant="ghost" size="icon" disabled={disabled} className={iconButton} aria-label={`Actions for ${name}`}>
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className={menuWidth}>
+          <DropdownMenuContent align={atStart ? "start" : "end"} className={menuWidth}>
             {menu}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : reserveMenuSpace ? (
-        <span className="size-8" aria-hidden="true" />
+        <span className={atStart ? "size-7" : "size-8"} aria-hidden="true" />
       ) : null}
     </div>
   );

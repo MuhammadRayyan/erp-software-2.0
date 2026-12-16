@@ -124,7 +124,7 @@ export function ChequeForm({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-7" noValidate>
+    <form onSubmit={submit} className="max-w-4xl space-y-7" noValidate>
       {error && <FormError message={error} />}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5">

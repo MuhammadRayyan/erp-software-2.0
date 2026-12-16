@@ -95,7 +95,6 @@ export default async function SuppliersPage({
         <EmptyState
           icon={<Truck className="mx-auto mb-3 size-7 text-muted-foreground" />}
           title="No suppliers yet"
-          description="Add your first supplier."
           action={
             <Button permission="create" asChild>
               <Link href={`/b/${businessId}/suppliers/new`}>

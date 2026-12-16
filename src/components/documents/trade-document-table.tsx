@@ -2,15 +2,15 @@
 
 import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import Link from "@/components/ui/link";
-import { Download, FileEdit, MoreHorizontal } from "lucide-react";
+import { Download } from "lucide-react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { clientListTableFeatures } from "@/components/ui/table-features";
 import { useActionPermission } from "@/components/permissions-provider";
 import { StatusBadge, statusLabel } from "@/components/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ActiveFiltersRow, DateRangeFilter, FilterChip, ListToolbar, SearchInput, ToolbarSelect } from "@/components/list-toolbar";
-import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { ListRowActions } from "@/components/list-row-actions";
 import { useColumns } from "@/components/columns-dropdown";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { ClientListPagination } from "@/components/list-pagination";
@@ -122,7 +122,6 @@ export function TradeDocumentTable({
   serverSnapshot?: ColumnVisibility;
 }) {
   const { density } = useTableDensity();
-  const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
   const canCreatePerm = useActionPermission("create");
   const canCreateInventoryPerm = useActionPermission("create", "inventory");
@@ -208,6 +207,46 @@ export function TradeDocumentTable({
         meta: { className: "w-9 text-center" },
       },
       {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        meta: { className: "w-16" },
+        enableSorting: false,
+        cell: ({ row }: any) => {
+          const doc: TradeDocumentRow = row.original;
+          const links = doc.status === config.rowLinksStatus
+            ? config.rowLinks.filter((link) => (link.permissionModule === "inventory" ? canCreateInventoryPerm : canCreatePerm))
+            : [];
+          const menu = canExportPerm || links.length > 0 ? (
+            <>
+              <DropdownMenuItem permission="export" asChild>
+                <a href={`/api/businesses/${businessId}/documents/${config.kind}/${doc.id}/pdf`} target="_blank" rel="noreferrer">
+                  <Download className="size-4 text-muted-foreground" /> Download PDF
+                </a>
+              </DropdownMenuItem>
+              {links.length > 0 && canExportPerm && <DropdownMenuSeparator />}
+              {links.map((link) => (
+                <DropdownMenuItem key={link.label} permission="create" permissionModule={link.permissionModule} asChild>
+                  <Link href={`/b/${businessId}${link.href(doc)}`}>
+                    <link.icon className="size-4 text-muted-foreground" /> {link.label}
+                  </Link>
+                </DropdownMenuItem>
+              ))}
+            </>
+          ) : undefined;
+          return (
+            <ListRowActions
+              placement="start"
+              name={doc.number}
+              editHref={`${listHref}/${doc.id}/edit`}
+              canEdit={!config.lockedStatuses.includes(doc.status)}
+              menu={menu}
+              menuWidth="w-52"
+              reserveMenuSpace
+            />
+          );
+        },
+      },
+      {
         id: `${config.noun.replace(" ", "")}_number`,
         accessorKey: "number",
         header: Noun,
@@ -265,56 +304,8 @@ export function TradeDocumentTable({
             cell: ({ row }: any) => (invoicingShown(row.original) ? <StatusBadge status={row.original.invoicingStatus} /> : "—"),
           }]
         : []),
-      {
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        meta: { className: "w-12 text-right" },
-        enableSorting: false,
-        cell: ({ row }: any) => {
-          const doc: TradeDocumentRow = row.original;
-          const canEdit = !config.lockedStatuses.includes(doc.status);
-          const links = doc.status === config.rowLinksStatus
-            ? config.rowLinks.filter((link) => (link.permissionModule === "inventory" ? canCreateInventoryPerm : canCreatePerm))
-            : [];
-          const hasUpper = (canEdit && canEditPerm) || canExportPerm;
-          if (!hasUpper && links.length === 0) return null;
-          return (
-            <div className="flex items-center justify-end gap-1">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${doc.number}`}>
-                    <MoreHorizontal className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                  {canEdit && (
-                    <DropdownMenuItem permission="edit" asChild>
-                      <Link href={`${listHref}/${doc.id}/edit`}>
-                        <FileEdit className="size-4 text-muted-foreground" /> Edit {config.noun}
-                      </Link>
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem permission="export" asChild>
-                    <a href={`/api/businesses/${businessId}/documents/${config.kind}/${doc.id}/pdf`} target="_blank" rel="noreferrer">
-                      <Download className="size-4 text-muted-foreground" /> Download PDF
-                    </a>
-                  </DropdownMenuItem>
-                  {links.length > 0 && hasUpper && <DropdownMenuSeparator />}
-                  {links.map((link) => (
-                    <DropdownMenuItem key={link.label} permission="create" permissionModule={link.permissionModule} asChild>
-                      <Link href={`/b/${businessId}${link.href(doc)}`}>
-                        <link.icon className="size-4 text-muted-foreground" /> {link.label}
-                      </Link>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          );
-        },
-      },
     ],
-    [Noun, PartyLabel, businessId, canCreateInventoryPerm, canCreatePerm, canEditPerm, canExportPerm, config, listHref, statusColumnId],
+    [Noun, PartyLabel, businessId, canCreateInventoryPerm, canCreatePerm, canExportPerm, config, listHref, statusColumnId],
   );
 
   const { columnVisibility, columnOrder, dropdown } = useColumns({ storageKey: config.storageKey, businessId, serverSnapshot, columns });

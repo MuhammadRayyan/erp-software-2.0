@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Ban, CheckCircle2, MoreHorizontal, Pencil, Send, Trash2 } from "lucide-react";
+import { AlertTriangle, Ban, CheckCircle2, Pencil, Send, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { ListRowActions } from "@/components/list-row-actions";
 import { formatDate, formatMoney, getBusinessTodayIso } from "@/core/format";
 import type { PdcRecord } from "./pdc-service";
 import { bouncePdcAction, cancelPdcAction, clearPdcAction, deletePdcAction, depositPdcAction } from "./pdc-actions";
@@ -98,31 +99,35 @@ export function ChequeActions({ businessId, pdc, variant }: { businessId: string
 
   if (actions.length === 0) return null;
 
+  // In a list row, Edit is the row's pencil and the other actions sit in its "⋯" menu.
+  const menuActions = actions.filter((action) => action !== "edit");
   const trigger =
     variant === "menu" ? (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${pdc.pdcNumber}`}>
-            <MoreHorizontal className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-44">
-          {actions.map((action) => {
-            const meta = ACTION_META[action];
-            const Icon = meta.icon;
-            return (
-              <DropdownMenuItem
-                key={action}
-                permission={meta.permission}
-                className={meta.danger ? "text-danger focus:text-danger" : undefined}
-                onSelect={() => start(action)}
-              >
-                <Icon className={`size-4 ${meta.danger ? "text-danger" : "text-muted-foreground"}`} /> {actionLabel(action)}
-              </DropdownMenuItem>
-            );
-          })}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <ListRowActions
+        placement="start"
+        name={pdc.pdcNumber}
+        editHref={`/b/${businessId}/banking/pdcs/${pdc.id}/edit`}
+        canEdit={actions.includes("edit")}
+        menuWidth="w-44"
+        menu={
+          menuActions.length > 0
+            ? menuActions.map((action) => {
+                const meta = ACTION_META[action];
+                const Icon = meta.icon;
+                return (
+                  <DropdownMenuItem
+                    key={action}
+                    permission={meta.permission}
+                    className={meta.danger ? "text-danger focus:text-danger" : undefined}
+                    onSelect={() => start(action)}
+                  >
+                    <Icon className={`size-4 ${meta.danger ? "text-danger" : "text-muted-foreground"}`} /> {actionLabel(action)}
+                  </DropdownMenuItem>
+                );
+              })
+            : undefined
+        }
+      />
     ) : (
       <div className="flex flex-wrap gap-2">
         {actions.map((action, index) => {

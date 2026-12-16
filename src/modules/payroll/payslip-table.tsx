@@ -5,11 +5,9 @@ import { BatchDocumentActions } from "@/components/batch/batch-document-actions"
 import { selectionColumn } from "@/components/batch/selection-column";
 import { batchPostPayslipsAction, batchVoidPayslipsAction } from "@/modules/payroll/actions/payroll-actions";
 import Link from "@/components/ui/link";
-import { FileEdit } from "lucide-react";
-import { useActionPermission } from "@/components/permissions-provider";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { clientListTableFeatures } from "@/components/ui/table-features";
-import { Button } from "@/components/ui/button";
+import { ListRowActions } from "@/components/list-row-actions";
 import { StatusBadge } from "@/components/status-badge";
 import { ListToolbar, SearchInput, ToolbarSelect, DateRangeFilter, ActiveFiltersRow, FilterChip } from "@/components/list-toolbar";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
@@ -38,7 +36,6 @@ export function PayslipTable({
   serverSnapshot,
 }: PayslipTableProps) {
   const { density } = useTableDensity();
-  const canEdit = useActionPermission("edit");
   const {
     query,
     status: statusFilter,
@@ -84,6 +81,24 @@ export function PayslipTable({
 
   const columns: any[] = useMemo(() => [
     selectionColumn<PayslipRecord>((slip) => `payslip ${slip.payslipNumber}`),
+    {
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      meta: { className: "w-16" },
+      enableSorting: false,
+      enableHiding: false,
+      cell: ({ row }: any) => {
+        const slip = row.original;
+        return (
+          <ListRowActions
+            placement="start"
+            name={slip.payslipNumber}
+            editHref={`/b/${businessId}/payroll/payslips/${slip.id}/edit`}
+            canEdit={slip.documentStatus === "draft"}
+          />
+        );
+      },
+    },
     {
       accessorKey: "payslipNumber",
       header: "Payslip #",
@@ -168,33 +183,7 @@ export function PayslipTable({
         <StatusBadge status={row.original.documentStatus} />
       ),
     },
-    {
-      id: "actions",
-      header: () => <span className="sr-only">Actions</span>,
-      meta: { className: "w-12 text-right" },
-      enableSorting: false,
-      enableHiding: false,
-      cell: ({ row }: any) => {
-        const slip = row.original;
-        if (slip.documentStatus !== "draft" || !canEdit) return null;
-        return (
-          <div className="flex items-center justify-end gap-1">
-            <Button
-              permission="edit"
-              asChild
-              variant="ghost"
-              size="icon"
-              className="size-7 text-muted-foreground hover:text-foreground"
-            >
-              <Link href={`/b/${businessId}/payroll/payslips/${slip.id}/edit`} aria-label={`Edit ${slip.payslipNumber}`}>
-                <FileEdit className="size-4" />
-              </Link>
-            </Button>
-          </div>
-        );
-      },
-    },
-  ], [businessId, canEdit, currency]);
+  ], [businessId, currency]);
 
   const { pagination, paginationInfo } = buildPagination(filteredRows.length);
 

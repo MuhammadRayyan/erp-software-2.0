@@ -58,7 +58,7 @@ test.describe('Evaluation Suite C: AR/AP Financial Integrity', () => {
 
     // Go back to invoice to check status
     await page.goto(`/b/${businessId}/sales/invoices`);
-    await page.getByRole('row', { name: customerName }).first().getByRole('link').first().click();
+    await page.getByRole('row', { name: customerName }).first().getByRole('link', { name: /^INV-/ }).first().click();
     await expect(page.getByText('PAID').first()).toBeVisible();
 
     // Settled invoice must hide Void and Record Receipt actions while receipt allocations exist

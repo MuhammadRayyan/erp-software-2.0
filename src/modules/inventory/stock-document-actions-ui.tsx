@@ -2,63 +2,48 @@
 
 import Link from "@/components/ui/link";
 import { useState } from "react";
-import { Ban, Download, FileEdit, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Ban, Download, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
+import { ListRowActions } from "@/components/list-row-actions";
 import { FormError } from "@/components/form-error";
 import type { InventoryDocumentStatus } from "./inventory-document";
 
-/** List-row menu shared by delivery notes and goods receipts: edit a draft, download the PDF. */
+/** List-row actions shared by delivery notes and goods receipts: edit a draft, download the PDF. */
 export function StockDocumentRowActions({
   number,
   documentStatus,
   editHref,
-  editLabel,
   pdfHref,
 }: {
   number: string;
   documentStatus: string;
   editHref: string;
-  editLabel: string;
   pdfHref: string;
 }) {
-  const canEdit = documentStatus === "draft";
-  const canEditPerm = useActionPermission("edit");
   const canExportPerm = useActionPermission("export");
-  if (!(canEdit && canEditPerm) && !canExportPerm) return null;
   return (
-    <div className="flex items-center justify-end gap-1">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7 text-muted-foreground hover:text-foreground"
-            aria-label={`Actions for ${number}`}
-          >
-            <MoreHorizontal className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
-          {canEdit && (
-            <DropdownMenuItem permission="edit" asChild>
-              <Link href={editHref}>
-                <FileEdit className="size-4 text-muted-foreground" /> {editLabel}
-              </Link>
-            </DropdownMenuItem>
-          )}
+    <ListRowActions
+      placement="start"
+      name={number}
+      editHref={editHref}
+      canEdit={documentStatus === "draft"}
+      menuWidth="w-48"
+      reserveMenuSpace
+      menu={
+        canExportPerm ? (
           <DropdownMenuItem permission="export" asChild>
             <a href={pdfHref} target="_blank" rel="noreferrer">
               <Download className="size-4 text-muted-foreground" /> Download PDF
             </a>
           </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+        ) : undefined
+      }
+    />
   );
 }
 

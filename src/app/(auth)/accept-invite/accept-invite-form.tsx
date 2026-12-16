@@ -113,6 +113,7 @@ export function AcceptInviteForm({
         </div>
         <PasswordInput
           id="password"
+          autoComplete="new-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
@@ -123,6 +124,7 @@ export function AcceptInviteForm({
         <Label htmlFor="confirmPassword">Confirm password</Label>
         <PasswordInput
           id="confirmPassword"
+          autoComplete="new-password"
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
           required

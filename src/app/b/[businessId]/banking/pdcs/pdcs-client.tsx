@@ -77,6 +77,16 @@ export function PdcsClient({
   const columns: any[] = useMemo(
     () => [
       {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: "w-16" },
+        cell: ({ row }: { row: { original: PdcRecord } }) => (
+          <ChequeActions businessId={businessId} pdc={row.original} variant="menu" />
+        ),
+      },
+      {
         accessorKey: "pdcNumber",
         header: "Number",
         enableHiding: false,
@@ -169,16 +179,6 @@ export function PdcsClient({
             </div>
           );
         },
-      },
-      {
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        enableSorting: false,
-        enableHiding: false,
-        meta: { className: "text-right" },
-        cell: ({ row }: { row: { original: PdcRecord } }) => (
-          <ChequeActions businessId={businessId} pdc={row.original} variant="menu" />
-        ),
       },
     ],
     [businessId, today],

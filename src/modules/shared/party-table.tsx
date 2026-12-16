@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { serverListTableFeatures } from "@/components/ui/table-features";
 import { debounce, useQueryStates } from "nuqs";
-import { MoreHorizontal, FileEdit, BookOpenText } from "lucide-react";
+import { BookOpenText } from "lucide-react";
 import Link from "@/components/ui/link";
 import { BatchDocumentActions } from "@/components/batch/batch-document-actions";
 import { BatchActiveButtons } from "@/components/batch/batch-active-buttons";
@@ -13,8 +13,8 @@ import { selectionColumn } from "@/components/batch/selection-column";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Badge } from "@/components/ui/badge";
 import { ListToolbar, SearchInput, ToolbarSelect, ActiveFiltersRow, FilterChip } from "@/components/list-toolbar";
-import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { ListRowActions } from "@/components/list-row-actions";
 import { useColumns } from "@/components/columns-dropdown";
 import { DataTable, ListTableCard } from "@/components/ui/data-table";
 import { DensityToggle } from "@/components/density-toggle";
@@ -121,6 +121,35 @@ export function PartyTable<T extends PartyTableRow>({
   const columns: any[] = useMemo(
     () => [
       {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        meta: { className: "w-16" },
+        enableSorting: false,
+        enableHiding: false,
+        cell: ({ row }: any) => {
+          const party = row.original;
+          return (
+            <ListRowActions
+              placement="start"
+              name={party.name}
+              editHref={`${basePath}/${party.id}/edit`}
+              menuWidth="w-48"
+              menu={
+                <>
+                  <DropdownMenuItem asChild>
+                    <Link href={`${basePath}/${party.id}?tab=statement`}>
+                      <BookOpenText className="size-4 text-muted-foreground" /> Statement
+                    </Link>
+                  </DropdownMenuItem>
+                  {canEditPerm && <DropdownMenuSeparator />}
+                  <RowActiveMenuItem id={party.id} active={party.isActive} noun={nouns} setActive={(ids, value) => config.setActive(businessId, ids, value)} />
+                </>
+              }
+            />
+          );
+        },
+      },
+      {
         accessorKey: "name",
         header: "Name",
         enableHiding: false,
@@ -158,43 +187,8 @@ export function PartyTable<T extends PartyTableRow>({
         meta: { className: "text-muted-foreground" },
         cell: ({ row }: any) => formatCustomFieldValue(field.fieldType, row.original.customValues?.[field.id]),
       })),
-      {
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        meta: { className: "w-12 text-right" },
-        enableSorting: false,
-        enableHiding: false,
-        cell: ({ row }: any) => {
-          const party = row.original;
-          return (
-            <div className="flex items-center justify-end gap-1">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${party.name}`}>
-                    <MoreHorizontal className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem permission="edit" asChild>
-                    <Link href={`${basePath}/${party.id}/edit`}>
-                      <FileEdit className="size-4 text-muted-foreground" /> Edit {noun}
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <Link href={`${basePath}/${party.id}?tab=statement`}>
-                      <BookOpenText className="size-4 text-muted-foreground" /> Statement
-                    </Link>
-                  </DropdownMenuItem>
-                  {canEditPerm && <DropdownMenuSeparator />}
-                  <RowActiveMenuItem id={party.id} active={party.isActive} noun={nouns} setActive={(ids, value) => config.setActive(businessId, ids, value)} />
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          );
-        },
-      },
     ],
-    [basePath, businessId, canEditPerm, config, customFields, extraColumns, noun, nouns],
+    [basePath, businessId, canEditPerm, config, customFields, extraColumns, nouns],
   );
 
   const tableColumns = useMemo(() => [selectionColumn<T>((row) => row.name), ...columns], [columns]);

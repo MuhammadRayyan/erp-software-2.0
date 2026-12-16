@@ -30,7 +30,6 @@ export default async function BankRulesPage({
     <SettingsShell
       businessId={businessId}
       title="Bank rules"
-      maxWidth="max-w-5xl"
     >
       <BankRulesManager
         businessId={businessId}

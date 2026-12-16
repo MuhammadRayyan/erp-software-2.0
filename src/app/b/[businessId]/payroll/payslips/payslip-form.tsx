@@ -367,7 +367,7 @@ export function PayslipForm({
     .filter(({ line }) => line.type === "deduction");
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-6xl space-y-6">
       <FormError message={error} />
 
       {/* Header Form Card */}
