@@ -95,6 +95,7 @@ export default async function BusinessLayout({ children, params }: { children: R
       business={{ id: access.business.id, name: access.business.name }}
       initialSidebarCollapsed={initialSidebarCollapsed}
       modules={access.modules}
+      features={access.features}
       capabilities={access.capabilities}
       hiddenNavPaths={hiddenNavPaths}
       user={{

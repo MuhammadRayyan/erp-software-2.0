@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireActionAuth } from "@/core/auth/api-auth";
 import { assertBusinessAdministrator } from "@/core/permissions/mutation-permissions";
 import { actionErrorMessage } from "@/lib/action-result";
+import { ACCOUNT_FEATURE_OFF_MESSAGE } from "@/core/permissions/account-features";
 import {
   saveEmailSettings,
   verifyAndSendTestEmail,
@@ -98,6 +99,9 @@ export async function sendTestEmailAction(businessId: string, input: unknown) {
   } catch (error) {
     return { error: actionErrorMessage(error, "Unauthorized: Administrator permissions required.") };
   }
+
+  // Emailing documents switched off for the account: say so (the service refuses too).
+  if (!access.features["email.send_documents"]) return { error: ACCOUNT_FEATURE_OFF_MESSAGE };
 
   const parsed = sendTestEmailSchema.safeParse(input);
   if (!parsed.success) {

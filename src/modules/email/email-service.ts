@@ -1,5 +1,5 @@
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
-import { getBusinessAccess, hasActionPermission } from "@/core/permissions/permissions";
+import { assertAccountFeature, getBusinessAccess, hasActionPermission } from "@/core/permissions/permissions";
 import { assertAccountWritable, assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { getBusinessDb } from "@/core/db/business";
@@ -86,6 +86,9 @@ export async function sendEmail(
   assertMutationPermission(businessId, userId, getDocumentPdfModule(input.relatedEntityType?.replace(/_/g, "-") ?? "") ?? "settings", "export");
   // Sending is a change (it leaves the business and is logged): refused on a read-only account.
   assertAccountWritable(businessId, userId);
+  // And while the platform admin has emailing documents off for the account. Platform emails
+  // (invites, password resets, notices) go through system-email-service and are not affected.
+  assertAccountFeature(businessId, userId, "email.send_documents");
   if (input.to.length === 0) throw new Error("At least one recipient is required.");
   if (!input.subject.trim()) throw new Error("Email subject is required.");
   if (!input.bodyHtml.trim()) throw new Error("Email body is required.");

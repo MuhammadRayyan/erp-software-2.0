@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useAccountFeature } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { resolveDocumentVariant } from "../document-variant";
 import type { TemplateSettings } from "../template-settings";
@@ -98,6 +99,8 @@ export default function PageEditor({
   saveButton: React.ReactNode;
 }) {
   const { ask, dialog: confirmDialog } = useConfirmDialog();
+  // The platform admin can switch Advanced off for the account: pages made there stay editable in Simple.
+  const advancedOn = useAccountFeature("pdf.advanced_editor");
   const [mode, setMode] = useState<Mode>("simple");
   const [selected, setSelected] = useState<string>("page");
   // With the page selected, the side panel shows the page's options or the template's Fields list.
@@ -343,7 +346,7 @@ export default function PageEditor({
     setPuckKey((key) => key + 1);
   };
 
-  if (mode === "advanced") {
+  if (mode === "advanced" && advancedOn) {
     // Full screen, with what is needed there: undo, the real PDF, save and the way back.
     return (
       <>
@@ -376,16 +379,18 @@ export default function PageEditor({
 
       <div className="flex flex-wrap items-center gap-2">
         {undoRedo}
-        <SegmentedControl
-          ariaLabel="Editor"
-          className="ml-2"
-          value={mode}
-          onValueChange={switchMode}
-          options={[
-            { value: "simple", label: "Simple" },
-            { value: "advanced", label: "Advanced" },
-          ]}
-        />
+        {advancedOn ? (
+          <SegmentedControl
+            ariaLabel="Editor"
+            className="ml-2"
+            value={mode}
+            onValueChange={switchMode}
+            options={[
+              { value: "simple", label: "Simple" },
+              { value: "advanced", label: "Advanced" },
+            ]}
+          />
+        ) : null}
         <div className="ml-auto">{previewButton}</div>
       </div>
 
@@ -434,7 +439,7 @@ export default function PageEditor({
               onPage={(next) => editContent(() => next)}
               onSettings={onSettings}
               onFields={onFields}
-              onAdvanced={() => switchMode("advanced")}
+              onAdvanced={advancedOn ? () => switchMode("advanced") : undefined}
             />
           ) : pageTab === "fields" ? (
             <FieldsPanel settings={settings} documentType={documentType} fieldTypes={fieldTypes} onFields={onFields} />

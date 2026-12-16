@@ -5,6 +5,7 @@ import path from "node:path";
 import { getBusinessDb } from "@/core/db/business";
 import { cleanFileName, fileTypeOf, looksLikePdf, readStoredFile, removeStoredFile, storedFilePath, writeStoredFile } from "@/core/files/stored-files";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { assertAccountFeature, hasAccountFeature } from "@/core/permissions/permissions";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { billExtractionSchema, type BillExtraction } from "./bill-extraction";
 import { billReaderConfigured, readBillWithGemini } from "./gemini-reader";
@@ -12,18 +13,24 @@ import { billReaderConfigured, readBillWithGemini } from "./gemini-reader";
 /** Gemini takes inline files up to 20 MB per request; base64 adds a third. */
 export const MAX_BILL_BYTES = 10 * 1024 * 1024;
 
-/** Whether Upload bill is offered: the business turned it on and the server has a reader key. */
+/**
+ * Whether Upload bill is offered: the account has bill scanning (the platform
+ * admin can switch it off), the business turned it on and the server has a reader key.
+ */
 export function getBillReadingSettings(businessId: string, userId: string) {
   const { sqlite } = getBusinessDb(businessId, userId);
   const row = sqlite.prepare("SELECT ai_bill_reading_enabled AS enabled FROM business_accounting_settings WHERE id = 'default'").get() as
     | { enabled: number }
     | undefined;
   const configured = billReaderConfigured();
-  return { enabled: Boolean(row?.enabled), configured, available: Boolean(row?.enabled) && configured };
+  const featureOn = hasAccountFeature(businessId, userId, "purchases.bill_scanning");
+  return { enabled: Boolean(row?.enabled), configured, available: featureOn && Boolean(row?.enabled) && configured };
 }
 
 export function setBillReadingEnabled(businessId: string, userId: string, enabled: boolean) {
   assertMutationPermission(businessId, userId, "settings", "edit");
+  // Turning it on needs bill scanning on the account; turning it off is always allowed.
+  if (enabled) assertAccountFeature(businessId, userId, "purchases.bill_scanning");
   const { sqlite } = getBusinessDb(businessId, userId);
   sqlite
     .prepare("UPDATE business_accounting_settings SET ai_bill_reading_enabled = ?, updated_at = ? WHERE id = 'default'")
@@ -44,6 +51,7 @@ export function setBillReadingEnabled(businessId: string, userId: string, enable
  */
 export async function uploadAndReadBill(businessId: string, userId: string, file: File) {
   assertMutationPermission(businessId, userId, "purchases", "create");
+  assertAccountFeature(businessId, userId, "purchases.bill_scanning");
   const settings = getBillReadingSettings(businessId, userId);
   if (!settings.configured) throw new Error("Bill reading isn't set up on this server.");
   if (!settings.enabled) throw new Error("Reading bills with AI is turned off in Settings → Document defaults.");

@@ -18,7 +18,7 @@ export const metadata = { title: "Document defaults" };
 
 export default async function DocumentDefaultsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = await params;
-  const { user } = await requireModule(businessId, "settings");
+  const { user, access } = await requireModule(businessId, "settings");
 
   return (
     <SettingsShell
@@ -54,11 +54,16 @@ export default async function DocumentDefaultsPage({ params }: { params: Promise
             label: "Units of measure",
             content: <UomManager businessId={businessId} units={listUnitsOfMeasure(businessId, user.id)} />,
           },
-          {
-            value: "bill-reading",
-            label: "Bill reading",
-            content: <BillReadingSettings businessId={businessId} {...getBillReadingSettings(businessId, user.id)} />,
-          },
+          // Left out while the platform admin has bill scanning off for the account.
+          ...(access.features["purchases.bill_scanning"]
+            ? [
+                {
+                  value: "bill-reading",
+                  label: "Bill reading",
+                  content: <BillReadingSettings businessId={businessId} {...getBillReadingSettings(businessId, user.id)} />,
+                },
+              ]
+            : []),
         ]}
       />
     </SettingsShell>

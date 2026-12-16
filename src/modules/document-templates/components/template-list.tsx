@@ -16,7 +16,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { isRowOpenClick } from "@/components/ui/data-table";
 import { ListRowActions } from "@/components/list-row-actions";
 import { cn } from "@/lib/cn";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useAccountFeature, useActionPermission } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { createDocumentTemplateAction, deleteDocumentTemplateAction, renameDocumentTemplateAction } from "../actions";
 import { TYPE_LABELS } from "../template-labels";
@@ -45,6 +45,11 @@ const STARTS = [...PAGE_PRESETS.map((preset) => ({ key: preset.key, label: prese
 export function TemplateList({ businessId, templates }: { businessId: string; templates: TemplateListEntry[] }) {
   const router = useRouter();
   const canEdit = useActionPermission("view");
+  // Custom HTML belongs to the advanced editor: while the platform admin has it off, HTML templates are not made,
+  // copied or edited (they still print, and can be renamed, deleted and set as defaults).
+  const htmlOn = useAccountFeature("pdf.advanced_editor");
+  const isLockedHtml = (template: TemplateListEntry) => !htmlOn && template.layout === "custom-html";
+  const starts = htmlOn ? STARTS : STARTS.filter((start) => start.key !== "custom-html");
   const { ask, dialog: confirmDialog } = useConfirmDialog();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [name, setName] = useState("");
@@ -125,7 +130,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
         <ul className="divide-y divide-border">
           {templates.map((template) => {
             const isDefault = defaultLabel(template.defaultFor);
-            const opens = canEdit && template.canChange;
+            const opens = canEdit && template.canChange && !isLockedHtml(template);
             return (
               <li
                 key={template.id}
@@ -154,16 +159,18 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
                   name={template.name}
                   editPermission="view"
                   deletePermission="view"
-                  canEdit={template.canChange}
+                  canEdit={template.canChange && !isLockedHtml(template)}
                   canDelete={template.canChange}
                   editHref={editHref(template.id)}
                   onDelete={() => remove(template)}
                   menu={
                     canEdit ? (
                       <>
-                        <DropdownMenuItem onSelect={() => startClone(template)}>
-                          <Copy className="size-4 text-muted-foreground" /> Clone
-                        </DropdownMenuItem>
+                        {!isLockedHtml(template) ? (
+                          <DropdownMenuItem onSelect={() => startClone(template)}>
+                            <Copy className="size-4 text-muted-foreground" /> Clone
+                          </DropdownMenuItem>
+                        ) : null}
                         {template.canChange ? (
                           <DropdownMenuItem onSelect={() => startRename(template)}>
                             <Type className="size-4 text-muted-foreground" /> Rename
@@ -191,7 +198,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
                 <div className="space-y-1.5">
                   <span className="block text-sm font-medium text-foreground">Starting design</span>
                   <ChoiceCardGroup ariaLabel="Starting design" className="grid-cols-2 gap-2">
-                    {STARTS.map((start) => (
+                    {starts.map((start) => (
                       <ChoiceCard
                         key={start.key}
                         size="compact"
@@ -209,7 +216,7 @@ export function TemplateList({ businessId, templates }: { businessId: string; te
                 <FormField label="Copy of" htmlFor="template-from">
                   <Select
                     id="template-from"
-                    options={templates.map((t) => ({ value: t.id, label: t.name }))}
+                    options={templates.filter((t) => !isLockedHtml(t)).map((t) => ({ value: t.id, label: t.name }))}
                     value={fromId}
                     onValueChange={(next) => next && setFromId(next)}
                     allowClear={false}

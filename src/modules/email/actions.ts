@@ -3,6 +3,7 @@
 import { actionErrorMessage } from "@/lib/action-result";
 import { requireActionAuth } from "@/core/auth/api-auth";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
+import { ACCOUNT_FEATURE_OFF_MESSAGE } from "@/core/permissions/account-features";
 import { textToEmailHtml } from "./email-layout";
 import { sendDocumentEmail, type SendDocumentEmailResult } from "./document-email-send";
 import { getEmailAttachmentLimit } from "./attachment-limit-service";
@@ -97,6 +98,10 @@ export async function batchSendDocumentEmailsAction(
   });
   if (authError || !session || !access) {
     throw new Error("Unauthorized");
+  }
+  // Emailing documents switched off for the account: nothing is sent (each send would refuse too).
+  if (!access.features["email.send_documents"]) {
+    return { sentCount: 0, skippedCount: 0, failedCount: documentIds.length, errors: documentIds.map((id) => ({ id, error: ACCOUNT_FEATURE_OFF_MESSAGE })) };
   }
 
   const result: BatchEmailResult = { sentCount: 0, skippedCount: 0, failedCount: 0, errors: [] };

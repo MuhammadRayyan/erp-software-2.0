@@ -15,6 +15,7 @@ import {
   Wand2,
   type LucideIcon,
 } from "lucide-react";
+import type { AccountFeatureKey, AccountFeatures } from "@/core/permissions/account-features";
 
 type SettingBadgeTone = "info" | "success" | "neutral" | "warning";
 
@@ -23,6 +24,8 @@ interface SettingAccess {
   requiresSuperAdmin?: boolean;
   /** Open to every member, even without the settings module. */
   isPersonal?: boolean;
+  /** Hidden while the platform admin has this feature off for the account (account-features.ts); its page guards itself too. */
+  feature?: AccountFeatureKey;
 }
 
 /** A tab of a settings page, reached with `?tab=<tab>`. Listed so search can jump straight to it. */
@@ -195,7 +198,13 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
           { id: "payment-terms", title: "Payment terms", tab: "payment-terms", keywords: "payment terms net 30 due date credit terms" },
           { id: "terms", title: "Terms & conditions", tab: "terms", keywords: "terms conditions standard wording footer" },
           { id: "units-of-measure", title: "Units of measure", tab: "units", keywords: "units of measure uom pcs kg hours boxes" },
-          { id: "bill-reading", title: "Bill reading", tab: "bill-reading", keywords: "ai upload bill scan ocr read supplier invoice pdf gemini automatic" },
+          {
+            id: "bill-reading",
+            title: "Bill reading",
+            tab: "bill-reading",
+            keywords: "ai upload bill scan ocr read supplier invoice pdf gemini automatic",
+            feature: "purchases.bill_scanning",
+          },
         ],
       },
       {
@@ -218,6 +227,7 @@ export const SETTINGS_GROUPS: readonly SettingGroupDef[] = [
         path: "/settings/email",
         icon: Mail,
         keywords: "email mail send",
+        feature: "email.send_documents",
         tabs: [
           {
             id: "email-connection",
@@ -346,6 +356,8 @@ interface VisibilityOptions {
   isAdmin?: boolean;
   isSuperAdmin?: boolean;
   hasSettingsModule?: boolean;
+  /** The account's features; entries of a feature that is off are left out (absent: all on). */
+  features?: Partial<AccountFeatures>;
 }
 
 export function getVisibleSettingsGroups({
@@ -354,8 +366,10 @@ export function getVisibleSettingsGroups({
   isAdmin = true,
   isSuperAdmin = false,
   hasSettingsModule = true,
+  features,
 }: VisibilityOptions): ResolvedSettingGroup[] {
   const canSee = (entry: SettingAccess) =>
+    (!entry.feature || features?.[entry.feature] !== false) &&
     (hasSettingsModule || entry.isPersonal) &&
     (!entry.requiresAdmin || isAdmin || isSuperAdmin) &&
     (!entry.requiresSuperAdmin || isSuperAdmin);

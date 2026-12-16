@@ -6,6 +6,7 @@ import { FileText, Layers } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useAccountFeature } from "@/components/permissions-provider";
 import { DocumentPaperSheet } from "./document-paper-sheet";
 import { DocumentTemplatePicker, type DocumentTemplatePickerData } from "./document-template-picker";
 import { DocumentFieldsButton, DocumentFieldsPanel, useDocumentFieldOverrides } from "./document-field-overrides";
@@ -120,7 +121,9 @@ export function DocumentViewLayout({
   // Unsaved print-field choices show at once; the next settings from the server replace them.
   const [preview, setPreview] = useState<{ base: TemplateSettings; value: TemplateSettings } | null>(null);
   const shownSettings = preview && preview.base === settings ? preview.value : settings;
-  const fields = useDocumentFieldOverrides(templatePicker, settings, (value) => setPreview(value ? { base: settings, value } : null));
+  const fieldsModel = useDocumentFieldOverrides(templatePicker, settings, (value) => setPreview(value ? { base: settings, value } : null));
+  // No Fields button while the platform admin has print fields off for the account; stored choices still print.
+  const fields = useAccountFeature("pdf.print_fields") ? fieldsModel : null;
   // The Fields list: a panel beside the paper where there is room, else over the page.
   const area = useRef<HTMLDivElement>(null);
   const wide = useWiderThan(area, DOCKED_FIELDS_MIN_WIDTH);

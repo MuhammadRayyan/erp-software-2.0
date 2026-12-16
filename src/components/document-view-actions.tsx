@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "@/components/ui/link";
 import { Ban, CheckCircle2, ChevronDown, Copy, Download, FileEdit, FileText, Mail, MoreHorizontal, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { useActionPermission } from "@/components/permissions-provider";
+import { useAccountFeature, useActionPermission } from "@/components/permissions-provider";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -49,7 +49,7 @@ export function DocumentViewActions({
   editHref,
   pdfHref,
   xmlHref,
-  onEmail,
+  onEmail: onEmailProp,
   autoOpenEmail,
   onDuplicate,
   onVoid,
@@ -67,6 +67,8 @@ export function DocumentViewActions({
   const canCreate = useActionPermission("create");
   const canDelete = useActionPermission("delete");
   const canExport = useActionPermission("export");
+  // No Email button (nor ?composeEmail=1 opening it) while the platform admin has emailing documents off for the account.
+  const onEmail = useAccountFeature("email.send_documents") ? onEmailProp : undefined;
 
   const hasDesktopUpperItems = Boolean((xmlHref && canExport) || (onDuplicate && canCreate) || extraActions);
   const hasDesktopLowerItems = Boolean((onClose && canEdit) || (onVoid && canDelete) || (onDelete && canDelete));

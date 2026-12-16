@@ -20,6 +20,8 @@ export default async function EditDocumentTemplatePage({ params }: { params: Pro
   if (!template) notFound();
   // The built-in template, and other people's templates, are cloned, not edited.
   if (template.isBuiltin || !template.canChange) redirect(listHref);
+  // Custom HTML is part of the advanced editor: while the platform admin has it off, an HTML template prints but is not edited.
+  if (template.settings.templateType === "custom-html" && !access.features["pdf.advanced_editor"]) redirect(listHref);
 
   const allTypes = [...TEMPLATE_DOCUMENT_TYPES];
   const previewTypes = template.documentTypes.length ? template.documentTypes : allTypes;

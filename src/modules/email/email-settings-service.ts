@@ -1,4 +1,5 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
+import { assertAccountFeature } from "@/core/permissions/permissions";
 import { getBusinessDb, getBusinessDbForSystem } from "@/core/db/business";
 import { createNodemailerTransporter, formatMailbox } from "./email-driver";
 import { resolvePublicSmtpHost } from "./smtp-host-guard";
@@ -258,6 +259,8 @@ export async function verifyAndSendTestEmail(
   settings?: BusinessEmailSettings;
 }> {
   assertMutationPermission(businessId, userId, "settings", "edit");
+  // A test message is a business email: refused while emailing documents is off for the account.
+  assertAccountFeature(businessId, userId, "email.send_documents");
   const { sqlite } = getBusinessDb(businessId, userId);
   const now = new Date().toISOString();
 

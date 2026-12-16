@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAccountFeature } from "@/components/permissions-provider";
 import {
   InvoiceListTable,
   type InvoiceListExtraColumn,
@@ -121,6 +122,8 @@ export function InvoiceTable({
   footer?: ReactNode;
 }) {
   const [emailModalOpen, setEmailModalOpen] = useState(false);
+  // No batch email while the platform admin has emailing documents off for the account.
+  const emailOn = useAccountFeature("email.send_documents");
 
   const rows = useMemo(
     (): InvoiceListRow[] =>
@@ -194,7 +197,7 @@ export function InvoiceTable({
       footer={footer}
       extraColumns={extraColumns}
       isEditLocked={isEditLocked}
-      renderBatchActions={({ isPending }) => (
+      renderBatchActions={emailOn ? ({ isPending }) => (
         <Button press
           permission="export"
           type="button"
@@ -206,8 +209,8 @@ export function InvoiceTable({
         >
           <Mail className="size-3.5" /> Email invoices
         </Button>
-      )}
-      renderBatchDialogs={({ selected, clearSelection }) => (
+      ) : undefined}
+      renderBatchDialogs={emailOn ? ({ selected, clearSelection }) => (
         <BatchEmailModal
           open={emailModalOpen}
           onOpenChange={setEmailModalOpen}
@@ -222,7 +225,7 @@ export function InvoiceTable({
           }))}
           onSuccess={clearSelection}
         />
-      )}
+      ) : undefined}
     />
   );
 }

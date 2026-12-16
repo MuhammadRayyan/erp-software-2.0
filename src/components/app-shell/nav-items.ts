@@ -28,6 +28,7 @@ import {
   Landmark,
 } from "lucide-react";
 import type { ModuleKey } from "@/core/permissions/permissions";
+import type { AccountFeatureKey, AccountFeatures } from "@/core/permissions/account-features";
 
 
 export type NavItem = {
@@ -36,7 +37,17 @@ export type NavItem = {
   icon: typeof LayoutDashboard;
   module?: ModuleKey;
   modules?: readonly ModuleKey[];
+  /** Hidden while the platform admin has this feature off for the account (account-features.ts). */
+  feature?: AccountFeatureKey;
 };
+
+/** Whether the account has what an item needs: its module (or one of its modules) and its feature. */
+export function isNavItemAllowed(item: NavItem, modules: readonly string[], features?: Partial<AccountFeatures>): boolean {
+  if (item.feature && features?.[item.feature] === false) return false;
+  if (item.modules) return item.modules.some((m) => modules.includes(m));
+  if (item.module) return modules.includes(item.module);
+  return true;
+}
 
 export const primaryNav: { label?: string; items: NavItem[] }[] = [
   {

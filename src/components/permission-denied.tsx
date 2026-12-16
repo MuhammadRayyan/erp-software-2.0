@@ -9,6 +9,7 @@ export function PermissionDenied({
   returnLabel = "Return to businesses",
   readOnlyMessage,
   planExcluded = false,
+  planFeature,
 }: {
   module?: string;
   action?: string;
@@ -18,6 +19,8 @@ export function PermissionDenied({
   readOnlyMessage?: string;
   /** The account's plan leaves the module out (not the person's role): say that instead. */
   planExcluded?: boolean;
+  /** With planExcluded: the account feature left out (its label), instead of a module. */
+  planFeature?: string;
 }) {
   if (planExcluded) {
     return (
@@ -25,7 +28,7 @@ export function PermissionDenied({
         <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
           <h1 className="text-xl font-semibold">Not in your plan</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Your plan does not include {moduleName(module)}. Ask your platform administrator to change the plan.
+            {planFeature ? `${planFeature} isn't included in your plan.` : `Your plan does not include ${moduleName(module)}.`} Ask your platform administrator to change the plan.
           </p>
           <Button asChild className="mt-5"><Link href={returnHref}>{returnLabel}</Link></Button>
         </div>

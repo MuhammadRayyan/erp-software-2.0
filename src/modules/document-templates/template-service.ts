@@ -1,5 +1,5 @@
 import { assertAccountWritable, assertBusinessAdministrator, assertMutationPermission } from "@/core/permissions/mutation-permissions";
-import { getBusinessAccess } from "@/core/permissions/permissions";
+import { assertAccountFeature, getBusinessAccess } from "@/core/permissions/permissions";
 import { getDocumentPdfModule } from "@/core/permissions/document-pdf-access";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { createHash, randomUUID } from "node:crypto";
@@ -436,6 +436,8 @@ export function setDocumentFieldOverrides(businessId: string, userId: string, do
   const documentModule = getDocumentPdfModule(documentType);
   if (!documentModule) throw new Error("This document type has no templates.");
   assertMutationPermission(businessId, userId, documentModule, "edit"); // also refuses a read-only account
+  // Print fields switched off for the account: a reset back to the template (null or no choices) is still allowed.
+  if (fields && Object.keys(fields).length > 0) assertAccountFeature(businessId, userId, "pdf.print_fields");
   const { sqlite } = getBusinessDb(businessId, userId);
   const target = DOCUMENT_TABLES[documentType];
   const document = sqlite.prepare(`SELECT ${target.number} AS number FROM ${target.table} WHERE id = ?`).get(documentId) as
@@ -592,6 +594,8 @@ export function createDocumentTemplate(
     : !input.copyFromId && input.preset === "custom-html"
       ? { ...copied, templateType: "custom-html", layout: null }
       : copied;
+  // A new custom HTML template (or a copy of one) needs the advanced editor; existing ones keep printing.
+  if (settings.templateType === "custom-html") assertAccountFeature(businessId, userId, "pdf.advanced_editor");
   const types = input.documentTypes ? cleanTypes(input.documentTypes) : parseTypes(source.document_types);
   const id = randomUUID();
   const now = new Date().toISOString();
@@ -644,6 +648,10 @@ export function saveDocumentTemplateSettings(businessId: string, userId: string,
   const parsed = templateSettingsSchema.parse(settings);
   const { sqlite } = getBusinessDb(businessId, userId);
   const template = requireEditable(sqlite, templateId, businessId, userId);
+  // Custom HTML is part of the advanced editor: an HTML template keeps printing but its code is not saved while that is off.
+  if (parsed.templateType === "custom-html" || storedSettings(template).templateType === "custom-html") {
+    assertAccountFeature(businessId, userId, "pdf.advanced_editor");
+  }
   sqlite
     .prepare("UPDATE document_templates SET settings_json = ?, custom_html = ?, updated_at = ? WHERE id = ?")
     .run(JSON.stringify(parsed), parsed.customHtml || null, new Date().toISOString(), templateId);

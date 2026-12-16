@@ -1,4 +1,5 @@
 import { primaryNav, type NavItem } from "./nav-items";
+import type { AccountFeatures } from "@/core/permissions/account-features";
 
 export const NAV_CUSTOMIZATION_FORM_TYPE = "nav-customization" as const;
 
@@ -85,11 +86,13 @@ export function isNavPathVisible(path: string, hiddenPaths: readonly string[]): 
 export function resolveDefaultLandingPath(
   hiddenPaths: readonly string[],
   permittedModules?: ReadonlySet<string>,
+  features?: Partial<AccountFeatures>,
 ): string {
   const hiddenSet = new Set(hiddenPaths);
   for (const group of primaryNav) {
     for (const item of group.items) {
       if (hiddenSet.has(item.path)) continue;
+      if (item.feature && features?.[item.feature] === false) continue;
       if (permittedModules) {
         if (item.module && !permittedModules.has(item.module)) continue;
         if (item.modules && !item.modules.some((m) => permittedModules.has(m))) continue;

@@ -6,8 +6,9 @@ import { usePathname } from "next/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { ModuleKey } from "@/core/permissions/permissions";
+import type { AccountFeatures } from "@/core/permissions/account-features";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { primaryNav, settingsNav, type NavItem } from "./nav-items";
+import { isNavItemAllowed, primaryNav, settingsNav, type NavItem } from "./nav-items";
 import { isNavPathVisible } from "./nav-customization";
 import { navItemClassName, navItemIconClassName } from "./nav-link-styles";
 
@@ -72,12 +73,15 @@ function NavLink({
 export function SidebarNav({
   businessId,
   modules,
+  features,
   hiddenNavPaths = [],
   collapsed = false,
   onNavigate,
 }: {
   businessId: string;
   modules: ModuleKey[];
+  /** The account's features: items of a feature that is off are left out. */
+  features?: AccountFeatures;
   hiddenNavPaths?: readonly string[];
   collapsed?: boolean;
   onNavigate?: () => void;
@@ -111,12 +115,7 @@ export function SidebarNav({
     >
       <div className={cn("overflow-y-auto py-3 no-scrollbar", collapsed ? "space-y-2" : "space-y-3")}>
         {primaryNav.map((group, index) => {
-          const items = group.items.filter((item) => {
-            if (!isNavPathVisible(item.path, hiddenNavPaths)) return false;
-            if (item.modules) return item.modules.some((m) => modules.includes(m));
-            if (item.module) return modules.includes(item.module);
-            return true;
-          });
+          const items = group.items.filter((item) => isNavPathVisible(item.path, hiddenNavPaths) && isNavItemAllowed(item, modules, features));
           if (!items.length) return null;
 
           const groupKey = group.label ?? `group-${index}`;

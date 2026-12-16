@@ -1,5 +1,6 @@
 import { getBusinessAccess } from "@/core/permissions/permissions";
 import { accountReadOnlyMessage } from "@/core/admin/plans";
+import { ACCOUNT_FEATURE_OFF_MESSAGE } from "@/core/permissions/account-features";
 import "server-only";
 import type { ActionResult } from "@/lib/action-result";
 import { z } from "zod";
@@ -81,6 +82,8 @@ export async function sendDocumentEmail(
   // Read-only account (trial ended or switched by the platform admin): say so instead of failing later.
   const access = getBusinessAccess(businessId, context.userId);
   if (access?.readOnly) return { error: accountReadOnlyMessage(access.account) };
+  // Emailing documents switched off for the account: say so before making the PDF (sendEmail refuses too).
+  if (access && !access.features["email.send_documents"]) return { error: ACCOUNT_FEATURE_OFF_MESSAGE };
   const parsed = sendDocumentEmailSchema.safeParse(input);
   if (!parsed.success) {
     return {

@@ -34,11 +34,12 @@ import { Button } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ModuleCapabilities, ModuleKey } from "@/core/permissions/permissions";
+import type { AccountFeatures } from "@/core/permissions/account-features";
 import { hasPermission } from "@/core/permissions/module-access";
 import { requestGuardedNavigation } from "@/hooks/use-unsaved-changes";
 import { AccountMenu } from "@/components/account-menu";
 import { getFlatSettingsItems } from "@/modules/settings/settings-registry";
-import { primaryNav, settingsNav } from "./nav-items";
+import { isNavItemAllowed, primaryNav, settingsNav } from "./nav-items";
 import { isNavPathVisible, resolveDefaultLandingPath } from "./nav-customization";
 import { SidebarNav } from "./sidebar-nav";
 import { NotificationBell } from "./notification-bell";
@@ -56,6 +57,8 @@ type ShellProps = {
   business: BusinessOption;
   initialSidebarCollapsed?: boolean;
   modules: ModuleKey[];
+  /** The account's features (account-features.ts): menu items and settings of a feature that is off are left out. */
+  features?: AccountFeatures;
   capabilities?: ModuleCapabilities;
   hiddenNavPaths?: readonly string[];
   user: {
@@ -72,6 +75,7 @@ type ShellProps = {
 function buildCommands(
   business: BusinessOption,
   modules: ModuleKey[],
+  features: AccountFeatures | undefined,
   capabilities: ModuleCapabilities | undefined,
   hiddenNavPaths: readonly string[],
   isSuperAdmin: boolean,
@@ -83,9 +87,7 @@ function buildCommands(
   const navigation: CommandItem[] = [];
   for (const group of primaryNav) {
     for (const item of group.items) {
-      if (!isNavPathVisible(item.path, hiddenNavPaths)) continue;
-      if (item.modules && !item.modules.some((m) => modules.includes(m))) continue;
-      if (item.module && !modules.includes(item.module)) continue;
+      if (!isNavPathVisible(item.path, hiddenNavPaths) || !isNavItemAllowed(item, modules, features)) continue;
       const extraKeywords =
         item.path === "/tax/vat"
           ? "vat tax fta form 201 accounting reports return"
@@ -122,6 +124,7 @@ function buildCommands(
     isAdmin: isAdministrator,
     isSuperAdmin,
     hasSettingsModule,
+    features,
   })) {
     settings.push({
       group: "Settings",
@@ -269,6 +272,7 @@ export function AppShell({
   business,
   initialSidebarCollapsed = false,
   modules,
+  features,
   capabilities,
   hiddenNavPaths = [],
   user,
@@ -286,8 +290,8 @@ export function AppShell({
   const isAdministrator = user.isAdministrator ?? false;
   const requiresApproval = Boolean(user.requiresApproval);
   const defaultLandingPath = useMemo(
-    () => resolveDefaultLandingPath(hiddenNavPaths, new Set(modules)),
-    [hiddenNavPaths, modules],
+    () => resolveDefaultLandingPath(hiddenNavPaths, new Set(modules), features),
+    [hiddenNavPaths, modules, features],
   );
 
   useEffect(() => {
@@ -299,6 +303,7 @@ export function AppShell({
       buildCommands(
         business,
         modules,
+        features,
         capabilities,
         hiddenNavPaths,
         isSuperAdmin,
@@ -306,7 +311,7 @@ export function AppShell({
         requiresApproval,
         (path) => requestGuardedNavigation(path, () => router.push(path)),
       ),
-    [business, modules, capabilities, hiddenNavPaths, isSuperAdmin, isAdministrator, requiresApproval, router],
+    [business, modules, features, capabilities, hiddenNavPaths, isSuperAdmin, isAdministrator, requiresApproval, router],
   );
 
   useEffect(() => {
@@ -371,6 +376,7 @@ export function AppShell({
                   <SidebarNav
                     businessId={business.id}
                     modules={modules}
+                    features={features}
                     hiddenNavPaths={hiddenNavPaths}
                     onNavigate={() => setMobileOpen(false)}
                   />
@@ -444,6 +450,7 @@ export function AppShell({
             <SidebarNav
               businessId={business.id}
               modules={modules}
+              features={features}
               hiddenNavPaths={hiddenNavPaths}
               collapsed={sidebarCollapsed}
             />
