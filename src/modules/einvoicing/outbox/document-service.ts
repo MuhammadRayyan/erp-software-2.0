@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import { cancelJobs, enqueueOrExpediteJob } from "@/core/jobs/job-queue";
+import { cancelJobs, enqueueJob, enqueueOrExpediteJob } from "@/core/jobs/job-queue";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { eInvoicingAllowedForAccount } from "@/modules/einvoicing/account-module";
 import { parseCanonical, type CanonicalDocument } from "@/modules/einvoicing/domain/canonical";
 import { reportingDueDate } from "@/modules/einvoicing/domain/deadline";
 import { notApplicableReason } from "@/modules/einvoicing/mapping/applicability";
@@ -56,6 +57,8 @@ export type ValidationRecord = {
 export const JOB_VALIDATE = "einvoice.validate";
 export const JOB_SUBMIT = "einvoice.submit";
 export const JOB_POLL = "einvoice.poll";
+/** Builds the e-invoice of a document posted or changed while the account's e-invoicing module was off. */
+export const JOB_BUILD = "einvoice.build";
 const EINVOICE_JOB_KINDS = [JOB_VALIDATE, JOB_SUBMIT, JOB_POLL];
 
 /** The background actor recorded in the activity log for queue work. */
@@ -201,6 +204,7 @@ function buildAndStore(
     status = schematron.status === "failed" ? "NeedsData" : "Ready";
   }
   const queue = status === "Ready" && settings.submissionMode === "auto_on_post";
+  const actor = input.userId === SYSTEM_ACTOR.userId ? SYSTEM_ACTOR : { userId: input.userId };
   const documentId = store(sqlite, existing, {
     sourceType: input.sourceType,
     sourceId: input.sourceId,
@@ -230,9 +234,16 @@ function buildAndStore(
       : finalStatus === "NeedsData" ? `needs data (${blocking.length || 1} issue${blocking.length === 1 ? "" : "s"})`
       : finalStatus === "Queued" ? "built and queued for submission"
       : "built and ready to submit";
-    logEInvoiceActivity(sqlite, input.businessId, { userId: input.userId }, { id: documentId, source_type: input.sourceType, source_id: input.sourceId }, input.reason === "recheck" ? "rechecked" : "built", summary, { status: finalStatus });
+    logEInvoiceActivity(sqlite, input.businessId, actor, { id: documentId, source_type: input.sourceType, source_id: input.sourceId }, input.reason === "recheck" ? "rechecked" : "built", summary, { status: finalStatus });
   }
   return { documentId, status: finalStatus, changed };
+}
+
+type RecordInput = { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason?: RecordReason; now?: Date };
+
+/** The dedupe key of the build job of one source document. */
+function buildJobKey(sourceType: EInvoiceSourceType, sourceId: string) {
+  return `${sourceType}:${sourceId}`;
 }
 
 /**
@@ -241,11 +252,37 @@ function buildAndStore(
  * status. Runs in a savepoint, and any failure is recorded on the e-invoice
  * row instead of being thrown: posting never fails because of e-invoicing
  * (plan principle 4).
+ *
+ * While the platform admin has switched the e-invoicing module off for the
+ * account, nothing is built or changed: a build job is queued instead (when
+ * the build could do anything), held by the runner until the module is back
+ * on, and then builds from the document as it stands (`handleBuildJob`).
  */
-export function recordEInvoiceAtPosting(
-  sqlite: Database.Database,
-  input: { businessId: string; userId: string; sourceType: EInvoiceSourceType; sourceId: string; reason?: RecordReason; now?: Date },
-): RecordResult {
+export function recordEInvoiceAtPosting(sqlite: Database.Database, input: RecordInput): RecordResult {
+  if (!eInvoicingAllowedForAccount(input.businessId)) return holdBuild(sqlite, input);
+  return recordNow(sqlite, input);
+}
+
+function holdBuild(sqlite: Database.Database, input: RecordInput): RecordResult {
+  const existing = getEInvoiceDocumentBySource(sqlite, input.sourceType, input.sourceId);
+  // A document that is queued, in flight or sent is never rebuilt; without one, only an active business builds.
+  if (existing ? isRebuildable(existing) : eInvoicingActive(readEInvoiceSettings(sqlite))) {
+    enqueueJob(sqlite, { kind: JOB_BUILD, dedupeKey: buildJobKey(input.sourceType, input.sourceId), payload: { sourceType: input.sourceType, sourceId: input.sourceId } }, input.now);
+  }
+  return existing ? { documentId: existing.id, status: existing.status, changed: false } : null;
+}
+
+/**
+ * Builds the e-invoice of a document whose posting was held while the
+ * account's e-invoicing module was off (the build job): the same as at
+ * posting, from the document and settings as they are now, recorded as the
+ * e-invoicing system actor.
+ */
+export function buildHeldEInvoice(sqlite: Database.Database, businessId: string, payload: { sourceType: EInvoiceSourceType; sourceId: string }, now = new Date()) {
+  return recordNow(sqlite, { businessId, userId: SYSTEM_ACTOR.userId, sourceType: payload.sourceType, sourceId: payload.sourceId, reason: "posted", now });
+}
+
+function recordNow(sqlite: Database.Database, input: RecordInput): RecordResult {
   const now = input.now ?? new Date();
   try {
     return sqlite.transaction(() => buildAndStore(sqlite, { ...input, reason: input.reason ?? "posted", now }))();

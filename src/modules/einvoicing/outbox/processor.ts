@@ -4,7 +4,10 @@ import { enqueueOrExpediteJob, retryDelayMs, type ClaimedJob } from "@/core/jobs
 import { providerFor } from "@/modules/einvoicing/providers/registry";
 import { ProviderTransportError, type ProviderEnvironment, type ProviderOutcome } from "@/modules/einvoicing/providers/types";
 import { eInvoicingActive, readEInvoiceSettings } from "@/modules/einvoicing/settings-service";
+import { eInvoicingAllowedForAccount } from "@/modules/einvoicing/account-module";
+import type { EInvoiceSourceType } from "@/modules/einvoicing/mapping/build-canonical";
 import {
+  buildHeldEInvoice,
   getEInvoiceDocument,
   JOB_POLL,
   logEInvoiceActivity,
@@ -26,6 +29,10 @@ import { fatalIssues, runSchematron, validatorAvailable, type SchematronRecord }
  * claimable after the lease expires; the retry resends with the same
  * idempotency key (UUID + payload hash), so the provider answers with the
  * original outcome instead of receiving a second document.
+ *
+ * While the platform admin has switched the account's e-invoicing module off,
+ * the runner does not claim these jobs at all (`holdWhile` in jobs.ts): queued,
+ * failed and submitted documents keep their status and resume when it is back on.
  */
 const SUBMIT_LEASE_MS = 5 * 60_000;
 const POLL_DELAY_MS = 30_000;
@@ -137,10 +144,17 @@ function providerContext(sqlite: Database.Database, environment: ProviderEnviron
   return { sqlite, environment, config, now };
 }
 
+/** einvoice.build: builds the e-invoice of a document posted while the account's e-invoicing module was off. */
+export function handleBuildJob(sqlite: Database.Database, businessId: string, payload: { sourceType: EInvoiceSourceType; sourceId: string }, now = new Date()) {
+  buildHeldEInvoice(sqlite, businessId, payload, now);
+}
+
 /** einvoice.submit: sends one queued (or failed, or interrupted) document to the provider. */
 export async function handleSubmitJob(sqlite: Database.Database, businessId: string, job: Pick<ClaimedJob, "attempts" | "maxAttempts"> & { payload: { documentId: string } }, now = new Date()) {
   let row = getEInvoiceDocument(sqlite, job.payload.documentId);
   if (!row || !["Queued", "Failed", "Submitting"].includes(row.status)) return;
+  // The runner holds these jobs while the module is off; this covers a switch-off between claim and send.
+  if (!eInvoicingAllowedForAccount(businessId)) throw new EInvoiceRetryLater("E-invoicing is switched off for this account.");
   const settings = readEInvoiceSettings(sqlite);
   const environment = settings.aspEnvironment;
   if (!eInvoicingActive(settings) || environment === "disabled") {

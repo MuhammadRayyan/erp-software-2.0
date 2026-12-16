@@ -385,7 +385,7 @@ test("7a. a read-only account's owner archives, restores and deletes; rename sta
 // ---------------------------------------------------------------- 7b. e-invoicing jobs on a read-only account
 
 test("7b. a read-only account keeps running e-invoicing jobs only; archived or suspended runs none", async () => {
-  assert.deepEqual([...DB.READ_ONLY_ACCOUNT_JOB_KINDS].sort(), [EInvoiceOutbox.JOB_POLL, EInvoiceOutbox.JOB_SUBMIT, EInvoiceOutbox.JOB_VALIDATE].sort());
+  assert.deepEqual([...DB.READ_ONLY_ACCOUNT_JOB_KINDS].sort(), [EInvoiceOutbox.JOB_BUILD, EInvoiceOutbox.JOB_POLL, EInvoiceOutbox.JOB_SUBMIT, EInvoiceOutbox.JOB_VALIDATE].sort());
   const owner = seedUser("ro-jobs", { owner: true });
   const business = B.createBusiness(basics("Read Only Jobs LLC"), owner.id);
   const biz = DB.getBusinessDb(business.id, owner.id).sqlite;

@@ -26,15 +26,24 @@ import { claimDueJobs, completeJob, failJob, nextDueAt, type ClaimedJob } from "
  *   stay queued (not failed) and run after it is restored, picked up by the
  *   next scan. A read-only account runs only the e-invoicing jobs
  *   (`READ_ONLY_ACCOUNT_JOB_KINDS`); its other jobs wait the same way.
+ * - A handler may name when its jobs wait for a business (`holdWhile`, for
+ *   example a module the account has switched off): they are not claimed, so
+ *   never failed and no attempt is counted, and run from the first pass after
+ *   the hold ends (the next scan finds them).
  */
 type JobContext = { sqlite: Database.Database; businessId: string; job: ClaimedJob };
 export type JobHandler = (context: JobContext) => Promise<void> | void;
+export type JobHandlerOptions = {
+  /** While this returns true for a business, its jobs of this kind wait (see above). */
+  holdWhile?: (businessId: string) => boolean;
+};
 
 // Next.js may load this module once per route bundle (instrumentation, server
 // actions, route handlers), so the runner's state lives on globalThis: a job
 // noted by a server action reaches the timer started by instrumentation.ts.
 type RunnerState = {
   handlers: Map<string, JobHandler>;
+  holds: Map<string, (businessId: string) => boolean>;
   dueByBusiness: Map<string, number>;
   owner: string;
   timer: ReturnType<typeof setInterval> | null;
@@ -46,6 +55,7 @@ const globalRunner = globalThis as unknown as { [STATE_KEY]?: RunnerState };
 function state(): RunnerState {
   globalRunner[STATE_KEY] ??= {
     handlers: new Map(),
+    holds: new Map(),
     dueByBusiness: new Map(),
     owner: `${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`,
     timer: null,
@@ -57,8 +67,22 @@ function state(): RunnerState {
 const TICK_MS = 15_000;
 const RESCAN_MS = 10 * 60_000;
 
-export function registerJobHandler(kind: string, handler: JobHandler) {
-  state().handlers.set(kind, handler);
+export function registerJobHandler(kind: string, handler: JobHandler, options: JobHandlerOptions = {}) {
+  const { handlers, holds } = state();
+  handlers.set(kind, handler);
+  if (options.holdWhile) holds.set(kind, options.holdWhile);
+  else holds.delete(kind);
+}
+
+/** Job kinds whose `holdWhile` holds them for this business right now (each check runs once). */
+function heldKinds(businessId: string): string[] {
+  const { holds } = state();
+  if (!holds.size) return [];
+  const results = new Map<(businessId: string) => boolean, boolean>();
+  return [...holds].filter(([, holdWhile]) => {
+    if (!results.has(holdWhile)) results.set(holdWhile, holdWhile(businessId));
+    return results.get(holdWhile);
+  }).map(([kind]) => kind);
 }
 
 /** Call after enqueueing so this process picks the job up without waiting for a rescan. */
@@ -79,7 +103,7 @@ function scanAllBusinesses() {
     try {
       sqlite = new Database(file, { readonly: true, fileMustExist: true });
       const hasTable = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'background_jobs'").get();
-      const due = hasTable ? nextDueAt(sqlite, mode === "read_only" ? READ_ONLY_ACCOUNT_JOB_KINDS : undefined) : null;
+      const due = hasTable ? nextDueAt(sqlite, mode === "read_only" ? READ_ONLY_ACCOUNT_JOB_KINDS : undefined, heldKinds(business.id)) : null;
       if (due) noteJobEnqueued(business.id, due);
     } catch {
       // Unreadable or locked file: picked up on the next scan.
@@ -96,9 +120,10 @@ async function runBusiness(businessId: string) {
   if (!business || mode === "none") return;
   const { sqlite } = openBusinessDatabase(business.directoryKey);
   const { owner, handlers } = state();
-  // Only claim kinds this process can run (handlers register at startup) and,
-  // for a read-only account, only the e-invoicing jobs.
-  const kinds = [...handlers.keys()].filter((kind) => mode === "all" || READ_ONLY_ACCOUNT_JOB_KINDS.includes(kind));
+  // Only claim kinds this process can run (handlers register at startup), not
+  // held ones and, for a read-only account, only the e-invoicing jobs.
+  const held = heldKinds(businessId);
+  const kinds = [...handlers.keys()].filter((kind) => (mode === "all" || READ_ONLY_ACCOUNT_JOB_KINDS.includes(kind)) && !held.includes(kind));
   const jobs = claimDueJobs(sqlite, owner, { limit: 10, kinds });
   for (const job of jobs) {
     const handler = handlers.get(job.kind);
@@ -110,7 +135,7 @@ async function runBusiness(businessId: string) {
       failJob(sqlite, job, owner, error);
     }
   }
-  const next = nextDueAt(sqlite, mode === "read_only" ? READ_ONLY_ACCOUNT_JOB_KINDS : undefined);
+  const next = nextDueAt(sqlite, mode === "read_only" ? READ_ONLY_ACCOUNT_JOB_KINDS : undefined, held);
   if (next) noteJobEnqueued(businessId, next);
 }
 
