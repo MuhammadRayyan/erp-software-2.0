@@ -52,7 +52,7 @@ export function InvoiceViewActions({
   autoOpenEmail?: boolean;
   /** True when a posted credit note already references this invoice. */
   hasCredits?: boolean;
-  /** Set when the e-invoice is queued, sent or accepted: editing and voiding are blocked. */
+  /** Set when the e-invoice is queued (module on), sent or accepted: editing and voiding are blocked. */
   eInvoiceLock?: string | null;
   /** How Re-issue would cancel this posted invoice; null or blocked hides it. */
   reissuePlan?: ReissuePlan | null;

@@ -458,3 +458,95 @@ test("module off: a queued invoice or credit note may be amended or voided; back
   assert.deepEqual(A.transmittedHashes(voidedNoteDoc.uuid), []);
   assert.equal(Queue.nextDueAt(A.sqlite), null, "nothing left waiting");
 });
+
+// A submit handler already past its claim awaits validation; meanwhile the module
+// is switched off and the queued document amended or voided. On resuming it must
+// not send (neither the amended payload, unvalidated, nor the voided one): it
+// defers, and the next run after switching back on validates and sends the
+// amended content once.
+test("race: submit handler in flight while the module goes off and the queued invoice is amended defers; back on, the amended payload is validated and sent once", async () => {
+  setModules(ownerA, null);
+  A.settings();
+  try {
+    const id = A.post("130.00");
+    const first = A.doc(id)!;
+    assert.equal(first.status, "Queued");
+    // Parked at its first await (validation) when the module goes off and the invoice is amended.
+    const inFlight = handleSubmitJob(A.sqlite, businessA, { attempts: 1, maxAttempts: 8, payload: { documentId: first.id } });
+    setModules(ownerA, withoutEInvoicing);
+    A.amend(id, "160.00");
+    const amended = A.doc(id)!;
+    assert.equal(amended.status, "Queued");
+    assert.notEqual(amended.payload_hash, first.payload_hash);
+    await assert.rejects(inFlight, (error) => Queue.isJobDeferred(error));
+    assert.deepEqual(A.transmittedHashes(first.uuid), [], "nothing sent while off");
+    assert.equal(A.doc(id)!.status, "Queued");
+    assert.equal(A.doc(id)!.payload_hash, amended.payload_hash);
+
+    setModules(ownerA, null);
+    await pass({ scan: true, rounds: 10 });
+    const sent = A.doc(id)!;
+    assert.equal(sent.status, "Accepted");
+    assert.deepEqual(A.transmittedHashes(first.uuid), [amended.payload_hash], "sent once, as amended");
+    const schematron = Outbox.parseValidation(sent.validation_json).schematron!;
+    assert.equal(schematron.payloadHash, amended.payload_hash, "the sent payload is the one validated");
+    assert.notEqual(schematron.status, "pending");
+    assert.notEqual(schematron.status, "error");
+    assert.equal(Queue.nextDueAt(A.sqlite), null, "nothing left waiting");
+  } finally {
+    setModules(ownerA, null);
+  }
+});
+
+test("race: submit handler in flight while the module goes off and the queued invoice is voided defers; it is never sent", async () => {
+  setModules(ownerA, null);
+  A.settings();
+  try {
+    const id = A.post("131.00");
+    const first = A.doc(id)!;
+    assert.equal(first.status, "Queued");
+    const inFlight = handleSubmitJob(A.sqlite, businessA, { attempts: 1, maxAttempts: 8, payload: { documentId: first.id } });
+    setModules(ownerA, withoutEInvoicing);
+    voidInvoice(businessA, ownerA, id);
+    await assert.rejects(inFlight, (error) => Queue.isJobDeferred(error));
+    assert.equal(A.doc(id)?.status, "NotApplicable");
+    assert.deepEqual(A.transmittedHashes(first.uuid), []);
+
+    setModules(ownerA, null);
+    await pass({ scan: true });
+    assert.equal(A.doc(id)?.status, "NotApplicable");
+    assert.deepEqual(A.transmittedHashes(first.uuid), [], "never sent, also after switching back on");
+    assert.equal(Queue.nextDueAt(A.sqlite), null, "nothing left waiting");
+  } finally {
+    setModules(ownerA, null);
+  }
+});
+
+test("race: submit handler in flight while the module goes off, the invoice is amended and the module comes back on defers; the amended payload is validated and sent once", async () => {
+  setModules(ownerA, null);
+  A.settings();
+  try {
+    const id = A.post("132.00");
+    const first = A.doc(id)!;
+    const inFlight = handleSubmitJob(A.sqlite, businessA, { attempts: 1, maxAttempts: 8, payload: { documentId: first.id } });
+    setModules(ownerA, withoutEInvoicing);
+    A.amend(id, "162.00");
+    const amended = A.doc(id)!;
+    setModules(ownerA, null);
+    // The module is on again when it resumes, but what it validated is no longer the document.
+    await assert.rejects(inFlight, (error) => Queue.isJobDeferred(error) && /changed while it was being validated/.test((error as Error).message));
+    assert.deepEqual(A.transmittedHashes(first.uuid), []);
+
+    await pass({ scan: true, rounds: 10 });
+    const sent = A.doc(id)!;
+    assert.equal(sent.status, "Accepted");
+    assert.deepEqual(A.transmittedHashes(first.uuid), [amended.payload_hash], "sent once, as amended");
+    const schematron = Outbox.parseValidation(sent.validation_json).schematron!;
+    assert.equal(schematron.payloadHash, amended.payload_hash);
+    assert.notEqual(schematron.status, "pending");
+    assert.notEqual(schematron.status, "error");
+    assert.equal(Queue.nextDueAt(A.sqlite), null, "nothing left waiting");
+  } finally {
+    setModules(ownerA, null);
+  }
+});

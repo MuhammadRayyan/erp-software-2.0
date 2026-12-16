@@ -169,9 +169,14 @@ export async function handleSubmitJob(sqlite: Database.Database, businessId: str
     row = upgradeStaleSpecification(sqlite, businessId, row.id, now);
     if (!row || row.status !== "Queued") return;
   }
-  if (row.status !== "Submitting" && !(await ensureValidated(sqlite, businessId, row, now))) return;
+  const validatedHash = row.status === "Submitting" ? null : row.payload_hash;
+  if (validatedHash !== null && !(await ensureValidated(sqlite, businessId, row, now))) return;
   row = getEInvoiceDocument(sqlite, row.id)!;
   if (!row.xml_payload || !row.payload_hash) throw new Error("The e-invoice has no payload.");
+  // Validation awaits: meanwhile the module may have been switched off, or (with it off) the
+  // document amended into a new payload. Check both again; the next run validates the new one.
+  if (!eInvoicingAllowedForAccount(businessId)) throw new JobDeferred(MODULE_OFF);
+  if (validatedHash !== null && row.payload_hash !== validatedHash) throw new JobDeferred("The e-invoice changed while it was being validated.", 0);
 
   // Enter Submitting under the job's lease and record the attempt before calling out.
   const nowIso = now.toISOString();

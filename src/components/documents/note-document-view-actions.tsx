@@ -52,7 +52,7 @@ export function NoteDocumentViewActions({
   journalEntryId: string | null;
   /** Without defaults the note has no email action. */
   emailDefaults?: DocumentEmailDefaults;
-  /** Editing and voiding are blocked (credit notes: the e-invoice is queued, sent or accepted). */
+  /** Editing and voiding are blocked (credit notes: the e-invoice is queued with the module on, sent or accepted). */
   locked?: boolean;
   post: () => Promise<Result>;
   duplicate: () => Promise<Result | undefined>;
