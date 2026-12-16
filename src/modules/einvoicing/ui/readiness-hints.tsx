@@ -31,7 +31,8 @@ export function CustomerReadinessHints<T extends FieldValues>({ control }: { con
     id: "form", name: values.name ?? "", trn: values.trn ?? null,
     legal_registration_identifier: values.legalRegistrationIdentifier ?? null, legal_registration_type: values.legalRegistrationType ?? null,
     legal_registration_authority: values.legalRegistrationAuthority ?? null, electronic_address: values.electronicAddress ?? null,
-    electronic_address_scheme: values.electronicAddressScheme ?? null, address_line_1: values.addressLine1 ?? null, address_line_2: values.addressLine2 ?? null,
+    electronic_address_scheme: values.electronicAddressScheme ?? null, tin: values.tin ?? null, einvoice_delivery: values.einvoiceDelivery ?? "network",
+    address_line_1: values.addressLine1 ?? null, address_line_2: values.addressLine2 ?? null,
     city: values.city ?? null, country_subdivision: values.countrySubdivision ?? null, postal_code: values.postalCode ?? null,
     country_code: values.countryCode ?? null, buyer_reference: values.buyerReference ?? null, einvoice_party_kind: values.einvoicePartyKind ?? "business",
   });

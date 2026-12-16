@@ -108,6 +108,8 @@ export function sellerIssues(seller: CanonicalParty): ReadinessIssue[] {
   return found;
 }
 
+const NO_TRN_OR_TIN = "Customer has no TRN or TIN. Add the TRN, or the 10-digit TIN if the customer is not VAT registered.";
+
 /** Customer checks: shown on the customer form and applied at posting. */
 export function buyerIssues(buyer: CanonicalParty, options: { customerId?: string | null; outOfScope?: boolean } = {}): ReadinessIssue[] {
   const fix = { target: "customer" as const, id: options.customerId ?? null };
@@ -117,10 +119,15 @@ export function buyerIssues(buyer: CanonicalParty, options: { customerId?: strin
     found.push(issue("BUYER_TRN", "buyer.trn", "Customer TRN must be 15 digits, start with 1 and end with 03.", ["ibr-132-ae"], fix));
   }
   const hasRegistration = Boolean(buyer.legalRegistration && !blank(buyer.legalRegistration.id));
+  // A UAE buyer is identified by its TRN (IBT-048) or else its TIN (IBT-046); never by its
+  // registration number (MoF Guidelines V2.1 §18.2.1), so a buyer with neither waits for data.
   if (!buyer.endpoint) {
-    found.push(issue("BUYER_ENDPOINT", "buyer.endpoint", "Customer has no TRN or TIN No. Add the TRN, or mark the customer as not on UAE e-invoicing (9900000098).", ["ibt-049"], fix));
+    found.push(issue("BUYER_ENDPOINT", "buyer.endpoint", NO_TRN_OR_TIN, ["ibt-049"], fix));
   } else if (!/^1\d{9}$/.test(buyer.endpoint.id) && !buyer.trn && blank(buyer.identifier)) {
-    found.push(issue("BUYER_IDENTIFIER", "buyer.identifier", "Customer without a UAE e-invoicing address needs a TRN or a registration number.", ["ibr-135-ae"], fix));
+    found.push(issue("BUYER_IDENTIFIER", "buyer.identifier", NO_TRN_OR_TIN, ["ibr-135-ae"], fix));
+  }
+  if (!blank(buyer.identifier) && buyer.identifierScheme === "0235" && !/^1\d{9}$/.test(buyer.identifier!)) {
+    found.push(issue("BUYER_TIN", "buyer.identifier", "Customer TIN must be 10 digits starting with 1.", ["ibt-046"], fix));
   }
   if (options.outOfScope && !hasRegistration) {
     found.push(issue("BUYER_REGISTRATION", "buyer.legalRegistration.id", "Out-of-scope documents need the customer's registration (trade licence) number.", ["ibr-136-ae"], fix));

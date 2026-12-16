@@ -67,6 +67,8 @@ export function CustomerForm({
       legalRegistrationAuthority: "",
       electronicAddress: "",
       electronicAddressScheme: "",
+      tin: "",
+      einvoiceDelivery: "network",
       addressLine1: "",
       addressLine2: "",
       city: "",

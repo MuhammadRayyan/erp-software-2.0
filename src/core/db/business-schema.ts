@@ -100,6 +100,10 @@ export const customers = sqliteTable("customers", {
   countryCode: text("country_code"),
   buyerReference: text("buyer_reference"),
   einvoicePartyKind: text("einvoice_party_kind", { enum: ["business", "government", "consumer"] }).notNull().default("business"),
+  /** The buyer's 10-digit UAE TIN when it is not the first 10 digits of the TRN, or the buyer has no TRN (v79). */
+  tin: text("tin"),
+  /** How e-invoices reach the buyer; the electronic address is derived from it (v79, buyer-delivery.ts). */
+  einvoiceDelivery: text("einvoice_delivery", { enum: ["network", "not_on_einvoicing", "deemed_supply", "export_not_on_peppol"] }).notNull().default("network"),
   defaultCurrencyCode: text("default_currency_code").notNull().default("AED").references(() => currencies.code),
   paymentTermsDays: integer("payment_terms_days").notNull().default(0),
   paymentTermsId: text("payment_terms_id"),

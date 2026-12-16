@@ -4,6 +4,13 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-16 (E-invoicing: buyer TIN and report-by dates; business schema v79)
+
+- **Customers have a TIN and an *E-invoice delivery* choice** (*Customer → E-invoicing*). *TIN* is the customer's 10-digit tax identification number; left empty it is the first 10 digits of the TRN (a tax-group member has its own). *E-invoice delivery* is a select: *UAE e-invoicing network*, *Buyer not on UAE e-invoicing*, *Deemed supply* or *Export, buyer not on Peppol*; it replaces the *Special cases* buttons that overwrote the old *TIN No.* field. A Peppol ID of another scheme can still be entered behind its tick box (on the network only). The customer page shows the TIN, a delivery other than the network and a Peppol ID.
+- **The buyer identifier on an e-invoice (IBT-046) is the customer's TIN** (scheme 0235) when the customer has no TRN, never its trade licence number (MoF E-Invoicing Guidelines V2.1, 25 Nov 2026, §18.2.1). A UAE business customer with neither a TRN nor a TIN is held as *Needs data*.
+- **Report-by date**: a VAT-registered business's tax invoices and tax credit notes are due **14 calendar days** after the date of supply (Ministerial Decision 243/2025 Art. 6(4), which MD 197/2026 left in place; VAT Decree-Law Art. 67(1) and 62(2)); commercial invoices and credit notes (480 / 81) keep 14 business days.
+- **Business schema v79** moves stored 9900000097/98/99 values into the delivery choice and a TIN typed as *TIN No.* into the TIN (each change in `data_migration_log`, the electronic address each e-invoice carries unchanged), and recomputes the report-by date of open tax invoices and tax credit notes. E-invoices already sent keep their XML and dates; unsent ones pick up the customer change on *Check again*. Supplier forms are unchanged.
+
 ## 2026-12-16 (Platform admin: account setup and account features; system schema v13)
 
 - **New account is a short form** (*Admin → New account*): owner name, email, plan, trial days, and on Custom the *Businesses* and *Users* limits (*Team members* is now *Users*). It creates the account without sending anything or setting a password and opens the account page. Status reads *Active* (password set), *Invited* (invite sent) or *Not invited*.

@@ -213,7 +213,7 @@ function buildAndStore(
     xml,
     hash,
     validation: { readiness, schematron },
-    reportDueDate: reason ? null : reportingDueDate(context.taxDate),
+    reportDueDate: reason ? null : reportingDueDate(context.taxDate, { typeCode: document.typeCode, sellerVatRegistered: context.sellerVatRegistered }),
     now: nowIso,
   });
   if (status === "Ready" && schematron?.status === "pending") {

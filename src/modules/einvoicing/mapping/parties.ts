@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import { emiratePintCode } from "@/modules/einvoicing/domain/codelists/emirates";
-import { endpointFromTrn, UAE_ENDPOINT_SCHEME } from "@/modules/einvoicing/domain/codelists";
+import { endpointFromTrn, normalizeTinInput, predefinedBuyerEndpoint, tinFromTrn, UAE_ENDPOINT_SCHEME } from "@/modules/einvoicing/domain/codelists";
 import type { CanonicalAddress, CanonicalBuyer, CanonicalParty } from "@/modules/einvoicing/domain/canonical";
 import type { EInvoiceSettings } from "@/modules/einvoicing/settings-service";
 import { cleanIdentifier, cleanText } from "@/modules/einvoicing/domain/text";
@@ -61,7 +61,7 @@ export function readSellerParty(sqlite: Database.Database, settings: EInvoiceSet
 type CustomerRow = {
   id: string; name: string; trn: string | null;
   legal_registration_identifier: string | null; legal_registration_type: string | null; legal_registration_authority: string | null;
-  electronic_address: string | null; electronic_address_scheme: string | null;
+  electronic_address: string | null; electronic_address_scheme: string | null; tin: string | null; einvoice_delivery: string | null;
   address_line_1: string | null; address_line_2: string | null; city: string | null; country_subdivision: string | null;
   postal_code: string | null; country_code: string | null; buyer_reference: string | null; einvoice_party_kind: string | null;
 };
@@ -69,7 +69,7 @@ type CustomerRow = {
 export function readBuyerParty(sqlite: Database.Database, customerId: string): (CanonicalBuyer & { buyerReference: string | null }) | null {
   const row = sqlite.prepare(`
     SELECT id, name, trn, legal_registration_identifier, legal_registration_type, legal_registration_authority,
-      electronic_address, electronic_address_scheme, address_line_1, address_line_2, city, country_subdivision,
+      electronic_address, electronic_address_scheme, tin, einvoice_delivery, address_line_1, address_line_2, city, country_subdivision,
       postal_code, country_code, buyer_reference, einvoice_party_kind
     FROM customers WHERE id = ?
   `).get(customerId) as CustomerRow | undefined;
@@ -77,22 +77,37 @@ export function readBuyerParty(sqlite: Database.Database, customerId: string): (
   return buyerFromCustomerRow(row);
 }
 
+/**
+ * Buyer identity from the customer record (business schema v79):
+ * - electronic address (IBT-049): the predefined endpoint of the delivery
+ *   choice; on the UAE network the explicit electronic address when one is
+ *   set (a foreign or other Peppol ID), else the buyer's TIN, scheme 0235;
+ * - TIN: the customer's own TIN, else the first 10 digits of the TRN (a
+ *   tax-group member's TIN differs from the group TRN's);
+ * - buyer identifier (IBT-046): the TIN, scheme 0235, only when the buyer has
+ *   no TRN (ibr-135-ae; MoF Guidelines V2.1 §18.2.1). Never the registration
+ *   number, which is IBT-047 and "shall not be used interchangeably".
+ */
 export function buyerFromCustomerRow(row: CustomerRow): CanonicalBuyer & { buyerReference: string | null } {
   const trn = cleanIdentifier(normalizeTrnInput(row.trn));
   const legalName = clean(row.name) ?? "";
-  const override = cleanIdentifier(row.electronic_address);
-  const endpointId = override ?? endpointFromTrn(trn);
+  const ownTin = cleanIdentifier(normalizeTinInput(row.tin));
+  const tin = ownTin ?? tinFromTrn(trn);
+  const predefined = predefinedBuyerEndpoint(row.einvoice_delivery);
+  const override = predefined ? null : cleanIdentifier(row.electronic_address);
+  const endpointId = predefined ?? override ?? tin;
   const scheme = override ? cleanIdentifier(row.electronic_address_scheme) ?? UAE_ENDPOINT_SCHEME : UAE_ENDPOINT_SCHEME;
   const registrationId = cleanIdentifier(row.legal_registration_identifier);
   const tradingName = clean(row.name);
+  const identifier = trn ? null : ownTin;
   return {
     customerId: row.id,
     legalName,
     tradingName: tradingName && tradingName !== legalName ? tradingName : null,
     trn,
     endpoint: endpointId ? { scheme, id: endpointId } : null,
-    // Without a TRN the buyer is identified by its registration number (ibr-135-ae).
-    identifier: trn ? null : registrationId,
+    identifier,
+    identifierScheme: identifier ? UAE_ENDPOINT_SCHEME : null,
     legalRegistration: registrationId
       ? { id: registrationId, type: cleanIdentifier(row.legal_registration_type)?.toUpperCase() ?? null, authority: clean(row.legal_registration_authority) }
       : null,
