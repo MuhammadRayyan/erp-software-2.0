@@ -1,11 +1,30 @@
 "use client";
 
+import * as React from "react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { getActionDefinition, getAvailableActionsForModule, getEmptyCapabilities, getModuleDefinition, type ActionKey, type ModuleCapabilities, type ModuleKey } from "@/core/permissions/module-access";
+import { getActionDefinition, getAvailableActionsForModule, getEmptyCapabilities, getModuleDefinition, type ModuleCapabilities, type ModuleKey } from "@/core/permissions/module-access";
 import { PERMISSION_PRESETS, capabilitiesForPreset, type PermissionPresetId } from "@/core/permissions/permission-presets";
 import { cn } from "@/lib/cn";
+import {
+  PERMISSION_COLUMNS,
+  allState,
+  columnActions,
+  columnState,
+  extraActions,
+  groupModules,
+  isColumnOn,
+  isExtraOn,
+  rowState,
+  setAll,
+  setColumn,
+  setColumnForAll,
+  setExtra,
+  setRow,
+  type PermissionColumn,
+} from "./permission-matrix";
 
 export type CopySource = { id: string; name: string; capabilities: ModuleCapabilities };
 
@@ -51,9 +70,30 @@ export function StartFromSelect({
   );
 }
 
+const COLUMN_LABELS: Record<PermissionColumn, { label: string; description: string }> = {
+  view: getActionDefinition("view"),
+  create: getActionDefinition("create"),
+  edit: getActionDefinition("edit"),
+  delete: getActionDefinition("delete"),
+  approve: { label: "Approve", description: "Approve records and post them to the ledger" },
+  export: getActionDefinition("export"),
+};
+
+const FULL_ACCESS_DESCRIPTION = "Everything in the module";
+
+/** Centred bare checkbox for a table cell; its accessible name is "Module: Right". */
+function CellCheckbox(props: React.ComponentPropsWithoutRef<typeof Checkbox>) {
+  return (
+    <div className="flex items-center justify-center">
+      <Checkbox {...props} />
+    </div>
+  );
+}
+
 /**
- * Module × action editor. Each module row has an on/off checkbox and one toggle
- * per action it supports; turning on any action also turns on View.
+ * Permissions table: one row per module (grouped under short headings), one
+ * column per right. "Full access" ticks a whole row; a header tick fills or
+ * clears its column. Rules live in `permission-matrix.ts`.
  */
 export function PermissionEditor({
   value,
@@ -66,65 +106,145 @@ export function PermissionEditor({
   modules: ModuleKey[];
   disabled?: boolean;
 }) {
-  function setModule(mod: ModuleKey, actions: ActionKey[]) {
-    onChange({ ...value, [mod]: actions });
-  }
-
-  function toggleAction(mod: ModuleKey, action: ActionKey) {
-    const current = value[mod] ?? [];
-    if (current.includes(action)) {
-      setModule(mod, action === "view" ? [] : current.filter((a) => a !== action));
-    } else {
-      const next = [...current, action];
-      setModule(mod, next.includes("view") || !getAvailableActionsForModule(mod).includes("view") ? next : ["view", ...next]);
-    }
-  }
+  const idBase = React.useId();
+  const columns = PERMISSION_COLUMNS.filter((c) => columnState(value, modules, c) !== null);
+  const colCount = columns.length + 2;
+  const fullState = allState(value, modules);
 
   return (
-    <div className="divide-y divide-border rounded-[8px] border border-border bg-surface-raised">
-      {modules.map((mod) => {
-        const available = getAvailableActionsForModule(mod);
-        const actions = value[mod] ?? [];
-        const enabled = actions.length > 0;
-        const full = available.every((a) => actions.includes(a));
-        const id = `perm-${mod}`;
-        return (
-          <div key={mod} className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-4">
-            <CheckboxField
-              id={id}
-              className="sm:w-52 sm:shrink-0"
-              checked={full ? true : enabled ? "indeterminate" : false}
-              disabled={disabled}
-              onCheckedChange={() => setModule(mod, full ? [] : [...available])}
-              label={getModuleDefinition(mod)?.label ?? mod}
-            />
-            <div className="flex flex-1 flex-wrap gap-1.5 pl-6.5 sm:justify-end sm:pl-0">
-              {available.map((action) => {
-                const on = actions.includes(action);
+    <div className="space-y-2">
+      <div className="data-panel overflow-x-auto">
+        <table className="data-table min-w-table-md">
+          <thead>
+            <tr>
+              <th scope="col">Module</th>
+              <th scope="col" className="text-center!" title={FULL_ACCESS_DESCRIPTION}>
+                <HeaderCell
+                  label="Full access"
+                  checked={fullState}
+                  disabled={disabled}
+                  onCheckedChange={() => onChange(setAll(value, modules, fullState !== true))}
+                />
+              </th>
+              {columns.map((column) => {
+                const state = columnState(value, modules, column) ?? false;
                 return (
-                  <button
-                    key={action}
-                    type="button"
-                    disabled={disabled}
-                    aria-pressed={on}
-                    aria-label={`${getModuleDefinition(mod)?.label ?? mod}: ${getActionDefinition(action).label}`}
-                    onClick={() => toggleAction(mod, action)}
-                    title={getActionDefinition(action).description}
-                    className={cn(
-                      "h-7 rounded-[6px] border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
-                      on
-                        ? "border-primary/40 bg-primary/10 text-primary"
-                        : "border-border bg-surface text-muted-foreground hover:border-border-strong hover:text-foreground",
-                    )}
-                  >
-                    {getActionDefinition(action).label}
-                  </button>
+                  <th key={column} scope="col" className="text-center!" title={COLUMN_LABELS[column].description}>
+                    <HeaderCell
+                      label={COLUMN_LABELS[column].label}
+                      checked={state}
+                      disabled={disabled}
+                      onCheckedChange={() => onChange(setColumnForAll(value, modules, column, state !== true))}
+                    />
+                  </th>
                 );
               })}
-            </div>
-          </div>
-        );
-      })}
+            </tr>
+          </thead>
+          {groupModules(modules).map((group) => (
+            <tbody key={group.label}>
+              <tr>
+                <th scope="rowgroup" colSpan={colCount} className="static! h-auto! border-b-0! bg-surface-muted! py-1.5! text-foreground!">
+                  {group.label}
+                </th>
+              </tr>
+              {group.modules.map((mod) => {
+                const label = getModuleDefinition(mod)?.label ?? mod;
+                const actions = value[mod];
+                const row = rowState(mod, actions);
+                const rowId = `${idBase}-${mod}`;
+                const extras = extraActions(mod);
+                return (
+                  <React.Fragment key={mod}>
+                    <tr>
+                      <td className="whitespace-nowrap">
+                        <label htmlFor={rowId} className={cn("select-none text-foreground", disabled ? "cursor-not-allowed" : "cursor-pointer")}>
+                          {label}
+                        </label>
+                      </td>
+                      <td>
+                        <CellCheckbox
+                          id={rowId}
+                          aria-label={`${label}: Full access`}
+                          checked={row}
+                          disabled={disabled}
+                          onCheckedChange={() => onChange({ ...value, [mod]: setRow(mod, row !== true) })}
+                        />
+                      </td>
+                      {columns.map((column) => {
+                        if (columnActions(mod, column).length === 0) return <td key={column} />;
+                        const on = isColumnOn(mod, actions, column);
+                        return (
+                          <td key={column}>
+                            <CellCheckbox
+                              aria-label={`${label}: ${COLUMN_LABELS[column].label}`}
+                              checked={on}
+                              disabled={disabled}
+                              onCheckedChange={() => onChange({ ...value, [mod]: setColumn(mod, actions, column, !on) })}
+                            />
+                          </td>
+                        );
+                      })}
+                    </tr>
+                    {extras.length > 0 && (
+                      <tr>
+                        <td className="h-auto! border-t-0!" />
+                        <td colSpan={colCount - 1} className="h-auto! border-t-0! pb-2!">
+                          <div className="flex flex-wrap gap-x-5 gap-y-1">
+                            {extras.map((action) => {
+                              const definition = getActionDefinition(action);
+                              const on = isExtraOn(mod, actions, action);
+                              return (
+                                <CheckboxField
+                                  key={action}
+                                  id={`${rowId}-${action}`}
+                                  aria-label={`${label}: ${definition.label}`}
+                                  checked={on}
+                                  disabled={disabled}
+                                  onCheckedChange={() => onChange({ ...value, [mod]: setExtra(mod, actions, action, !on) })}
+                                  label={<span title={definition.description}>{definition.label}</span>}
+                                />
+                              );
+                            })}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          ))}
+        </table>
+      </div>
+      <p className="text-xs text-muted-foreground">{ADMIN_ONLY_NOTE}</p>
+    </div>
+  );
+}
+
+/**
+ * What stays with administrators whatever the table says (checked on the server:
+ * users page and membership actions, business profile, tax actions, currency
+ * actions, lock date, email connection, backups, error log).
+ */
+const ADMIN_ONLY_NOTE =
+  "Only administrators can manage users, the business profile, VAT settings and filing, currencies, the lock date, the email connection, backups and the error log.";
+
+function HeaderCell({
+  label,
+  checked,
+  disabled,
+  onCheckedChange,
+}: {
+  label: string;
+  checked: boolean | "indeterminate";
+  disabled?: boolean;
+  onCheckedChange: () => void;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-1 py-1.5">
+      <span className="whitespace-nowrap">{label}</span>
+      <Checkbox aria-label={`All modules: ${label}`} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
     </div>
   );
 }
