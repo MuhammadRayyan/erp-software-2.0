@@ -17,6 +17,7 @@ const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
   { value: "active", label: "Active" },
   { value: "invited", label: "Invited" },
+  { value: "not_invited", label: "Not invited" },
   { value: "read_only", label: "Read-only" },
   { value: "suspended", label: "Suspended" },
 ];
@@ -71,7 +72,7 @@ export function AccountsTable({ rows }: { rows: TenantSummaryRow[] }) {
                   <th>Status</th>
                   <th>Plan</th>
                   <th className="col-numeric">Businesses</th>
-                  <th className="col-numeric">Team members</th>
+                  <th className="col-numeric">Users</th>
                   <th>Modules</th>
                   <th className="col-numeric">Storage</th>
                   <th className="w-12" aria-label="Actions" />
@@ -97,7 +98,7 @@ export function AccountsTable({ rows }: { rows: TenantSummaryRow[] }) {
                     </td>
                     <td className="col-numeric text-muted-foreground">{row.storageFormatted}</td>
                     <td onClick={(e) => e.stopPropagation()} data-no-row-click>
-                      <AccountActionsMenu account={{ id: row.id, name: row.name, email: row.email, status: row.status, invited: row.invited, accountStatus: row.plan.status }} />
+                      <AccountActionsMenu account={{ id: row.id, name: row.name, email: row.email, status: row.status, invited: row.invited, inviteSent: row.inviteSent, accountStatus: row.plan.status }} />
                     </td>
                   </tr>
                 ))}

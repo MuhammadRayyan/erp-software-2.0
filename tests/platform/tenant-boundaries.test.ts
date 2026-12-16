@@ -164,7 +164,12 @@ test("Tenant boundaries: business creation, suspension, archive, module limits, 
     await I.completeInvitation(token, "Invitee Owner", "password123");
     assert.equal(T.listTenantsWithStats().find((r) => r.email === "invitee@x.test")?.invited, false);
     assert.equal(I.verifyInvitationToken(token).valid, false, "the link works once");
-    await assert.rejects(T.createTenantAccount({ name: "No pw", email: "nopw@x.test", sendInvite: false }, sa.userId), /at least 8/);
+    // Since system v13 an account can be created with neither: it is "Not invited" until an invite goes out.
+    const bare = await T.createTenantAccount({ name: "No pw", email: "nopw@x.test", sendInvite: false }, sa.userId);
+    const bareRow = T.listTenantsWithStats().find((r) => r.id === bare.id);
+    assert.equal(bareRow?.invited, true);
+    assert.equal(bareRow?.inviteSent, false);
+    await assert.rejects(T.createTenantAccount({ name: "Short pw", email: "shortpw@x.test", password: "short" }, sa.userId), /at least 8/);
   });
 
   await t.test("platform admin can email a reset link or resend an invite", async () => {

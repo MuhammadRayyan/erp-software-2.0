@@ -19,18 +19,30 @@ export function SummaryStrip({ items }: { items: { label: string; value: React.R
   );
 }
 
-export type AccountStatus = "active" | "invited" | "read_only" | "suspended";
+export type AccountStatus = "active" | "invited" | "not_invited" | "read_only" | "suspended";
 
-/** One status per account, the same on the list and the account page. Suspended wins, then read-only. */
-export function accountStatusOf(account: { status: "active" | "suspended"; invited: boolean; plan: { readOnly: boolean } }): AccountStatus {
+/**
+ * One status per account, the same on the list and the account page. Suspended
+ * wins, then read-only. Without a password: "Invited" once an invite went out
+ * (`inviteSent`), "Not invited" before.
+ */
+export function accountStatusOf(account: {
+  status: "active" | "suspended";
+  /** Hasn't set a password yet. */
+  invited: boolean;
+  inviteSent: boolean;
+  plan: { readOnly: boolean };
+}): AccountStatus {
   if (account.status === "suspended") return "suspended";
   if (account.plan.readOnly) return "read_only";
-  return account.invited ? "invited" : "active";
+  if (!account.invited) return "active";
+  return account.inviteSent ? "invited" : "not_invited";
 }
 
 export const ACCOUNT_STATUS_BADGE = {
   active: { tone: "success", label: "Active" },
   invited: { tone: "info", label: "Invited" },
+  not_invited: { tone: "neutral", label: "Not invited" },
   read_only: { tone: "warning", label: "Read-only" },
   suspended: { tone: "warning", label: "Suspended" },
 } as const;

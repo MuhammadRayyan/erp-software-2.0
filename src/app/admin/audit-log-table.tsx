@@ -8,6 +8,8 @@ import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/core/format";
 import { AUDIT_ACTIONS, type AuditEventRow } from "@/core/admin/audit-actions";
+import { planOf } from "@/core/admin/plans";
+import { ACCOUNT_FEATURES } from "@/core/permissions/account-features";
 
 const ACTION_GROUPS = [
   { value: "business.", label: "Businesses" },
@@ -32,6 +34,20 @@ function text(value: unknown) {
   return typeof value === "string" || typeof value === "number" ? String(value) : null;
 }
 
+function featureLabel(key: string) {
+  return ACCOUNT_FEATURES.find((feature) => feature.key === key)?.label ?? key;
+}
+
+const onOff = (value: unknown) => (value === true ? "on" : value === false ? "off" : "?");
+
+/** "Name “A” → “B”, email a@x → b@x": only what is in `from`/`to`. */
+function ownerChanges(from: Record<string, unknown>, to: Record<string, unknown>) {
+  const parts: string[] = [];
+  if ("name" in to) parts.push(`Name “${text(from.name)}” → “${text(to.name)}”`);
+  if ("email" in to) parts.push(`${parts.length ? "email" : "Email"} ${text(from.email)} → ${text(to.email)}`);
+  return parts.join(", ") || null;
+}
+
 /** One short line about what changed, from the event's details. */
 function describe(row: AuditEventRow): string | null {
   const m = row.metadata ?? {};
@@ -42,7 +58,17 @@ function describe(row: AuditEventRow): string | null {
       return `“${text(m.from)}” to “${text(m.to)}”`;
     case "account.limits_changed": {
       const below = m.belowUsage ? " · below what the account uses" : "";
-      return `Businesses ${text(from.maxBusinesses)} → ${text(to.maxBusinesses)}, team members ${text(from.maxUsers)} → ${text(to.maxUsers)}${below}`;
+      return `Businesses ${text(from.maxBusinesses)} → ${text(to.maxBusinesses)}, users ${text(from.maxUsers)} → ${text(to.maxUsers)}${below}`;
+    }
+    case "account.created":
+      return [row.targetName, m.plan ? planOf(text(m.plan)).label : null].filter(Boolean).join(" · ") || null;
+    case "account.features_changed":
+      return Object.keys(to).map((key) => `${featureLabel(key)} ${onOff(from[key])} → ${onOff(to[key])}`).join(", ") || null;
+    case "account.owner_updated":
+      return ownerChanges(from, to);
+    case "account.deleted": {
+      const removed = Number(m.teamUsersRemoved ?? 0);
+      return `${row.targetName ?? ""}${removed ? ` · ${removed} team ${removed === 1 ? "user" : "users"} removed` : ""}` || null;
     }
     case "account.modules_changed":
       return `Modules: ${Array.isArray(m.to) ? (m.to as string[]).join(", ") : "all"}`;

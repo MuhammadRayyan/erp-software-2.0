@@ -1,16 +1,21 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
 import { addPlatformAdmin, removePlatformAdmin, resendPlatformAdminInvite } from "@/core/admin/platform-admin-service";
 import { savePlatformEmail, testPlatformEmail, type PlatformEmailInput } from "@/core/admin/platform-email-service";
 import {
   createTenantAccount,
+  deleteAccount,
   resendAccountInvite,
   setBusinessSuspension,
   sendAccountPasswordReset,
   resetTenantPassword,
   setAccountReadOnly,
   toggleTenantSuspension,
+  updateAccountFeatures,
+  updateAccountOwner,
   updateAccountPlan,
   updateTenantModules,
   updateTenantQuotas,
@@ -19,6 +24,7 @@ import {
 import { requireSuperAdminForAction } from "@/core/auth/session";
 import { deleteBusiness, unarchiveBusiness } from "@/core/businesses/business-service";
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
+import { zodActionError } from "@/lib/zod-errors";
 
 
 export async function createTenantAction(
@@ -30,6 +36,7 @@ export async function createTenantAction(
     revalidatePath("/admin");
     return { data: result };
   } catch (err) {
+    if (err instanceof z.ZodError) return zodActionError(err);
     return { error: actionErrorMessage(err, "Failed to create tenant account.") };
   }
 }
@@ -135,6 +142,50 @@ export async function updateTenantModulesAction(tenantUserId: string, modules: s
   }
 }
 
+const accountFeaturesInput = z.object({
+  tenantUserId: z.string().min(1),
+  features: z.record(z.string(), z.boolean()),
+});
+
+export async function updateAccountFeaturesAction(tenantUserId: string, features: Record<string, boolean>): Promise<ActionResult> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    const input = accountFeaturesInput.parse({ tenantUserId, features });
+    updateAccountFeatures(input.tenantUserId, input.features, superAdmin.id);
+    revalidatePath("/admin");
+    revalidatePath(`/admin/tenants/${tenantUserId}`);
+    return {};
+  } catch (err) {
+    if (err instanceof z.ZodError) return zodActionError(err);
+    return { error: actionErrorMessage(err, "Could not update the features.") };
+  }
+}
+
+export async function updateAccountOwnerAction(tenantUserId: string, input: { name: string; email: string }): Promise<ActionResult> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    updateAccountOwner(tenantUserId, input, superAdmin.id);
+    revalidatePath("/admin");
+    revalidatePath(`/admin/tenants/${tenantUserId}`);
+    return {};
+  } catch (err) {
+    if (err instanceof z.ZodError) return zodActionError(err);
+    return { error: actionErrorMessage(err, "Could not save the owner.") };
+  }
+}
+
+/** Deletes an account (typed-email confirmation) and goes back to the accounts list. */
+export async function deleteAccountAction(tenantUserId: string, confirmEmail: string): Promise<ActionResult> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    deleteAccount(tenantUserId, confirmEmail, superAdmin.id);
+    revalidatePath("/admin");
+  } catch (err) {
+    return { error: actionErrorMessage(err, "Could not delete the account.") };
+  }
+  redirect("/admin");
+}
+
 export async function unarchiveBusinessAction(businessId: string): Promise<ActionResult> {
   try {
     const superAdmin = await requireSuperAdminForAction();
@@ -166,6 +217,8 @@ export async function resendAccountInviteAction(tenantUserId: string) {
   try {
     const superAdmin = await requireSuperAdminForAction();
     const result = await resendAccountInvite(tenantUserId, superAdmin.id);
+    revalidatePath("/admin");
+    revalidatePath(`/admin/tenants/${tenantUserId}`);
     return { data: result };
   } catch (err) {
     return { error: actionErrorMessage(err, "Could not send the invite.") };
