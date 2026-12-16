@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import Handlebars from "handlebars";
+import { PDF_FONT_FILE_NAMES } from "../layout/fonts";
+import { needsLastPagePlacement, placeLastPageFooter, printedPageHeightPt } from "../layout/page-frame";
 import { withHtmlPdfPage } from "./browser-pool";
 import { documentWatermark, withWatermarkHtml } from "../document-watermark";
 
@@ -14,7 +18,7 @@ export async function renderHtmlTemplate(
   data: unknown,
   settings: unknown,
 ): Promise<Buffer> {
-  return renderHtmlPage(composeHtmlTemplate(htmlTemplate, data, settings), settings);
+  return printHtml(embedPdfFonts(composeHtmlTemplate(htmlTemplate, data, settings)), { margins: pageMargins(settings) });
 }
 
 /**
@@ -29,10 +33,23 @@ export function composeHtmlTemplate(htmlTemplate: string, data: unknown, setting
 }
 
 /**
- * Prints a complete HTML page (already filled in, values escaped) to an A4
- * PDF, with the same isolation as custom templates. Used by layout templates.
+ * Prints a template page (layout/layout-html.ts renderLayoutDocument)
+ * to PDF. The page sets its own A4 size and margins in CSS, so Chromium adds
+ * none; its fonts are embedded; a footer meant for the last page only is
+ * placed after a first print has counted the pages.
  */
-export async function renderHtmlPage(html: string, settings: unknown): Promise<Buffer> {
+export async function renderHtmlPage(html: string): Promise<Buffer> {
+  const page = embedPdfFonts(html);
+  const first = await printHtml(page, { cssPage: true });
+  if (!needsLastPagePlacement(page)) return first;
+  return printHtml(placeLastPageFooter(page, pdfPageCount(first), printedPageHeightPt(page)), { cssPage: true });
+}
+
+/**
+ * Prints a complete HTML page (already filled in, values escaped) to an A4
+ * PDF in an isolated page: client scripts off, every network request blocked.
+ */
+async function printHtml(html: string, options: { cssPage: true } | { margins: ReturnType<typeof pageMargins> }): Promise<Buffer> {
   return withHtmlPdfPage(async (page) => {
     // Disable client-side JavaScript inside headless Chromium to block XSS and malicious scripts entirely.
     await page.setJavaScriptEnabled(false);
@@ -57,7 +74,9 @@ export async function renderHtmlPage(html: string, settings: unknown): Promise<B
       format: "A4",
       printBackground: true,
       timeout: HTML_RENDER_TIMEOUT_MS,
-      margin: pageMargins(settings),
+      ...("cssPage" in options
+        ? { preferCSSPageSize: true, margin: { top: "0", right: "0", bottom: "0", left: "0" } }
+        : { margin: options.margins }),
     });
     return Buffer.from(pdf);
   });
@@ -70,4 +89,34 @@ function pageMargins(settings: unknown) {
     return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? `${raw}pt` : "30pt";
   };
   return { top: value("marginTop"), right: value("marginRight"), bottom: value("marginBottom"), left: value("marginLeft") };
+}
+
+/** Pages in a PDF Chromium printed (its page objects are plain, uncompressed dictionaries). */
+export function pdfPageCount(pdf: Buffer) {
+  return pdf.toString("latin1").match(/\/Type\s*\/Page(?![a-zA-Z])/g)?.length ?? 1;
+}
+
+const fontCache = new Map<string, string>();
+
+/**
+ * The template fonts (/fonts/pdf/… in layout pages, and in custom HTML that
+ * uses them) as data: URLs, read once from public/fonts/pdf/. Chromium prints
+ * offline, so a font it cannot fetch would fall back to a system font.
+ */
+export function embedPdfFonts(html: string) {
+  return html.replace(/url\((["']?)\/fonts\/pdf\/([a-z0-9-]+\.ttf)\1\)/g, (whole, _quote: string, file: string) => {
+    if (!PDF_FONT_FILE_NAMES.includes(file)) return whole;
+    let data = fontCache.get(file);
+    if (!data) {
+      try {
+        data = `data:font/ttf;base64,${readFileSync(path.join(process.cwd(), "public", "fonts", "pdf", file)).toString("base64")}`;
+      } catch (error) {
+        // The logger is loaded only when needed: this module runs on the main thread for every batch of PDFs.
+        void import("@/core/logger").then(({ logger }) => logger.error("PDF font file missing", { error, metadata: { file } }));
+        return whole;
+      }
+      fontCache.set(file, data);
+    }
+    return `url("${data}")`;
+  });
 }

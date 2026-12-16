@@ -155,23 +155,23 @@ test.describe('Settings Module', () => {
     await expect(page.locator('[data-settings-row="Standard"]')).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Defaults' })).toBeVisible();
 
-    // A clone of Standard opens in the editor with the preview panel
+    // A new template opens in the one editor: starting designs, Simple / Advanced, the Page panel, Preview PDF
     await page.getByRole('button', { name: 'New template' }).click();
     await page.locator('#template-name').fill(`E2E template ${Date.now()}`);
     await page.getByRole('button', { name: 'Create and edit' }).click();
     await expect(page.getByRole('heading', { name: /^E2E template/ })).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText('Preview', { exact: true })).toBeVisible();
+    const designs = page.getByRole('radiogroup', { name: 'Starting designs' });
+    await expect(designs.getByRole('radio', { name: /Classic/ })).toBeVisible();
+    await expect(designs.getByRole('radio', { name: /Modern/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: 'Simple' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Advanced' })).toBeVisible();
+    await expect(page.getByTestId('template-page')).toBeVisible();
 
-    // Style & Colors tab
-    await page.getByRole('tab', { name: /Style & Colors/i }).click();
-    await expect(page.getByRole('radio', { name: /minimal/i })).toBeVisible();
-
-    // Verify tabs
-    await page.getByRole('tab', { name: /Logo & images/i }).click();
-    await expect(page.getByRole('heading', { name: 'Logo', exact: true })).toBeVisible();
-
-    await page.getByRole('tab', { name: /Columns & extras/i }).click();
-    await expect(page.getByText(/Columns and sections to show/i)).toBeVisible();
-    await expect(page.getByText(/Watermark text/i)).toBeVisible();
+    // Page panel (nothing selected): look, letterhead, margins, watermark
+    const options = page.getByRole('complementary', { name: 'Options' });
+    await expect(options.getByRole('heading', { name: 'Page', exact: true })).toBeVisible();
+    await expect(options.getByText('Letterhead', { exact: true }).first()).toBeVisible();
+    await expect(options.getByLabel('Watermark')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Preview PDF' })).toBeVisible();
   });
 });

@@ -260,7 +260,8 @@ test("Top-Down Verification: Comprehensive PDF Generation & Formatting Across Al
     });
 
     const activeSettings = getTemplateSettings(businessId, adminId, "sales-invoice");
-    assert.equal(activeSettings.templateType, tType);
+    // Standard designs are read as the one page model (layout/parts.ts): the matching starting design.
+    assert.equal(activeSettings.templateType, "layout");
 
     // 1. Sales Invoice PDF
     const invoiceId = createInvoice(

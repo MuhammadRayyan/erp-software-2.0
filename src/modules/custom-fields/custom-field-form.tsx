@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { ArrowDown, ArrowUp, EyeOff, MoreHorizontal, Pencil, Plus, Printer, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, EyeOff, Plus, Printer, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { ListRowActions } from "@/components/list-row-actions";
 import { isRowOpenClick } from "@/components/ui/data-table";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Input } from "@/components/ui/input";
@@ -125,7 +126,6 @@ export function CustomFieldsManager({
 }) {
   const router = useRouter();
   const canEdit = useActionPermission("edit");
-  const canDelete = useActionPermission("delete");
   const [scopeTab, setScopeTab] = useState<"header" | "line">("header");
   const [editing, setEditing] = useState<CustomFieldDefinitionRow | null | undefined>(undefined);
   const [values, setValues] = useState<FormValues>(emptyValues);
@@ -249,7 +249,7 @@ export function CustomFieldsManager({
                         <th>Required</th>
                         <th>Shows in list</th>
                         <th>Printed PDF</th>
-                        <th className="w-12"><span className="sr-only">Actions</span></th>
+                        <th className="w-24"><span className="sr-only">Actions</span></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -284,34 +284,24 @@ export function CustomFieldsManager({
                             )}
                           </td>
                           <td className="text-right">
-                            {canEdit || canDelete ? (
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${definition.name}`}>
-                                    <MoreHorizontal className="size-4" />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" className="w-44">
-                                  <DropdownMenuItem permission="edit" onSelect={() => open(definition)}>
-                                    <Pencil className="size-4 text-muted-foreground" /> Edit
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem permission="edit" disabled={index === 0 || movingId === definition.id} onSelect={() => void move(definition, "up")}>
-                                    <ArrowUp className="size-4 text-muted-foreground" /> Move up
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem permission="edit" disabled={index === group.length - 1 || movingId === definition.id} onSelect={() => void move(definition, "down")}>
-                                    <ArrowDown className="size-4 text-muted-foreground" /> Move down
-                                  </DropdownMenuItem>
-                                  {canDelete ? (
-                                    <>
-                                      {canEdit ? <DropdownMenuSeparator /> : null}
-                                      <DropdownMenuItem permission="delete" className="text-danger focus:text-danger" onSelect={() => setDeleting(definition)}>
-                                        <Trash2 className="size-4" /> Delete
-                                      </DropdownMenuItem>
-                                    </>
-                                  ) : null}
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            ) : null}
+                            <ListRowActions
+                              name={definition.name}
+                              onEdit={() => open(definition)}
+                              onDelete={() => setDeleting(definition)}
+                              deletePermission="delete"
+                              menu={
+                                canEdit ? (
+                                  <>
+                                    <DropdownMenuItem disabled={index === 0 || movingId === definition.id} onSelect={() => void move(definition, "up")}>
+                                      <ArrowUp className="size-4 text-muted-foreground" /> Move up
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem disabled={index === group.length - 1 || movingId === definition.id} onSelect={() => void move(definition, "down")}>
+                                      <ArrowDown className="size-4 text-muted-foreground" /> Move down
+                                    </DropdownMenuItem>
+                                  </>
+                                ) : null
+                              }
+                            />
                           </td>
                         </tr>
                       ))}

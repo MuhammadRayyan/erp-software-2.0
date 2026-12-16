@@ -1,10 +1,9 @@
-import { designToLayout } from "./design";
-import { parseLayout, type LayoutData } from "./layout-html";
+import { printedPage } from "./parts";
+import type { LayoutData } from "./layout-html";
 import type { TemplateSettings } from "../template-settings";
 
-/** The blocks a Blocks (beta) or Designer (beta) template prints; null for the other designs. */
-export function pageLayoutOf(settings: Pick<TemplateSettings, "templateType" | "layout" | "design">): LayoutData | null {
-  if (settings.templateType === "layout") return parseLayout(settings.layout);
-  if (settings.templateType === "designer") return designToLayout(settings.design);
-  return null;
+/** The plain blocks a template prints (parts expanded, hidden items left out); null for custom HTML and receipts' standard layout. */
+export function pageLayoutOf(settings: TemplateSettings): LayoutData | null {
+  if (settings.templateType !== "layout" && settings.templateType !== "designer") return null;
+  return printedPage(settings);
 }

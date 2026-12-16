@@ -399,6 +399,14 @@ export const businessMigrations = [
     name: "proforma_invoices",
     up: migrateProformaInvoices,
   },
+  {
+    version: 78,
+    name: "document_print_field_overrides",
+    // A document's own choices of which PDF fields print (differences from its
+    // template; field-overrides.ts). Adds a column only: no invoice row is
+    // touched, so the e-invoice locks do not apply.
+    up: (sqlite: Database.Database) => addColumnIfMissing(sqlite, "document_template_choices", "overrides_json", "TEXT"),
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 

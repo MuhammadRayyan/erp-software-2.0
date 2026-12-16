@@ -20,6 +20,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { moduleKeys, type ModuleCapabilities, type ModuleKey } from "@/core/permissions/module-access";
 import { capabilitiesForPreset } from "@/core/permissions/permission-presets";
 import { inviteBusinessUserAction } from "./actions";
+import { ListRowActions } from "@/components/list-row-actions";
 import { MemberActionsMenu } from "./member-actions-menu";
 import { PermissionEditor, SelectAllClear, StartFromSelect, countEnabledModules, type CopySource } from "./permission-editor";
 
@@ -342,7 +343,7 @@ export function UsersList({
                 {shownColumns.map((column) => (
                   <th key={column.id}>{column.header}</th>
                 ))}
-                <th className="w-12" aria-label="Actions" />
+                <th className="w-24" aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
@@ -358,10 +359,13 @@ export function UsersList({
                     ))}
                     <td onClick={(e) => e.stopPropagation()} data-no-row-click>
                       {editable && (
-                        <MemberActionsMenu
-                          businessId={businessId}
-                          member={{ membershipId: row.membershipId, userId: row.userId, name: row.name, email: row.email, status: row.status }}
-                        />
+                        <div className="flex items-center justify-end gap-0.5">
+                          <ListRowActions name={row.name} editHref={href} />
+                          <MemberActionsMenu
+                            businessId={businessId}
+                            member={{ membershipId: row.membershipId, userId: row.userId, name: row.name, email: row.email, status: row.status }}
+                          />
+                        </div>
                       )}
                     </td>
                   </tr>

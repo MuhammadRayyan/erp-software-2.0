@@ -2065,6 +2065,8 @@ export const documentTemplateChoices = sqliteTable(
     documentId: text("document_id").notNull(),
     templateId: text("template_id").notNull().references(() => documentTemplates.id, { onDelete: "cascade" }),
     updatedAt: text("updated_at").notNull(),
+    /** v78: the document's own PDF field choices (field-overrides.ts); null = as the template. */
+    overridesJson: text("overrides_json"),
   },
   (table) => [
     primaryKey({ columns: [table.documentType, table.documentId] }),

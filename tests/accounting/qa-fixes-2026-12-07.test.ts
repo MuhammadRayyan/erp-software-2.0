@@ -71,7 +71,8 @@ test("a credit note prints its invoice and reason; a note alone does not make an
   } as never, "post"));
   const data = pdf("sales-credit-note", note);
   const invoiceNumber = getInvoice(businessId, adminId, invoiceId)!.invoice.invoiceNumber;
-  assert.match(data.dueDate ?? "", new RegExp(`Invoice: ${invoiceNumber}`));
+  assert.equal(data.dueLabel, "Invoice");
+  assert.match(data.dueDate ?? "", new RegExp(`^${invoiceNumber} \\(`));
   assert.equal(data.subject, "One carpet returned");
   assert.equal(data.subjectLabel, "Reason");
   const record = getInvoice(businessId, adminId, invoiceId)!;

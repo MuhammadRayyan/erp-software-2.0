@@ -2,16 +2,18 @@
 
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, MoreHorizontal, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Star } from "lucide-react";
 import { RowActiveMenuItem } from "@/components/batch/row-active-menu-item";
 import type { BatchNoun } from "@/components/batch/use-batch-runner";
 import { FormError } from "@/components/form-error";
+import { ListRowActions } from "@/components/list-row-actions";
 import { useActionPermission } from "@/components/permissions-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DialogContent, DialogRoot, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { isRowOpenClick } from "@/components/ui/data-table";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/cn";
 import type { BatchActionResult } from "@/modules/shared/batch";
@@ -41,9 +43,10 @@ export interface SettingsListEditor<T, D> {
 
 /**
  * The one way settings lists are edited: an Add button, one row per item with
- * Default / Inactive badges, a row menu (Edit, Make default, Move, Activate /
- * Deactivate, Delete) and an Add / Edit dialog. Each list supplies only its
- * own fields and actions; unsupported actions are left out of the menu.
+ * Default / Inactive badges, visible Edit and Delete buttons, a "⋯" menu for
+ * the rest (Make default, Move, Activate / Deactivate) and an Add / Edit
+ * dialog. Clicking a row opens it too. Each list supplies only its own fields
+ * and actions; unsupported actions are left out.
  */
 export function SettingsListManager<T, D>({
   items,
@@ -125,83 +128,75 @@ export function SettingsListManager<T, D>({
         </Button>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
+      <div className="overflow-hidden rounded-lg border border-border bg-surface-raised shadow-sm">
         {items.length === 0 ? (
           <div className="p-8 text-center text-sm text-muted-foreground">No {noun.many} yet.</div>
         ) : (
           <ul className="divide-y divide-border">
             {items.map((item, index) => {
               const { title, description, badges } = row(item);
+              const name = getName(item);
               const active = isActive ? isActive(item) : true;
               const isDefaultItem = isDefault?.(item) ?? false;
+              const canMakeDefault = Boolean(makeDefault) && !isDefaultItem && active;
+              const menu =
+                canEdit && (canMakeDefault || move || setActive) ? (
+                  <>
+                    {makeDefault && canMakeDefault ? (
+                      <DropdownMenuItem onSelect={() => void run(() => makeDefault(item), "Default changed.")}>
+                        <Star className="size-4 text-muted-foreground" /> Make default
+                      </DropdownMenuItem>
+                    ) : null}
+                    {move ? (
+                      <>
+                        <DropdownMenuItem disabled={index === 0} onSelect={() => void run(() => move(item, "up"))}>
+                          <ArrowUp className="size-4 text-muted-foreground" /> Move up
+                        </DropdownMenuItem>
+                        <DropdownMenuItem disabled={index === items.length - 1} onSelect={() => void run(() => move(item, "down"))}>
+                          <ArrowDown className="size-4 text-muted-foreground" /> Move down
+                        </DropdownMenuItem>
+                      </>
+                    ) : null}
+                    {setActive ? <RowActiveMenuItem id={getId(item)} active={active} noun={noun} setActive={setActive} /> : null}
+                  </>
+                ) : null;
               return (
-                <li key={getId(item)} className={cn("flex items-center gap-3 px-4 py-3", !active && "opacity-60")} data-settings-row={getName(item)}>
-                  <div className="min-w-0 flex-1">
+                <li
+                  key={getId(item)}
+                  data-settings-row={name}
+                  className={cn("flex items-center gap-3 px-4 py-3 transition-colors duration-100", canEdit && "cursor-pointer hover:bg-surface-muted/60")}
+                  onClick={canEdit ? (event) => { if (isRowOpenClick(event)) open(item); } : undefined}
+                >
+                  <div className={cn("min-w-0 flex-1", !active && "opacity-60")}>
                     <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={!canEdit}
-                        onClick={() => open(item)}
-                        className="text-left text-sm font-semibold text-foreground hover:text-primary disabled:hover:text-foreground"
-                      >
-                        {title}
-                      </button>
+                      <span className="text-sm font-medium text-foreground">{title}</span>
                       {isDefaultItem && active ? <Badge tone="info" className="text-xs">Default</Badge> : null}
                       {!active ? <Badge tone="neutral" className="text-xs">Inactive</Badge> : null}
                       {badges}
                     </div>
-                    {description ? <p className="mt-0.5 truncate text-xs text-muted-foreground">{description}</p> : null}
+                    {description ? <p className="mt-0.5 truncate text-[13px] text-muted-foreground">{description}</p> : null}
                   </div>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" disabled={!canEdit || pending} className="size-7 text-muted-foreground hover:text-foreground" aria-label={`Actions for ${getName(item)}`}>
-                        <MoreHorizontal className="size-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-44">
-                      <DropdownMenuItem onSelect={() => open(item)}>
-                        <Pencil className="size-4" /> Edit
-                      </DropdownMenuItem>
-                      {makeDefault && !isDefaultItem && active ? (
-                        <DropdownMenuItem onSelect={() => void run(() => makeDefault(item), "Default changed.")}>
-                          <Star className="size-4" /> Make default
-                        </DropdownMenuItem>
-                      ) : null}
-                      {move ? (
-                        <>
-                          <DropdownMenuItem disabled={index === 0} onSelect={() => void run(() => move(item, "up"))}>
-                            <ArrowUp className="size-4" /> Move up
-                          </DropdownMenuItem>
-                          <DropdownMenuItem disabled={index === items.length - 1} onSelect={() => void run(() => move(item, "down"))}>
-                            <ArrowDown className="size-4" /> Move down
-                          </DropdownMenuItem>
-                        </>
-                      ) : null}
-                      {setActive ? <RowActiveMenuItem id={getId(item)} active={active} noun={noun} setActive={setActive} /> : null}
-                      {remove ? (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            permission="edit"
-                            className="text-danger focus:text-danger"
-                            onSelect={() =>
-                              ask({
-                                title: `Delete ${getName(item)}?`,
-                                description: remove.description(item),
-                                confirmLabel: `Delete ${noun.one}`,
-                                tone: "danger",
-                                onConfirm: async () => {
-                                  await run(() => remove.run(item), `${capitalized} deleted.`);
-                                },
-                              })
-                            }
-                          >
-                            <Trash2 className="size-4" /> Delete
-                          </DropdownMenuItem>
-                        </>
-                      ) : null}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <ListRowActions
+                    name={name}
+                    disabled={pending}
+                    onEdit={() => open(item)}
+                    onDelete={
+                      remove
+                        ? () =>
+                            ask({
+                              title: `Delete ${name}?`,
+                              description: remove.description(item),
+                              confirmLabel: `Delete ${noun.one}`,
+                              tone: "danger",
+                              onConfirm: async () => {
+                                await run(() => remove.run(item), `${capitalized} deleted.`);
+                              },
+                            })
+                        : undefined
+                    }
+                    menu={menu}
+                    reserveMenuSpace={canEdit && Boolean(makeDefault || move || setActive)}
+                  />
                 </li>
               );
             })}

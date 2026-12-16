@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { LayoutTemplate, LoaderCircle } from "lucide-react";
 import { Select, type SelectOption } from "@/components/ui/select";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -9,6 +8,7 @@ import type { ModuleKey } from "@/core/permissions/module-access";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/cn";
 import { changeDocumentTemplateAction } from "../actions";
+import type { FieldOverrides } from "../field-overrides";
 
 type TemplateOption = { id: string; name: string; isDefault: boolean };
 
@@ -20,6 +20,12 @@ export type DocumentTemplatePickerData = {
   module: ModuleKey | null;
   templates: TemplateOption[];
   selectedId: string | null;
+  /** The document's own PDF field choices (null: prints as the template). */
+  fieldOverrides?: FieldOverrides | null;
+  /** A hash of the settings of the template it prints with: compared with fieldOverrides.base to say "changed since". */
+  templateStamp?: string | null;
+  /** What the template itself shows, per print field the document can print (print-fields.ts). */
+  templateFields?: Record<string, boolean>;
 };
 
 function templateOptions(templates: TemplateOption[]): SelectOption[] {
@@ -32,7 +38,6 @@ function templateOptions(templates: TemplateOption[]): SelectOption[] {
  * templates added in Settings → PDF templates join the list.
  */
 export function DocumentTemplatePicker({ picker, className }: { picker: DocumentTemplatePickerData; className?: string }) {
-  const router = useRouter();
   const id = useId();
   const canEdit = useActionPermission("edit", picker.module ?? undefined);
   const [value, setValue] = useState(picker.selectedId ?? "");
@@ -52,8 +57,8 @@ export function DocumentTemplatePicker({ picker, className }: { picker: Document
         return;
       }
       const name = picker.templates.find((t) => t.id === next)?.name;
+      // The action re-renders the page in the same response (revalidatePath): the paper view morphs to the new template.
       toast.success(name ? `Template changed to ${name}` : "Template changed");
-      router.refresh();
     });
   }
 

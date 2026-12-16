@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { CircleCheck, CircleSlash, Edit2, Filter, MoreHorizontal, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { CircleCheck, CircleSlash, Filter, Plus, Sparkles, Wand2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +11,8 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DialogRoot, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { InfoTip } from "@/components/ui/info-tip";
 import { CheckboxField } from "@/components/ui/checkbox-field";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { ListRowActions } from "@/components/list-row-actions";
 import { EmptyState } from "@/components/empty-state";
 import { SearchInput } from "@/components/list-toolbar";
 import { useColumns, type PlainColumn } from "@/components/columns-dropdown";
@@ -306,7 +307,7 @@ export function BankRulesManager({
                 {shownColumns.map((column) => (
                   <th key={column.id}>{column.header}</th>
                 ))}
-                <th className="w-12"><span className="sr-only">Actions</span></th>
+                <th className="w-24"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -324,22 +325,12 @@ export function BankRulesManager({
                     ))}
 
                     <td className="text-right">
-                      {canEdit ? (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="size-7 text-muted-foreground hover:text-foreground"
-                              aria-label={`Actions for ${rule.name}`}
-                            >
-                              <MoreHorizontal className="size-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-44">
-                            <DropdownMenuItem onSelect={() => openEditModal(rule)}>
-                              <Edit2 className="size-4 text-muted-foreground" /> Edit
-                            </DropdownMenuItem>
+                      <ListRowActions
+                        name={rule.name}
+                        onEdit={() => openEditModal(rule)}
+                        onDelete={() => handleDelete(rule.id)}
+                        menu={
+                          canEdit ? (
                             <DropdownMenuItem disabled={pending} onSelect={() => handleToggle(rule.id, rule.is_active)}>
                               {rule.is_active ? (
                                 <><CircleSlash className="size-4 text-muted-foreground" /> Deactivate</>
@@ -347,13 +338,9 @@ export function BankRulesManager({
                                 <><CircleCheck className="size-4 text-muted-foreground" /> Activate</>
                               )}
                             </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => handleDelete(rule.id)}>
-                              <Trash2 className="size-4" /> Delete
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      ) : null}
+                          ) : null
+                        }
+                      />
                     </td>
                   </tr>
                 );

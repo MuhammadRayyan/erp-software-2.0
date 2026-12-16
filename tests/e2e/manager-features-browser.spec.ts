@@ -53,16 +53,14 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await expect(termRow).toBeVisible();
     await expect(termRow.getByText(/21 days from invoice date/i)).toBeVisible();
 
-    // Edit term
-    await termRow.getByRole('button', { name: `Actions for ${testTermName}` }).click();
-    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    // Edit term: the row's own Edit button
+    await termRow.getByRole('button', { name: `Edit ${testTermName}`, exact: true }).click();
     await dialog.locator('#daysCount').fill('28');
     await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(termRow.getByText(/28 days from invoice date/i)).toBeVisible();
 
-    // Clean up - delete term
-    await termRow.getByRole('button', { name: `Actions for ${testTermName}` }).click();
-    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    // Clean up - delete term with the row's red Delete button
+    await termRow.getByRole('button', { name: `Delete ${testTermName}`, exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete payment term' }).click();
     await expect(termRow).toHaveCount(0, { timeout: 5000 });
   });
@@ -92,8 +90,7 @@ test.describe('Manager.io ERP Features & Interactive Flows', () => {
     await expect(uomRow.getByText(testCode)).toBeVisible();
 
     // Delete custom UOM
-    await uomRow.getByRole('button', { name: `Actions for ${testName}` }).click();
-    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await uomRow.getByRole('button', { name: `Delete ${testName}`, exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete unit' }).click();
     await expect(uomRow).toHaveCount(0, { timeout: 5000 });
   });

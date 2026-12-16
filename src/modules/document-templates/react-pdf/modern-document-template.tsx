@@ -5,6 +5,7 @@ import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import { taxIdLabel } from "@/modules/tax/trn-validation";
 import { documentWatermark } from "../document-watermark";
+import { standardDueText } from "../due-date";
 import { PdfContentSections, PdfTermsSections, PdfTotalInWords } from "./section-blocks";
 
 export type { DocumentTemplateData, DocumentTemplateVariant };
@@ -113,7 +114,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
             <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 2 }}>Date: {data.invoiceDate}</Text>
             {data.revisedDate && <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 1 }}>Revised: {data.revisedDate}</Text>}
             {variant.showDueDate && data.dueDate && data.dueDate !== "-" && (
-              <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 1 }}>{data.dueDate}</Text>
+              <Text style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 1 }}>{standardDueText(data)}</Text>
             )}
             {data.references?.map((entry) => (
               <Text key={entry.label} style={{ fontSize: fontScale.subtext, color: colors.muted, marginTop: 1 }}>{entry.label}: {entry.value}</Text>
@@ -224,6 +225,11 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
               {data.foreignDetail}
             </Text>
           )}
+          {data.reverseChargeNote && (
+            <Text style={{ fontSize: 7.5, color: colors.muted, marginTop: 4, textAlign: "right" }}>
+              {data.reverseChargeNote}
+            </Text>
+          )}
         </View>
 
         <PdfTotalInWords text={data.totalInWords} size={fontScale.subtext} />
@@ -232,7 +238,7 @@ export function ModernDocumentTemplate({ data, settings, variant }: { data: Docu
         <PdfContentSections sections={data.contentSections} placement="below" theme={sectionTheme} />
 
         {/* Structured Payment & Bank Remittance Box */}
-        {settings.showPaymentInstructions && (data.bank || settings.paymentInstructions) && (
+        {variant.showBank && settings.showPaymentInstructions && (data.bank || settings.paymentInstructions) && (
           <View style={{ marginTop: 14, padding: 8, backgroundColor: colors.surface, borderWidth: 0.5, borderColor: colors.border, borderRadius: 4 }} wrap={false}>
             <Text style={[styles.sectionTitle, { color: primaryColor, marginBottom: 4 }]}>Payment & Bank Remittance</Text>
             {(data.bank?.bankName || data.bank?.iban || data.bank?.accountNumber) && (

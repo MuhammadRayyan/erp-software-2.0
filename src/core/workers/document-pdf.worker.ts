@@ -33,7 +33,8 @@ serveWorkerTask({
       try {
         // Same resolution as generateDocumentPdf(): the document's chosen template, else its type's default.
         const settings = templateSettingsSchema.parse(getDocumentTemplateSettings(businessId, userId, documentType, documentId));
-        const customHtml = settings.templateType === "custom-html" && settings.customHtml ? settings.customHtml : null;
+        // Empty custom HTML prints the default page (renderDocumentPdf), as a single PDF does.
+        const customHtml = settings.templateType === "custom-html" && settings.customHtml.trim() ? settings.customHtml : null;
         const pageLayout = pageLayoutOf(settings);
         if (pageLayout) {
           // Layout templates: the page HTML is built here; the main thread prints it with Chromium.

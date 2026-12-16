@@ -774,7 +774,8 @@ export function createTradeDocumentRevision(config: TradeDocumentConfig, busines
   const newId = runImmediateTransaction(sqlite, () => {
     const newId = createDocumentRevision(sqlite, config.revision, userId, sourceDocumentId);
     const documentType = config.entityType.replace(/_/g, "-");
-    recordDocumentTemplateInTransaction(sqlite, documentType, newId, [{ documentType, documentId: sourceDocumentId }]);
+    // A revision is a copy: it keeps the template and the document's own PDF field choices.
+    recordDocumentTemplateInTransaction(sqlite, documentType, newId, [{ documentType, documentId: sourceDocumentId }], { copyFieldOverrides: true });
     dateRevisionToday(sqlite, config, newId, source);
     // The new draft starts afresh: no issue/close time or close-by-invoicing mark of the revision it copies.
     if (config.timestamps) {

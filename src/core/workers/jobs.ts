@@ -136,7 +136,7 @@ export async function* generateDocumentPdfsInWorker(
           let item: BatchDocumentPdfItem;
           try {
             const { renderHtmlPage, renderHtmlTemplate } = await import("@/modules/document-templates/html-templates/render");
-            const pdf = event.kind === "page" ? await renderHtmlPage(event.html, event.settings) : await renderHtmlTemplate(event.template, event.data, event.settings);
+            const pdf = event.kind === "page" ? await renderHtmlPage(event.html) : await renderHtmlTemplate(event.template, event.data, event.settings);
             item = { ok: true, documentId: event.documentId, filename: event.filename, pdf: Buffer.from(pdf) };
           } catch (error) {
             item = { ok: false, documentId: event.documentId, error: error instanceof Error ? error.message : String(error) };

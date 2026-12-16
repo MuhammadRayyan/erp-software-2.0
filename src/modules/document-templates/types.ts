@@ -36,7 +36,12 @@ export interface DocumentTemplateData {
   invoiceTitle: string;
   invoiceNumber: string;
   invoiceDate: string;
+  /** The date of supply, only when it is not the issue date (a UAE tax invoice must show it, Art. 59(1)(f)). */
+  supplyDate?: string;
+  /** The second date line's value alone ("21 Dec 2026", "INV-0040 (24 Aug 2026)"); its label is `dueLabel`. */
   dueDate?: string;
+  /** What `dueDate` is, in sentence case: "Due date", "Valid until", "Delivery date", "Invoice"… (see due-date.ts). */
+  dueLabel?: string;
   /** On a revision: this revision's date (invoiceDate is then the original's). */
   revisedDate?: string;
   /** Printed under the dates: the customer's PO number, our order number… (empty values left out). */
@@ -65,6 +70,11 @@ export interface DocumentTemplateData {
   extraTotals?: Array<{ label: string; value: string; strong?: boolean }>;
   /** Print only `extraTotals`, not subtotal, VAT and total (a pro forma asking for the advance alone). */
   onlyExtraTotals?: boolean;
+  /**
+   * A sales credit note: the value on the tax invoice (after earlier credit notes), the correct value, the
+   * difference and the VAT on the difference in AED (Art. 60(1)(e)), printed under the totals.
+   */
+  creditNoteValues?: Array<{ label: string; value: string }>;
   /** A line printed under the title, e.g. "Not a tax invoice". */
   titleNote?: string;
   /** The total in words ("AED One Hundred Only"), under the totals. */
@@ -75,7 +85,10 @@ export interface DocumentTemplateData {
   contentSections?: ContentSection[];
   /** Terms & conditions sections (quotes); printed in place of notes and terms. */
   termsSections?: DocumentTermsSection[];
+  /** Foreign-currency documents: the exchange rate and the totals (and VAT) in the base currency. */
   foreignDetail?: string;
+  /** A sales invoice or credit note with reverse-charge lines: the statement that the customer accounts for the VAT. */
+  reverseChargeNote?: string;
   customFields?: Array<{ name: string; value: string }>;
   status?: string;
   /** The business is on a trial plan: its PDFs print a TRIAL watermark. */
@@ -90,4 +103,6 @@ export interface DocumentTemplateVariant {
   showBuyerTrn: boolean;
   totalLabel: string;
   showTax: boolean;
+  /** Whether the type prints where to pay (the bank details block prints nothing elsewhere). */
+  showBank: boolean;
 }

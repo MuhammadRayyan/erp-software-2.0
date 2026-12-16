@@ -1,6 +1,7 @@
 import { formatMajorMoney } from "@/core/format";
 import type { getBusinessProfile } from "@/modules/business-profile/business-profile-service";
 import type { DocumentTemplateData, PrintedBankDetails } from "./types";
+import { canPrint } from "./document-capabilities";
 
 /** Example document data for template previews (the business's own name, address and logo). */
 export function getSampleData(
@@ -26,10 +27,11 @@ export function getSampleData(
     "delivery-note": "DELIVERY NOTE",
   };
 
+  // Party labels as the documents print them (document-data-extractor.ts).
   const partyLabelMap: Record<string, string> = {
     "sales-invoice": "BILL TO",
-    "sales-quote": "QUOTE FOR",
-    "sales-order": "ORDER FOR",
+    "sales-quote": "BILL TO",
+    "sales-order": "BILL TO",
     "sales-proforma": "BILL TO",
     "purchase-proforma": "SUPPLIER",
     "sales-credit-note": "CREDIT TO",
@@ -41,19 +43,25 @@ export function getSampleData(
     "delivery-note": "DELIVER TO",
   };
 
-  const title = titleMap[documentType] || "DOCUMENT";
   const partyLabel = partyLabelMap[documentType] || "BILL TO";
+  const taxDocument = documentType === "sales-invoice" || documentType === "sales-credit-note";
+  // What the type prints (document-capabilities.ts): stock documents carry no tax, discounts or amount in words.
+  const taxed = canPrint(documentType, "tax");
+  const discounted = canPrint(documentType, "discount");
+  const stockDocument = !taxed;
 
+  // The business's own details exactly as a real document prints them: nothing made up when the profile lacks it.
   let companyName = businessName;
   let companyAddress: string | undefined = undefined;
   let sellerTrn: string | undefined = undefined;
   let logoUrl: string | undefined = undefined;
   let companyEmail: string | undefined = undefined;
   let companyPhone: string | undefined = undefined;
+  let companyWebsite: string | undefined = undefined;
 
   if (profile) {
     if (profile.tradingName || profile.legalName) {
-      companyName = profile.tradingName || profile.legalName;
+      companyName = taxDocument ? profile.legalName || profile.tradingName : profile.tradingName || profile.legalName;
     }
     const addr = [profile.addressLine1, profile.addressLine2, profile.city, profile.stateOrEmirate, profile.country]
       .filter(Boolean)
@@ -63,35 +71,82 @@ export function getSampleData(
     if (profile.logoUrl) logoUrl = profile.logoUrl;
     if (profile.email) companyEmail = profile.email;
     if (profile.phone) companyPhone = profile.phone;
+    if (profile.website) companyWebsite = profile.website;
   }
+
+  // UAE VAT: a supplier with a TRN issues "Tax Invoice" / "Tax Credit Note".
+  let title = titleMap[documentType] || "DOCUMENT";
+  if (sellerTrn && documentType === "sales-invoice") title = "TAX INVOICE";
+  if (sellerTrn && documentType === "sales-credit-note") title = "TAX CREDIT NOTE";
+
+  // The second date line and the references each document type prints.
+  const second: Record<string, [string, string]> = {
+    "sales-invoice": ["Due date", "23 Sep 2026"],
+    "purchase-invoice": ["Due date", "23 Sep 2026"],
+    "sales-quote": ["Valid until", "23 Sep 2026"],
+    "purchase-quote": ["Valid until", "23 Sep 2026"],
+    "sales-proforma": ["Valid until", "23 Sep 2026"],
+    "purchase-proforma": ["Valid until", "23 Sep 2026"],
+    "sales-order": ["Delivery date", "07 Sep 2026"],
+    "purchase-order": ["Expected date", "07 Sep 2026"],
+    "sales-credit-note": ["Invoice", "INV-2026-0040 (24 Aug 2026)"],
+    "debit-note": ["Bill", "BILL-2026-0031"],
+    "goods-receipt": ["Location", "WH-01 - Main warehouse"],
+    "delivery-note": ["Location", "WH-01 - Main warehouse"],
+  };
+  const referenceMap: Record<string, { label: string; value: string }[]> = {
+    "sales-invoice": [{ label: "PO no.", value: "PO-88213" }],
+    "sales-quote": [{ label: "Your ref.", value: "RFQ-2231" }],
+    "sales-order": [{ label: "PO no.", value: "PO-88213" }],
+    "purchase-invoice": [{ label: "Supplier invoice no.", value: "SI-5521" }],
+    "purchase-order": [{ label: "Your ref.", value: "QT-7710" }],
+    "delivery-note": [{ label: "Order no.", value: "SO-2026-0012" }],
+  };
+  const [dueLabel, dueDate] = second[documentType] ?? [undefined, undefined];
+  const reason = documentType === "sales-credit-note" || documentType === "debit-note";
 
   return {
     companyName,
-    companyAddress: companyAddress || "Suite 401, Business Tower, Downtown, Dubai, UAE",
-    companyEmail: companyEmail || "billing@example.com",
-    companyPhone: companyPhone || "+971 4 123 4567",
-    sellerTrn: sellerTrn || "100234567800003",
+    companyAddress,
+    companyEmail,
+    companyPhone,
+    companyWebsite,
+    sellerTrn,
     logoUrl,
     bank,
     invoiceTitle: title,
     customerLabel: partyLabel,
     invoiceNumber: "DOC-2026-0042",
     invoiceDate: "24 Aug 2026",
-    dueDate: "Due: 23 Sep 2026",
+    dueDate,
+    dueLabel,
+    references: referenceMap[documentType],
+    titleNote: documentType.endsWith("-proforma") ? "Not a tax invoice" : undefined,
     customerName: "Apex Global Technologies LLC",
     customerAddress: "Office 12, Tech Park, Media City, Dubai",
     customerTrn: "100987654300003",
     customerEmail: "accounts@apexglobal.example",
+    // Lines print the tax code's name and the line's project, as real documents do; stock documents carry no tax.
     lines: [
-      { description: "Cloud ERP Implementation & Architecture Setup", quantity: "1", unit: "Lot", unitPrice: formatMajorMoney("12500", currency), amount: formatMajorMoney("12500", currency), discount: "5%", tax: formatMajorMoney("593.75", currency) },
-      { description: "Financial Chart of Accounts & UAE VAT Configuration", quantity: "1", unitPrice: formatMajorMoney("4200", currency), amount: formatMajorMoney("4200", currency), tax: formatMajorMoney("210", currency) },
-      { description: "Dedicated Systems Engineering & Workflow Training", quantity: "15 hrs", unitPrice: formatMajorMoney("350", currency), amount: formatMajorMoney("5250", currency), tax: formatMajorMoney("262.5", currency) },
+      { description: "Cloud ERP Implementation & Architecture Setup", quantity: "1", unit: "Lot", unitPrice: formatMajorMoney("12500", currency), amount: formatMajorMoney("12500", currency), discount: discounted ? "5%" : undefined, tax: taxed ? "VAT 5%" : undefined, project: "Downtown fit-out" },
+      { description: "Financial Chart of Accounts & UAE VAT Configuration", quantity: "1", unitPrice: formatMajorMoney("4200", currency), amount: formatMajorMoney("4200", currency), tax: taxed ? "VAT 5%" : undefined },
+      { description: "Dedicated Systems Engineering & Workflow Training", quantity: "15", unit: "hrs", unitPrice: formatMajorMoney("350", currency), amount: formatMajorMoney("5250", currency), tax: taxed ? "VAT 5%" : undefined },
     ],
-    subtotal: formatMajorMoney("21325", currency),
-    tax: formatMajorMoney("1066.25", currency),
-    total: formatMajorMoney("22391.25", currency),
-    subject: "Supply and installation of water leak detection system",
-    totalInWords: "AED Twenty-Two Thousand Three Hundred Ninety-One and Twenty-Five Fils Only",
+    subtotal: formatMajorMoney(stockDocument ? "21950" : "21325", currency),
+    tax: formatMajorMoney(stockDocument ? "0" : "1066.25", currency),
+    total: formatMajorMoney(stockDocument ? "21950" : "22391.25", currency),
+    // A tax credit note shows the values it corrects (Art. 60(1)(e)), as real ones do (a business with a TRN).
+    creditNoteValues: documentType === "sales-credit-note" && sellerTrn
+      ? [
+          { label: "Value on the tax invoice", value: formatMajorMoney("42650", currency) },
+          { label: "Correct value", value: formatMajorMoney("21325", currency) },
+          { label: "Difference", value: formatMajorMoney("21325", currency) },
+          { label: "VAT on the difference (AED)", value: formatMajorMoney("1066.25", "AED") },
+        ]
+      : undefined,
+    subject: reason ? "Two units returned damaged" : "Supply and installation of water leak detection system",
+    subjectLabel: reason ? "Reason" : "Subject",
+    totalInWords: !canPrint(documentType, "amountInWords") ? undefined : "AED Twenty-Two Thousand Three Hundred Ninety-One and Twenty-Five Fils Only",
     customFields: [{ name: "Project ref", value: "PRJ-0076" }],
     termsSections: [
       {
