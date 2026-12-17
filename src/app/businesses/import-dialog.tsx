@@ -196,9 +196,6 @@ export function ImportDialog() {
               className="mt-1.5 h-auto py-2 file:mr-3 file:border-0 file:bg-transparent file:text-sm"
               required
             />
-            <p className="mt-2 text-xs text-muted-foreground">
-              Up to 50 MB.
-            </p>
           </div>
 
           {inspecting && (

@@ -6,8 +6,6 @@ import { isWorkerBusyError } from "@/core/workers/run-in-worker";
 
 export const runtime = "nodejs";
 
-const maximumBackupBytes = 50 * 1024 * 1024;
-
 export async function POST(request: Request) {
   const { error: authError } = await requireApiAuth(request);
   if (authError) return authError;
@@ -17,12 +15,6 @@ export async function POST(request: Request) {
 
   if (!(file instanceof File) || file.size === 0) {
     return NextResponse.json({ error: "Choose an .erpbackup or .manager file." }, { status: 400 });
-  }
-  if (file.size > maximumBackupBytes) {
-    return NextResponse.json(
-      { error: "Backup files must be smaller than 50 MB." },
-      { status: 413 },
-    );
   }
 
   const arrayBuffer = await file.arrayBuffer();
