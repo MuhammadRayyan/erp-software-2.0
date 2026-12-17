@@ -1,0 +1,109 @@
+name: Deploy release
+
+# The one deployment path to the Oracle VM, shared by every caller:
+# deploy.yml (verified releases and rollbacks) and quick-deploy.yml (test-server
+# deploys of a branch). It stages that revision's compose file, Caddyfile and
+# deploy scripts and runs scripts/deploy.sh, which backs up, rehearses, migrates,
+# checks health and restores the previous image when anything fails.
+on:
+  workflow_call:
+    inputs:
+      revision:
+        description: Full 40-character commit SHA being deployed.
+        type: string
+        required: true
+      image:
+        description: Registry digest to deploy (ghcr.io/...@sha256:...). Empty for a rollback, which resolves its own.
+        type: string
+        required: false
+        default: ""
+      rollback_revision:
+        description: Set for a rollback; the revision must already be on main and have a published release tag.
+        type: string
+        required: false
+        default: ""
+      queue:
+        description: >-
+          Deployment queue: "release" (releases and rollbacks) or "quick". Separate
+          queues, so a waiting quick deploy can never cancel a waiting release; the
+          host lock in scripts/deploy.sh still runs them one at a time.
+        type: string
+        required: false
+        default: release
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy and verify production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: production
+    # One running and one waiting deployment per queue (a newer waiting one replaces
+    # an older waiting one in the same queue). The host flock serialises across queues.
+    concurrency:
+      group: ${{ inputs.queue == 'quick' && 'production-deployment-quick' || 'production-deployment' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      SERVER_KNOWN_HOSTS: ${{ vars.SERVER_KNOWN_HOSTS }}
+      RELEASE_REVISION: ${{ inputs.revision }}
+      ROLLBACK_REVISION: ${{ inputs.rollback_revision }}
+      VERIFIED_IMAGE: ${{ inputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A release ships its own compose file, Caddyfile and deploy scripts. A
+          # rollback needs full history to confirm the revision is on main.
+          ref: ${{ env.RELEASE_REVISION }}
+          fetch-depth: ${{ inputs.rollback_revision && '0' || '1' }}
+      - name: Resolve the release image
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$RELEASE_REVISION" =~ ^[a-f0-9]{40}$ ]] || { echo "revision must be a full 40-character commit SHA" >&2; exit 1; }
+          if [[ -z "$ROLLBACK_REVISION" ]]; then
+            [[ "$VERIFIED_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || { echo "image must be a ghcr.io registry digest" >&2; exit 1; }
+            echo "RELEASE_IMAGE=$VERIFIED_IMAGE" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          [[ "$ROLLBACK_REVISION" =~ ^[a-f0-9]{40}$ ]] || { echo "rollback_revision must be a full 40-character commit SHA" >&2; exit 1; }
+          git merge-base --is-ancestor "$ROLLBACK_REVISION" origin/main || { echo "Only revisions already on main can be rolled back to" >&2; exit 1; }
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          digest="$(docker buildx imagetools inspect "$repository:$ROLLBACK_REVISION" --format '{{json .Manifest}}' | jq -r .digest)"
+          docker logout ghcr.io
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "No published image for $ROLLBACK_REVISION" >&2; exit 1; }
+          echo "Rolling back to $ROLLBACK_REVISION ($repository@$digest)"
+          echo "RELEASE_IMAGE=$repository@$digest" >> "$GITHUB_ENV"
+      - name: Validate deployment configuration
+        run: |
+          set -Eeuo pipefail
+          test -n "$SERVER_HOST" && test -n "$SERVER_USER" && test -n "$SSH_PRIVATE_KEY"
+          test -n "$SERVER_KNOWN_HOSTS" && test -n "$RELEASE_IMAGE"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/erp_deploy
+          chmod 600 ~/.ssh/erp_deploy
+          printf '%s\n' "$SERVER_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Stage exact revision and deploy by digest
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          options=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -i "$HOME/.ssh/erp_deploy")
+          destination="$SERVER_USER@$SERVER_HOST"
+          ssh "${options[@]}" "$destination" "umask 077; mkdir -p /opt/modern-erp/releases/$RELEASE_REVISION"
+          scp "${options[@]}" scripts/deploy.sh scripts/deploy-from-ci.sh docker-compose.yml Caddyfile "$destination:/opt/modern-erp/releases/$RELEASE_REVISION/"
+          # A job-scoped token is streamed to a private temporary Docker config; it is never stored on the host permanently.
+          printf '%s' "$REGISTRY_TOKEN" | ssh "${options[@]}" "$destination" "bash /opt/modern-erp/releases/$RELEASE_REVISION/deploy-from-ci.sh '$RELEASE_REVISION' '$RELEASE_IMAGE' '$GITHUB_ACTOR'"
+      - name: Remove runner SSH material
+        if: always()
+        run: rm -f -- ~/.ssh/erp_deploy
