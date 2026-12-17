@@ -4,18 +4,19 @@ import { Controller, useWatch, type FieldErrors, type FieldValues, type UseFormR
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormSelect } from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field-error";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Combobox } from "@/components/ui/combobox";
+import { FormRevealField } from "@/components/ui/reveal-field";
 import { fieldErrorId, fieldErrorProps } from "@/lib/form-errors";
 import {
+  BUYER_DELIVERY_OPTIONS,
   COUNTRY_OPTIONS,
   EMIRATE_OPTIONS,
   LEGAL_REGISTRATION_TYPES,
-  PREDEFINED_BUYER_ENDPOINTS,
   UAE_ENDPOINT_SCHEME,
 } from "@/modules/einvoicing/domain/codelists";
+import { ELECTRONIC_ADDRESS_SCHEMES } from "@/modules/einvoicing/domain/codelists/generated/electronic-address-schemes";
 import { UAE_ISSUING_AUTHORITIES } from "@/modules/einvoicing/domain/codelists/issuing-authorities";
 
 /** Fields rendered by `PartyEInvoicingFields`; forms open that section when one of them has an error. */
@@ -25,6 +26,8 @@ const PARTY_EINVOICING_FIELDS = [
   "legalRegistrationAuthority",
   "electronicAddress",
   "electronicAddressScheme",
+  "tin",
+  "einvoiceDelivery",
   "buyerReference",
   "einvoicePartyKind",
 ] as const;
@@ -45,6 +48,11 @@ const asPartyForm = <T extends FieldValues>(form: AnyPartyForm<T>) => form as un
 const NOT_SPECIFIED = { value: "", label: "Not specified" };
 const COUNTRY_SELECT_OPTIONS = [NOT_SPECIFIED, ...COUNTRY_OPTIONS.map((country) => ({ value: country.value, label: country.label }))];
 const EMIRATE_SELECT_OPTIONS = [NOT_SPECIFIED, ...EMIRATE_OPTIONS.map((emirate) => ({ value: emirate.value, label: emirate.label }))];
+const DELIVERY_SELECT_OPTIONS = BUYER_DELIVERY_OPTIONS.map((option) => ({ value: option.value, label: option.label }));
+/** Peppol ID schemes; empty means the UAE TIN scheme (0235), which the save fills in. */
+const SCHEME_SELECT_OPTIONS = [...ELECTRONIC_ADDRESS_SCHEMES]
+  .sort((a, b) => (a.code === UAE_ENDPOINT_SCHEME ? -1 : b.code === UAE_ENDPOINT_SCHEME ? 1 : a.code.localeCompare(b.code)))
+  .map((scheme) => ({ value: scheme.code, label: `${scheme.code} ${scheme.name}` }));
 
 
 function messageOf(errors: FieldErrors, name: string) {
@@ -111,8 +119,7 @@ export function PartyAddressFields<T extends FieldValues>({ form: typedForm }: {
  */
 export function PartyEInvoicingFields<T extends FieldValues>({ form: typedForm, party }: { form: AnyPartyForm<T>; party: "customer" | "supplier" }) {
   const form = asPartyForm(typedForm);
-  const { setValue, formState: { errors } } = form;
-  const who = party === "customer" ? "customer" : "supplier";
+  const { formState: { errors } } = form;
   return (
     <div className="grid gap-5 sm:grid-cols-2">
       <TextField form={form} name="legalRegistrationIdentifier" label="Legal registration number" />
@@ -160,38 +167,78 @@ export function PartyEInvoicingFields<T extends FieldValues>({ form: typedForm, 
         />
         <FieldError name="legalRegistrationAuthority" message={messageOf(errors, "legalRegistrationAuthority")} />
       </div>
-      <TextField
-        form={form}
-        name="electronicAddress"
-        label="TIN No."
-        inputMode="numeric"
-        maxLength={80}
-        info={<InfoTip label="About TIN No.">The {who}&apos;s e-invoicing address: the 10-digit TIN, which is the first 10 digits of the TRN. Leave empty to take it from the TRN automatically.</InfoTip>}
-      />
-      {party === "customer" && (
-        <div className="flex flex-wrap items-center gap-2 sm:col-span-2 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1">
-            Special cases
-            <InfoTip label="About special cases">
-              Fills TIN No. with a placeholder when the customer has no UAE e-invoicing address. Deemed supply: VAT is due although nothing was sold, such as free gifts or samples, or business goods used privately. Buyer not on UAE e-invoicing: a UAE customer outside the system. Export: a foreign customer not on Peppol.
-            </InfoTip>
-          </span>
-          {PREDEFINED_BUYER_ENDPOINTS.map((endpoint) => (
-            <Button
-              key={endpoint.value}
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                setValue("electronicAddressScheme", UAE_ENDPOINT_SCHEME, { shouldDirty: true });
-                setValue("electronicAddress", endpoint.value, { shouldDirty: true });
-              }}
-            >
-              {endpoint.label}
-            </Button>
-          ))}
-        </div>
+      {party === "supplier" ? (
+        <TextField
+          form={form}
+          name="electronicAddress"
+          label="TIN No."
+          inputMode="numeric"
+          maxLength={80}
+          info={<InfoTip label="About TIN No.">The supplier&apos;s e-invoicing address: the 10-digit TIN, which is the first 10 digits of the TRN. Leave empty to take it from the TRN automatically.</InfoTip>}
+        />
+      ) : (
+        <CustomerTinAndDelivery form={form} />
       )}
     </div>
+  );
+}
+
+/**
+ * Customer only: the buyer's TIN (UAE customers) and how its e-invoices reach
+ * it. The electronic address is derived from these; a Peppol ID entered here
+ * overrides it on the UAE network (a foreign buyer, or another scheme).
+ */
+function CustomerTinAndDelivery({ form }: { form: PartyForm }) {
+  const { register, formState: { errors } } = form;
+  const countryCode = useWatch({ control: form.control, name: "countryCode" }) as string | undefined;
+  const delivery = useWatch({ control: form.control, name: "einvoiceDelivery" }) as string | undefined;
+  const isUae = !countryCode || countryCode === "AE";
+  return (
+    <>
+      {isUae && (
+        <TextField
+          form={form}
+          name="tin"
+          label="TIN"
+          inputMode="numeric"
+          maxLength={20}
+          info={<InfoTip label="About TIN">Leave empty to use the first 10 digits of the TRN.</InfoTip>}
+        />
+      )}
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor="einvoiceDelivery">E-invoice delivery</Label>
+          <InfoTip label="About e-invoice delivery">
+            Deemed supply: VAT is due although nothing was sold, such as gifts, samples or private use of business goods. Off the UAE network, the e-invoice is only reported to the FTA, so send the PDF as well.
+          </InfoTip>
+        </div>
+        <FormSelect control={form.control} name="einvoiceDelivery" id="einvoiceDelivery" ariaLabel="E-invoice delivery" options={DELIVERY_SELECT_OPTIONS} />
+      </div>
+      {(delivery ?? "network") === "network" && (
+        <FormRevealField
+          control={form.control}
+          setValue={form.setValue}
+          names={["electronicAddress", "electronicAddressScheme"]}
+          label="Peppol ID"
+          className="sm:col-span-2"
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormSelect
+              searchable
+              control={form.control}
+              name="electronicAddressScheme"
+              id="electronicAddressScheme"
+              ariaLabel="Peppol ID scheme"
+              placeholder={SCHEME_SELECT_OPTIONS[0].label}
+              options={SCHEME_SELECT_OPTIONS}
+              ariaDescribedBy={errors.electronicAddressScheme ? fieldErrorId("electronicAddressScheme") : undefined}
+            />
+            <Input id="electronicAddress" aria-label="Peppol ID" maxLength={80} {...register("electronicAddress")} {...fieldErrorProps("electronicAddress", errors.electronicAddress as never)} />
+          </div>
+          <FieldError name="electronicAddressScheme" message={messageOf(errors, "electronicAddressScheme")} />
+          <FieldError name="electronicAddress" message={messageOf(errors, "electronicAddress")} />
+        </FormRevealField>
+      )}
+    </>
   );
 }

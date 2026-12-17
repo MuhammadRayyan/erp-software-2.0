@@ -11,11 +11,12 @@ export function RegisterBulkActions({ businessId, canSubmit, readyCount, needsDa
   const router = useRouter();
   const [pending, setPending] = useState<string | null>(null);
   if (!canSubmit) return null;
-  async function run(key: string, action: () => Promise<{ error?: string; message?: string }>) {
+  async function run(key: string, action: () => Promise<{ error?: string; message?: string; warning?: string }>) {
     setPending(key);
     const result = await action();
     setPending(null);
     if (result.error) toast.error(result.error);
+    else if (result.warning) toast.warning(result.warning);
     else toast.success(result.message ?? "Done");
     router.refresh();
   }

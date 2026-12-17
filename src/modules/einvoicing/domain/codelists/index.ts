@@ -4,10 +4,12 @@ import { PAYMENT_MEANS_CODES } from "./generated/payment-means";
 import { CREDIT_NOTE_REASON_CODES } from "./generated/credit-note-reasons";
 import { EXEMPTION_REASON_CODES } from "./generated/exemption-reasons";
 import type { VatCategory } from "@/modules/tax/uae-vat-config";
+import { tinFromTrn } from "./buyer-delivery";
 
 export { PAYMENT_MEANS_CODES, CREDIT_NOTE_REASON_CODES, EXEMPTION_REASON_CODES };
 export * from "./emirates";
 export * from "./registration-types";
+export * from "./buyer-delivery";
 
 type Coded = readonly { code: string; name: string }[];
 
@@ -49,19 +51,7 @@ export function pintVatCategory(category: VatCategory | null | undefined): "S" |
 /** Peppol participant scheme for the UAE (TIN-based endpoint). */
 export const UAE_ENDPOINT_SCHEME = "0235";
 
-/**
- * Predefined buyer endpoints that route the document to FTA reporting only.
- * Since PINT AE 1.0.5, buyers on 9900000098 and 9900000099 need no
- * registration type (BTAE-16) or licensing authority (BTAE-11) (ibr-180/183/101-ae).
- */
-export const PREDEFINED_BUYER_ENDPOINTS = [
-  { value: "9900000097", label: "Deemed supply" },
-  { value: "9900000098", label: "Buyer not on UAE e-invoicing" },
-  { value: "9900000099", label: "Export, buyer not on Peppol" },
-] as const;
-
 /** Endpoint (IBT-034 / IBT-049) derived from a TRN: the first 10 digits (the TIN), scheme 0235. */
 export function endpointFromTrn(trn: string | null | undefined): string | null {
-  const digits = (trn ?? "").replace(/\D/g, "");
-  return digits.length === 15 ? digits.slice(0, 10) : null;
+  return tinFromTrn(trn);
 }

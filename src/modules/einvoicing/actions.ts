@@ -77,10 +77,11 @@ export async function recheckEInvoiceAction(businessId: string, sourceType: "sal
 export async function submitAllReadyAction(businessId: string): Promise<EInvoiceActionResult> {
   try {
     const { user } = await requirePermission(businessId, "einvoicing", "submit");
-    const count = submitAllReadyEInvoices(businessId, user.id);
+    const { queued, skipped } = submitAllReadyEInvoices(businessId, user.id);
     kickBackgroundRunner(businessId);
     revalidate(businessId);
-    return { message: count ? `${count} e-invoice(s) queued.` : "No e-invoices are ready." };
+    if (skipped) return { warning: `${queued} e-invoice(s) queued · ${skipped} need${skipped === 1 ? "s" : ""} attention` };
+    return { message: queued ? `${queued} e-invoice(s) queued.` : "No e-invoices are ready." };
   } catch (error) {
     return { error: actionErrorMessage(error, "The e-invoices could not be queued.") };
   }

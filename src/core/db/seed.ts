@@ -231,8 +231,6 @@ export async function seedDemoData() {
     phone: "+97145550142",
     trn: "134567890123003",
     legalRegistrationIdentifier: "112345679000001",
-    electronicAddress: "1345678901",
-    electronicAddressScheme: "0235",
     addressLine1: "18 Creek Road",
     city: "Dubai",
     countrySubdivision: "dubai",

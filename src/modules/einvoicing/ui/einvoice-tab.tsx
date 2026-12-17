@@ -202,6 +202,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
       active={panel.active}
       canSubmit={panel.can.submit}
       canConfigure={panel.can.configure}
+      checkAgainFirst={Boolean(doc?.legacyBuyerIdentifier)}
       autoRefresh={doc ? ["Queued", "Submitting", "Submitted"].includes(doc.status) || (doc.status === "Failed" && Boolean(doc.nextAttemptAt)) : false}
     />
   );
@@ -341,6 +342,7 @@ function EInvoiceTabContent({ businessId, panel, sourceType, sourceId, editHref 
           <dl className="mt-3 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
             <div><dt className="text-muted-foreground">E-invoice ID (UUID)</dt><dd className="mt-0.5 font-mono break-all">{doc.uuid}</dd></div>
             <div><dt className="text-muted-foreground">Specification</dt><dd className="mt-0.5">PINT AE {doc.specificationVersion}{doc.staleSpecification ? ` (rebuilt as ${doc.currentSpecificationVersion} before sending)` : ""}</dd></div>
+            {doc.legacyBuyerIdentifier && <div><dt className="text-muted-foreground">Customer identifier</dt><dd className="mt-0.5">Registration number: check again before sending</dd></div>}
             <div><dt className="text-muted-foreground">Provider</dt><dd className="mt-0.5">{doc.environment === "mock" ? "Mock (test mode)" : doc.environment}</dd></div>
             <div>
               <dt className="text-muted-foreground">Official check</dt>

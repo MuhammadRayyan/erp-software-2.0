@@ -17,7 +17,7 @@ import {
 } from "@/modules/einvoicing/actions";
 
 export function EInvoiceActions({
-  businessId, sourceType, sourceId, documentId, status, rebuildable, active, canSubmit, canConfigure, autoRefresh,
+  businessId, sourceType, sourceId, documentId, status, rebuildable, active, canSubmit, canConfigure, autoRefresh, checkAgainFirst = false,
 }: {
   businessId: string;
   sourceType: "sales_invoice" | "sales_credit_note";
@@ -29,6 +29,8 @@ export function EInvoiceActions({
   canSubmit: boolean;
   canConfigure: boolean;
   autoRefresh: boolean;
+  /** Built before v79 with the registration number as the buyer identifier: Check again replaces Send. */
+  checkAgainFirst?: boolean;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export function EInvoiceActions({
   const busy = pending !== null;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {canSubmit && active && documentId && (status === "Ready" || (status === "Rejected" && rebuildable)) && (
+      {canSubmit && active && documentId && !checkAgainFirst && (status === "Ready" || (status === "Rejected" && rebuildable)) && (
         <Button size="sm" disabled={busy} onClick={() => run("submit", () => submitEInvoiceAction(businessId, documentId))}>
           <Send className="size-3.5" /> {pending === "submit" ? "Queuing…" : status === "Rejected" ? "Send again" : "Send e-invoice"}
         </Button>
@@ -82,7 +84,7 @@ export function EInvoiceActions({
         </Button>
       )}
       {canSubmit && active && rebuildable && (
-        <Button size="sm" variant="secondary" disabled={busy} onClick={() => run("recheck", () => recheckEInvoiceAction(businessId, sourceType, sourceId))}>
+        <Button size="sm" variant={checkAgainFirst ? "primary" : "secondary"} disabled={busy} onClick={() => run("recheck", () => recheckEInvoiceAction(businessId, sourceType, sourceId))}>
           <RefreshCw className="size-3.5" /> {pending === "recheck" ? "Checking…" : documentId ? "Check again" : "Prepare e-invoice"}
         </Button>
       )}
