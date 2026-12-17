@@ -15,7 +15,7 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
-import { DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
@@ -181,11 +181,8 @@ export function ImportDialog() {
           <Upload className="size-4" /> Import
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-w-xl" aria-describedby={undefined}>
         <DialogTitle>Import business backup</DialogTitle>
-        <DialogDescription>
-          A UAE Manager backup (<code className="text-xs">.erpbackup</code>) or a Manager.io backup (<code className="text-xs">.manager</code>) becomes a new business.
-        </DialogDescription>
         <form ref={formRef} onSubmit={submit} className="mt-5 space-y-4">
           <div className="rounded-lg border border-dashed border-border-strong bg-surface p-4">
             <div className="flex items-center gap-2 mb-2 text-primary font-medium text-sm">
