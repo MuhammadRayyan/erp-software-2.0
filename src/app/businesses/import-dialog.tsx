@@ -3,26 +3,19 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Building2,
   CheckCircle2,
   Database,
   FileArchive,
   FileCheck2,
-  FolderKanban,
-  HardHat,
   LoaderCircle,
-  Package,
   Receipt,
-  ShoppingCart,
   Upload,
-  Users,
-  WalletCards,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
-import { DialogContent, DialogDescription, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/form-error";
@@ -61,6 +54,7 @@ interface InspectionResult {
     country?: string;
     baseCurrencyCode?: string;
   };
+  uploadId?: string;
   error?: string;
 }
 
@@ -71,13 +65,32 @@ type ImportResult = {
   error?: string;
 };
 
+/** Posts the form with XMLHttpRequest, which (unlike fetch) reports upload progress. */
+function postWithUploadProgress<T>(url: string, body: FormData, onProgress: (percent: number) => void) {
+  return new Promise<T>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", url);
+    request.responseType = "json";
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+    };
+    request.onload = () => {
+      if (request.response && typeof request.response === "object") resolve(request.response as T);
+      else reject(new Error(`Unexpected response (${request.status}).`));
+    };
+    request.onerror = () => reject(new Error("Network error."));
+    request.onabort = () => reject(new Error("Upload cancelled."));
+    request.send(body);
+  });
+}
+
 export function ImportDialog() {
   const [open, setOpen] = useState(false);
   const [inspecting, setInspecting] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [inspection, setInspection] = useState<InspectionResult | null>(null);
-  const [businessName, setBusinessName] = useState("");
   const [documentStatus, setDocumentStatus] = useState<"posted" | "draft">("posted");
   const formRef = useRef<HTMLFormElement>(null);
   const router = useRouter();
@@ -90,6 +103,7 @@ export function ImportDialog() {
     }
 
     setInspecting(true);
+    setUploadPercent(0);
     setError("");
     setInspection(null);
 
@@ -97,21 +111,12 @@ export function ImportDialog() {
     formData.append("backup", file);
 
     try {
-      const response = await fetch("/api/businesses/import/inspect", {
-        method: "POST",
-        body: formData,
-      });
-      const data = (await response.json()) as InspectionResult;
+      const data = await postWithUploadProgress<InspectionResult>("/api/businesses/import/inspect", formData, setUploadPercent);
       if (data.error) {
         setError(data.error);
         setInspection(null);
       } else {
         setInspection(data);
-        if (data.type === "manager" && data.summary) {
-          setBusinessName(data.summary.businessName);
-        } else if ((data.type === "uaemanager" || data.type === "ledgerly") && data.manifest) {
-          setBusinessName(`${data.manifest.originalBusinessName} (Imported)`);
-        }
       }
     } catch {
       setError("The backup file could not be read. Try again.");
@@ -127,10 +132,12 @@ export function ImportDialog() {
     setError("");
 
     const formData = new FormData(event.currentTarget);
-    if (businessName.trim()) {
-      formData.set("businessName", businessName.trim());
-    }
     formData.set("documentStatus", documentStatus);
+    // The file was already uploaded for inspection; send its id, not the file again.
+    if (inspection?.uploadId) {
+      formData.delete("backup");
+      formData.set("uploadId", inspection.uploadId);
+    }
 
     let result: ImportResult;
     try {
@@ -163,7 +170,6 @@ export function ImportDialog() {
     if (!newOpen) {
       setError("");
       setInspection(null);
-      setBusinessName("");
       setDocumentStatus("posted");
     }
   }
@@ -175,11 +181,8 @@ export function ImportDialog() {
           <Upload className="size-4" /> Import
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-w-xl" aria-describedby={undefined}>
         <DialogTitle>Import business backup</DialogTitle>
-        <DialogDescription>
-          A UAE Manager backup (<code className="text-xs">.erpbackup</code>) or a Manager.io backup (<code className="text-xs">.manager</code>) becomes a new business.
-        </DialogDescription>
         <form ref={formRef} onSubmit={submit} className="mt-5 space-y-4">
           <div className="rounded-lg border border-dashed border-border-strong bg-surface p-4">
             <div className="flex items-center gap-2 mb-2 text-primary font-medium text-sm">
@@ -199,126 +202,32 @@ export function ImportDialog() {
           </div>
 
           {inspecting && (
-            <div className="flex items-center gap-3 p-4 rounded-lg bg-surface border text-sm text-muted-foreground animate-pulse">
-              <LoaderCircle className="size-4 animate-spin text-primary" />
-              <span>Reading your backup…</span>
+            <div className="rounded-lg border bg-surface p-4 text-sm text-muted-foreground">
+              <div className="flex items-center gap-3">
+                <LoaderCircle className="size-4 animate-spin text-primary" />
+                <span>{uploadPercent < 100 ? `Uploading… ${uploadPercent}%` : "Reading your backup…"}</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Upload progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={uploadPercent}
+                className="mt-3 h-1.5 overflow-hidden rounded-full bg-border"
+              >
+                <div
+                  className={`h-full rounded-full bg-primary transition-[width] duration-300 ${uploadPercent >= 100 ? "animate-pulse motion-reduce:animate-none" : ""}`}
+                  style={{ width: `${uploadPercent}%` }}
+                />
+              </div>
             </div>
           )}
 
           {inspection?.type === "manager" && inspection.summary && (
             <Callout tone="info" icon={Database}>
-              <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-sm text-foreground">Manager.io backup verified</span>
-                <span className="text-xs font-mono bg-primary/10 text-primary px-2 py-0.5 rounded-full font-medium">
-                  {inspection.summary.currency} · {inspection.summary.country}
-                </span>
-              </div>
-
-              <div className="text-xs space-y-1 text-muted-foreground">
-                <div className="font-medium text-foreground text-sm flex items-center gap-1.5">
-                  <Building2 className="size-3.5 text-muted-foreground" />
-                  {inspection.summary.businessName}
-                </div>
-                {inspection.summary.trn && (
-                  <p>TRN / tax ID: <span className="font-mono text-foreground font-medium">{inspection.summary.trn}</span></p>
-                )}
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border/50 text-xs">
-                <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
-                  <Users className="size-3.5 text-muted-foreground" />
-                  <div>
-                    <div className="font-bold text-foreground">{inspection.summary.customersCount}</div>
-                    <div className="text-[10px] text-muted-foreground">Customers</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
-                  <Users className="size-3.5 text-muted-foreground" />
-                  <div>
-                    <div className="font-bold text-foreground">{inspection.summary.suppliersCount}</div>
-                    <div className="text-[10px] text-muted-foreground">Suppliers</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
-                  <FolderKanban className="size-3.5 text-muted-foreground" />
-                  <div>
-                    <div className="font-bold text-foreground">{inspection.summary.projectsCount}</div>
-                    <div className="text-[10px] text-muted-foreground">Projects</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
-                  <Package className="size-3.5 text-muted-foreground" />
-                  <div>
-                    <div className="font-bold text-foreground">{inspection.summary.inventoryItemsCount + inspection.summary.fixedAssetsCount}</div>
-                    <div className="text-[10px] text-muted-foreground">Items & assets</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
-                  <Receipt className="size-3.5 text-muted-foreground" />
-                  <div>
-                    <div className="font-bold text-foreground">
-                      {inspection.summary.salesInvoicesCount + inspection.summary.purchaseInvoicesCount}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground">
-                      {inspection.summary.salesInvoicesCount} Inv · {inspection.summary.purchaseInvoicesCount} Bills
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
-                  <CheckCircle2 className="size-3.5 text-muted-foreground" />
-                  <div>
-                    <div className="font-bold text-foreground">{inspection.summary.bankAccountsCount} Banks</div>
-                    <div className="text-[10px] text-muted-foreground">{inspection.summary.bankTransfersCount} Transfers</div>
-                  </div>
-                </div>
-
-                {((inspection.summary.receiptsCount ?? 0) > 0 || (inspection.summary.paymentsCount ?? 0) > 0) && (
-                  <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
-                    <WalletCards className="size-3.5 text-muted-foreground" />
-                    <div>
-                      <div className="font-bold text-foreground">
-                        {(inspection.summary.receiptsCount ?? 0) + (inspection.summary.paymentsCount ?? 0)}
-                      </div>
-                      <div className="text-[10px] text-muted-foreground">
-                        {inspection.summary.receiptsCount ?? 0} Rec · {inspection.summary.paymentsCount ?? 0} Pay
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {((inspection.summary.salesOrdersCount ?? 0) > 0 || (inspection.summary.salesQuotesCount ?? 0) > 0) && (
-                  <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
-                    <ShoppingCart className="size-3.5 text-muted-foreground" />
-                    <div>
-                      <div className="font-bold text-foreground">
-                        {(inspection.summary.salesOrdersCount ?? 0) + (inspection.summary.salesQuotesCount ?? 0)}
-                      </div>
-                      <div className="text-[10px] text-muted-foreground">
-                        {inspection.summary.salesOrdersCount ?? 0} Orders · {inspection.summary.salesQuotesCount ?? 0} Quotes
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {((inspection.summary.employeesCount ?? 0) > 0 || (inspection.summary.payslipsCount ?? 0) > 0) && (
-                  <div className="flex items-center gap-1.5 bg-surface-raised p-2 rounded border">
-                    <HardHat className="size-3.5 text-muted-foreground" />
-                    <div>
-                      <div className="font-bold text-foreground">
-                        {inspection.summary.employeesCount ?? 0} Staff
-                      </div>
-                      <div className="text-[10px] text-muted-foreground">
-                        {inspection.summary.payslipsCount ?? 0} Payslips
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="pt-2 border-t border-border/50">
-                <p className="text-xs font-medium text-foreground">Document status on import</p>
-                <ChoiceCardGroup ariaLabel="Document status on import" className="mt-1.5 grid-cols-2 gap-2">
+              <div className="space-y-2">
+                <p className="font-semibold text-sm text-foreground">Manager.io backup verified</p>
+                <ChoiceCardGroup ariaLabel="Document status on import" className="grid-cols-2 gap-2">
                   <ChoiceCard
                     selected={documentStatus === "posted"}
                     onSelect={() => setDocumentStatus("posted")}
@@ -336,17 +245,6 @@ export function ImportDialog() {
                     className="p-2.5"
                   />
                 </ChoiceCardGroup>
-              </div>
-
-              <div className="pt-2">
-                <Label htmlFor="businessNameOverride" className="text-xs font-medium">Business name</Label>
-                <Input
-                  id="businessNameOverride"
-                  value={businessName}
-                  onChange={(e) => setBusinessName(e.target.value)}
-                  className="mt-1 text-sm"
-                />
-              </div>
               </div>
             </Callout>
           )}

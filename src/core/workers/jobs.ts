@@ -12,8 +12,9 @@ import { runInWorker, transferableBytes } from "./run-in-worker";
  */
 type ByteJobOptions = { transfer?: boolean; signal?: AbortSignal; timeoutMs?: number };
 
-const INSPECT_TIMEOUT_MS = 60_000;
-const IMPORT_TIMEOUT_MS = 10 * 60_000;
+// Large Manager.io backups (hundreds of MB) take minutes on the 1-OCPU host.
+const INSPECT_TIMEOUT_MS = 10 * 60_000;
+const IMPORT_TIMEOUT_MS = 30 * 60_000;
 const BATCH_PDF_TIMEOUT_MS = 10 * 60_000;
 
 function bytesPayload(bytes: Uint8Array, transfer?: boolean) {
