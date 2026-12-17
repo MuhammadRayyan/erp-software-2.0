@@ -10,8 +10,8 @@ DOCKER_CONFIG="$(mktemp -d /tmp/erp-registry.XXXXXX)"
 cleanup() {
   status=$?
   trap - EXIT
-  rm -f -- "$DOCKER_CONFIG/config.json"
-  rmdir -- "$DOCKER_CONFIG" || true
+  # Docker also writes buildx state here, so remove the whole directory, not only the login.
+  rm -rf -- "$DOCKER_CONFIG"
   exit "$status"
 }
 trap cleanup EXIT
