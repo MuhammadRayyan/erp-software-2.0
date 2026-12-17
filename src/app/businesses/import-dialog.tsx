@@ -61,6 +61,7 @@ interface InspectionResult {
     country?: string;
     baseCurrencyCode?: string;
   };
+  uploadId?: string;
   error?: string;
 }
 
@@ -131,6 +132,11 @@ export function ImportDialog() {
       formData.set("businessName", businessName.trim());
     }
     formData.set("documentStatus", documentStatus);
+    // The file was already uploaded for inspection; send its id, not the file again.
+    if (inspection?.uploadId) {
+      formData.delete("backup");
+      formData.set("uploadId", inspection.uploadId);
+    }
 
     let result: ImportResult;
     try {
