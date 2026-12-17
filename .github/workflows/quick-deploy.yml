@@ -12,14 +12,15 @@ name: Quick deploy to the test server
 # repository. Its image is pushed as `quick-<sha>`, never as a release tag, so a
 # rollback can never pick it.
 #
-# Migrations are one-way: once a branch with a new migration is on the server,
-# main cannot be deployed over it (the deploy refuses and keeps the branch's
-# version running) until that branch is merged.
+# Migrations are one-way and recorded by version and name: once a branch's new
+# migration has run on the server, never edit or renumber it. Until it is merged
+# as it is, deploying main fails safely (the branch's version keeps running); the
+# way back is the pre-deploy backup (docs/DEPLOYMENT.md, Quick deploy).
 on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Branch, tag or commit SHA in this repository to deploy"
+        description: "Branch of this repository to deploy (its latest commit)"
         required: true
         type: string
 
@@ -27,6 +28,7 @@ permissions:
   contents: read
 
 # A newer quick deploy replaces one still waiting; one that is running finishes.
+# Releases from main use a separate queue (deploy-release.yml), so never lose a slot.
 concurrency:
   group: quick-deploy
   cancel-in-progress: false
@@ -46,19 +48,22 @@ jobs:
       - name: Require a run started from main
         run: |
           [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::Start the quick deploy from main (Use workflow from: main) and put the branch in 'ref'. The production environment refuses runs started from other branches." >&2; exit 1; }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-      - name: Resolve the exact revision
+      # Only a branch of this repository: never a tag, a fork's pull request ref or a bare SHA.
+      - name: Resolve the branch to its latest commit
         id: revision
         env:
           REQUESTED: ${{ inputs.ref }}
         run: |
           set -Eeuo pipefail
-          sha="$(git rev-parse HEAD)"
-          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
-          echo "Deploying $REQUESTED at $sha"
+          branch="${REQUESTED#refs/heads/}"
+          git check-ref-format --branch "$branch" >/dev/null || { echo "::error::'$REQUESTED' is not a branch name" >&2; exit 1; }
+          sha="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "refs/heads/$branch" | cut -f1)"
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::No branch '$branch' in $GITHUB_REPOSITORY" >&2; exit 1; }
+          echo "Deploying $branch at $sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.revision.outputs.sha }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Same build as the release image; reads main's layer cache, never writes it.
       - name: Build the exact checked-out revision
@@ -101,3 +106,4 @@ jobs:
     with:
       revision: ${{ needs.image.outputs.revision }}
       image: ${{ needs.image.outputs.image }}
+      queue: quick

@@ -22,6 +22,14 @@ on:
         type: string
         required: false
         default: ""
+      queue:
+        description: >-
+          Deployment queue: "release" (releases and rollbacks) or "quick". Separate
+          queues, so a waiting quick deploy can never cancel a waiting release; the
+          host lock in scripts/deploy.sh still runs them one at a time.
+        type: string
+        required: false
+        default: release
 
 permissions:
   contents: read
@@ -32,9 +40,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: production
-    # One deployment at a time, whichever workflow started it.
+    # One running and one waiting deployment per queue (a newer waiting one replaces
+    # an older waiting one in the same queue). The host flock serialises across queues.
     concurrency:
-      group: production-deployment
+      group: ${{ inputs.queue == 'quick' && 'production-deployment-quick' || 'production-deployment' }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -61,6 +70,7 @@ jobs:
           set -Eeuo pipefail
           [[ "$RELEASE_REVISION" =~ ^[a-f0-9]{40}$ ]] || { echo "revision must be a full 40-character commit SHA" >&2; exit 1; }
           if [[ -z "$ROLLBACK_REVISION" ]]; then
+            [[ "$VERIFIED_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || { echo "image must be a ghcr.io registry digest" >&2; exit 1; }
             echo "RELEASE_IMAGE=$VERIFIED_IMAGE" >> "$GITHUB_ENV"
             exit 0
           fi

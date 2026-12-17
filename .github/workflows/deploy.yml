@@ -41,14 +41,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -Eeuo pipefail
-          tree="$(git rev-parse 'HEAD^{tree}')"
+          # Never fails: any error leaves the output empty and every check runs.
+          set -uo pipefail
+          tree="$(git rev-parse 'HEAD^{tree}')" || exit 0
           echo "Source tree: $tree"
           # Only markers from this repository's own branches count (never a fork).
           runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=verified-source-$tree&per_page=20" \
-            --jq '.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id' | sort -u)"
+            --jq '.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id' | sort -u)" \
+            || { echo "::warning::Could not look up earlier verification; running every check."; exit 0; }
           for run in $runs; do
-            kind="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '"\(.event) \(.path) \(.head_repository.full_name)"')"
+            kind="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '"\(.event) \(.path) \(.head_repository.full_name)"')" || continue
             if [[ "$kind" == "pull_request .github/workflows/deploy.yml $GITHUB_REPOSITORY" ]]; then
               echo "Reusing the source checks of run $run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
               echo "run=$run" >> "$GITHUB_OUTPUT"
@@ -78,12 +80,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-deps
       - name: Validate CI and deployment failure recovery
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color -shellcheck=
           bash -n scripts/deploy.sh scripts/deploy-from-ci.sh scripts/ci-image-smoke.sh
           bash scripts/test-deployment-flow.sh
-      - uses: ./.github/actions/setup-deps
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run check:permissions
@@ -183,7 +185,8 @@ jobs:
   verify:
     name: Verify source and financial regressions
     needs: [reuse, static, unit, browser]
-    if: ${{ !cancelled() && !inputs.rollback_revision }}
+    # always(): a cancelled run reports this required check as failed, not skipped.
+    if: ${{ always() && !inputs.rollback_revision }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions:
