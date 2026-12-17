@@ -85,6 +85,7 @@ COPY --from=builder --chown=erp:erp /app/.next/static ./.next/static
 COPY --from=builder --chown=erp:erp /app/public ./public
 COPY --from=builder --chown=erp:erp /app/.ops ./tools
 COPY --from=builder --chown=erp:erp /app/pint-artefacts ./pint-artefacts
+COPY --from=builder --chown=erp:erp /app/scripts/node-preload.cjs ./node-preload.cjs
 USER 10001:10001
 VOLUME /app/data
 
@@ -93,4 +94,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
   CMD curl -f http://localhost:3000/api/health || exit 1
 
-CMD ["node", "server.js"]
+CMD ["node", "--require", "./node-preload.cjs", "server.js"]

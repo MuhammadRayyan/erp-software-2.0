@@ -9,7 +9,9 @@
         }
     }
     encode gzip zstd
-    request_body {
+    # Backup imports (Manager .manager and .erpbackup files) have no size cap.
+    @notBackupImport not path /api/businesses/import /api/businesses/import/*
+    request_body @notBackupImport {
         max_size 55MB
     }
     header ?X-Content-Type-Options "nosniff" {

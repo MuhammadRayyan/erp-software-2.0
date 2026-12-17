@@ -3,13 +3,12 @@ import { actionErrorMessage } from "@/lib/action-result";
 import { requireApiAuth } from "@/core/auth/api-auth";
 import { inspectBackupArchiveInWorker, inspectManagerBackupInWorker } from "@/core/workers/jobs";
 import { isWorkerBusyError } from "@/core/workers/run-in-worker";
+import { removeStagedBackupUpload, stageBackupUpload } from "@/core/businesses/staged-backup-upload";
 
 export const runtime = "nodejs";
 
-const maximumBackupBytes = 50 * 1024 * 1024;
-
 export async function POST(request: Request) {
-  const { error: authError } = await requireApiAuth(request);
+  const { session, error: authError } = await requireApiAuth(request);
   if (authError) return authError;
 
   const formData = await request.formData();
@@ -18,16 +17,12 @@ export async function POST(request: Request) {
   if (!(file instanceof File) || file.size === 0) {
     return NextResponse.json({ error: "Choose an .erpbackup or .manager file." }, { status: 400 });
   }
-  if (file.size > maximumBackupBytes) {
-    return NextResponse.json(
-      { error: "Backup files must be smaller than 50 MB." },
-      { status: 413 },
-    );
-  }
 
   const arrayBuffer = await file.arrayBuffer();
   const buf = Buffer.from(arrayBuffer);
   const SQLITE_HEADER = Buffer.from("SQLite format 3\0", "utf8");
+  // Kept on disk so the import that follows does not upload the file again.
+  const uploadId = stageBackupUpload(session.user.id, buf);
 
   // Parsing runs on a worker thread; the upload's memory is moved into it.
   if (buf.length >= 16 && Buffer.compare(buf.subarray(0, 16), SQLITE_HEADER) === 0) {
@@ -36,8 +31,10 @@ export async function POST(request: Request) {
       return NextResponse.json({
         type: "manager",
         summary,
+        uploadId,
       });
     } catch (err) {
+      removeStagedBackupUpload(uploadId);
       if (isWorkerBusyError(err)) return NextResponse.json({ error: err.message }, { status: 503, headers: { "Retry-After": "30" } });
       return NextResponse.json(
         { error: actionErrorMessage(err, "This is not a valid Manager.io backup file.") },
@@ -52,8 +49,10 @@ export async function POST(request: Request) {
     return NextResponse.json({
       type: "uaemanager",
       manifest,
+      uploadId,
     });
   } catch (err) {
+    removeStagedBackupUpload(uploadId);
     if (isWorkerBusyError(err)) return NextResponse.json({ error: err.message }, { status: 503, headers: { "Retry-After": "30" } });
     if (err instanceof Error && err.message === "Missing manifest.json in backup.") {
       return NextResponse.json({ error: err.message }, { status: 400 });
