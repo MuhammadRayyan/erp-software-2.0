@@ -20,23 +20,93 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A push to main whose files are exactly the ones a pull request run already
+  # verified (same Git tree: the branch is required to be up to date, so the merge
+  # adds nothing) reuses that verification instead of running the source checks
+  # again. Anything else (no match, a fork, an API error) runs every check.
+  reuse:
+    name: Find an earlier verification of this exact source
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Look for a pull request run that verified this tree
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          echo "Source tree: $tree"
+          # Only markers from this repository's own branches count (never a fork).
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=verified-source-$tree&per_page=20" \
+            --jq '.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id' | sort -u)"
+          for run in $runs; do
+            kind="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '"\(.event) \(.path) \(.head_repository.full_name)"')"
+            if [[ "$kind" == "pull_request .github/workflows/deploy.yml $GITHUB_REPOSITORY" ]]; then
+              echo "Reusing the source checks of run $run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "No pull request run verified this tree; running every check."
+
+  # Keeps main's dependency cache current for pull requests (they can read main's
+  # caches, not each other's). Does nothing when the cache already exists.
+  dependency-cache:
+    name: Refresh the dependency cache
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-deps
+        with:
+          lookup-only: "true"
+
   static:
-    name: Static checks and unit tests
-    if: ${{ !inputs.rollback_revision }}
+    name: Static checks
+    needs: [reuse]
+    if: ${{ !cancelled() && !inputs.rollback_revision && !needs.reuse.outputs.run }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
       - name: Validate CI and deployment failure recovery
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color -shellcheck=
           bash -n scripts/deploy.sh scripts/deploy-from-ci.sh scripts/ci-image-smoke.sh
           bash scripts/test-deployment-flow.sh
-      - run: npm ci
+      - uses: ./.github/actions/setup-deps
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run check:permissions
+      - name: Drizzle schema matches freshly migrated databases
+        run: npm run check:schema
+      - name: Production dependency security check
+        run: node --import tsx scripts/check-prod-audit.ts
+      # Report-only: lists unused files, exports and dependencies (see knip.json).
+      # Existing findings are known; this never fails the job.
+      - name: Unused code report (knip)
+        continue-on-error: true
+        run: npx --yes knip@6.53.0 --no-progress --reporter compact || echo "::notice::knip reported unused code (report-only)"
+
+  # Runs beside the static checks rather than after them.
+  unit:
+    name: Unit, accounting and integration tests
+    needs: [reuse]
+    if: ${{ !cancelled() && !inputs.rollback_revision && !needs.reuse.outputs.run }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-deps
       - name: Resolve Playwright version
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -52,38 +122,25 @@ jobs:
       # pinned SHA-256, so the Schematron tests always run in CI (only the retired 1.0.4 is optional).
       - name: Fetch PINT AE validation artefacts (e-invoice Schematron tests)
         run: node scripts/einvoicing/fetch-pint-artefacts.mjs
-      - run: npm run typecheck
-      - run: npm run lint
       - run: npm test
-      - run: npm run check:permissions
-      - name: Drizzle schema matches freshly migrated databases
-        run: npm run check:schema
-      - name: Production dependency security check
-        run: node --import tsx scripts/check-prod-audit.ts
-      # Report-only: lists unused files, exports and dependencies (see knip.json).
-      # Existing findings are known; this never fails the job.
-      - name: Unused code report (knip)
-        continue-on-error: true
-        run: npx --yes knip@6.53.0 --no-progress --reporter compact || echo "::notice::knip reported unused code (report-only)"
 
   # The browser suite is split across parallel shards; each builds the app and
   # runs its share of the spec files against its own disposable server.
+  # Playwright splits by test count, not time: 6 shards keep the slowest one near
+  # 3 minutes of tests (December 2026: 4 shards left one at 4.8 minutes).
   browser:
-    name: Browser tests (shard ${{ matrix.shard }}/4)
-    if: ${{ !inputs.rollback_revision }}
+    name: Browser tests (shard ${{ matrix.shard }}/6)
+    needs: [reuse]
+    if: ${{ !cancelled() && !inputs.rollback_revision && !needs.reuse.outputs.run }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
+      - uses: ./.github/actions/setup-deps
       - name: Resolve Playwright version
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -108,7 +165,7 @@ jobs:
       - name: Browser workflow and permission verification
         run: |
           npx playwright install --with-deps chromium
-          npm run test:e2e -- --shard=${{ matrix.shard }}/4
+          npm run test:e2e -- --shard=${{ matrix.shard }}/6
       - name: Browser failure evidence
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -121,21 +178,52 @@ jobs:
           retention-days: 3
 
   # Branch protection requires this check name. It passes only when every
-  # parallel verification job passed (a skipped or failed job fails it).
+  # parallel verification job passed (a skipped or failed job fails it), or, on a
+  # push to main, when a pull request run already verified exactly this source.
   verify:
     name: Verify source and financial regressions
-    needs: [static, browser]
+    needs: [reuse, static, unit, browser]
     if: ${{ !cancelled() && !inputs.rollback_revision }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - name: Require every verification job to pass
         env:
+          REUSED: ${{ needs.reuse.outputs.run }}
           STATIC: ${{ needs.static.result }}
+          UNIT: ${{ needs.unit.result }}
           BROWSER: ${{ needs.browser.result }}
         run: |
-          echo "static=$STATIC browser=$BROWSER"
-          [[ "$STATIC" == success && "$BROWSER" == success ]]
+          if [[ "$GITHUB_EVENT_NAME" == push && -n "$REUSED" ]]; then
+            echo "Verified by pull request run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSED"
+            exit 0
+          fi
+          echo "static=$STATIC unit=$UNIT browser=$BROWSER"
+          [[ "$STATIC" == success && "$UNIT" == success && "$BROWSER" == success ]]
+      # Records which exact files passed, so the push to main after the merge can
+      # reuse this result (see the reuse job). Only a pull request run records one.
+      # Best effort: without a record the push to main simply runs every check.
+      - name: Record the verified source tree
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)"
+          [[ "$tree" =~ ^[a-f0-9]{40}$ ]]
+          mkdir -p verified-source
+          printf '{"tree":"%s","commit":"%s","run":"%s"}\n' "$tree" "$GITHUB_SHA" "$GITHUB_RUN_ID" > verified-source/verified.json
+          echo "VERIFIED_TREE=$tree" >> "$GITHUB_ENV"
+      - if: github.event_name == 'pull_request' && env.VERIFIED_TREE
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-source-${{ env.VERIFIED_TREE }}
+          path: verified-source
+          retention-days: 14
 
   # Builds and tests the image while the source checks run (no `needs`), so a
   # release waits for the slower of the two, not both in turn. On main it is
@@ -236,7 +324,7 @@ jobs:
           echo "image=$image@$digest" >> "$GITHUB_OUTPUT"
 
   deploy:
-    name: Deploy and verify production
+    name: Deploy
     needs: [verify, image, publish]
     # A normal release needs verified jobs; a manual rollback skips straight to
     # deploying an image that an earlier main run already verified and published.
@@ -246,69 +334,12 @@ jobs:
           && needs.verify.result == 'success' && needs.image.result == 'success' && needs.publish.result == 'success')
         || (github.event_name == 'workflow_dispatch' && inputs.rollback_revision)
       )
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    environment: production
-    concurrency:
-      group: production-deployment
-      cancel-in-progress: false
     permissions:
       contents: read
       packages: read
-    env:
-      SERVER_HOST: ${{ secrets.SERVER_HOST }}
-      SERVER_USER: ${{ secrets.SERVER_USER }}
-      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-      SERVER_KNOWN_HOSTS: ${{ vars.SERVER_KNOWN_HOSTS }}
-      RELEASE_REVISION: ${{ inputs.rollback_revision || github.sha }}
-      ROLLBACK_REVISION: ${{ inputs.rollback_revision }}
-      VERIFIED_IMAGE: ${{ needs.publish.outputs.image }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # A rollback ships that release's own compose file, Caddyfile and deploy scripts,
-          # and needs full history to confirm the revision is on main.
-          ref: ${{ env.RELEASE_REVISION }}
-          fetch-depth: ${{ inputs.rollback_revision && '0' || '1' }}
-      - name: Resolve the release image
-        env:
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -Eeuo pipefail
-          if [[ -z "$ROLLBACK_REVISION" ]]; then
-            echo "RELEASE_IMAGE=$VERIFIED_IMAGE" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          [[ "$ROLLBACK_REVISION" =~ ^[a-f0-9]{40}$ ]] || { echo "rollback_revision must be a full 40-character commit SHA" >&2; exit 1; }
-          git merge-base --is-ancestor "$ROLLBACK_REVISION" origin/main || { echo "Only revisions already on main can be rolled back to" >&2; exit 1; }
-          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
-          digest="$(docker buildx imagetools inspect "$repository:$ROLLBACK_REVISION" --format '{{json .Manifest}}' | jq -r .digest)"
-          docker logout ghcr.io
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "No published image for $ROLLBACK_REVISION" >&2; exit 1; }
-          echo "Rolling back to $ROLLBACK_REVISION ($repository@$digest)"
-          echo "RELEASE_IMAGE=$repository@$digest" >> "$GITHUB_ENV"
-      - name: Validate deployment configuration
-        run: |
-          set -Eeuo pipefail
-          test -n "$SERVER_HOST" && test -n "$SERVER_USER" && test -n "$SSH_PRIVATE_KEY"
-          test -n "$SERVER_KNOWN_HOSTS" && test -n "$RELEASE_IMAGE"
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/erp_deploy
-          chmod 600 ~/.ssh/erp_deploy
-          printf '%s\n' "$SERVER_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
-      - name: Stage exact revision and deploy by digest
-        env:
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -Eeuo pipefail
-          options=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -i "$HOME/.ssh/erp_deploy")
-          destination="$SERVER_USER@$SERVER_HOST"
-          ssh "${options[@]}" "$destination" "umask 077; mkdir -p /opt/modern-erp/releases/$RELEASE_REVISION"
-          scp "${options[@]}" scripts/deploy.sh scripts/deploy-from-ci.sh docker-compose.yml Caddyfile "$destination:/opt/modern-erp/releases/$RELEASE_REVISION/"
-          # A job-scoped token is streamed to a private temporary Docker config; it is never stored on the host permanently.
-          printf '%s' "$REGISTRY_TOKEN" | ssh "${options[@]}" "$destination" "bash /opt/modern-erp/releases/$RELEASE_REVISION/deploy-from-ci.sh '$RELEASE_REVISION' '$RELEASE_IMAGE' '$GITHUB_ACTOR'"
-      - name: Remove runner SSH material
-        if: always()
-        run: rm -f -- ~/.ssh/erp_deploy
+    uses: ./.github/workflows/deploy-release.yml
+    secrets: inherit
+    with:
+      revision: ${{ inputs.rollback_revision || github.sha }}
+      image: ${{ needs.publish.outputs.image }}
+      rollback_revision: ${{ inputs.rollback_revision }}

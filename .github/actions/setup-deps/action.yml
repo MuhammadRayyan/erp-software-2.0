@@ -1,0 +1,40 @@
+name: Install dependencies
+description: >-
+  Sets up Node 24 and node_modules. node_modules is restored from a cache keyed on
+  the runner, the exact Node version and package-lock.json; on a miss it is built
+  with `npm ci` and saved straight away, before any build or test can write into it.
+inputs:
+  lookup-only:
+    description: "true: only make sure the cache exists (install and save on a miss), without restoring it."
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 24
+    - name: Resolve the dependency cache key
+      id: key
+      shell: bash
+      # The exact Node version is part of the key: better-sqlite3 is a native module.
+      run: echo "key=node-modules-${RUNNER_OS}-${RUNNER_ARCH}-$(node --version)-$(sha256sum package-lock.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+    - name: Restore node_modules
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: node_modules
+        key: ${{ steps.key.outputs.key }}
+        lookup-only: ${{ inputs.lookup-only }}
+    - name: Locked install
+      if: steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
+    - name: Save node_modules
+      if: steps.restore.outputs.cache-hit != 'true'
+      # Another job of the same run may be saving the same key; that is only a warning.
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: node_modules
+        key: ${{ steps.key.outputs.key }}

@@ -4,6 +4,13 @@ All notable changes since the original `erp-software-2.0-antigravity-edits` uplo
 
 Full historical task detail is retained in [history/WORKLOG.md](history/WORKLOG.md) and the remaining point-in-time archive index in [history/README.md](history/README.md).
 
+## 2026-12-17 (CI: faster checks, no repeat after merge, quick deploy)
+
+- **Quick deploy to the test server**: *Actions → Quick deploy to the test server* (run from `main`, enter a branch) builds that branch's image, smoke-tests it and deploys it in about 5 minutes, without the source and browser tests. Same deployment as a release (backup, rehearsal, migration, health checks, restore on failure); the image is tagged `quick-<sha>` and can never be picked by a rollback. See *Quick deploy* in [DEPLOYMENT.md](DEPLOYMENT.md).
+- **No second full run after a merge**: a pull request run records the Git tree it verified; the push to `main` with exactly that tree reuses it and only builds, tests, publishes and deploys the image.
+- **Faster pull request checks**: unit tests run in their own job beside the static checks, the browser suite runs in 6 shards instead of 4, and `node_modules` is restored from a cache instead of `npm ci` in every job.
+- **One deploy workflow**: `.github/workflows/deploy-release.yml` holds the deployment job, called by releases, rollbacks and quick deploys.
+
 ## 2026-12-16 (E-invoicing: buyer TIN and report-by dates; business schema v79)
 
 - **Customers have a TIN and an *E-invoice delivery* choice** (*Customer → E-invoicing*). *TIN* is the customer's 10-digit tax identification number; left empty it is the first 10 digits of the TRN (a tax-group member has its own). *E-invoice delivery* is a select: *UAE e-invoicing network*, *Buyer not on UAE e-invoicing*, *Deemed supply* or *Export, buyer not on Peppol*; it replaces the *Special cases* buttons that overwrote the old *TIN No.* field. A Peppol ID of another scheme can still be entered behind its tick box (on the network only). The customer page shows the TIN, a delivery other than the network and a Peppol ID.

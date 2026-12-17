@@ -1,0 +1,103 @@
+name: Quick deploy to the test server
+
+# Puts any branch on the shared test server in about 5 minutes, without the
+# source, unit or browser tests (they still run on the branch's pull request).
+# Kept: the production build (which typechecks), the full image smoke test, and
+# the normal deployment with its backup, migration rehearsal, health checks and
+# automatic restore of the previous image on failure.
+#
+# Run it from main (Actions > Quick deploy to the test server > Run workflow, or
+# `gh workflow run quick-deploy.yml -f ref=<branch>`): the production environment
+# only accepts runs started from main. The branch itself can be anything in this
+# repository. Its image is pushed as `quick-<sha>`, never as a release tag, so a
+# rollback can never pick it.
+#
+# Migrations are one-way: once a branch with a new migration is on the server,
+# main cannot be deployed over it (the deploy refuses and keeps the branch's
+# version running) until that branch is merged.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit SHA in this repository to deploy"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# A newer quick deploy replaces one still waiting; one that is running finishes.
+concurrency:
+  group: quick-deploy
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Build and smoke-test the image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      revision: ${{ steps.revision.outputs.sha }}
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - name: Require a run started from main
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::Start the quick deploy from main (Use workflow from: main) and put the branch in 'ref'. The production environment refuses runs started from other branches." >&2; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Resolve the exact revision
+        id: revision
+        env:
+          REQUESTED: ${{ inputs.ref }}
+        run: |
+          set -Eeuo pipefail
+          sha="$(git rev-parse HEAD)"
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "Deploying $REQUESTED at $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Same build as the release image; reads main's layer cache, never writes it.
+      - name: Build the exact checked-out revision
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          provenance: false
+          tags: erp-quick:${{ steps.revision.outputs.sha }}
+          build-args: APP_REVISION=${{ steps.revision.outputs.sha }}
+          cache-from: type=gha,scope=erp-image-arm64
+      - name: Test the image
+        env:
+          REVISION: ${{ steps.revision.outputs.sha }}
+        run: bash scripts/ci-image-smoke.sh erp-quick:"$REVISION" "$REVISION"
+      - name: Push the image under a quick-deploy tag
+        id: push
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REVISION: ${{ steps.revision.outputs.sha }}
+        run: |
+          set -Eeuo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag erp-quick:"$REVISION" "$image:quick-$REVISION"
+          docker push "$image:quick-$REVISION"
+          digest="$(docker image inspect "$image:quick-$REVISION" --format '{{index .RepoDigests 0}}')"
+          [[ "$digest" =~ @sha256:[a-f0-9]{64}$ ]]
+          echo "image=$digest" >> "$GITHUB_OUTPUT"
+          docker logout ghcr.io
+
+  deploy:
+    name: Deploy
+    needs: [image]
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/deploy-release.yml
+    secrets: inherit
+    with:
+      revision: ${{ needs.image.outputs.revision }}
+      image: ${{ needs.image.outputs.image }}
