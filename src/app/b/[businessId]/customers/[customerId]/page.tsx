@@ -19,7 +19,7 @@ import { listProjects } from "@/modules/projects/project-service";
 import { ProjectCustomerRoleBadge, ProjectStatusBadge } from "@/modules/projects/project-status";
 import { listReceiptsForCustomer } from "@/modules/receipts/receipt-service";
 import { getCustomerAccountingSummary } from "@/modules/reports/customer-statement-service";
-import { PartyAgingSummary, PartyStatementPanel } from "@/modules/reports/party-statement-panel";
+import { PartyStatementPanel } from "@/modules/reports/party-statement-panel";
 import { listCreditNotes } from "@/modules/sales-credit-notes/credit-note-service";
 import { listInvoicesForCustomer } from "@/modules/sales-invoices/invoice-service";
 import { DocumentStatusBadge, PaymentStatusBadge } from "@/modules/sales-invoices/invoice-status";
@@ -118,7 +118,6 @@ function CustomerOverview({ businessId, userId, customer, currency }: { business
       />
     )}
     </div>
-    <PartyAgingSummary businessId={businessId} userId={userId} side="customer" partyId={customer.id} statementHref={`/b/${businessId}/customers/${customer.id}?tab=statement`} />
   </div>;
 }
 

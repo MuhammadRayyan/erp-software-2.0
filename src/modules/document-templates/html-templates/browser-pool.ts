@@ -121,6 +121,11 @@ async function launchBrowser(): Promise<Browser> {
       // The headless-shell binary only runs in "shell" mode; a full Chrome/Chromium uses new headless.
       headless: isHeadlessShell(executablePath) ? "shell" : true,
       executablePath,
+      // Talk to Chromium over a pipe, not a debugging port: when this process
+      // ends in any way (even killed outright, as test runners and restarts
+      // do), the pipe closes and Chromium shuts itself down instead of being
+      // left running, idle but still using CPU.
+      pipe: true,
       args: [
         // Chromium's sandbox cannot start in the production container: the host
         // (Ubuntu 24.04) blocks unprivileged user namespaces via AppArmor and the
