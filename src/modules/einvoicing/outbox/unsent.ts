@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { runImmediateTransaction } from "@/core/db/business";
 import type { EInvoiceStatus } from "./document-service";
-import { JOB_SUBMIT, JOB_VALIDATE } from "./job-kinds";
+import { JOB_SUBMIT } from "./job-kinds";
 
 /** On their way to the provider: queued, being sent, or failed (a retry may be due). */
 const WAITING_STATUSES: readonly EInvoiceStatus[] = ["Queued", "Submitting", "Failed"];
@@ -14,8 +14,9 @@ const list = (values: readonly string[]) => values.map((value) => `'${value}'`).
 /**
  * Holds every e-invoice that was waiting to be sent (Queued, Submitting,
  * Failed → Held, with `reason` as its last error) and cancels the background
- * jobs that would send it: validate and submit (`jobs: "sending"`), or every
- * e-invoice job, status checks included (`"all"`). Nothing else changes:
+ * jobs that would send it: submit only (`jobs: "sending"`; validation never
+ * sends, and a held document skips it), or every e-invoice job, status checks
+ * included (`"all"`). Nothing else changes:
  * documents already with the provider (Submitted, Accepted, Rejected) keep
  * their status, and the provider settings stay as they are. A held document
  * goes out only when someone releases it. Runs in the caller's transaction,
@@ -27,7 +28,7 @@ export function holdWaitingEInvoices(
   now = new Date(),
 ) {
   const nowIso = now.toISOString();
-  const kinds = options.jobs === "all" ? "kind LIKE 'einvoice.%'" : `kind IN (${list([JOB_VALIDATE, JOB_SUBMIT])})`;
+  const kinds = options.jobs === "all" ? "kind LIKE 'einvoice.%'" : `kind = '${JOB_SUBMIT}'`;
   return runImmediateTransaction(sqlite, () => {
     const heldDocuments = sqlite.prepare(`
       UPDATE einvoice_documents

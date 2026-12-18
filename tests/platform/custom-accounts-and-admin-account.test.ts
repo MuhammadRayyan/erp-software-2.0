@@ -234,7 +234,8 @@ test("a deleted business's jobs never run; its restore holds waiting e-invoices 
     { enabled: 1, asp_environment: "sandbox", asp_credentials: "sealed-secret" },
   );
   // Sending jobs are cancelled; the status check of a document already with the provider and other work stay.
-  assert.deepEqual([jobStatus(jobs.submitQueued), jobStatus(jobs.submitFailed), jobStatus(jobs.validateReady)], ["dead", "dead", "dead"]);
+  assert.deepEqual([jobStatus(jobs.submitQueued), jobStatus(jobs.submitFailed)], ["dead", "dead"], "jobs that would send are cancelled");
+  assert.equal(jobStatus(jobs.validateReady), "pending", "a check of a Ready document stays: it never sends");
   assert.equal(jobStatus(jobs.pollSubmitted), "pending");
   assert.equal(jobStatus(jobs.other), "pending");
 
@@ -246,7 +247,7 @@ test("a deleted business's jobs never run; its restore holds waiting e-invoices 
 
   // Back to work: nothing is sent; the status check and other jobs run.
   await Runner.runBackgroundTick(Date.now() + 1000);
-  assert.deepEqual(ran.sort(), ["einvoice.poll:doc-Submitted", "test.custom-accounts-other:x"]);
+  assert.deepEqual(ran.sort(), ["einvoice.poll:doc-Submitted", "einvoice.validate:doc-Ready", "test.custom-accounts-other:x"]);
   assert.equal(B.getUnsentEInvoiceCount(biz.id, owner), 6, "the held ones still count as not sent");
 });
 

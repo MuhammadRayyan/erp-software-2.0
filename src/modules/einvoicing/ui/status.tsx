@@ -55,7 +55,7 @@ export const EINVOICE_STATUS_HELP: Record<EInvoiceStatus, string> = {
   Accepted: "Delivered to the customer and reported to the FTA. The document can no longer be edited; correct it with a credit note.",
   Rejected: "The e-invoice was refused.",
   Failed: "Sending will be retried automatically, or you can retry now.",
-  Held: "This e-invoice was restored from a backup and will not be sent until an administrator releases it.",
+  Held: "This e-invoice is on hold and will not be sent until an administrator releases it.",
 };
 
 export const DOCUMENT_TYPE_LABEL: Record<string, string> = {

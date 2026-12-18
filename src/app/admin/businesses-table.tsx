@@ -18,7 +18,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { formatDate, formatRelativeOpened, getBusinessDateIso } from "@/core/format";
+import { countLabel, formatDate, formatRelativeOpened, getBusinessDateIso } from "@/core/format";
 import type { AdminBusinessSummaryRow } from "@/core/admin/tenant-service";
 import {
   deleteArchivedBusinessAction,
@@ -66,7 +66,7 @@ function BusinessActions({ row }: { row: Row }) {
   async function run() {
     setPending(true);
     setError("");
-    let result: { error?: string };
+    let result: { error?: string; einvoicesHeld?: number };
     try {
       result =
         confirm === "restore"
@@ -85,7 +85,7 @@ function BusinessActions({ row }: { row: Row }) {
       {
         restore: `${row.name} unarchived`,
         delete: `${row.name} deleted`,
-        undelete: `${row.name} restored`,
+        undelete: `${row.name} restored${result.einvoicesHeld ? ` · ${countLabel(result.einvoicesHeld, "e-invoice")} on hold` : ""}`,
         suspend: `${row.name} suspended`,
         reactivate: `${row.name} reactivated`,
       }[confirm!],

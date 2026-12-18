@@ -200,13 +200,13 @@ export async function deleteArchivedBusinessAction(businessId: string): Promise<
 }
 
 /** Give a deleted business back to its owner (refused at their business or team limit). */
-export async function restoreDeletedBusinessAction(businessId: string): Promise<ActionResult> {
+export async function restoreDeletedBusinessAction(businessId: string): Promise<ActionResult<{ einvoicesHeld: number }>> {
   try {
     const superAdmin = await requireSuperAdminForAction();
-    restoreDeletedBusiness(businessId, superAdmin.id);
+    const { einvoicesHeld } = restoreDeletedBusiness(businessId, superAdmin.id);
     revalidatePath("/admin", "layout");
     revalidatePath("/businesses");
-    return {};
+    return { einvoicesHeld };
   } catch (err) {
     return { error: actionErrorMessage(err, "Could not restore the business.") };
   }

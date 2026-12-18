@@ -183,7 +183,7 @@ export function recheckAllNeedsData(businessId: string, userId: string) {
   return { checked: rows.length, ready };
 }
 
-/** A document held in a restored copy is released by a configure user, under the current environment. */
+/** A held document (in a restored backup copy, or a business restored after deletion) is released by a configure user, under the current environment. */
 export function releaseHeldEInvoice(businessId: string, userId: string, documentId: string) {
   assertMutationPermission(businessId, userId, "einvoicing", "configure");
   const { sqlite, row } = requireDocument(businessId, userId, documentId);
