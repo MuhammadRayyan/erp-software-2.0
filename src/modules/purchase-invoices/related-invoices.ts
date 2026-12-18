@@ -2,14 +2,14 @@ import type Database from "better-sqlite3";
 import { derivePurchasePaymentStatus, type PurchaseInvoiceStatus } from "./purchase-invoice-service";
 
 /**
- * Live bills of a purchase order (`orderId`) or of a purchase quote through
- * any of its live orders (`quoteId`), each with the order it came through,
+ * Live bills of a purchase order (`orderId`) or of a purchase quote, any
+ * revision, through any of its live orders (`quoteId`), each with the order it came through,
  * what was paid and debited, and what is still owed.
  */
 export function listRelatedPurchaseInvoices(sqlite: Database.Database, link: { orderId: string } | { quoteId: string }) {
   const [where, id] = "orderId" in link
     ? ["pi.purchase_order_id = ?", link.orderId]
-    : ["pi.purchase_order_id IN (SELECT id FROM purchase_orders WHERE purchase_quote_id = ? AND status NOT IN ('cancelled', 'superseded'))", link.quoteId];
+    : ["pi.purchase_order_id IN (SELECT id FROM purchase_orders WHERE purchase_quote_id IN (SELECT id FROM purchase_quotes WHERE COALESCE(root_quote_id, id) = (SELECT COALESCE(root_quote_id, id) FROM purchase_quotes WHERE id = ?)) AND status NOT IN ('cancelled', 'superseded'))", link.quoteId];
   const rows = sqlite.prepare(`SELECT pi.id, pi.internal_number, pi.supplier_invoice_number, pi.invoice_date, pi.due_date, pi.document_status,
       pi.subtotal_minor, pi.total_minor, pi.currency_code, pi.purchase_order_id AS order_id,
       (SELECT po.order_number FROM purchase_orders po WHERE po.id = pi.purchase_order_id) AS order_number,

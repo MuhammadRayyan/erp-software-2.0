@@ -334,3 +334,14 @@ test("a view-only member and a read-only account cannot change the chart", async
   }
   assert.equal(account("acct-sales-4000").name, "Sales");
 });
+
+test("renaming an account left in another section's group (older or hand-edited data) keeps its type", () => {
+  const id = createAccount(businessId, owner, { name: "Misfiled Expense", groupId: "grp-operating-expenses", isActive: true });
+  sqlite.prepare("UPDATE accounts SET group_id = 'grp-current-assets' WHERE id = ?").run(id);
+  updateAccount(businessId, owner, id, { name: "Misfiled Expense renamed", groupId: "grp-current-assets", isActive: false });
+  const row = sqlite.prepare("SELECT name, type, subtype, group_id AS groupId, is_active AS isActive FROM accounts WHERE id = ?").get(id) as Record<string, unknown>;
+  assert.deepEqual(row, { name: "Misfiled Expense renamed", type: "expense", subtype: "operating_expense", groupId: "grp-current-assets", isActive: 0 }, "name and status change; type and subtype stay");
+  // Choosing a proper group still places it by that group.
+  updateAccount(businessId, owner, id, { name: "Misfiled Expense renamed", groupId: "grp-other-expenses", isActive: true });
+  assert.deepEqual(sqlite.prepare("SELECT type, subtype FROM accounts WHERE id = ?").get(id), { type: "expense", subtype: "other_expense" });
+});

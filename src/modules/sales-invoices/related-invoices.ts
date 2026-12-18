@@ -8,14 +8,19 @@ import { derivePaymentStatus, type DocumentStatus } from "./invoice-service";
  * a quote, with what is paid, credited and still due: the "Related invoices"
  * table on the order and quote pages.
  */
+/** Every revision of the quote bound to its one `?`. */
+const QUOTE_FAMILY_SQL = "SELECT id FROM sales_quotes WHERE COALESCE(root_quote_id, id) = (SELECT COALESCE(root_quote_id, id) FROM sales_quotes WHERE id = ?)";
+
 export function listRelatedSalesInvoices(sqlite: Database.Database, link: { orderId: string } | { directFromQuoteId: string } | { quoteId: string }) {
   // An invoice made from an order also carries the order's quote: "direct from the quote" means without an order.
-  // `quoteId`: every invoice of the quote, made from it directly or through one of its live orders.
+  // `quoteId`: every invoice of the quote, any revision, made from it directly or through one of
+  // its live orders (an invoice of a cancelled order is left out, as the order is).
   const [where, params] = "orderId" in link
     ? ["si.sales_order_id = ?", [link.orderId]]
     : "directFromQuoteId" in link
       ? ["si.quote_id = ? AND si.sales_order_id IS NULL", [link.directFromQuoteId]]
-      : ["(si.quote_id = ? OR si.sales_order_id IN (SELECT id FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded')))", [link.quoteId, link.quoteId]];
+      : [`((si.sales_order_id IS NULL AND si.quote_id IN (${QUOTE_FAMILY_SQL}))
+          OR si.sales_order_id IN (SELECT id FROM sales_orders WHERE sales_quote_id IN (${QUOTE_FAMILY_SQL}) AND document_status NOT IN ('cancelled', 'superseded')))`, [link.quoteId, link.quoteId]];
   const rows = sqlite.prepare(`SELECT si.id, si.invoice_number, si.invoice_date, si.due_date, si.document_status,
       si.subtotal_minor, si.total_minor, si.currency_code, si.sales_order_id AS order_id,
       (SELECT so.order_number FROM sales_orders so WHERE so.id = si.sales_order_id) AS order_number,

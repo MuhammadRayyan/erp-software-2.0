@@ -127,13 +127,16 @@ export function updateAccount(
     const group = readAccountGroup(sqlite, data.groupId);
     if (!group) throw new Error("Choose a group.");
     const fromSection = sectionOfAccount(current);
-    if (group.id === BANK_CASH_GROUP_ID && current.subtype !== "bank" && current.subtype !== "cash") {
+    // Same group as stored: only the name or status changes. Type and subtype stay, even when
+    // older or hand-edited data left the account in a group of another section (shown under "Other").
+    const sameGroup = current.groupId === group.id;
+    if (!sameGroup && group.id === BANK_CASH_GROUP_ID && current.subtype !== "bank" && current.subtype !== "cash") {
       throw new Error("Bank and cash accounts are added in Banking › Accounts.");
     }
-    if (current.isSystem && group.section !== fromSection) {
+    if (!sameGroup && current.isSystem && group.section !== fromSection) {
       throw new Error(`"${current.name}" is a system account, so it stays in ${accountSectionLabels[fromSection]}.`);
     }
-    const next = placementOfAccount(current, group);
+    const next = sameGroup ? { type: current.type, subtype: current.subtype } : placementOfAccount(current, group);
     if (next.type !== current.type) {
       const tables = tableNames(sqlite);
       const stays = `stays in ${accountSectionLabels[fromSection]}`;

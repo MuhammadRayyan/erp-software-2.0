@@ -21,10 +21,3 @@ export type AccountGroupInput = z.input<typeof accountGroupInputSchema>;
 
 export const accountGroupRenameSchema = z.object({ name: groupName });
 
-export const accountTypeLabels: Record<(typeof accountTypes)[number], string> = {
-  asset: "Assets",
-  liability: "Liabilities",
-  equity: "Equity",
-  income: "Income",
-  expense: "Expenses",
-};

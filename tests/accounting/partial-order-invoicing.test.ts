@@ -597,3 +597,23 @@ test("v75 data fix: copied numbers leave the references; orders completed by a p
   assert.equal(order(closedByHand).order.documentStatus, "completed", "an order with no invoice keeps its status");
   assert.equal(invoice(sent).invoice.reference, sentOrderNumber, "a submitted e-invoice is never changed");
 });
+
+test("a quote's Invoices follow every revision and leave out invoices of a cancelled order", async () => {
+  const creditNotes = await import("../../src/modules/sales-credit-notes/credit-note-service");
+  // Order → invoice credited in full → order cancelled: the order and its invoice both leave the quote.
+  const quoteA = quotes.saveSalesQuote(businessId, userId, { customerId, date: today, lines: [orderLine({ description: "A", quantity: "1", unitPrice: "100" })] } as never, "issue");
+  const orderA = newOrder([{ description: "A", quantity: "1", unitPrice: "100" }], { salesQuoteId: quoteA });
+  const invoiceA = convert(orderA, "remaining");
+  post(invoiceA);
+  creditNotes.cancelInvoiceWithCreditNote(businessId, userId, invoiceA);
+  orders.cancelSalesOrder(businessId, userId, orderA);
+  assert.deepEqual(quotes.listSalesQuoteInvoices(businessId, userId, quoteA), [], "like its cancelled order");
+
+  // A direct invoice credited in full lets the quote be revised; the revision still lists it.
+  const quoteB = quotes.saveSalesQuote(businessId, userId, { customerId, date: today, lines: [orderLine({ description: "B", quantity: "1", unitPrice: "100" })] } as never, "issue");
+  const direct = invoices.createInvoice(businessId, userId, plainInvoice({ quoteId: quoteB }, [invoiceLine("100", "B")]), "post");
+  creditNotes.cancelInvoiceWithCreditNote(businessId, userId, direct);
+  const revision = quotes.createSalesQuoteRevision(businessId, userId, quoteB);
+  assert.deepEqual(quotes.listSalesQuoteInvoices(businessId, userId, revision).map((row) => row.id), [direct], "the revision lists the earlier revision's invoice");
+  assert.deepEqual(quotes.listSalesQuoteInvoices(businessId, userId, quoteB).map((row) => row.id), [direct], "and the earlier revision still does");
+});
