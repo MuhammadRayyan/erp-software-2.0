@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { seededAccountGroups, type ChartGroup, type ChartMembership } from "../../src/modules/accounting/chart-layout";
 import {
+  appendSummaryLine,
   buildSummarySection,
   isSummaryAccountVisible,
   summaryLinkHref,
@@ -29,28 +31,75 @@ test("the summary lists user and core accounts at zero, feature accounts once in
   assert.equal(visible({ role: "feature", isActive: false, featureInUse: true, hasActivity: true }), false);
 });
 
-test("sections group accounts under their subtypes in a fixed order, accounts by name, unknown subtypes under Other", () => {
+const seededGroups: ChartGroup[] = seededAccountGroups.map(({ id, name, section, sortOrder }) => ({ id, name, section, sortOrder }));
+
+test("sections list accounts under the chart's groups in chart order; no group, a gone group or one of another section is Other", () => {
   const row = (key: string, name: string, subtype: string, amountMinor: number, type: SummaryRow["type"] = "asset"): SummaryRow =>
     ({ key, name, type, subtype, amountMinor, link: { kind: "account", accountId: key, scope: "balance" } });
+  const membership = new Map<string, ChartMembership>([
+    ["fixed", { groupId: "grp-fixed-assets", sortOrder: 1 }],
+    ["cash", { groupId: "grp-bank-cash", sortOrder: 2 }],
+    ["bank", { groupId: "grp-bank-cash", sortOrder: 1 }],
+    ["ar", { groupId: "grp-accounts-receivable", sortOrder: 1 }],
+    ["legacy", { groupId: null, sortOrder: 0 }],
+    ["dangling", { groupId: "grp-deleted", sortOrder: 0 }],
+    ["misfiled", { groupId: "grp-sales", sortOrder: 0 }],
+    ["sales", { groupId: "grp-sales", sortOrder: 1 }],
+  ]);
   const section = buildSummarySection("assets", "Assets", "asset", [
     row("fixed", "Vehicles", "fixed_asset", 500_00),
     row("cash", "Petty cash", "cash", 0),
-    row("bank", "Bank", "bank", 1_234_56),
+    row("bank", "Zed Bank", "bank", 1_234_56),
     row("ar", "Accounts Receivable", "accounts_receivable", -10_00),
     row("legacy", "Legacy asset", "something_old", 1),
+    row("dangling", "Deposits", "current_asset", 2),
+    row("misfiled", "Misfiled", "current_asset", 3),
+    row("unknown", "Not in the layout", "current_asset", 4),
     row("sales", "Sales", "sales", 999_99, "income"),
-  ]);
-  assert.deepEqual(section.groups.map((group) => [group.label, group.lines.map((line) => line.name), group.totalMinor]), [
-    ["Bank & cash", ["Bank", "Petty cash"], 1_234_56],
-    ["Accounts receivable", ["Accounts Receivable"], -10_00],
-    ["Fixed assets", ["Vehicles"], 500_00],
-    ["Other", ["Legacy asset"], 1],
-  ]);
-  assert.equal(section.totalMinor, 1_234_56 - 10_00 + 500_00 + 1, "income rows stay out of the asset section");
+  ], { groups: seededGroups, membership });
+  assert.deepEqual(section.groups.map((group) => [group.key, group.label, group.lines.map((line) => line.name), group.totalMinor]), [
+    ["grp-bank-cash", "Bank & cash", ["Zed Bank", "Petty cash"], 1_234_56],
+    ["grp-accounts-receivable", "Accounts receivable", ["Accounts Receivable"], -10_00],
+    ["grp-fixed-assets", "Fixed assets", ["Vehicles"], 500_00],
+    ["other_asset", "Other", ["Deposits", "Legacy asset", "Misfiled", "Not in the layout"], 10],
+  ], "chart order inside a group, not name order; empty groups (Current assets) left out");
+  assert.equal(section.totalMinor, 1_234_56 - 10_00 + 500_00 + 10, "income rows stay out of the asset section");
 
-  const empty = buildSummarySection("liabilities", "Liabilities", "liability", []);
+  // A group the business made, and its own order, show as they are in the chart.
+  const own: ChartGroup = { id: "grp-own", name: "Vehicles & plant", section: "asset", sortOrder: 5 };
+  const reordered = buildSummarySection("assets", "Assets", "asset", [row("fixed", "Vehicles", "fixed_asset", 500_00), row("bank", "Bank", "bank", 1)], {
+    groups: [...seededGroups, own],
+    membership: new Map([["fixed", { groupId: "grp-own", sortOrder: 1 }], ["bank", { groupId: "grp-bank-cash", sortOrder: 1 }]]),
+  });
+  assert.deepEqual(reordered.groups.map((group) => group.label), ["Vehicles & plant", "Bank & cash"]);
+
+  // Cost of sales is its own section; the rest of the expenses stay in Expenses.
+  const expenseRows = [row("cogs", "Purchases", "cost_of_sales", 70_00, "expense"), row("rent", "Rent", "operating_expense", 30_00, "expense")];
+  const layout = { groups: seededGroups, membership: new Map<string, ChartMembership>() };
+  assert.deepEqual(buildSummarySection("cos", "Cost of sales", "cost_of_sales", expenseRows, layout).groups.map((group) => group.lines.map((line) => line.name)), [["Purchases"]]);
+  assert.deepEqual(buildSummarySection("expenses", "Expenses", "expense", expenseRows, layout).groups.map((group) => group.lines.map((line) => line.name)), [["Rent"]]);
+
+  const empty = buildSummarySection("liabilities", "Liabilities", "liability", [], layout);
   assert.deepEqual(empty.groups, []);
   assert.equal(empty.totalMinor, 0);
+
+  // Retained earnings closes a section on its own line, counted in the total.
+  const equity = appendSummaryLine(empty, { key: "retained-earnings", name: "Retained earnings", amountMinor: -5_00, link: { kind: "retained_earnings" } });
+  assert.equal(equity.totalMinor, -5_00);
+  assert.deepEqual(equity.groups.map((group) => [group.key, group.standalone]), [["retained-earnings", true]]);
+});
+
+test("report-only lines sit last in Current liabilities / Current assets, or under Other when that group is gone", () => {
+  const credits: SummaryRow = { key: "reclass:customer-credits", name: "Customer credits", type: "liability", subtype: "current_liability", amountMinor: 50_00, link: { kind: "receivables" } };
+  const accrual: SummaryRow = { key: "accrual", name: "Accruals", type: "liability", subtype: "current_liability", amountMinor: 1_00, link: { kind: "account", accountId: "accrual", scope: "balance" } };
+  const membership = new Map<string, ChartMembership>([["accrual", { groupId: "grp-current-liabilities", sortOrder: 99 }]]);
+  const withGroup = buildSummarySection("liabilities", "Liabilities", "liability", [credits, accrual], { groups: seededGroups, membership });
+  assert.deepEqual(withGroup.groups.map((group) => [group.label, group.lines.map((line) => line.name)]), [["Current liabilities", ["Accruals", "Customer credits"]]]);
+  const renamed = seededGroups.map((group) => group.id === "grp-current-liabilities" ? { ...group, name: "Short-term" } : group);
+  assert.equal(buildSummarySection("liabilities", "Liabilities", "liability", [credits], { groups: renamed, membership }).groups[0].label, "Short-term");
+  const deleted = seededGroups.filter((group) => group.id !== "grp-current-liabilities");
+  const fallback = buildSummarySection("liabilities", "Liabilities", "liability", [credits], { groups: deleted, membership });
+  assert.deepEqual(fallback.groups.map((group) => [group.label, group.totalMinor]), [["Other", 50_00]]);
 });
 
 test("summary amounts open the report behind them for the same period", () => {

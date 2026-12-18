@@ -65,6 +65,8 @@ test("a fresh business shows its whole chart at zero, feature accounts hidden, a
   assert.deepEqual(summary.assets.groups.map((group) => group.label), ["Bank & cash", "Accounts receivable", "Current assets", "Fixed assets"]);
   assert.deepEqual(names(summary.liabilities), ["Accounts Payable", "VAT Payable"]);
   assert.deepEqual(names(summary.equity), ["Owner's Equity / Retained Earnings", "Retained earnings"], "Retained earnings always shows, last");
+  assert.deepEqual(summary.equity.groups.map((group) => [group.label, Boolean(group.standalone)]), [["Equity", false], ["Retained earnings", true]],
+    "Retained earnings is a line of its own after the equity groups");
   assert.deepEqual(names(summary.income), ["Sales", "Other Income"]);
   assert.deepEqual(names(summary.costOfSales), ["Cost of Sales"]);
   assert.deepEqual(names(summary.expenses), ["General Purchases / Expenses", "Operating Expenses"]);
@@ -187,6 +189,7 @@ test("a customer's unapplied payment shows as Customer credits, as on the Balanc
 
   const credits = lines(summary.liabilities).find((line) => line.key === "reclass:customer-credits");
   assert.ok(credits, "Customer credits line shows");
+  assert.equal(summary.liabilities.groups.find((group) => group.lines.includes(credits))?.key, "grp-current-liabilities", "listed with current liabilities");
   assert.equal(credits.amountMinor, 200_00);
   assert.equal(credits.amountMinor, reportAmount("reclass:customer-credits"));
   assert.deepEqual(credits.link, { kind: "receivables" });

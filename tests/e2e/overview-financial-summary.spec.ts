@@ -46,10 +46,12 @@ test.describe("Overview financial summary", () => {
     // All time: retained earnings is the same profit.
     expect(await rowAmount(balanceSheet, "Retained earnings")).toBe(netProfit);
 
-    await expect(balanceSheet.getByRole("link", { name: /^Accounts Receivable/ })).toHaveAttribute("href", `/b/${businessId}/reports/accounts-receivable`);
+    // With no end date the figures run to today, and so does every report they open.
+    await expect(balanceSheet.getByRole("link", { name: /^Accounts Receivable/ }))
+      .toHaveAttribute("href", new RegExp(`^/b/${businessId}/reports/accounts-receivable\\?asOf=\\d{4}-\\d{2}-\\d{2}$`));
     await expect(balanceSheet.getByRole("link", { name: /^VAT Payable/ })).toHaveAttribute("href", `/b/${businessId}/tax/vat`);
     await profitLoss.getByRole("link", { name: /^Net profit \(loss\)/ }).click();
-    await expect(page).toHaveURL(new RegExp(`/b/${businessId}/reports/profit-loss$`));
+    await expect(page).toHaveURL(new RegExp(`/b/${businessId}/reports/profit-loss\\?dateTo=\\d{4}-\\d{2}-\\d{2}$`));
   });
 
   test("the period applies to the summary and the picker stays with it", async ({ page }) => {

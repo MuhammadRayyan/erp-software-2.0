@@ -49,8 +49,8 @@ function TotalRow({ label, value, href, currency, strong }: { label: string; val
 
 function Group({ group, hrefs, currency, flat }: { group: SummaryGroup; hrefs: Hrefs; currency: string; flat: boolean }) {
   // A sub-heading only where it adds something: not over a single account, nor
-  // when the group is the whole section (Equity).
-  if (flat || group.lines.length === 1) {
+  // when the group is the whole section (Equity), nor over a line of its own.
+  if (flat || group.standalone || group.lines.length === 1) {
     return group.lines.map((line) => (
       <AmountRow key={line.key} label={line.name} value={line.amountMinor} href={hrefs(line.link)} currency={currency} />
     ));
@@ -76,7 +76,7 @@ function Section({ section, title, reportHref, hrefs, currency }: { section: Sum
       </h3>
       <div className="space-y-0.5">
         {section.groups.map((group) => (
-          <Group key={group.key} group={group} hrefs={hrefs} currency={currency} flat={section.groups.length === 1} />
+          <Group key={group.key} group={group} hrefs={hrefs} currency={currency} flat={section.groups.filter((entry) => !entry.standalone).length <= 1} />
         ))}
         <TotalRow label={`Total ${section.label.toLowerCase()}`} value={section.totalMinor} href={reportHref} currency={currency} />
       </div>

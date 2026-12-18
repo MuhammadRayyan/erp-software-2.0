@@ -4,7 +4,10 @@ import { getBusinessDb } from "@/core/db/business";
 import { SALES_ALLOCATED_BASE_EXPR, SALES_ALLOCATED_CTE } from "@/modules/shared/list-query-helpers";
 import { getBusinessTodayIso } from "@/core/format";
 import { validIsoDate } from "@/core/dates";
+import { sectionOfAccount } from "@/modules/accounting/chart-layout";
+import { getChartLayout } from "@/modules/accounting/services/account-group-service";
 import {
+  appendSummaryLine,
   buildSummarySection,
   isSummaryAccountVisible,
   type OverviewSummary,
@@ -1034,33 +1037,26 @@ export function getOverviewSummary(
     });
   }
 
-  const equity = buildSummarySection("equity", "Equity", "equity", rows);
+  const layout = getChartLayout(businessId, userId);
   // Retained earnings (all profit to date, this period's included) closes the
-  // balance sheet: Assets = Liabilities + Equity.
-  const retainedEarningsMinor = balanceSheet.retainedEarningsMinor[0];
-  const retained = { key: "retained-earnings", name: "Retained earnings", amountMinor: retainedEarningsMinor, link: { kind: "retained_earnings" } as const };
-  const equityGroup = equity.groups.find((group) => group.key === "equity");
-  if (equityGroup) {
-    equityGroup.lines.push(retained);
-    equityGroup.totalMinor = addMinor([equityGroup.totalMinor, retainedEarningsMinor]);
-  } else {
-    equity.groups.unshift({ key: "equity", label: "Equity", totalMinor: retainedEarningsMinor, lines: [retained] });
-  }
-  equity.totalMinor = addMinor([equity.totalMinor, retainedEarningsMinor]);
+  // balance sheet on its own line after the equity groups: Assets = Liabilities + Equity.
+  const equity = appendSummaryLine(buildSummarySection("equity", "Equity", "equity", rows, layout), {
+    key: "retained-earnings", name: "Retained earnings", amountMinor: balanceSheet.retainedEarningsMinor[0], link: { kind: "retained_earnings" },
+  });
 
-  const income = buildSummarySection("income", "Income", "income", rows);
-  const costRows = rows.filter((row) => row.type === "expense" && row.subtype === "cost_of_sales");
-  const costOfSales = costRows.length ? buildSummarySection("cost_of_sales", "Cost of sales", "expense", costRows) : null;
-  const expenses = buildSummarySection("expenses", "Expenses", "expense",
-    rows.filter((row) => !(row.type === "expense" && row.subtype === "cost_of_sales")));
+  const income = buildSummarySection("income", "Income", "income", rows, layout);
+  const costOfSales = rows.some((row) => sectionOfAccount(row) === "cost_of_sales")
+    ? buildSummarySection("cost_of_sales", "Cost of sales", "cost_of_sales", rows, layout)
+    : null;
+  const expenses = buildSummarySection("expenses", "Expenses", "expense", rows, layout);
   const grossProfitMinor = costOfSales ? addMinor([income.totalMinor, -costOfSales.totalMinor]) : null;
 
   return {
     from,
     to,
     asOf,
-    assets: buildSummarySection("assets", "Assets", "asset", rows),
-    liabilities: buildSummarySection("liabilities", "Liabilities", "liability", rows),
+    assets: buildSummarySection("assets", "Assets", "asset", rows, layout),
+    liabilities: buildSummarySection("liabilities", "Liabilities", "liability", rows, layout),
     equity,
     income,
     costOfSales,

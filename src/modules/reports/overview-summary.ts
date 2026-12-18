@@ -1,10 +1,13 @@
 /**
  * The Overview's financial summary (balance sheet and profit and loss side by
- * side, as Manager's Summary): which accounts it lists, how they are grouped,
- * and where each amount drills down to. Pure, so the rules are unit-tested;
- * `getOverviewSummary` in report-service.ts feeds it the ledger figures.
+ * side, as Manager's Summary): which accounts it lists, how they are grouped
+ * (the chart's groups) and where each amount drills down to. Pure, so the
+ * rules are unit-tested; `getOverviewSummary` in report-service.ts feeds it the
+ * ledger figures.
  */
 import { addMinor } from "@/modules/accounting/calculations/money";
+import { arrangeByGroups, sectionOfAccount, type AccountSection } from "@/modules/accounting/chart-layout";
+import { reportMembership, type ReportLayout } from "./report-groups";
 
 export type SummaryAccountType = "asset" | "liability" | "equity" | "income" | "expense";
 
@@ -19,7 +22,14 @@ export type SummaryLink =
   | { kind: "balance_sheet" };
 
 export type SummaryLine = { key: string; name: string; amountMinor: number; link: SummaryLink };
-export type SummaryGroup = { key: string; label: string; totalMinor: number; lines: SummaryLine[] };
+export type SummaryGroup = {
+  key: string;
+  label: string;
+  totalMinor: number;
+  lines: SummaryLine[];
+  /** A line of its own (Retained earnings): never under a sub-heading, and not counted as one of the section's groups. */
+  standalone?: boolean;
+};
 export type SummarySection = { key: string; label: string; totalMinor: number; groups: SummaryGroup[] };
 
 export type OverviewSummary = {
@@ -70,31 +80,6 @@ export function isSummaryAccountVisible(account: SummaryAccountVisibility): bool
   return true;
 }
 
-/** Sub-headings inside each section, in display order. Bank and cash share one. */
-const GROUPS: Record<SummaryAccountType, Array<{ key: string; label: string; subtypes: string[] }>> = {
-  asset: [
-    { key: "bank_cash", label: "Bank & cash", subtypes: ["bank", "cash"] },
-    { key: "accounts_receivable", label: "Accounts receivable", subtypes: ["accounts_receivable"] },
-    { key: "current_asset", label: "Current assets", subtypes: ["current_asset"] },
-    { key: "fixed_asset", label: "Fixed assets", subtypes: ["fixed_asset"] },
-  ],
-  liability: [
-    { key: "accounts_payable", label: "Accounts payable", subtypes: ["accounts_payable"] },
-    { key: "tax_payable", label: "Tax payable", subtypes: ["tax_payable"] },
-    { key: "current_liability", label: "Current liabilities", subtypes: ["current_liability"] },
-  ],
-  equity: [{ key: "equity", label: "Equity", subtypes: ["equity"] }],
-  income: [
-    { key: "sales", label: "Sales", subtypes: ["sales"] },
-    { key: "other_income", label: "Other income", subtypes: ["other_income"] },
-  ],
-  expense: [
-    { key: "cost_of_sales", label: "Cost of sales", subtypes: ["cost_of_sales"] },
-    { key: "operating_expense", label: "Operating expenses", subtypes: ["operating_expense"] },
-    { key: "other_expense", label: "Other expenses", subtypes: ["other_expense"] },
-  ],
-};
-
 export type SummaryRow = {
   key: string;
   name: string;
@@ -105,26 +90,34 @@ export type SummaryRow = {
 };
 
 
-/** Groups the rows of one account type into a section, accounts sorted by name. */
-export function buildSummarySection(key: string, label: string, type: SummaryAccountType, rows: SummaryRow[]): SummarySection {
-  const ofType = rows.filter((row) => row.type === type);
-  const known = new Set(GROUPS[type].flatMap((group) => group.subtypes));
-  // An account with a subtype outside the list (older data) still counts, under "Other".
-  const definitions = [...GROUPS[type], { key: `other_${type}`, label: "Other", subtypes: [] as string[] }];
-  const groups: SummaryGroup[] = [];
-  for (const group of definitions) {
-    const lines = ofType
-      .filter((row) => (group.subtypes.length ? group.subtypes.includes(row.subtype) : !known.has(row.subtype)))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    if (!lines.length) continue;
-    groups.push({
-      key: group.key,
-      label: group.label,
-      totalMinor: addMinor(lines.map((line) => line.amountMinor)),
-      lines: lines.map(({ key: lineKey, name, amountMinor, link }) => ({ key: lineKey, name, amountMinor, link })),
-    });
-  }
+/**
+ * The rows of one section of the chart (sectionOfAccount: cost of sales apart
+ * from other expenses) under the chart's groups, in the chart's order. Rows
+ * with no group, or one that is gone, are listed under "Other"; groups with
+ * nothing to list are left out.
+ */
+export function buildSummarySection(key: string, label: string, section: AccountSection, rows: SummaryRow[], layout: ReportLayout): SummarySection {
+  const ofSection = rows.filter((row) => sectionOfAccount(row) === section).map((row) => ({ ...row, id: row.key }));
+  const groups: SummaryGroup[] = arrangeByGroups(ofSection, layout.groups, reportMembership(layout.membership), { includeEmpty: false })
+    .map((group) => ({
+      key: group.id ?? `other_${section}`,
+      label: group.name,
+      totalMinor: addMinor(group.rows.map((line) => line.amountMinor)),
+      lines: group.rows.map(({ key: lineKey, name, amountMinor, link }) => ({ key: lineKey, name, amountMinor, link })),
+    }));
   return { key, label, totalMinor: addMinor(groups.map((group) => group.totalMinor)), groups };
+}
+
+/**
+ * A line closing a section on its own, after its groups (Retained earnings at
+ * the end of Equity).
+ */
+export function appendSummaryLine(section: SummarySection, line: SummaryLine): SummarySection {
+  return {
+    ...section,
+    totalMinor: addMinor([section.totalMinor, line.amountMinor]),
+    groups: [...section.groups, { key: line.key, label: line.name, totalMinor: line.amountMinor, lines: [line], standalone: true }],
+  };
 }
 
 /** Where a summary amount opens, for the period the Overview shows. */
