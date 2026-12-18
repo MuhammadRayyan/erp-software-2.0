@@ -259,9 +259,6 @@ function ActiveBusinessLabel({
 
   return (
     <div className="px-2 py-1" aria-label={`Active business: ${business.name}`}>
-      <p className="truncate text-[10px] font-semibold tracking-[0.11em] text-muted-foreground uppercase">
-        Active business
-      </p>
       <p className="truncate text-xs font-semibold text-foreground">{business.name}</p>
     </div>
   );

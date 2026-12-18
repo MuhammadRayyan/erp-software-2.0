@@ -86,3 +86,27 @@ test("the VAT date follows the invoice date when none is given", () => {
   invoices.savePurchaseInvoice(businessId, userId, { supplierId, supplierInvoiceNumber: "TAXDATE-1", invoiceDate: "2026-11-25", dueDate: "2026-12-20", currencyCode: "AED", taxDate: "", lines: [billLine] } as never, "draft", invoiceId);
   assert.equal(invoices.getPurchaseInvoice(businessId, userId, invoiceId)!.invoice.taxDate, "2026-11-25", "moving the invoice date moves the VAT date");
 });
+
+test("the purchase quote's Invoices list every live bill made through its orders, with the order", () => {
+  const quoteId = quotes.savePurchaseQuote(businessId, userId, { supplierId, date: today, lines: [line] } as never, "issue");
+  const orderA = orders.savePurchaseOrder(businessId, userId, { supplierId, date: today, purchaseQuoteId: quoteId, lines: [line] } as never, "issue");
+  const orderB = orders.savePurchaseOrder(businessId, userId, { supplierId, date: today, purchaseQuoteId: quoteId, lines: [line] } as never, "issue");
+  const bill = (orderId: string, number: string) => invoices.savePurchaseInvoice(businessId, userId, {
+    supplierId, supplierInvoiceNumber: number, invoiceDate: today, dueDate: today, currencyCode: "AED", purchaseOrderId: orderId, lines: [billLine],
+  } as never, "post");
+  const billA = bill(orderA, "PQI-A");
+  const billB = bill(orderB, "PQI-B");
+  const voided = bill(orderB, "PQI-VOID");
+  invoices.voidPurchaseInvoice(businessId, userId, voided);
+  // A bill of an unrelated order stays out.
+  const elsewhere = orders.savePurchaseOrder(businessId, userId, { supplierId, date: today, lines: [line] } as never, "issue");
+  bill(elsewhere, "PQI-OTHER");
+
+  const rows = quotes.listPurchaseQuoteInvoices(businessId, userId, quoteId);
+  assert.deepEqual(rows.map((row) => row.id).sort(), [billA, billB].sort(), "live bills through the quote's orders only");
+  const orderNumber = (id: string) => orders.getPurchaseOrder(businessId, userId, id)!.order.orderNumber;
+  assert.deepEqual(rows.map((row) => [row.id, row.order_id, row.order_number]).sort(), [[billA, orderA, orderNumber(orderA)], [billB, orderB, orderNumber(orderB)]].sort());
+  assert.deepEqual(rows.map((row) => row.supplier_invoice_number).sort(), ["PQI-A", "PQI-B"]);
+  // The order page's list is the same rows for that order.
+  assert.deepEqual(orders.getPurchaseOrder(businessId, userId, orderA)!.relatedInvoices.map((row) => row.id), [billA]);
+});

@@ -22,6 +22,7 @@ import { OlderRevisionBanner } from "@/components/documents/older-revision-banne
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
+import { RelatedPurchaseInvoices } from "@/components/documents/related-purchase-invoices";
 import { listPurchaseProformasFor } from "@/modules/purchase-proformas/proforma-service";
 import { InvoicingOverview } from "@/components/documents/invoicing-overview";
 
@@ -201,25 +202,7 @@ export default async function PurchaseOrderViewPage({
               <InvoicingOverview currencyCode={currency} minorUnit={record.currencyMinorUnit} amounts={invoicing.amounts} payments={payments} paymentLabels={{ received: "Paid", credited: "Debited" }} />
             </div>
           </DetailsSection>
-          <DetailsSection title="Related purchase invoices" hidden={!record.relatedInvoices.length}>
-            <DetailsTable className="data-table min-w-table-lg">
-              <thead><tr><th>Invoice</th><th>Supplier invoice no.</th><th>Date</th><th>Status</th><th>Payment</th><th className="text-right!">Excl. VAT</th><th className="text-right!">Total</th><th className="text-right!">Balance due</th></tr></thead>
-              <tbody>
-                {record.relatedInvoices.map((invoice) => (
-                  <tr key={invoice.id}>
-                    <td><Link href={`/b/${businessId}/purchases/invoices/${invoice.id}`} className="tabular font-medium text-primary hover:underline">{invoice.internal_number}</Link></td>
-                    <td className="tabular">{invoice.supplier_invoice_number}</td>
-                    <td>{formatDate(invoice.invoice_date)}</td>
-                    <td><StatusBadge status={invoice.document_status} /></td>
-                    <td>{invoice.payment_status ? <StatusBadge status={invoice.payment_status} /> : "—"}</td>
-                    <td className="money text-right">{formatMoney(invoice.subtotal_minor, invoice.currency_code)}</td>
-                    <td className="money text-right">{formatMoney(invoice.total_minor, invoice.currency_code)}</td>
-                    <td className="money text-right">{invoice.balance_minor === null ? "—" : formatMoney(invoice.balance_minor, invoice.currency_code)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </DetailsTable>
-          </DetailsSection>
+          <RelatedPurchaseInvoices businessId={businessId} rows={record.relatedInvoices} />
           <LinkedProformas businessId={businessId} side="purchases" rows={proformas} />
         </DocumentDetails>
       </DocumentViewLayout>

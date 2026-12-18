@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
-import { getPurchaseQuote, listPurchaseQuoteRevisions } from "@/modules/purchase-quotes/purchase-quote-service";
+import { getPurchaseQuote, listPurchaseQuoteInvoices, listPurchaseQuoteRevisions } from "@/modules/purchase-quotes/purchase-quote-service";
 import { StatusBadge } from "@/components/status-badge";
 import { PurchaseQuoteViewActions } from "@/modules/purchase-quotes/purchase-quote-view-actions";
 import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
@@ -19,6 +19,7 @@ import { DONE_INVOICE_STATUSES, DONE_ORDER_STATUSES, linkedDocumentsFlowStep } f
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
+import { RelatedPurchaseInvoices } from "@/components/documents/related-purchase-invoices";
 import { LinkedOrders } from "@/components/documents/linked-orders";
 import { listPurchaseProformasFor } from "@/modules/purchase-proformas/proforma-service";
 
@@ -149,6 +150,7 @@ export default async function PurchaseQuoteViewPage({
       >
         <DocumentDetails flow={flowSteps}>
           <LinkedOrders businessId={businessId} side="purchases" rows={record.linkedOrders} />
+          <RelatedPurchaseInvoices businessId={businessId} rows={listPurchaseQuoteInvoices(businessId, user.id, quoteId)} showOrder />
           <LinkedProformas businessId={businessId} side="purchases" rows={proformas} />
         </DocumentDetails>
       </DocumentViewLayout>

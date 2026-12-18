@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
 import { requireModule } from "@/core/permissions/require-module";
 import { formatDate, formatMoney } from "@/core/format";
-import { getSalesQuote, listSalesQuoteRevisions } from "@/modules/sales-quotes/quote-service";
+import { getSalesQuote, listSalesQuoteInvoices, listSalesQuoteRevisions } from "@/modules/sales-quotes/quote-service";
 import { StatusBadge } from "@/components/status-badge";
 import { SalesQuoteViewActions } from "@/modules/sales-quotes/quote-view-actions";
 import { DocumentRevisionSwitcher } from "@/components/documents/document-revision-switcher";
@@ -135,7 +135,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
       >
         <DocumentDetails flow={flowSteps}>
           <LinkedOrders businessId={businessId} side="sales" rows={record.linkedOrders.map((order) => ({ ...order, status: order.document_status }))} />
-          <RelatedSalesInvoices businessId={businessId} rows={record.directInvoices} />
+          <RelatedSalesInvoices businessId={businessId} rows={listSalesQuoteInvoices(businessId, user.id, quoteId)} showOrder />
           <LinkedProformas businessId={businessId} side="sales" rows={proformas} />
         </DocumentDetails>
       </DocumentViewLayout>

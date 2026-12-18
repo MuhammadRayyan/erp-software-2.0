@@ -8,20 +8,26 @@ import { derivePaymentStatus, type DocumentStatus } from "./invoice-service";
  * a quote, with what is paid, credited and still due: the "Related invoices"
  * table on the order and quote pages.
  */
-export function listRelatedSalesInvoices(sqlite: Database.Database, link: { orderId: string } | { directFromQuoteId: string }) {
+export function listRelatedSalesInvoices(sqlite: Database.Database, link: { orderId: string } | { directFromQuoteId: string } | { quoteId: string }) {
   // An invoice made from an order also carries the order's quote: "direct from the quote" means without an order.
-  const [where, id] = "orderId" in link ? ["si.sales_order_id = ?", link.orderId] : ["si.quote_id = ? AND si.sales_order_id IS NULL", link.directFromQuoteId];
+  // `quoteId`: every invoice of the quote, made from it directly or through one of its live orders.
+  const [where, params] = "orderId" in link
+    ? ["si.sales_order_id = ?", [link.orderId]]
+    : "directFromQuoteId" in link
+      ? ["si.quote_id = ? AND si.sales_order_id IS NULL", [link.directFromQuoteId]]
+      : ["(si.quote_id = ? OR si.sales_order_id IN (SELECT id FROM sales_orders WHERE sales_quote_id = ? AND document_status NOT IN ('cancelled', 'superseded')))", [link.quoteId, link.quoteId]];
   const rows = sqlite.prepare(`SELECT si.id, si.invoice_number, si.invoice_date, si.due_date, si.document_status,
-      si.subtotal_minor, si.total_minor, si.currency_code,
+      si.subtotal_minor, si.total_minor, si.currency_code, si.sales_order_id AS order_id,
+      (SELECT so.order_number FROM sales_orders so WHERE so.id = si.sales_order_id) AS order_number,
       COALESCE((SELECT SUM(ra.amount_minor) FROM receipt_allocations ra
         INNER JOIN receipts r ON r.id = ra.receipt_id AND r.document_status = 'posted' WHERE ra.sales_invoice_id = si.id), 0) AS paid_minor,
       COALESCE((SELECT SUM(a.amount_minor) FROM sales_credit_note_allocations a
         INNER JOIN sales_credit_notes cn ON cn.id = a.credit_note_id AND cn.document_status = 'posted' WHERE a.sales_invoice_id = si.id), 0) AS credited_minor,
       COALESCE((SELECT SUM(cn.total_minor) FROM sales_credit_notes cn WHERE cn.source_invoice_id = si.id AND cn.document_status = 'posted'), 0) AS credit_noted_minor
     FROM sales_invoices si WHERE ${where} AND si.document_status <> 'void'
-    ORDER BY si.invoice_date, si.created_at`).all(id) as {
+    ORDER BY si.invoice_date, si.created_at`).all(...params) as {
       id: string; invoice_number: string; invoice_date: string; due_date: string; document_status: DocumentStatus;
-      subtotal_minor: number; total_minor: number; currency_code: string; paid_minor: number; credited_minor: number; credit_noted_minor: number;
+      subtotal_minor: number; total_minor: number; currency_code: string; order_id: string | null; order_number: string | null; paid_minor: number; credited_minor: number; credit_noted_minor: number;
     }[];
   return rows.map((invoice) => ({
     ...invoice,

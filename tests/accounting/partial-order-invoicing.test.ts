@@ -532,6 +532,15 @@ test("the quote page lists its orders with their invoicing, and invoices made st
   );
   assert.ok(record.linkedInvoices.some((i) => i.id === direct) && record.linkedInvoices.length === record.directInvoices.length + 2, "the flow strip still counts every invoice (direct and through orders)");
 
+  // The quote page's "Invoices": every live invoice, direct or through an order, with that order's number.
+  const all = quotes.listSalesQuoteInvoices(businessId, userId, quoteId);
+  assert.deepEqual(new Set(all.map((i) => i.id)), new Set(record.linkedInvoices.map((i) => i.id)), "the same invoices as the flow strip");
+  assert.ok(!all.some((i) => i.id === directVoid), "not the void one");
+  const phase1Invoice = all.find((i) => i.order_id === phase1)!;
+  assert.equal(phase1Invoice.order_number, order(phase1).order.orderNumber, "an order's invoice names its order");
+  assert.ok(all.filter((i) => [direct, directDraft, directCredited].includes(i.id)).every((i) => i.order_id === null && i.order_number === null), "direct invoices have no order");
+  assert.deepEqual(quotes.listSalesQuoteInvoices(businessId, userId, "no-such-quote"), []);
+
   // A quote with no orders and no direct invoices has neither.
   const bare = quotes.saveSalesQuote(businessId, userId, { customerId, date: today, lines: [orderLine({ description: "Bare", quantity: "1", unitPrice: "1" })] } as never, "issue");
   assert.deepEqual([quotes.getSalesQuote(businessId, userId, bare)!.linkedOrders, quotes.getSalesQuote(businessId, userId, bare)!.directInvoices], [[], []]);

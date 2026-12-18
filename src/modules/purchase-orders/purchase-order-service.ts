@@ -1,6 +1,6 @@
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
 import { asc, eq } from "drizzle-orm";
-import { derivePurchasePaymentStatus, type PurchaseInvoiceStatus } from "@/modules/purchase-invoices/purchase-invoice-service";
+import { listRelatedPurchaseInvoices } from "@/modules/purchase-invoices/related-invoices";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { purchaseOrderLines, purchaseOrders, suppliers } from "@/core/db/business-schema";
@@ -177,24 +177,7 @@ export function getPurchaseOrder(businessId: string, userId: string, orderId: st
   const lines = context.db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.purchaseOrderId, orderId)).orderBy(asc(purchaseOrderLines.position)).all();
   const lookups = loadLineLookups(context.sqlite);
   // The order's bills: what each came to, what was paid and debited, and what is still owed.
-  const relatedInvoices = (context.sqlite.prepare(`SELECT pi.id, pi.internal_number, pi.supplier_invoice_number, pi.invoice_date, pi.due_date, pi.document_status,
-      pi.subtotal_minor, pi.total_minor, pi.currency_code,
-      COALESCE((SELECT SUM(spa.amount_minor) FROM supplier_payment_allocations spa
-        INNER JOIN supplier_payments sp ON sp.id = spa.payment_id AND sp.document_status = 'posted' WHERE spa.purchase_invoice_id = pi.id), 0) AS paid_minor,
-      COALESCE((SELECT SUM(a.amount_minor) FROM debit_note_allocations a
-        INNER JOIN debit_notes dn ON dn.id = a.debit_note_id AND dn.document_status = 'posted' WHERE a.purchase_invoice_id = pi.id), 0) AS debited_minor,
-      COALESCE((SELECT SUM(dn.total_minor) FROM debit_notes dn WHERE dn.purchase_invoice_id = pi.id AND dn.document_status = 'posted'), 0) AS debit_noted_minor
-    FROM purchase_invoices pi WHERE pi.purchase_order_id = ? AND pi.document_status <> 'void'
-    ORDER BY pi.invoice_date, pi.created_at`).all(orderId) as {
-      id: string; internal_number: string; supplier_invoice_number: string; invoice_date: string; due_date: string; document_status: string;
-      subtotal_minor: number; total_minor: number; currency_code: string; paid_minor: number; debited_minor: number; debit_noted_minor: number;
-    }[]).map((bill) => ({
-      ...bill,
-      balance_minor: bill.document_status === "posted" ? Math.max(0, bill.total_minor - bill.paid_minor - bill.debited_minor) : null,
-      // Cancelled by debit notes for its full amount: it no longer counts towards the order (as in order-invoicing).
-      payment_status: bill.document_status === "posted" && bill.total_minor > 0 && bill.debit_noted_minor >= bill.total_minor ? "debited"
-        : derivePurchasePaymentStatus(bill.document_status as PurchaseInvoiceStatus, bill.total_minor, bill.paid_minor + bill.debited_minor, bill.due_date, bill.paid_minor),
-    }));
+  const relatedInvoices = listRelatedPurchaseInvoices(context.sqlite, { orderId });
   // Received: posted goods receipts made from the order or its bills (one rule with sales orders).
   const fulfilment = getOrderFulfilment(context.sqlite, PURCHASE_FULFILMENT, orderId);
   const linkedQuote = header.order.purchaseQuoteId

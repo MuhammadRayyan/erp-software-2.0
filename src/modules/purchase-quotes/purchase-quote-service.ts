@@ -1,3 +1,4 @@
+import { listRelatedPurchaseInvoices } from "@/modules/purchase-invoices/related-invoices";
 import { asc, eq } from "drizzle-orm";
 import { getBusinessDb } from "@/core/db/business";
 import { purchaseQuoteLines, purchaseQuotes, suppliers } from "@/core/db/business-schema";
@@ -87,6 +88,11 @@ export function listPurchaseQuotes(
       order_count: number; project_id: string | null; project_ids: string | null;
     }[];
   return withProjectNames(sqlite, rows);
+}
+
+/** Every bill of the quote, made through one of its orders, with that order (the purchase quote page's "Invoices"). */
+export function listPurchaseQuoteInvoices(businessId: string, userId: string, quoteId: string) {
+  return listRelatedPurchaseInvoices(getBusinessDb(businessId, userId).sqlite, { quoteId });
 }
 
 export function getPurchaseQuote(businessId: string, userId: string, quoteId: string) {
