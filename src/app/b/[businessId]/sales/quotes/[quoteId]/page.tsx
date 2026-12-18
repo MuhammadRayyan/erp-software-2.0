@@ -13,7 +13,7 @@ import { toRevisionItems } from "@/components/documents/revision-items";
 import { buildDocumentEmailContext, buildDocumentEmailDefaults } from "@/modules/email/email-defaults";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DocumentDetails } from "@/components/documents/document-details";
-import { DONE_INVOICE_STATUSES, DONE_ORDER_STATUSES, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
+import { DONE_INVOICE_STATUSES, DONE_ORDER_STATUSES, linkedDocumentsFlowStep, proformaFlowStep, withStepBefore } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
@@ -133,7 +133,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
         documentNumber={quote.quoteNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "sales_quote", quoteId)}
       >
-        <DocumentDetails flow={flowSteps}>
+        <DocumentDetails flow={withStepBefore(flowSteps, "invoice", proformaFlowStep(proformas, "sales", businessId, formatMoney))}>
           <LinkedOrders businessId={businessId} side="sales" rows={record.linkedOrders.map((order) => ({ ...order, status: order.document_status }))} />
           <RelatedSalesInvoices businessId={businessId} rows={record.directInvoices} />
           <LinkedProformas businessId={businessId} side="sales" rows={proformas} />

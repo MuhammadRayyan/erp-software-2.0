@@ -68,7 +68,7 @@ function DeleteBusinessConfirm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
-  async function confirm() {
+  async function confirmDelete() {
     if (pending) return;
     setPending(true);
     setError("");
@@ -98,7 +98,7 @@ function DeleteBusinessConfirm({
       tone="danger"
       pending={pending}
       error={error}
-      onConfirm={confirm}
+      onConfirm={confirmDelete}
     />
   );
 }

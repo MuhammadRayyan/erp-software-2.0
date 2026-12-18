@@ -15,7 +15,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DocumentDetails } from "@/components/documents/document-details";
-import { DONE_INVOICE_STATUSES, DONE_ORDER_STATUSES, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
+import { DONE_INVOICE_STATUSES, DONE_ORDER_STATUSES, linkedDocumentsFlowStep, proformaFlowStep, withStepBefore } from "@/components/documents/flow-steps";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
 import { DocumentViewLayout } from "@/modules/document-templates/components/document-view-layout";
 import { LinkedProformas } from "@/modules/proformas/linked-proformas";
@@ -147,7 +147,7 @@ export default async function PurchaseQuoteViewPage({
         documentNumber={quote.quoteNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_quote", quoteId)}
       >
-        <DocumentDetails flow={flowSteps}>
+        <DocumentDetails flow={withStepBefore(flowSteps, "invoice", proformaFlowStep(proformas, "purchases", businessId, formatMoney))}>
           <LinkedOrders businessId={businessId} side="purchases" rows={record.linkedOrders} />
           <LinkedProformas businessId={businessId} side="purchases" rows={proformas} />
         </DocumentDetails>

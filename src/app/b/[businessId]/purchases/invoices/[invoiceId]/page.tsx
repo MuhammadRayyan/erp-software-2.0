@@ -17,7 +17,7 @@ import { DocumentApprovalBanner } from "@/components/approvals/document-approval
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DocumentDetails } from "@/components/documents/document-details";
 import { RelatedDocuments } from "@/components/documents/related-documents";
-import { settlementFlowStep } from "@/components/documents/flow-steps";
+import { proformaFlowStep, settlementFlowStep, withStepBefore } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { listPartyCredits } from "@/modules/settlement/party-credit-service";
 import { PartyCreditBanner } from "@/modules/settlement/party-credit-banner";
@@ -198,7 +198,7 @@ export default async function PurchaseInvoiceViewPage({
         documentNumber={invoice.internalNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_invoice", invoiceId)}
       >
-        <DocumentDetails flow={flowSteps}>
+        <DocumentDetails flow={withStepBefore(flowSteps, "invoice", proformaFlowStep(proformas, "purchases", businessId, formatMoney))}>
           <PostingHistory businessId={businessId} journals={record.amendmentJournals} linkJournals={canViewAccounting} />
           <RelatedDocuments
             title="Debit notes"

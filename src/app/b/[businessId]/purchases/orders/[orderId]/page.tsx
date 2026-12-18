@@ -16,7 +16,7 @@ import { DocumentRevisionSwitcher } from "@/components/documents/document-revisi
 import { toRevisionItems } from "@/components/documents/revision-items";
 import type { FlowStep } from "@/components/documents/document-flow-stepper";
 import { DetailsSection, DetailsTable, DocumentDetails } from "@/components/documents/document-details";
-import { DONE_INVOICE_STATUSES, fulfillmentFlowStep, linkedDocumentsFlowStep } from "@/components/documents/flow-steps";
+import { DONE_INVOICE_STATUSES, fulfillmentFlowStep, linkedDocumentsFlowStep, proformaFlowStep, withStepBefore } from "@/components/documents/flow-steps";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { OlderRevisionBanner } from "@/components/documents/older-revision-banner";
 import { getDocumentViewData } from "@/modules/document-templates/document-data-extractor";
@@ -177,7 +177,7 @@ export default async function PurchaseOrderViewPage({
         documentNumber={order.orderNumber}
         extraTabs={attachmentsTab(businessId, user.id, access, "purchase_order", orderId)}
       >
-        <DocumentDetails flow={flowSteps}>
+        <DocumentDetails flow={withStepBefore(flowSteps, "invoice", proformaFlowStep(proformas, "purchases", businessId, formatMoney))}>
           <DetailsSection title="Receiving" hidden={!stockLines.length}>
             <DetailsTable>
               <thead><tr><th>Item / description</th><th className="text-right!">Ordered</th><th className="text-right!">Received</th><th className="text-right!">To receive</th></tr></thead>
