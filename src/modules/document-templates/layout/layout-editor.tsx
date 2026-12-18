@@ -4,7 +4,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { ActionBar, AutoField, FieldLabel, Puck, createUsePuck, type Config, type Data, type Field, type Fields, type UiState } from "@puckeditor/core";
 import "@puckeditor/core/no-external.css";
-import { COLUMN_SLOTS, LAYOUT_BLOCKS, ROW_TYPES, columnWidths, layoutCss, renderBlockHtml, type LayoutContext, type LayoutData, type LayoutItem } from "./layout-html";
+import {
+  COLUMN_SLOTS,
+  LAYOUT_BLOCKS,
+  ROW_TYPES,
+  SPACER_HEIGHT_MAX,
+  columnWidths,
+  layoutCss,
+  renderBlockHtml,
+  spaceAboveOf,
+  spacerHeightPt,
+  type LayoutContext,
+  type LayoutData,
+  type LayoutItem,
+} from "./layout-html";
+import { SECTION_GAP_DEFAULT, SECTION_GAP_MAX, SPACE_ABOVE_MAX, sectionGapShown } from "./spacing";
 import {
   PART_DEFAULTS,
   PART_LABELS,
@@ -68,6 +82,48 @@ const colorField = (label: string, reset = "", defaultLabel = "Main colour"): Fi
     );
   },
 });
+
+/** A number of points on a slider; `shown` is what it reads while unset, and choosing `unset` stores nothing (prints as before). */
+function PointsSlider({ id, label, value, max, unset, onChange }: { id?: string; label: string; value: number; max: number; unset: number; onChange: (value: number | undefined) => void }) {
+  return (
+    <FieldLabel label={label} el="div">
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <input id={id} type="range" min={0} max={max} value={value} aria-label={label} onChange={(event) => {
+          const next = Number(event.target.value);
+          onChange(next === unset ? undefined : next);
+        }} style={{ flex: 1, accentColor: "#356fd0" }} />
+        <span style={{ minWidth: 44, textAlign: "right", fontSize: 12, color: "#6b7280", fontVariantNumeric: "tabular-nums" }}>{value} pt</span>
+      </div>
+    </FieldLabel>
+  );
+}
+
+/** The space above any block, part or row (pt; layout/spacing.ts). */
+const spaceAboveField: Field = {
+  type: "custom",
+  label: "Space above (pt)",
+  render: ({ value, onChange, id }) => <PointsSlider id={id} label="Space above (pt)" value={spaceAboveOf({ spaceAbove: value })} max={SPACE_ABOVE_MAX} unset={0} onChange={onChange} />,
+};
+
+/** The space between a Sections or Terms block's (or part's) sections. */
+const betweenField: Field = {
+  type: "custom",
+  label: "Between sections (pt)",
+  render: ({ value, onChange, id }) => <PointsSlider id={id} label="Between sections (pt)" value={sectionGapShown({ sectionGap: value })} max={SECTION_GAP_MAX} unset={SECTION_GAP_DEFAULT} onChange={onChange} />,
+};
+
+/** A Spacer's space: its own height, reading as its size's until moved. */
+function SpacerHeight({ id, value, onChange }: { id?: string; value: unknown; onChange: (value: number | undefined) => void }) {
+  const selected = usePuck((s) => s.selectedItem) as LayoutItem | null;
+  return <PointsSlider id={id} label="Space (pt)" value={spacerHeightPt({ size: selected?.props?.size, height: value })} max={SPACER_HEIGHT_MAX} unset={-1} onChange={onChange} />;
+}
+const spacerHeightField: Field = { type: "custom", label: "Space (pt)", render: ({ value, onChange, id }) => <SpacerHeight id={id} value={value} onChange={onChange} /> };
+
+/** The space above an item, drawn over it on the canvas (the PDF prints it as a margin). */
+function SpaceAbove({ props }: { props: Record<string, unknown> }) {
+  const space = spaceAboveOf(props);
+  return space ? <div aria-hidden style={{ height: `${space}pt` }} /> : null;
+}
 
 /** A block or part option as a Puck field (the same choices as the Simple panel). */
 function puckField(spec: BlockFieldSpec): Field {
@@ -158,7 +214,7 @@ const NOT_IN_SLOTS = [...ROW_TYPES, ...PART_TYPES];
 /** One Puck component per option part: its options as fields, drawn by expanding into its block. */
 function optionPartComponent(type: PartType): Config["components"][string] {
   const { fields, resolve } = specFields(PART_FIELDS[type], type);
-  const all: Fields = { hidden: onPageField, ...fields };
+  const all: Fields = { hidden: onPageField, ...fields, spaceAbove: spaceAboveField, ...(type === "SectionsPart" || type === "TermsPart" ? { sectionGap: betweenField } : {}) };
   return {
     label: PART_LABELS[type],
     fields: all,
@@ -171,7 +227,12 @@ function optionPartComponent(type: PartType): Config["components"][string] {
       const item: LayoutItem = { type, props: props as LayoutItem["props"] };
       // Hidden parts stay in the editor as a faint strip, so they can be found and shown again.
       if (props.hidden === true) return <div style={hiddenStrip}>Hidden: {itemLabel(item)}</div>;
-      return <div dangerouslySetInnerHTML={{ __html: expandItemOnPage(item, page).map((block) => renderBlockHtml(block, layout)).join("") }} />;
+      return (
+        <div>
+          <SpaceAbove props={props} />
+          <div dangerouslySetInnerHTML={{ __html: expandItemOnPage(item, page).map((block) => renderBlockHtml(block, layout)).join("") }} />
+        </div>
+      );
     },
   };
 }
@@ -254,6 +315,7 @@ function ZonePartView({ type, id, slots, metadata }: { type: ZonePartType; id: s
       ));
   return (
     <div>
+      <SpaceAbove props={item.props} />
       {type === "FooterPart" ? stacked(["above"]) : null}
       <div style={{ display: "grid", gridTemplateColumns: columns.map(track).join(" "), columnGap: 12, alignItems: align, marginBottom: 4 }}>
         {columns.map((name) => (
@@ -276,6 +338,7 @@ function zonePartComponent(type: ZonePartType): Config["components"][string] {
     arrangement: { type: "custom", label: "Arrangement", render: () => <ArrangementField type={type} /> },
     ...Object.fromEntries(PART_SLOTS[type].map((zone) => [zone, { type: "slot", label: ZONE_LABELS[zone], disallow: NOT_IN_SLOTS } as Field])),
     ...fields,
+    spaceAbove: spaceAboveField,
   };
   return {
     label: PART_LABELS[type],
@@ -295,7 +358,9 @@ function buildConfig(): Config {
     const render = LAYOUT_BLOCKS[type];
     const { fields: own, resolve } = specFields(spec.fields);
     // Show or hide on the page: a block hidden in Simple (None, a switched-off element) can be shown again here.
-    const fields: Fields = { hidden: onPageField, ...own };
+    // A Spacer's space is a slider (its size still prints until it is moved).
+    const ownFields = type === "Spacer" ? { height: spacerHeightField, ...Object.fromEntries(Object.entries(own).filter(([key]) => key !== "size")) } : own;
+    const fields: Fields = { hidden: onPageField, ...ownFields, ...(type === "Sections" || type === "Terms" ? { sectionGap: betweenField } : {}), spaceAbove: spaceAboveField };
     components[type] = {
       label: spec.label,
       fields,
@@ -309,7 +374,12 @@ function buildConfig(): Config {
         const item = type === "LineItems" || type === "Totals" ? settleTotals({ type, props: props as LayoutItem["props"] }, pagePlan(page)) : null;
         // Totals print once: a second totals block does not print.
         if (item && item.props.hidden === true) return <div style={hiddenStrip}>Hidden: {spec.label}</div>;
-        return <div className="l-block" dangerouslySetInnerHTML={{ __html: render(item ? item.props : (props as Record<string, unknown>), layout) }} />;
+        return (
+          <>
+            <SpaceAbove props={props as Record<string, unknown>} />
+            <div className="l-block" dangerouslySetInnerHTML={{ __html: render(item ? item.props : (props as Record<string, unknown>), layout) }} />
+          </>
+        );
       },
     };
   }
@@ -330,6 +400,7 @@ function buildConfig(): Config {
         ],
       },
       gap: { type: "radio", label: "Gap", options: [{ label: "None", value: "none" }, { label: "Medium", value: "medium" }, { label: "Large", value: "large" }] },
+      spaceAbove: spaceAboveField,
       verticalAlign: { type: "radio", label: "Line up", options: [{ label: "Top", value: "top" }, { label: "Middle", value: "center" }, { label: "Bottom", value: "bottom" }] },
       column1: { type: "slot", label: "Left", disallow: NOT_IN_SLOTS },
       column2: { type: "slot", label: "Middle", disallow: NOT_IN_SLOTS },
@@ -342,11 +413,14 @@ function buildConfig(): Config {
       const gap = props.gap === "none" ? 0 : props.gap === "large" ? 24 : 12;
       const align = props.verticalAlign === "center" ? "center" : props.verticalAlign === "bottom" ? "end" : "start";
       return (
-        <div style={{ display: "grid", gridTemplateColumns: widths.map((w) => `minmax(0, ${w}fr)`).join(" "), columnGap: gap, alignItems: align, marginBottom: 4 }}>
-          {widths.map((_, i) => {
-            const Column = props[COLUMN_SLOTS[i]] as unknown as (p: { minEmptyHeight?: number }) => React.ReactNode;
-            return <Column key={COLUMN_SLOTS[i]} minEmptyHeight={48} />;
-          })}
+        <div>
+          <SpaceAbove props={props as Record<string, unknown>} />
+          <div style={{ display: "grid", gridTemplateColumns: widths.map((w) => `minmax(0, ${w}fr)`).join(" "), columnGap: gap, alignItems: align, marginBottom: 4 }}>
+            {widths.map((_, i) => {
+              const Column = props[COLUMN_SLOTS[i]] as unknown as (p: { minEmptyHeight?: number }) => React.ReactNode;
+              return <Column key={COLUMN_SLOTS[i]} minEmptyHeight={48} />;
+            })}
+          </div>
         </div>
       );
     },

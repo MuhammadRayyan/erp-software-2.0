@@ -13,7 +13,7 @@ import { BULLET_GLYPHS, bulletStyleOf, type RichBlock, type RichDoc, type RichIn
 import { resolveColumnWidths, tableTotalRow, type ContentSection, type DocumentTermsSection } from "@/modules/document-sections/sections";
 import type { TemplateSettings } from "../template-settings";
 import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
-import { HEX_COLOR } from "../template-settings";
+import { HEX_COLOR, ROW_PADDING_DEFAULT, ROW_PADDING_MAX } from "../template-settings";
 import { documentWatermark, watermarkOverlayHtml } from "../document-watermark";
 import { fontFaceCss, fontFamilyCss } from "./fonts";
 import { imageSize } from "./image-size";
@@ -406,28 +406,40 @@ function contentSectionHtml(section: ContentSection, props: Record<string, unkno
   return `${title}<table class="${tableClass(style.borders)}"><thead><tr>${head}</tr></thead><tbody>${body}${totalRow}</tbody></table>`;
 }
 
+/**
+ * The space a block puts between its sections (`sectionGap`, pt): each
+ * section but the last ends with it, so the space after the last stays the
+ * block's own. Unset: the stylesheet's (.l-section, 10px).
+ */
+function betweenSections(props: Record<string, unknown>, index: number, count: number) {
+  const gap = sectionGapOf(props);
+  return gap === null || index >= count - 1 ? "" : ` style="margin-bottom:${gap}pt"`;
+}
+
 const sections: BlockRenderer = (props, ctx) => {
   const placement = props.placement === "below" ? "below" : "above";
   const list = (ctx.data.contentSections ?? []).filter((section) => section.placement === placement);
   if (!list.length) return `<div class="l-empty">Sections ${placement} the lines (none on this document)</div>`;
   // data-section: lets checks (and the e2e suite) find a section by its title.
-  return list.map((section) => `<div class="l-section" data-section="${escapeHtml(section.title ?? "")}">${contentSectionHtml(section, props, ctx)}</div>`).join("");
+  return list
+    .map((section, index) => `<div class="l-section"${betweenSections(props, index, list.length)} data-section="${escapeHtml(section.title ?? "")}">${contentSectionHtml(section, props, ctx)}</div>`)
+    .join("");
 };
 
-function termsHtml(section: DocumentTermsSection, props: Record<string, unknown>) {
+function termsHtml(section: DocumentTermsSection, props: Record<string, unknown>, between = "") {
   const color = safeColor(props.headingColor, "#e5e7eb");
   const dark = color.toLowerCase() !== "#e5e7eb";
   const title = props.headingStyle === "plain"
     ? `<div class="l-heading">${escapeHtml(section.title)}</div>`
     : `<div class="l-bar" style="background:${color};color:${dark ? "#fff" : "#111827"}">${escapeHtml(section.title)}</div>`;
-  return `<div class="l-section">${section.title ? title : ""}${richDocHtml(section.body)}</div>`;
+  return `<div class="l-section"${between}>${section.title ? title : ""}${richDocHtml(section.body)}</div>`;
 }
 
 const terms: BlockRenderer = (props, ctx) => {
   const list = ctx.data.termsSections ?? [];
   const heading = str(props.title).trim();
   if (!list.length && !ctx.data.terms) return `<div class="l-empty">Terms and conditions (none on this document)</div>`;
-  const body = list.length ? list.map((section) => termsHtml(section, props)).join("") : `<div>${lines(ctx.data.terms)}</div>`;
+  const body = list.length ? list.map((section, index) => termsHtml(section, props, betweenSections(props, index, list.length))).join("") : `<div>${lines(ctx.data.terms)}</div>`;
   return `<div data-terms>${heading ? `<div class="l-terms-title">${escapeHtml(heading)}</div>` : ""}${body}</div>`;
 };
 
@@ -460,13 +472,25 @@ const signature: BlockRenderer = (props, ctx) => {
   return `<div style="text-align:${textAlign(props.align)}"><div style="height:56px">${image ? `<img src="${image}" alt="" style="max-height:56px">` : ""}</div><div style="display:inline-block;min-width:180px;border-top:1px solid #6b7280;padding-top:4px">${escapeHtml(label)}</div></div>`;
 };
 
+/** A Spacer's own height in pt (`height`, set on its slider), or null: its size (small, medium, large) decides. */
+export const spacerHeightOf = (props: Record<string, unknown>) => points(props.height, SPACER_HEIGHT_MAX);
+
+/** A Spacer's height in pt as its slider shows it: its own, else its size's (8, 16 or 32 px). */
+export function spacerHeightPt(props: Record<string, unknown> | undefined): number {
+  const own = spacerHeightOf(props ?? {});
+  if (own !== null) return own;
+  return props?.size === "small" ? 6 : props?.size === "large" ? 24 : 12;
+}
+
 const spacer: BlockRenderer = (props, ctx) => {
-  const height = props.size === "small" ? 8 : props.size === "large" ? 32 : 16;
-  if (!props.line) return `<div style="height:${height}px"></div>`;
+  const own = spacerHeightOf(props);
+  const unit = own === null ? "px" : "pt";
+  const height = own ?? (props.size === "small" ? 8 : props.size === "large" ? 32 : 16);
+  if (!props.line) return `<div style="height:${height}${unit}"></div>`;
   // The line: grey by default, or the template colour / a colour of its own (a band under the header).
   const color = props.lineColor === "accent" ? accent(ctx) : safeColor(props.lineColor, "#d1d5db");
   const thickness = Math.min(Math.max(Math.round(Number(props.thickness) || 1), 1), 12);
-  return `<div style="height:${height / 2}px"></div><hr style="border:0;border-top:${thickness}px solid ${color};margin:0"><div style="height:${height / 2}px"></div>`;
+  return `<div style="height:${height / 2}${unit}"></div><hr style="border:0;border-top:${thickness}px solid ${color};margin:0"><div style="height:${height / 2}${unit}"></div>`;
 };
 
 export const LAYOUT_BLOCKS: Record<string, BlockRenderer> = {
@@ -517,7 +541,7 @@ export function renderBlockHtml(item: LayoutItem, ctx: LayoutContext, depth = 0)
     const cells = widths
       .map((width, i) => {
         const children = layoutItems(props[COLUMN_SLOTS[i]]);
-        return `<td style="width:${width}%;vertical-align:${valign};padding:0 ${i < widths.length - 1 ? gap / 2 : 0}px 0 ${i > 0 ? gap / 2 : 0}px">${children.map((child) => renderBlockHtml(child, ctx, depth + 1)).join("")}</td>`;
+        return `<td style="width:${width}%;vertical-align:${valign};padding:0 ${i < widths.length - 1 ? gap / 2 : 0}px 0 ${i > 0 ? gap / 2 : 0}px">${renderBlockList(children, ctx, depth + 1).join("")}</td>`;
       })
       .join("");
     return `<table class="l-columns"><tr>${cells}</tr></table>`;
@@ -528,13 +552,87 @@ export function renderBlockHtml(item: LayoutItem, ctx: LayoutContext, depth = 0)
   return renderer ? `<div class="l-block">${renderer(item.props && typeof item.props === "object" ? item.props : {}, ctx)}</div>` : "";
 }
 
-/** The vertical padding of table cells (px) for each row height (template setting rowHeight; unset = normal). */
-const ROW_PADDING: Record<NonNullable<TemplateSettings["rowHeight"]>, number> = { compact: 2, normal: 5, roomy: 9 };
+// ---------------------------------------------------------------------------
+// Space above: a block (or every block a part expands into, tagged with the
+// part's id as `spaceGroup`, parts.ts expandItemOnPage) may carry
+// `spaceAbove`, in pt. It goes on the first block of its group that prints, as
+// a top margin: a margin, so a page break truncates it as it does any margin.
+
+/** The most space above a part, between sections, and a Spacer's own height (pt). */
+export const SPACE_ABOVE_MAX = 300;
+export const SECTION_GAP_MAX = 100;
+export const SPACER_HEIGHT_MAX = 300;
+
+/** A whole number of points within 0..max, or null when the value is not a number. */
+function points(value: unknown, max: number): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(0, Math.round(value))) : null;
+}
+
+/** The space above a block or part (pt); 0 when none (absent, or not a number). */
+export const spaceAboveOf = (props: Record<string, unknown> | undefined) => points(props?.spaceAbove, SPACE_ABOVE_MAX) ?? 0;
+/** The space between a block's or part's sections (pt), or null: the stylesheet's own. */
+export const sectionGapOf = (props: Record<string, unknown> | undefined) => points(props?.sectionGap, SECTION_GAP_MAX);
+
+/** A printed placeholder: an option part with nothing on this document draws it, and the printed page hides it. */
+const PLACEHOLDER_BLOCK = /^<div class="l-block"><div class="l-empty"[^>]*>[^<]*<\/div><\/div>$/;
+
+/** Whether a drawn block shows anything: not nothing, and (on a printed page) not only a hidden placeholder. */
+export function printsSomething(html: string, ctx: LayoutContext): boolean {
+  return Boolean(html) && !(ctx.print && PLACEHOLDER_BLOCK.test(html));
+}
+
+/** A drawn block with a top margin (every block draws as an .l-block div or a row's .l-columns table). */
+function withSpaceAbove(html: string, margin: string): string {
+  for (const open of ['<div class="l-block">', '<table class="l-columns">']) {
+    if (html.startsWith(open)) return `${open.slice(0, -1)} style="margin-top:${margin}">${html.slice(open.length)}`;
+  }
+  return html;
+}
+
+/**
+ * Draws blocks in order (one HTML string each, "" for those that draw
+ * nothing), with each group's space above on its first block that prints.
+ * The margin adds to the one the block before leaves (10px under a block, 4px
+ * under a row: adjoining margins collapse to the larger, so the space grows by
+ * exactly the gap), or stands alone at the top. A group that prints nothing
+ * drops its gap.
+ */
+export function renderBlockList(items: LayoutItem[], ctx: LayoutContext, depth = 0): string[] {
+  const out: string[] = [];
+  let before = 0;
+  let gap: { group: unknown; pt: number; placed: boolean } | null = null;
+  for (const item of items) {
+    const props = item && typeof item === "object" && item.props && typeof item.props === "object" ? item.props : {};
+    const group = typeof props.spaceGroup === "string" ? props.spaceGroup : item;
+    if (!gap || gap.group !== group) {
+      const pt = spaceAboveOf(props);
+      gap = pt > 0 ? { group, pt, placed: false } : null;
+    }
+    let html = renderBlockHtml(item, ctx, depth);
+    if (!html) {
+      out.push("");
+      continue;
+    }
+    if (gap && !gap.placed && printsSomething(html, ctx)) {
+      html = withSpaceAbove(html, before ? `calc(${before}px + ${gap.pt}pt)` : `${gap.pt}pt`);
+      gap.placed = true;
+    }
+    before = html.startsWith("<table") ? 4 : 10;
+    out.push(html);
+  }
+  return out;
+}
+
+/** The vertical padding of table body cells (px): template setting rowPadding (unset = 5). */
+function rowPaddingOf(settings: TemplateSettings): number {
+  const value = settings.rowPadding;
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(ROW_PADDING_MAX, Math.max(0, Math.round(value))) : ROW_PADDING_DEFAULT;
+}
 
 /** Shared stylesheet of the blocks (editor canvas, paper view and PDF). */
 export function layoutCss(settings: TemplateSettings) {
   const size = settings.fontSize === "small" ? 9.5 : settings.fontSize === "large" ? 11.5 : 10.5;
-  const rowPadding = ROW_PADDING[settings.rowHeight ?? "normal"] ?? ROW_PADDING.normal;
+  const rowPadding = rowPaddingOf(settings);
   // The font files: /fonts/pdf/… in the browser; the PDF renderer embeds them (html-templates/render.ts).
   return `
 ${fontFaceCss(settings.fontName)}
@@ -665,12 +763,12 @@ function pageFillPlan(items: LayoutItem[], settings: TemplateSettings): { mode: 
  * takes the groups out again).
  */
 function filledBody(items: LayoutItem[], ctx: LayoutContext, plan: { mode: "lines" | "footer"; index: number }) {
-  const draw = (list: LayoutItem[]) => list.map((item) => renderBlockHtml(item, ctx)).join("");
-  const above = draw(items.slice(0, plan.index));
-  if (plan.mode === "footer") return `<l-fill-top>${above}</l-fill-top><l-fill-gap></l-fill-gap><l-fill-bottom>${draw(items.slice(plan.index))}</l-fill-bottom>`;
-  const lines = items[plan.index];
-  const table = renderBlockHtml({ ...lines, props: { ...lines.props, fillRow: true } }, ctx);
-  return `<l-fill-top>${above}</l-fill-top><l-fill-grow>${table}</l-fill-grow><l-fill-bottom>${draw(items.slice(plan.index + 1))}</l-fill-bottom>`;
+  // Drawn as one list, so every block (and its space above) is exactly what it is without the fill.
+  const list = plan.mode === "lines" ? items.map((item, index) => (index === plan.index ? { ...item, props: { ...item.props, fillRow: true } } : item)) : items;
+  const drawn = renderBlockList(list, ctx);
+  const draw = (from: number, to?: number) => drawn.slice(from, to).join("");
+  if (plan.mode === "footer") return `<l-fill-top>${draw(0, plan.index)}</l-fill-top><l-fill-gap></l-fill-gap><l-fill-bottom>${draw(plan.index)}</l-fill-bottom>`;
+  return `<l-fill-top>${draw(0, plan.index)}</l-fill-top><l-fill-grow>${drawn[plan.index]}</l-fill-grow><l-fill-bottom>${draw(plan.index + 1)}</l-fill-bottom>`;
 }
 
 /** The spare-space rules: the sheet or frame a column at least a page tall (`container`), the page in it (`page`) taking what its blocks leave. */
@@ -696,7 +794,7 @@ export function renderLayoutDocument(layout: LayoutData, ctx: LayoutContext, opt
   const printed = options.forPrint === false ? ctx : { ...ctx, print: true };
   const items = layoutItems(layout?.content);
   const fill = pageFillPlan(items, ctx.settings);
-  const body = fill ? filledBody(items, printed, fill) : items.map((item) => renderBlockHtml(item, printed)).join("");
+  const body = fill ? filledBody(items, printed, fill) : renderBlockList(items, printed).join("");
   const frame = pageFrame(ctx.settings);
   const { header, footer } = frame;
   const pageClass = `l-page${options.forPrint === false ? "" : " l-print"}`;

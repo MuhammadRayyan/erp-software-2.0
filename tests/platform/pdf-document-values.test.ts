@@ -322,10 +322,12 @@ test("place of supply field: on for templates saved before it and for new ones; 
   templates.setDocumentFieldOverrides(businessId, userId, "sales-invoice", invoiceId, null);
 });
 
-test("a document's row height and spare space print the same in the paper view, the single PDF and a batch", () => {
+test("a document's row height, page fill and spacing print the same in the paper view, the single PDF and a batch", () => {
   const type = "sales-invoice";
   const docId = docs[type];
-  templates.setDocumentFieldOverrides(businessId, userId, type, docId, null, { rowHeight: "roomy", pageFill: "lines" });
+  const content = (templates.getDocumentTemplateSettings(businessId, userId, type, docId).layout as { content: { type: string; props: Record<string, unknown> }[] }).content;
+  const totals = String(content.find((item) => item.type === "TotalsPart")!.props.id);
+  templates.setDocumentFieldOverrides(businessId, userId, type, docId, null, { rowPadding: 9, pageFill: "lines" }, { [totals]: 36 });
   const values = data(type, docId);
   const printedBy = (settings: Settings) => renderLayoutDocument(pageLayoutOf(settings)!, { data: values, variant: resolveDocumentVariant(type, settings, values), settings });
   const stored = templates.getDocumentTemplateSettings(businessId, userId, type, docId);
@@ -335,10 +337,12 @@ test("a document's row height and spare space print the same in the paper view, 
   const paper = printedBy(view.settings);
   assert.equal(batch, single);
   assert.equal(paper, single);
-  assert.ok(single.includes('<tr class="l-fill">') && single.includes(".l-table td{padding:9px 6px;"));
+  assert.ok(single.includes('<tr class="l-fill">') && single.includes(".l-table td{padding:9px 6px;") && single.includes('style="margin-top:calc(10px + 36pt)"'));
   // The popover reads the template's values and the document's own.
-  assert.deepEqual(view.templatePicker.templateOptions, { rowHeight: "normal", pageFill: "none" });
-  assert.deepEqual(view.templatePicker.fieldOverrides?.options, { rowHeight: "roomy", pageFill: "lines" });
+  assert.deepEqual(view.templatePicker.templateOptions, { rowPadding: 5, pageFill: "none" });
+  assert.deepEqual(view.templatePicker.fieldOverrides?.options, { rowPadding: 9, pageFill: "lines" });
+  assert.deepEqual(view.templatePicker.fieldOverrides?.gaps, { [totals]: 36 });
   templates.setDocumentFieldOverrides(businessId, userId, type, docId, null, null);
-  assert.ok(!printedBy(templates.getDocumentTemplateSettings(businessId, userId, type, docId)).includes("l-fill"));
+  const reset = printedBy(templates.getDocumentTemplateSettings(businessId, userId, type, docId));
+  assert.ok(!reset.includes("l-fill") && !reset.includes(' style="margin-top:'));
 });

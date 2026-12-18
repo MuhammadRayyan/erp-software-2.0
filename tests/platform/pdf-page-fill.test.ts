@@ -6,10 +6,13 @@ import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { test } from "node:test";
 
-// Row height and spare space (template settings rowHeight / pageFill, and a
-// document's own choice of them): what the page HTML gains, that it is taken
-// out again exactly, and in real Chromium that a short document fills its one
-// page while a longer one prints exactly as it does without.
+// Row height, filling the page and the space between parts (template
+// settings rowPadding / pageFill, props spaceAbove / sectionGap / Spacer
+// height, and a document's own choice of them): what the page HTML gains,
+// that absent values print exactly as before, that the fill is taken out
+// again exactly, and in real Chromium that a short document fills its one
+// page while a longer one prints exactly as it does without, and that a gap
+// is exactly its size and is cut at a page break.
 
 Object.assign(process.env, {
   ERP_DATA_DIR: mkdtempSync(path.join(tmpdir(), "modern-erp-pdf-page-fill-")),
@@ -21,10 +24,11 @@ const parts = await import("../../src/modules/document-templates/layout/parts");
 const { renderLayoutDocument, parseLayout, layoutCss } = await import("../../src/modules/document-templates/layout/layout-html");
 const { hasPageFill, withoutPageFill } = await import("../../src/modules/document-templates/layout/page-frame");
 const { resolveDocumentVariant } = await import("../../src/modules/document-templates/document-variant");
-const { defaultSettings, templateSettingsSchema } = await import("../../src/modules/document-templates/template-settings");
+const { defaultSettings, templateSettingsSchema, withLegacyRowHeight } = await import("../../src/modules/document-templates/template-settings");
 const { getSampleData } = await import("../../src/modules/document-templates/sample-data");
 const F = await import("../../src/modules/document-templates/print-fields");
 const O = await import("../../src/modules/document-templates/field-overrides");
+const spacing = await import("../../src/modules/document-templates/layout/spacing");
 
 type Settings = import("../../src/modules/document-templates/template-settings").TemplateSettings;
 type Data = import("../../src/modules/document-templates/types").DocumentTemplateData;
@@ -60,10 +64,10 @@ const BAND = png(400, 40);
 
 // ---------------------------------------------------------------- the page HTML
 
-test("unset, Normal and None print exactly as before; each option changes the page", () => {
+test("unset, 5 and Off print exactly as before; each option changes the page", () => {
   for (const preset of parts.PAGE_PRESETS.map((entry) => entry.key)) {
     const before = html(template({}, preset));
-    assert.equal(html(template({ rowHeight: "normal", pageFill: "none" }, preset)), before, `${preset}: normal / none`);
+    assert.equal(html(template({ rowPadding: 5, pageFill: "none" }, preset)), before, `${preset}: 5 / none`);
     assert.ok(!hasPageFill(before) && !before.includes("l-fill"), preset);
     for (const pageFill of ["lines", "footer"] as const) {
       for (const pagePadding of [false, true]) {
@@ -74,11 +78,21 @@ test("unset, Normal and None print exactly as before; each option changes the pa
       }
     }
   }
-  const css = (rowHeight?: Settings["rowHeight"]) => layoutCss({ ...defaultSettings, rowHeight });
+  const css = (rowPadding?: unknown) => layoutCss({ ...defaultSettings, rowPadding } as Settings);
   assert.match(css(), /\.l-table td\{padding:5px 6px;vertical-align:top\}/);
-  assert.equal(css("normal"), css());
-  assert.match(css("compact"), /\.l-table td\{padding:2px 6px;/);
-  assert.match(css("roomy"), /\.l-table td\{padding:9px 6px;/);
+  assert.equal(css(5), css());
+  // What Compact and Roomy printed.
+  assert.match(css(2), /\.l-table td\{padding:2px 6px;/);
+  assert.match(css(9), /\.l-table td\{padding:9px 6px;/);
+  assert.match(css(0), /\.l-table td\{padding:0px 6px;/);
+  assert.match(css(24), /\.l-table td\{padding:24px 6px;/);
+  // The header row keeps its own.
+  for (const value of [0, 9, 24]) assert.match(css(value), /\.l-table th\{padding:5px 6px;/);
+  // Unusable values: within range, or the default.
+  assert.match(css(99), /\.l-table td\{padding:24px 6px;/);
+  assert.match(css(-4), /\.l-table td\{padding:0px 6px;/);
+  assert.match(css(8.6), /\.l-table td\{padding:9px 6px;/);
+  for (const bad of ["9", null, Number.NaN, {}]) assert.equal(css(bad), css(), String(bad));
 });
 
 test("spare space in the line table: an empty row of the table's own columns, before the totals in the table", () => {
@@ -115,33 +129,181 @@ test("spare space falls back above the footer when the line table sits in column
 });
 
 test("stored and chosen values: unknown ones read as unset and never throw; a document's options apply over its template", () => {
-  const parsed = templateSettingsSchema.parse({ ...defaultSettings, rowHeight: "giant", pageFill: 3 });
-  assert.deepEqual([parsed.rowHeight, parsed.pageFill], [undefined, undefined]);
-  assert.equal(templateSettingsSchema.parse({ ...defaultSettings, rowHeight: "roomy" }).rowHeight, "roomy");
+  for (const bad of [25, -1, 2.5, "9", null]) {
+    const parsed = templateSettingsSchema.parse({ ...defaultSettings, rowPadding: bad, pageFill: 3 });
+    assert.deepEqual([parsed.rowPadding, parsed.pageFill], [undefined, undefined], String(bad));
+  }
+  assert.equal(templateSettingsSchema.parse({ ...defaultSettings, rowPadding: 9 }).rowPadding, 9);
+  // Row height as it was first saved (Compact / Normal / Roomy) reads as its padding.
+  assert.equal(templateSettingsSchema.parse(withLegacyRowHeight({ ...defaultSettings, rowHeight: "roomy" })).rowPadding, 9);
+  assert.equal(templateSettingsSchema.parse(withLegacyRowHeight({ ...defaultSettings, rowHeight: "compact" })).rowPadding, 2);
+  assert.equal(templateSettingsSchema.parse(withLegacyRowHeight({ ...defaultSettings, rowHeight: "normal" })).rowPadding, undefined);
+  assert.equal(templateSettingsSchema.parse(withLegacyRowHeight({ ...defaultSettings, rowHeight: "giant" })).rowPadding, undefined);
+  assert.equal(templateSettingsSchema.parse(withLegacyRowHeight({ ...defaultSettings, rowHeight: "roomy", rowPadding: 1 })).rowPadding, 1);
+  assert.equal(withLegacyRowHeight("x"), "x");
   // Options alone survive reading and writing; fields alone are as before; junk is dropped.
   const base = { templateId: "t", templateStamp: "s", fieldsVersion: F.PRINT_FIELDS_VERSION };
   const json = O.serializeFieldOverrides({}, base, { pageFill: "lines" })!;
   assert.deepEqual(O.parseFieldOverrides(json), { v: 1, fields: {}, options: { pageFill: "lines" }, base });
   assert.equal(O.serializeFieldOverrides({}, base, {}), null);
+  assert.equal(O.serializeFieldOverrides({}, base, {}, {}), null);
   assert.equal(JSON.parse(O.serializeFieldOverrides({ "party.trn": false }, base)!).options, undefined, "no options key when there are none");
-  assert.deepEqual(O.parseFieldOverrides(JSON.stringify({ v: 1, options: { rowHeight: "roomy", pageFill: "everywhere", margin: 4 } })), { v: 1, fields: {}, options: { rowHeight: "roomy" }, base: null });
-  for (const bad of ['{"v":1,"options":{"rowHeight":"giant"}}', '{"v":1,"options":[]}', '{"v":1,"options":"roomy"}', '{"v":1,"fields":{},"options":null}']) assert.equal(O.parseFieldOverrides(bad), null, bad);
+  assert.equal(JSON.parse(O.serializeFieldOverrides({ "party.trn": false }, base)!).gaps, undefined, "no gaps key when there are none");
+  assert.deepEqual(O.parseFieldOverrides(JSON.stringify({ v: 1, options: { rowPadding: 9, pageFill: "everywhere", margin: 4 } })), { v: 1, fields: {}, options: { rowPadding: 9 }, base: null });
+  assert.deepEqual(O.parseFieldOverrides(JSON.stringify({ v: 1, options: { rowPadding: 40 } }))!.options, { rowPadding: 24 }, "kept within range");
+  // Gaps alone survive reading and writing; junk is dropped.
+  const gapJson = O.serializeFieldOverrides({}, base, {}, { a: 40, "b:between": 12 })!;
+  assert.deepEqual(O.parseFieldOverrides(gapJson), { v: 1, fields: {}, gaps: { a: 40, "b:between": 12 }, base });
+  assert.deepEqual(O.parseFieldOverrides(JSON.stringify({ v: 1, gaps: { a: "4", "b c": 3, d: 999, "e:between": 999, f: -2, g: Number.NaN } }))!.gaps, { d: 300, "e:between": 100, f: 0 });
+  for (const bad of ['{"v":1,"options":{"rowPadding":"giant"}}', '{"v":1,"options":[]}', '{"v":1,"options":"roomy"}', '{"v":1,"fields":{},"options":null}', '{"v":1,"gaps":[4]}', '{"v":1,"gaps":{"x":"4"}}']) assert.equal(O.parseFieldOverrides(bad), null, bad);
   // Pruning: only values that differ from the template's.
-  const roomy = template({ rowHeight: "roomy" });
-  assert.deepEqual(O.prunePrintOptions({ rowHeight: "roomy", pageFill: "none" }, { settings: roomy }), {});
-  assert.deepEqual(O.prunePrintOptions({ rowHeight: "normal", pageFill: "footer", x: "y" }, { settings: roomy }), { rowHeight: "normal", pageFill: "footer" });
-  assert.deepEqual(O.prunePrintOptions({ rowHeight: "compact" }, { settings: { ...roomy, templateType: "custom-html" } }), {});
+  const roomy = template({ rowPadding: 9 });
+  assert.deepEqual(O.prunePrintOptions({ rowPadding: 9, pageFill: "none" }, { settings: roomy }), {});
+  assert.deepEqual(O.prunePrintOptions({ rowPadding: 5, pageFill: "footer", x: "y" }, { settings: roomy }), { rowPadding: 5, pageFill: "footer" });
+  assert.deepEqual(O.prunePrintOptions({ rowPadding: 2 }, { settings: { ...roomy, templateType: "custom-html" } }), {});
   assert.deepEqual(O.prunePrintOptions(null, { settings: roomy }), {});
   // Applied over the template (unknown values ignored; custom HTML as it is).
-  const applied = O.applyOverrides(roomy, { v: 1, fields: {}, options: { rowHeight: "normal", pageFill: "lines" }, base: null });
-  assert.deepEqual([applied.rowHeight, applied.pageFill], [undefined, "lines"]);
-  assert.equal(O.applyOverrides(roomy, { v: 1, fields: {}, options: { rowHeight: "giant" } as never, base: null }).rowHeight, "roomy");
+  const applied = O.applyOverrides(roomy, { v: 1, fields: {}, options: { rowPadding: 5, pageFill: "lines" }, base: null });
+  assert.deepEqual([applied.rowPadding, applied.pageFill], [undefined, "lines"]);
+  assert.equal(O.applyOverrides(roomy, { v: 1, fields: {}, options: { rowPadding: "giant" } as never, base: null }).rowPadding, 9);
   const custom = { ...roomy, templateType: "custom-html" } as Settings;
-  assert.equal(O.applyOverrides(custom, { v: 1, fields: {}, options: { pageFill: "lines" }, base: null }), custom);
+  assert.equal(O.applyOverrides(custom, { v: 1, fields: {}, options: { pageFill: "lines" }, gaps: { a: 4 }, base: null }), custom);
   assert.doesNotThrow(() => F.applyPrintOptions(roomy, "nonsense"));
   // The template's own setting writes the default as unset.
-  assert.equal(Object.hasOwn(F.withPrintOption(roomy, "rowHeight", "normal"), "rowHeight"), false);
-  assert.equal(F.withPrintOption(roomy, "rowHeight", "huge"), roomy);
+  assert.equal(Object.hasOwn(F.withPrintOption(roomy, "rowPadding", 5), "rowPadding"), false);
+  assert.equal(F.withPrintOption(roomy, "rowPadding", "huge"), roomy);
+  assert.equal(F.withPrintOption(roomy, "rowPadding", 30).rowPadding, 24);
+});
+
+// ---------------------------------------------------------------- space between parts (HTML)
+
+const itemsOf = (settings: Settings) => parseLayout(settings.layout).content as Item[];
+/** A template with props set on its first top-level item of each type. */
+const withProps = (settings: Settings, patch: Record<string, Record<string, unknown>>): Settings => ({
+  ...settings,
+  layout: { ...parseLayout(settings.layout), content: itemsOf(settings).map((item) => (patch[item.type] ? { ...item, props: { ...item.props, ...patch[item.type] } } : item)) },
+} as Settings);
+/** The style of the first .l-block (or row) whose HTML holds `marker`. */
+const styleBefore = (page: string, marker: string) => {
+  const at = page.indexOf(marker);
+  assert.ok(at > 0, `${marker} prints`);
+  const open = Math.max(page.lastIndexOf('<div class="l-block"', at), page.lastIndexOf('<table class="l-columns"', at));
+  return /^<[^>]*?(?: style="([^"]*)")?>/.exec(page.slice(open))![1] ?? "";
+};
+
+test("space above: on the part's first block that prints, adding to the margin before it; nothing when absent", () => {
+  const base = template();
+  // Absent and 0: exactly as before (also covered by the golden pages).
+  assert.equal(html(withProps(base, { TotalsPart: { spaceAbove: 0 }, NotesPart: { spaceAbove: undefined } })), html(base));
+  const doc = { ...invoice(2), notes: "Deliver to gate 3." };
+  const page = html(withProps(base, { TotalsPart: { spaceAbove: 40 }, NotesPart: { spaceAbove: 60 } }), doc);
+  assert.equal(styleBefore(page, "Subtotal"), "margin-top:calc(10px + 40pt)");
+  assert.equal(styleBefore(page, "Deliver to gate 3."), "margin-top:calc(10px + 60pt)");
+  assert.equal(page.split(' style="margin-top:').length - 1, 2, "once per part");
+  // Under a row (the customer part prints as a row of columns, 4px under it).
+  const subject = html(withProps(base, { SubjectPart: { spaceAbove: 12 } }), { ...doc, subject: "Fit-out" });
+  assert.equal(styleBefore(subject, "Fit-out"), "margin-top:calc(4px + 12pt)");
+  // A row itself carries it (the customer part).
+  assert.match(html(withProps(base, { PartiesPart: { spaceAbove: 20 } }), doc), /<table class="l-columns" style="margin-top:calc\(\d+px \+ 20pt\)">/);
+  // The first thing on the page: the gap alone.
+  const first = html(withContent([{ type: "Text", props: { id: "t", text: "Hello", spaceAbove: 30 } }, { type: "Text", props: { id: "u", text: "World" } }]));
+  assert.ok(first.includes('<div class="l-block" style="margin-top:30pt"><div style="text-align:left;">Hello'));
+  // Unusable values: within range, or nothing.
+  assert.ok(html(withContent([{ type: "Text", props: { id: "t", text: "Hi", spaceAbove: 1e6 } }])).includes("margin-top:300pt"));
+  assert.ok(html(withContent([{ type: "Text", props: { id: "t", text: "Hi", spaceAbove: 7.6 } }])).includes("margin-top:8pt"));
+  for (const bad of ["40", -10, null, Number.NaN, { pt: 4 }]) {
+    assert.ok(!html(withContent([{ type: "Text", props: { id: "t", text: "Hi", spaceAbove: bad } }])).includes(' style="margin-top:'), String(bad));
+  }
+});
+
+test("space above: a part that prints nothing drops it; an empty first block passes it on; the footer's marker never takes it", () => {
+  const base = template();
+  // Notes and the sections print nothing on this invoice (their placeholders are hidden in print): no gap anywhere for them.
+  const noNotes = { ...invoice(1), notes: undefined, contentSections: [] };
+  const plain = html(base, noNotes);
+  assert.equal(html(withProps(base, { NotesPart: { spaceAbove: 80 }, SectionsPart: { spaceAbove: 50 } }), noNotes), plain);
+  // On the editor canvas (not print) the placeholder shows, and takes it.
+  const canvas = renderLayoutDocument(parts.expandPage(parseLayout(withProps(base, { NotesPart: { spaceAbove: 80 } }).layout)), { data: noNotes, variant: resolveDocumentVariant("sales-invoice", base, noNotes), settings: base }, { forPrint: false });
+  assert.ok(canvas.includes('<div class="l-block" style="margin-top:calc(10px + 80pt)"><div class="l-empty">Notes'));
+  // A hidden part: nothing.
+  assert.equal(html(withProps(base, { NotesPart: { spaceAbove: 80, hidden: true } }), { ...invoice(1), notes: "N" }), html(withProps(base, { NotesPart: { hidden: true } }), { ...invoice(1), notes: "N" }));
+  // A header whose first block prints nothing (a logo with no image, centre only): the next block takes the gap.
+  const centred = withContent([
+    { type: "Text", props: { id: "top", text: "Top" } },
+    { type: "HeaderPart", props: { id: "h", spaceAbove: 25, left: [], center: [{ type: "Logo", props: { id: "logo" } }, { type: "DocumentTitle", props: { id: "title" } }], right: [], below: [] } },
+  ]);
+  const header = html(centred);
+  assert.equal(styleBefore(header, 'class="l-title"'), "margin-top:calc(10px + 25pt)");
+  assert.equal(header.split(' style="margin-top:').length - 1, 1);
+  // The footer: on its first block that prints (its marker draws nothing).
+  const footer = html(withProps(base, { FooterPart: { spaceAbove: 33 } }));
+  const row = footer.indexOf('<table class="l-columns" style="margin-top:calc(10px + 33pt)">');
+  assert.ok(row > 0 && footer.indexOf("Authorized Signatory") > row && footer.split(' style="margin-top:').length - 1 === 1, "on the footer's row of signatures");
+});
+
+test("space above inside columns, between sections, a Spacer's own height", () => {
+  // A block inside a column (Advanced) carries its own gap; first in its cell it stands alone.
+  const columns = html(withContent([{ type: "Columns", props: { id: "c", columns: 2, column1: [{ type: "Text", props: { id: "a", text: "Alpha" } }, { type: "Text", props: { id: "b", text: "Beta", spaceAbove: 14 } }], column2: [{ type: "Text", props: { id: "g", text: "Gamma", spaceAbove: 9 } }] } }]));
+  assert.equal(styleBefore(columns, "Beta"), "margin-top:calc(10px + 14pt)");
+  assert.equal(styleBefore(columns, "Gamma"), "margin-top:9pt");
+  // Between sections: each section but the last; absent prints as before.
+  const doc = {
+    ...invoice(1),
+    contentSections: [1, 2, 3].map((n) => ({ id: `s${n}`, title: `Part ${n}`, kind: "text", placement: "below", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: `Body ${n}` }] }] } })),
+    termsSections: [1, 2].map((n) => ({ id: `t${n}`, title: `Term ${n}`, body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: `Clause ${n}` }] }] } })),
+  } as unknown as Data;
+  const base = template();
+  const below = itemsOf(base).find((item) => item.type === "SectionsPart" && item.props.placement === "below")!;
+  const spaced = { ...base, layout: { ...parseLayout(base.layout), content: itemsOf(base).map((item) => (item === below ? { ...item, props: { ...item.props, sectionGap: 20 } } : item.type === "TermsPart" ? { ...item, props: { ...item.props, sectionGap: 0 } } : item)) } } as Settings;
+  const page = html(spaced, doc);
+  assert.equal((page.match(/<div class="l-section" style="margin-bottom:20pt" data-section="Part \d">/g) ?? []).length, 2);
+  assert.ok(page.includes('<div class="l-section" data-section="Part 3">'), "the last keeps the block's own");
+  assert.equal((page.match(/<div class="l-section" style="margin-bottom:0pt">/g) ?? []).length, 1, "terms: 0 between");
+  assert.ok(!html(base, doc).includes('l-section" style'));
+  // A Spacer: its own height in pt, else its size as before.
+  const spacer = (props: Record<string, unknown>) => html(withContent([{ type: "Spacer", props: { id: "s", ...props } }]));
+  assert.ok(spacer({ size: "large" }).includes('<div style="height:32px"></div>'));
+  assert.ok(spacer({ size: "large", height: 50 }).includes('<div style="height:50pt"></div>'));
+  assert.ok(spacer({ height: 30, line: true }).includes('<div style="height:15pt"></div><hr'));
+  assert.ok(spacer({ size: "small", height: "40" }).includes('<div style="height:8px"></div>'), "not a number: its size");
+  assert.ok(spacer({ height: 5000 }).includes('<div style="height:300pt"></div>'));
+});
+
+test("space above with the page fill: the fill taken out leaves exactly the page with its gaps", () => {
+  for (const pageFill of ["lines", "footer"] as const) {
+    for (const pagePadding of [false, true]) {
+      const gaps = { TotalsPart: { spaceAbove: 40 }, FooterPart: { spaceAbove: 30 }, LinesPart: { spaceAbove: 12 } };
+      const filled = html(withProps(template({ pageFill }), gaps), invoice(2), pagePadding);
+      assert.ok(hasPageFill(filled));
+      assert.equal(withoutPageFill(filled), html(withProps(template(), gaps), invoice(2), pagePadding), `${pageFill} / ${pagePadding}`);
+      assert.equal(filled.split(' style="margin-top:').length - 1, 3);
+    }
+  }
+});
+
+test("the editors list the parts whose space can be set; with a document, only those that print on it", () => {
+  const S = spacing;
+  const base = template();
+  const all = S.pageSections(base).map((entry) => entry.label);
+  assert.equal(all[0], "Customer and details", "after the first (the header: its space is the top margin)");
+  assert.ok(!all.includes("Bank details"), "hidden parts are not listed");
+  const doc = { ...invoice(1), notes: undefined, contentSections: [], termsSections: [{ id: "t", title: "A", body: null }, { id: "u", title: "B", body: null }] } as unknown as Data;
+  const ctx = { data: doc, variant: resolveDocumentVariant("sales-invoice", base, doc), settings: base };
+  const printing = S.pageSections(base, ctx);
+  assert.deepEqual(printing.map((entry) => entry.label), ["Customer and details", "Subject", "Line items", "Totals", "Terms and conditions", "Signature and footer"]);
+  assert.ok(!S.pageSections(base, { ...ctx, data: { ...doc, subject: undefined } }).some((entry) => entry.label === "Subject"), "no subject on the document: not listed");
+  assert.deepEqual(printing.filter((entry) => entry.between !== null).map((entry) => [entry.label, entry.between]), [["Terms and conditions", 8]]);
+  // One terms section: nothing between.
+  const one = { ...doc, termsSections: [{ id: "t", title: "A", body: null }] } as unknown as Data;
+  assert.equal(S.pageSections(base, { ...ctx, data: one }).find((entry) => entry.label === "Terms and conditions")!.between, null);
+  // A document's values over the template's.
+  const totals = String(itemsOf(base).find((item) => item.type === "TotalsPart")!.props.id);
+  const terms = String(itemsOf(base).find((item) => item.type === "TermsPart")!.props.id);
+  const mine = S.applyGaps(base, { [totals]: 44, [S.betweenKey(terms)]: 16, nope: 3 });
+  const listed = S.pageSections(mine, { ...ctx, settings: mine });
+  assert.deepEqual([listed.find((entry) => entry.id === totals)!.spaceAbove, listed.find((entry) => entry.id === terms)!.between], [44, 16]);
+  assert.deepEqual(S.applyGaps(base, { nope: 3 }), base, "nothing it knows: the same template");
+  assert.equal(S.applyGaps({ ...base, templateType: "custom-html" } as Settings, { [totals]: 4 }).templateType, "custom-html");
 });
 
 // ---------------------------------------------------------------- real Chromium
@@ -242,3 +404,72 @@ test("Chromium: a short document fills its one page; one longer than a page prin
     await closeHtmlPdfBrowser();
   }
 });
+
+test("Chromium: a gap moves what follows down by exactly its size, is cut at a page break, and fits with the page fill", { skip: !pdftotext }, async () => {
+  const { renderHtmlPage, pdfPageCount } = await import("../../src/modules/document-templates/html-templates/render");
+  const { preloadHtmlPdfRenderer, closeHtmlPdfBrowser } = await import("../../src/modules/document-templates/html-templates/browser-pool");
+  await preloadHtmlPdfRenderer();
+  const dir = mkdtempSync(path.join(process.env.ERP_DATA_DIR!, "gaps-"));
+  let n = 0;
+  /** The printed pages, each with its words (pdftotext -bbox, points from the page top). */
+  const print = async (settings: Settings, data: Data) => {
+    const pdf = await renderHtmlPage(html(settings, data));
+    const file = path.join(dir, `${++n}.pdf`);
+    writeFileSync(file, pdf);
+    const bbox = execFileSync(pdftotext!, ["-bbox", file, "-"]).toString();
+    const pages = bbox.split("<page ").slice(1).map((page) => [...page.matchAll(/<word xMin="[\d.]+" yMin="([\d.]+)" xMax="[\d.]+" yMax="([\d.]+)">([^<]*)<\/word>/g)].map((m) => ({ text: m[3], top: Number(m[1]), bottom: Number(m[2]) })));
+    assert.equal(pages.length, pdfPageCount(pdf));
+    return pages;
+  };
+  const top = (words: { text: string; top: number }[], text: string) => {
+    const found = words.filter((word) => word.text === text);
+    assert.ok(found.length, `${text} printed`);
+    return Math.min(...found.map((word) => word.top));
+  };
+  const doc = { ...invoice(2), notes: "Deliver to gate 3." };
+  try {
+    const plain = await print(template(), doc);
+    const spaced = await print(withProps(template(), { TotalsPart: { spaceAbove: 40 }, NotesPart: { spaceAbove: 60 } }), doc);
+    assert.deepEqual([plain.length, spaced.length], [1, 1]);
+    const near = (actual: number, expected: number, label: string) => assert.ok(Math.abs(actual - expected) < 0.6, `${label}: ${actual} (expected ${expected})`);
+    near(top(spaced[0], "Line") - top(plain[0], "Line"), 0, "above the gaps nothing moves");
+    near(top(spaced[0], "Subtotal") - top(plain[0], "Subtotal"), 40, "totals");
+    near(top(spaced[0], "Deliver") - top(plain[0], "Deliver"), 100, "notes (both gaps)");
+    // Under a row of columns (the customer part) the same.
+    const subject = await print(withProps(template(), { SubjectPart: { spaceAbove: 12 } }), { ...doc, subject: "Fit-out works" });
+    const subjectPlain = await print(template(), { ...doc, subject: "Fit-out works" });
+    near(top(subject[0], "Fit-out") - top(subjectPlain[0], "Fit-out"), 12, "subject under the customer row");
+    // Row padding: each line row grows by twice the change (above and below its text).
+    const rows = await print(template({ rowPadding: 14 }), doc);
+    near(top(rows[0], "Subtotal") - top(plain[0], "Subtotal"), 2 * 2 * (14 - 5) * 0.75, "two rows at 14 px");
+
+    // A gap that does not fit the page: what follows starts at the top of the next page, the gap cut there.
+    const long = { ...invoice(5), notes: "Deliver to gate 3." };
+    const longPlain = await print(template(), long);
+    assert.equal(longPlain.length, 1);
+    // 60 pt more than the room under where the notes start: they cannot start on page 1.
+    const gap = Math.round(A4_HEIGHT - 40 - top(longPlain[0], "Notes")) + 60;
+    const cut = await print(withProps(template(), { NotesPart: { spaceAbove: gap } }), long);
+    assert.equal(cut.length, 2, "a gap always prints, onto a second page");
+    assert.ok(!cut[0].some((word) => word.text === "Deliver"));
+    const notesTop = top(cut[1], "Notes");
+    assert.ok(notesTop < 40 + 20, `the notes start at the top of page 2 (${notesTop}), not 60 pt down`);
+    // With the fill on as well: two pages, so it prints as without the fill.
+    const cutFilled = await print(withProps(template({ pageFill: "footer" }), { NotesPart: { spaceAbove: gap } }), long);
+    assert.deepEqual(cutFilled, cut);
+
+    // A gap and the fill on one page: the footer at the bottom, the totals the gap lower than with the fill alone.
+    for (const pageFill of ["footer", "lines"] as const) {
+      const filled = await print(template({ pageFill }), doc);
+      const both = await print(withProps(template({ pageFill }), { TotalsPart: { spaceAbove: 40 } }), doc);
+      assert.equal(both.length, 1);
+      const signature = Math.max(...both[0].filter((word) => word.text === "Signatory").map((word) => word.bottom));
+      assert.ok(signature > A4_HEIGHT - 40 - 20 && signature <= A4_HEIGHT - 40 + 1, `${pageFill}: footer at the bottom (${signature})`);
+      if (pageFill === "footer") near(top(both[0], "Subtotal") - top(filled[0], "Subtotal"), 40, "footer fill: totals the gap lower");
+    }
+  } finally {
+    await closeHtmlPdfBrowser();
+  }
+});
+
+const A4_HEIGHT = 841.89;

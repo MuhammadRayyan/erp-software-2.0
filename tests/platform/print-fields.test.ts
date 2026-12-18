@@ -615,3 +615,28 @@ test("totals print once: a plain totals block beside the Totals part prints noth
   const hiddenPlain = [{ type: "Totals", props: { id: "plain-totals", hidden: true } }, ...modern];
   assert.equal(count(renderLayoutDocument(parts.expandPage({ content: hiddenPlain } as never), ctx), 'class="l-totals"'), 1);
 });
+
+test("Complete: every field each document type can print is on (from the registry), with the bank details, website, project column, page numbers and both signatures", () => {
+  const complete = parts.presetByKey("complete");
+  assert.equal(complete.key, "complete");
+  const settings = { ...preset("complete"), ...complete.look } as Settings;
+  const types = Object.keys(TYPE_LABELS);
+  assert.equal(types.length, 12);
+  for (const type of types) {
+    const states = F.fieldStates(settings, type);
+    for (const field of F.PRINT_FIELDS.filter((entry) => F.fieldForType(entry, type))) {
+      assert.ok(states[field.key]?.available, `${type}: ${field.key} has somewhere to print`);
+      assert.ok(states[field.key].on, `${type}: ${field.key} on`);
+    }
+  }
+  assert.equal(settings.showPageNumbers, true);
+  const page = contentOf(settings);
+  assert.ok(!page.find((item) => item.type === "BankPart")!.props.hidden, "bank details shown");
+  const signatures = all(settings).filter((item) => item.type === "Signature");
+  assert.equal(signatures.filter((item) => !item.props.hidden).length, 2, "yours and the customer's");
+  // It prints them: the website, the project column, the bank part's block.
+  const html = printed(settings);
+  assert.ok(html.includes("golden.example") && headers(html).includes("Project"));
+  // The other designs are unchanged by it (still their defaults).
+  assert.equal(F.fieldStates(preset("modern"), "sales-invoice")["company.website"].on, false);
+});

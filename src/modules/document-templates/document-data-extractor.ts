@@ -1093,6 +1093,7 @@ export function getDocumentViewData(
       templateStamp: fieldState.templateStamp,
       templateFields: fieldState.templateFields,
       templateOptions: fieldState.templateOptions,
+      templateGaps: fieldState.templateGaps,
     },
   };
 }

@@ -121,7 +121,7 @@ export function DocumentViewLayout({
   // Unsaved print-field choices show at once; the next settings from the server replace them.
   const [preview, setPreview] = useState<{ base: TemplateSettings; value: TemplateSettings } | null>(null);
   const shownSettings = preview && preview.base === settings ? preview.value : settings;
-  const fieldsModel = useDocumentFieldOverrides(templatePicker, settings, (value) => setPreview(value ? { base: settings, value } : null));
+  const fieldsModel = useDocumentFieldOverrides(templatePicker, settings, data, variant, (value) => setPreview(value ? { base: settings, value } : null));
   // No Fields button while the platform admin has print fields off for the account; stored choices still print.
   const fields = useAccountFeature("pdf.print_fields") ? fieldsModel : null;
   // The Fields list: a panel beside the paper where there is room, else over the page.

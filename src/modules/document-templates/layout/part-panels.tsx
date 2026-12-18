@@ -15,8 +15,11 @@ import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { OptionGroupHeading, PrintFieldChecklist } from "../components/print-field-checklist";
 import { HEX_COLOR, templateSettingsSchema, type TemplateSettings } from "../template-settings";
 import { TYPE_LABELS } from "../template-labels";
-import { PRINT_FIELDS, PRINT_OPTIONS, fieldForTypes, fieldLabel, fieldStates, printOptionValue, type FieldState, type PrintField, type PrintGroup } from "../print-fields";
-import { PART_FIELDS, PLAIN_FIELDS, fieldVisible, settingValue, switchOn, type FieldSpec, type SettingKey } from "./part-fields";
+import { PRINT_FIELDS, PRINT_OPTIONS, fieldForTypes, fieldLabel, fieldStates, printOptionValue, withPrintOption, type FieldState, type PrintField, type PrintGroup, type PrintOptionChoices } from "../print-fields";
+import { SpacingControls, SpacingSlider } from "../components/print-spacing";
+import { SECTION_GAP_DEFAULT, SECTION_GAP_MAX, SPACE_ABOVE_MAX, holdsSections, pageSections, sectionGapShown, spaceAboveOf } from "./spacing";
+import { SPACER_HEIGHT_MAX, spacerHeightPt } from "./layout-html";
+import { BLOCK_SPECS, PART_FIELDS, PLAIN_FIELDS, fieldVisible, settingValue, switchOn, type FieldSpec, type SettingKey } from "./part-fields";
 import { isPartType, isZonePart, partProps, type PartType } from "./parts";
 import {
   BESIDE_OPTIONS,
@@ -341,7 +344,40 @@ function ZonePictures({ zone }: { zone: ZoneContext }) {
   );
 }
 
-/** The panel of a selected top-level item: a part's options, a plain block's few options, or a pointer to Advanced. */
+/**
+ * The space above a top-level item, and between its sections for a Sections
+ * or Terms part (0 and the default are stored as unset, so it prints as
+ * before). Moves live; undo groups one drag (page-editor.tsx).
+ */
+function ItemSpacing({ item, onProps }: { item: LayoutItem; onProps: (patch: Props) => void }) {
+  return (
+    <div className="space-y-3">
+      <SpacingSlider label="Space above" value={spaceAboveOf(item.props)} max={SPACE_ABOVE_MAX} unit="pt" onChange={(value) => value !== spaceAboveOf(item.props) && onProps({ spaceAbove: value || undefined })} />
+      {holdsSections(item) ? (
+        <SpacingSlider
+          label="Between sections"
+          value={sectionGapShown(item.props)}
+          max={SECTION_GAP_MAX}
+          unit="pt"
+          onChange={(value) => value !== sectionGapShown(item.props) && onProps({ sectionGap: value === SECTION_GAP_DEFAULT ? undefined : value })}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** A Spacer's space as a slider (its own height in pt; until moved, the height of its size) and its line switch. */
+function SpacerFields({ item, onProps, settings, onSettings }: { item: LayoutItem; onProps: (patch: Props) => void; settings: TemplateSettings; onSettings: OnSettings }) {
+  const height = spacerHeightPt(item.props);
+  return (
+    <>
+      <SpacingSlider label="Space" value={height} max={SPACER_HEIGHT_MAX} unit="pt" onChange={(value) => value !== height && onProps({ height: value })} />
+      <FieldList fields={BLOCK_SPECS.Spacer.fields.filter((field) => field.kind !== "choice")} props={item.props ?? {}} onProps={onProps} settings={settings} onSettings={onSettings} />
+    </>
+  );
+}
+
+/** The panel of a selected top-level item: a part's options, a plain block's few options, or a pointer to Advanced; then its spacing. */
 export function ItemPanel({
   item,
   itemKey,
@@ -381,18 +417,26 @@ export function ItemPanel({
         {zone ? <ZonePictures zone={zone} /> : null}
         {fields.some((field) => field.kind === "setting" && field.perType) ? <WordingHint documentType={documentType} /> : null}
         <FieldList fields={fields} props={props} onProps={onProps} settings={settings} onSettings={onSettings} zone={zone} panel={type} scope={{ types: fieldTypes, documentType }} onFields={onFields} />
+        <ItemSpacing item={item} onProps={onProps} />
       </div>
     );
   }
   const plain = PLAIN_FIELDS[item.type];
-  if (plain) return <FieldList fields={plain} props={item.props ?? {}} onProps={onProps} settings={settings} onSettings={onSettings} />;
-  if (!onAdvanced) return null;
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">Edit this block in Advanced.</p>
-      <Button type="button" variant="secondary" size="sm" onClick={onAdvanced}>
-        Open Advanced
-      </Button>
+    <div className="space-y-4">
+      {item.type === "Spacer" ? (
+        <SpacerFields item={item} onProps={onProps} settings={settings} onSettings={onSettings} />
+      ) : plain ? (
+        <FieldList fields={plain} props={item.props ?? {}} onProps={onProps} settings={settings} onSettings={onSettings} />
+      ) : onAdvanced ? (
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">Edit this block in Advanced.</p>
+          <Button type="button" variant="secondary" size="sm" onClick={onAdvanced}>
+            Open Advanced
+          </Button>
+        </div>
+      ) : null}
+      <ItemSpacing item={item} onProps={onProps} />
     </div>
   );
 }
@@ -514,7 +558,20 @@ export function FieldsPanel({ settings, documentType, fieldTypes, onFields }: { 
   );
 }
 
-export function PagePanel({ settings, onSettings, onFields, profileLogoUrl }: { settings: TemplateSettings; onSettings: OnSettings; onFields: OnFields; profileLogoUrl: string }) {
+export function PagePanel({
+  settings,
+  onSettings,
+  onFields,
+  onSpaceAbove,
+  profileLogoUrl,
+}: {
+  settings: TemplateSettings;
+  onSettings: OnSettings;
+  onFields: OnFields;
+  /** Sets the space above a top-level item (pt). */
+  onSpaceAbove: (id: string, value: number) => void;
+  profileLogoUrl: string;
+}) {
   const watermarkId = useId();
   const letterhead = settings.letterheadMode ?? "digital";
   return (
@@ -582,16 +639,17 @@ export function PagePanel({ settings, onSettings, onFields, profileLogoUrl }: { 
       <MarginFields settings={settings} onSettings={onSettings} />
 
       <GroupHeading>Spacing</GroupHeading>
-      {PRINT_OPTIONS.map((option) => (
-        <Choice
-          key={option.key}
-          label={option.label}
-          value={printOptionValue(settings, option)}
-          options={[...option.choices]}
+      <SpacingControls
+        options={Object.fromEntries(PRINT_OPTIONS.map((option) => [option.key, printOptionValue(settings, option)])) as Required<PrintOptionChoices>}
+        sections={pageSections(settings)}
+        onOption={(key, value) => {
+          const option = PRINT_OPTIONS.find((candidate) => candidate.key === key)!;
+          if (value === printOptionValue(settings, option)) return;
           // The default is stored as unset, so the template prints as it did before the option.
-          onChange={(value) => onSettings({ [option.key]: value === option.default ? undefined : value } as Partial<TemplateSettings>)}
-        />
-      ))}
+          onSettings({ [key]: withPrintOption(settings, key, value)[key] } as Partial<TemplateSettings>);
+        }}
+        onGap={(id, value) => onSpaceAbove(id, value)}
+      />
 
       <GroupHeading>Signature</GroupHeading>
       <ImageField label="Signature or stamp" imageKey="signatureImageUrl" settings={settings} onSettings={onSettings} />

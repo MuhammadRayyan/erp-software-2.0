@@ -1,11 +1,9 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { ListChecks, LoaderCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { FormField } from "@/components/ui/form-field";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Select } from "@/components/ui/select";
 import { useActionPermission } from "@/components/permissions-provider";
 import { toast } from "@/lib/toast";
 import { setDocumentFieldOverridesAction } from "../actions";
@@ -19,13 +17,27 @@ import {
   fieldForType,
   printOptionValue,
   type PrintField,
-  type PrintOption,
   type PrintOptionChoices,
   type PrintOptionKey,
+  type PrintOptionValue,
 } from "../print-fields";
+import { applyGaps, pageSections, type GapChoices, type PageSection } from "../layout/spacing";
 import type { TemplateSettings } from "../template-settings";
+import type { DocumentTemplateData, DocumentTemplateVariant } from "../types";
 import type { DocumentTemplatePickerData } from "./document-template-picker";
-import { PrintFieldChecklist } from "./print-field-checklist";
+import { CollapsibleGroup, PrintFieldChecklist } from "./print-field-checklist";
+import { SpacingControls } from "./print-spacing";
+
+/** A document's spacing: its row height, how it fills the page, and the space above (and between the sections of) each part that prints on it. */
+export type DocumentSpacingModel = {
+  options: Required<PrintOptionChoices>;
+  sections: PageSection[];
+  /** Set differently from the template. */
+  differs: boolean;
+  /** `commit` false: shown on the paper only (a slider moving); true: saved. */
+  setOption: (key: PrintOptionKey, value: PrintOptionValue, commit: boolean) => void;
+  setGap: (key: string, value: number, commit: boolean) => void;
+};
 
 /** What a document's Fields button, list and side panel share. */
 export type DocumentFieldsModel = {
@@ -35,11 +47,8 @@ export type DocumentFieldsModel = {
   shown: (key: string) => boolean;
   /** Set differently from the template. */
   isChanged: (key: string) => boolean;
-  /** The print options (row height, spare space) the template has, and this document's value of each. */
-  options: readonly PrintOption[];
-  optionValue: (key: PrintOptionKey) => string;
-  setOption: (key: PrintOptionKey, value: string) => void;
-  /** Fields and options set differently from the template. */
+  spacing: DocumentSpacingModel;
+  /** Fields, options and spaces set differently from the template. */
   changed: number;
   /** The template (or the field list) changed after the choices were made. */
   stale: boolean;
@@ -49,104 +58,129 @@ export type DocumentFieldsModel = {
   reset: () => void;
 };
 
+type Choices = { fields: FieldChoices; options: PrintOptionChoices; gaps: GapChoices };
+
+/** Only the choices that still differ from the template (it may have changed since they were made). */
+function differing<T extends Record<string, unknown>>(choices: T, template: Record<string, unknown>): T {
+  return Object.fromEntries(Object.entries(choices).filter(([key, value]) => Object.hasOwn(template, key) && value !== template[key])) as T;
+}
+
 /**
  * A document's own print fields: ticks for the fields its type can print
- * (what prints now), saved as differences from the template
- * (template-service.ts setDocumentFieldOverrides). The paper view changes at
- * once; the PDF and email attachment follow once saved, and the saving
- * action brings the page's new data back with it (no second refresh).
- * Read-only without edit permission on the document, as the picker is.
- * Null where there is nothing to choose (no templates, custom HTML).
+ * (what prints now), its print options and spacing, saved as differences
+ * from the template (template-service.ts setDocumentFieldOverrides). The
+ * paper view changes at once; the PDF and email attachment follow once
+ * saved, and the saving action brings the page's new data back with it (no
+ * second refresh). Read-only without edit permission on the document, as
+ * the picker is. Null where there is nothing to choose (no templates, custom
+ * HTML).
  */
 export function useDocumentFieldOverrides(
   picker: DocumentTemplatePickerData | undefined,
   /** The settings the document prints with now (its stored choices applied). */
   settings: TemplateSettings,
+  /** The document, to list the parts that print on it. */
+  data: DocumentTemplateData,
+  variant: DocumentTemplateVariant,
   /** Shows the paper view with unsaved choices (null: as the server sent it). */
   onPreview: (settings: TemplateSettings | null) => void,
 ): DocumentFieldsModel | null {
   const canEdit = useActionPermission("edit", picker?.module ?? undefined);
   const template = picker?.templateFields ?? {};
   const templateOptions = picker?.templateOptions ?? {};
-  const stored = picker?.fieldOverrides?.fields ?? {};
-  const storedOptions = picker?.fieldOverrides?.options ?? {};
-  const known = (choices: FieldChoices) => Object.fromEntries(Object.entries(choices).filter(([key]) => Object.hasOwn(template, key)));
-  /** Option choices the template has, and only where they differ from it. */
-  const knownOptions = (choices: PrintOptionChoices): PrintOptionChoices =>
-    Object.fromEntries(Object.entries(choices).filter(([key, value]) => Object.hasOwn(templateOptions, key) && value !== templateOptions[key as PrintOptionKey]));
-  const [fields, setFields] = useState<FieldChoices>(() => known(stored));
-  const [options, setOptions] = useState<PrintOptionChoices>(() => knownOptions(storedOptions));
+  const templateGaps = picker?.templateGaps ?? {};
+  const stored: Choices = { fields: picker?.fieldOverrides?.fields ?? {}, options: picker?.fieldOverrides?.options ?? {}, gaps: picker?.fieldOverrides?.gaps ?? {} };
+  const known = (choices: Choices): Choices => ({
+    fields: Object.fromEntries(Object.entries(choices.fields).filter(([key]) => Object.hasOwn(template, key))),
+    options: differing(choices.options, templateOptions),
+    gaps: differing(choices.gaps, templateGaps),
+  });
+  const [choices, setChoices] = useState<Choices>(() => known(stored));
   const [pending, startTransition] = useTransition();
-  // The server's choices (after a save, or another template) replace the ticks once nothing is being saved; the list stays open.
-  const serverKey = `${picker?.selectedId}:${JSON.stringify(stored)}:${JSON.stringify(storedOptions)}:${JSON.stringify(template)}:${JSON.stringify(templateOptions)}`;
+  // The server's choices (after a save, or another template) replace these once nothing is being saved; the list stays open.
+  const serverKey = JSON.stringify([picker?.selectedId, stored, template, templateOptions, templateGaps]);
   const [synced, setSynced] = useState(serverKey);
   if (synced !== serverKey && !pending) {
     setSynced(serverKey);
-    setFields(known(stored));
-    setOptions(knownOptions(storedOptions));
+    setChoices(known(stored));
   }
 
-  if (!picker || picker.templates.length === 0 || settings.templateType !== "layout") return null;
-  const list = PRINT_FIELDS.filter((field) => fieldForType(field, picker.documentType) && Object.hasOwn(template, field.key));
-  if (!list.length) return null;
-  const optionList = PRINT_OPTIONS.filter((option) => Object.hasOwn(templateOptions, option.key));
-
-  const shown = (key: string) => (Object.hasOwn(fields, key) ? fields[key] : template[key]);
-  // Only choices that still differ from the template (it may have changed since they were made).
-  const isChanged = (key: string) => Object.hasOwn(fields, key) && fields[key] !== template[key];
-  const optionValue = (key: PrintOptionKey) => options[key] ?? templateOptions[key] ?? PRINT_OPTIONS.find((option) => option.key === key)!.default;
-  const changed = Object.keys(fields).filter(isChanged).length + Object.keys(options).length;
-  const base = picker.fieldOverrides?.base;
-  const stale = Object.keys(stored).length + Object.keys(storedOptions).length > 0 && (!base || base.templateId !== picker.selectedId || base.templateStamp !== (picker.templateStamp ?? null) || base.fieldsVersion !== PRINT_FIELDS_VERSION);
-
-  /** The paper view with these choices: each field and option whose value differs from what the server printed is set. */
-  function preview(next: FieldChoices, nextOptions: PrintOptionChoices) {
-    const keys = new Set([...Object.keys(stored), ...Object.keys(next)]);
-    const delta = Object.fromEntries([...keys].filter((key) => Object.hasOwn(template, key)).map((key) => [key, Object.hasOwn(next, key) ? next[key] : template[key]]));
+  /** The settings with these choices: each field, option and space whose value differs from what the server printed is set (null: none does). */
+  function applied(next: Choices): TemplateSettings | null {
+    const fieldKeys = new Set([...Object.keys(stored.fields), ...Object.keys(next.fields)]);
+    const fieldDelta = Object.fromEntries([...fieldKeys].filter((key) => Object.hasOwn(template, key)).map((key) => [key, Object.hasOwn(next.fields, key) ? next.fields[key] : template[key]]));
     const optionDelta = Object.fromEntries(
-      optionList
-        .map((option) => [option.key, nextOptions[option.key] ?? templateOptions[option.key] ?? option.default] as const)
+      PRINT_OPTIONS.filter((option) => Object.hasOwn(templateOptions, option.key))
+        .map((option) => [option.key, next.options[option.key] ?? templateOptions[option.key] ?? option.default] as const)
         .filter(([key, value]) => value !== printOptionValue(settings, PRINT_OPTIONS.find((option) => option.key === key)!)),
     );
-    const fieldsDone = Object.keys(delta).length ? applyFieldChoices(settings, delta) : settings;
-    onPreview(Object.keys(delta).length || Object.keys(optionDelta).length ? applyPrintOptions(fieldsDone, optionDelta) : null);
+    const gapKeys = new Set([...Object.keys(stored.gaps), ...Object.keys(next.gaps)]);
+    const gapDelta = Object.fromEntries([...gapKeys].filter((key) => Object.hasOwn(templateGaps, key)).map((key) => [key, next.gaps[key] ?? templateGaps[key]]));
+    if (!Object.keys(fieldDelta).length && !Object.keys(optionDelta).length && !Object.keys(gapDelta).length) return null;
+    const fieldsDone = Object.keys(fieldDelta).length ? applyFieldChoices(settings, fieldDelta) : settings;
+    return applyGaps(applyPrintOptions(fieldsDone, optionDelta), gapDelta);
   }
 
-  function save(next: FieldChoices, nextOptions: PrintOptionChoices) {
-    const previous = fields;
-    const previousOptions = options;
-    setFields(next);
-    setOptions(nextOptions);
-    preview(next, nextOptions);
+  // What the document prints with these choices: the parts whose space can be set, and their values.
+  const isLayout = settings.templateType === "layout";
+  const printing = useMemo(() => (isLayout ? (applied(choices) ?? settings) : settings), [isLayout, choices, settings, serverKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sections = useMemo(() => (isLayout ? pageSections(printing, { data, variant, settings: printing }) : []), [isLayout, printing, data, variant]);
+
+  if (!picker || picker.templates.length === 0 || !isLayout) return null;
+  const list = PRINT_FIELDS.filter((field) => fieldForType(field, picker.documentType) && Object.hasOwn(template, field.key));
+  if (!list.length) return null;
+
+  const shown = (key: string) => (Object.hasOwn(choices.fields, key) ? choices.fields[key] : template[key]);
+  const isChanged = (key: string) => Object.hasOwn(choices.fields, key) && choices.fields[key] !== template[key];
+  const spacingChanges = Object.keys(choices.options).length + Object.keys(choices.gaps).length;
+  const changed = Object.keys(choices.fields).filter(isChanged).length + spacingChanges;
+  const base = picker.fieldOverrides?.base;
+  const storedCount = Object.keys(stored.fields).length + Object.keys(stored.options).length + Object.keys(stored.gaps).length;
+  const stale = storedCount > 0 && (!base || base.templateId !== picker.selectedId || base.templateStamp !== (picker.templateStamp ?? null) || base.fieldsVersion !== PRINT_FIELDS_VERSION);
+
+  function save(next: Choices) {
+    const previous = choices;
+    setChoices(next);
+    onPreview(applied(next));
     startTransition(async () => {
       const result = await setDocumentFieldOverridesAction(
         picker!.businessId,
         picker!.documentType,
         picker!.documentId,
-        Object.keys(next).length ? next : null,
-        Object.keys(nextOptions).length ? nextOptions : null,
+        Object.keys(next.fields).length ? next.fields : null,
+        Object.keys(next.options).length ? next.options : null,
+        Object.keys(next.gaps).length ? next.gaps : null,
       );
       if (result.error) {
-        setFields(previous);
-        setOptions(previousOptions);
-        preview(previous, previousOptions);
+        setChoices(previous);
+        onPreview(applied(previous));
         toast.error(result.error);
       }
     });
   }
 
+  /** Saved (commit), or shown on the paper only while a slider moves. */
+  const choose = (next: Choices, commit: boolean) => (commit ? save(next) : onPreview(applied(next)));
+
   function toggle(key: string, on: boolean) {
-    const next = { ...fields };
-    if (on === template[key]) delete next[key];
-    else next[key] = on;
-    save(next, options);
+    const fields = { ...choices.fields };
+    if (on === template[key]) delete fields[key];
+    else fields[key] = on;
+    save({ ...choices, fields });
   }
 
-  function setOption(key: PrintOptionKey, value: string) {
-    const next = { ...options };
-    if (value === templateOptions[key]) delete next[key];
-    else next[key] = value;
-    save(fields, next);
+  function setOption(key: PrintOptionKey, value: PrintOptionValue, commit: boolean) {
+    const options: Record<string, PrintOptionValue> = { ...choices.options };
+    if (value === templateOptions[key]) delete options[key];
+    else options[key] = value;
+    choose({ ...choices, options: options as PrintOptionChoices }, commit);
+  }
+
+  function setGap(key: string, value: number, commit: boolean) {
+    const gaps = { ...choices.gaps };
+    if (value === templateGaps[key]) delete gaps[key];
+    else gaps[key] = value;
+    choose({ ...choices, gaps }, commit);
   }
 
   return {
@@ -154,49 +188,56 @@ export function useDocumentFieldOverrides(
     list,
     shown,
     isChanged,
-    options: optionList,
-    optionValue,
-    setOption,
+    spacing: {
+      options: Object.fromEntries(PRINT_OPTIONS.map((option) => [option.key, printOptionValue(printing, option)])) as Required<PrintOptionChoices>,
+      sections,
+      differs: spacingChanges > 0,
+      setOption,
+      setGap,
+    },
     changed,
     stale,
     pending,
     canEdit,
     toggle,
-    reset: () => save({}, {}),
+    reset: () => save({ fields: {}, options: {}, gaps: {} }),
   };
 }
 
-/** One print option of a document: a small dropdown, read-only without edit permission. */
-function OptionSelect({ model, option }: { model: DocumentFieldsModel; option: PrintOption }) {
-  const id = useId();
+/** The document's spacing as the last group of its Fields list: closed unless the document's spacing differs from its template. */
+function SpacingGroup({ model }: { model: DocumentFieldsModel }) {
+  const [open, setOpen] = useState(model.spacing.differs);
   return (
-    <FormField label={option.label} htmlFor={id}>
-      <Select id={id} ariaLabel={option.label} size="sm" value={model.optionValue(option.key)} allowClear={false} disabled={!model.canEdit} onValueChange={(value) => value && model.setOption(option.key, value)} options={[...option.choices]} />
-    </FormField>
+    <CollapsibleGroup title="Spacing" open={open} onOpenChange={setOpen}>
+      <SpacingControls
+        options={model.spacing.options}
+        sections={model.spacing.sections}
+        between
+        disabled={!model.canEdit}
+        onOption={model.spacing.setOption}
+        onGap={model.spacing.setGap}
+      />
+    </CollapsibleGroup>
   );
 }
 
-/** The ticks in their groups and "Reset to template". */
+/** The ticks in their groups, the spacing, and "Reset to template". */
 export function DocumentFieldsList({ model }: { model: DocumentFieldsModel }) {
   return (
     <div className="space-y-2">
       {model.stale ? <p className="text-xs text-muted-foreground">The template changed after these choices were made.</p> : null}
-      {model.options.length ? (
-        <div className="space-y-2 border-b border-border pb-2">
-          {model.options.map((option) => (
-            <OptionSelect key={option.key} model={model} option={option} />
-          ))}
-        </div>
-      ) : null}
-      <PrintFieldChecklist
-        collapsible
-        fields={model.list}
-        documentType={model.documentType}
-        checked={model.shown}
-        changed={model.isChanged}
-        disabled={() => !model.canEdit}
-        onChange={model.toggle}
-      />
+      <div className="divide-y divide-border">
+        <PrintFieldChecklist
+          collapsible
+          fields={model.list}
+          documentType={model.documentType}
+          checked={model.shown}
+          changed={model.isChanged}
+          disabled={() => !model.canEdit}
+          onChange={model.toggle}
+        />
+        <SpacingGroup model={model} />
+      </div>
       {model.changed > 0 && model.canEdit ? (
         <div className="border-t border-border pt-2">
           <Button variant="ghost" size="sm" onClick={model.reset}>

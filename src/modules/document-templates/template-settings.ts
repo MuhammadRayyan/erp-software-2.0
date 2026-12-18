@@ -31,6 +31,26 @@ const wordingSchema = z
   .partial();
 type TemplateWording = z.infer<typeof wordingSchema>;
 
+/** The row padding (px) unset prints with, and the most a template or document can set. */
+export const ROW_PADDING_DEFAULT = 5;
+export const ROW_PADDING_MAX = 24;
+
+/**
+ * Row height before it was a number (commit c40b4899, 2026-12-18): Compact,
+ * Normal and Roomy as row padding. Normal is the default (unset). Read once
+ * when a stored template is parsed; delete once no template stores rowHeight.
+ */
+export const LEGACY_ROW_HEIGHT_PADDING: Record<string, number> = { compact: 2, normal: ROW_PADDING_DEFAULT, roomy: 9 };
+
+/** Stored template JSON with a legacy rowHeight turned into rowPadding (an explicit rowPadding wins). */
+export function withLegacyRowHeight(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || !("rowHeight" in raw)) return raw;
+  const { rowHeight, ...rest } = raw as Record<string, unknown>;
+  const padding = typeof rowHeight === "string" && Object.hasOwn(LEGACY_ROW_HEIGHT_PADDING, rowHeight) ? LEGACY_ROW_HEIGHT_PADDING[rowHeight] : undefined;
+  if (rest.rowPadding !== undefined || padding === undefined || padding === ROW_PADDING_DEFAULT) return rest;
+  return { ...rest, rowPadding: padding };
+}
+
 export const templateSettingsSchema = z.object({
   templateType: z.enum(["modern", "classic", "minimal", "custom-html", "layout", "designer"]).default("modern"),
 
@@ -54,12 +74,12 @@ export const templateSettingsSchema = z.object({
   hideDigitalHeader: z.boolean().default(false),
   hideDigitalFooter: z.boolean().default(false),
   /**
-   * Page templates (and a document's own choice, field-overrides.ts): how tall table rows are
-   * (unset = normal), and where a one-page document's spare space goes: in the line table, its
-   * grid running down to the totals, or above the footer (unset = none; layout/layout-html.ts).
-   * An unknown stored value reads as unset.
+   * Page templates (and a document's own choice, field-overrides.ts): the space above and below
+   * the text of each table row, in px (unset = 5; the header row keeps 5), and how a one-page
+   * document fills its page: its line table stretching down to the totals, or the footer pushed
+   * to the bottom (unset = off; layout/layout-html.ts). An unknown stored value reads as unset.
    */
-  rowHeight: z.enum(["compact", "normal", "roomy"]).optional().catch(undefined),
+  rowPadding: z.number().int().min(0).max(ROW_PADDING_MAX).optional().catch(undefined),
   pageFill: z.enum(["none", "lines", "footer"]).optional().catch(undefined),
 
   // Branding & Assets

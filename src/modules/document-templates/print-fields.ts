@@ -24,7 +24,7 @@ import { BLOCK_SPECS } from "./layout/part-fields";
 import { childIds, isPartType, pageIds, partProps, replaceBlockAt, slotsOf, walkBlocks, type BlockVisit, type PartType } from "./layout/parts";
 import { insertOrdered, matches, setBlockShown } from "./layout/parts-view";
 import { typesThatPrint, type DocumentCapability } from "./document-capabilities";
-import type { TemplateSettings } from "./template-settings";
+import { ROW_PADDING_DEFAULT, ROW_PADDING_MAX, type TemplateSettings } from "./template-settings";
 
 /** The registry version templates and document choices are stamped with. */
 export const PRINT_FIELDS_VERSION = 2;
@@ -135,48 +135,66 @@ export const PRINT_FIELDS: readonly PrintField[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// Print options: choices beside the fields (how tall the rows are, where a
-// short document's spare space goes), set on the template and per document.
+// Print options: choices beside the fields (how much room table rows have,
+// how a short document fills its page), set on the template and per
+// document. The space between the page's parts is in layout/spacing.ts.
 
-export type PrintOptionKey = "rowHeight" | "pageFill";
+export type PrintOptionKey = "rowPadding" | "pageFill";
 
-export type PrintOption = {
-  key: PrintOptionKey;
-  label: string;
-  choices: readonly { value: string; label: string }[];
-  /** What prints when it is not set (templates saved before it print so). */
-  default: string;
-};
+/** A number picked on a slider (`unit` names it in the readout). */
+export type NumberPrintOption = { key: "rowPadding"; kind: "number"; label: string; min: number; max: number; unit: string; default: number };
+/** One of a few named choices. */
+export type ChoicePrintOption = { key: "pageFill"; kind: "choice"; label: string; choices: readonly { value: string; label: string }[]; default: string };
+export type PrintOption = NumberPrintOption | ChoicePrintOption;
+export type PrintOptionValue = number | string;
 
 export const PRINT_OPTIONS: readonly PrintOption[] = [
-  { key: "rowHeight", label: "Row height", choices: [{ value: "compact", label: "Compact" }, { value: "normal", label: "Normal" }, { value: "roomy", label: "Roomy" }], default: "normal" },
-  { key: "pageFill", label: "Spare space", choices: [{ value: "none", label: "None" }, { value: "lines", label: "In the line table" }, { value: "footer", label: "Above the footer" }], default: "none" },
+  { key: "rowPadding", kind: "number", label: "Row height", min: 0, max: ROW_PADDING_MAX, unit: "px", default: ROW_PADDING_DEFAULT },
+  {
+    key: "pageFill",
+    kind: "choice",
+    label: "Fill the page",
+    choices: [
+      { value: "none", label: "Off" },
+      { value: "lines", label: "Stretch the line table" },
+      { value: "footer", label: "Push the footer down" },
+    ],
+    default: "none",
+  },
 ];
 
 /** A document's own option choices (only those different from its template are stored). */
-export type PrintOptionChoices = Partial<Record<PrintOptionKey, string>>;
+export type PrintOptionChoices = { rowPadding?: number; pageFill?: string };
 
 export const printOptionByKey = (key: string) => PRINT_OPTIONS.find((option) => option.key === key);
 
-/** Whether a value is one of an option's choices. */
-export const isPrintOptionValue = (option: PrintOption, value: unknown): value is string => typeof value === "string" && option.choices.some((choice) => choice.value === value);
-
-/** An option's value on a template (its default when unset or unknown). */
-export function printOptionValue(settings: TemplateSettings, option: PrintOption): string {
-  const value = settings[option.key];
-  return isPrintOptionValue(option, value) ? value : option.default;
+/**
+ * A value an option can take, or undefined: a number option's number
+ * rounded and kept within its range, a choice option's choice. Stored values
+ * can hold anything; never throws.
+ */
+export function cleanPrintOptionValue(option: PrintOption, value: unknown): PrintOptionValue | undefined {
+  if (option.kind === "number") return typeof value === "number" && Number.isFinite(value) ? Math.min(option.max, Math.max(option.min, Math.round(value))) : undefined;
+  return typeof value === "string" && option.choices.some((choice) => choice.value === value) ? value : undefined;
 }
 
-/** The name of an option's value ("Roomy", "In the line table"). */
-export const printOptionValueLabel = (option: PrintOption, value: string) => option.choices.find((choice) => choice.value === value)?.label ?? value;
+/** An option's value on a template (its default when unset or unusable). */
+export function printOptionValue(settings: TemplateSettings, option: PrintOption): PrintOptionValue {
+  return cleanPrintOptionValue(option, settings[option.key]) ?? option.default;
+}
+
+/** How a value reads in the activity log: a number as it is ("9"), a choice by its name ("Stretch the line table"). */
+export const printOptionValueLabel = (option: PrintOption, value: PrintOptionValue) =>
+  option.kind === "number" ? String(value) : (option.choices.find((choice) => choice.value === value)?.label ?? String(value));
 
 /** A template with one option set (the default is stored as unset, so the template prints as one saved before it). */
-export function withPrintOption(settings: TemplateSettings, key: PrintOptionKey, value: string): TemplateSettings {
+export function withPrintOption(settings: TemplateSettings, key: PrintOptionKey, value: unknown): TemplateSettings {
   const option = printOptionByKey(key);
-  if (!option || !isPrintOptionValue(option, value)) return settings;
+  const clean = option ? cleanPrintOptionValue(option, value) : undefined;
+  if (!option || clean === undefined) return settings;
   const next: Record<string, unknown> = { ...settings };
-  if (value === option.default) delete next[key];
-  else next[key] = value;
+  if (clean === option.default) delete next[key];
+  else next[key] = clean;
   return next as TemplateSettings;
 }
 
@@ -190,7 +208,7 @@ export function applyPrintOptions(settings: TemplateSettings, choices: unknown):
   let next = settings;
   for (const option of PRINT_OPTIONS) {
     const value = (choices as Record<string, unknown>)[option.key];
-    if (isPrintOptionValue(option, value)) next = withPrintOption(next, option.key, value);
+    if (cleanPrintOptionValue(option, value) !== undefined) next = withPrintOption(next, option.key, value);
   }
   return next;
 }

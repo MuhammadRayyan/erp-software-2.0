@@ -31,7 +31,7 @@ export function placeLastPageFooter(html: string, pages: number, pageHeightPt: n
 }
 
 /**
- * Spare space (template setting pageFill): what a page adds so that a short
+ * Filling the page (template setting pageFill): what a page adds so that a short
  * document fills its one page. Its rules sit in one style element and its
  * markup in elements of its own (`<l-fill-…>`, a `<tr class="l-fill">` of
  * empty cells), so withoutPageFill() takes it all out again and leaves the

@@ -8,12 +8,14 @@ import { getBusinessDb } from "@/core/db/business";
 import { TYPE_LABELS } from "./template-labels";
 import { PAGE_MODEL, normalizeTemplateSettings, pageModelOf, presetPage, presetByKey, standardLookFromPage } from "./layout/parts";
 import { logger } from "@/core/logger";
-import { PRINT_FIELDS_VERSION, PRINT_OPTIONS, fieldStates, printOptionValue, type PrintOptionChoices, type PrintOptionKey } from "./print-fields";
+import { PRINT_FIELDS_VERSION, PRINT_OPTIONS, fieldStates, printOptionValue, type PrintOptionChoices } from "./print-fields";
+import { gapLabels, templateGaps, type GapChoices } from "./layout/spacing";
 import {
   applyOverrides,
   describeFieldChoiceChanges,
   parseFieldOverrides,
   pruneFieldChoices,
+  pruneGapChoices,
   prunePrintOptions,
   serializeFieldOverrides,
   type FieldChoices,
@@ -23,6 +25,7 @@ import {
   defaultSettings,
   settingsForDocumentType,
   templateSettingsSchema,
+  withLegacyRowHeight,
   withTypeWording,
   type TemplateSettings,
 } from "./template-settings";
@@ -99,7 +102,8 @@ function parseTypes(json: string): string[] {
 function parseSettings(json: string | null | undefined): TemplateSettings | null {
   if (!json) return null;
   try {
-    return templateSettingsSchema.parse(JSON.parse(json));
+    // Row height saved as Compact / Normal / Roomy reads as its row padding (template-settings.ts).
+    return templateSettingsSchema.parse(withLegacyRowHeight(JSON.parse(json)));
   } catch {
     return null;
   }
@@ -394,7 +398,9 @@ export type DocumentFieldOverridesState = {
   /** What the template itself shows, per print field this document type can print and the template has somewhere for. */
   templateFields: Record<string, boolean>;
   /** The template's print options as they print (none on custom HTML). */
-  templateOptions: Partial<Record<PrintOptionKey, string>>;
+  templateOptions: PrintOptionChoices;
+  /** The template's spacing, per shown part (layout/spacing.ts templateGaps; none on custom HTML). */
+  templateGaps: GapChoices;
 };
 
 /**
@@ -412,7 +418,7 @@ function templateStamp(sqlite: Database.Database, templateId: string): string | 
 
 /** A document's field choices and its template's last change. Types without templates have none. */
 export function getDocumentFieldOverrides(businessId: string, userId: string, documentType: string, documentId: string): DocumentFieldOverridesState {
-  if (!isTemplateDocumentType(documentType)) return { overrides: null, templateId: null, templateStamp: null, templateFields: {}, templateOptions: {} };
+  if (!isTemplateDocumentType(documentType)) return { overrides: null, templateId: null, templateStamp: null, templateFields: {}, templateOptions: {}, templateGaps: {} };
   const { sqlite } = getBusinessDb(businessId, userId);
   const choice = choiceRowOf(sqlite, documentType, documentId);
   const templateId = choice?.template_id ?? defaultTemplateId(sqlite, documentType);
@@ -424,14 +430,17 @@ export function getDocumentFieldOverrides(businessId: string, userId: string, do
     templateStamp: templateStamp(sqlite, templateId),
     templateFields: Object.fromEntries(Object.entries(states).filter(([, state]) => state.available).map(([key, state]) => [key, state.on])),
     templateOptions: settings.templateType === "layout" ? Object.fromEntries(PRINT_OPTIONS.map((option) => [option.key, printOptionValue(settings, option)])) : {},
+    templateGaps: settings.templateType === "layout" ? templateGaps(settings) : {},
   };
 }
 
 /**
  * Sets which PDF fields one document prints differently from its template,
- * and its print options (row height, spare space). Null fields and no
- * options: back to the template; options left out (undefined) keep the ones
- * stored. Posted documents and submitted e-invoices included: this only
+ * its print options (row height, filling the page) and the space between the
+ * parts of its page (layout/spacing.ts). Null fields and no options or gaps:
+ * back to the template; options or gaps left out (undefined) keep the ones
+ * stored. Gaps are kept only for parts shown on the template, and only where
+ * they differ from it. Posted documents and submitted e-invoices included: this only
  * changes how the PDF looks, never the document, its e-invoice or its
  * ledger. Needs edit permission on the document's module, like changing its
  * template; recorded in the activity log. A document with no recorded
@@ -445,12 +454,13 @@ export function setDocumentFieldOverrides(
   documentId: string,
   fields: Record<string, unknown> | null,
   options?: Record<string, unknown> | null,
+  gaps?: Record<string, unknown> | null,
 ) {
   assertType(documentType);
   const documentModule = getDocumentPdfModule(documentType);
   if (!documentModule) throw new Error("This document type has no templates.");
   assertMutationPermission(businessId, userId, documentModule, "edit"); // also refuses a read-only account
-  const choosing = Boolean((fields && Object.keys(fields).length > 0) || (options && Object.keys(options).length > 0));
+  const choosing = [fields, options, gaps].some((choices) => Boolean(choices && Object.keys(choices).length > 0));
   // Print fields switched off for the account: a reset back to the template (null or no choices) is still allowed.
   if (choosing) assertAccountFeature(businessId, userId, "pdf.print_fields");
   const { sqlite } = getBusinessDb(businessId, userId);
@@ -464,27 +474,33 @@ export function setDocumentFieldOverrides(
   let after: FieldChoices = {};
   let optionsBefore: PrintOptionChoices = {};
   let optionsAfter: PrintOptionChoices = {};
+  let gapsBefore: GapChoices = {};
+  let gapsAfter: GapChoices = {};
+  let labels: Record<string, string> = {};
   sqlite
     .transaction(() => {
       const choice = choiceRowOf(sqlite, documentType, documentId);
       const stored = parseFieldOverrides(choice?.overrides_json);
       before = stored?.fields ?? {};
       optionsBefore = stored?.options ?? {};
+      gapsBefore = stored?.gaps ?? {};
       if (!choosing && !choice) return; // nothing recorded, nothing to reset
       const templateId = choice?.template_id ?? defaultTemplateId(sqlite, documentType);
       const settings = settingsOf(sqlite, templateId, documentType);
       // A custom HTML template has no fields: choices made on another template stay as they are (a reset still clears them).
       if (choosing && settings.templateType === "custom-html") throw new Error("This document's template is custom HTML, which has no fields to choose.");
       after = fields ? pruneFieldChoices(fields, { settings, documentType }) : {};
-      // Options left out keep the stored ones (unless everything is reset).
-      const keepOptions = options === undefined && fields !== null;
-      optionsAfter = prunePrintOptions(keepOptions ? optionsBefore : options, { settings });
-      if (!choice && Object.keys(after).length === 0 && Object.keys(optionsAfter).length === 0) return;
+      // Options and gaps left out keep the stored ones (unless everything is reset).
+      const keep = fields !== null;
+      optionsAfter = prunePrintOptions(options === undefined && keep ? optionsBefore : options, { settings });
+      gapsAfter = pruneGapChoices(gaps === undefined && keep ? gapsBefore : gaps, { settings });
+      labels = gapLabels(settings);
+      if (!choice && Object.keys(after).length === 0 && Object.keys(optionsAfter).length === 0 && Object.keys(gapsAfter).length === 0) return;
       const json = serializeFieldOverrides(after, {
         templateId,
         templateStamp: templateStamp(sqlite, templateId),
         fieldsVersion: PRINT_FIELDS_VERSION,
-      }, optionsAfter);
+      }, optionsAfter, gapsAfter);
       if (!choice) setChoice(sqlite, documentType, documentId, templateId);
       sqlite
         .prepare("UPDATE document_template_choices SET overrides_json = ?, updated_at = ? WHERE document_type = ? AND document_id = ?")
@@ -492,9 +508,10 @@ export function setDocumentFieldOverrides(
     })
     .immediate();
 
-  const reset = Object.keys(after).length === 0 && Object.keys(optionsAfter).length === 0;
-  const changes = describeFieldChoiceChanges(before, after, documentType, { before: optionsBefore, after: optionsAfter });
-  if (!changes) return; // saved again unchanged (the base is re-stamped), nothing to record
+  const reset = Object.keys(after).length === 0 && Object.keys(optionsAfter).length === 0 && Object.keys(gapsAfter).length === 0;
+  const changes = describeFieldChoiceChanges(before, after, documentType, { before: optionsBefore, after: optionsAfter }, { before: gapsBefore, after: gapsAfter, labels });
+  const hadChoices = [before, optionsBefore, gapsBefore].some((choices) => Object.keys(choices).length > 0);
+  if (!changes && !(reset && hadChoices)) return; // saved again unchanged (the base is re-stamped), nothing to record
   try {
     recordActivity(businessId, {
       userId,
@@ -503,7 +520,7 @@ export function setDocumentFieldOverrides(
       entityId: documentId,
       entityNumber: document.number,
       summary: reset ? "PDF fields reset to template" : `PDF fields changed: ${changes}`,
-      details: { fields: after, ...(Object.keys(optionsAfter).length ? { options: optionsAfter } : {}) },
+      details: { fields: after, ...(Object.keys(optionsAfter).length ? { options: optionsAfter } : {}), ...(Object.keys(gapsAfter).length ? { gaps: gapsAfter } : {}) },
       sqlite,
     });
   } catch (error) {

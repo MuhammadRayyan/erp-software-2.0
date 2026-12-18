@@ -9,7 +9,8 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/cn";
 import { changeDocumentTemplateAction } from "../actions";
 import type { FieldOverrides } from "../field-overrides";
-import type { PrintOptionKey } from "../print-fields";
+import type { PrintOptionChoices } from "../print-fields";
+import type { GapChoices } from "../layout/spacing";
 
 type TemplateOption = { id: string; name: string; isDefault: boolean };
 
@@ -27,8 +28,10 @@ export type DocumentTemplatePickerData = {
   templateStamp?: string | null;
   /** What the template itself shows, per print field the document can print (print-fields.ts). */
   templateFields?: Record<string, boolean>;
-  /** The template's print options (row height, spare space), each as it prints; empty for custom HTML. */
-  templateOptions?: Partial<Record<PrintOptionKey, string>>;
+  /** The template's print options (row height, filling the page), each as it prints; empty for custom HTML. */
+  templateOptions?: PrintOptionChoices;
+  /** The template's spacing per shown part (layout/spacing.ts templateGaps); empty for custom HTML. */
+  templateGaps?: GapChoices;
 };
 
 function templateOptions(templates: TemplateOption[]): SelectOption[] {
