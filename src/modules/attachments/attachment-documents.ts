@@ -8,6 +8,10 @@
  * Each document's files sit under the business's attachments folder in
  * `documents/<folder>/<documentId>/<attachmentId>` (purchase invoices keep the
  * folder they have had since v72).
+ *
+ * Quotes and orders have revisions: their files belong to the whole family,
+ * stored against its first revision (`rootColumn`, or the id itself on the
+ * first revision), so every revision lists the same files and none is copied.
  */
 import type { ModuleKey } from "@/core/permissions/module-access";
 
@@ -23,17 +27,19 @@ export type AttachmentDocumentDefinition = {
   /** Sentence-case name in messages and the activity log ("Attached x to sales quote QT-001"). */
   label: string;
   folder: string;
+  /** For documents with revisions: the column naming the family's first revision, which owns the files. */
+  rootColumn?: string;
 };
 
 export const ATTACHMENT_DOCUMENTS = {
-  sales_quote: { table: "sales_quotes", numberColumn: "quote_number", module: "sales", feature: "sales.attachments", label: "sales quote", folder: "sales-quotes" },
-  sales_order: { table: "sales_orders", numberColumn: "order_number", module: "sales", feature: "sales.attachments", label: "sales order", folder: "sales-orders" },
+  sales_quote: { table: "sales_quotes", numberColumn: "quote_number", module: "sales", feature: "sales.attachments", label: "sales quote", folder: "sales-quotes", rootColumn: "root_quote_id" },
+  sales_order: { table: "sales_orders", numberColumn: "order_number", module: "sales", feature: "sales.attachments", label: "sales order", folder: "sales-orders", rootColumn: "root_order_id" },
   sales_proforma: { table: "sales_proformas", numberColumn: "proforma_number", module: "sales", feature: "sales.attachments", label: "pro forma invoice", folder: "sales-proformas" },
   sales_invoice: { table: "sales_invoices", numberColumn: "invoice_number", module: "sales", feature: "sales.attachments", label: "sales invoice", folder: "sales-invoices" },
   sales_credit_note: { table: "sales_credit_notes", numberColumn: "credit_note_number", module: "sales", feature: "sales.attachments", label: "sales credit note", folder: "sales-credit-notes" },
   receipt: { table: "receipts", numberColumn: "receipt_number", module: "sales", feature: "sales.attachments", label: "receipt", folder: "receipts" },
-  purchase_quote: { table: "purchase_quotes", numberColumn: "quote_number", module: "purchases", feature: "purchases.attachments", label: "purchase quote", folder: "purchase-quotes" },
-  purchase_order: { table: "purchase_orders", numberColumn: "order_number", module: "purchases", feature: "purchases.attachments", label: "purchase order", folder: "purchase-orders" },
+  purchase_quote: { table: "purchase_quotes", numberColumn: "quote_number", module: "purchases", feature: "purchases.attachments", label: "purchase quote", folder: "purchase-quotes", rootColumn: "root_quote_id" },
+  purchase_order: { table: "purchase_orders", numberColumn: "order_number", module: "purchases", feature: "purchases.attachments", label: "purchase order", folder: "purchase-orders", rootColumn: "root_order_id" },
   purchase_proforma: { table: "purchase_proformas", numberColumn: "proforma_number", module: "purchases", feature: "purchases.attachments", label: "supplier pro forma", folder: "purchase-proformas" },
   purchase_invoice: { table: "purchase_invoices", numberColumn: "internal_number", module: "purchases", feature: "purchases.attachments", label: "purchase invoice", folder: "purchase-invoices" },
   debit_note: { table: "debit_notes", numberColumn: "debit_note_number", module: "purchases", feature: "purchases.attachments", label: "debit note", folder: "debit-notes" },
@@ -65,5 +71,5 @@ export function attachmentDocumentTypeFromUrl(value: string): AttachmentDocument
   return isAttachmentDocumentType(key) ? key : null;
 }
 
-/** Per file and per document, so a business's storage grows slowly. */
-export const ATTACHMENT_LIMITS = { maxBytes: 10 * 1024 * 1024, perDocument: 10 } as const;
+/** Per file and per document (a revised document's family counts as one), so a business's storage grows slowly. */
+export const ATTACHMENT_LIMITS = { maxBytes: 10 * 1024 * 1024, perDocument: 10, nameLength: 120 } as const;

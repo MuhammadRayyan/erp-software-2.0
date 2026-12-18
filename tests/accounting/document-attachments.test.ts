@@ -52,7 +52,8 @@ const { saveGoodsReceipt, deleteGoodsReceipt } = await import("../../src/modules
 const A = await import("../../src/modules/attachments/document-attachment-service");
 const { ATTACHMENT_DOCUMENTS, attachmentDocumentTypes, attachmentDocumentTypeFromUrl } = await import("../../src/modules/attachments/attachment-documents");
 const { attachmentsTab } = await import("../../src/modules/attachments/attachments-tab");
-const { removeDocumentAttachmentAction } = await import("../../src/modules/attachments/actions");
+const { removeDocumentAttachmentAction, renameDocumentAttachmentAction } = await import("../../src/modules/attachments/actions");
+const { migrateAttachmentsToRevisionFamilies } = await import("../../src/core/db/business-migrations");
 const UploadRoute = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/attachments/route");
 const FileRoute = await import("../../src/app/api/businesses/[businessId]/documents/[documentType]/[documentId]/attachments/[attachmentId]/route");
 const OldFileRoute = await import("../../src/app/api/businesses/[businessId]/purchase-invoices/[invoiceId]/attachments/[attachmentId]/route");
@@ -390,32 +391,206 @@ test("deleting a document deletes its files after the delete commits; a refused 
   }
 });
 
-test("revisions: deleting a draft revision takes only its files; deleting a cancelled family takes every revision's", async () => {
-  const r0 = make.sales_quote("issue");
-  await attach("sales_quote", r0, pdf("r0.pdf"));
-  const r1 = sq.createSalesQuoteRevision(b, owner, r0);
-  assert.equal(A.listDocumentAttachments(b, owner, "sales_quote", r1).length, 0, "a revision starts without the files");
-  await attach("sales_quote", r1, pdf("r1.pdf"));
-  const r1Files = rows("sales_quote", r1).map((row) => row.storagePath);
-  sq.deleteSalesQuote(b, owner, r1);
-  assert.equal(rows("sales_quote", r1).length, 0);
-  assert.ok(r1Files.every((storagePath) => !onDisk(storagePath)));
-  assert.deepEqual(A.listDocumentAttachments(b, owner, "sales_quote", r0).map((row) => row.name), ["r0.pdf"], "the revision brought back keeps its own");
+// ---------------------------------------------------------------- revisions share their files
 
-  const r2 = sq.createSalesQuoteRevision(b, owner, r0);
-  sq.issueSalesQuote(b, owner, r2);
-  await attach("sales_quote", r2, pdf("r2.pdf"));
-  sq.cancelSalesQuote(b, owner, r2);
-  const familyFiles = [...rows("sales_quote", r0), ...rows("sales_quote", r2)].map((row) => row.storagePath);
-  assert.equal(familyFiles.length, 2);
-  sq.deleteSalesQuote(b, owner, r2);
-  assert.equal(rows("sales_quote", r0).length + rows("sales_quote", r2).length, 0);
-  assert.ok(familyFiles.every((storagePath) => !onDisk(storagePath)));
+/** The four documents with revisions: make one issued, issue a draft, revise, cancel, delete. */
+const revisable = {
+  sales_quote: { make: () => make.sales_quote("issue"), issue: (x: string) => sq.issueSalesQuote(b, owner, x), revise: (x: string) => sq.createSalesQuoteRevision(b, owner, x), cancel: (x: string) => sq.cancelSalesQuote(b, owner, x), remove: (x: string) => sq.deleteSalesQuote(b, owner, x), current: (x: string) => sq.makeSalesQuoteRevisionCurrent(b, owner, x) },
+  sales_order: { make: () => make.sales_order("issue"), issue: (x: string) => so.issueSalesOrder(b, owner, x), revise: (x: string) => so.createSalesOrderRevision(b, owner, x), cancel: (x: string) => so.cancelSalesOrder(b, owner, x), remove: (x: string) => so.deleteSalesOrder(b, owner, x), current: (x: string) => so.makeSalesOrderRevisionCurrent(b, owner, x) },
+  purchase_quote: { make: () => { const x = make.purchase_quote(); pq.issuePurchaseQuote(b, owner, x); return x; }, issue: (x: string) => pq.issuePurchaseQuote(b, owner, x), revise: (x: string) => pq.createPurchaseQuoteRevision(b, owner, x), cancel: (x: string) => pq.cancelPurchaseQuote(b, owner, x), remove: (x: string) => pq.deletePurchaseQuote(b, owner, x), current: (x: string) => pq.makePurchaseQuoteRevisionCurrent(b, owner, x) },
+  purchase_order: { make: () => { const x = make.purchase_order(); po.issuePurchaseOrder(b, owner, x); return x; }, issue: (x: string) => po.issuePurchaseOrder(b, owner, x), revise: (x: string) => po.createPurchaseOrderRevision(b, owner, x), cancel: (x: string) => po.cancelPurchaseOrder(b, owner, x), remove: (x: string) => po.deletePurchaseOrder(b, owner, x), current: (x: string) => po.makePurchaseOrderRevisionCurrent(b, owner, x) },
+} as const;
+const names = (type: DocType, documentId: string) => A.listDocumentAttachments(b, owner, type, documentId).map((row) => row.name).sort();
+
+test("every revision of a quote or order lists the same files, wherever they were attached, removed or renamed", async () => {
+  for (const [type, ops] of Object.entries(revisable) as [keyof typeof revisable, (typeof revisable)[keyof typeof revisable]][]) {
+    const target = ATTACHMENT_DOCUMENTS[type];
+    const r0 = ops.make();
+    const onR0 = await attach(type, r0, pdf(`${type}-r0.pdf`));
+    const r1 = ops.revise(r0);
+    assert.deepEqual(names(type, r1), [`${type}-r0.pdf`], `${type}: a new revision lists the family's files`);
+    ops.issue(r1);
+    const onR1 = await attach(type, r1, csv(`${type}-r1.csv`));
+    const r2 = ops.revise(r1);
+    const onR2 = await attach(type, r2, pdf(`${type}-r2.pdf`));
+    const all = [`${type}-r0.pdf`, `${type}-r1.csv`, `${type}-r2.pdf`].sort();
+    for (const revision of [r0, r1, r2]) {
+      assert.deepEqual(names(type, revision), all, `${type}: every revision lists all three`);
+      for (const attachmentId of [onR0, onR1, onR2]) assert.ok(A.readDocumentAttachment(b, owner, type, revision, attachmentId), `${type}: and opens each`);
+    }
+    // One row per file, kept under the first revision; nothing is copied.
+    const stored = rows(type, r0);
+    assert.equal(stored.length, 3, type);
+    assert.equal(rows(type, r1).length + rows(type, r2).length, 0, type);
+    assert.ok(stored.every((row) => row.storagePath.startsWith(`documents/${target.folder}/${r0}/`) && onDisk(row.storagePath)), type);
+
+    // Rename on one revision, remove on another: every revision sees it.
+    A.renameDocumentAttachment(b, owner, type, r2, onR0, "first version");
+    A.removeDocumentAttachment(b, owner, type, r0, onR1);
+    for (const revision of [r0, r1, r2]) assert.deepEqual(names(type, revision), ["first version.pdf", `${type}-r2.pdf`], type);
+    // The log names the revision that was acted on.
+    assert.ok(activity(r2).some((row) => row.summary.startsWith(`Renamed ${type}-r0.pdf to first version.pdf on ${target.label}`)), type);
+    assert.ok(activity(r0).some((row) => row.summary.startsWith(`Removed ${type}-r1.csv from ${target.label}`)), type);
+
+    // Deleting the draft revision keeps the family's files; making an older revision current changes nothing.
+    ops.remove(r2);
+    assert.deepEqual(names(type, r1), ["first version.pdf", `${type}-r2.pdf`], `${type}: deleting a draft revision keeps the files`);
+    assert.ok(rows(type, r0).every((row) => onDisk(row.storagePath)), type);
+    ops.current(r0);
+    assert.deepEqual(names(type, r0), names(type, r1), type);
+
+    // Deleting the whole (cancelled) family takes them.
+    const files = rows(type, r0).map((row) => row.storagePath);
+    ops.cancel(r0);
+    ops.remove(r0);
+    assert.equal((sqlite.prepare(`SELECT COUNT(*) AS c FROM ${target.table} WHERE id IN (?, ?)`).get(r0, r1) as { c: number }).c, 0, `${type}: the family is deleted`);
+    assert.equal(rows(type, r0).length, 0, type);
+    assert.ok(files.every((storagePath) => !onDisk(storagePath)), `${type}: and its files`);
+  }
+});
+
+test("a family counts as one document for the 10-file limit; the feature switch hides its files on every revision", async () => {
+  const r0 = make.sales_quote("issue");
+  for (let index = 0; index < 6; index += 1) await attach("sales_quote", r0, csv());
+  const r1 = sq.createSalesQuoteRevision(b, owner, r0);
+  for (let index = 0; index < 4; index += 1) await attach("sales_quote", r1, csv());
+  await assert.rejects(attach("sales_quote", r1, csv("eleventh.csv")), /A sales quote can have up to 10 attachments/);
+  await assert.rejects(attach("sales_quote", r0, csv("eleventh.csv")), /up to 10 attachments/);
+
+  setFeatures({ "sales.attachments": false });
+  for (const revision of [r0, r1]) {
+    assert.deepEqual(A.listDocumentAttachments(b, owner, "sales_quote", revision), []);
+    assert.deepEqual(attachmentsTab(b, owner, P.getBusinessAccess(b, owner)!, "sales_quote", revision), []);
+  }
+  const fileId = rows("sales_quote", r0)[0]!.id;
+  assert.throws(() => A.renameDocumentAttachment(b, owner, "sales_quote", r1, fileId, "x"), /FEATURE_NOT_ENABLED/);
+  setFeatures(null);
+  assert.equal(attachmentsTab(b, owner, P.getBusinessAccess(b, owner)!, "sales_quote", r1)[0]?.label, "Attachments (10)");
+});
+
+test("a quote's files never reach the order or invoice made from any of its revisions", async () => {
+  const r0 = make.sales_quote("issue");
+  await attach("sales_quote", r0, pdf("quote.pdf"));
+  const r1 = sq.createSalesQuoteRevision(b, owner, r0);
+  sq.issueSalesQuote(b, owner, r1);
+  const orderId = make.sales_order("issue", { salesQuoteId: r1 });
+  assert.deepEqual(names("sales_order", orderId), []);
+  await attach("sales_order", orderId, pdf("order.pdf"));
+  assert.deepEqual(names("sales_quote", r1), ["quote.pdf"]);
+  assert.deepEqual(names("sales_order", orderId), ["order.pdf"]);
+  // A quote id never opens through the order's type, nor the other way round.
+  const quoteFile = rows("sales_quote", r0)[0]!.id;
+  assert.equal(A.readDocumentAttachment(b, owner, "sales_order", orderId, quoteFile), null);
+  assert.equal(A.readDocumentAttachment(b, owner, "sales_quote", randomUUID(), quoteFile), null);
+  // Another family's revision doesn't reach it either.
+  const other = make.sales_quote("issue");
+  const otherR1 = sq.createSalesQuoteRevision(b, owner, other);
+  assert.equal(A.readDocumentAttachment(b, owner, "sales_quote", otherR1, quoteFile), null);
+  assert.throws(() => A.removeDocumentAttachment(b, owner, "sales_quote", otherR1, quoteFile), /Attachment not found/);
+});
+
+test("v81 moves files attached to later revisions to the first, once, without touching the stored files", async () => {
+  const r0 = make.sales_quote("issue");
+  const r1 = sq.createSalesQuoteRevision(b, owner, r0);
+  sq.issueSalesQuote(b, owner, r1);
+  const r2 = sq.createSalesQuoteRevision(b, owner, r1);
+  const order = make.sales_order("issue");
+  const orderR1 = so.createSalesOrderRevision(b, owner, order);
+  const lone = make.purchase_order();
+  // Rows as the previous release stored them: each against its own revision.
+  const insert = (type: DocType, documentId: string, name: string) => {
+    const attachmentId = randomUUID();
+    const storagePath = `documents/${ATTACHMENT_DOCUMENTS[type].folder}/${documentId}/${attachmentId}`;
+    writeStoredFile(root, storagePath, Buffer.from(name));
+    sqlite.prepare(`INSERT INTO document_attachments (id, document_type, document_id, original_name, storage_path, mime_type, size_bytes, uploaded_by, created_at)
+      VALUES (?, ?, ?, ?, ?, 'text/plain', ?, ?, ?)`).run(attachmentId, type, documentId, name, storagePath, name.length, owner, new Date().toISOString());
+    return { attachmentId, storagePath };
+  };
+  const old = [insert("sales_quote", r0, "r0.txt"), insert("sales_quote", r1, "r1.txt"), insert("sales_quote", r2, "r2.txt")];
+  const oldOrder = insert("sales_order", orderR1, "order-r1.txt");
+  const loneFile = insert("purchase_order", lone, "lone.txt");
+  // A sales order row whose id happens to be a quote revision's is left alone (types are separate).
+  const crossType = insert("sales_order", r1, "cross.txt");
+  const before = (sqlite.prepare("SELECT COUNT(*) AS c FROM document_attachments").get() as { c: number }).c;
+
+  migrateAttachmentsToRevisionFamilies(sqlite);
+  migrateAttachmentsToRevisionFamilies(sqlite);
+
+  assert.equal((sqlite.prepare("SELECT COUNT(*) AS c FROM document_attachments").get() as { c: number }).c, before, "no row added or lost");
+  assert.deepEqual(rows("sales_quote", r0).map((row) => row.id).sort(), old.map((file) => file.attachmentId).sort());
+  assert.deepEqual(rows("sales_order", order).map((row) => row.id), [oldOrder.attachmentId]);
+  assert.deepEqual(rows("purchase_order", lone).map((row) => row.id), [loneFile.attachmentId]);
+  assert.deepEqual(rows("sales_order", r1).map((row) => row.id), [crossType.attachmentId]);
+  for (const file of [...old, oldOrder, loneFile]) {
+    const row = sqlite.prepare("SELECT storage_path AS storagePath FROM document_attachments WHERE id = ?").get(file.attachmentId) as { storagePath: string };
+    assert.equal(row.storagePath, file.storagePath, "the stored path is kept");
+    assert.ok(onDisk(file.storagePath));
+  }
+  for (const revision of [r0, r1, r2]) assert.deepEqual(names("sales_quote", revision), ["r0.txt", "r1.txt", "r2.txt"]);
+  assert.ok(A.readDocumentAttachment(b, owner, "sales_quote", r2, old[1]!.attachmentId), "a moved file still opens from its old folder");
+  sqlite.prepare("DELETE FROM document_attachments WHERE id = ?").run(crossType.attachmentId);
+});
+
+// ---------------------------------------------------------------- rename
+
+test("rename: the name only, the extension kept, empty and long names refused, the module's edit right", async () => {
+  const quoteId = make.sales_quote();
+  const fileId = await attach("sales_quote", quoteId, pdf("scan 001.pdf"));
+  const storagePath = rows("sales_quote", quoteId)[0]!.storagePath;
+  const nameOf = () => A.listDocumentAttachments(b, owner, "sales_quote", quoteId).find((row) => row.id === fileId)!.name;
+
+  assert.equal(A.renameDocumentAttachment(b, owner, "sales_quote", quoteId, fileId, "  quote v1  "), "quote v1.pdf", "the extension is added back");
+  assert.equal(nameOf(), "quote v1.pdf");
+  assert.equal(rows("sales_quote", quoteId)[0]!.storagePath, storagePath, "the stored file stays");
+  assert.equal(A.readDocumentAttachment(b, owner, "sales_quote", quoteId, fileId)!.name, "quote v1.pdf", "downloads take the new name");
+  assert.equal(A.renameDocumentAttachment(b, owner, "sales_quote", quoteId, fileId, "Quote R1.PDF"), "Quote R1.PDF", "a name with the extension is kept as typed");
+  assert.equal(A.renameDocumentAttachment(b, owner, "sales_quote", quoteId, fileId, "quote.v2"), "quote.v2.PDF", "another extension can't change the file's type (the current one is kept as it is)");
+  assert.equal(A.renameDocumentAttachment(b, owner, "sales_quote", quoteId, fileId, "عرض السعر/نهائي"), "عرض السعر_نهائي.PDF", "Arabic kept, a path flattened");
+  const logged = activity(quoteId).filter((row) => row.summary.startsWith("Renamed "));
+  assert.equal(logged.length, 4);
+  assert.equal(logged[0]!.summary, `Renamed scan 001.pdf to quote v1.pdf on sales quote ${sqlite.prepare("SELECT quote_number AS n FROM sales_quotes WHERE id = ?").pluck().get(quoteId)}`.trimEnd());
+  assert.ok(logged.every((row) => row.action === "updated" && row.entityType === "sales_quote"));
+  // The same name again changes and logs nothing.
+  A.renameDocumentAttachment(b, owner, "sales_quote", quoteId, fileId, "عرض السعر_نهائي.PDF");
+  assert.equal(activity(quoteId).filter((row) => row.summary.startsWith("Renamed ")).length, 4);
+
+  for (const empty of ["", "   ", "\n"]) assert.throws(() => A.renameDocumentAttachment(b, owner, "sales_quote", quoteId, fileId, empty), /Enter a name/);
+  assert.throws(() => A.renameDocumentAttachment(b, owner, "sales_quote", quoteId, fileId, "x".repeat(121)), /up to 120 characters/);
+  assert.equal(A.renameDocumentAttachment(b, owner, "sales_quote", quoteId, fileId, "y".repeat(120)), `${"y".repeat(120)}.PDF`, "120 is allowed");
+  assert.throws(() => A.renameDocumentAttachment(b, owner, "sales_quote", quoteId, randomUUID(), "x"), /Attachment not found/);
+  assert.throws(() => A.renameDocumentAttachment(b, owner, "sales_quote", make.sales_quote(), fileId, "x"), /Attachment not found/, "another document's file");
+  assert.throws(() => A.renameDocumentAttachment(b, owner, "sales_order", quoteId, fileId, "x"), /Sales order not found/);
+
+  // Rights: as for removing.
+  assert.throws(() => A.renameDocumentAttachment(b, viewer.userId, "sales_quote", quoteId, fileId, "x"), /PERMISSION_DENIED/);
+  const orderId = make.purchase_order();
+  const orderFile = await attach("purchase_order", orderId);
+  assert.throws(() => A.renameDocumentAttachment(b, salesOnly.userId, "purchase_order", orderId, orderFile, "x"), /PERMISSION_DENIED/);
+  assert.equal(A.renameDocumentAttachment(b, salesOnly.userId, "sales_quote", quoteId, fileId, "by clerk"), "by clerk.PDF");
+  T.setAccountReadOnly(owner, true, superAdmin);
+  assert.throws(() => A.renameDocumentAttachment(b, owner, "sales_quote", quoteId, fileId, "x"), /read-only|read only|ACCOUNT_READ_ONLY/i);
+  T.setAccountReadOnly(owner, false, superAdmin);
+  setFeatures({ "sales.attachments": false });
+  assert.throws(() => A.renameDocumentAttachment(b, owner, "sales_quote", quoteId, fileId, "x"), /FEATURE_NOT_ENABLED/);
+  setFeatures(null);
+  assert.equal(nameOf(), "by clerk.PDF");
+
+  // A purchase invoice's uploaded bill can be renamed with the feature off, like it can be removed.
+  const invoiceId = make.purchase_invoice();
+  const billId = randomUUID();
+  writeStoredFile(root, `bill-scans/${billId}`, Buffer.from("%PDF-1.4 bill"));
+  const now = new Date().toISOString();
+  sqlite.prepare(`INSERT INTO bill_scans (id, original_name, storage_path, mime_type, size_bytes, status, purchase_invoice_id, uploaded_by, created_at, updated_at)
+    VALUES (?, 'IMG_2231.pdf', ?, 'application/pdf', 13, 'used', ?, ?, ?, ?)`).run(billId, `bill-scans/${billId}`, invoiceId, owner, now, now);
+  setFeatures({ "purchases.attachments": false });
+  assert.equal(A.renameDocumentAttachment(b, owner, "purchase_invoice", invoiceId, billId, "supplier bill"), "supplier bill.pdf");
+  assert.deepEqual(A.listDocumentAttachments(b, owner, "purchase_invoice", invoiceId).map((row) => [row.kind, row.name]), [["bill", "supplier bill.pdf"]]);
+  assert.equal(A.readPurchaseInvoiceAttachment(b, owner, invoiceId, billId)!.name, "supplier bill.pdf");
 });
 
 // ---------------------------------------------------------------- copies never carry files
 
-test("convert, copy, duplicate and revise start without files; void keeps them", async () => {
+test("convert, copy and duplicate start without files; void keeps them", async () => {
   const quoteId = make.sales_quote("issue");
   await attach("sales_quote", quoteId);
   const orderId = make.sales_order("issue", { salesQuoteId: quoteId });
@@ -522,4 +697,11 @@ test("routes: upload and download by URL type, with the same refusals", async ()
   assert.equal(old.status, 200);
   assert.match(old.headers.get("content-disposition")!, /^attachment;/);
   assert.equal((await get(owner, "purchase-invoice", billId, fileId)).status, 200, "and the generic one does too");
+
+  // The rename action: the module's edit right, only a known type, the service's refusals as messages.
+  assert.ok((await as(viewer.userId, () => renameDocumentAttachmentAction(b, "purchase_invoice", billId, fileId, "x"))).error);
+  assert.deepEqual(await as(owner, () => renameDocumentAttachmentAction(b, "sales_widget", billId, fileId, "x")), { error: "Attachment not found." });
+  assert.deepEqual(await as(owner, () => renameDocumentAttachmentAction(b, "purchase_invoice", billId, fileId, "  ")), { error: "Enter a name." });
+  assert.deepEqual(await as(owner, () => renameDocumentAttachmentAction(b, "purchase_invoice", billId, fileId, "rows")), {});
+  assert.deepEqual(A.listPurchaseInvoiceAttachments(b, owner, billId).map((row) => row.name), ["rows.csv"]);
 });

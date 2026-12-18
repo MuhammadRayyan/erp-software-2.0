@@ -32,6 +32,7 @@ const featureGatedCommands = [
   ...["sales.attachments", "purchases.attachments", "inventory.attachments"].flatMap(feature => [
     { file: "src/modules/attachments/document-attachment-service.ts", name: "uploadDocumentAttachment", feature },
     { file: "src/modules/attachments/document-attachment-service.ts", name: "removeDocumentAttachment", feature },
+    { file: "src/modules/attachments/document-attachment-service.ts", name: "renameDocumentAttachment", feature },
   ]),
 ];
 

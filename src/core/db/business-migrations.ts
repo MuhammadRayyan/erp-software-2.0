@@ -426,8 +426,37 @@ export const businessMigrations = [
       }
     },
   },
+  {
+    version: 81,
+    name: "attachments_shared_by_revisions",
+    up: migrateAttachmentsToRevisionFamilies,
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
+
+/**
+ * v81: a quote's or order's files belong to all its revisions (owner decision
+ * 2026-12-18), kept under the family's first revision. Files attached to a
+ * later revision move there; the stored files stay where they are (only the
+ * row's document id changes), so nothing is copied or lost. Attachments only:
+ * no invoice or credit note row is touched, so the e-invoice locks do not apply.
+ */
+export function migrateAttachmentsToRevisionFamilies(sqlite: Database.Database) {
+  const families = [
+    ["sales_quote", "sales_quotes", "root_quote_id"],
+    ["sales_order", "sales_orders", "root_order_id"],
+    ["purchase_quote", "purchase_quotes", "root_quote_id"],
+    ["purchase_order", "purchase_orders", "root_order_id"],
+  ] as const;
+  for (const [documentType, table, rootColumn] of families) {
+    sqlite.prepare(`
+      UPDATE document_attachments
+      SET document_id = (SELECT ${rootColumn} FROM ${table} WHERE ${table}.id = document_attachments.document_id)
+      WHERE document_type = ?
+        AND document_id IN (SELECT id FROM ${table} WHERE ${rootColumn} IS NOT NULL AND ${rootColumn} <> id)
+    `).run(documentType);
+  }
+}
 
 function addColumnIfMissing(sqlite: Database.Database, table: string, column: string, definition: string) {
   const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
