@@ -101,11 +101,11 @@ export async function moveBusinessAction(businessId: string, direction: "up" | "
   }
 }
 
-/** Permanent: the typed name must match the business name. */
-export async function deleteBusinessAction(businessId: string, confirmName: string): Promise<ActionResult> {
+/** Deleted for the owner and their team; the platform admin can still restore it. */
+export async function deleteBusinessAction(businessId: string): Promise<ActionResult> {
   const user = await requireUser();
   try {
-    deleteBusiness(businessId, user.id, typeof confirmName === "string" ? confirmName : "");
+    deleteBusiness(businessId, user.id);
     revalidatePath("/businesses");
     return {};
   } catch (error) {

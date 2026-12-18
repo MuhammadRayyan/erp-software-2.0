@@ -1,9 +1,10 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, rmSync, statSync } from "node:fs";
 import crypto from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { hashPassword } from "better-auth/crypto";
 import { getBusinessPaths } from "@/core/db/paths";
+import { closeBusinessConnection, openBusinessDatabase } from "@/core/db/business";
 import { getSystemDb, getSystemSqlite } from "@/core/db/system";
 import {
   authAccounts,
@@ -121,6 +122,8 @@ export type AdminBusinessSummaryRow = {
   ownerEmail?: string | null;
   createdAt: string;
   lastOpenedAt: string | null;
+  /** When its owner deleted it (status 'trash'); kept for restore. */
+  deletedAt: string | null;
   admins: { name: string; email: string }[];
   storageFormatted: string;
   storageBytes: number;
@@ -344,6 +347,7 @@ function buildBusinessSummaryRows(
       ownerEmail: owner?.email ?? (admins[0]?.email ?? null),
       createdAt: b.createdAt,
       lastOpenedAt: b.lastOpenedAt,
+      deletedAt: b.status === "trash" ? b.deletedAt : null,
       admins,
       storageFormatted: formatBytes(storageBytes),
       storageBytes,
@@ -537,7 +541,8 @@ export function getTenantDetails(tenantUserId: string): TenantDetails | null {
   });
 
   const subUsers: TenantDetails["subUsers"] = [];
-  for (const b of owned) {
+  // A deleted business's team is kept for a restore but is not part of the account's team now.
+  for (const b of owned.filter((business) => business.status !== "trash")) {
     const bMembers = allMemberships.filter((m) => m.businessId === b.id && m.userId !== tenantUserId);
     for (const m of bMembers) {
       const u = userMap.get(m.userId);
@@ -1077,6 +1082,119 @@ export function setBusinessSuspension(businessId: string, targetStatus: "active"
   return { newStatus: targetStatus };
 }
 
+// ------------------------------------------------------------------ deleted businesses (system v14)
+
+/** A business its owner deleted (status 'trash'), for the platform admin's restore, backup and purge. */
+function requireDeletedBusiness(businessId: string) {
+  const business = getSystemDb().select().from(businesses).where(eq(businesses.id, businessId)).get();
+  if (!business) throw new Error("Business not found.");
+  if (business.status !== "trash") throw new Error("This business is not deleted.");
+  return business;
+}
+
+/**
+ * Gives a deleted business back to its owner, as it was (an archived one comes
+ * back archived), team access included. It counts against the owner's limits
+ * again, so it is refused while they are at their business or team limit:
+ * raise the limit on the account first. Platform admin only.
+ */
+export function restoreDeletedBusiness(businessId: string, superAdminUserId: string) {
+  requireActivePlatformAdmin(superAdminUserId, "restore deleted businesses");
+  const db = getSystemDb();
+  const sqlite = getSystemSqlite();
+  const now = new Date().toISOString();
+  const business = sqlite.transaction(() => {
+    const deleted = requireDeletedBusiness(businessId);
+    const owner = deleted.ownerUserId ? db.select().from(users).where(eq(users.id, deleted.ownerUserId)).get() : undefined;
+    if (owner && !owner.isSuperAdmin) {
+      const usage = getOwnerUsage(owner.id);
+      if (usage.businesses >= owner.maxBusinesses) {
+        throw new Error(
+          `${owner.name} already has ${usage.businesses} of ${owner.maxBusinesses} ${owner.maxBusinesses === 1 ? "business" : "businesses"}. Raise the business limit to ${usage.businesses + 1}, then restore.`,
+        );
+      }
+      // Its team comes back with it: people not already in another of the owner's businesses add to the team count.
+      const returning = (sqlite
+        .prepare(`
+          SELECT COUNT(DISTINCT m."user_id") AS n FROM "business_memberships" m
+          WHERE m."business_id" = ? AND m."user_id" != ?
+            AND m."user_id" NOT IN (
+              SELECT o."user_id" FROM "business_memberships" o
+              JOIN "businesses" b ON b."id" = o."business_id"
+              WHERE b."owner_user_id" = ? AND b."status" != 'trash'
+            )
+        `)
+        .get(businessId, owner.id, owner.id) as { n: number }).n;
+      if (usage.teamMembers + returning > owner.maxUsers) {
+        throw new Error(
+          `Restoring brings back ${returning} team ${returning === 1 ? "member" : "members"}, and ${owner.name} has ${usage.teamMembers} of ${owner.maxUsers}. Raise the team member limit to ${usage.teamMembers + returning}, then restore.`,
+        );
+      }
+    }
+    db.update(businesses)
+      .set({ status: "active", deletedAt: null, deletedByUserId: null, updatedAt: now })
+      .where(eq(businesses.id, businessId))
+      .run();
+    recordAuditEvent({
+      action: "business.restored",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      businessId,
+      targetType: "business",
+      targetId: businessId,
+      at: now,
+      metadata: { businessName: deleted.name, ownerUserId: deleted.ownerUserId, deletedAt: deleted.deletedAt, archived: deleted.archived },
+    });
+    return deleted;
+  }).immediate();
+
+  // Its own activity log says so too. The database may have missed a schema
+  // update while deleted: opening it brings it up to date.
+  try {
+    recordActivity(businessId, {
+      userId: superAdminUserId,
+      action: "restored",
+      entityType: "business",
+      entityId: businessId,
+      summary: "Platform admin restored this business after it was deleted",
+      details: { deletedAt: business.deletedAt },
+      sqlite: openBusinessDatabase(business.directoryKey).sqlite,
+      createdAt: now,
+    });
+  } catch (error) {
+    console.error("[restoreDeletedBusiness] activity log entry not written", error);
+  }
+  noteJobEnqueued(businessId);
+  return { archived: business.archived };
+}
+
+/**
+ * Removes a deleted business for good: its row, memberships and files. Only
+ * from Deleted, only the platform admin, confirmed by typing its name.
+ */
+export function purgeDeletedBusiness(businessId: string, confirmName: string, superAdminUserId: string) {
+  requireActivePlatformAdmin(superAdminUserId, "permanently delete businesses");
+  const business = requireDeletedBusiness(businessId);
+  if ((confirmName ?? "").trim() !== business.name.trim()) throw new Error("Type the business name exactly to delete it.");
+  const paths = getBusinessPaths(business.directoryKey);
+  closeBusinessConnection(business.directoryKey);
+  const now = new Date().toISOString();
+  getSystemSqlite().transaction(() => {
+    getSystemDb().delete(businesses).where(eq(businesses.id, businessId)).run();
+    recordAuditEvent({
+      action: "business.purged",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      businessId,
+      targetType: "business",
+      targetId: businessId,
+      at: now,
+      metadata: { businessName: business.name, ownerUserId: business.ownerUserId, deletedAt: business.deletedAt },
+    });
+  }).immediate();
+  rmSync(paths.directory, { recursive: true, force: true });
+}
+
 // ------------------------------------------------------------------ plans and trials (system v12)
 
 function requirePlatformAdmin(superAdminUserId: string) {
@@ -1314,7 +1432,7 @@ export function updateAccountOwner(
 
 /**
  * Businesses that keep an account from being deleted: every business it owns
- * that is still there (archived and suspended included), and businesses
+ * that is still there (archived, suspended and deleted-but-kept included), and businesses
  * without an owner where it is the first administrator (accounts from before
  * owners were recorded).
  */
@@ -1322,8 +1440,8 @@ function businessesBlockingAccountDelete(tenantUserId: string) {
   const sqlite = getSystemSqlite();
   return (sqlite
     .prepare(`
-      SELECT b."id", b."name" FROM "businesses" b
-      WHERE b."status" != 'trash' AND (
+      SELECT b."id", b."name", b."status" FROM "businesses" b
+      WHERE (
         b."owner_user_id" = ?
         OR (b."owner_user_id" IS NULL AND (
           SELECT m."user_id" FROM "business_memberships" m
@@ -1332,7 +1450,7 @@ function businessesBlockingAccountDelete(tenantUserId: string) {
         ) = ?)
       )
     `)
-    .all(tenantUserId, tenantUserId)) as { id: string; name: string }[];
+    .all(tenantUserId, tenantUserId)) as { id: string; name: string; status: string }[];
 }
 
 /**
@@ -1386,8 +1504,9 @@ export function deleteAccount(tenantUserId: string, confirmEmail: string, superA
   const result = sqlite.transaction(() => {
     const blocking = businessesBlockingAccountDelete(tenantUserId);
     if (blocking.length) {
+      const deleted = blocking.filter((b) => b.status === "trash").length;
       throw new Error(
-        `This account still owns ${blocking.length} ${blocking.length === 1 ? "business" : "businesses"}. Delete ${blocking.length === 1 ? "it" : "them"} first.`,
+        `This account still owns ${blocking.length} ${blocking.length === 1 ? "business" : "businesses"}${deleted ? ` (${deleted} deleted, kept for restore)` : ""}. Delete ${blocking.length === 1 ? "it" : "them"} permanently first.`,
       );
     }
     const teamUsers = orphanedTeamUsersOf(tenantUserId);

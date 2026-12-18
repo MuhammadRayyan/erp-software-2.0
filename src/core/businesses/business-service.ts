@@ -2,7 +2,7 @@ import { assertActiveUser } from "@/core/auth/active-user";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
-import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { closeBusinessConnection, getBusinessDb, openBusinessDatabase } from "@/core/db/business";
 import { getBusinessPaths } from "@/core/db/paths";
@@ -13,7 +13,7 @@ import { accountReadOnlyError, assertBusinessWritable, requireBusinessAdministra
 import { accountStateForUser } from "@/core/permissions/account-state";
 import { recordAuditEvent, withAuditEvent } from "@/core/admin/audit-service";
 import { businessInputSchema, type BusinessInput } from "./business-input";
-import { BUSINESS_POSITION_PREFERENCE } from "./business-list-preferences";
+import { BUSINESS_LIST_PREFERENCE_KEYS, BUSINESS_POSITION_PREFERENCE } from "./business-list-preferences";
 import { synchronizeBusinessBaseCurrency } from "@/modules/currency/exchange-rate";
 import {
   SALES_ALLOCATED_BASE_EXPR,
@@ -159,7 +159,7 @@ export const getBusinessForUser = cache((businessId: string, userId: string) => 
     )
     // Include archived = false to be consistent with getBusinessAccess and getBusinessDb.
     // Without this, touchBusiness (and any other caller) could interact with an archived business.
-    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
+    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
     .get();
 
   const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
@@ -183,7 +183,7 @@ export const getBusinessForUser = cache((businessId: string, userId: string) => 
     const business = getSystemDb()
       .select()
       .from(businesses)
-      .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
+      .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
       .get();
 
     if (business) {
@@ -479,31 +479,38 @@ export function archiveBusiness(businessId: string, userId: string) {
 }
 
 /**
- * Permanently deletes a business (active or archived): its row, memberships and
- * files. Only its owner or the platform admin. `confirmName`, when given (the
- * UI always sends it), must equal the business name.
+ * Deletes a business for its owner (active or archived). To them it is gone:
+ * off their list, closed to the whole team and no longer counted against the
+ * business limit. Nothing is removed: the row is marked deleted (status
+ * 'trash') with its database, files and memberships kept, so the platform admin
+ * can restore it or download a backup (see tenant-service). Only its owner or
+ * the platform admin.
  */
-export function deleteBusiness(businessId: string, userId: string, confirmName?: string) {
-  const { business } = requireOwnerOrPlatformAdmin(businessId, userId, "permanently delete");
-  if (confirmName !== undefined && confirmName.trim() !== business.name.trim()) {
-    throw new Error("Type the business name exactly to delete it.");
-  }
-  const paths = getBusinessPaths(business.directoryKey);
-  closeBusinessConnection(business.directoryKey);
-  withAuditEvent(
-    {
+export function deleteBusiness(businessId: string, userId: string) {
+  const { business, isSuperAdmin } = requireOwnerOrPlatformAdmin(businessId, userId, "delete");
+  const now = new Date().toISOString();
+  const db = getSystemDb();
+  getSystemSqlite().transaction(() => {
+    db.update(businesses)
+      .set({ status: "trash", deletedAt: now, deletedByUserId: userId, updatedAt: now })
+      .where(eq(businesses.id, businessId))
+      .run();
+    // Pins and list positions belong to a list it is no longer in.
+    db.delete(userBusinessPreferences)
+      .where(and(eq(userBusinessPreferences.businessId, businessId), inArray(userBusinessPreferences.key, [...BUSINESS_LIST_PREFERENCE_KEYS])))
+      .run();
+    recordAuditEvent({
       action: "business.deleted",
       actorUserId: userId,
+      ...(isSuperAdmin ? { actorKind: "platform_admin" as const } : {}),
       businessId,
       targetType: "business",
       targetId: businessId,
-      metadata: { businessName: business.name, ownerUserId: business.ownerUserId, wasArchived: business.archived },
-    },
-    () => {
-      getSystemDb().delete(businesses).where(eq(businesses.id, businessId)).run();
-    },
-  );
-  rmSync(paths.directory, { recursive: true, force: true });
+      at: now,
+      metadata: { businessName: business.name, ownerUserId: business.ownerUserId, wasArchived: business.archived, recoverable: true },
+    });
+  }).immediate();
+  closeBusinessConnection(business.directoryKey);
 }
 
 

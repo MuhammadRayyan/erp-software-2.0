@@ -225,11 +225,14 @@ test("delete account: refused while it owns a business; removes it and its orpha
   // A user the neighbour created (never touched).
   const neighbourStaff = await M.createAndAddBusinessUser(neighbourBiz.id, neighbour.id, { name: "N Staff", email: "neighbour.staff@setup.test", password: "password123", role: "standard", modules: ["sales"] });
 
-  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 2 businesses\. Delete them first/);
-  B.deleteBusiness(second.id, sa.userId, "Leaving Second");
+  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 2 businesses\. Delete them permanently first/);
+  B.deleteBusiness(second.id, sa.userId);
   B.archiveBusiness(main.id, owner.id);
-  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 1 business\. Delete it first/, "archived still counts");
-  B.deleteBusiness(main.id, sa.userId, "Leaving Main");
+  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 2 businesses \(1 deleted, kept for restore\)/, "archived and deleted-but-kept still count");
+  T.purgeDeletedBusiness(second.id, "Leaving Second", sa.userId);
+  assert.throws(() => T.deleteAccount(owner.id, "leaving@setup.test", sa.userId), /still owns 1 business\. Delete it permanently first/, "archived still counts");
+  B.deleteBusiness(main.id, sa.userId);
+  T.purgeDeletedBusiness(main.id, "Leaving Main", sa.userId);
 
   // Confirmation and permission refusals.
   assert.throws(() => T.deleteAccount(owner.id, "someone@setup.test", sa.userId), /Type the account's email/);
@@ -270,7 +273,9 @@ test("delete account: a legacy business without an owner blocks it when the acco
   const biz = B.createBusiness(basics("Legacy Co"), owner.id);
   sql().prepare(`UPDATE businesses SET owner_user_id = NULL WHERE id = ?`).run(biz.id);
   assert.throws(() => T.deleteAccount(owner.id, "legacy@setup.test", sa.userId), /still owns 1 business/);
-  // A business already in the old trash does not block.
+  // A deleted business is kept for restore, so it still blocks until purged.
   sql().prepare(`UPDATE businesses SET status = 'trash' WHERE id = ?`).run(biz.id);
+  assert.throws(() => T.deleteAccount(owner.id, "legacy@setup.test", sa.userId), /1 deleted, kept for restore/);
+  T.purgeDeletedBusiness(biz.id, "Legacy Co", sa.userId);
   assert.equal(T.deleteAccount(owner.id, "legacy@setup.test", sa.userId).teamUsersRemoved, 0);
 });

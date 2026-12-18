@@ -36,7 +36,7 @@ import {
   renameBusinessAction,
   unarchiveBusinessAction,
 } from "./actions";
-import { DeleteBusinessDialog } from "./delete-business-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 export type BusinessCard = {
   id: string;
@@ -54,6 +54,54 @@ export type ArchivedBusinessCard = {
   currency: string;
   archivedOn: string;
 };
+
+/** Yes / no before deleting a business (the platform admin can still restore it). */
+function DeleteBusinessConfirm({
+  business,
+  open,
+  onOpenChange,
+}: {
+  business: { id: string; name: string };
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  async function confirm() {
+    if (pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const result = await deleteBusinessAction(business.id);
+      if (result.error) return setError(result.error);
+      onOpenChange(false);
+      toast.success("Business deleted");
+    } catch {
+      setError("Could not delete the business. Try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setError("");
+        onOpenChange(next);
+      }}
+      title={`Delete ${business.name}?`}
+      description="Deleting the business will permanently delete it. Please back it up first if you may need it."
+      confirmLabel="Yes, delete"
+      cancelLabel="No"
+      tone="danger"
+      pending={pending}
+      error={error}
+      onConfirm={confirm}
+    />
+  );
+}
 
 function BusinessMenu({ business, canMoveUp, canMoveDown }: { business: BusinessCard; canMoveUp: boolean; canMoveDown: boolean }) {
   const [renameOpen, setRenameOpen] = useState(false);
@@ -223,13 +271,7 @@ function BusinessMenu({ business, canMoveUp, canMoveDown }: { business: Business
         </DialogContent>
       </DialogRoot>
 
-      <DeleteBusinessDialog
-        business={business}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        onDelete={deleteBusinessAction}
-        onDeleted={() => toast.success("Business deleted")}
-      />
+      <DeleteBusinessConfirm business={business} open={deleteOpen} onOpenChange={setDeleteOpen} />
     </>
   );
 }
@@ -266,17 +308,11 @@ function ArchivedBusinessMenu({ business }: { business: ArchivedBusinessCard }) 
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => setDeleteOpen(true)}>
-            <Trash2 className="size-4" /> Delete permanently
+            <Trash2 className="size-4" /> Delete
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <DeleteBusinessDialog
-        business={business}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        onDelete={deleteBusinessAction}
-        onDeleted={() => toast.success("Business deleted")}
-      />
+      <DeleteBusinessConfirm business={business} open={deleteOpen} onOpenChange={setDeleteOpen} />
     </>
   );
 }

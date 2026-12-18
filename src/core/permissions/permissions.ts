@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { businesses, memberships, users } from "@/core/db/system-schema";
 import { getSystemDb } from "@/core/db/system";
 import { accountReadOnlyMessage, READ_ONLY_ACTIONS, type AccountState } from "@/core/admin/plans";
@@ -95,7 +95,7 @@ export const getBusinessAccess = cache((businessId: string, userId: string) => {
       memberships,
       and(eq(memberships.businessId, businesses.id), eq(memberships.userId, userId)),
     )
-    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
+    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
     .get();
 
   const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
@@ -148,7 +148,7 @@ export const getBusinessAccess = cache((businessId: string, userId: string) => {
     const business = getSystemDb()
       .select()
       .from(businesses)
-      .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
+      .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
       .get();
 
     if (business) {

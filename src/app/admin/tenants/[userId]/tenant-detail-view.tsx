@@ -389,7 +389,7 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
           },
           {
             value: "businesses",
-            label: `Businesses (${businessRows.length})`,
+            label: `Businesses (${businessRows.filter((b) => b.status !== "trash").length})`,
             content: <BusinessesTable rows={businessRows} compact />,
           },
           {

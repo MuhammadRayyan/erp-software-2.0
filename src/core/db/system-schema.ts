@@ -111,6 +111,9 @@ export const businesses = sqliteTable("businesses", {
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
   lastOpenedAt: text("last_opened_at"),
+  /** Set when the owner (or the platform admin) deleted it: status is then 'trash'. */
+  deletedAt: text("deleted_at"),
+  deletedByUserId: text("deleted_by_user_id"),
 }, (table) => [index("businesses_owner_user_idx").on(table.ownerUserId)]);
 
 export const memberships = sqliteTable(

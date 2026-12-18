@@ -89,8 +89,7 @@ test("1. archived businesses count toward the limit; only the owner (or platform
 
   assert.throws(() => B.unarchiveBusiness(first.id, coAdmin.userId), /Only the business owner/);
   assert.throws(() => B.unarchiveBusiness(first.id, other.id), /Only the business owner/);
-  assert.throws(() => B.deleteBusiness(first.id, coAdmin.userId, "Archive Me LLC"), /Only the business owner/);
-  assert.throws(() => B.deleteBusiness(first.id, owner.id, "archive me llc"), /Type the business name exactly/);
+  assert.throws(() => B.deleteBusiness(first.id, coAdmin.userId), /Only the business owner/);
 
   B.unarchiveBusiness(first.id, owner.id);
   assert.ok(P.getBusinessAccess(first.id, owner.id));
@@ -98,9 +97,9 @@ test("1. archived businesses count toward the limit; only the owner (or platform
 
   const directory = path.join(BUSINESSES_DIRECTORY, (sqlite.prepare("SELECT directory_key FROM businesses WHERE id = ?").get(first.id) as { directory_key: string }).directory_key);
   assert.ok(existsSync(directory));
-  B.deleteBusiness(first.id, owner.id, "Archive Me LLC");
-  assert.equal(existsSync(directory), false, "files are removed");
-  assert.equal(sqlite.prepare("SELECT 1 FROM businesses WHERE id = ?").get(first.id), undefined);
+  B.deleteBusiness(first.id, owner.id);
+  assert.ok(existsSync(directory), "deleting keeps the files for a restore");
+  assert.equal((sqlite.prepare("SELECT status FROM businesses WHERE id = ?").get(first.id) as { status: string }).status, "trash");
   assert.doesNotThrow(() => B.createBusiness(basics("Fresh Start LLC"), owner.id), "deleting frees the slot");
 
   const trail = events({ businessId: first.id }).map((e) => e.action).reverse();
@@ -114,7 +113,7 @@ test("1. archived businesses count toward the limit; only the owner (or platform
   B.archiveBusiness(parked.id, second.id);
   B.unarchiveBusiness(parked.id, superAdmin.id);
   B.archiveBusiness(parked.id, second.id);
-  B.deleteBusiness(parked.id, superAdmin.id, "Parked LLC");
+  B.deleteBusiness(parked.id, superAdmin.id);
   assert.equal(events({ businessId: parked.id, action: "business.deleted" })[0].actorKind, "platform_admin");
 });
 
@@ -123,7 +122,7 @@ test("1b. a suspended business can't be archived, unarchived or deleted by its o
   const business = B.createBusiness(basics("Frozen LLC"), owner.id);
   T.setBusinessSuspension(business.id, "suspended", superAdmin.id);
   assert.throws(() => B.archiveBusiness(business.id, owner.id), /BUSINESS_SUSPENDED/);
-  assert.throws(() => B.deleteBusiness(business.id, owner.id, "Frozen LLC"), /BUSINESS_SUSPENDED/);
+  assert.throws(() => B.deleteBusiness(business.id, owner.id), /BUSINESS_SUSPENDED/);
   T.setBusinessSuspension(business.id, "active", superAdmin.id);
   B.archiveBusiness(business.id, owner.id);
   T.setBusinessSuspension(business.id, "suspended", superAdmin.id);

@@ -85,6 +85,10 @@ function describe(row: AuditEventRow): string | null {
       return `${text(m.deletedCount)} entries older than ${text(m.retentionDays)} days`;
     case "business.backup_imported":
       return m.originalBusinessName ? `From “${text(m.originalBusinessName)}”` : null;
+    case "business.deleted":
+      return m.recoverable ? "Kept for restore" : null;
+    case "business.backup_downloaded":
+      return m.deleted ? "Of a deleted business" : null;
     default:
       return row.targetType === "user" ? row.targetName : null;
   }

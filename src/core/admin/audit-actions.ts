@@ -10,6 +10,8 @@ export const AUDIT_ACTIONS = {
   "business.archived": "Business archived",
   "business.unarchived": "Business unarchived",
   "business.deleted": "Business deleted",
+  "business.restored": "Deleted business restored",
+  "business.purged": "Business permanently deleted",
   "business.suspended": "Business suspended",
   "business.reactivated": "Business reactivated",
   "business.backup_downloaded": "Backup downloaded",

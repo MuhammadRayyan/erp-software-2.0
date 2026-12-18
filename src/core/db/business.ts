@@ -3,7 +3,7 @@ import "server-only";
 import { mkdirSync } from "node:fs";
 import { cache } from "react";
 import Database from "better-sqlite3";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { businesses, memberships, users } from "./system-schema";
 import { getBusinessPaths } from "./paths";
@@ -145,7 +145,7 @@ const resolveBusinessDbAccess = cache((businessId: string, userId: string) => {
       memberships,
       and(eq(memberships.businessId, businesses.id), eq(memberships.userId, userId)),
     )
-    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
+    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
     .get();
 
   const user = getSystemDb().select().from(users).where(eq(users.id, userId)).get();
@@ -157,7 +157,7 @@ const resolveBusinessDbAccess = cache((businessId: string, userId: string) => {
       const b = getSystemDb()
         .select()
         .from(businesses)
-        .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
+        .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
         .get();
       if (b) {
         return {
@@ -224,7 +224,7 @@ export function getBusinessDbForSystem(businessId: string) {
   const b = getSystemDb()
     .select()
     .from(businesses)
-    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false)))
+    .where(and(eq(businesses.id, businessId), eq(businesses.archived, false), ne(businesses.status, "trash")))
     .get();
   if (!b || b.status === "trash") throw new Error("BUSINESS_NOT_FOUND");
   return { ...openBusinessDatabase(b.directoryKey), business: b };

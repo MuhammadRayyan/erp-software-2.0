@@ -361,4 +361,21 @@ export const systemMigrations = [
       }
     },
   },
+  {
+    version: 14,
+    name: "business_soft_delete",
+    up(sqlite) {
+      // Deleting a business from My businesses now only marks it deleted
+      // (status 'trash', which every access, list and limit check already
+      // skips): its database and files stay so the platform admin can restore
+      // it or hand the owner a backup. When and by whom, for the admin's list.
+      const cols = (sqlite.prepare(`PRAGMA table_info("businesses")`).all() as { name: string }[]).map((c) => c.name);
+      if (!cols.includes("deleted_at")) {
+        sqlite.exec(`ALTER TABLE "businesses" ADD COLUMN "deleted_at" TEXT;`);
+      }
+      if (!cols.includes("deleted_by_user_id")) {
+        sqlite.exec(`ALTER TABLE "businesses" ADD COLUMN "deleted_by_user_id" TEXT;`);
+      }
+    },
+  },
 ] satisfies readonly SqliteMigration[];

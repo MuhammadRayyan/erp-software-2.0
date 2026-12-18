@@ -198,7 +198,7 @@ export function verifyInvitationToken(token: string) {
     }
 
     const business = db.select().from(businesses).where(eq(businesses.id, payload.businessId)).get();
-    if (!business) {
+    if (!business || business.status === "trash") {
       return { valid: false, error: "The associated business was not found." };
     }
 

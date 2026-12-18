@@ -360,12 +360,12 @@ test("7a. a read-only account's owner archives, restores and deletes; rename sta
   assert.deepEqual(await run(() => BusinessActions.unarchiveBusinessAction(kept.id)), {});
   const rename = await run(() => BusinessActions.renameBusinessAction(kept.id, "Renamed LLC"));
   assert.match(String(rename.error), READ_ONLY_TEXT, "rename stays refused");
-  assert.deepEqual(await run(() => BusinessActions.deleteBusinessAction(gone.id, "Gone LLC")), {});
-  assert.equal(getSystemSqlite().prepare("SELECT 1 FROM businesses WHERE id = ?").get(gone.id), undefined);
+  assert.deepEqual(await run(() => BusinessActions.deleteBusinessAction(gone.id)), {});
+  assert.equal((getSystemSqlite().prepare("SELECT status FROM businesses WHERE id = ?").get(gone.id) as { status: string }).status, "trash");
 
   // Only the owner: a co-administrator is refused.
   assert.throws(() => B.archiveBusiness(kept.id, coAdmin.userId), /Only the business owner can archive/);
-  assert.throws(() => B.deleteBusiness(kept.id, coAdmin.userId, "Kept LLC"), /Only the business owner/);
+  assert.throws(() => B.deleteBusiness(kept.id, coAdmin.userId), /Only the business owner/);
   // The platform admin can.
   B.archiveBusiness(kept.id, superAdmin.id);
   B.unarchiveBusiness(kept.id, superAdmin.id);
@@ -373,10 +373,10 @@ test("7a. a read-only account's owner archives, restores and deletes; rename sta
   // A suspended business (or a suspended owner) still refuses.
   T.setBusinessSuspension(kept.id, "suspended", superAdmin.id);
   assert.throws(() => B.archiveBusiness(kept.id, owner.id), /suspended/);
-  assert.throws(() => B.deleteBusiness(kept.id, owner.id, "Kept LLC"), /BUSINESS_SUSPENDED/);
+  assert.throws(() => B.deleteBusiness(kept.id, owner.id), /BUSINESS_SUSPENDED/);
   T.setBusinessSuspension(kept.id, "active", superAdmin.id);
   T.toggleTenantSuspension(owner.id, "suspended", superAdmin.id);
-  assert.throws(() => B.deleteBusiness(kept.id, owner.id, "Kept LLC"));
+  assert.throws(() => B.deleteBusiness(kept.id, owner.id));
   assert.throws(() => B.archiveBusiness(kept.id, owner.id));
   T.toggleTenantSuspension(owner.id, "active", superAdmin.id);
   assert.ok(getSystemSqlite().prepare("SELECT 1 FROM businesses WHERE id = ?").get(kept.id), "still there");

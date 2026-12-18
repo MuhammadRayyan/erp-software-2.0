@@ -8,6 +8,8 @@ import { savePlatformEmail, testPlatformEmail, type PlatformEmailInput } from "@
 import {
   createTenantAccount,
   deleteAccount,
+  purgeDeletedBusiness,
+  restoreDeletedBusiness,
   resendAccountInvite,
   setBusinessSuspension,
   sendAccountPasswordReset,
@@ -199,14 +201,39 @@ export async function unarchiveBusinessAction(businessId: string): Promise<Actio
   }
 }
 
-/** Permanently delete an archived business (typed-name confirmation). */
-export async function deleteArchivedBusinessAction(businessId: string, confirmName: string): Promise<ActionResult> {
+/** Delete an archived business: like the owner's delete, it is kept under Deleted for restore. */
+export async function deleteArchivedBusinessAction(businessId: string): Promise<ActionResult> {
   try {
     const superAdmin = await requireSuperAdminForAction();
-    deleteBusiness(businessId, superAdmin.id, confirmName);
+    deleteBusiness(businessId, superAdmin.id);
     revalidatePath("/admin");
     revalidatePath("/admin/businesses");
     revalidatePath("/businesses");
+    return {};
+  } catch (err) {
+    return { error: actionErrorMessage(err, "Could not delete the business.") };
+  }
+}
+
+/** Give a deleted business back to its owner (refused at their business or team limit). */
+export async function restoreDeletedBusinessAction(businessId: string): Promise<ActionResult> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    restoreDeletedBusiness(businessId, superAdmin.id);
+    revalidatePath("/admin", "layout");
+    revalidatePath("/businesses");
+    return {};
+  } catch (err) {
+    return { error: actionErrorMessage(err, "Could not restore the business.") };
+  }
+}
+
+/** Remove a deleted business for good (typed-name confirmation). */
+export async function purgeDeletedBusinessAction(businessId: string, confirmName: string): Promise<ActionResult> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    purgeDeletedBusiness(businessId, typeof confirmName === "string" ? confirmName : "", superAdmin.id);
+    revalidatePath("/admin", "layout");
     return {};
   } catch (err) {
     return { error: actionErrorMessage(err, "Could not delete the business.") };

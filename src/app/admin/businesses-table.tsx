@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArchiveRestore, ExternalLink, MoreHorizontal, PauseCircle, PlayCircle, Trash2 } from "lucide-react";
+import { ArchiveRestore, Download, ExternalLink, MoreHorizontal, PauseCircle, PlayCircle, RotateCcw, Trash2 } from "lucide-react";
 import Link from "@/components/ui/link";
 import { toast } from "@/lib/toast";
 import { ListToolbar, SearchInput, StatusFilterSelect } from "@/components/list-toolbar";
@@ -18,22 +18,30 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { formatRelativeOpened } from "@/core/format";
+import { formatDate, formatRelativeOpened } from "@/core/format";
 import type { AdminBusinessSummaryRow } from "@/core/admin/tenant-service";
-import { deleteArchivedBusinessAction, toggleBusinessSuspensionAction, unarchiveBusinessAction } from "./actions";
-import { DeleteBusinessDialog } from "../businesses/delete-business-dialog";
+import {
+  deleteArchivedBusinessAction,
+  purgeDeletedBusinessAction,
+  restoreDeletedBusinessAction,
+  toggleBusinessSuspensionAction,
+  unarchiveBusinessAction,
+} from "./actions";
+import { DeleteBusinessDialog } from "./purge-business-dialog";
 
 type Row = AdminBusinessSummaryRow;
-type Filter = "" | "active" | "suspended" | "archived";
+type Filter = "" | "active" | "suspended" | "archived" | "deleted";
 
 const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
   { value: "active", label: "Active" },
   { value: "suspended", label: "Suspended" },
   { value: "archived", label: "Archived" },
+  { value: "deleted", label: "Deleted" },
 ];
 
-function statusOf(row: Row): "active" | "suspended" | "archived" {
+function statusOf(row: Row): "active" | "suspended" | "archived" | "deleted" {
+  if (row.status === "trash") return "deleted";
   if (row.archived) return "archived";
   return row.status === "suspended" ? "suspended" : "active";
 }
@@ -42,11 +50,12 @@ const STATUS_BADGE = {
   active: { tone: "success", label: "Active" },
   suspended: { tone: "warning", label: "Suspended" },
   archived: { tone: "neutral", label: "Archived" },
+  deleted: { tone: "danger", label: "Deleted" },
 } as const;
 
 function BusinessActions({ row }: { row: Row }) {
   const router = useRouter();
-  const [confirm, setConfirm] = useState<null | "suspend" | "reactivate" | "restore">(null);
+  const [confirm, setConfirm] = useState<null | "suspend" | "reactivate" | "restore" | "delete" | "undelete">(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -55,14 +64,29 @@ function BusinessActions({ row }: { row: Row }) {
   async function run() {
     setPending(true);
     setError("");
-    const result =
-      confirm === "restore"
-        ? await unarchiveBusinessAction(row.id)
-        : await toggleBusinessSuspensionAction(row.id, confirm === "suspend" ? "suspended" : "active");
+    let result: { error?: string };
+    try {
+      result =
+        confirm === "restore"
+          ? await unarchiveBusinessAction(row.id)
+          : confirm === "delete"
+            ? await deleteArchivedBusinessAction(row.id)
+            : confirm === "undelete"
+              ? await restoreDeletedBusinessAction(row.id)
+              : await toggleBusinessSuspensionAction(row.id, confirm === "suspend" ? "suspended" : "active");
+    } catch {
+      result = { error: "Something went wrong. Try again." };
+    }
     setPending(false);
     if (result.error) return setError(result.error);
     toast.success(
-      confirm === "restore" ? `${row.name} unarchived` : confirm === "suspend" ? `${row.name} suspended` : `${row.name} reactivated`,
+      {
+        restore: `${row.name} unarchived`,
+        delete: `${row.name} deleted`,
+        undelete: `${row.name} restored`,
+        suspend: `${row.name} suspended`,
+        reactivate: `${row.name} reactivated`,
+      }[confirm!],
     );
     setConfirm(null);
     router.refresh();
@@ -77,6 +101,20 @@ function BusinessActions({ row }: { row: Row }) {
     },
     reactivate: { title: `Reactivate ${row.name}?`, description: "Its users can open it again.", label: "Reactivate", tone: "primary" as const },
     restore: { title: `Unarchive ${row.name}?`, description: "It shows up again for its owner and team.", label: "Unarchive", tone: "primary" as const },
+    delete: {
+      title: `Delete ${row.name}?`,
+      description: "It's removed for its owner and team and frees a place in their business limit. It stays under Deleted, where you can restore it.",
+      label: "Delete",
+      tone: "danger" as const,
+    },
+    undelete: {
+      title: `Restore ${row.name}?`,
+      description: row.archived
+        ? "It comes back archived for its owner, with its team, and counts toward their limits again."
+        : "It comes back for its owner and team and counts toward their limits again.",
+      label: "Restore",
+      tone: "primary" as const,
+    },
   };
   const current = confirm ? copy[confirm] : null;
 
@@ -89,22 +127,37 @@ function BusinessActions({ row }: { row: Row }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
-          {state !== "archived" && (
+          {(state === "active" || state === "suspended") && (
             <DropdownMenuItem asChild>
               <Link href={`/b/${row.id}/overview`} prefetch={false}>
                 <ExternalLink className="size-4" /> Open business
               </Link>
             </DropdownMenuItem>
           )}
-          {state !== "archived" && <DropdownMenuSeparator />}
-          {state === "archived" ? (
+          <DropdownMenuItem asChild>
+            <a href={`/api/admin/businesses/${row.id}/backup`}>
+              <Download className="size-4" /> Download backup
+            </a>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {state === "deleted" ? (
+            <>
+              <DropdownMenuItem onSelect={() => setConfirm("undelete")}>
+                <RotateCcw className="size-4" /> Restore
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => setDeleteOpen(true)}>
+                <Trash2 className="size-4" /> Delete permanently
+              </DropdownMenuItem>
+            </>
+          ) : state === "archived" ? (
             <>
               <DropdownMenuItem onSelect={() => setConfirm("restore")}>
                 <ArchiveRestore className="size-4" /> Unarchive
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => setDeleteOpen(true)}>
-                <Trash2 className="size-4" /> Delete permanently
+              <DropdownMenuItem className="text-danger focus:text-danger" onSelect={() => setConfirm("delete")}>
+                <Trash2 className="size-4" /> Delete
               </DropdownMenuItem>
             </>
           ) : state === "active" ? (
@@ -122,9 +175,9 @@ function BusinessActions({ row }: { row: Row }) {
         business={row}
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        onDelete={deleteArchivedBusinessAction}
+        onDelete={purgeDeletedBusinessAction}
         onDeleted={() => {
-          toast.success(`${row.name} deleted`);
+          toast.success(`${row.name} permanently deleted`);
           router.refresh();
         }}
       />
@@ -212,7 +265,9 @@ export function BusinessesTable({ rows, compact = false }: { rows: Row[]; compac
                       <td><Badge tone={badge.tone}>{badge.label}</Badge></td>
                       <td className="col-numeric">{row.memberCount}</td>
                       <td className="col-numeric text-muted-foreground">{row.storageFormatted}</td>
-                      <td className="text-muted-foreground">{formatRelativeOpened(row.lastOpenedAt)}</td>
+                      <td className="text-muted-foreground">
+                        {row.deletedAt ? `Deleted ${formatDate(row.deletedAt.slice(0, 10))}` : formatRelativeOpened(row.lastOpenedAt)}
+                      </td>
                       <td><BusinessActions row={row} /></td>
                     </tr>
                   );

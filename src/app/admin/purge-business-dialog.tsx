@@ -9,8 +9,9 @@ import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/lib/action-result";
 
 /**
- * Permanent delete of a business, confirmed by typing its name. Shared by
- * My businesses and the platform admin's business list.
+ * The platform admin's permanent delete of a business already under Deleted,
+ * confirmed by typing its name. (Owners delete with a plain yes / no, and that
+ * only moves the business to Deleted.)
  */
 export function DeleteBusinessDialog({
   business,
