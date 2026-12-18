@@ -25,6 +25,8 @@ export type SummarySection = { key: string; label: string; totalMinor: number; g
 export type OverviewSummary = {
   from?: string;
   to?: string;
+  /** The date the figures run to: `to`, or today when there is none. */
+  asOf: string;
   assets: SummarySection;
   liabilities: SummarySection;
   equity: SummarySection;
@@ -127,6 +129,7 @@ export function buildSummarySection(key: string, label: string, type: SummaryAcc
 
 /** Where a summary amount opens, for the period the Overview shows. */
 export function summaryLinkHref(businessId: string, link: SummaryLink, period: { from?: string; to?: string }) {
+  // `to` is the date the figures run to (today when no period is set), so each report opens on the same numbers.
   const base = `/b/${businessId}`;
   const query = (params: Record<string, string | undefined>) => {
     const search = new URLSearchParams();

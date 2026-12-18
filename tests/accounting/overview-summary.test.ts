@@ -219,3 +219,31 @@ test("feature accounts appear once the feature is set up", () => {
   assert.ok(!shown.some((name) => name.startsWith("Post-Dated")), "no cheques yet, so PDC accounts stay hidden");
   assertBalances(after);
 });
+
+test("with no end date the summary runs to today: a future-dated invoice stays out until the period reaches it", () => {
+  const futureBusiness = createBusiness(
+    { name: "Overview Future Dated", country: "United Arab Emirates", currency: "AED", financialYearStartMonth: 1 },
+    userId,
+  ).id;
+  const futureDb = getBusinessDb(futureBusiness, userId).sqlite;
+  const ids = futureDb.prepare(`
+    SELECT accounts_receivable_account_id AS ar, default_sales_account_id AS sales FROM business_accounting_settings WHERE id = 'default'
+  `).get() as { ar: string; sales: string };
+  const customerId = createCustomer(futureBusiness, userId, { name: "Future Customer" } as never) as unknown as string;
+  createInvoice(futureBusiness, userId, {
+    customerId, invoiceDate: "2099-06-10", taxDate: "2099-06-10", dueDate: "2099-06-30",
+    lines: [{ description: "Later", quantity: "1", unitPrice: "1000.00", salesAccountId: ids.sales, taxCodeId: "tax-uae-vat-5-sales" }],
+  }, "post");
+
+  const today = getOverviewSummary(futureBusiness, userId, {});
+  assert.equal(today.to, undefined, "no period chosen");
+  assert.match(today.asOf, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(amountOf(today.assets, ids.ar) ?? 0, 0, "not receivable as of today");
+  assert.equal(today.netProfitMinor, 0);
+  assertBalances(today);
+
+  const later = getOverviewSummary(futureBusiness, userId, { to: "2099-12-31" });
+  assert.equal(later.asOf, "2099-12-31");
+  assert.equal(later.netProfitMinor, 100_000);
+  assertBalances(later);
+});

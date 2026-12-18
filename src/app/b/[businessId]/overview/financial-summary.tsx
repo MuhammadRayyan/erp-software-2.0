@@ -114,7 +114,7 @@ export function FinancialSummary({
   to?: string;
 }) {
   const summary = getOverviewSummary(businessId, userId, { from, to });
-  const hrefs: Hrefs = (link) => summaryLinkHref(businessId, link, { from: summary.from, to: summary.to });
+  const hrefs: Hrefs = (link) => summaryLinkHref(businessId, link, { from: summary.from, to: summary.asOf });
   const balanceSheetHref = hrefs({ kind: "balance_sheet" });
   const profitLossHref = hrefs({ kind: "profit_loss" });
   const balanceSheetCaption = summary.to ? `As of ${formatDate(summary.to, DATE_FORMAT)}` : "As of today";

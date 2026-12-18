@@ -957,9 +957,11 @@ export function getOverviewSummary(
   const from = validIsoDate(period.from);
   const to = validIsoDate(period.to);
   const { sqlite } = getBusinessDb(businessId, userId);
-  const balanceSheet = getComparativeBalanceSheet(businessId, userId, [{ label: "Overview", throughDate: to }]);
+  // No end date means "as of today": entries dated in the future stay out, as in the reports the figures open.
+  const asOf = to ?? getBusinessTodayIso();
+  const balanceSheet = getComparativeBalanceSheet(businessId, userId, [{ label: "Overview", throughDate: asOf }]);
   const balances = new Map(balanceSheet.accounts.map((row) => [row.id, row.amountsMinor[0]]));
-  const movements = new Map(getProfitAndLoss(businessId, userId, from, to, "accrual").map((row) => [row.id, row.net_minor]));
+  const movements = new Map(getProfitAndLoss(businessId, userId, from, asOf, "accrual").map((row) => [row.id, row.net_minor]));
 
   const settings = (sqlite.prepare(`
     SELECT accounts_receivable_account_id AS ar, accounts_payable_account_id AS ap,
@@ -1056,6 +1058,7 @@ export function getOverviewSummary(
   return {
     from,
     to,
+    asOf,
     assets: buildSummarySection("assets", "Assets", "asset", rows),
     liabilities: buildSummarySection("liabilities", "Liabilities", "liability", rows),
     equity,
