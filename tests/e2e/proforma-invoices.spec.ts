@@ -100,6 +100,9 @@ test.describe("Pro forma invoices", () => {
     await expect(page.getByLabel(/^Amount received/)).toHaveValue("25200.00");
     await page.getByRole("button", { name: "Post receipt", exact: true }).click();
     await expect(page).toHaveURL(/\/sales\/receipts\/[a-f0-9-]{36}/);
+    // The receipt's Details tab names the pro forma it was paid against (reference only).
+    await openDetails(page);
+    await expect(page.locator('section[aria-label="Pro forma invoices"]')).toBeVisible();
     await page.goto(proformaUrl);
     await openDetails(page);
     await expect(page.locator('section[aria-label="Amounts"]')).toContainText("25,200.00");

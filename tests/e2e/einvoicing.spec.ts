@@ -272,6 +272,11 @@ test.describe("E-invoicing (mock provider)", () => {
     await expect(page.getByRole("tab", { name: "Document", exact: true })).toHaveAttribute("data-state", "active");
     await expect(tab(page)).toHaveCount(0);
     await expect(page.getByRole("link", { name: /E-invoice:/ })).toHaveCount(0);
+    // Without accounting rights the Details tab links the source invoice but no journal entry.
+    await page.goto(`/b/${businessId}/sales/credit-notes/${idByReference("sales_credit_notes", "DEMO-EINVOICE-CREDIT")}?tab=operations`);
+    const flow = page.getByRole("navigation", { name: "Document lifecycle flow" });
+    await expect(flow.locator('a[href*="/sales/invoices/"]')).toBeVisible();
+    await expect(flow.locator('a[href*="/accounting/journal/"]')).toHaveCount(0);
     await page.goto(`/b/${businessId}/sales/invoices`);
     await expect(page.getByRole("columnheader", { name: "Invoice", exact: true })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "E-invoice" })).toHaveCount(0);

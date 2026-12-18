@@ -2,20 +2,16 @@ import Link from "@/components/ui/link";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney } from "@/core/format";
 import type { RelatedSalesInvoice } from "@/modules/sales-invoices/related-invoices";
+import { DetailsSection, DetailsTable } from "./document-details";
 
 /**
  * "Related invoices" on the sales order and quote pages: each live invoice
- * with its payment and what is still due. Without invoices it shows
- * `emptyText`, or nothing at all when none is given.
+ * with its payment and what is still due. Nothing without invoices.
  */
-export function RelatedSalesInvoices({ businessId, rows, emptyText }: { businessId: string; rows: RelatedSalesInvoice[]; emptyText?: string }) {
-  if (!rows.length && !emptyText) return null;
+export function RelatedSalesInvoices({ businessId, rows }: { businessId: string; rows: RelatedSalesInvoice[] }) {
   return (
-    <section className="mt-8 border-t border-border pt-5">
-      <h2 className="text-sm font-semibold">Related invoices</h2>
-      {rows.length ? (
-        <div className="mt-3 overflow-x-auto rounded-md border border-border">
-          <table className="data-table min-w-table-lg">
+    <DetailsSection title="Related invoices" hidden={!rows.length}>
+          <DetailsTable className="data-table min-w-table-lg">
             <thead><tr><th>Invoice</th><th>Date</th><th>Status</th><th>Payment</th><th className="text-right!">Excl. VAT</th><th className="text-right!">Total</th><th className="text-right!">Balance due</th></tr></thead>
             <tbody>
               {rows.map((invoice) => (
@@ -30,11 +26,7 @@ export function RelatedSalesInvoices({ businessId, rows, emptyText }: { business
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="mt-2 text-sm text-muted-foreground">{emptyText}</p>
-      )}
-    </section>
+          </DetailsTable>
+    </DetailsSection>
   );
 }

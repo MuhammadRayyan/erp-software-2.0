@@ -2,6 +2,7 @@ import Link from "@/components/ui/link";
 import { History } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/core/format";
+import { DetailsSection, DetailsTable } from "./document-details";
 
 /** A journal an amended document left behind: the superseded posting or its reversal. */
 export type AmendmentJournal = { id: string; entryNumber: string; kind: "superseded" | "reversal"; postedAt: string | null };
@@ -18,25 +19,22 @@ export function AmendedBadge({ journals }: { journals: AmendmentJournal[] }) {
 }
 
 /** Earlier postings of an amended document, on the Details tab. */
-export function PostingHistory({ businessId, journals }: { businessId: string; journals: AmendmentJournal[] }) {
+export function PostingHistory({ businessId, journals, linkJournals = true }: { businessId: string; journals: AmendmentJournal[]; /** False without the accounting view right: numbers, no links. */ linkJournals?: boolean }) {
   if (!journals.length) return null;
   return (
-    <section aria-label="Posting history" className="rounded-lg border border-border bg-surface-raised p-4">
-      <h2 className="text-sm font-semibold">Posting history</h2>
-      <div className="mt-3 overflow-x-auto rounded-md border border-border">
-        <table className="data-table min-w-table-sm">
+    <DetailsSection title="Posting history">
+      <DetailsTable className="data-table min-w-table-sm">
           <thead><tr><th>Journal entry</th><th>What it was</th><th>Posted</th></tr></thead>
           <tbody>
             {journals.map((row) => (
               <tr key={row.id}>
-                <td><Link href={`/b/${businessId}/accounting/journal/${row.id}`} className="tabular font-medium text-primary hover:underline">{row.entryNumber}</Link></td>
+                <td>{linkJournals ? <Link href={`/b/${businessId}/accounting/journal/${row.id}`} className="tabular font-medium text-primary hover:underline">{row.entryNumber}</Link> : <span className="tabular">{row.entryNumber}</span>}</td>
                 <td>{row.kind === "superseded" ? "Earlier posting (replaced)" : "Reversal of an earlier posting"}</td>
                 <td className="text-muted-foreground">{row.postedAt ? formatDateTime(row.postedAt) : "—"}</td>
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
-    </section>
+      </DetailsTable>
+    </DetailsSection>
   );
 }

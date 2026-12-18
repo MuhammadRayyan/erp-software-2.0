@@ -158,6 +158,25 @@ test("debit notes: one for the bill's full amount takes it out of the order; a p
   assert.equal(order(orderId).order.status, "closed", "voiding the debit note brings the bill back");
 });
 
+test("the bill's Details tab lists its debit notes: posted with the amount used, drafts and voided ones without", () => {
+  const billId = plainBill({}, "1000");
+  assert.deepEqual(bill(billId).debitNotes, [], "no debit notes yet");
+  const debit = (price: string, intent: "draft" | "post") => id(debitNotes.saveDebitNote(businessId, userId, {
+    supplierId, purchaseInvoiceId: billId, date: today, currencyCode: "AED",
+    lines: [{ description: "Short delivery", quantity: "1", unitPrice: price, expenseAccountId: EXPENSE, taxCodeId: PVAT5, discountType: "none", discountValue: "0" }],
+  } as never, intent));
+  const posted = debit("100", "post");
+  const draft = debit("0.01", "draft");
+  const voided = debit("50", "post");
+  debitNotes.voidDebitNote(businessId, userId, voided);
+  const rows = new Map(bill(billId).debitNotes.map((row) => [row.id, row]));
+  assert.equal(rows.size, 3);
+  assert.deepEqual([rows.get(posted)!.document_status, rows.get(posted)!.allocated_minor], ["posted", 10_500]);
+  assert.deepEqual([rows.get(draft)!.document_status, rows.get(draft)!.allocated_minor], ["draft", null]);
+  assert.equal(rows.get(voided)!.document_status, "void");
+  assert.deepEqual(bill(plainBill()).debitNotes, [], "another bill of the same supplier lists none");
+});
+
 test("payments show on the order: paid and still owed", () => {
   const orderId = newOrder([{ description: "Rebar", quantity: "1", unitPrice: "2000" }]);
   const billId = billFromOrder(orderId, "remaining");

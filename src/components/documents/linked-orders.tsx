@@ -2,6 +2,7 @@ import Link from "@/components/ui/link";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatMoney } from "@/core/format";
 import { showsOrderInvoicing } from "@/modules/documents/engine/order-invoicing-math";
+import { DetailsSection, DetailsTable } from "./document-details";
 
 /** Orders made from a quote, with how far each is invoiced (the same figures as the order list). */
 export function LinkedOrders({
@@ -17,10 +18,8 @@ export function LinkedOrders({
   const title = side === "purchases" ? "Purchase orders" : "Sales orders";
   const basePath = side === "purchases" ? "/purchases/orders" : "/sales/orders";
   return (
-    <section className="mt-8 border-t border-border pt-5" aria-label={title}>
-      <h2 className="text-sm font-semibold">{title}</h2>
-      <div className="mt-3 overflow-x-auto rounded-md border border-border">
-        <table className="data-table">
+    <DetailsSection title={title}>
+      <DetailsTable>
           <thead><tr><th>Order</th><th>Date</th><th>Status</th><th>Invoicing</th><th className="text-right!">Total</th><th className="text-right!">Invoiced</th></tr></thead>
           <tbody>
             {rows.map((row) => {
@@ -37,8 +36,7 @@ export function LinkedOrders({
               );
             })}
           </tbody>
-        </table>
-      </div>
-    </section>
+      </DetailsTable>
+    </DetailsSection>
   );
 }
