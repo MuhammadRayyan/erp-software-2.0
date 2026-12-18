@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { findChequeForSettlement } from "@/modules/banking/pdc-service";
 import { notFound } from "next/navigation";
@@ -152,6 +153,7 @@ export default async function ReceiptViewPage({
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={number}
+        extraTabs={attachmentsTab(businessId, user.id, access, "receipt", receiptId)}
       >
         <DocumentDetails flow={flowSteps}>
           {!creditPanel && (

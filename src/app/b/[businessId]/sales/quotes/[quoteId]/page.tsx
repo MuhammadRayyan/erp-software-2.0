@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -130,6 +131,7 @@ export default async function QuoteViewPage({ params, searchParams }: { params: 
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={quote.quoteNumber}
+        extraTabs={attachmentsTab(businessId, user.id, access, "sales_quote", quoteId)}
       >
         <DocumentDetails flow={flowSteps}>
           <LinkedOrders businessId={businessId} side="sales" rows={record.linkedOrders.map((order) => ({ ...order, status: order.document_status }))} />

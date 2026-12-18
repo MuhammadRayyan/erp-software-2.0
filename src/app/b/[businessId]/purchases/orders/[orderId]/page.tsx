@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -174,6 +175,7 @@ export default async function PurchaseOrderViewPage({
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={order.orderNumber}
+        extraTabs={attachmentsTab(businessId, user.id, access, "purchase_order", orderId)}
       >
         <DocumentDetails flow={flowSteps}>
           <DetailsSection title="Receiving" hidden={!stockLines.length}>

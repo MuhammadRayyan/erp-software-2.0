@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -211,7 +212,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={invoice.invoiceNumber}
-        extraTabs={eInvoiceTab ? [eInvoiceTab] : []}
+        extraTabs={[...(eInvoiceTab ? [eInvoiceTab] : []), ...attachmentsTab(businessId, user.id, access, "sales_invoice", invoiceId)]}
       >
         <DocumentDetails flow={flowSteps}>
           <PostingHistory businessId={businessId} journals={record.amendmentJournals} linkJournals={canViewAccounting} />

@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -128,7 +129,7 @@ export default async function CreditNoteViewPage({ params, searchParams }: { par
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={note.creditNoteNumber}
-        extraTabs={eInvoiceTab ? [eInvoiceTab] : []}
+        extraTabs={[...(eInvoiceTab ? [eInvoiceTab] : []), ...attachmentsTab(businessId, user.id, access, "sales_credit_note", creditNoteId)]}
       >
         {/* The invoice and journal are steps of the flow bar; nothing else links to a note. */}
         <DocumentDetails flow={flowSteps} />

@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -129,6 +130,7 @@ export default async function DeliveryNoteViewPage({
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={String(d.delivery_number)}
+        extraTabs={attachmentsTab(businessId, user.id, access, "delivery_note", deliveryId)}
       >
         <DocumentDetails flow={flowSteps}>
           <DetailsLinks title="Linked documents" links={links} />

@@ -134,11 +134,3 @@ export function DocumentAttachmentsPanel({
     </section>
   );
 }
-
-/**
- * The purchase invoice page's panel until that page uses `attachmentsTab`;
- * delete it then.
- */
-export function AttachmentsPanel({ businessId, invoiceId, attachments, accept }: { businessId: string; invoiceId: string; attachments: DocumentAttachment[]; accept: string; limit?: number }) {
-  return <DocumentAttachmentsPanel businessId={businessId} documentType="purchase_invoice" documentId={invoiceId} attachments={attachments} accept={accept} />;
-}

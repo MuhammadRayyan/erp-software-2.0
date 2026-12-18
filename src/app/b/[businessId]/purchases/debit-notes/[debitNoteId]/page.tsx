@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -143,6 +144,7 @@ export default async function DebitNoteViewPage({
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={note.debitNoteNumber}
+        extraTabs={attachmentsTab(businessId, user.id, access, "debit_note", debitNoteId)}
       >
         {/* The invoice and journal are steps of the flow bar; nothing else links to a note. */}
         <DocumentDetails flow={flowSteps} />

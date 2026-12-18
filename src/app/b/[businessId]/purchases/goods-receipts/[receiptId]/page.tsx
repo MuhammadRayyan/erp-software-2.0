@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/page-header";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -122,6 +123,7 @@ export default async function GoodsReceiptViewPage({
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={String(r.receipt_number)}
+        extraTabs={attachmentsTab(businessId, user.id, access, "goods_receipt", receiptId)}
       >
         <DocumentDetails flow={flowSteps}>
           <DetailsLinks title="Linked documents" links={links} />

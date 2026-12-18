@@ -1,8 +1,6 @@
 import { PageHeader } from "@/components/page-header";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
 import { getBillScanForPurchaseInvoice } from "@/modules/bill-scans/bill-scan-service";
-import { ATTACHMENT_ACCEPT, ATTACHMENT_LIMITS, listPurchaseInvoiceAttachments } from "@/modules/attachments/document-attachment-service";
-import { AttachmentsPanel } from "@/modules/attachments/attachments-panel";
-import { Paperclip } from "lucide-react";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { NoticeToast } from "@/components/notice-toast";
@@ -37,7 +35,6 @@ export default async function PurchaseInvoiceViewPage({
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getPurchaseInvoice(businessId, user.id, invoiceId);
   const sourceBill = record ? getBillScanForPurchaseInvoice(businessId, user.id, invoiceId) : null;
-  const attachments = record ? listPurchaseInvoiceAttachments(businessId, user.id, invoiceId) : [];
   if (!record) notFound();
   const { invoice, supplier, lines } = record;
   const currency = invoice.currencyCode;
@@ -196,12 +193,7 @@ export default async function PurchaseInvoiceViewPage({
         pdfUrl={viewBundle.pdfUrl}
         templatePicker={viewBundle.templatePicker}
         documentNumber={invoice.internalNumber}
-        extraTabs={[{
-          value: "attachments",
-          label: attachments.length ? `Attachments (${attachments.length})` : "Attachments",
-          icon: <Paperclip className="size-3.5" />,
-          content: <AttachmentsPanel businessId={businessId} invoiceId={invoiceId} attachments={attachments} accept={ATTACHMENT_ACCEPT} limit={ATTACHMENT_LIMITS.perDocument} />,
-        }]}
+        extraTabs={attachmentsTab(businessId, user.id, access, "purchase_invoice", invoiceId)}
       >
         <DocumentDetails flow={flowSteps}>
           <PostingHistory businessId={businessId} journals={record.amendmentJournals} linkJournals={canViewAccounting} />
