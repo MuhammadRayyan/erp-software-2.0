@@ -176,7 +176,7 @@ function OptionSelect({ model, option }: { model: DocumentFieldsModel; option: P
   );
 }
 
-/** The ticks in their groups, the "changed" line and "Reset to template". */
+/** The ticks in their groups and "Reset to template". */
 export function DocumentFieldsList({ model }: { model: DocumentFieldsModel }) {
   return (
     <div className="space-y-2">
@@ -212,7 +212,7 @@ function FieldsButtonLabel({ model }: { model: DocumentFieldsModel }) {
   return (
     <>
       {model.pending ? <LoaderCircle className="size-3.5 animate-spin" /> : <ListChecks className="size-3.5" />}
-      {model.changed ? `Fields · ${model.changed} changed` : "Fields"}
+      Fields
     </>
   );
 }

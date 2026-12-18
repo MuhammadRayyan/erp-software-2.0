@@ -127,7 +127,7 @@ test.describe("Document paper view: changes morph in place", () => {
       const stopTickBlank = await watchBlankFrames(page);
       await panel.getByRole("checkbox", { name: "Customer email" }).click();
       await expect.poll(() => paperText(page)).not.toContain(CUSTOMER_EMAIL);
-      await expect(fieldsButton).toHaveText(/Fields · 1 changed/);
+      await expect(fieldsButton).toHaveText(/^\s*Fields\s*$/);
       await expect(customerGroup).toContainText("1 hidden");
       expect(await stopTickBlank()).toBe(0);
       expect(await stillMarked(page)).toBe(true);

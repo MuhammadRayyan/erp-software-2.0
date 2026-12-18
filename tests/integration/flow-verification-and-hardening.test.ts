@@ -51,53 +51,26 @@ test("System Flow Hardening, Validation, Linkage & Money Flow Verification", asy
   assert.ok(standardVat, "standard vat code found");
   assert.ok(bankAccount, "bank account found");
 
-  await t.test("1. Phone Number Validation & Party Inputs", async () => {
-    // Valid phone numbers
-    const validPhones = [
+  await t.test("1. Phone numbers take any format & Party Inputs", async () => {
+    // No format rule: service numbers, short codes, extensions and words are all accepted.
+    const anyPhones = [
       "+971 50 123 4567",
-      "050-123-4567",
-      "+1 (555) 123-4567",
-      "+44 20 7946 0919",
-      "04 321 4321",
-      "1234567",
-      "+971 50 1234 5678",
+      "800800", // ADNOC toll-free
+      "999",
+      "04 321 4321 ext. 12",
+      "call reception",
       "", // optional empty string
       undefined,
     ];
-
-    for (const phone of validPhones) {
+    for (const phone of anyPhones) {
       const res = phoneSchema.safeParse(phone);
-      assert.equal(res.success, true, `Expected phone "${phone}" to be valid`);
+      assert.equal(res.success, true, `Expected phone "${phone}" to be accepted`);
     }
+    assert.equal(phoneSchema.parse("  800800  "), "800800", "trimmed");
+    assert.equal(phoneSchema.safeParse("1".repeat(51)).success, false, "only an absurd length is refused");
 
-    // Invalid phone numbers
-    const invalidPhones = [
-      "12345", // too short (5 digits)
-      "abc",
-      "call-me-now",
-      "random-junk-text",
-      "1234567890123456789", // too long (>15 digits)
-      "+++",
-      "(---)",
-    ];
-
-    for (const phone of invalidPhones) {
-      const res = phoneSchema.safeParse(phone);
-      assert.equal(res.success, false, `Expected phone "${phone}" to be rejected`);
-    }
-
-    // Party schemas reject invalid phone
-    const badCustomer = customerInputSchema.safeParse({
-      name: "Acme Corp",
-      phone: "invalid-phone",
-    });
-    assert.equal(badCustomer.success, false);
-
-    const badSupplier = supplierInputSchema.safeParse({
-      name: "Supplier LLC",
-      phone: "too-short-12",
-    });
-    assert.equal(badSupplier.success, false);
+    assert.equal(customerInputSchema.safeParse({ name: "Acme Corp", phone: "800800" }).success, true);
+    assert.equal(supplierInputSchema.safeParse({ name: "Supplier LLC", phone: "600 56 5656" }).success, true);
 
     // Creating customer with valid phone succeeds
     const customerId = createCustomer(businessId, userId, {
