@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { accountSections, accountTypes } from "./account-types";
+import { accountSections } from "./account-types";
 
 /** An account as the chart form saves it: its type and subtype follow from the group (v82). */
 export const accountInputSchema = z.object({
