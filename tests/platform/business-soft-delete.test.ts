@@ -71,7 +71,7 @@ test("limit 3: delete one, create another, restore refused until the limit is ra
   assert.equal(row(b.id)!.status, "trash", "a refused restore changes nothing");
 
   T.updateTenantQuotas(owner, { maxBusinesses: 4, maxUsers: 10 }, superAdmin);
-  assert.deepEqual(T.restoreDeletedBusiness(b.id, superAdmin), { archived: false });
+  assert.deepEqual(T.restoreDeletedBusiness(b.id, superAdmin), { archived: false, einvoicesHeld: 0 });
   const restored = row(b.id)!;
   assert.equal(restored.status, "active");
   assert.equal(restored.deleted_at, null);
@@ -158,7 +158,7 @@ test("an archived business deleted comes back archived; the admin's delete of an
   B.archiveBusiness(own.id, owner);
   B.deleteBusiness(own.id, owner);
   assert.deepEqual(B.listArchivedBusinessesForOwner(owner), [], "gone from Archived too");
-  assert.deepEqual(T.restoreDeletedBusiness(own.id, superAdmin), { archived: true });
+  assert.deepEqual(T.restoreDeletedBusiness(own.id, superAdmin), { archived: true, einvoicesHeld: 0 });
   assert.deepEqual(B.listArchivedBusinessesForOwner(owner).map((b) => b.id), [own.id]);
 
   B.deleteBusiness(own.id, superAdmin);

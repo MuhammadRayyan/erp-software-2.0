@@ -378,4 +378,22 @@ export const systemMigrations = [
       }
     },
   },
+  {
+    version: 15,
+    name: "every_account_on_custom",
+    up(sqlite) {
+      // There are no plans to choose any more (owner decision 2026-12-18):
+      // every account is Custom, its limits and modules set by hand. Accounts
+      // on Trial, Solo, Business or Plus keep the limits and modules they have
+      // now; a trial ends (no end date, no document cap, no watermark) and its
+      // account is active. Only the platform admin's read-only switch stays.
+      sqlite.exec(`
+        UPDATE "user"
+        SET "plan_key" = 'custom',
+            "trial_ends_at" = NULL,
+            "account_status" = CASE WHEN "account_status" = 'read_only' THEN 'read_only' ELSE 'active' END
+        WHERE "plan_key" != 'custom' OR "trial_ends_at" IS NOT NULL OR "account_status" NOT IN ('active', 'read_only');
+      `);
+    },
+  },
 ] satisfies readonly SqliteMigration[];

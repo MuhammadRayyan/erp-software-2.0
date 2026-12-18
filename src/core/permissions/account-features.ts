@@ -116,4 +116,4 @@ export function accountFeatureOverridesJson(features: Partial<Record<string, boo
 }
 
 /** Message of the error a server check throws when a feature is off. */
-export const ACCOUNT_FEATURE_OFF_MESSAGE = "This isn't included in your plan. Contact your platform administrator.";
+export const ACCOUNT_FEATURE_OFF_MESSAGE = "This isn't turned on for your account. Contact your platform administrator.";

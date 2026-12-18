@@ -11,6 +11,7 @@ import {
   archiveBusiness,
   createBusiness,
   deleteBusiness,
+  getUnsentEInvoiceCount,
   moveBusinessInList,
   renameBusiness,
   unarchiveBusiness,
@@ -98,6 +99,16 @@ export async function moveBusinessAction(businessId: string, direction: "up" | "
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "Could not move the business") };
+  }
+}
+
+/** For the warning before deleting a business: its e-invoices not sent yet. */
+export async function unsentEInvoiceCountAction(businessId: string): Promise<ActionResult<{ count: number }>> {
+  const user = await requireUser();
+  try {
+    return { count: getUnsentEInvoiceCount(businessId, user.id) };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not check the business") };
   }
 }
 

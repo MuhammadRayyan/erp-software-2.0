@@ -7,14 +7,17 @@ import Database from "better-sqlite3";
 import ts from "typescript";
 
 // SaaS groundwork (system v12): plans, trials, read-only accounts, document
-// caps and the TRIAL watermark. Runs on the isolated data directory from
-// scripts/test-isolation.mjs.
+// caps and the TRIAL watermark. Since system v15 every account is on Custom and
+// no plan can be chosen; the trial machinery stays dormant, so these tests put
+// an account on a trial straight on its row. Runs on the isolated data
+// directory from scripts/test-isolation.mjs.
 const { getSystemDb, getSystemSqlite } = await import("../../src/core/db/system");
 const { authAccounts, users } = await import("../../src/core/db/system-schema");
 const { systemMigrations } = await import("../../src/core/db/migrations/system");
 const DB = await import("../../src/core/db/business");
 const Plans = await import("../../src/core/admin/plans");
 const { addDaysIso } = await import("../../src/core/dates");
+const { getBusinessDateIso } = await import("../../src/core/format");
 const T = await import("../../src/core/admin/tenant-service");
 const Audit = await import("../../src/core/admin/audit-service");
 const P = await import("../../src/core/permissions/permissions");
@@ -107,13 +110,30 @@ const newBill = (userId = owner) => bills.savePurchaseInvoice(businessId, userId
 
 const ownerRow = () => getSystemDb().select().from(users).all().find((u) => u.id === owner)!;
 const auditFor = (action: string) => Audit.listAuditEvents({ action, pageSize: 200 }).rows.filter((r) => r.targetId === owner);
-const dubaiToday = () => Plans.trialLastDayForLength(1);
+const dubaiToday = () => getBusinessDateIso(new Date());
 const dubaiDayOffset = (days: number) => addDaysIso(dubaiToday(), days);
 
 const READ_ONLY = /ACCOUNT_READ_ONLY: This account is read-only\./;
 
-function putOnTrial(lastDay: string) {
-  return T.updateAccountPlan(owner, { planKey: "trial", trialLastDay: lastDay }, platformAdmin);
+/** A trial ends at midnight (Asia/Dubai) after its last day. */
+const trialEndsAtFor = (lastDay: string) => new Date(`${addDaysIso(lastDay, 1)}T00:00:00.000+04:00`).toISOString();
+
+/** Puts the owner on a trial ending after `lastDay` (the platform admin's read-only switch stays as it is). */
+function putOnTrial(lastDay: string, userId = owner) {
+  sys.prepare(`
+    UPDATE "user" SET plan_key = 'trial', trial_ends_at = ?,
+      account_status = CASE WHEN account_status = 'read_only' THEN 'read_only' ELSE 'trialing' END
+    WHERE id = ?
+  `).run(trialEndsAtFor(lastDay), userId);
+}
+
+/** Back to Custom, as system v15 left every account. */
+function backToCustom(userId = owner) {
+  sys.prepare(`
+    UPDATE "user" SET plan_key = 'custom', trial_ends_at = NULL,
+      account_status = CASE WHEN account_status = 'read_only' THEN 'read_only' ELSE 'active' END
+    WHERE id = ?
+  `).run(userId);
 }
 
 // ------------------------------------------------------------------ migration
@@ -153,70 +173,11 @@ test("v12: existing accounts stay Custom and active with their limits and module
   assert.ok(P.hasActionPermission(businessId, owner, "sales", "create"));
 });
 
-// ------------------------------------------------------------------ plans
-
-test("applying each plan sets its limits and modules; Custom keeps hand-set ones", () => {
-  T.updateTenantQuotas(owner, { maxBusinesses: 7, maxUsers: 9 }, platformAdmin);
-  T.updateTenantModules(owner, ["sales", "reports"], platformAdmin);
-  for (const key of ["solo", "business", "plus", "trial"] as const) {
-    T.updateAccountPlan(owner, { planKey: key }, platformAdmin);
-    const row = ownerRow();
-    const plan = Plans.PLANS[key];
-    assert.equal(row.planKey, key);
-    assert.equal(row.maxBusinesses, plan.maxBusinesses, `${key}: businesses`);
-    assert.equal(row.maxUsers, plan.maxUsers, `${key}: users`);
-    const modules = row.allowedModulesJson ? JSON.parse(row.allowedModulesJson) : [...P.moduleKeys];
-    assert.deepEqual([...modules].sort(), [...(plan.modules ?? P.moduleKeys)].sort(), `${key}: modules`);
-    assert.equal(row.accountStatus, key === "trial" ? "trialing" : "active");
-    assert.equal(Boolean(row.trialEndsAt), key === "trial");
-    // Only Custom is edited by hand.
-    assert.throws(() => T.updateTenantQuotas(owner, { maxBusinesses: 2, maxUsers: 2 }, platformAdmin), /Choose Custom/);
-    assert.throws(() => T.updateTenantModules(owner, ["sales"], platformAdmin), /Choose Custom/);
-  }
-  assert.deepEqual(Plans.PLANS.trial.modules!.includes("payroll"), false, "trial has every module but payroll");
-  assert.deepEqual([...Plans.PLANS.solo.modules!].sort(), ["accounting", "banking", "purchases", "reports", "sales", "settings"]);
-  assert.ok(["inventory", "projects", "einvoicing"].every((m) => Plans.PLANS.business.modules!.includes(m as never)));
-  // A plan's modules reach the access check (trial: no payroll).
-  assert.equal(P.getBusinessAccess(businessId, owner)!.modules.includes("payroll"), false);
-
-  // Back to Custom: the last limits stay and are editable again.
-  T.updateAccountPlan(owner, { planKey: "custom" }, platformAdmin);
-  const custom = ownerRow();
-  assert.deepEqual([custom.planKey, custom.accountStatus, custom.trialEndsAt, custom.maxBusinesses, custom.maxUsers], ["custom", "active", null, 1, 2]);
-  T.updateTenantQuotas(owner, { maxBusinesses: 1000, maxUsers: 100 }, platformAdmin);
-  T.updateTenantModules(owner, [...P.moduleKeys], platformAdmin);
-  assert.throws(() => T.updateAccountPlan(owner, { planKey: "gold" }, platformAdmin), /Choose a plan/);
-  assert.throws(() => T.updateAccountPlan(owner, { planKey: "solo" }, owner), /PERMISSION_DENIED/);
-  assert.throws(() => T.updateAccountPlan(teamMember, { planKey: "solo" }, platformAdmin), /account owners only/);
-  assert.throws(() => T.updateAccountPlan(owner, { planKey: "trial", trialLastDay: "2026-02-30" }, platformAdmin), /valid last day/);
-});
-
-test("creating an account on a plan: Custom by default, a 2-day trial ends after tomorrow (Dubai)", async () => {
-  const custom = await T.createTenantAccount({ name: "Custom Co", email: `custom-${randomUUID().slice(0, 6)}@saas.test`, password: "password123", maxBusinesses: 4, maxUsers: 6 }, platformAdmin);
-  const customRow = getSystemDb().select().from(users).all().find((u) => u.id === custom.id)!;
-  assert.deepEqual([customRow.planKey, customRow.accountStatus, customRow.trialEndsAt, customRow.maxBusinesses, customRow.maxUsers], ["custom", "active", null, 4, 6]);
-
-  const trial = await T.createTenantAccount({ name: "Trial Co", email: `trial-${randomUUID().slice(0, 6)}@saas.test`, password: "password123", plan: "trial", trialDays: 2, maxBusinesses: 99 }, platformAdmin);
-  const trialRow = getSystemDb().select().from(users).all().find((u) => u.id === trial.id)!;
-  assert.deepEqual([trialRow.planKey, trialRow.accountStatus, trialRow.maxBusinesses, trialRow.maxUsers], ["trial", "trialing", 1, 2], "the plan wins over typed limits");
-  const state = Plans.resolveAccountState(trialRow);
-  assert.equal(state.trialLastDay, dubaiDayOffset(1));
-  assert.equal(state.trialDaysLeft, 2);
-  assert.equal(Plans.accountBannerText(state), "Trial · 2 days left");
-  const created = Audit.listAuditEvents({ action: "account.created", pageSize: 50 }).rows.find((r) => r.targetId === trial.id)!;
-  assert.equal(created.metadata?.plan, "trial");
-  await assert.rejects(T.createTenantAccount({ name: "Bad", email: `bad-${randomUUID().slice(0, 6)}@saas.test`, password: "password123", plan: "trial", trialDays: 0 }, platformAdmin), /at least 1 day/);
-
-  // The listing shows plan and trial end.
-  const listed = T.listTenantsWithStats().find((r) => r.id === trial.id)!;
-  assert.deepEqual([listed.plan.planKey, listed.plan.trialLastDay, listed.plan.readOnly], ["trial", dubaiDayOffset(1), false]);
-});
-
 // ------------------------------------------------------------------ trial clock
 
 test("trial end: before, at and after the exact instant; the business day is Asia/Dubai", () => {
   // Last day 12 Dec (Dubai) → ends at 13 Dec 00:00 Dubai = 12 Dec 20:00 UTC.
-  const endsAt = Plans.trialEndsAtForLastDay("2026-12-12");
+  const endsAt = trialEndsAtFor("2026-12-12");
   assert.equal(endsAt, "2026-12-12T20:00:00.000Z");
   assert.equal(Plans.trialLastDay(endsAt), "2026-12-12");
   const fields = { planKey: "trial", accountStatus: "trialing", trialEndsAt: endsAt };
@@ -233,11 +194,6 @@ test("trial end: before, at and after the exact instant; the business day is Asi
   assert.equal(Plans.accountReadOnlyMessage(exactly), "This account is read-only. Your trial ended on 12 Dec 2026.");
   assert.equal(Plans.accountBannerText(exactly), "Read-only · Trial ended 12 Dec 2026");
   assert.equal(Plans.accountBannerText(at("2026-12-03T00:00:00.000Z")), "Trial · 10 days left");
-
-  // A 2-day trial started at 23:30 Dubai (19:30 UTC) ends after the next Dubai day, not the UTC one.
-  assert.equal(Plans.trialLastDayForLength(2, Date.parse("2026-12-10T19:30:00.000Z")), "2026-12-11");
-  assert.equal(Plans.trialLastDayForLength(2, Date.parse("2026-12-10T20:30:00.000Z")), "2026-12-12", "00:30 Dubai on 11 Dec is day one");
-  assert.equal(Plans.trialLastDayForLength(14, Date.parse("2026-12-31T12:00:00.000Z")), "2027-01-13", "across the year end");
 
   // Manual read-only wins over a running trial and over Custom.
   assert.equal(Plans.resolveAccountState({ ...fields, accountStatus: "read_only" }, Date.parse("2026-12-01T00:00:00Z")).readOnlyReason, "read_only");
@@ -355,25 +311,22 @@ test("an expired trial refuses every write path for owner and team; reads, PDFs 
   assert.equal(P.getBusinessAccess(businessId, platformAdmin)!.readOnly, false);
 
   // Extending the trial restores writes and lets the queued job run.
-  const extended = putOnTrial(dubaiDayOffset(3));
-  assert.equal(extended.state.readOnly, false);
+  putOnTrial(dubaiDayOffset(3));
+  assert.equal(AccountState.accountStateForBusiness(businessId).readOnly, false);
   assert.ok(newInvoice(), "writes again");
   M.toggleUserSuspension(businessId, owner, teamMember, "active");
   assert.ok(newQuote(teamMember), "team member writes again");
+  Runner.noteJobEnqueued(businessId);
   await Runner.runBackgroundTick(Date.now() + 1000);
   assert.equal((sqlite.prepare("SELECT status FROM background_jobs WHERE id = ?").get(job) as { status: string }).status, "done", "job ran once writable");
 });
 
 test("read-only switch and back; a lapsed trial stays read-only until extended", () => {
-  putOnTrial(dubaiDayOffset(3));
-  T.updateAccountPlan(owner, { planKey: "solo" }, platformAdmin);
+  backToCustom();
   let state = T.setAccountReadOnly(owner, true, platformAdmin);
   assert.deepEqual([state.readOnly, state.readOnlyReason, ownerRow().accountStatus], [true, "read_only", "read_only"]);
   assert.throws(() => newInvoice(), /Contact your platform administrator/);
   assert.equal(P.getBusinessAccess(businessId, owner)!.readOnly, true);
-  // Changing the plan does not lift the switch.
-  T.updateAccountPlan(owner, { planKey: "plus" }, platformAdmin);
-  assert.equal(ownerRow().accountStatus, "read_only");
   assert.throws(() => newInvoice(), READ_ONLY);
   state = T.setAccountReadOnly(owner, false, platformAdmin);
   assert.deepEqual([state.readOnly, ownerRow().accountStatus], [false, "active"]);
@@ -384,25 +337,18 @@ test("read-only switch and back; a lapsed trial stays read-only until extended",
   T.setAccountReadOnly(owner, true, platformAdmin);
   state = T.setAccountReadOnly(owner, false, platformAdmin);
   assert.deepEqual([ownerRow().accountStatus, state.readOnly, state.readOnlyReason], ["trialing", true, "trial_ended"]);
-  // Changing only the trial's last day is a trial change.
   putOnTrial(dubaiToday());
   assert.equal(P.getBusinessAccess(businessId, owner)!.readOnly, false, "last day today: open until midnight Dubai");
   assert.equal(P.getBusinessAccess(businessId, owner)!.account.trialDaysLeft, 1);
 });
 
-test("audit events for every plan change", () => {
-  const changed = auditFor("account.plan_changed");
-  assert.ok(changed.length >= 6, "plan changes recorded");
-  const toSolo = changed.find((e) => (e.metadata?.to as { plan: string }).plan === "solo")!;
-  assert.equal(toSolo.actorUserId, platformAdmin);
-  assert.equal(toSolo.actorKind, "platform_admin");
-  assert.deepEqual((toSolo.metadata?.to as { maxBusinesses: number }).maxBusinesses, 1);
-  const trialChanges = auditFor("account.trial_changed");
-  assert.ok(trialChanges.length >= 2, "trial date changes recorded");
-  assert.ok(trialChanges.every((e) => (e.metadata?.from as { plan: string }).plan === "trial"));
-  assert.ok(auditFor("account.read_only").length >= 2);
+test("audit events for the read-only switch", () => {
+  const readOnly = auditFor("account.read_only");
+  assert.ok(readOnly.length >= 2);
+  assert.equal(readOnly[0].actorUserId, platformAdmin);
+  assert.equal(readOnly[0].actorKind, "platform_admin");
   assert.ok(auditFor("account.writable").length >= 2);
-  assert.ok(auditFor("account.limits_changed").length >= 1);
+  // Plan changes are gone, but old entries still read well in the audit log.
   assert.equal(Audit.auditActionLabel("account.plan_changed"), "Account plan changed");
 });
 
@@ -442,12 +388,12 @@ test("trial document caps: 49 → 50 allowed, 51 refused, per type; deleting a d
   // Editing an existing document is not creating one.
   const editable = one<{ id: string }>("SELECT id FROM sales_quotes WHERE document_status = 'draft' LIMIT 1").id;
   assert.ok(salesQuotes.saveSalesQuote(businessId, owner, { customerId, date: today, subject: "Edited", lines: [tradeLine] } as never, "draft", editable));
-  // The cap applies to the platform admin too (change the plan to lift it).
+  // The cap applies to the platform admin too.
   assert.throws(() => newInvoice(platformAdmin), /DOCUMENT_LIMIT/);
 
   // Not applied to other plans.
   for (const planKey of ["solo", "business", "plus", "custom"] as const) {
-    T.updateAccountPlan(owner, { planKey }, platformAdmin);
+    sys.prepare(`UPDATE "user" SET plan_key = ?, trial_ends_at = NULL, account_status = 'active' WHERE id = ?`).run(planKey, owner);
     assert.equal(AccountState.accountStateForBusiness(businessId).documentCap, null, planKey);
   }
   assert.ok(newInvoice(), "51st invoice on Custom");
@@ -571,7 +517,8 @@ test("TRIAL watermark on every renderer for trial accounts, absent otherwise", (
   const settingsFor = (templateType: string) => templateSettingsSchema.parse({ ...templates.getDocumentTemplateSettings(businessId, owner, "sales-invoice", invoiceId), templateType });
 
   for (const trial of [true, false]) {
-    T.updateAccountPlan(owner, { planKey: trial ? "trial" : "custom", trialLastDay: trial ? dubaiDayOffset(5) : null }, platformAdmin);
+    if (trial) putOnTrial(dubaiDayOffset(5));
+    else backToCustom();
     const label = trial ? "trial" : "custom";
     const { data } = Extractor.buildDocumentTemplateData(businessId, owner, "Northstar", "AED", "sales-invoice", invoiceId);
     assert.equal(Boolean(data.trial), trial, `${label}: data flag`);
@@ -606,21 +553,21 @@ test("TRIAL watermark on every renderer for trial accounts, absent otherwise", (
 });
 
 test("trial PDFs render through the real pipeline (React-PDF and the template preview)", async () => {
-  T.updateAccountPlan(owner, { planKey: "trial", trialLastDay: dubaiDayOffset(5) }, platformAdmin);
+  putOnTrial(dubaiDayOffset(5));
   const invoiceId = one<{ id: string }>("SELECT id FROM sales_invoices WHERE document_status = 'posted' LIMIT 1").id;
   const pdf = await generateDocumentPdf(businessId, owner, "Northstar", "AED", "sales-invoice", invoiceId);
   assert.equal(pdf.pdf.subarray(0, 4).toString(), "%PDF");
-  T.updateAccountPlan(owner, { planKey: "custom" }, platformAdmin);
+  backToCustom();
   assert.equal(AccountState.isTrialBusiness(businessId), false);
 });
 
 test("business shell banner text: trial days left, read-only, nothing for active accounts", () => {
-  T.updateAccountPlan(owner, { planKey: "trial", trialLastDay: dubaiDayOffset(8) }, platformAdmin);
+  putOnTrial(dubaiDayOffset(8));
   assert.equal(Plans.accountBannerText(P.getBusinessAccess(businessId, owner)!.account), "Trial · 9 days left");
   T.setAccountReadOnly(owner, true, platformAdmin);
   assert.equal(Plans.accountBannerText(P.getBusinessAccess(businessId, owner)!.account), "Read-only");
   T.setAccountReadOnly(owner, false, platformAdmin);
-  T.updateAccountPlan(owner, { planKey: "custom" }, platformAdmin);
+  backToCustom();
   assert.equal(Plans.accountBannerText(P.getBusinessAccess(businessId, owner)!.account), null);
   // The platform admin's own businesses are never restricted.
   assert.equal(AccountState.accountStateForUser({ isSuperAdmin: true, planKey: "trial", accountStatus: "read_only", trialEndsAt: null }).readOnly, false);

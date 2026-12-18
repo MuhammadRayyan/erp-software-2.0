@@ -23,6 +23,7 @@ import {
 import { getBusinessTodayIso } from "@/core/format";
 import { logger } from "@/core/logger";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { countUnsentEInvoices } from "@/modules/einvoicing/outbox/unsent";
 
 export function listBusinessesForUser(
   userId: string,
@@ -488,6 +489,21 @@ export function archiveBusiness(businessId: string, userId: string) {
  * can restore it or download a backup (see tenant-service). Only its owner or
  * the platform admin.
  */
+/**
+ * E-invoices of a business not sent yet, for the warning before deleting it
+ * (the delete goes ahead either way). Its owner or the platform admin; 0 when
+ * the count cannot be read, since the warning must never get in the way.
+ */
+export function getUnsentEInvoiceCount(businessId: string, userId: string): number {
+  const { business } = requireOwnerOrPlatformAdmin(businessId, userId, "delete");
+  try {
+    return countUnsentEInvoices(openBusinessDatabase(business.directoryKey).sqlite);
+  } catch (error) {
+    logger.warn("[getUnsentEInvoiceCount] could not count unsent e-invoices", { businessId, userId, error });
+    return 0;
+  }
+}
+
 export function deleteBusiness(businessId: string, userId: string) {
   const { business, isSuperAdmin } = requireOwnerOrPlatformAdmin(businessId, userId, "delete");
   // A restore brings a business back active, so a suspension must be lifted first, not lost.

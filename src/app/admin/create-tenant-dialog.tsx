@@ -9,17 +9,13 @@ import { DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/compone
 import { FormError } from "@/components/form-error";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { DEFAULT_TRIAL_DAYS, MAX_TRIAL_DAYS, PLAN_KEYS, PLANS, type PlanKey } from "@/core/admin/plans";
-import { Select } from "@/components/ui/select";
 import { createTenantAction } from "./actions";
 
-type Errors = Partial<Record<"name" | "email" | "maxBusinesses" | "maxUsers" | "trialDays", string>>;
-
-const PLAN_OPTIONS = PLAN_KEYS.map((key) => ({ value: key, label: PLANS[key].label }));
+type Errors = Partial<Record<"name" | "email" | "maxBusinesses" | "maxUsers", string>>;
 
 /**
- * New account: owner, plan and (on Custom) limits. No password and no email:
- * the account page sends the invite, and sets modules and features.
+ * New account: owner and limits. No password and no email: the account page
+ * sends the invite, and sets modules and features.
  */
 export function CreateTenantDialog() {
   const router = useRouter();
@@ -28,8 +24,6 @@ export function CreateTenantDialog() {
   const [email, setEmail] = useState("");
   const [maxBusinesses, setMaxBusinesses] = useState("3");
   const [maxUsers, setMaxUsers] = useState("5");
-  const [plan, setPlan] = useState<PlanKey>("custom");
-  const [trialDays, setTrialDays] = useState(String(DEFAULT_TRIAL_DAYS));
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState("");
   const [pending, setPending] = useState(false);
@@ -39,8 +33,6 @@ export function CreateTenantDialog() {
     setEmail("");
     setMaxBusinesses("3");
     setMaxUsers("5");
-    setPlan("custom");
-    setTrialDays(String(DEFAULT_TRIAL_DAYS));
     setErrors({});
     setFormError("");
   }
@@ -50,13 +42,10 @@ export function CreateTenantDialog() {
     const next: Errors = {};
     const b = Number(maxBusinesses);
     const u = Number(maxUsers);
-    const days = Number(trialDays);
-    const custom = plan === "custom";
     if (name.trim().length < 2) next.name = "Enter at least 2 characters.";
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) next.email = "Enter a valid email address.";
-    if (custom && (!Number.isInteger(b) || b < 1 || b > 1000)) next.maxBusinesses = "1 to 1000.";
-    if (custom && (!Number.isInteger(u) || u < 1 || u > 10000)) next.maxUsers = "1 to 10000.";
-    if (plan === "trial" && (!Number.isInteger(days) || days < 1 || days > MAX_TRIAL_DAYS)) next.trialDays = `1 to ${MAX_TRIAL_DAYS}.`;
+    if (!Number.isInteger(b) || b < 1 || b > 1000) next.maxBusinesses = "1 to 1000.";
+    if (!Number.isInteger(u) || u < 1 || u > 10000) next.maxUsers = "1 to 10000.";
     setErrors(next);
     if (Object.keys(next).length) return;
 
@@ -65,10 +54,8 @@ export function CreateTenantDialog() {
     const result = await createTenantAction({
       name: name.trim(),
       email: email.trim().toLowerCase(),
-      maxBusinesses: custom ? b : undefined,
-      maxUsers: custom ? u : undefined,
-      plan,
-      trialDays: plan === "trial" ? days : undefined,
+      maxBusinesses: b,
+      maxUsers: u,
     });
     setPending(false);
     if (result.error || !result.data) return setFormError(result.error ?? "Could not create the account.");
@@ -110,26 +97,13 @@ export function CreateTenantDialog() {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="Plan" htmlFor="tenant-plan">
-              <Select id="tenant-plan" ariaLabel="Plan" value={plan} onValueChange={(v) => setPlan(v as PlanKey)} options={PLAN_OPTIONS} />
+            <FormField label="Businesses" htmlFor="max-businesses" required error={errors.maxBusinesses}>
+              <Input id="max-businesses" type="number" min={1} value={maxBusinesses} onChange={(e) => setMaxBusinesses(e.target.value)} />
             </FormField>
-            {plan === "trial" && (
-              <FormField label="Trial days" htmlFor="tenant-trial-days" required error={errors.trialDays}>
-                <Input id="tenant-trial-days" type="number" min={1} max={MAX_TRIAL_DAYS} value={trialDays} onChange={(e) => setTrialDays(e.target.value)} />
-              </FormField>
-            )}
+            <FormField label="Users" htmlFor="max-users" required error={errors.maxUsers}>
+              <Input id="max-users" type="number" min={1} value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} />
+            </FormField>
           </div>
-
-          {plan === "custom" && (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField label="Businesses" htmlFor="max-businesses" required error={errors.maxBusinesses}>
-                <Input id="max-businesses" type="number" min={1} value={maxBusinesses} onChange={(e) => setMaxBusinesses(e.target.value)} />
-              </FormField>
-              <FormField label="Users" htmlFor="max-users" required error={errors.maxUsers}>
-                <Input id="max-users" type="number" min={1} value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} />
-              </FormField>
-            </div>
-          )}
 
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="secondary" disabled={pending} onClick={() => setOpen(false)}>

@@ -1,4 +1,4 @@
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { requireSuperAdmin } from "@/core/auth/session";
 import { getTenantDetails, listBusinessesWithStats } from "@/core/admin/tenant-service";
 import { TenantDetailView } from "./tenant-detail-view";
@@ -10,8 +10,6 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ u
   const { userId } = await params;
   const details = getTenantDetails(userId);
   if (!details) notFound();
-  // Platform admins aren't accounts; they're managed on the admins page.
-  if (details.user.isSuperAdmin) redirect("/admin/admins");
 
   const owned = new Map(details.businesses.map((b) => [b.id, b]));
   const businessRows = listBusinessesWithStats({ includeStorageBytes: false })

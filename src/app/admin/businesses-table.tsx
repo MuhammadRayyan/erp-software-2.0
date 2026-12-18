@@ -28,6 +28,7 @@ import {
   unarchiveBusinessAction,
 } from "./actions";
 import { PurgeBusinessDialog } from "./purge-business-dialog";
+import { useUnsentEInvoiceWarning } from "@/app/businesses/use-unsent-einvoices";
 
 type Row = AdminBusinessSummaryRow;
 type Filter = "" | "active" | "suspended" | "archived" | "deleted";
@@ -60,6 +61,7 @@ function BusinessActions({ row }: { row: Row }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const state = statusOf(row);
+  const unsentWarning = useUnsentEInvoiceWarning(row.id, confirm === "delete");
 
   async function run() {
     setPending(true);
@@ -103,7 +105,12 @@ function BusinessActions({ row }: { row: Row }) {
     restore: { title: `Unarchive ${row.name}?`, description: "It shows up again for its owner and team.", label: "Unarchive", tone: "primary" as const },
     delete: {
       title: `Delete ${row.name}?`,
-      description: "It stays under Deleted, where you can restore it.",
+      description: (
+        <>
+          It stays under Deleted, where you can restore it.
+          {unsentWarning && <span className="mt-2 block text-warning">{unsentWarning}</span>}
+        </>
+      ),
       label: "Delete",
       tone: "danger" as const,
     },

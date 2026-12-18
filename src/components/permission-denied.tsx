@@ -26,9 +26,9 @@ export function PermissionDenied({
     return (
       <div className="page-container">
         <div className="max-w-xl rounded-lg border border-border bg-surface-raised p-6">
-          <h1 className="text-xl font-semibold">Not in your plan</h1>
+          <h1 className="text-xl font-semibold">Not turned on for your account</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            {planFeature ? `${planFeature} isn't included in your plan.` : `Your plan does not include ${moduleName(module)}.`} Ask your platform administrator to change the plan.
+            {planFeature ? `${planFeature} isn't turned on for your account.` : `${capitalize(moduleName(module))} isn't turned on for your account.`} Ask your platform administrator.
           </p>
           <Button asChild className="mt-5"><Link href={returnHref}>{returnLabel}</Link></Button>
         </div>
@@ -63,6 +63,10 @@ export function PermissionDenied({
 }
 
 /** "einvoicing" → "e-invoicing"; "sales,purchases" → "sales or purchases". */
+function capitalize(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function moduleName(module: string | undefined) {
   if (!module) return "this module";
   return module.split(",").map((key) => (key === "einvoicing" ? "e-invoicing" : key)).join(" or ");

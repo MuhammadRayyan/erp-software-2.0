@@ -50,10 +50,13 @@ test("Tenant boundaries: business creation, suspension, archive, module limits, 
     assert.equal(row.is_tenant_admin, 0, "a failed attempt must not promote the user");
   });
 
-  await t.test("platform admin is not listed as an account", () => {
+  await t.test("platform admin's own account is listed first, flagged, and not counted as a client", () => {
     const rows = T.listTenantsWithStats();
-    assert.ok(!rows.some((r) => r.email === "root@x.test"));
-    assert.ok(rows.some((r) => r.email === "t1@x.test"));
+    assert.equal(rows[0].email, "root@x.test");
+    assert.equal(rows[0].isSuperAdmin, true);
+    assert.equal(rows[0].plan.readOnly, false);
+    assert.ok(rows.some((r) => r.email === "t1@x.test" && !r.isSuperAdmin));
+    assert.equal(T.getAdminOverviewStats().clientTenantsCount, rows.filter((r) => !r.isSuperAdmin).length);
   });
 
   await t.test("suspending an account locks its whole team out of its businesses", async () => {
@@ -185,13 +188,13 @@ test("Tenant boundaries: business creation, suspension, archive, module limits, 
     const promoted = await A.addPlatformAdmin({ name: "Tenant Two", email: "t2@x.test" }, sa.userId);
     assert.equal(promoted.promoted, true);
     assert.equal(A.listPlatformAdmins().length, 3);
-    assert.ok(!T.listTenantsWithStats().some((r) => r.email === "t2@x.test"), "admins are not listed as accounts");
+    assert.ok(T.listTenantsWithStats().some((r) => r.email === "t2@x.test" && r.isSuperAdmin), "admins are listed as their own account, flagged");
     await assert.rejects(A.addPlatformAdmin({ name: "x", email: "y@x.test" }, t1.id), /PERMISSION_DENIED/);
     assert.throws(() => A.removePlatformAdmin(sa.userId, sa.userId), /your own/);
     A.removePlatformAdmin(promoted.id, sa.userId);
     A.removePlatformAdmin(invited.id, sa.userId);
     assert.equal(A.listPlatformAdmins().length, 1);
-    assert.ok(T.listTenantsWithStats().some((r) => r.email === "t2@x.test"), "demoted owner is an account again");
+    assert.ok(T.listTenantsWithStats().some((r) => r.email === "t2@x.test" && !r.isSuperAdmin), "demoted owner is a client account again");
   });
 
   await t.test("platform email: saved sealed, password never returned, off means not used", () => {

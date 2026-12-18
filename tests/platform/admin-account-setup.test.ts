@@ -41,7 +41,7 @@ function statusOf(id: string) {
 const sa = await createRootSuperAdmin({ name: "Root", email: "root@setup.test", password: "password123", setupKey: "admin-account-setup-key" });
 
 test("create: no password and no invite reads as Not invited; email normalised and unique", async () => {
-  const created = await T.createTenantAccount({ name: "Mixed Case", email: "  Mixed.Case@Setup.TEST ", plan: "trial", trialDays: 7 }, sa.userId);
+  const created = await T.createTenantAccount({ name: "Mixed Case", email: "  Mixed.Case@Setup.TEST " }, sa.userId);
   assert.equal(created.email, "mixed.case@setup.test");
   assert.equal(created.invite, undefined, "nothing is emailed");
   assert.equal(I.userHasPassword(created.id), false);
@@ -53,11 +53,10 @@ test("create: no password and no invite reads as Not invited; email normalised a
   const details = T.getTenantDetails(created.id)!;
   assert.equal(details.user.inviteSent, false);
   assert.equal(details.user.features["email.send_documents"], true, "default features");
-  // The trial plan's modules leave payroll out; nothing here belongs to payroll, so every feature is on.
   assert.ok(Object.values(details.user.features).every(Boolean));
 
   const [event] = audits("account.created", created.id);
-  assert.equal(event.metadata?.plan, "trial");
+  assert.equal(event.metadata?.plan, undefined, "no plan any more");
   assert.equal(event.metadata?.invite, false);
 
   await assert.rejects(T.createTenantAccount({ name: "Dup", email: "MIXED.case@setup.test" }, sa.userId), /DUPLICATE_EMAIL/);
@@ -135,8 +134,6 @@ test("features: only overrides are stored, only changed keys are audited, no-op 
   T.updateTenantModules(acct.id, [...(await import("../../src/core/permissions/module-access")).moduleKeys], sa.userId);
   assert.equal(T.getTenantDetails(acct.id)!.user.features["purchases.bill_scanning"], true);
 
-  // Editable on any plan, not just Custom.
-  T.updateAccountPlan(acct.id, { planKey: "solo" }, sa.userId);
   assert.equal(T.updateAccountFeatures(acct.id, { "pdf.print_fields": false }, sa.userId).changed, true);
 
   // Refusals: not a platform admin, a platform admin's row, a team member.

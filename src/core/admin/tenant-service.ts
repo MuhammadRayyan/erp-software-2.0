@@ -18,6 +18,7 @@ import { moduleKeys, parseAllowedModules, parseModules, type ModuleKey } from "@
 import {
   ACCOUNT_FEATURES,
   accountFeatureOverridesJson,
+  allAccountFeatures,
   defaultAccountFeatures,
   isAccountFeatureKey,
   parseAccountFeatureOverrides,
@@ -29,15 +30,8 @@ import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { recordAdminViewIfDue, recordAuditEvent, recordAuditEventOrLog } from "./audit-service";
 import { noteJobEnqueued } from "@/core/jobs/runner";
 import { logger } from "@/core/logger";
-import {
-  MAX_TRIAL_DAYS,
-  PLAN_KEYS,
-  planOf,
-  planUserFields,
-  resolveAccountState,
-  type AccountState,
-  type PlanKey,
-} from "./plans";
+import { holdWaitingEInvoices } from "@/modules/einvoicing/outbox/unsent";
+import { resolveAccountState, UNRESTRICTED_ACCOUNT, type AccountState } from "./plans";
 
 export function getBusinessStorageBytes(directoryKey: string): number {
   try {
@@ -78,10 +72,6 @@ export const createTenantSchema = z
     maxUsers: z.coerce.number().int().min(1, "Max sub-users must be at least 1.").default(5),
     /** Omitted or every module = no limit. */
     modules: z.array(z.string()).optional(),
-    /** Custom (default) keeps the limits and modules above; any other plan sets them. */
-    plan: z.enum(PLAN_KEYS).default("custom"),
-    /** Trial only: its length in days, today (Asia/Dubai) being day one. */
-    trialDays: z.coerce.number().int().min(1, "A trial lasts at least 1 day.").max(MAX_TRIAL_DAYS, `A trial lasts at most ${MAX_TRIAL_DAYS} days.`).optional(),
   });
 
 export type CreateTenantInput = z.input<typeof createTenantSchema>;
@@ -106,7 +96,7 @@ export type TenantSummaryRow = {
   invited: boolean;
   /** An invite was emailed or handed out (system v13 `invite_sent_at`); false with `invited` = "Not invited". */
   inviteSent: boolean;
-  /** Plan state (system v12): plan, trial end, read-only. */
+  /** Account state (system v12): read-only. Every account is on Custom (system v15). */
   plan: AccountState;
 };
 
@@ -162,7 +152,10 @@ type AdminDirectorySnapshot = {
   adminsByBusinessId: Map<string, { name: string; email: string }[]>;
   ownedNonTrashByUser: Map<string, (typeof businesses.$inferSelect)[]>;
   legacyOwnedByUser: Map<string, (typeof businesses.$inferSelect)[]>;
+  /** Client accounts: what the overview counts. */
   accountHolders: (typeof users.$inferSelect)[];
+  /** Platform admins' own accounts: listed first on Accounts, never counted as clients. */
+  platformAdminAccounts: (typeof users.$inferSelect)[];
   userIdsWithPassword: Set<string>;
 };
 
@@ -253,8 +246,9 @@ function loadAdminDirectorySnapshot(): AdminDirectorySnapshot {
     }
   }
 
-  // Filter for Account Holders (Super-Admin, Tenant Admins, or Users who own at least one business).
+  // Client account holders: tenant admins, or users who own at least one business.
   // Sub-users / team members invited to a business without ownership or tenant admin rights are excluded.
+  // Platform admins are listed separately (their own account, without limits).
   const accountHolders = allUsers.filter((u) => {
     if (u.isSuperAdmin) return false;
     if (u.isTenantAdmin) return true;
@@ -272,6 +266,7 @@ function loadAdminDirectorySnapshot(): AdminDirectorySnapshot {
     ownedNonTrashByUser,
     legacyOwnedByUser,
     accountHolders,
+    platformAdminAccounts: allUsers.filter((u) => u.isSuperAdmin),
     userIdsWithPassword,
   };
 }
@@ -280,7 +275,7 @@ function buildTenantSummaryRows(
   snapshot: AdminDirectorySnapshot,
   storageCache: Map<string, number>,
 ): TenantSummaryRow[] {
-  return snapshot.accountHolders.map((u) => {
+  return [...snapshot.platformAdminAccounts, ...snapshot.accountHolders].map((u) => {
     const ownedBusinesses = snapshot.ownedNonTrashByUser.get(u.id) ?? [];
     const legacyOwned = snapshot.legacyOwnedByUser.get(u.id) ?? [];
     const combinedBusinesses = [...ownedBusinesses, ...legacyOwned];
@@ -315,10 +310,10 @@ function buildTenantSummaryRows(
       subUsersCount: subUserIds.size,
       storageBytes,
       storageFormatted: formatBytes(storageBytes),
-      allowedModuleCount: u.allowedModulesJson ? parseAllowedModules(u.allowedModulesJson).length : null,
+      allowedModuleCount: u.allowedModulesJson && !u.isSuperAdmin ? parseAllowedModules(u.allowedModulesJson).length : null,
       invited: !snapshot.userIdsWithPassword.has(u.id),
       inviteSent: Boolean(u.inviteSentAt),
-      plan: resolveAccountState(u),
+      plan: u.isSuperAdmin ? UNRESTRICTED_ACCOUNT : resolveAccountState(u),
     };
   });
 }
@@ -471,7 +466,7 @@ export type TenantDetails = {
     invited: boolean;
     /** An invite was emailed or handed out (system v13); false with `invited` = "Not invited". */
     inviteSent: boolean;
-    /** Plan state (system v12): plan, trial end, read-only. */
+    /** Account state (system v12): read-only. Unrestricted for a platform admin. */
     plan: AccountState;
     /** Account features (system v13), resolved: defaults, then overrides, and off where the module is off. */
     features: AccountFeatures;
@@ -575,14 +570,14 @@ export function getTenantDetails(tenantUserId: string): TenantDetails | null {
       maxUsers: user.maxUsers ?? 5,
       createdAt: user.createdAt instanceof Date ? user.createdAt.getTime() : Number(user.createdAt),
       createdByUserId: user.createdByUserId ?? null,
-      allowedModules: user.allowedModulesJson ? parseAllowedModules(user.allowedModulesJson) : null,
+      // A platform admin's own account has every module and feature, without limits.
+      allowedModules: user.allowedModulesJson && !user.isSuperAdmin ? parseAllowedModules(user.allowedModulesJson) : null,
       invited: !db.select().from(authAccounts).where(eq(authAccounts.userId, user.id)).all().some((a) => Boolean(a.password)),
       inviteSent: Boolean(user.inviteSentAt),
-      plan: resolveAccountState(user),
-      features: resolveAccountFeatures(
-        user.accountFeaturesJson,
-        user.allowedModulesJson ? parseAllowedModules(user.allowedModulesJson) : undefined,
-      ),
+      plan: user.isSuperAdmin ? UNRESTRICTED_ACCOUNT : resolveAccountState(user),
+      features: user.isSuperAdmin
+        ? allAccountFeatures()
+        : resolveAccountFeatures(user.accountFeaturesJson, user.allowedModulesJson ? parseAllowedModules(user.allowedModulesJson) : undefined),
     },
     businesses: businessList,
     subUsers,
@@ -612,15 +607,11 @@ export async function createTenantAccount(
   const userId = crypto.randomUUID();
   const now = Date.now();
   const isoNow = new Date().toISOString();
-  // A plan other than Custom sets the limits and modules itself.
-  const planFields = planUserFields(input.plan, { trialDays: input.trialDays }, now);
+  // Every account is on Custom (system v15): the limits and modules are the ones given here.
   const requested = input.modules ? moduleKeys.filter((m) => m === "settings" || input.modules!.includes(m)) : [...moduleKeys];
-  const allowedJson = "allowedModulesJson" in planFields
-    ? planFields.allowedModulesJson ?? null
-    : requested.length === moduleKeys.length ? null : JSON.stringify(requested);
+  const allowedJson = requested.length === moduleKeys.length ? null : JSON.stringify(requested);
   const allowed = allowedJson ? parseAllowedModules(allowedJson) : [...moduleKeys];
-  const maxBusinesses = planFields.maxBusinesses ?? input.maxBusinesses;
-  const maxUsers = planFields.maxUsers ?? input.maxUsers;
+  const { maxBusinesses, maxUsers } = input;
 
   sqlite.transaction(() => {
     sqlite
@@ -629,12 +620,9 @@ export async function createTenantAccount(
           id, name, email, emailVerified, createdAt, updatedAt,
           is_super_admin, status, max_businesses, max_users, is_tenant_admin, created_by_user_id, allowed_modules_json,
           plan_key, trial_ends_at, account_status
-        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?, ?, 1, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?, ?, 1, ?, ?, 'custom', NULL, 'active')
       `)
-      .run(
-        userId, input.name, input.email, hashedPassword ? 1 : 0, now, now, maxBusinesses, maxUsers, superAdminUserId, allowedJson,
-        planFields.planKey, planFields.trialEndsAt, planFields.accountStatus,
-      );
+      .run(userId, input.name, input.email, hashedPassword ? 1 : 0, now, now, maxBusinesses, maxUsers, superAdminUserId, allowedJson);
 
     if (hashedPassword) {
       sqlite
@@ -663,8 +651,6 @@ export async function createTenantAccount(
         maxUsers,
         modules: allowedJson ? allowed : "all",
         invite: input.sendInvite,
-        plan: planFields.planKey,
-        ...(planFields.trialEndsAt ? { trialEndsAt: planFields.trialEndsAt } : {}),
       },
     });
   })();
@@ -678,8 +664,6 @@ export async function createTenantAccount(
     email: input.email,
     maxBusinesses,
     maxUsers,
-    plan: planFields.planKey,
-    trialEndsAt: planFields.trialEndsAt,
     status: "active" as const,
     invite,
   };
@@ -750,12 +734,6 @@ function requireAccountOwner(tenantUserId: string) {
   return tenant;
 }
 
-/** Limits and modules are set by hand only on the Custom plan; the other plans set them. */
-function requireCustomPlan(tenant: typeof users.$inferSelect) {
-  const plan = planOf(tenant.planKey);
-  if (plan.key !== "custom") throw new Error(`The ${plan.label} plan sets the limits and modules. Choose Custom to set them by hand.`);
-}
-
 /** Businesses (archived included) and distinct team members an owner holds. */
 export function getOwnerUsage(ownerUserId: string) {
   const sqlite = getSystemSqlite();
@@ -789,7 +767,6 @@ export function updateTenantQuotas(
   }
 
   const tenant = requireAccountOwner(tenantUserId);
-  requireCustomPlan(tenant);
 
   if (!Number.isFinite(quotas.maxBusinesses) || !Number.isFinite(quotas.maxUsers)) {
     throw new Error("Enter whole numbers for the limits.");
@@ -991,7 +968,6 @@ export function updateTenantModules(tenantUserId: string, modules: string[], sup
   const existing = db.select().from(users).where(eq(users.id, tenantUserId)).get();
   if (existing?.isSuperAdmin) throw new Error("The platform admin always has every module.");
   const tenant = requireAccountOwner(tenantUserId);
-  requireCustomPlan(tenant);
 
   const allowed = moduleKeys.filter((m) => m === "settings" || modules.includes(m));
   const stored = allowed.length === moduleKeys.length ? null : JSON.stringify(allowed);
@@ -1094,44 +1070,70 @@ function requireDeletedBusiness(businessId: string) {
 }
 
 /**
+ * Refuses a restore that would take the owner past their business or team
+ * limit. A platform admin's own businesses have no limits.
+ */
+function assertRoomToRestore(deleted: typeof businesses.$inferSelect) {
+  const owner = deleted.ownerUserId ? getSystemDb().select().from(users).where(eq(users.id, deleted.ownerUserId)).get() : undefined;
+  if (!owner || owner.isSuperAdmin) return;
+  const usage = getOwnerUsage(owner.id);
+  if (usage.businesses >= owner.maxBusinesses) {
+    throw new Error(
+      `${owner.name} already has ${usage.businesses} of ${owner.maxBusinesses} ${owner.maxBusinesses === 1 ? "business" : "businesses"}. Raise the business limit to ${usage.businesses + 1}, then restore.`,
+    );
+  }
+  // Its team comes back with it: people not already in another of the owner's businesses add to the team count.
+  const returning = (getSystemSqlite()
+    .prepare(`
+      SELECT COUNT(DISTINCT m."user_id") AS n FROM "business_memberships" m
+      WHERE m."business_id" = ? AND m."user_id" != ?
+        AND m."user_id" NOT IN (
+          SELECT o."user_id" FROM "business_memberships" o
+          JOIN "businesses" b ON b."id" = o."business_id"
+          WHERE b."owner_user_id" = ? AND b."status" != 'trash'
+        )
+    `)
+    .get(deleted.id, owner.id, owner.id) as { n: number }).n;
+  if (usage.teamMembers + returning > owner.maxUsers) {
+    throw new Error(
+      `Restoring brings back ${returning} team ${returning === 1 ? "member" : "members"}, and ${owner.name} has ${usage.teamMembers} of ${owner.maxUsers}. Raise the team member limit to ${usage.teamMembers + returning}, then restore.`,
+    );
+  }
+}
+
+/**
  * Gives a deleted business back to its owner, as it was (an archived one comes
  * back archived), team access included. It counts against the owner's limits
  * again, so it is refused while they are at their business or team limit:
  * raise the limit on the account first. Platform admin only.
+ *
+ * A restore never sends e-invoices (owner decision 2026-12-18): those that
+ * were waiting to be sent are held for review first, in the business's own
+ * database, before the business is active again. If that fails the business
+ * stays deleted. Its e-invoicing settings and credentials are kept (it is the
+ * same business, unlike a backup copy), and status checks of e-invoices
+ * already with the provider continue.
  */
 export function restoreDeletedBusiness(businessId: string, superAdminUserId: string) {
   requireActivePlatformAdmin(superAdminUserId, "restore deleted businesses");
   const db = getSystemDb();
   const sqlite = getSystemSqlite();
   const now = new Date().toISOString();
+  // Checked before anything changes, and again in the transaction below.
+  const candidate = requireDeletedBusiness(businessId);
+  assertRoomToRestore(candidate);
+  // Opening the database also brings it up to date if it missed a schema update while deleted.
+  // The runner never processes a deleted business, so nothing is sent between this and the restore.
+  const businessSqlite = openBusinessDatabase(candidate.directoryKey).sqlite;
+  const einvoicing = holdWaitingEInvoices(businessSqlite, {
+    reason: "Business restored: not sent. Review before sending.",
+    jobReason: "Cancelled: business restored after it was deleted",
+    jobs: "sending",
+  }, new Date(now));
+
   const business = sqlite.transaction(() => {
     const deleted = requireDeletedBusiness(businessId);
-    const owner = deleted.ownerUserId ? db.select().from(users).where(eq(users.id, deleted.ownerUserId)).get() : undefined;
-    if (owner && !owner.isSuperAdmin) {
-      const usage = getOwnerUsage(owner.id);
-      if (usage.businesses >= owner.maxBusinesses) {
-        throw new Error(
-          `${owner.name} already has ${usage.businesses} of ${owner.maxBusinesses} ${owner.maxBusinesses === 1 ? "business" : "businesses"}. Raise the business limit to ${usage.businesses + 1}, then restore.`,
-        );
-      }
-      // Its team comes back with it: people not already in another of the owner's businesses add to the team count.
-      const returning = (sqlite
-        .prepare(`
-          SELECT COUNT(DISTINCT m."user_id") AS n FROM "business_memberships" m
-          WHERE m."business_id" = ? AND m."user_id" != ?
-            AND m."user_id" NOT IN (
-              SELECT o."user_id" FROM "business_memberships" o
-              JOIN "businesses" b ON b."id" = o."business_id"
-              WHERE b."owner_user_id" = ? AND b."status" != 'trash'
-            )
-        `)
-        .get(businessId, owner.id, owner.id) as { n: number }).n;
-      if (usage.teamMembers + returning > owner.maxUsers) {
-        throw new Error(
-          `Restoring brings back ${returning} team ${returning === 1 ? "member" : "members"}, and ${owner.name} has ${usage.teamMembers} of ${owner.maxUsers}. Raise the team member limit to ${usage.teamMembers + returning}, then restore.`,
-        );
-      }
-    }
+    assertRoomToRestore(deleted);
     db.update(businesses)
       .set({ status: "active", deletedAt: null, deletedByUserId: null, updatedAt: now })
       .where(eq(businesses.id, businessId))
@@ -1144,13 +1146,18 @@ export function restoreDeletedBusiness(businessId: string, superAdminUserId: str
       targetType: "business",
       targetId: businessId,
       at: now,
-      metadata: { businessName: deleted.name, ownerUserId: deleted.ownerUserId, deletedAt: deleted.deletedAt, archived: deleted.archived },
+      metadata: {
+        businessName: deleted.name,
+        ownerUserId: deleted.ownerUserId,
+        deletedAt: deleted.deletedAt,
+        archived: deleted.archived,
+        einvoicesHeld: einvoicing.heldDocuments,
+      },
     });
     return deleted;
   }).immediate();
 
-  // Its own activity log says so too. The database may have missed a schema
-  // update while deleted: opening it brings it up to date.
+  // Its own activity log says so too.
   try {
     recordActivity(businessId, {
       userId: superAdminUserId,
@@ -1158,15 +1165,15 @@ export function restoreDeletedBusiness(businessId: string, superAdminUserId: str
       entityType: "business",
       entityId: businessId,
       summary: "Platform admin restored this business after it was deleted",
-      details: { deletedAt: business.deletedAt },
-      sqlite: openBusinessDatabase(business.directoryKey).sqlite,
+      details: { deletedAt: business.deletedAt, einvoicesHeld: einvoicing.heldDocuments },
+      sqlite: businessSqlite,
       createdAt: now,
     });
   } catch (error) {
     logger.error("[restoreDeletedBusiness] activity log entry not written", { businessId, userId: superAdminUserId, error });
   }
   noteJobEnqueued(businessId);
-  return { archived: business.archived };
+  return { archived: business.archived, einvoicesHeld: einvoicing.heldDocuments };
 }
 
 /**
@@ -1199,83 +1206,12 @@ export function purgeDeletedBusiness(businessId: string, confirmName: string, su
   rmSync(getBusinessPaths(business.directoryKey).directory, { recursive: true, force: true });
 }
 
-// ------------------------------------------------------------------ plans and trials (system v12)
-
-function requirePlatformAdmin(superAdminUserId: string) {
-  const admin = getSystemDb().select().from(users).where(eq(users.id, superAdminUserId)).get();
-  if (!admin?.isSuperAdmin || admin.status !== "active") {
-    throw new Error("PERMISSION_DENIED: Only the platform admin can change an account's plan.");
-  }
-}
+// ------------------------------------------------------------------ read-only accounts (system v12)
 
 /** Queued background work of an account that may run again starts without waiting for the next scan. */
 function wakeAccountJobs(ownerUserId: string) {
   const owned = getSystemDb().select({ id: businesses.id }).from(businesses).where(eq(businesses.ownerUserId, ownerUserId)).all();
   for (const business of owned) noteJobEnqueued(business.id);
-}
-
-function planSnapshot(row: typeof users.$inferSelect) {
-  return {
-    plan: row.planKey,
-    accountStatus: row.accountStatus,
-    trialEndsAt: row.trialEndsAt,
-    maxBusinesses: row.maxBusinesses,
-    maxUsers: row.maxUsers,
-    modules: row.allowedModulesJson ? parseAllowedModules(row.allowedModulesJson) : "all",
-  };
-}
-
-/**
- * Puts an account on a plan. Any plan but Custom sets the limits and modules
- * (nothing already there is removed; a limit below usage only stops adding
- * more). Custom keeps the current limits for hand editing. On a trial,
- * `trialLastDay` (YYYY-MM-DD, Asia/Dubai, inclusive) sets or extends the end;
- * without it the trial runs `trialDays` (default 14) from today. Changing only
- * a trial's last day is recorded as `account.trial_changed`.
- */
-export function updateAccountPlan(
-  tenantUserId: string,
-  input: { planKey: string; trialLastDay?: string | null; trialDays?: number | null },
-  superAdminUserId: string,
-  now: number = Date.now(),
-) {
-  requirePlatformAdmin(superAdminUserId);
-  const tenant = requireAccountOwner(tenantUserId);
-  if (!(PLAN_KEYS as readonly string[]).includes(input.planKey)) throw new Error("Choose a plan.");
-  const planKey = input.planKey as PlanKey;
-  const trialLastDay = planKey === "trial"
-    ? input.trialLastDay || (tenant.planKey === "trial" && tenant.trialEndsAt && !input.trialDays ? resolveAccountState(tenant, now).trialLastDay : null)
-    : null;
-  const fields = planUserFields(planKey, { trialLastDay, trialDays: input.trialDays, currentStatus: tenant.accountStatus }, now);
-  const iso = new Date(now).toISOString();
-  const onlyTrialDate = tenant.planKey === "trial" && planKey === "trial";
-
-  const result = getSystemSqlite().transaction(() => {
-    const usage = getOwnerUsage(tenantUserId);
-    const maxBusinesses = fields.maxBusinesses ?? tenant.maxBusinesses;
-    const maxUsers = fields.maxUsers ?? tenant.maxUsers;
-    const belowUsage = usage.businesses > maxBusinesses || usage.teamMembers > maxUsers ? usage : null;
-    getSystemDb().update(users).set({ ...fields, updatedAt: new Date(now) }).where(eq(users.id, tenantUserId)).run();
-    const after = getSystemDb().select().from(users).where(eq(users.id, tenantUserId)).get()!;
-    recordAuditEvent({
-      action: onlyTrialDate ? "account.trial_changed" : "account.plan_changed",
-      actorUserId: superAdminUserId,
-      actorKind: "platform_admin",
-      targetType: "user",
-      targetId: tenantUserId,
-      at: iso,
-      metadata: {
-        targetEmail: tenant.email,
-        from: planSnapshot(tenant),
-        to: planSnapshot(after),
-        ...(belowUsage ? { belowUsage } : {}),
-      },
-    });
-    return { belowUsage, state: resolveAccountState(after, now) };
-  }).immediate();
-
-  if (!result.state.readOnly) wakeAccountJobs(tenantUserId);
-  return result;
 }
 
 /**
@@ -1285,7 +1221,7 @@ export function updateAccountPlan(
  * extended (the returned state says so).
  */
 export function setAccountReadOnly(tenantUserId: string, readOnly: boolean, superAdminUserId: string, now: number = Date.now()) {
-  requirePlatformAdmin(superAdminUserId);
+  requireActivePlatformAdmin(superAdminUserId, "change an account");
   const tenant = requireAccountOwner(tenantUserId);
   const accountStatus = readOnly ? "read_only" : tenant.planKey === "trial" ? "trialing" : "active";
   const iso = new Date(now).toISOString();
@@ -1528,7 +1464,6 @@ export function deleteAccount(tenantUserId: string, confirmEmail: string, superA
       metadata: {
         targetEmail: target.email,
         name: target.name,
-        plan: target.planKey,
         teamUsersRemoved: teamUsers.length,
         ...(teamUsers.length ? { teamUserEmails: teamUsers.map((u) => u.email) } : {}),
       },

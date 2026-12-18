@@ -37,6 +37,7 @@ import {
   unarchiveBusinessAction,
 } from "./actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useUnsentEInvoiceWarning } from "./use-unsent-einvoices";
 
 export type BusinessCard = {
   id: string;
@@ -67,6 +68,7 @@ function DeleteBusinessConfirm({
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const unsentWarning = useUnsentEInvoiceWarning(business.id, open);
 
   async function confirmDelete() {
     if (pending) return;
@@ -92,7 +94,12 @@ function DeleteBusinessConfirm({
         onOpenChange(next);
       }}
       title={`Delete ${business.name}?`}
-      description="Deleting the business will permanently delete it. Please back it up first if you may need it."
+      description={
+        <>
+          Deleting the business will permanently delete it. Please back it up first if you may need it.
+          {unsentWarning && <span className="mt-2 block text-warning">{unsentWarning}</span>}
+        </>
+      }
       confirmLabel="Yes, delete"
       cancelLabel="No"
       tone="danger"

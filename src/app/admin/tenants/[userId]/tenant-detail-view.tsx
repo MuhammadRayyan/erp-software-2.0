@@ -14,9 +14,6 @@ import { ListTableCard } from "@/components/ui/data-table";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { formatDate } from "@/core/format";
-import { cn } from "@/lib/cn";
-import { DEFAULT_TRIAL_DAYS, PLAN_KEYS, PLANS, planOf, trialLastDayForLength, type PlanKey } from "@/core/admin/plans";
-import { Select } from "@/components/ui/select";
 import { getModuleDefinition, moduleKeys, type ModuleKey } from "@/core/permissions/module-access";
 import { ACCOUNT_FEATURES, type AccountFeatureDefinition, type AccountFeatureKey } from "@/core/permissions/account-features";
 import type { AdminBusinessSummaryRow, TenantDetails } from "@/core/admin/tenant-service";
@@ -24,11 +21,9 @@ import { AccountActionsMenu } from "../../account-actions";
 import { AccountStatusBadge, AdminSection, ChecklistCard, ModuleChecklist, accountStatusOf } from "../../admin-ui";
 import { BusinessesTable } from "../../businesses-table";
 import { SettingsTabs } from "@/components/settings-tabs";
-import { updateAccountFeaturesAction, updateAccountPlanAction, updateTenantModulesAction, updateTenantQuotasAction } from "../../actions";
+import { updateAccountFeaturesAction, updateTenantModulesAction, updateTenantQuotasAction } from "../../actions";
 
-const PLAN_OPTIONS = PLAN_KEYS.map((key) => ({ value: key, label: PLANS[key].label }));
-
-/** Asked before e-invoicing is switched off for an account (by its modules or by a plan without it). */
+/** Asked before e-invoicing is switched off for an account's modules. */
 function EinvoicingOffDialog({ open, onOpenChange, pending, onConfirm }: { open: boolean; onOpenChange: (open: boolean) => void; pending: boolean; onConfirm: () => Promise<unknown> }) {
   return (
     <ConfirmDialog
@@ -46,65 +41,6 @@ function EinvoicingOffDialog({ open, onOpenChange, pending, onConfirm }: { open:
   );
 }
 
-function PlanSection({ details }: { details: TenantDetails }) {
-  const router = useRouter();
-  const current = details.user.plan;
-  const initialLastDay = current.trialLastDay ?? "";
-  const [planKey, setPlanKey] = useState<PlanKey>(current.planKey);
-  const [lastDay, setLastDay] = useState(initialLastDay || trialLastDayForLength(DEFAULT_TRIAL_DAYS));
-  const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
-  const [confirmEinvoicingOff, setConfirmEinvoicingOff] = useState(false);
-  const isTrial = planKey === "trial";
-  const dirty = planKey !== current.planKey || (isTrial && lastDay !== initialLastDay);
-  // Every plan but Custom sets the modules; one without e-invoicing switches it off.
-  const hasEinvoicing = !details.user.allowedModules || details.user.allowedModules.includes("einvoicing");
-  const planModules = PLANS[planKey].modules;
-  const turnsEinvoicingOff = planKey !== current.planKey && hasEinvoicing && planModules !== null && !planModules.includes("einvoicing");
-
-  async function save(e?: React.FormEvent, confirmed = false) {
-    e?.preventDefault();
-    if (isTrial && !/^\d{4}-\d{2}-\d{2}$/.test(lastDay)) return setError("Enter a date.");
-    if (turnsEinvoicingOff && !confirmed) return setConfirmEinvoicingOff(true);
-    setError("");
-    setPending(true);
-    const result = await updateAccountPlanAction(details.user.id, { planKey, trialLastDay: isTrial ? lastDay : null });
-    setPending(false);
-    setConfirmEinvoicingOff(false);
-    if (result.error) return toast.error(result.error);
-    if (result.belowUsage) toast.warning("Plan saved. The account already uses more than this; nothing is removed.");
-    else toast.success("Plan saved");
-    router.refresh();
-  }
-
-  const trialHint = current.isTrial && current.trialLastDay && planKey === "trial"
-    ? current.readOnlyReason === "trial_ended"
-      ? "Ended"
-      : `${current.trialDaysLeft} ${current.trialDaysLeft === 1 ? "day" : "days"} left`
-    : undefined;
-
-  return (
-    <AdminSection title="Plan">
-      <form onSubmit={save} className="grid items-start gap-4 sm:grid-cols-[1fr_1fr_auto]">
-        <FormField label="Plan" htmlFor="account-plan">
-          <Select id="account-plan" ariaLabel="Plan" value={planKey} onValueChange={(v) => setPlanKey(v as PlanKey)} options={PLAN_OPTIONS} />
-        </FormField>
-        {isTrial ? (
-          <FormField label="Last day" htmlFor="trial-last-day" hint={trialHint} error={error}>
-            <Input id="trial-last-day" type="date" value={lastDay} onChange={(e) => setLastDay(e.target.value)} />
-          </FormField>
-        ) : (
-          <div className="hidden sm:block" />
-        )}
-        <Button type="submit" className="sm:mt-[22px]" disabled={!dirty} loading={pending}>
-          Save
-        </Button>
-      </form>
-      <EinvoicingOffDialog open={confirmEinvoicingOff} onOpenChange={setConfirmEinvoicingOff} pending={pending} onConfirm={() => save(undefined, true)} />
-    </AdminSection>
-  );
-}
-
 function LimitsSection({ details }: { details: TenantDetails }) {
   const router = useRouter();
   const [maxBusinesses, setMaxBusinesses] = useState(String(details.user.maxBusinesses));
@@ -114,8 +50,6 @@ function LimitsSection({ details }: { details: TenantDetails }) {
   const usedBusinesses = details.businesses.filter((b) => b.status !== "trash").length;
   const usedUsers = new Set(details.subUsers.map((u) => u.userId)).size;
   const dirty = maxBusinesses !== String(details.user.maxBusinesses) || maxUsers !== String(details.user.maxUsers);
-  // Only Custom is edited by hand; the other plans set these.
-  const locked = details.user.plan.planKey !== "custom";
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -144,18 +78,12 @@ function LimitsSection({ details }: { details: TenantDetails }) {
           hint={`${usedBusinesses} in use`}
           error={errors.businesses}
         >
-          <Input id="max-businesses" type="number" min={1} value={maxBusinesses} disabled={locked} onChange={(e) => setMaxBusinesses(e.target.value)} />
+          <Input id="max-businesses" type="number" min={1} value={maxBusinesses} onChange={(e) => setMaxBusinesses(e.target.value)} />
         </FormField>
         <FormField label="Users" htmlFor="max-users" hint={`${usedUsers} in use`} error={errors.users}>
-          <Input id="max-users" type="number" min={1} value={maxUsers} disabled={locked} onChange={(e) => setMaxUsers(e.target.value)} />
+          <Input id="max-users" type="number" min={1} value={maxUsers} onChange={(e) => setMaxUsers(e.target.value)} />
         </FormField>
-        {/* Hidden, not removed, on a set plan so the fields line up with the Plan card above. */}
-        <Button
-          type="submit"
-          className={cn("sm:mt-[22px]", locked && "max-sm:hidden sm:invisible")}
-          disabled={!dirty || locked}
-          loading={pending}
-        >
+        <Button type="submit" className="sm:mt-[22px]" disabled={!dirty} loading={pending}>
           Save
         </Button>
       </form>
@@ -175,7 +103,6 @@ function ModulesSection({ details }: { details: TenantDetails }) {
   const [pending, setPending] = useState(false);
   const [confirmEinvoicingOff, setConfirmEinvoicingOff] = useState(false);
   const dirty = moduleKeys.some((m) => m !== "settings" && value.includes(m) !== initial.includes(m));
-  const locked = details.user.plan.planKey !== "custom";
   const turnsEinvoicingOff = initial.includes("einvoicing") && !value.includes("einvoicing");
 
   async function save(confirmed = false) {
@@ -193,19 +120,17 @@ function ModulesSection({ details }: { details: TenantDetails }) {
     <AdminSection
       title="Modules"
       actions={
-        locked ? undefined : (
-          <>
-            <Button variant="ghost" size="sm" onClick={() => setValue([...moduleKeys])} disabled={pending}>
-              Select all
-            </Button>
-            <Button size="sm" onClick={() => save()} disabled={!dirty} loading={pending}>
-              Save
-            </Button>
-          </>
-        )
+        <>
+          <Button variant="ghost" size="sm" onClick={() => setValue([...moduleKeys])} disabled={pending}>
+            Select all
+          </Button>
+          <Button size="sm" onClick={() => save()} disabled={!dirty} loading={pending}>
+            Save
+          </Button>
+        </>
       }
     >
-      <ModuleChecklist value={value} onChange={setValue} disabled={pending || locked} />
+      <ModuleChecklist value={value} onChange={setValue} disabled={pending} />
       <EinvoicingOffDialog open={confirmEinvoicingOff} onOpenChange={setConfirmEinvoicingOff} pending={pending} onConfirm={() => save(true)} />
     </AdminSection>
   );
@@ -325,10 +250,19 @@ function TeamSection({ details }: { details: TenantDetails }) {
   );
 }
 
+/** A platform admin's own account has no limits: one line instead of the controls. */
+function NoLimitsSection({ title }: { title: string }) {
+  return (
+    <AdminSection title={title}>
+      <p className="text-sm text-muted-foreground">No limits</p>
+    </AdminSection>
+  );
+}
+
 export function TenantDetailView({ details, businessRows }: { details: TenantDetails; businessRows: AdminBusinessSummaryRow[] }) {
   const { user } = details;
   const teamCount = new Set(details.subUsers.map((u) => u.userId)).size;
-  const plan = user.plan;
+  const platformAdmin = user.isSuperAdmin;
 
   return (
     <>
@@ -340,7 +274,7 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
         badges={
           <>
             <AccountStatusBadge status={accountStatusOf(user)} />
-            {plan.planKey !== "custom" && <Badge tone="neutral">{planOf(plan.planKey).label}</Badge>}
+            {platformAdmin && <Badge tone="info">Platform admin</Badge>}
           </>
         }
         meta={
@@ -349,37 +283,43 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
           </p>
         }
       >
-        <AccountActionsMenu
-          ownerActions
-          account={{ id: user.id, name: user.name, email: user.email, status: user.status, invited: user.invited, inviteSent: user.inviteSent, accountStatus: plan.status }}
-          trigger={
-            <Button variant="secondary">
-              Actions <ChevronDown className="size-4" />
-            </Button>
-          }
-        />
+        {/* A platform admin is managed on the admins page. */}
+        {!platformAdmin && (
+          <AccountActionsMenu
+            ownerActions
+            account={{ id: user.id, name: user.name, email: user.email, status: user.status, invited: user.invited, inviteSent: user.inviteSent, accountStatus: user.plan.status }}
+            trigger={
+              <Button variant="secondary">
+                Actions <ChevronDown className="size-4" />
+              </Button>
+            }
+          />
+        )}
       </PageHeader>
 
       <SettingsTabs
         ariaLabel="Account sections"
         tabs={[
           {
-            value: "plan",
-            label: "Plan and limits",
-            content: (
-              <div className="space-y-5">
-                {/* Keyed so a plan change (which sets limits and modules) shows the new values. */}
-                <PlanSection key={`${plan.planKey}-${plan.trialEndsAt}`} details={details} />
-                <LimitsSection key={`${plan.planKey}-${user.maxBusinesses}-${user.maxUsers}`} details={details} />
-              </div>
+            value: "limits",
+            label: "Limits",
+            content: platformAdmin ? (
+              <NoLimitsSection title="Limits" />
+            ) : (
+              <LimitsSection key={`${user.maxBusinesses}-${user.maxUsers}`} details={details} />
             ),
           },
           {
             value: "features",
             label: "Features",
-            content: (
+            content: platformAdmin ? (
               <div className="space-y-5">
-                <ModulesSection key={`${plan.planKey}-${(user.allowedModules ?? []).join(",")}`} details={details} />
+                <NoLimitsSection title="Modules" />
+                <NoLimitsSection title="Features" />
+              </div>
+            ) : (
+              <div className="space-y-5">
+                <ModulesSection key={(user.allowedModules ?? []).join(",")} details={details} />
                 <FeaturesSection
                   key={`${(user.allowedModules ?? []).join(",")}-${Object.entries(user.features).map(([k, v]) => `${k}:${v}`).join(",")}`}
                   details={details}

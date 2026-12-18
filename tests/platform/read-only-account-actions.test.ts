@@ -222,7 +222,9 @@ test("2. clearing a cheque creates a receipt that counts toward the trial cap", 
   const owner = { id: seeded.admin.id };
   const business = seeded.business;
   const { sqlite } = DB.getBusinessDb(business.id, owner.id);
-  T.updateAccountPlan(owner.id, { planKey: "trial", trialLastDay: addDaysIso(Plans.trialLastDayForLength(1), 10) }, superAdmin.id);
+  // No plan can be chosen (system v15): the dormant trial is set straight on the row.
+  const trialEndsAt = new Date(`${addDaysIso(getBusinessTodayIso(), 11)}T00:00:00.000+04:00`).toISOString();
+  getSystemSqlite().prepare(`UPDATE "user" SET plan_key = 'trial', account_status = 'trialing', trial_ends_at = ? WHERE id = ?`).run(trialEndsAt, owner.id);
   const cap = Plans.PLANS.trial.documentCapPerType!;
   const customerId = customers.createCustomer(business.id, owner.id, { name: "Cheque Customer", isActive: true });
   const bank = sqlite.prepare("SELECT id, ledger_account_id FROM bank_accounts WHERE currency_code = 'AED' OR currency_code IS NULL LIMIT 1").get() as { id: string; ledger_account_id: string };
@@ -248,7 +250,7 @@ test("2. clearing a cheque creates a receipt that counts toward the trial cap", 
   assert.deepEqual(status, { status: "deposited", receipt_id: null }, "the refused cheque stays deposited");
 
   // Off the trial, the cheque clears.
-  T.updateAccountPlan(owner.id, { planKey: "custom" }, superAdmin.id);
+  getSystemSqlite().prepare(`UPDATE "user" SET plan_key = 'custom', account_status = 'active', trial_ends_at = NULL WHERE id = ?`).run(owner.id);
   pdcs.clearPdc(business.id, owner.id, fiftyFirst, today);
   assert.equal(count(), cap + 1);
 });
@@ -320,20 +322,20 @@ function textOf(node: unknown): string {
   return textOf(element.props?.children);
 }
 
-test("6. the forbidden page names the plan when the plan leaves the module out, the role otherwise", async () => {
+test("6. the forbidden page names the plan when the account's modules leave the module out, the role otherwise", async () => {
   const owner = seedUser("plan-owner", { owner: true });
   const business = B.createBusiness(basics("Plan Modules LLC"), owner.id);
   const staff = await M.createAndAddBusinessUser(business.id, owner.id, { name: "Staff", email: `plan-${randomUUID().slice(0, 6)}@readonly.test`, password: "password123", modules: ["sales"] });
-  T.updateAccountPlan(owner.id, { planKey: "solo" }, superAdmin.id);
+  T.updateTenantModules(owner.id, ["sales", "purchases", "banking", "accounting", "reports"], superAdmin.id);
   assert.equal(P.getBusinessAccess(business.id, owner.id)!.allowedModules.includes("payroll"), false);
 
   const page = (userId: string, module: string) =>
     as(userId, () => ForbiddenPage({ params: Promise.resolve({ businessId: business.id }), searchParams: Promise.resolve({ module }) }));
   const planText = textOf(await page(owner.id, "payroll"));
-  assert.match(planText, /Not in your plan/);
-  assert.match(planText, /Your plan does not include payroll\./);
+  assert.match(planText, /Not turned on for your account/);
+  assert.match(planText, /Payroll isn't turned on for your account\./);
   assert.doesNotMatch(planText, /Your role/);
-  assert.match(textOf(await page(owner.id, "einvoicing")), /does not include e-invoicing\./);
+  assert.match(textOf(await page(owner.id, "einvoicing")), /E-invoicing isn't turned on for your account\./);
 
   // Allowed by the plan, missing from the person's role: the role message.
   const roleText = textOf(await page(staff.userId, "banking"));
@@ -343,7 +345,6 @@ test("6. the forbidden page names the plan when the plan leaves the module out, 
   assert.equal(P.isExcludedByPlan("payroll,sales", P.getBusinessAccess(business.id, owner.id)!.allowedModules), false);
   assert.equal(P.isExcludedByPlan(undefined, []), false);
   assert.equal(P.isExcludedByPlan("not-a-module", []), false);
-  T.updateAccountPlan(owner.id, { planKey: "custom" }, superAdmin.id);
 });
 
 // ---------------------------------------------------------------- 7a. archive / delete on a read-only account
