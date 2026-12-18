@@ -16,7 +16,7 @@ export const goodsReceiptInputSchema = z.object({
   notes: z.string().trim().max(1_000).optional().default(""),
   lines: z.array(z.object({
     itemId: z.string().uuid("Choose an inventory item"),
-    description: z.string().trim().min(1, "Enter a description").max(LINE_DESCRIPTION_MAX, `Keep the description under ${LINE_DESCRIPTION_MAX.toLocaleString("en")} characters`),
+    description: z.string().trim().max(LINE_DESCRIPTION_MAX, `Keep the description under ${LINE_DESCRIPTION_MAX.toLocaleString("en")} characters`),
     quantity,
     unitCost: money,
     projectId: optionalUuid,

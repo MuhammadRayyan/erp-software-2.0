@@ -12,7 +12,7 @@ import { LINE_DESCRIPTION_MAX } from "@/modules/documents/line-limits";
 
 const purchaseInvoiceLineSchema = z.object({
   itemId: itemIdField,
-  description: z.string().trim().min(1, "Enter a description").max(LINE_DESCRIPTION_MAX, `Keep the description under ${LINE_DESCRIPTION_MAX.toLocaleString("en")} characters`),
+  description: z.string().trim().max(LINE_DESCRIPTION_MAX, `Keep the description under ${LINE_DESCRIPTION_MAX.toLocaleString("en")} characters`),
   quantity: quantitySchema,
   discountType: discountTypeSchema,
   discountValue: discountValueSchema,
