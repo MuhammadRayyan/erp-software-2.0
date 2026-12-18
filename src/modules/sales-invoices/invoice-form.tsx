@@ -40,7 +40,7 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useFormDraftRecovery } from "@/hooks/use-form-draft-recovery";
 import { FieldError } from "@/components/ui/field-error";
 import { fieldErrorProps, fieldErrorId, applyServerFieldErrors, focusFirstInvalidField } from "@/lib/form-errors";
-import { documentDiscountError } from "@/components/documents/document-calculations";
+import { documentDiscountError, newLineTaxCodeId } from "@/components/documents/document-calculations";
 import { addDaysIso, isDateOnly } from "@/core/dates";
 
 type CustomerOption = { id: string; name: string; defaultCurrencyCode: string | null; paymentTermsDays: number; creditLimitMinor: number | null };
@@ -109,6 +109,7 @@ export function InvoiceForm({
     [customFields, customFieldValues],
   );
   const [customValues, setCustomValues] = useState<Record<string, string>>(initialCustomValues);
+  // The code last chosen in "Default tax": a new line takes it only when no line has a code.
   const [globalTaxCodeId, setGlobalTaxCodeId] = useState(
     () => initial.lines[0]?.taxCodeId || taxCodes.find((taxCode) => taxCode.rateBasisPoints === 500)?.id || taxCodes[0]?.id || "",
   );
@@ -475,7 +476,8 @@ export function InvoiceForm({
               quantity: "1",
               unitPrice: "0.00",
               salesAccountId: defaultSalesAccountId,
-              taxCodeId: globalTaxCodeId,
+              // The last line's code: what "Default tax" shows when the lines agree.
+              taxCodeId: newLineTaxCodeId(getValues("lines"), globalTaxCodeId),
               projectId: "",
               discountType: "none",
               discountValue: "0",

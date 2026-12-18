@@ -1,12 +1,13 @@
 "use client";
 
-import { Controller, type Control, type FieldValues, type Path } from "react-hook-form";
+import { Controller, useWatch, type Control, type FieldValues, type Path } from "react-hook-form";
 import { Columns3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import type { ComboboxOption } from "@/components/ui/combobox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
+import { lineTaxCodeIds } from "./document-calculations";
 import { DocumentDiscountField } from "./document-discount-field";
 import { Select } from "@/components/ui/select";
 
@@ -62,8 +63,11 @@ export function LineColumnsMenu({
 
 export interface DocumentPricingOptionsProps<TFieldValues extends FieldValues = FieldValues> {
   control?: Control<TFieldValues>;
-  /** Default tax for new lines; changing it updates the lines (handled by the form). */
-  defaultTax?: { options: ComboboxOption[]; value: string; onChange: (taxCodeId: string) => void };
+  /**
+   * "Default tax": shows the lines' shared tax code, or "Mixed" when they differ
+   * (`value` only when there are no lines). Choosing one updates every line (handled by the form).
+   */
+  defaultTax?: DefaultTaxProps;
   showAmountsIncludeTaxToggle?: boolean;
   /** "Discount on total" (needs `control`). */
   showDocumentDiscount?: boolean;
@@ -72,6 +76,21 @@ export interface DocumentPricingOptionsProps<TFieldValues extends FieldValues = 
   /** The document's own pricing fields, last in the box (after the discount on total). */
   extra?: React.ReactNode;
   className?: string;
+}
+
+type DefaultTaxProps = { options: ComboboxOption[]; value: string; onChange: (taxCodeId: string) => void };
+
+/** The "Default tax" value as the lines have it: their shared code, "" when they differ. */
+function LinesDefaultTaxSelect({ control, defaultTax }: { control: Control<FieldValues>; defaultTax: DefaultTaxProps }) {
+  const lines = useWatch({ control, name: "lines" as Path<FieldValues> }) as { taxCodeId?: string | null }[] | undefined;
+  const ids = lineTaxCodeIds(lines);
+  const mixed = ids.length > 1;
+  const value = ids.length === 0 ? defaultTax.value : mixed ? "" : ids[0];
+  return <DefaultTaxSelect defaultTax={defaultTax} value={value} placeholder={mixed ? "Mixed" : undefined} />;
+}
+
+function DefaultTaxSelect({ defaultTax, value, placeholder }: { defaultTax: DefaultTaxProps; value: string; placeholder?: string }) {
+  return <Select searchable size="sm" ariaLabel="Default tax" value={value} placeholder={placeholder} onValueChange={defaultTax.onChange} options={defaultTax.options} />;
 }
 
 const optionLabel = "flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none";
@@ -97,7 +116,7 @@ export function DocumentPricingOptions<TFieldValues extends FieldValues = FieldV
         <div className={cn(optionLabel, "cursor-default gap-3")}>
           <span className="w-20 shrink-0">Default tax</span>
           <div className="w-44">
-            <Select searchable size="sm" ariaLabel="Default tax" value={defaultTax.value} onValueChange={defaultTax.onChange} options={defaultTax.options} />
+            {formControl ? <LinesDefaultTaxSelect control={formControl} defaultTax={defaultTax} /> : <DefaultTaxSelect defaultTax={defaultTax} value={defaultTax.value} />}
           </div>
         </div>
       ) : null}
