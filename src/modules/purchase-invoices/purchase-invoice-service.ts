@@ -1,6 +1,6 @@
 import { logDocumentActivity } from "@/modules/documents/engine/document-sql";
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
-import { detachPurchaseInvoiceFilesInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
+import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links";
 import { syncPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
 import { markProformasInvoiced, PURCHASE_PROFORMA_SIDE, releaseProformasOfInvoice } from "@/modules/proformas/proforma-engine";
@@ -491,6 +491,14 @@ export function getPurchaseInvoice(businessId: string, userId: string, invoiceId
       ? (context.sqlite.prepare("SELECT pq.id, pq.quote_number, pq.document_status FROM purchase_quotes pq INNER JOIN purchase_orders po ON po.purchase_quote_id = pq.id WHERE po.id = ?").get(header.invoice.purchaseOrderId) as { id: string; quote_number: string; document_status: string } | undefined)
       : undefined,
     goodsReceipts: context.sqlite.prepare("SELECT id, receipt_number, date, document_status FROM goods_receipts WHERE purchase_invoice_id = ? ORDER BY date DESC, created_at DESC").all(invoiceId) as { id: string; receipt_number: string; date: string; document_status: string }[],
+    /** Debit notes raised against the bill or allocated to it; `allocated_minor` is null when not allocated to it. */
+    debitNotes: context.sqlite.prepare(
+      `SELECT dn.id, dn.debit_note_number, dn.debit_note_date AS date, dn.document_status, dna.amount_minor AS allocated_minor
+       FROM debit_notes dn
+       LEFT JOIN debit_note_allocations dna ON dna.debit_note_id = dn.id AND dna.purchase_invoice_id = ?
+       WHERE dn.purchase_invoice_id = ? OR dna.id IS NOT NULL
+       ORDER BY dn.debit_note_date DESC, dn.created_at DESC`
+    ).all(invoiceId, invoiceId) as { id: string; debit_note_number: string; date: string; document_status: string; allocated_minor: number | null }[],
   };
 }
 
@@ -947,7 +955,7 @@ export function deletePurchaseInvoice(businessId: string, userId: string, invoic
   let filesToRemove: string[] = [];
   context.sqlite.transaction(() => {
     // The draft's attachments and uploaded bill go with it.
-    filesToRemove = detachPurchaseInvoiceFilesInTransaction(context.sqlite, invoiceId);
+    filesToRemove = detachDocumentAttachmentsInTransaction(context.sqlite, "purchase_invoice", invoiceId);
     // Supplier pro formas copied to this draft are open again (before the row goes: they point at it).
     releaseProformasOfInvoice(context.sqlite, PURCHASE_PROFORMA_SIDE, invoiceId);
     context.db.delete(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).run();

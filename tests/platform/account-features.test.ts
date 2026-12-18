@@ -50,6 +50,16 @@ test("registry: defaults, overrides, unknown keys, modules", () => {
   assert.equal(F.resolveAccountFeatures(null, ["sales", "settings"])["purchases.bill_scanning"], false);
   assert.equal(F.resolveAccountFeatures(null, ["sales", "purchases", "settings"])["purchases.bill_scanning"], true);
 
+  // Attachments (2026-12-18): one switch per module, on by default, off with its module.
+  for (const [key, module] of [["sales.attachments", "sales"], ["purchases.attachments", "purchases"], ["inventory.attachments", "inventory"]] as const) {
+    const definition = F.getAccountFeatureDefinition(key);
+    assert.deepEqual([definition.module, definition.label, definition.defaultOn], [module, "Attachments", true], key);
+    assert.equal(F.resolveAccountFeatures(null, ["settings"])[key], false, `${key} is off without its module`);
+    assert.equal(F.resolveAccountFeatures(JSON.stringify({ [key]: false }))[key], false);
+  }
+  const salesOnly = F.resolveAccountFeatures(JSON.stringify({ "sales.attachments": false }));
+  assert.deepEqual([salesOnly["sales.attachments"], salesOnly["purchases.attachments"], salesOnly["inventory.attachments"]], [false, true, true]);
+
   // Only differences from the defaults are stored.
   assert.equal(F.accountFeatureOverridesJson(F.defaultAccountFeatures()), null);
   assert.equal(F.accountFeatureOverridesJson({ "pdf.advanced_editor": false, "made.up": false }), JSON.stringify({ "pdf.advanced_editor": false }));

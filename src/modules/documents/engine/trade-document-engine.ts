@@ -18,6 +18,7 @@ import { resolveRateSnapshot } from "@/modules/currency/validation";
 import { saveLineCustomFieldValuesInTransaction } from "@/modules/custom-fields/custom-field-service";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 import { recordDocumentTemplateInTransaction } from "@/modules/document-templates/template-service";
+import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import type { CustomFieldEntityType } from "@/modules/custom-fields/custom-field-input";
 import { validateProjectReferences } from "@/modules/projects/project-validation";
 import { assertQuoteLinkable, type DocumentReference, findDocumentByReference, UNLINKABLE_QUOTE_STATUSES, insertLineRows, insertRow, logDocumentActivity, updateRow, type ColumnValues } from "./document-sql";
@@ -213,15 +214,18 @@ function withdrawPendingApproval(sqlite: Sqlite, config: TradeDocumentConfig, do
     .run(new Date().toISOString(), config.approval.entityType, documentId);
 }
 
-function removeDocumentExtras(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string) {
+/** Returns the document's attachment files, to delete once the transaction has committed. */
+function removeDocumentExtras(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string): string[] {
   withdrawPendingApproval(sqlite, config, documentId);
   sqlite.prepare(`DELETE FROM custom_field_values WHERE entity_id = ? OR entity_id IN (SELECT id FROM ${config.lines.table} WHERE ${config.lines.parentColumn} = ?)`).run(documentId, documentId);
   sqlite.prepare("DELETE FROM document_template_choices WHERE document_type = ? AND document_id = ?").run(config.entityType.replace(/_/g, "-"), documentId);
+  return detachDocumentAttachmentsInTransaction(sqlite, config.entityType, documentId);
 }
 
-function removeDocumentRow(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string) {
-  removeDocumentExtras(sqlite, config, documentId);
+function removeDocumentRow(sqlite: Sqlite, config: TradeDocumentConfig, documentId: string): string[] {
+  const files = removeDocumentExtras(sqlite, config, documentId);
   sqlite.prepare(`DELETE FROM ${config.table} WHERE id = ?`).run(documentId);
+  return files;
 }
 
 /** Pro formas made for one revision now point at another. */
@@ -698,11 +702,12 @@ export function cancelTradeDocument(config: TradeDocumentConfig, businessId: str
  */
 export function deleteTradeDocument(config: TradeDocumentConfig, businessId: string, userId: string, documentId: string) {
   assertMutationPermission(businessId, userId, config.module, "delete");
-  const { sqlite } = getBusinessDb(businessId, userId);
+  const { sqlite, paths } = getBusinessDb(businessId, userId);
   const source = config.source;
   let number = "";
   let status = "";
   let restoredNumber = "";
+  const filesToRemove: string[] = [];
   runImmediateTransaction(sqlite, () => {
     const header = requireHeader(sqlite, config, documentId);
     number = header[config.numberColumn] as string;
@@ -719,7 +724,7 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
         releaseFollowers(sqlite, config, id, number);
         config.detachOnDelete?.(sqlite, id);
       }
-      for (const id of ids) removeDocumentRow(sqlite, config, id);
+      for (const id of ids) filesToRemove.push(...removeDocumentRow(sqlite, config, id));
     } else if (status !== "draft") {
       throw new Error(`Only a draft or cancelled ${config.label} can be deleted.`);
     } else if (config.withoutRevisions) {
@@ -727,12 +732,12 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
       if (reference) throw new Error(`${label(config)} ${number} is referred to by ${reference}, so it can't be deleted.`);
       releaseFollowers(sqlite, config, documentId, number);
       config.detachOnDelete?.(sqlite, documentId);
-      removeDocumentRow(sqlite, config, documentId);
+      filesToRemove.push(...removeDocumentRow(sqlite, config, documentId));
     } else {
       const restoredId = deleteDraftRevision(sqlite, config.revision, documentId, (restoredId) => {
         if (restoredId) moveFollowers(sqlite, config, documentId, restoredId);
         else releaseFollowers(sqlite, config, documentId, number);
-        removeDocumentExtras(sqlite, config, documentId);
+        filesToRemove.push(...removeDocumentExtras(sqlite, config, documentId));
       });
       const restored = restoredId ? loadHeader(sqlite, config, restoredId) : undefined;
       if (restored) {
@@ -742,6 +747,7 @@ export function deleteTradeDocument(config: TradeDocumentConfig, businessId: str
     }
     releaseSourceIfUnused(sqlite, config, documentId, sourceId);
   });
+  removeStoredFiles(paths.attachments, filesToRemove);
 
   logDocumentActivity(businessId, "delete", {
     userId,

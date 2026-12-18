@@ -12,6 +12,7 @@ import {
 import { evaluateApprovalRequirement, recordPendingApprovalInTransaction } from "@/modules/approvals/approval-policy";
 import { getBusinessDb, runImmediateTransaction } from "@/core/db/business";
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
+import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import type { ListSortDir } from "@/lib/list-query-params";
 import {
   buildCashDocumentWhere,
@@ -236,9 +237,13 @@ export function deleteDraftSettlementDocument<Input, CreditInput>(
 ) {
   assertMutationPermission(businessId, userId, definition.module, "delete");
   const context = getBusinessDb(businessId, userId);
-  const deleted = runImmediateTransaction(context.sqlite, () =>
-    deleteDraftSettlement(context.sqlite, definition.settlement, paymentId),
-  );
+  let filesToRemove: string[] = [];
+  const deleted = runImmediateTransaction(context.sqlite, () => {
+    const result = deleteDraftSettlement(context.sqlite, definition.settlement, paymentId);
+    filesToRemove = detachDocumentAttachmentsInTransaction(context.sqlite, definition.entityType, paymentId);
+    return result;
+  });
+  removeStoredFiles(context.paths.attachments, filesToRemove);
 
   recordActivity(businessId, {
     userId,

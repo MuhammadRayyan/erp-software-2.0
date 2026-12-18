@@ -185,6 +185,8 @@ type SupplierPaymentDetailRecord = {
   realized_fx_amount_minor: number;
   reference: string | null;
   description: string | null;
+  /** The pro forma it was paid against, if any (for reference). */
+  purchase_proforma_id: string | null;
   document_status: "draft" | "pending_approval" | "posted" | "void";
   created_by: string;
   created_at: string;

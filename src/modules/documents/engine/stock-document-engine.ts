@@ -17,6 +17,7 @@ import {
 } from "@/modules/inventory/inventory-chronology";
 import type { InventoryDocumentIntent, InventoryDocumentStatus } from "@/modules/inventory/inventory-document";
 import { deleteSourceMovements, insertInventoryMovement } from "@/modules/inventory/inventory-valuation";
+import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { insertLineRows, insertRow, updateRow, type ColumnValues } from "./document-sql";
 import { saveDocumentExtrasInTransaction } from "@/modules/documents/document-extras";
 import type { DocumentExtras } from "@/modules/documents/document-extras-input";
@@ -283,9 +284,14 @@ export function deleteStockDocument<Data extends StockInput, Line extends StockL
   documentId: string,
 ) {
   assertMutationPermission(businessId, userId, "inventory", "delete");
-  const { sqlite } = getBusinessDb(businessId, userId);
+  const { sqlite, paths } = getBusinessDb(businessId, userId);
   const row = sqlite.prepare(`SELECT document_status FROM ${config.table} WHERE id = ?`).get(documentId) as { document_status: string } | undefined;
   if (!row) throw new Error(`${config.label} not found.`);
   if (row.document_status !== "draft") throw new Error(`Only draft ${config.pluralLabel} can be deleted.`);
-  sqlite.prepare(`DELETE FROM ${config.table} WHERE id = ?`).run(documentId);
+  const filesToRemove = sqlite.transaction(() => {
+    const files = detachDocumentAttachmentsInTransaction(sqlite, config.sourceType, documentId);
+    sqlite.prepare(`DELETE FROM ${config.table} WHERE id = ?`).run(documentId);
+    return files;
+  }).immediate();
+  removeStoredFiles(paths.attachments, filesToRemove);
 }

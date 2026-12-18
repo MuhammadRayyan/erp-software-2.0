@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/core/format";
 import { AUDIT_ACTIONS, type AuditEventRow } from "@/core/admin/audit-actions";
 import { planOf } from "@/core/admin/plans";
-import { ACCOUNT_FEATURES } from "@/core/permissions/account-features";
+import { ACCOUNT_FEATURES, type AccountFeatureDefinition } from "@/core/permissions/account-features";
+import { getModuleDefinition } from "@/core/permissions/module-access";
 
 const ACTION_GROUPS = [
   { value: "business.", label: "Businesses" },
@@ -34,8 +35,13 @@ function text(value: unknown) {
   return typeof value === "string" || typeof value === "number" ? String(value) : null;
 }
 
+/** A feature's name; one that several modules share ("Attachments") says which module's it is. */
 function featureLabel(key: string) {
-  return ACCOUNT_FEATURES.find((feature) => feature.key === key)?.label ?? key;
+  const features = ACCOUNT_FEATURES as readonly AccountFeatureDefinition[];
+  const feature = features.find((entry) => entry.key === key);
+  if (!feature) return key;
+  const shared = features.filter((entry) => entry.label === feature.label).length > 1;
+  return shared && feature.module ? `${getModuleDefinition(feature.module)?.label ?? feature.module} ${feature.label.toLowerCase()}` : feature.label;
 }
 
 const onOff = (value: unknown) => (value === true ? "on" : value === false ? "off" : "?");

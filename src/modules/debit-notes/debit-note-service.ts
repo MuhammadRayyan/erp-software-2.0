@@ -11,6 +11,7 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as businessSchema from "@/core/db/business-schema";
 import { debitNotes, debitNoteLines } from "@/core/db/business-schema";
 import { getBusinessDb } from "@/core/db/business";
+import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { DebitNoteInput } from "./debit-note-input";
 import { allocateDocumentNumber, assignFiscalNumberAtPosting } from "@/modules/accounting/services/numbering-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
@@ -481,7 +482,12 @@ export function deleteDebitNote(businessId: string, userId: string, noteId: stri
   const note = context.db.select().from(debitNotes).where(eq(debitNotes.id, noteId)).get();
   if (!note) throw new Error("Debit note not found."); 
   if (note.documentStatus !== "draft") throw new Error("Only draft debit notes can be deleted.");
-  context.db.delete(debitNotes).where(eq(debitNotes.id, noteId)).run();
+  const filesToRemove = context.sqlite.transaction(() => {
+    const files = detachDocumentAttachmentsInTransaction(context.sqlite, "debit_note", noteId);
+    context.db.delete(debitNotes).where(eq(debitNotes.id, noteId)).run();
+    return files;
+  }).immediate();
+  removeStoredFiles(context.paths.attachments, filesToRemove);
 
   try {
     recordActivity(businessId, {

@@ -929,12 +929,23 @@ export const purchaseInvoices = sqliteTable(
   ],
 );
 
-/** Files attached to a document (purchase invoices for now), stored under the business's attachments folder. */
+/**
+ * Files attached to a document, stored under the business's attachments
+ * folder. `document_type` is a key of ATTACHMENT_DOCUMENTS
+ * (src/modules/attachments/attachment-documents.ts, a test keeps the two
+ * lists equal); the column has no CHECK, so a new type needs no migration.
+ */
 export const documentAttachments = sqliteTable(
   "document_attachments",
   {
     id: text("id").primaryKey(),
-    documentType: text("document_type", { enum: ["purchase_invoice"] }).notNull(),
+    documentType: text("document_type", {
+      enum: [
+        "sales_quote", "sales_order", "sales_proforma", "sales_invoice", "sales_credit_note", "receipt",
+        "purchase_quote", "purchase_order", "purchase_proforma", "purchase_invoice", "debit_note", "supplier_payment",
+        "delivery_note", "goods_receipt",
+      ],
+    }).notNull(),
     documentId: text("document_id").notNull(),
     originalName: text("original_name").notNull(),
     storagePath: text("storage_path").notNull(),
