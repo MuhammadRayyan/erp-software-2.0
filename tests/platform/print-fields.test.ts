@@ -44,6 +44,7 @@ const [invoiceDoc] = goldenDocuments();
 const richData = {
   ...invoiceDoc.data,
   revisedDate: "21 Aug 2026",
+  supplyEmirate: "Dubai",
   references: [{ label: "PO", value: "PO-77" }],
   companyWebsite: "golden.example",
   customerPhone: "+971 50 000 0000",
@@ -74,8 +75,10 @@ test("registry: unique stable keys, known groups and types, retired keys never r
     if (field.panel && field.panel !== "page") assert.ok(parts.isPartType(field.panel), `${field.key}: panel`);
   }
   assert.equal(new Set(F.PRINT_FIELDS.map((field) => field.label)).size, keys.length, "labels name one field each");
-  // Every v1 field leaves older templates as their page is.
-  assert.deepEqual(F.fieldsAddedSince(0), []);
+  // Every v1 field leaves older templates as their page is; the place of supply (v2) is on there too (the owner asked for it).
+  assert.deepEqual(F.fieldsAddedSince(0).map((field) => [field.key, field.since, field.existing]), [["details.supply-emirate", 2, true]]);
+  assert.deepEqual(F.fieldsAddedSince(1).map((field) => field.key), ["details.supply-emirate"]);
+  assert.deepEqual(F.fieldsAddedSince(2), []);
 });
 
 test("registry: every target names a block, prop, part or zone that exists, and every prop switch changes what prints", () => {
@@ -553,6 +556,7 @@ test("each field is offered exactly where it changes what prints, for every docu
         { id: "b", kind: "text", placement: "below", title: "Exclusions", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Below" }] }] }, showAsTable: false, numberRows: false, showOnPdf: true },
       ],
       ...(canPrint(type, "supplyDate") ? { supplyDate: "20 Aug 2026" } : {}),
+      ...(canPrint(type, "supplyEmirate") ? { supplyEmirate: "Dubai" } : {}),
       ...(canPrint(type, "revisions") ? { revisedDate: "21 Aug 2026" } : {}),
       ...(canPrint(type, "foreign") ? { foreignDetail: "Rate: 1 USD = 3.6725 AED" } : {}),
       ...(canPrint(type, "reverseCharge") ? { reverseChargeNote: "Reverse charge applies" } : {}),
@@ -588,6 +592,10 @@ test("receipts and payments read the print fields: your details box switches cou
   assert.deepEqual([look(off).showCompanyTrn, look(off).showCompanyAddress], [false, false]);
   const noDiscount = F.applyFieldChoices(preset("modern"), { "lines.discount": false, "party.trn": false, "body.bank": true });
   assert.deepEqual([look(noDiscount).showDiscountColumn, look(noDiscount).showCustomerTrn, look(noDiscount).showPaymentInstructions], [false, false, true]);
+  // References under the dates and the exchange-rate line: shown unless the page hides them.
+  assert.deepEqual([look(twoBoxes).showReferences, look(twoBoxes).showForeign], [true, true]);
+  const noRefs = F.applyFieldChoices(twoBoxes, { "details.references": false, "totals.foreign": false });
+  assert.deepEqual([look(noRefs).showReferences, look(noRefs).showForeign], [false, false]);
 });
 
 test("totals print once: a plain totals block beside the Totals part prints nothing (the first one prints)", () => {

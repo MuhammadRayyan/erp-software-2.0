@@ -17,7 +17,7 @@ import { HEX_COLOR } from "../template-settings";
 import { documentWatermark, watermarkOverlayHtml } from "../document-watermark";
 import { fontFaceCss, fontFamilyCss } from "./fonts";
 import { imageSize } from "./image-size";
-import { A4_HEIGHT_PT, A4_WIDTH_PT, LAST_PAGE_FOOTER, MAX_FRAME_IMAGE_PT, MIN_CONTENT_PT, PAGE_NUMBER_STRIP_PT } from "./page-frame";
+import { A4_HEIGHT_PT, A4_WIDTH_PT, LAST_PAGE_FOOTER, MAX_FRAME_IMAGE_PT, MIN_CONTENT_PT, PAGE_FILL_STYLE, PAGE_NUMBER_STRIP_PT } from "./page-frame";
 
 export { needsLastPagePlacement, placeLastPageFooter, printedPageHeightPt } from "./page-frame";
 
@@ -216,8 +216,9 @@ const documentDetails: BlockRenderer = (props, ctx) => {
   const rows: [string, string | undefined][] = [
     ...(on("showNumber") ? ([[str(props.numberLabel, "Number"), data.invoiceNumber]] as [string, string][]) : []),
     ...(on("showDate") ? ([[str(props.dateLabel, "Date"), data.invoiceDate]] as [string, string][]) : []),
-    // Only when it differs from the issue date (a UAE tax invoice must then show it, Art. 59(1)(f)).
-    ...(on("showSupplyDate") && data.supplyDate ? ([["Date of supply", data.supplyDate]] as [string, string][]) : []),
+    // Only when it differs from the issue date (a UAE tax invoice must then show it, Art. 59(1)(f)); "Tax date" on purchases.
+    ...(on("showSupplyDate") && data.supplyDate ? ([[data.supplyDateLabel || "Date of supply", data.supplyDate]] as [string, string][]) : []),
+    ...(on("showSupplyEmirate") && data.supplyEmirate ? ([["Place of supply", data.supplyEmirate]] as [string, string][]) : []),
     ...(on("showRevised") && data.revisedDate ? ([[str(props.revisedLabel, "Revised"), data.revisedDate]] as [string, string][]) : []),
     ...(on("showDue") && due ? ([[dueLabel, due]] as [string, string][]) : []),
     ...(on("showReferences") ? ((data.references ?? []).map((entry) => [entry.label, entry.value]) as [string, string][]) : []),
@@ -317,7 +318,9 @@ const lineItems: BlockRenderer = (props, ctx) => {
       ? `<tr class="${strong ? "l-grand" : ""}"><td colspan="${cols.length - 1}" style="text-align:right;font-weight:${strong ? 700 : 600}">${escapeHtml(label)}</td><td style="text-align:right">${escapeHtml(value)}</td></tr>`
       : `<tr class="${strong ? "l-grand" : ""}"><td style="text-align:right"><span style="font-weight:${strong ? 700 : 600}">${escapeHtml(label)}</span>&nbsp;&nbsp;${escapeHtml(value)}</td></tr>`;
   const foot = props.totalsInTable ? `<tfoot>${totalRows(props, ctx).map(totalRow).join("")}</tfoot>` : "";
-  return `<table class="${tableClass(style.borders)}"><thead><tr>${headRow}</tr></thead><tbody>${body}</tbody>${foot}</table>`;
+  // Spare space in the line table: an empty row that takes it, so the grid runs down to the totals (renderLayoutDocument).
+  const fill = props.fillRow === true ? `<tr class="l-fill">${cols.map(() => "<td></td>").join("")}</tr>` : "";
+  return `<table class="${tableClass(style.borders)}"><thead><tr>${headRow}</tr></thead><tbody>${body}${fill}</tbody>${foot}</table>`;
 };
 
 /** Subtotal, discount, VAT and total rows ([label, value, isGrandTotal]). */
@@ -525,9 +528,13 @@ export function renderBlockHtml(item: LayoutItem, ctx: LayoutContext, depth = 0)
   return renderer ? `<div class="l-block">${renderer(item.props && typeof item.props === "object" ? item.props : {}, ctx)}</div>` : "";
 }
 
+/** The vertical padding of table cells (px) for each row height (template setting rowHeight; unset = normal). */
+const ROW_PADDING: Record<NonNullable<TemplateSettings["rowHeight"]>, number> = { compact: 2, normal: 5, roomy: 9 };
+
 /** Shared stylesheet of the blocks (editor canvas, paper view and PDF). */
 export function layoutCss(settings: TemplateSettings) {
   const size = settings.fontSize === "small" ? 9.5 : settings.fontSize === "large" ? 11.5 : 10.5;
+  const rowPadding = ROW_PADDING[settings.rowHeight ?? "normal"] ?? ROW_PADDING.normal;
   // The font files: /fonts/pdf/… in the browser; the PDF renderer embeds them (html-templates/render.ts).
   return `
 ${fontFaceCss(settings.fontName)}
@@ -551,7 +558,7 @@ ${fontFaceCss(settings.fontName)}
 .l-box{border:1px solid #9ca3af}.l-box .l-bar{margin:0}.l-pad{padding:6px 8px}
 .l-table{width:100%;border-collapse:collapse}
 .l-table th{padding:5px 6px;font-weight:700;font-size:.92em}
-.l-table td{padding:5px 6px;vertical-align:top}
+.l-table td{padding:${rowPadding}px 6px;vertical-align:top}
 .l-grid th,.l-grid td{border:1px solid #9ca3af}
 .l-rows td{border-bottom:1px solid #d1d5db}
 .l-zebra td{background:#f9fafb}
@@ -618,6 +625,60 @@ export function pageFrame(settings: TemplateSettings) {
 const imageCss = "display:block;width:100%;height:100%;object-fit:contain";
 
 /**
+ * Marks where the footer part starts on a printed page (parts.ts expands the
+ * footer with it first); it draws nothing. Spare space "above the footer"
+ * goes there.
+ */
+export const FOOTER_START = "FooterStart";
+
+/** Whether a block is, or holds, a line items table (rows, as deep as they print). */
+function holdsLines(item: LayoutItem, depth = 0): boolean {
+  if (isHidden(item)) return false;
+  if (item.type === "LineItems") return true;
+  if (!ROW_TYPES.has(item.type) || depth >= MAX_NESTING) return false;
+  return COLUMN_SLOTS.some((slot) => layoutItems(item.props[slot]).some((child) => holdsLines(child, depth + 1)));
+}
+
+/**
+ * Where a page's spare space goes (template setting pageFill), as an index
+ * into its printed blocks: "lines", the first line items table, when it is a
+ * block of its own (inside columns it cannot stretch: above the footer
+ * instead); "footer", the start of the footer (or a last footer row).
+ * Null: none (nowhere to put it, or not asked for).
+ */
+function pageFillPlan(items: LayoutItem[], settings: TemplateSettings): { mode: "lines" | "footer"; index: number } | null {
+  if (settings.pageFill !== "lines" && settings.pageFill !== "footer") return null;
+  if (settings.pageFill === "lines") {
+    const index = items.findIndex((item) => holdsLines(item));
+    if (index >= 0 && items[index].type === "LineItems") return { mode: "lines", index };
+  }
+  const marker = items.findIndex((item) => item.type === FOOTER_START);
+  const last = items.length - 1;
+  const index = marker >= 0 ? marker : last >= 0 && items[last].type === "FooterRow" && !isHidden(items[last]) ? last : -1;
+  return index > 0 ? { mode: "footer", index } : null;
+}
+
+/**
+ * The blocks with their spare space: those above it, the line table that
+ * stretches (or an empty gap), and those below, each group in an element of
+ * its own so the blocks keep the spacing they print with (withoutPageFill
+ * takes the groups out again).
+ */
+function filledBody(items: LayoutItem[], ctx: LayoutContext, plan: { mode: "lines" | "footer"; index: number }) {
+  const draw = (list: LayoutItem[]) => list.map((item) => renderBlockHtml(item, ctx)).join("");
+  const above = draw(items.slice(0, plan.index));
+  if (plan.mode === "footer") return `<l-fill-top>${above}</l-fill-top><l-fill-gap></l-fill-gap><l-fill-bottom>${draw(items.slice(plan.index))}</l-fill-bottom>`;
+  const lines = items[plan.index];
+  const table = renderBlockHtml({ ...lines, props: { ...lines.props, fillRow: true } }, ctx);
+  return `<l-fill-top>${above}</l-fill-top><l-fill-grow>${table}</l-fill-grow><l-fill-bottom>${draw(items.slice(plan.index + 1))}</l-fill-bottom>`;
+}
+
+/** The spare-space rules: the sheet or frame a column at least a page tall (`container`), the page in it (`page`) taking what its blocks leave. */
+function pageFillCss(container: string, page: string) {
+  return `${PAGE_FILL_STYLE}${container}${page}{flex:1 0 auto;display:flex;flex-direction:column}l-fill-top,l-fill-bottom{display:block}l-fill-gap{display:block;flex:1 0 auto}l-fill-grow{display:flex;flex-direction:column;flex:1 0 auto}l-fill-grow>.l-block{flex:1 0 auto;display:flex;flex-direction:column}l-fill-grow>.l-block>table{flex:1 0 auto}.l-fill>td{height:100%;padding:0}</style>`;
+}
+
+/**
  * A complete HTML document for one document on one template.
  *
  * Printed (default): A4 pages with no printer margins (`@page{margin:0}`,
@@ -633,7 +694,9 @@ const imageCss = "display:block;width:100%;height:100%;object-fit:contain";
  */
 export function renderLayoutDocument(layout: LayoutData, ctx: LayoutContext, options: { forPrint?: boolean; pagePadding?: boolean } = {}): string {
   const printed = options.forPrint === false ? ctx : { ...ctx, print: true };
-  const body = layoutItems(layout?.content).map((item) => renderBlockHtml(item, printed)).join("");
+  const items = layoutItems(layout?.content);
+  const fill = pageFillPlan(items, ctx.settings);
+  const body = fill ? filledBody(items, printed, fill) : items.map((item) => renderBlockHtml(item, printed)).join("");
   const frame = pageFrame(ctx.settings);
   const { header, footer } = frame;
   const pageClass = `l-page${options.forPrint === false ? "" : " l-print"}`;
@@ -641,7 +704,7 @@ export function renderLayoutDocument(layout: LayoutData, ctx: LayoutContext, opt
   const watermarkText = documentWatermark(ctx.data.status, ctx.settings.watermarkText, ctx.data.trial);
   // In the template's own font (embedded in the PDF), not a system fallback.
   const watermark = watermarkText ? watermarkOverlayHtml(watermarkText, fontFamilyCss(ctx.settings.fontName)) : "";
-  const head = (css: string) => `<!doctype html><html><head><meta charset="utf-8"><style>${layoutCss(ctx.settings)}${css}</style></head>`;
+  const head = (css: string, fillCss = "") => `<!doctype html><html><head><meta charset="utf-8"><style>${layoutCss(ctx.settings)}${css}</style>${fill ? fillCss : ""}</head>`;
   const image = (item: FrameImage) => `<img src="${item.src}" alt="" style="${imageCss}">`;
 
   if (options.pagePadding) {
@@ -652,7 +715,9 @@ html,body{margin:0;background:#fff}
 .l-sheet-foot{position:absolute;left:0;right:0;bottom:0;height:${footer?.heightPt ?? 0}pt}
 .l-sheet>.l-page{position:relative;z-index:1}`;
     const padding = `padding:${frame.top}pt ${frame.right}pt ${round(frame.bottom + frame.footerSpace)}pt ${frame.left}pt`;
-    return `${head(css)}<body><div class="l-sheet">${header ? `<div class="l-sheet-head">${image(header)}</div>` : ""}<div class="${pageClass}" style="${padding}">${body}</div>${footer ? `<div class="l-sheet-foot">${image(footer)}</div>` : ""}</div>${watermark}</body></html>`;
+    // Spare space: the sheet is a column at least a page tall; the page in it takes what the blocks leave.
+    const sheetFill = pageFillCss(".l-sheet{display:flex;flex-direction:column}", ".l-sheet>.l-page");
+    return `${head(css, sheetFill)}<body><div class="l-sheet">${header ? `<div class="l-sheet-head">${image(header)}</div>` : ""}<div class="${pageClass}" style="${padding}">${body}</div>${footer ? `<div class="l-sheet-foot">${image(footer)}</div>` : ""}</div>${watermark}</body></html>`;
   }
 
   const everyPage = frame.repeat === "every-page";
@@ -688,7 +753,10 @@ html,body{margin:0;background:transparent}
   const lastFoot = !everyPage && footer
     ? `<div class="l-last-spacer"></div><div class="l-last-foot" data-last-page-footer="${footer.heightPt}" style="${LAST_PAGE_FOOTER}">${image(footer)}</div>`
     : "";
-  return `${head(css)}<body${frame.pageNumbers ? " data-page-numbers" : ""}>${fixed}${firstHeadBehind}<div class="l-frame">${firstHead}<div class="${pageClass}">${body}</div>${lastFoot}</div>${watermark}</body></html>`;
+  // Spare space: the frame is a column one page tall (a point short, so a page that only just fits never gains one).
+  const pageHeight = A4_HEIGHT_PT - (frame.pageNumbers ? PAGE_NUMBER_STRIP_PT : 0);
+  const frameFill = pageFillCss(`.l-frame{display:flex;flex-direction:column;box-sizing:border-box;min-height:${round(pageHeight - 1)}pt}`, ".l-frame>.l-page");
+  return `${head(css, frameFill)}<body${frame.pageNumbers ? " data-page-numbers" : ""}>${fixed}${firstHeadBehind}<div class="l-frame">${firstHead}<div class="${pageClass}">${body}</div>${lastFoot}</div>${watermark}</body></html>`;
 }
 
 /** Parses a stored layout (unusable items dropped); anything unusable becomes the starting layout. */

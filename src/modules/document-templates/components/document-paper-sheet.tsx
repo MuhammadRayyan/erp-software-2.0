@@ -170,7 +170,7 @@ export function DocumentPaperSheet({
                   <span className="font-medium text-slate-800">{standardDueText(data)}</span>
                 </p>
               )}
-              {data.references?.map((entry) => (
+              {settings.showReferences !== false && data.references?.map((entry) => (
                 <p key={entry.label} className="break-words">
                   <span className="text-slate-400">{entry.label}: </span>
                   <span className="font-medium text-slate-800">{entry.value}</span>
@@ -347,7 +347,7 @@ export function DocumentPaperSheet({
                 <span className={row.strong ? "font-mono text-base" : "font-mono font-semibold text-slate-900"}>{row.value}</span>
               </div>
             ))}
-            {data.foreignDetail && (
+            {settings.showForeign !== false && data.foreignDetail && (
               <p className="pt-2 text-[10px] text-slate-500 font-medium text-right leading-tight border-t border-slate-100">
                 {data.foreignDetail}
               </p>

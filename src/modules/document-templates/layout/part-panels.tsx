@@ -15,7 +15,7 @@ import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/choice-card";
 import { OptionGroupHeading, PrintFieldChecklist } from "../components/print-field-checklist";
 import { HEX_COLOR, templateSettingsSchema, type TemplateSettings } from "../template-settings";
 import { TYPE_LABELS } from "../template-labels";
-import { PRINT_FIELDS, fieldForTypes, fieldLabel, fieldStates, type FieldState, type PrintField, type PrintGroup } from "../print-fields";
+import { PRINT_FIELDS, PRINT_OPTIONS, fieldForTypes, fieldLabel, fieldStates, printOptionValue, type FieldState, type PrintField, type PrintGroup } from "../print-fields";
 import { PART_FIELDS, PLAIN_FIELDS, fieldVisible, settingValue, switchOn, type FieldSpec, type SettingKey } from "./part-fields";
 import { isPartType, isZonePart, partProps, type PartType } from "./parts";
 import {
@@ -580,6 +580,18 @@ export function PagePanel({ settings, onSettings, onFields, profileLogoUrl }: { 
 
       <GroupHeading>Margins (pt)</GroupHeading>
       <MarginFields settings={settings} onSettings={onSettings} />
+
+      <GroupHeading>Spacing</GroupHeading>
+      {PRINT_OPTIONS.map((option) => (
+        <Choice
+          key={option.key}
+          label={option.label}
+          value={printOptionValue(settings, option)}
+          options={[...option.choices]}
+          // The default is stored as unset, so the template prints as it did before the option.
+          onChange={(value) => onSettings({ [option.key]: value === option.default ? undefined : value } as Partial<TemplateSettings>)}
+        />
+      ))}
 
       <GroupHeading>Signature</GroupHeading>
       <ImageField label="Signature or stamp" imageKey="signatureImageUrl" settings={settings} onSettings={onSettings} />

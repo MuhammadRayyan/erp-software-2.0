@@ -372,3 +372,67 @@ test("a custom HTML template has no fields: setting choices is refused and keeps
   templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null);
   assert.equal(choice("sales-quote", quoteId)!.overrides_json, null);
 });
+
+// ---------------------------------------------------------------- print options (row height, spare space)
+
+test("print options per document: stored alone, pruned against the template, logged, kept when fields change, copied with copies only", async () => {
+  const optionsOf = (type: string, id: string) => templates.getDocumentFieldOverrides(businessId, adminId, type, id).overrides?.options ?? null;
+  const quoteId = newQuote("issue");
+  // The template's own values, for the popover.
+  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId).templateOptions, { rowHeight: "normal", pageFill: "none" });
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null, { rowHeight: "roomy", pageFill: "lines" });
+  assert.deepEqual(optionsOf("sales-quote", quoteId), { rowHeight: "roomy", pageFill: "lines" });
+  assert.deepEqual(fieldsOf("sales-quote", quoteId), {}, "options alone: no fields");
+  const printing = templates.getDocumentTemplateSettings(businessId, adminId, "sales-quote", quoteId);
+  assert.deepEqual([printing.rowHeight, printing.pageFill], ["roomy", "lines"]);
+  assert.equal(activity(quoteId).at(-1), "PDF fields changed: Row height: Roomy; Spare space: In the line table");
+
+  // Fields changed without options (older callers): the stored options stay.
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, { "party.phone": false });
+  assert.deepEqual([fieldsOf("sales-quote", quoteId), optionsOf("sales-quote", quoteId)], [{ "party.phone": false }, { rowHeight: "roomy", pageFill: "lines" }]);
+  // Values equal to the template's are not stored; unknown options and values are dropped (never thrown).
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, { "party.phone": false }, { rowHeight: "normal", pageFill: "footer", giant: "yes" } as never);
+  assert.deepEqual(optionsOf("sales-quote", quoteId), { pageFill: "footer" });
+  assert.equal(activity(quoteId).at(-1), "PDF fields changed: Row height as template; Spare space: Above the footer");
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, { "party.phone": false }, { rowHeight: "giant" } as never);
+  assert.equal(optionsOf("sales-quote", quoteId), null, "a bad value is no choice");
+  // The action refuses what the form cannot send.
+  assert.match(String((await as(adminId, () => setDocumentFieldOverridesAction(businessId, "sales-quote", quoteId, null, { rowHeight: "giant" } as never))).error), /./);
+  assert.match(String((await as(adminId, () => setDocumentFieldOverridesAction(businessId, "sales-quote", quoteId, null, { margin: "10" } as never))).error), /./);
+  assert.equal((await as(adminId, () => setDocumentFieldOverridesAction(businessId, "sales-quote", quoteId, null, { pageFill: "lines" }))).error, undefined);
+  assert.deepEqual([fieldsOf("sales-quote", quoteId), optionsOf("sales-quote", quoteId)], [{}, { pageFill: "lines" }], "the action sends the whole state");
+
+  // A template with roomy rows: a document's "normal" is a difference and is stored.
+  const roomy = templates.createDocumentTemplate(businessId, adminId, { name: "Roomy rows" });
+  const roomySettings = templates.getDocumentTemplate(businessId, adminId, roomy)!.settings;
+  templates.saveDocumentTemplateSettings(businessId, adminId, roomy, { ...roomySettings, rowHeight: "roomy" });
+  const other = newQuote("issue");
+  templates.changeDocumentTemplate(businessId, adminId, "sales-quote", other, roomy);
+  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", other).templateOptions, { rowHeight: "roomy", pageFill: "none" });
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", other, null, { rowHeight: "normal" });
+  assert.deepEqual(optionsOf("sales-quote", other), { rowHeight: "normal" });
+  assert.equal(templates.getDocumentTemplateSettings(businessId, adminId, "sales-quote", other).rowHeight, undefined, "normal prints as unset");
+
+  // A revision copies them; an order made from the quote does not.
+  const revisionId = quotes.createSalesQuoteRevision(businessId, adminId, quoteId);
+  assert.deepEqual(optionsOf("sales-quote", revisionId), { pageFill: "lines" });
+  const orderId = newOrder({ salesQuoteId: revisionId });
+  assert.equal(choice("sales-order", orderId)!.overrides_json, null);
+  // Duplicate of an invoice copies them too.
+  const invoiceId = invoices.createInvoice(businessId, adminId, plainInvoice(), "draft");
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-invoice", invoiceId, null, { rowHeight: "compact" });
+  const duplicateId = invoices.duplicateInvoice(businessId, adminId, invoiceId);
+  templates.copyDocumentTemplate(businessId, adminId, "sales-invoice", invoiceId, duplicateId);
+  assert.deepEqual(optionsOf("sales-invoice", duplicateId), { rowHeight: "compact" });
+
+  // Reset clears fields and options.
+  templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null, null);
+  assert.equal(choice("sales-quote", quoteId)!.overrides_json, null);
+  assert.equal(activity(quoteId).at(-1), "PDF fields reset to template");
+
+  // Custom HTML: no options either.
+  const html = templates.createDocumentTemplate(businessId, adminId, { name: "Option-less HTML", preset: "custom-html" });
+  templates.changeDocumentTemplate(businessId, adminId, "sales-quote", quoteId, html);
+  assert.throws(() => templates.setDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId, null, { pageFill: "lines" }), /custom HTML/);
+  assert.deepEqual(templates.getDocumentFieldOverrides(businessId, adminId, "sales-quote", quoteId).templateOptions, {});
+});

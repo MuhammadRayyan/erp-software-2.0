@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import Handlebars from "handlebars";
 import { PDF_FONT_FILE_NAMES } from "../layout/fonts";
-import { needsLastPagePlacement, placeLastPageFooter, printedPageHeightPt } from "../layout/page-frame";
+import { hasPageFill, needsLastPagePlacement, placeLastPageFooter, printedPageHeightPt, withoutPageFill } from "../layout/page-frame";
 import { withHtmlPdfPage } from "./browser-pool";
 import { documentWatermark, withWatermarkHtml } from "../document-watermark";
 
@@ -36,11 +36,17 @@ export function composeHtmlTemplate(htmlTemplate: string, data: unknown, setting
  * Prints a template page (layout/layout-html.ts renderLayoutDocument)
  * to PDF. The page sets its own A4 size and margins in CSS, so Chromium adds
  * none; its fonts are embedded; a footer meant for the last page only is
- * placed after a first print has counted the pages.
+ * placed after a first print has counted the pages. Spare space fills one
+ * page only: a page that takes more prints again without it, exactly as it
+ * would have (so it can never add a page).
  */
 export async function renderHtmlPage(html: string): Promise<Buffer> {
-  const page = embedPdfFonts(html);
-  const first = await printHtml(page, { cssPage: true });
+  let page = embedPdfFonts(html);
+  let first = await printHtml(page, { cssPage: true });
+  if (hasPageFill(page) && pdfPageCount(first) > 1) {
+    page = withoutPageFill(page);
+    first = await printHtml(page, { cssPage: true });
+  }
   if (!needsLastPagePlacement(page)) return first;
   return printHtml(placeLastPageFooter(page, pdfPageCount(first), printedPageHeightPt(page)), { cssPage: true });
 }

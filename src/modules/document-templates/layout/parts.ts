@@ -21,7 +21,7 @@
  * older Designer designs and the old Standard designs are converted once on
  * read (normalizeTemplateSettings), printing as they did.
  */
-import { COLUMN_SLOTS, MAX_NESTING, ROW_TYPES, block, hideBlock, isHidden, layoutItems, parseLayout, type LayoutData, type LayoutItem } from "./layout-html";
+import { COLUMN_SLOTS, FOOTER_START, MAX_NESTING, ROW_TYPES, block, hideBlock, isHidden, layoutItems, parseLayout, type LayoutData, type LayoutItem } from "./layout-html";
 import { parseDesign, type Design } from "./design";
 import { PART_FIELDS } from "./part-fields";
 import { applyFieldVersion, PRINT_FIELDS_VERSION } from "../print-fields";
@@ -361,7 +361,8 @@ function zoneBlocks(item: LayoutItem): LayoutItem[] {
   const zones = zonesOf(item);
   const shown = (zone: ZoneName) => resolveAuto(type, zone, (zones[zone] ?? []).filter((child) => !isHidden(child)));
   const layout = zoneLayout(type, zones);
-  const out: LayoutItem[] = layout.before.flatMap(shown);
+  // The footer starts here (it draws nothing; spare space "above the footer" goes there, layout-html.ts).
+  const out: LayoutItem[] = [...(type === "FooterPart" ? [block(FOOTER_START, {}, `${id}-start`)] : []), ...layout.before.flatMap(shown)];
   if (layout.row) {
     const header = type === "HeaderPart" ? partProps("HeaderPart", item.props) : null;
     const verticalAlign = type === "FooterPart" ? "bottom" : header?.verticalAlign === "center" ? "center" : "top";

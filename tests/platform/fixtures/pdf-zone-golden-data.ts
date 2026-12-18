@@ -22,23 +22,26 @@ const profile = {
 
 const bank = { bankName: "Emirates NBD", accountName: "Golden Trading LLC", accountNumber: "1012345678901", iban: "AE070331234567890123456", swiftBic: "EBILAEAD" };
 
+/** Sample data as captured: without the values samples gained later (the place of supply, the date of supply on every type that prints it). */
+const sample = (...args: Parameters<typeof getSampleData>): DocumentTemplateData => ({ ...getSampleData(...args), supplyDate: undefined, supplyDateLabel: undefined, supplyEmirate: undefined });
+
 /** The four documents the golden test prints: name → document type and data. */
 export function goldenDocuments(): { name: string; type: string; data: DocumentTemplateData }[] {
   const invoice = {
-    ...getSampleData("sales-invoice", "Golden", profile, "USD", bank),
+    ...sample("sales-invoice", "Golden", profile, "USD", bank),
     supplyDate: "20 Aug 2026",
     foreignDetail: "Rate: 1 USD = 3.6725 AED · Base subtotal AED 78,316.06 · Base VAT AED 3,915.80",
     reverseChargeNote: "Reverse charge: the recipient accounts for the VAT",
   };
-  const credit = getSampleData("sales-credit-note", "Golden", profile, "AED", bank);
+  const credit = sample("sales-credit-note", "Golden", profile, "AED", bank);
   const quote = {
-    ...getSampleData("sales-quote", "Golden", profile, "AED", bank),
+    ...sample("sales-quote", "Golden", profile, "AED", bank),
     contentSections: [
       { id: "s1", kind: "table", placement: "above", title: "Scope", columns: [{ id: "c1", label: "Item", width: null, align: "left" }, { id: "c2", label: "Qty", width: null, align: "right" }], rows: [{ id: "r1", cells: ["Survey", "1"] }], numberRows: true, totalRow: false, showOnPdf: true },
       { id: "s2", kind: "text", placement: "below", title: "Exclusions", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Civil works by others" }] }] }, showAsTable: false, numberRows: false, showOnPdf: true },
     ],
   } as unknown as DocumentTemplateData;
-  const delivery = getSampleData("delivery-note", "Golden", profile, "AED");
+  const delivery = sample("delivery-note", "Golden", profile, "AED");
   return [
     { name: "invoice-trn-usd", type: "sales-invoice", data: invoice },
     { name: "credit-note", type: "sales-credit-note", data: credit },

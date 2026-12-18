@@ -53,6 +53,14 @@ export const templateSettingsSchema = z.object({
   marginRight: z.number().min(0).max(150).default(40),
   hideDigitalHeader: z.boolean().default(false),
   hideDigitalFooter: z.boolean().default(false),
+  /**
+   * Page templates (and a document's own choice, field-overrides.ts): how tall table rows are
+   * (unset = normal), and where a one-page document's spare space goes: in the line table, its
+   * grid running down to the totals, or above the footer (unset = none; layout/layout-html.ts).
+   * An unknown stored value reads as unset.
+   */
+  rowHeight: z.enum(["compact", "normal", "roomy"]).optional().catch(undefined),
+  pageFill: z.enum(["none", "lines", "footer"]).optional().catch(undefined),
 
   // Branding & Assets
   logoUrl: z.string().nullable().optional(),
@@ -90,6 +98,9 @@ export const templateSettingsSchema = z.object({
   showCustomFields: z.boolean().default(true),
   /** Page numbers on the page model are off unless ticked (unset = off); converted Standard templates keep theirs on. */
   showPageNumbers: z.boolean().optional(),
+  /** The Standard layout (receipts, payments): references under the dates and the exchange-rate line, as the page's print fields show them (unset = shown). */
+  showReferences: z.boolean().optional(),
+  showForeign: z.boolean().optional(),
 
   // Bank details: printed from Banking → Accounts (bank-details.ts); the template only shows them and adds a note.
   showPaymentInstructions: z.boolean().default(false),

@@ -1,13 +1,30 @@
 import type { TemplateSettings } from "./template-settings";
-import { applyFieldChoices, fieldLabel, fieldStates, printFieldByKey } from "./print-fields";
+import {
+  PRINT_OPTIONS,
+  applyFieldChoices,
+  applyPrintOptions,
+  fieldLabel,
+  fieldStates,
+  isPrintOptionValue,
+  printFieldByKey,
+  printOptionByKey,
+  printOptionValue,
+  printOptionValueLabel,
+  type PrintOptionChoices,
+} from "./print-fields";
 
 /**
- * A document's own choices of which PDF fields print (business schema v78,
- * `document_template_choices.overrides_json`). Only differences from the
- * template are stored:
+ * A document's own choices of which PDF fields print, and of the print
+ * options (row height, spare space; print-fields.ts PRINT_OPTIONS), in
+ * business schema v78 `document_template_choices.overrides_json`. Only
+ * differences from the template are stored:
  *
  *   { "v": 1, "fields": { "lines.discount": false, "party.trn": true },
+ *     "options": { "pageFill": "lines" },
  *     "base": { "templateId": "…", "templateStamp": "…", "fieldsVersion": 1 } }
+ *
+ * `options` is left out when there are none (choices saved before options
+ * had none); `fields` may be empty when only options differ.
  *
  * `base` records the template and print-field registry the choices were made
  * against, so the document page can say when the template changed since.
@@ -36,6 +53,8 @@ export type FieldOverridesBase = {
 export type FieldOverrides = {
   v: 1;
   fields: FieldChoices;
+  /** Print option choices; absent when there are none. */
+  options?: PrintOptionChoices;
   /** Null when the stored base was missing or unreadable. */
   base: FieldOverridesBase | null;
 };
@@ -54,6 +73,14 @@ function wellFormedChoices(fields: Record<string, unknown>): FieldChoices {
     clean[key] = value;
     count += 1;
   }
+  return clean;
+}
+
+/** Well-formed option choices only (a known option, one of its values). */
+function wellFormedOptions(options: unknown): PrintOptionChoices {
+  if (!isRecord(options)) return {};
+  const clean: PrintOptionChoices = {};
+  for (const option of PRINT_OPTIONS) if (isPrintOptionValue(option, options[option.key])) clean[option.key] = options[option.key] as string;
   return clean;
 }
 
@@ -76,10 +103,11 @@ export function parseFieldOverrides(json: string | null | undefined): FieldOverr
   } catch {
     return null;
   }
-  if (!isRecord(parsed) || parsed.v !== 1 || !isRecord(parsed.fields)) return null;
-  const fields = wellFormedChoices(parsed.fields);
-  if (Object.keys(fields).length === 0) return null;
-  return { v: 1, fields, base: parseBase(parsed.base) };
+  if (!isRecord(parsed) || parsed.v !== 1) return null;
+  const fields = isRecord(parsed.fields) ? wellFormedChoices(parsed.fields) : {};
+  const options = wellFormedOptions(parsed.options);
+  if (Object.keys(fields).length === 0 && Object.keys(options).length === 0) return null;
+  return { v: 1, fields, ...(Object.keys(options).length ? { options } : {}), base: parseBase(parsed.base) };
 }
 
 /**
@@ -100,10 +128,24 @@ export function pruneFieldChoices(fields: Record<string, unknown>, context: { se
   return clean;
 }
 
+/**
+ * Option choices as they are saved: known options with one of their values,
+ * and only where the value differs from the template's. Never throws.
+ */
+export function prunePrintOptions(options: unknown, context: { settings: TemplateSettings }): PrintOptionChoices {
+  if (context.settings.templateType !== "layout") return {};
+  const clean: PrintOptionChoices = {};
+  for (const [key, value] of Object.entries(wellFormedOptions(options))) {
+    const option = printOptionByKey(key)!;
+    if (value !== printOptionValue(context.settings, option)) clean[option.key] = value;
+  }
+  return clean;
+}
+
 /** The JSON stored for a document's choices; null when there are none (prints as the template). */
-export function serializeFieldOverrides(fields: FieldChoices, base: FieldOverridesBase): string | null {
-  if (Object.keys(fields).length === 0) return null;
-  const overrides: FieldOverrides = { v: 1, fields, base };
+export function serializeFieldOverrides(fields: FieldChoices, base: FieldOverridesBase, options: PrintOptionChoices = {}): string | null {
+  if (Object.keys(fields).length === 0 && Object.keys(options).length === 0) return null;
+  const overrides: FieldOverrides = { v: 1, fields, ...(Object.keys(options).length ? { options } : {}), base };
   return JSON.stringify(overrides);
 }
 
@@ -114,16 +156,21 @@ export function serializeFieldOverrides(fields: FieldChoices, base: FieldOverrid
  */
 export function applyOverrides(settings: TemplateSettings, overrides: FieldOverrides | null): TemplateSettings {
   if (!overrides || settings.templateType === "custom-html") return settings;
-  return applyFieldChoices(settings, overrides.fields);
+  return applyPrintOptions(applyFieldChoices(settings, overrides.fields), overrides.options);
 }
 
 /**
- * Activity log wording for a change of choices: one phrase per field whose
- * value changed, by its name, e.g. "Discount column hidden; Customer TRN
- * shown; Page numbers as template" (a key the registry does not know reads as
- * itself). Empty when nothing changed.
+ * Activity log wording for a change of choices: one phrase per field or
+ * option whose value changed, by its name, e.g. "Discount column hidden;
+ * Customer TRN shown; Page numbers as template; Row height: Roomy" (a key the
+ * registry does not know reads as itself). Empty when nothing changed.
  */
-export function describeFieldChoiceChanges(before: FieldChoices, after: FieldChoices, documentType?: string): string {
+export function describeFieldChoiceChanges(
+  before: FieldChoices,
+  after: FieldChoices,
+  documentType?: string,
+  options: { before?: PrintOptionChoices; after?: PrintOptionChoices } = {},
+): string {
   const name = (key: string) => {
     const field = printFieldByKey(key);
     return field ? fieldLabel(field, documentType) : key;
@@ -134,6 +181,13 @@ export function describeFieldChoiceChanges(before: FieldChoices, after: FieldCho
   }
   for (const key of Object.keys(before)) {
     if (!Object.hasOwn(after, key)) phrases.push(`${name(key)} as template`);
+  }
+  const was = options.before ?? {};
+  const now = options.after ?? {};
+  for (const option of PRINT_OPTIONS) {
+    const value = now[option.key];
+    if (value !== undefined && value !== was[option.key]) phrases.push(`${option.label}: ${printOptionValueLabel(option, value)}`);
+    else if (value === undefined && was[option.key] !== undefined) phrases.push(`${option.label} as template`);
   }
   return phrases.join("; ");
 }
