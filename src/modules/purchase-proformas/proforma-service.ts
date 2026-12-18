@@ -7,7 +7,6 @@ import { documentCurrencyMinorUnit } from "@/modules/documents/engine/document-i
 import { documentInvoiceLinesInput, type OrderInvoiceChoice } from "@/modules/documents/engine/order-invoicing";
 import {
   cancelTradeDocument,
-  closeTradeDocument,
   deleteTradeDocument,
   issueTradeDocument,
   saveTradeDocument,
@@ -23,7 +22,6 @@ import {
   proformaOwnAmounts,
   proformaRequestHeader,
   PURCHASE_PROFORMA_SIDE,
-  reopenProforma,
   storeProformaRequest,
 } from "@/modules/proformas/proforma-engine";
 import { purchaseOrderBillLinesInput } from "@/modules/purchase-orders/order-billing";
@@ -36,6 +34,7 @@ import { purchaseProformaInputSchema, type PurchaseProformaInput } from "./profo
  * reference. Never posted; see proforma-engine.ts for the shared rules.
  */
 
+/** "invoiced" is no longer reached (v80 turned the old ones back to "sent"); kept for the shared status type. */
 export type PurchaseProformaStatus = "draft" | "sent" | "invoiced" | "cancelled";
 export type PurchaseProformaIntent = "draft" | "issue";
 
@@ -60,13 +59,14 @@ export const purchaseProformaDocument: TradeDocumentConfig = {
     calculation: { accountTypeFilter: "expense", taxDirection: "purchases" },
     customFieldEntity: "purchase_proforma_line",
   },
+  // Never closed: a pro forma stays recorded until cancelled (the engine needs a closed status; nothing sets it).
   statuses: { open: "sent", closed: "invoiced" },
   messages: {
-    lockedStatuses: ["invoiced", "cancelled"],
-    notEditable: "An invoiced or cancelled supplier pro forma cannot be edited.",
+    lockedStatuses: ["cancelled"],
+    notEditable: "A cancelled supplier pro forma cannot be edited.",
     issueOnlyDraft: "Only a draft supplier pro forma can be recorded.",
-    closeOnlyOpen: "Only a recorded supplier pro forma can be marked as invoiced.",
-    cancelClosed: "An invoiced supplier pro forma cannot be cancelled.",
+    closeOnlyOpen: "A supplier pro forma is not closed.",
+    cancelClosed: "A supplier pro forma is not closed.",
   },
   activity: { saveIssueVerb: "Recorded", issueVerb: "Recorded", closeVerb: "Marked as invoiced", revisionSource: "supplier pro forma", revisionSourceIdKey: "sourceQuoteId" },
   revision: { headerTable: "purchase_proformas", lineTable: "purchase_proforma_lines", headerIdColumn: "id", lineHeaderIdColumn: "proforma_id", documentNumberColumn: "proforma_number" },
@@ -137,20 +137,12 @@ export function issuePurchaseProforma(businessId: string, userId: string, profor
   issueTradeDocument(purchaseProformaDocument, businessId, userId, proformaId);
 }
 
-export function markPurchaseProformaInvoiced(businessId: string, userId: string, proformaId: string) {
-  closeTradeDocument(purchaseProformaDocument, businessId, userId, proformaId);
-}
-
 export function cancelPurchaseProforma(businessId: string, userId: string, proformaId: string) {
   cancelTradeDocument(purchaseProformaDocument, businessId, userId, proformaId);
 }
 
 export function deletePurchaseProforma(businessId: string, userId: string, proformaId: string) {
   deleteTradeDocument(purchaseProformaDocument, businessId, userId, proformaId);
-}
-
-export function reopenPurchaseProforma(businessId: string, userId: string, proformaId: string) {
-  reopenProforma(businessId, userId, PURCHASE_PROFORMA_SIDE, proformaId);
 }
 
 function liveOrder(businessId: string, userId: string, orderId: string | null) {
@@ -186,6 +178,7 @@ export function previewBillFromPurchaseProforma(businessId: string, userId: stri
   return purchaseProformaBillInput(businessId, userId, proformaId, choice).part.preview;
 }
 
-export function listPurchaseProformasFor(businessId: string, userId: string, link: "order" | "quote", documentId: string) {
+/** Supplier pro formas made for a purchase order or quote, or copied to a purchase invoice (shown there). */
+export function listPurchaseProformasFor(businessId: string, userId: string, link: "order" | "quote" | "invoice", documentId: string) {
   return listProformasFor(getBusinessDb(businessId, userId).sqlite, PURCHASE_PROFORMA_SIDE, link, documentId);
 }

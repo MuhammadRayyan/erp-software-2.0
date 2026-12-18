@@ -108,11 +108,6 @@ function countedInvoiceWhere(side: OrderSide) {
       AND ${notFullyCredited(side)}`;
 }
 
-/** Whether posted credit (debit) notes cancel the invoice for its full amount. */
-export function isCreditedInFull(sqlite: Sqlite, side: OrderSide, invoiceId: string | null | undefined) {
-  return Boolean(invoiceId && sqlite.prepare(`SELECT 1 FROM ${side.invoices} si WHERE si.id = ? AND si.document_status <> 'void' AND NOT ${notFullyCredited(side)}`).get(invoiceId));
-}
-
 /** Not cancelled by posted credit (debit) notes for its full amount (SQL condition on the invoice alias `si`). */
 export function notFullyCredited(side: OrderSide) {
   return `NOT (si.document_status = 'posted' AND si.total_minor > 0 AND si.total_minor <= COALESCE(

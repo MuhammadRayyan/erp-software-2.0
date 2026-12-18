@@ -4,7 +4,7 @@ import { formatDate, formatMoney } from "@/core/format";
 import { proformaRequestLabel, type ProformaRequestMode } from "./proforma-math";
 import { DetailsSection, DetailsTable } from "@/components/documents/document-details";
 
-/** Pro formas made for an order or a quote: listed there for reference (they never count towards it). */
+/** Pro formas made for an order or a quote, or copied to an invoice: listed there for reference (they never count towards it). */
 export function LinkedProformas({
   businessId,
   side,

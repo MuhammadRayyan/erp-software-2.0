@@ -93,8 +93,8 @@ export type TradeDocumentTableConfig = {
   totalOf?: (row: TradeDocumentRow) => number;
   /** Hide the expected-date column until chosen under Columns. */
   expectedDateHidden?: boolean;
-  /** Second metric: count of rows in these statuses. */
-  countMetric: { label: string; statuses: readonly string[]; tone?: "success" };
+  /** Second metric: count of rows in these statuses (none for pro formas). */
+  countMetric?: { label: string; statuses: readonly string[]; tone?: "success" };
   /** Column id of the status column (kept from before, so saved column choices and sort links still apply). */
   statusColumnId: "documentStatus" | "status";
   /**
@@ -342,7 +342,8 @@ export function TradeDocumentTable({
         : "",
     };
   }, [config, rows, status]);
-  const countValue = useMemo(() => rows.filter((row) => config.countMetric.statuses.includes(row.status)).length, [config.countMetric.statuses, rows]);
+  const countStatuses = config.countMetric?.statuses;
+  const countValue = useMemo(() => (countStatuses ? rows.filter((row) => countStatuses.includes(row.status)).length : 0), [countStatuses, rows]);
   const fileBase = config.storageKey;
 
   return (
@@ -425,7 +426,7 @@ export function TradeDocumentTable({
             metrics={[
               { label: config.totalLabel, value: totalValue, tone: "primary" },
               ...(config.invoicingColumn ? [{ label: "Invoiced", value: invoicedValue }] : []),
-              ...(countValue > 0 || !config.countMetric.tone
+              ...(config.countMetric && (countValue > 0 || !config.countMetric.tone)
                 ? [{ label: config.countMetric.label, value: `${countValue} ${config.noun}s`, tone: config.countMetric.tone }]
                 : []),
             ]}

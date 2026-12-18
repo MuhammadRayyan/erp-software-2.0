@@ -1,5 +1,7 @@
 import { PageHeader } from "@/components/page-header";
 import { attachmentsTab } from "@/modules/attachments/attachments-tab";
+import { LinkedProformas } from "@/modules/proformas/linked-proformas";
+import { listPurchaseProformasFor } from "@/modules/purchase-proformas/proforma-service";
 import { getBillScanForPurchaseInvoice } from "@/modules/bill-scans/bill-scan-service";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
@@ -34,6 +36,7 @@ export default async function PurchaseInvoiceViewPage({
   const { notice } = await searchParams;
   const { user, access } = await requireModule(businessId, "purchases");
   const record = getPurchaseInvoice(businessId, user.id, invoiceId);
+  const proformas = listPurchaseProformasFor(businessId, user.id, "invoice", invoiceId);
   const sourceBill = record ? getBillScanForPurchaseInvoice(businessId, user.id, invoiceId) : null;
   if (!record) notFound();
   const { invoice, supplier, lines } = record;
@@ -220,6 +223,7 @@ export default async function PurchaseInvoiceViewPage({
             columns={["reference", "allocated"]}
             currency={currency}
           />
+          <LinkedProformas businessId={businessId} side="purchases" rows={proformas} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

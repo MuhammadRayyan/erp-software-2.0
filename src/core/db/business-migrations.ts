@@ -412,6 +412,20 @@ export const businessMigrations = [
     name: "customer_tin_and_einvoice_delivery",
     up: migrateCustomerTinAndEInvoiceDelivery,
   },
+  {
+    version: 80,
+    name: "proformas_never_invoiced",
+    // A pro forma is a document in between, never closed by its invoice (owner
+    // decision 2026-12-18): the "invoiced" ones are issued again. Their invoice
+    // link stays ("copied to"). Pro formas only: no invoice or credit note row
+    // is touched, so the e-invoice locks do not apply. The CHECK constraint
+    // still allows "invoiced"; nothing sets it any more.
+    up: (sqlite: Database.Database) => {
+      for (const table of ["sales_proformas", "purchase_proformas"]) {
+        sqlite.prepare(`UPDATE ${table} SET document_status = 'sent' WHERE document_status = 'invoiced'`).run();
+      }
+    },
+  },
   // New migrations go here.
 ] satisfies readonly SqliteMigration[];
 

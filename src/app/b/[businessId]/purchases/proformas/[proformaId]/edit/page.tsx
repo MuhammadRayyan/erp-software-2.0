@@ -21,10 +21,10 @@ export default async function EditPurchaseProformaPage({ params }: { params: Pro
   if (!record) notFound();
   const { proforma } = record;
   const href = `/b/${businessId}/purchases/proformas/${proformaId}`;
-  if (proforma.documentStatus === "invoiced" || proforma.documentStatus === "cancelled") {
+  if (proforma.documentStatus === "cancelled") {
     return (
       <div className="page-container">
-        <PageHeader title={proforma.documentStatus === "invoiced" ? "Invoiced supplier pro forma" : "Cancelled supplier pro forma"} description="It is kept for reference and cannot be edited." />
+        <PageHeader title="Cancelled supplier pro forma" description="It is kept for reference and cannot be edited." />
         <Button asChild><Link href={href}>Return to pro forma</Link></Button>
       </div>
     );

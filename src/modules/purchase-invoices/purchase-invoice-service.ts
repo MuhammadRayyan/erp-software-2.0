@@ -3,7 +3,7 @@ import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { linkBillScanInTransaction } from "@/modules/bill-scans/bill-scan-links";
 import { syncPurchaseOrderBilling } from "@/modules/purchase-orders/order-billing";
-import { markProformasInvoiced, PURCHASE_PROFORMA_SIDE, releaseProformasOfInvoice } from "@/modules/proformas/proforma-engine";
+import { linkProformaToInvoice, PURCHASE_PROFORMA_SIDE, unlinkProformasOfInvoice } from "@/modules/proformas/proforma-engine";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { getBusinessAccess } from "@/core/permissions/permissions";
@@ -820,11 +820,11 @@ export function savePurchaseInvoice(
     // The order closes once its posted bills cover it, and reopens when they no longer do (also the order it was moved from).
     syncPurchaseOrderBilling(context.sqlite, effectiveOrderId);
     if (previousOrderId && previousOrderId !== effectiveOrderId) syncPurchaseOrderBilling(context.sqlite, previousOrderId);
-    // Copied from a supplier pro forma: it is invoiced (a link for reference; nothing posts from it).
+    // Copied from a supplier pro forma: it remembers this bill ("copied to", for reference only; it stays recorded and nothing posts from it).
     if (data.purchaseProformaId) {
       const proforma = context.sqlite.prepare("SELECT supplier_id, document_status, proforma_number FROM purchase_proformas WHERE id = ?").get(data.purchaseProformaId) as { supplier_id: string; document_status: string; proforma_number: string } | undefined;
-      if (proforma && proforma.supplier_id === data.supplierId) {
-        markProformasInvoiced(context.sqlite, PURCHASE_PROFORMA_SIDE, data.purchaseProformaId, id, data.proformaCoversOrder && Boolean(effectiveOrderId));
+      if (proforma && proforma.supplier_id === data.supplierId && proforma.document_status === "sent") {
+        linkProformaToInvoice(context.sqlite, PURCHASE_PROFORMA_SIDE, data.purchaseProformaId, id);
         copiedProforma = { id: data.purchaseProformaId, number: proforma.proforma_number };
       }
     }
@@ -956,8 +956,8 @@ export function deletePurchaseInvoice(businessId: string, userId: string, invoic
   context.sqlite.transaction(() => {
     // The draft's attachments and uploaded bill go with it.
     filesToRemove = detachDocumentAttachmentsInTransaction(context.sqlite, "purchase_invoice", invoiceId);
-    // Supplier pro formas copied to this draft are open again (before the row goes: they point at it).
-    releaseProformasOfInvoice(context.sqlite, PURCHASE_PROFORMA_SIDE, invoiceId);
+    // Supplier pro formas copied to this draft forget it (before the row goes: they point at it).
+    unlinkProformasOfInvoice(context.sqlite, PURCHASE_PROFORMA_SIDE, invoiceId);
     context.db.delete(purchaseInvoices).where(eq(purchaseInvoices.id, invoiceId)).run();
     // The order reopens when what is left no longer covers it.
     syncPurchaseOrderBilling(context.sqlite, invoice.purchaseOrderId);
@@ -995,7 +995,6 @@ export function voidPurchaseInvoice(businessId: string, userId: string, invoiceI
     reverseTransaction(context.sqlite, { originalSourceType: "purchase_invoice", originalSourceId: invoiceId, reversalSourceType: "purchase_invoice_void", reversalSourceId: invoiceId, date: getBusinessTodayIso(), description: `Void Purchase Invoice ${invoice.internalNumber}` });
     reverseTaxEntries(context.sqlite, { originalSourceType: "purchase_invoice", sourceId: invoiceId, reversalSourceType: "purchase_invoice_void", taxDate: getBusinessTodayIso() });
     context.sqlite.prepare("UPDATE purchase_invoices SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, invoiceId);
-    releaseProformasOfInvoice(context.sqlite, PURCHASE_PROFORMA_SIDE, invoiceId);
     // The order reopens when what is left no longer covers it.
     syncPurchaseOrderBilling(context.sqlite, invoice.purchaseOrderId);
   }).immediate();

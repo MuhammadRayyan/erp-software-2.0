@@ -45,6 +45,7 @@ const po = await import("../../src/modules/purchase-orders/purchase-order-servic
 const ppf = await import("../../src/modules/purchase-proformas/proforma-service");
 const pi = await import("../../src/modules/purchase-invoices/purchase-invoice-service");
 const dn = await import("../../src/modules/debit-notes/debit-note-service");
+const cn = await import("../../src/modules/sales-credit-notes/credit-note-service");
 const sp = await import("../../src/modules/supplier-payments/supplier-payment-service");
 const { saveDeliveryNote, deleteDeliveryNote } = await import("../../src/modules/inventory/delivery-note-service");
 const { saveGoodsReceipt, deleteGoodsReceipt } = await import("../../src/modules/inventory/goods-receipt-service");
@@ -111,7 +112,8 @@ const make = {
   sales_quote: (intent: "draft" | "issue" = "draft") => id(sq.saveSalesQuote(b, owner, { customerId, date: today, lines: [sLine()] } as never, intent)),
   sales_order: (intent: "draft" | "issue" = "draft", extra: Record<string, unknown> = {}) => id(so.saveSalesOrder(b, owner, { customerId, date: today, lines: [sLine()], ...extra } as never, intent)),
   sales_proforma: (intent: "draft" | "issue" = "draft") => id(spf.saveSalesProforma(b, owner, { customerId, date: today, lines: [sLine()] } as never, intent)),
-  sales_invoice: () => id(si.createInvoice(b, owner, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [{ description: "Work", quantity: "1", unitPrice: "100", salesAccountId: income, taxCodeId: vat5 }] } as never, "post")),
+  sales_invoice: (intent: "draft" | "post" = "post") => id(si.createInvoice(b, owner, { customerId, invoiceDate: today, dueDate: today, currencyCode: "AED", lines: [{ description: "Work", quantity: "1", unitPrice: "100", salesAccountId: income, taxCodeId: vat5 }] } as never, intent)),
+  sales_credit_note: () => id(cn.saveCreditNote(b, owner, { customerId, sourceInvoiceId: make.sales_invoice(), date: today, reason: "Returned", lines: [{ description: "Work", quantity: "1", unitPrice: "40", salesAccountId: income, taxCodeId: vat5 }] } as never, "draft")),
   receipt: (userId = owner) => rc.createReceipt(b, userId, { customerId, bankAccountId: bank, date: today, amount: "50.00", currencyCode: "AED" } as never).id,
   purchase_quote: () => id(pq.savePurchaseQuote(b, owner, { supplierId, date: today, lines: [pLine()] } as never, "draft")),
   purchase_order: () => id(po.savePurchaseOrder(b, owner, { supplierId, date: today, lines: [pLine()] } as never, "draft")),
@@ -177,6 +179,7 @@ test("each document type takes, lists, serves and removes its own files, and log
     ["sales_order", make.sales_order("issue")],
     ["sales_proforma", make.sales_proforma("issue")],
     ["sales_invoice", make.sales_invoice()],
+    ["sales_credit_note", make.sales_credit_note()],
     ["receipt", make.receipt()],
     ["purchase_quote", make.purchase_quote()],
     ["purchase_order", make.purchase_order()],
@@ -187,8 +190,7 @@ test("each document type takes, lists, serves and removes its own files, and log
     ["delivery_note", make.delivery_note()],
     ["goods_receipt", make.goods_receipt()],
   ];
-  // Credit notes: their own service is changed in another step; the attachment service itself is type-agnostic.
-  assert.equal(new Set(documents.map(([type]) => type)).size, attachmentDocumentTypes.length - 1);
+  assert.equal(new Set(documents.map(([type]) => type)).size, attachmentDocumentTypes.length);
 
   for (const [type, documentId] of documents) {
     const target = ATTACHMENT_DOCUMENTS[type];
@@ -352,6 +354,8 @@ test("deleting a document deletes its files after the delete commits; a refused 
   add("purchase_proforma", make.purchase_proforma(), (x) => ppf.deletePurchaseProforma(b, owner, x));
   add("purchase_invoice", make.purchase_invoice(), (x) => pi.deletePurchaseInvoice(b, owner, x));
   add("debit_note", make.debit_note(), (x) => dn.deleteDebitNote(b, owner, x));
+  add("sales_invoice", make.sales_invoice("draft"), (x) => si.deleteInvoice(b, owner, x));
+  add("sales_credit_note", make.sales_credit_note(), (x) => cn.deleteCreditNote(b, owner, x));
   add("delivery_note", make.delivery_note(), (x) => deleteDeliveryNote(b, owner, x));
   add("goods_receipt", make.goods_receipt(), (x) => deleteGoodsReceipt(b, owner, x));
   add("receipt", draftReceipt(), (x) => rc.deleteDraftReceipt(b, owner, x));

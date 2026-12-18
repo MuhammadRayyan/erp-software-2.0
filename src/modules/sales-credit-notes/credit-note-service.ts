@@ -1,8 +1,6 @@
 import { assertDocumentCapacity } from "@/core/permissions/document-caps";
 import { getInvoice } from "@/modules/sales-invoices/invoice-service";
 import { syncSalesOrderOfInvoice } from "@/modules/sales-orders/order-invoicing";
-import { isCreditedInFull, SALES_ORDER_SIDE } from "@/modules/documents/engine/order-invoicing";
-import { SALES_PROFORMA_SIDE, setProformasOfCreditedInvoice } from "@/modules/proformas/proforma-engine";
 import { assertMutationPermission, assertSavePermission } from "@/core/permissions/mutation-permissions";
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
@@ -24,6 +22,7 @@ import { calculateLines, calculationVersionForNote, totalsForLines, type StoredL
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { postingFingerprint, supersedePosting } from "@/modules/accounting/services/posting-amendment-service";
 import { assertSourceMutable } from "@/modules/documents/source-mutability";
+import { detachDocumentAttachmentsInTransaction, removeStoredFiles } from "@/modules/attachments/document-attachment-service";
 import { recordEInvoiceAtPosting, recordSourceVoided } from "@/modules/einvoicing/outbox/document-service";
 import { assignLineUnits } from "@/modules/units-of-measure/line-units";
 import { sellerSnapshot, customerSnapshot } from "@/modules/shared/document-party-snapshot";
@@ -393,9 +392,8 @@ export function saveCreditNote(businessId: string, userId: string, input: Credit
       }
       context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?").run(now, id);
       recordEInvoiceAtPosting(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: id, reason: replace ? "amended" : "posted" });
-      // An invoice credited in full no longer counts towards its order, and its pro formas are open again (as on a void).
+      // An invoice credited in full no longer counts towards its order.
       syncSalesOrderOfInvoice(context.sqlite, data.sourceInvoiceId);
-      setProformasOfCreditedInvoice(context.sqlite, SALES_PROFORMA_SIDE, data.sourceInvoiceId, isCreditedInFull(context.sqlite, SALES_ORDER_SIDE, data.sourceInvoiceId));
     }
 
     try {
@@ -479,7 +477,13 @@ export function deleteCreditNote(businessId: string, userId: string, noteId: str
   const context = getBusinessDb(businessId, userId); const note = context.db.select().from(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).get();
   if (!note) throw new Error("Credit note not found."); if (note.documentStatus !== "draft") throw new Error("Only draft credit notes can be deleted.");
   assertSourceMutable(context.sqlite, "sales_credit_note", noteId, "delete", { businessId, userId });
-  context.db.delete(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).run();
+  // The draft's attachments go with it (files removed once the delete has committed).
+  const filesToRemove = context.sqlite.transaction(() => {
+    const files = detachDocumentAttachmentsInTransaction(context.sqlite, "sales_credit_note", noteId);
+    context.db.delete(salesCreditNotes).where(eq(salesCreditNotes.id, noteId)).run();
+    return files;
+  }).immediate();
+  removeStoredFiles(context.paths.attachments, filesToRemove);
 
   try {
     recordActivity(businessId, {
@@ -514,8 +518,6 @@ export function voidCreditNote(businessId: string, userId: string, noteId: strin
     context.sqlite.prepare("UPDATE sales_credit_notes SET document_status = 'void', voided_at = ?, updated_at = ? WHERE id = ?").run(now, now, noteId);
     recordSourceVoided(context.sqlite, { businessId, userId, sourceType: "sales_credit_note", sourceId: noteId });
     syncSalesOrderOfInvoice(context.sqlite, note.sourceInvoiceId);
-    // No longer credited in full: its pro formas are invoiced again.
-    if (note.sourceInvoiceId && !isCreditedInFull(context.sqlite, SALES_ORDER_SIDE, note.sourceInvoiceId)) setProformasOfCreditedInvoice(context.sqlite, SALES_PROFORMA_SIDE, note.sourceInvoiceId, false);
 
     try {
       recordActivity(businessId, {

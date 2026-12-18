@@ -11,9 +11,11 @@ export type RelatedDocumentRow = {
   reference?: string | null;
   /** Amount of this document applied to the one being viewed, in `currency`. */
   allocatedMinor?: number;
+  /** The document's own amount, in `currency`. */
+  amountMinor?: number;
 };
 
-type Column = "status" | "reference" | "allocated";
+type Column = "status" | "reference" | "allocated" | "amount";
 
 /**
  * A Details-tab card listing documents made from or settled against this one
@@ -34,7 +36,7 @@ export function RelatedDocuments({
   basePath: string;
   rows: RelatedDocumentRow[];
   columns: Column[];
-  /** Required with the "allocated" column. */
+  /** Required with the "allocated" and "amount" columns. */
   currency?: string;
 }) {
   const has = (column: Column) => columns.includes(column);
@@ -48,6 +50,7 @@ export function RelatedDocuments({
             {has("status") && <th>Status</th>}
             {has("reference") && <th>Reference</th>}
             {has("allocated") && <th className="text-right!">Allocated</th>}
+            {has("amount") && <th className="text-right!">Amount</th>}
           </tr>
         </thead>
         <tbody>
@@ -58,6 +61,7 @@ export function RelatedDocuments({
               {has("status") && <td>{row.status ? <StatusBadge status={row.status} /> : "—"}</td>}
               {has("reference") && <td className="text-muted-foreground">{row.reference || "—"}</td>}
               {has("allocated") && <td className="money text-right">{row.allocatedMinor != null && currency ? formatMoney(row.allocatedMinor, currency) : "—"}</td>}
+              {has("amount") && <td className="money text-right">{row.amountMinor != null && currency ? formatMoney(row.amountMinor, currency) : "—"}</td>}
             </tr>
           ))}
         </tbody>

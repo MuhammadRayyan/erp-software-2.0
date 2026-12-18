@@ -27,6 +27,8 @@ import { eInvoiceSourceLock, getEInvoicePanel } from "@/modules/einvoicing/einvo
 import { AmendedBadge, PostingHistory } from "@/components/documents/posting-history";
 import { Callout } from "@/components/ui/callout";
 import { getTaxSettings } from "@/modules/tax/tax-settings-service";
+import { LinkedProformas } from "@/modules/proformas/linked-proformas";
+import { listSalesProformasFor } from "@/modules/sales-proformas/proforma-service";
 
 export default async function InvoiceViewPage({ params, searchParams }: { params: Promise<{ businessId: string; invoiceId: string }>; searchParams: Promise<{ notice?: string; composeEmail?: string }> }) {
   const { businessId, invoiceId } = await params;
@@ -39,6 +41,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
   const reissueLinks = getInvoiceReissueLinks(businessId, user.id, invoiceId);
   const currency = invoice.currencyCode;
   const canViewAccounting = hasActionPermission(businessId, user.id, "accounting", "view");
+  const proformas = listSalesProformasFor(businessId, user.id, "invoice", invoiceId);
 
   const viewBundle = getDocumentViewData(
     businessId,
@@ -239,6 +242,7 @@ export default async function InvoiceViewPage({ params, searchParams }: { params
             columns={["reference", "allocated"]}
             currency={currency}
           />
+          <LinkedProformas businessId={businessId} side="sales" rows={proformas} />
         </DocumentDetails>
       </DocumentViewLayout>
     </div>

@@ -13,6 +13,12 @@ import { DocumentViewLayout } from "@/modules/document-templates/components/docu
 import { proformaRequestLabel } from "@/modules/proformas/proforma-math";
 import { getPurchaseProforma, purchaseProformaInvoicingBasis } from "@/modules/purchase-proformas/proforma-service";
 import { PurchaseProformaViewActions } from "@/modules/purchase-proformas/proforma-view-actions";
+import { proformaFlowSteps, proformaSettlementLabel } from "@/modules/proformas/proforma-flow";
+import { getPurchaseInvoice } from "@/modules/purchase-invoices/purchase-invoice-service";
+import { attachmentsTab } from "@/modules/attachments/attachments-tab";
+import { DetailsSection, DocumentDetails } from "@/components/documents/document-details";
+import { RelatedDocuments } from "@/components/documents/related-documents";
+import { settlementFlowStep } from "@/components/documents/flow-steps";
 
 export default async function PurchaseProformaViewPage({
   params,
@@ -37,6 +43,24 @@ export default async function PurchaseProformaViewPage({
   const askedLabel = proformaRequestLabel({ mode: proforma.requestMode, value: proforma.requestValue });
   const stillToPay = Math.max(0, proforma.requestTotalMinor - links.paidMinor);
   const advanceHref = `${b}/purchases/payments/new?supplierId=${supplier.id}&proformaId=${proforma.id}${stillToPay > 0 ? `&amount=${minorToCurrencyInput(stillToPay, record.currencyMinorUnit)}` : ""}`;
+  const invoice = links.invoice ? getPurchaseInvoice(businessId, user.id, links.invoice.id) : null;
+  const flowSteps = proformaFlowSteps({
+    businessId,
+    side: "purchases",
+    proforma: { number: proforma.proformaNumber, status: proforma.documentStatus },
+    links,
+    settlement: invoice
+      ? settlementFlowStep({
+          key: "settlement",
+          label: proformaSettlementLabel("purchases"),
+          documentStatus: invoice.invoice.documentStatus,
+          paymentStatus: invoice.paymentStatus,
+          totalMinor: invoice.invoice.totalMinor,
+          balanceMinor: invoice.balanceMinor,
+          goods: access.modules.includes("inventory") && invoice.goodsReceived !== null ? { done: invoice.goodsReceived, doneLabel: "Received" } : null,
+        })
+      : null,
+  });
   const emailContext = buildDocumentEmailContext(
     access.business.name,
     "Supplier pro forma",
@@ -79,7 +103,6 @@ export default async function PurchaseProformaViewPage({
           emailDefaults={emailDefaults}
           autoOpenEmail={composeEmail === "1"}
           linkedInvoice={links.invoice ? { id: links.invoice.id, number: links.invoice.number } : undefined}
-          invoiceLive={Boolean(links.invoice && links.invoice.status !== "void")}
           advanceHref={advanceHref}
           invoicing={{
             noun: basis.noun,
@@ -92,45 +115,33 @@ export default async function PurchaseProformaViewPage({
         />
       </PageHeader>
 
-      <DocumentViewLayout data={viewBundle.data} settings={viewBundle.settings} variant={viewBundle.variant} pdfUrl={viewBundle.pdfUrl} templatePicker={viewBundle.templatePicker} documentNumber={proforma.proformaNumber}>
-        <section aria-label="Links" className="mb-5 rounded-lg border border-border bg-surface-raised p-4">
-          <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <div><dt className="text-xs text-muted-foreground">Purchase order</dt><dd className="mt-1">{links.order ? <Link href={`${b}/purchases/orders/${links.order.id}`} className="tabular text-primary hover:underline">{links.order.number}</Link> : "—"}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Purchase quote</dt><dd className="mt-1">{links.quote ? <Link href={`${b}/purchases/quotes/${links.quote.id}`} className="tabular text-primary hover:underline">{links.quote.number}</Link> : "—"}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Purchase invoice</dt><dd className="mt-1">{links.invoice ? <Link href={`${b}/purchases/invoices/${links.invoice.id}`} className="tabular text-primary hover:underline">{links.invoice.number}</Link> : "—"}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Supplier pro forma no.</dt><dd className="mt-1">{proforma.reference || "—"}</dd></div>
-          </dl>
-        </section>
-        <section aria-label="Amounts" className="mb-5 rounded-lg border border-border bg-surface-raised p-4">
-          <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <div><dt className="text-xs text-muted-foreground">Full value</dt><dd className="money mt-1">{formatMoney(proforma.totalMinor, currency)}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Amount asked for{proforma.requestMode !== "full" ? ` (${askedLabel})` : ""}</dt><dd className="money mt-1 font-semibold">{formatMoney(proforma.requestTotalMinor, currency)}</dd><dd className="text-xs text-muted-foreground">VAT <span className="money">{formatMoney(proforma.requestTaxMinor, currency)}</span></dd></div>
-            <div><dt className="text-xs text-muted-foreground">Paid</dt><dd className="money mt-1">{formatMoney(links.paidMinor, currency)}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Still to pay</dt><dd className="money mt-1">{formatMoney(stillToPay, currency)}</dd></div>
-          </dl>
-        </section>
-        <section aria-label="Payments" className="mb-5 rounded-lg border border-border bg-surface-raised">
-          <h2 className="border-b border-border px-4 py-3 text-sm font-semibold">Payments</h2>
-          {links.payments.length ? (
-            <div className="overflow-x-auto">
-              <table className="data-table">
-                <thead><tr><th>Payment</th><th>Date</th><th>Status</th><th className="text-right!">Amount</th></tr></thead>
-                <tbody>
-                  {links.payments.map((payment) => (
-                    <tr key={payment.id}>
-                      <td><Link href={`${b}/purchases/payments/${payment.id}`} className="tabular text-primary hover:underline">{payment.number}</Link></td>
-                      <td>{formatDate(payment.date)}</td>
-                      <td><StatusBadge status={payment.status} /></td>
-                      <td className="money text-right">{formatMoney(payment.amountMinor, payment.currencyCode)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="px-4 py-3 text-sm text-muted-foreground">No payments made against this pro forma.</p>
-          )}
-        </section>
+      <DocumentViewLayout
+        data={viewBundle.data}
+        settings={viewBundle.settings}
+        variant={viewBundle.variant}
+        pdfUrl={viewBundle.pdfUrl}
+        templatePicker={viewBundle.templatePicker}
+        documentNumber={proforma.proformaNumber}
+        extraTabs={attachmentsTab(businessId, user.id, access, "purchase_proforma", proformaId)}
+      >
+        <DocumentDetails flow={flowSteps}>
+          <DetailsSection title="Amounts">
+            <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+              <div><dt className="text-xs text-muted-foreground">Full value</dt><dd className="money mt-1">{formatMoney(proforma.totalMinor, currency)}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Amount asked for{proforma.requestMode !== "full" ? ` (${askedLabel})` : ""}</dt><dd className="money mt-1 font-semibold">{formatMoney(proforma.requestTotalMinor, currency)}</dd><dd className="text-xs text-muted-foreground">VAT <span className="money">{formatMoney(proforma.requestTaxMinor, currency)}</span></dd></div>
+              <div><dt className="text-xs text-muted-foreground">Paid</dt><dd className="money mt-1">{formatMoney(links.paidMinor, currency)}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Still to pay</dt><dd className="money mt-1">{formatMoney(stillToPay, currency)}</dd></div>
+            </dl>
+          </DetailsSection>
+          <RelatedDocuments
+            title="Payments"
+            numberLabel="Payment"
+            basePath={`${b}/purchases/payments`}
+            rows={links.payments.map((payment) => ({ id: payment.id, number: payment.number, date: payment.date, status: payment.status, amountMinor: payment.amountMinor }))}
+            columns={["status", "amount"]}
+            currency={currency}
+          />
+        </DocumentDetails>
       </DocumentViewLayout>
     </div>
   );

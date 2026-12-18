@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { Banknote, ReceiptText, RotateCcw, Send } from "lucide-react";
+import { Banknote, ReceiptText, Send } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useActionPermission } from "@/components/permissions-provider";
@@ -9,23 +9,18 @@ import { deleteAction, TradeDocumentViewActions } from "@/components/documents/t
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
 import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog";
 import type { AmountBreakdown, OrderInvoiceMode } from "@/modules/documents/engine/order-invoicing-math";
-import { broadcastLiveRefresh } from "@/components/use-live-refresh";
-import { toast } from "@/lib/toast";
-import { useRouter } from "next/navigation";
 import {
   cancelSalesProformaAction,
   copySalesProformaToInvoiceAction,
   deleteSalesProformaAction,
   duplicateSalesProformaAction,
   issueSalesProformaAction,
-  markSalesProformaInvoicedAction,
   previewSalesProformaInvoiceAction,
-  reopenSalesProformaAction,
 } from "./actions";
 import type { SalesProformaStatus } from "./proforma-service";
 
 export function SalesProformaViewActions({
-  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, linkedInvoice, invoiceLive, advanceHref, invoicing,
+  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, linkedInvoice, advanceHref, invoicing,
 }: {
   businessId: string;
   proformaId: string;
@@ -34,8 +29,6 @@ export function SalesProformaViewActions({
   emailDefaults: DocumentEmailDefaults;
   autoOpenEmail?: boolean;
   linkedInvoice?: { id: string; number: string };
-  /** The invoice it was copied to is still live (not void): it can't be reopened. */
-  invoiceLive: boolean;
   /** Record receipt, filled in with what is still to be received. */
   advanceHref: string;
   invoicing: {
@@ -47,9 +40,7 @@ export function SalesProformaViewActions({
     initial: { mode: OrderInvoiceMode; value: string; amountIncludesVat: boolean };
   };
 }) {
-  const router = useRouter();
   const canCreate = useActionPermission("create");
-  const canEdit = useActionPermission("edit");
   const canApprove = useActionPermission("approve");
   const status = documentStatus;
   const b = `/b/${businessId}`;
@@ -61,14 +52,6 @@ export function SalesProformaViewActions({
     const result = await copySalesProformaToInvoiceAction(businessId, proformaId, choice);
     return { error: result.error, href: result.invoiceId ? `${b}/sales/invoices/${result.invoiceId}` : undefined };
   }, [b, businessId, proformaId]);
-
-  async function reopen() {
-    const result = await reopenSalesProformaAction(businessId, proformaId);
-    if (result.error) return toast.error(result.error);
-    broadcastLiveRefresh();
-    toast.success("Pro forma invoice reopened");
-    router.refresh();
-  }
 
   return (
     <TradeDocumentViewActions
@@ -82,29 +65,13 @@ export function SalesProformaViewActions({
       emailDefaults={emailDefaults}
       autoOpenEmail={autoOpenEmail}
       duplicate={() => duplicateSalesProformaAction(businessId, proformaId)}
-      menuItems={
-        <>
-          {(status === "sent" || status === "invoiced") && canCreate && (
-            <DropdownMenuItem permission="create" asChild>
-              <Link href={advanceHref}>
-                <Banknote className="size-4" /> Record receipt
-              </Link>
-            </DropdownMenuItem>
-          )}
-          {status === "invoiced" && !invoiceLive && canEdit && (
-            <DropdownMenuItem permission="edit" onSelect={() => void reopen()}>
-              <RotateCcw className="size-4" /> Reopen
-            </DropdownMenuItem>
-          )}
-        </>
-      }
-      close={status === "sent" ? {
-        label: "Mark as invoiced",
-        description: "Use this when the tax invoice was made another way. The pro forma stays for reference.",
-        icon: "check",
-        run: () => markSalesProformaInvoicedAction(businessId, proformaId),
-        success: "Pro forma invoice marked as invoiced",
-      } : undefined}
+      menuItems={status === "sent" && canCreate ? (
+        <DropdownMenuItem permission="create" asChild>
+          <Link href={advanceHref}>
+            <Banknote className="size-4" /> Record receipt
+          </Link>
+        </DropdownMenuItem>
+      ) : undefined}
       cancel={status === "draft" || status === "sent" ? {
         label: "Cancel pro forma",
         description: "The pro forma invoice will be kept as cancelled. Receipts recorded against it are not changed.",
