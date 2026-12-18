@@ -142,10 +142,11 @@ test.describe("Settings lists: row click and row menu", () => {
   test("chart of accounts: row opens the editor; the balance still opens the ledger", async ({ page }) => {
     const businessId = demoBusinessId();
     await page.goto(`/b/${businessId}/accounting/chart-of-accounts`);
-    const row = page.locator("table.data-table tbody tr").first();
-    const accountName = (await row.locator("td").first().locator("span").first().innerText()).trim();
-    await expect(row.locator("td").first().locator("span").first()).toHaveClass(/text-primary/);
-    await row.locator("td").nth(1).click();
+    const row = page.locator("table.data-table tbody tr[data-account-row]").first();
+    const accountName = (await row.getAttribute("data-account-row"))!;
+    const name = row.locator("td").first().getByText(accountName, { exact: true });
+    await expect(name).toHaveClass(/text-primary/);
+    await name.click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Edit account" })).toBeVisible();
     await expect(dialog.getByLabel(/^Name/)).toHaveValue(accountName);
