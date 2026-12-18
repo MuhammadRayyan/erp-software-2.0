@@ -1,93 +1,150 @@
+import type { ReactNode } from "react";
 import Link from "@/components/ui/link";
-import { getTrialBalance } from "@/modules/reports/report-service";
-import { formatMoney } from "@/core/format";
+import { getOverviewSummary } from "@/modules/reports/report-service";
+import {
+  summaryLinkHref,
+  type SummaryGroup,
+  type SummaryLink,
+  type SummarySection,
+} from "@/modules/reports/overview-summary";
+import { formatDate, formatMoney } from "@/core/format";
+import { cn } from "@/lib/cn";
 
-export function FinancialSummary({ businessId, userId, currency }: { businessId: string, userId: string, currency: string }) {
-  const tb = getTrialBalance(businessId, userId);
-  
-  const groups: Record<string, typeof tb.accounts> = {
-    asset: [],
-    liability: [],
-    equity: [],
-    income: [],
-    expense: [],
-  };
+const DATE_FORMAT: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
 
-  for (const acc of tb.accounts) {
-    if (groups[acc.type]) {
-      groups[acc.type].push(acc);
-    }
+type Hrefs = (link: SummaryLink) => string;
+
+function Amount({ value, currency }: { value: number; currency: string }) {
+  return value === 0 ? <span className="text-muted-foreground">—</span> : <>{formatMoney(value, currency)}</>;
+}
+
+function AmountRow({ label, value, href, currency, indent }: { label: string; value: number; href: string; currency: string; indent?: boolean }) {
+  return (
+    <Link
+      href={href}
+      className={cn("group -mx-2 flex justify-between gap-3 rounded px-2 py-1.5 text-[13px] transition-colors hover:bg-surface-muted/80", indent && "pl-6")}
+    >
+      <span className="text-muted-foreground transition-colors group-hover:text-primary">{label}</span>
+      <span className="font-medium tabular-nums transition-colors group-hover:text-primary"><Amount value={value} currency={currency} /></span>
+    </Link>
+  );
+}
+
+function TotalRow({ label, value, href, currency, strong }: { label: string; value: number; href: string; currency: string; strong?: boolean }) {
+  return (
+    <div className={strong ? "mt-2 border-t-2 border-border pt-1" : "mt-1 border-t border-border/50"}>
+      <Link
+        href={href}
+        className={cn(
+          "-mx-2 flex justify-between gap-3 rounded px-2 py-1.5 font-semibold transition-colors hover:bg-surface-muted/80 hover:text-primary",
+          strong ? "text-sm" : "text-[13px]",
+        )}
+      >
+        <span>{label}</span>
+        <span className="tabular-nums">{formatMoney(value, currency)}</span>
+      </Link>
+    </div>
+  );
+}
+
+function Group({ group, hrefs, currency, flat }: { group: SummaryGroup; hrefs: Hrefs; currency: string; flat: boolean }) {
+  // A sub-heading only where it adds something: not over a single account, nor
+  // when the group is the whole section (Equity).
+  if (flat || group.lines.length === 1) {
+    return group.lines.map((line) => (
+      <AmountRow key={line.key} label={line.name} value={line.amountMinor} href={hrefs(line.link)} currency={currency} />
+    ));
   }
-
-  const renderGroup = (title: string, type: string, isDebitNormal: boolean) => {
-    const accounts = groups[type] || [];
-    let total = 0;
-    
-    const rows = accounts.map(acc => {
-      const balance = isDebitNormal ? acc.debitMinor - acc.creditMinor : acc.creditMinor - acc.debitMinor;
-      total += balance;
-      return { ...acc, balance };
-    }).filter(acc => acc.balance !== 0);
-
-    if (rows.length === 0) return null;
-
-    return (
-      <div className="mb-6 last:mb-0">
-        <h3 className="text-sm font-semibold border-b border-border pb-1.5 mb-2 text-foreground tracking-tight">{title}</h3>
-        <div className="space-y-0.5">
-          {rows.map(acc => (
-            <Link
-              key={acc.id}
-              href={`/b/${businessId}/reports/general-ledger?accountId=${acc.id}`}
-              className="flex justify-between text-[13px] py-1.5 hover:bg-surface-muted/80 px-2 -mx-2 rounded transition-colors group"
-              title={`Open the ledger for ${acc.name}`}
-            >
-              <span className="text-muted-foreground group-hover:text-primary transition-colors">{acc.name}</span>
-              <span className="font-medium tabular-nums group-hover:text-primary transition-colors">{formatMoney(acc.balance, currency)}</span>
-            </Link>
-          ))}
-          <div className="flex justify-between text-[13px] py-1.5 font-semibold border-t border-border/50 mt-1">
-            <span>Total {title.toLowerCase()}</span>
-            <span className="tabular-nums">{formatMoney(total, currency)}</span>
-          </div>
-        </div>
+  return (
+    <div>
+      <div className="flex justify-between gap-3 py-1.5 text-[13px] font-medium text-foreground">
+        <span>{group.label}</span>
+        <span className="tabular-nums text-muted-foreground"><Amount value={group.totalMinor} currency={currency} /></span>
       </div>
-    );
-  }
+      {group.lines.map((line) => (
+        <AmountRow key={line.key} label={line.name} value={line.amountMinor} href={hrefs(line.link)} currency={currency} indent />
+      ))}
+    </div>
+  );
+}
 
-  const hasGroupActivity = (type: string) =>
-    (groups[type] || []).some((acc) => acc.debitMinor !== acc.creditMinor);
+function Section({ section, title, reportHref, hrefs, currency }: { section: SummarySection; title: string; reportHref: string; hrefs: Hrefs; currency: string }) {
+  return (
+    <div className="mb-6 last:mb-0">
+      <h3 className="mb-2 border-b border-border pb-1.5 text-sm font-semibold tracking-tight text-foreground">
+        <Link href={reportHref} className="transition-colors hover:text-primary">{title}</Link>
+      </h3>
+      <div className="space-y-0.5">
+        {section.groups.map((group) => (
+          <Group key={group.key} group={group} hrefs={hrefs} currency={currency} flat={section.groups.length === 1} />
+        ))}
+        <TotalRow label={`Total ${section.label.toLowerCase()}`} value={section.totalMinor} href={reportHref} currency={currency} />
+      </div>
+    </div>
+  );
+}
 
-  const hasBalanceSheetActivity =
-    hasGroupActivity("asset") || hasGroupActivity("liability") || hasGroupActivity("equity");
-  const hasProfitLossActivity =
-    hasGroupActivity("income") || hasGroupActivity("expense");
+function SummaryCard({ title, caption, children }: { title: string; caption: string; children: ReactNode }) {
+  return (
+    <section className="rounded-xl border border-border bg-surface p-5 shadow-sm">
+      <div className="mb-5 flex items-baseline justify-between gap-2">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        <span className="text-xs text-muted-foreground">{caption}</span>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Balance sheet and profit and loss side by side, as Manager's Summary: every
+ * account listed even at zero, and every amount opens the report behind it.
+ */
+export function FinancialSummary({
+  businessId,
+  userId,
+  currency,
+  from,
+  to,
+}: {
+  businessId: string;
+  userId: string;
+  currency: string;
+  from?: string;
+  to?: string;
+}) {
+  const summary = getOverviewSummary(businessId, userId, { from, to });
+  const hrefs: Hrefs = (link) => summaryLinkHref(businessId, link, { from: summary.from, to: summary.to });
+  const balanceSheetHref = hrefs({ kind: "balance_sheet" });
+  const profitLossHref = hrefs({ kind: "profit_loss" });
+  const balanceSheetCaption = summary.to ? `As of ${formatDate(summary.to, DATE_FORMAT)}` : "As of today";
+  const profitLossCaption = summary.from || summary.to
+    ? `${summary.from ? formatDate(summary.from, DATE_FORMAT) : "Start"} – ${summary.to ? formatDate(summary.to, DATE_FORMAT) : "Today"}`
+    : "All time";
+  const section = (data: SummarySection, title: string, reportHref: string) => (
+    <Section section={data} title={title} reportHref={reportHref} hrefs={hrefs} currency={currency} />
+  );
 
   return (
-    <div className="grid gap-5 lg:grid-cols-2 mt-6">
-      <section className="rounded-xl border border-border bg-surface p-5 shadow-sm">
-        <div className="mb-5 flex items-baseline justify-between gap-2">
-          <h2 className="font-semibold text-lg">Balance sheet</h2>
-          <span className="text-xs text-muted-foreground">As of today</span>
-        </div>
-        {renderGroup("Assets", "asset", true)}
-        {renderGroup("Liabilities", "liability", false)}
-        {renderGroup("Equity", "equity", false)}
-        {!hasBalanceSheetActivity && (
-          <p className="py-8 text-center text-sm text-muted-foreground">No balance sheet activity yet.</p>
+    <div className="mt-6 grid gap-5 lg:grid-cols-2">
+      <SummaryCard title="Balance sheet" caption={balanceSheetCaption}>
+        {section(summary.assets, "Assets", balanceSheetHref)}
+        {section(summary.liabilities, "Liabilities", balanceSheetHref)}
+        {section(summary.equity, "Equity", balanceSheetHref)}
+      </SummaryCard>
+      <SummaryCard title="Profit & loss" caption={profitLossCaption}>
+        {section(summary.income, "Income", profitLossHref)}
+        {summary.costOfSales && (
+          <>
+            {section(summary.costOfSales, "Less: Cost of sales", profitLossHref)}
+            <div className="mb-6">
+              <TotalRow label="Gross profit" value={summary.grossProfitMinor ?? 0} href={profitLossHref} currency={currency} strong />
+            </div>
+          </>
         )}
-      </section>
-      <section className="rounded-xl border border-border bg-surface p-5 shadow-sm">
-        <div className="mb-5 flex items-baseline justify-between gap-2">
-          <h2 className="font-semibold text-lg">Profit & loss</h2>
-          <span className="text-xs text-muted-foreground">All time</span>
-        </div>
-        {renderGroup("Income", "income", false)}
-        {renderGroup("Expenses", "expense", true)}
-        {!hasProfitLossActivity && (
-          <p className="py-8 text-center text-sm text-muted-foreground">No income or expense activity yet.</p>
-        )}
-      </section>
+        {section(summary.expenses, "Less: Expenses", profitLossHref)}
+        <TotalRow label="Net profit (loss)" value={summary.netProfitMinor} href={profitLossHref} currency={currency} strong />
+      </SummaryCard>
     </div>
   );
 }

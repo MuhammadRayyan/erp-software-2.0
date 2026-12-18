@@ -128,12 +128,15 @@ export function CustomizableSection({ id, className, children }: { id: string; c
   return className ? <div className={className}>{children}</div> : <>{children}</>;
 }
 
-/** Renders its children only while at least one of the cards is shown (e.g. the
- *  period picker, which only the period-based cards use). */
-export function CardGate({ ids, children }: { ids: readonly string[]; children: ReactNode }) {
-  const { cards, isCardVisible } = useCardVisibilityContext();
-  const present = new Set(cards.map((card) => card.id));
-  if (!ids.some((id) => present.has(id) && isCardVisible(id))) return null;
+/** Renders its children only while at least one of the cards or sections is
+ *  shown (e.g. the period picker, which only the period-based ones use). */
+export function CardGate({ ids, sectionIds = [], children }: { ids: readonly string[]; sectionIds?: readonly string[]; children: ReactNode }) {
+  const { cards, sections, isCardVisible, isSectionVisible } = useCardVisibilityContext();
+  const presentCards = new Set(cards.map((card) => card.id));
+  const presentSections = new Set(sections.map((section) => section.id));
+  const anyShown = ids.some((id) => presentCards.has(id) && isCardVisible(id))
+    || sectionIds.some((id) => presentSections.has(id) && isSectionVisible(id));
+  if (!anyShown) return null;
   return <>{children}</>;
 }
 

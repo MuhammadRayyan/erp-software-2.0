@@ -37,8 +37,9 @@ import { getHiddenNavPaths } from "@/modules/preferences/nav-customization-servi
 import { isNavPathVisible } from "@/components/app-shell/nav-customization";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-/** KPI cards whose value depends on the selected period. */
+/** KPI cards and sections whose figures depend on the selected period. */
 const PERIOD_CARD_IDS = ["posted-sales"] as const;
+const PERIOD_SECTION_IDS = ["financial-summary"] as const;
 
 function decodeServerRange(preferences: Record<string, string>): ServerDateRange | undefined {
   const raw = preferences["overview.range"];
@@ -275,8 +276,8 @@ export default async function OverviewPage({
           >
           <div className="space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              {/* Only "Posted sales" depends on the period; the picker goes when that card is hidden. */}
-              <CardGate ids={PERIOD_CARD_IDS}>
+              {/* The picker goes when nothing shown depends on the period. */}
+              <CardGate ids={PERIOD_CARD_IDS} sectionIds={PERIOD_SECTION_IDS}>
                 <OverviewControls from={from} to={to} serverRange={serverRange} businessId={businessId} />
               </CardGate>
               <div className="ml-auto"><CardCustomizeMenu /></div>
@@ -298,7 +299,7 @@ export default async function OverviewPage({
               </Callout>
             </CustomizableSection>}
             <KpiCards cards={cards} />
-            {canViewReports && <CustomizableSection id="financial-summary"><FinancialSummary businessId={businessId} userId={user.id} currency={currency} /></CustomizableSection>}
+            {canViewReports && <CustomizableSection id="financial-summary"><FinancialSummary businessId={businessId} userId={user.id} currency={currency} from={from} to={to} /></CustomizableSection>}
             {!cards.length && !canViewReports && <PermissionDenied module="financial overview" returnHref={`/b/${businessId}/settings/profile`} returnLabel="Open your profile" />}
             <div className="flex flex-col gap-5 lg:flex-row">
               {canViewSales && <CustomizableSection id="recent-invoices" className="min-w-0 lg:flex-[2]"><section className="data-panel h-full">
