@@ -11,6 +11,7 @@ import {
   archiveBusiness,
   createBusiness,
   deleteBusiness,
+  moveBusinessInList,
   renameBusiness,
   unarchiveBusiness,
 } from "@/core/businesses/business-service";
@@ -85,6 +86,18 @@ export async function unarchiveBusinessAction(businessId: string): Promise<Actio
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "Could not unarchive business") };
+  }
+}
+
+/** Moves a business one place up or down in the caller's own list. */
+export async function moveBusinessAction(businessId: string, direction: "up" | "down"): Promise<ActionResult> {
+  const user = await requireUser();
+  try {
+    moveBusinessInList(businessId, user.id, direction);
+    revalidatePath("/businesses");
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "Could not move the business") };
   }
 }
 

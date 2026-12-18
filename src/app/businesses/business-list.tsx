@@ -5,7 +5,9 @@ import Link from "@/components/ui/link";
 import {
   Archive,
   ArchiveRestore,
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   Building2,
   Download,
   MoreHorizontal,
@@ -30,6 +32,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   archiveBusinessAction,
   deleteBusinessAction,
+  moveBusinessAction,
   renameBusinessAction,
   unarchiveBusinessAction,
 } from "./actions";
@@ -40,7 +43,6 @@ export type BusinessCard = {
   name: string;
   country: string;
   currency: string;
-  lastOpened: string;
   role: string;
   isOwner: boolean;
 };
@@ -53,14 +55,28 @@ export type ArchivedBusinessCard = {
   archivedOn: string;
 };
 
-function BusinessMenu({ business }: { business: BusinessCard }) {
+function BusinessMenu({ business, canMoveUp, canMoveDown }: { business: BusinessCard; canMoveUp: boolean; canMoveDown: boolean }) {
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [name, setName] = useState(business.name);
-  const [pendingAction, setPendingAction] = useState<"rename" | "archive" | null>(null);
+  const [pendingAction, setPendingAction] = useState<"rename" | "archive" | "move" | null>(null);
   const admin = business.role === "administrator";
-  if (!admin) return null;
+  const canMove = canMoveUp || canMoveDown;
+  if (!admin && !canMove) return null;
+
+  async function move(direction: "up" | "down") {
+    if (pendingAction) return;
+    setPendingAction("move");
+    try {
+      const result = await moveBusinessAction(business.id, direction);
+      if (result.error) toast.error(result.error);
+    } catch {
+      toast.error("Could not move the business. Try again.");
+    } finally {
+      setPendingAction(null);
+    }
+  }
 
   async function rename(e?: React.FormEvent) {
     e?.preventDefault();
@@ -103,20 +119,35 @@ function BusinessMenu({ business }: { business: BusinessCard }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            onSelect={() => {
-              setName(business.name);
-              setRenameOpen(true);
-            }}
-          >
-            <Pencil className="size-4" /> Rename
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <a href={`/api/businesses/${business.id}/backup`}>
-              <Download className="size-4" /> Backup
-            </a>
-          </DropdownMenuItem>
-          {business.isOwner && (
+          {canMove && (
+            <>
+              <DropdownMenuItem disabled={!canMoveUp || pendingAction === "move"} onSelect={() => void move("up")}>
+                <ArrowUp className="size-4" /> Move up
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!canMoveDown || pendingAction === "move"} onSelect={() => void move("down")}>
+                <ArrowDown className="size-4" /> Move down
+              </DropdownMenuItem>
+            </>
+          )}
+          {canMove && admin && <DropdownMenuSeparator />}
+          {admin && (
+            <>
+              <DropdownMenuItem
+                onSelect={() => {
+                  setName(business.name);
+                  setRenameOpen(true);
+                }}
+              >
+                <Pencil className="size-4" /> Rename
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <a href={`/api/businesses/${business.id}/backup`}>
+                  <Download className="size-4" /> Backup
+                </a>
+              </DropdownMenuItem>
+            </>
+          )}
+          {admin && business.isOwner && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => setArchiveOpen(true)}>
@@ -349,7 +380,9 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
         </div>
       ) : (
         <div className="grid gap-2.5">
-          {filtered.map((business) => (
+          {filtered.map((business) => {
+            const place = businesses.indexOf(business);
+            return (
             <article
               key={business.id}
               className="group relative flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-4 py-3 transition-colors hover:border-border-strong hover:bg-surface-muted/30"
@@ -370,7 +403,7 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
                     {business.name}
                   </span>
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {business.country} · {business.currency} · {business.lastOpened}
+                    {business.country} · {business.currency}
                   </p>
                 </div>
               </div>
@@ -381,10 +414,11 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
                     Open <ArrowRight className="size-3.5" />
                   </Link>
                 </Button>
-                <BusinessMenu business={business} />
+                <BusinessMenu business={business} canMoveUp={place > 0} canMoveDown={place < businesses.length - 1} />
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
     </>

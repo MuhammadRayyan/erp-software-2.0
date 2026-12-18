@@ -1,4 +1,5 @@
 import { listPreferences } from "@/modules/preferences/preference-service";
+import { BUSINESS_LIST_PREFERENCE_KEYS } from "@/core/businesses/business-list-preferences";
 import { EmptyState } from "@/components/empty-state";
 import { PreferencesResetCard } from "@/modules/preferences/preferences-reset-card";
 
@@ -6,7 +7,7 @@ import { PreferencesResetCard } from "@/modules/preferences/preferences-reset-ca
 export function DisplayPreferencesSection({ businessId, userId }: { businessId: string; userId: string }) {
   const preferences = listPreferences(businessId, userId);
   const entries = Object.entries(preferences)
-    .filter(([key]) => key !== "business.pinned")
+    .filter(([key]) => !BUSINESS_LIST_PREFERENCE_KEYS.includes(key))
     .sort(([a], [b]) => a.localeCompare(b));
   const decoded = entries.map(([key, value]) => {
     if (!key.startsWith("cols.")) return { key, value, decoded: null };
