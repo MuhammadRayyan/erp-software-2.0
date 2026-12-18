@@ -751,13 +751,15 @@ export function toggleUserSuspension(
   }
 
   // This business, plus the account's other businesses the caller administers,
-  // archived ones included: unarchiving must not hand the person access back.
+  // archived and deleted ones included: unarchiving or a platform admin's
+  // restore must not hand the person access back.
   // (getBusinessAccess skips archived businesses, so membership is read directly.)
   const ownerId = currentBusiness?.ownerUserId;
   const accountBusinesses = ownerId
-    ? db.select({ id: businesses.id, status: businesses.status, archived: businesses.archived }).from(businesses).where(and(eq(businesses.ownerUserId, ownerId), ne(businesses.status, "trash"))).all()
+    ? db.select({ id: businesses.id, status: businesses.status, archived: businesses.archived }).from(businesses).where(eq(businesses.ownerUserId, ownerId)).all()
     : [];
-  const archivedIds = new Set(accountBusinesses.filter((b) => b.archived).map((b) => b.id));
+  // Neither can be opened, so their activity log waits; the audit event names them.
+  const archivedIds = new Set(accountBusinesses.filter((b) => b.archived || b.status === "trash").map((b) => b.id));
   const callerRoles = new Map(
     db.select({ businessId: memberships.businessId, role: memberships.role, status: memberships.status })
       .from(memberships)
@@ -767,7 +769,7 @@ export function toggleUserSuspension(
   );
   const scope = new Set([businessId]);
   for (const other of accountBusinesses) {
-    if (other.id === businessId || other.status !== "active") continue;
+    if (other.id === businessId || (other.status !== "active" && other.status !== "trash")) continue;
     const callerMembership = callerRoles.get(other.id);
     const administers =
       Boolean(caller?.isSuperAdmin) ||

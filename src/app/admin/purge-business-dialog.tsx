@@ -13,7 +13,7 @@ import type { ActionResult } from "@/lib/action-result";
  * confirmed by typing its name. (Owners delete with a plain yes / no, and that
  * only moves the business to Deleted.)
  */
-export function DeleteBusinessDialog({
+export function PurgeBusinessDialog({
   business,
   open,
   onOpenChange,

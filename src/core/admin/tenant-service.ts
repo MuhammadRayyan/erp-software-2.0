@@ -1,6 +1,6 @@
 import { existsSync, rmSync, statSync } from "node:fs";
 import crypto from "node:crypto";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { hashPassword } from "better-auth/crypto";
 import { getBusinessPaths } from "@/core/db/paths";
@@ -28,6 +28,7 @@ import {
 import { recordActivity } from "@/modules/activity-log/activity-log-service";
 import { recordAdminViewIfDue, recordAuditEvent, recordAuditEventOrLog } from "./audit-service";
 import { noteJobEnqueued } from "@/core/jobs/runner";
+import { logger } from "@/core/logger";
 import {
   MAX_TRIAL_DAYS,
   PLAN_KEYS,
@@ -243,7 +244,7 @@ function loadAdminDirectorySnapshot(): AdminDirectorySnapshot {
         ownedNonTrashByUser.set(business.ownerUserId, list);
       }
     } else {
-      const firstAdminId = firstAdminUserIdByBusinessId.get(business.id);
+      const firstAdminId = business.status === "trash" ? undefined : firstAdminUserIdByBusinessId.get(business.id);
       if (firstAdminId) {
         const list = legacyOwnedByUser.get(firstAdminId) ?? [];
         list.push(business);
@@ -1162,7 +1163,7 @@ export function restoreDeletedBusiness(businessId: string, superAdminUserId: str
       createdAt: now,
     });
   } catch (error) {
-    console.error("[restoreDeletedBusiness] activity log entry not written", error);
+    logger.error("[restoreDeletedBusiness] activity log entry not written", { businessId, userId: superAdminUserId, error });
   }
   noteJobEnqueued(businessId);
   return { archived: business.archived };
@@ -1174,13 +1175,14 @@ export function restoreDeletedBusiness(businessId: string, superAdminUserId: str
  */
 export function purgeDeletedBusiness(businessId: string, confirmName: string, superAdminUserId: string) {
   requireActivePlatformAdmin(superAdminUserId, "permanently delete businesses");
-  const business = requireDeletedBusiness(businessId);
-  if ((confirmName ?? "").trim() !== business.name.trim()) throw new Error("Type the business name exactly to delete it.");
-  const paths = getBusinessPaths(business.directoryKey);
-  closeBusinessConnection(business.directoryKey);
   const now = new Date().toISOString();
-  getSystemSqlite().transaction(() => {
-    getSystemDb().delete(businesses).where(eq(businesses.id, businessId)).run();
+  // Checked and removed in one write transaction, so a restore from another
+  // process in between can never be followed by removing a live business's files.
+  const business = getSystemSqlite().transaction(() => {
+    const deleted = requireDeletedBusiness(businessId);
+    if ((confirmName ?? "").trim() !== deleted.name.trim()) throw new Error("Type the business name exactly to delete it.");
+    const removed = getSystemDb().delete(businesses).where(and(eq(businesses.id, businessId), eq(businesses.status, "trash"))).run();
+    if (removed.changes !== 1) throw new Error("This business is not deleted.");
     recordAuditEvent({
       action: "business.purged",
       actorUserId: superAdminUserId,
@@ -1189,10 +1191,12 @@ export function purgeDeletedBusiness(businessId: string, confirmName: string, su
       targetType: "business",
       targetId: businessId,
       at: now,
-      metadata: { businessName: business.name, ownerUserId: business.ownerUserId, deletedAt: business.deletedAt },
+      metadata: { businessName: deleted.name, ownerUserId: deleted.ownerUserId, deletedAt: deleted.deletedAt },
     });
+    return deleted;
   }).immediate();
-  rmSync(paths.directory, { recursive: true, force: true });
+  closeBusinessConnection(business.directoryKey);
+  rmSync(getBusinessPaths(business.directoryKey).directory, { recursive: true, force: true });
 }
 
 // ------------------------------------------------------------------ plans and trials (system v12)

@@ -206,3 +206,41 @@ test("purge: platform admin only, only from Deleted, typed name, files removed",
   assert.throws(() => T.restoreDeletedBusiness(biz.id, superAdmin), /not found/);
   assert.throws(() => T.restoreDeletedBusiness(B.createBusiness(basics("Live LLC"), owner).id, superAdmin), /not deleted/);
 });
+
+test("a team member suspended while the business was deleted stays suspended after the restore", async () => {
+  const owner = seedUser("susp-member-owner", { owner: true });
+  const a = B.createBusiness(basics("Stays LLC"), owner);
+  const b = B.createBusiness(basics("Comes Back LLC"), owner);
+  const staff = await M.createAndAddBusinessUser(a.id, owner, { name: "Staff", email: `susp-${randomUUID().slice(0, 6)}@soft-delete.test`, password: "password123", modules: ["sales"] });
+  await M.createAndAddBusinessUser(b.id, owner, { name: "Staff", email: staff.email, modules: ["sales"] });
+  B.deleteBusiness(b.id, owner);
+  M.toggleUserSuspension(a.id, owner, staff.userId, "suspended");
+  T.restoreDeletedBusiness(b.id, superAdmin);
+  assert.equal(P.getBusinessAccess(b.id, staff.userId), null, "the restore hands no access back");
+  assert.equal(P.getBusinessAccess(a.id, staff.userId), null);
+  // Reactivating reaches it again.
+  M.toggleUserSuspension(a.id, owner, staff.userId, "active");
+  assert.ok(P.getBusinessAccess(b.id, staff.userId));
+});
+
+test("a suspended business can't be deleted, even by the platform admin, so a restore never lifts a suspension", () => {
+  const owner = seedUser("susp-biz-owner", { owner: true });
+  const biz = B.createBusiness(basics("Suspended LLC"), owner);
+  B.archiveBusiness(biz.id, owner);
+  T.setBusinessSuspension(biz.id, "suspended", superAdmin);
+  assert.throws(() => B.deleteBusiness(biz.id, superAdmin), /Reactivate this business before deleting it/);
+  assert.equal(row(biz.id)!.status, "suspended");
+  T.setBusinessSuspension(biz.id, "active", superAdmin);
+  B.deleteBusiness(biz.id, superAdmin);
+  T.restoreDeletedBusiness(biz.id, superAdmin);
+  assert.equal(row(biz.id)!.status, "active");
+});
+
+test("delete is written to the business's own activity log", () => {
+  const owner = seedUser("log-owner", { owner: true });
+  const biz = B.createBusiness(basics("Logged LLC"), owner);
+  B.deleteBusiness(biz.id, owner);
+  const ctx = DB.openBusinessDatabase((sqlite.prepare("SELECT directory_key FROM businesses WHERE id = ?").get(biz.id) as { directory_key: string }).directory_key);
+  const entry = ctx.sqlite.prepare("SELECT action, summary, user_id AS userId FROM activity_logs WHERE action = 'deleted' AND entity_type = 'business'").get() as { action: string; summary: string; userId: string } | undefined;
+  assert.deepEqual(entry && { ...entry }, { action: "deleted", summary: "Business deleted", userId: owner });
+});

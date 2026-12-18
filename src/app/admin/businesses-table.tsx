@@ -18,7 +18,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { formatDate, formatRelativeOpened } from "@/core/format";
+import { formatDate, formatRelativeOpened, getBusinessDateIso } from "@/core/format";
 import type { AdminBusinessSummaryRow } from "@/core/admin/tenant-service";
 import {
   deleteArchivedBusinessAction,
@@ -27,7 +27,7 @@ import {
   toggleBusinessSuspensionAction,
   unarchiveBusinessAction,
 } from "./actions";
-import { DeleteBusinessDialog } from "./purge-business-dialog";
+import { PurgeBusinessDialog } from "./purge-business-dialog";
 
 type Row = AdminBusinessSummaryRow;
 type Filter = "" | "active" | "suspended" | "archived" | "deleted";
@@ -103,15 +103,13 @@ function BusinessActions({ row }: { row: Row }) {
     restore: { title: `Unarchive ${row.name}?`, description: "It shows up again for its owner and team.", label: "Unarchive", tone: "primary" as const },
     delete: {
       title: `Delete ${row.name}?`,
-      description: "It's removed for its owner and team and frees a place in their business limit. It stays under Deleted, where you can restore it.",
+      description: "It stays under Deleted, where you can restore it.",
       label: "Delete",
       tone: "danger" as const,
     },
     undelete: {
       title: `Restore ${row.name}?`,
-      description: row.archived
-        ? "It comes back archived for its owner, with its team, and counts toward their limits again."
-        : "It comes back for its owner and team and counts toward their limits again.",
+      description: row.archived ? "It comes back archived, with its team." : "It comes back for its owner and team.",
       label: "Restore",
       tone: "primary" as const,
     },
@@ -171,7 +169,7 @@ function BusinessActions({ row }: { row: Row }) {
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <DeleteBusinessDialog
+      <PurgeBusinessDialog
         business={row}
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
@@ -266,7 +264,7 @@ export function BusinessesTable({ rows, compact = false }: { rows: Row[]; compac
                       <td className="col-numeric">{row.memberCount}</td>
                       <td className="col-numeric text-muted-foreground">{row.storageFormatted}</td>
                       <td className="text-muted-foreground">
-                        {row.deletedAt ? `Deleted ${formatDate(row.deletedAt.slice(0, 10))}` : formatRelativeOpened(row.lastOpenedAt)}
+                        {row.deletedAt ? `Deleted ${formatDate(getBusinessDateIso(new Date(row.deletedAt)))}` : formatRelativeOpened(row.lastOpenedAt)}
                       </td>
                       <td><BusinessActions row={row} /></td>
                     </tr>

@@ -450,7 +450,8 @@ function ActiveBusinessList({ businesses, canCreate }: { businesses: BusinessCar
                     Open <ArrowRight className="size-3.5" />
                   </Link>
                 </Button>
-                <BusinessMenu business={business} canMoveUp={place > 0} canMoveDown={place < businesses.length - 1} />
+                {/* Moving swaps with the neighbour in the whole list, so not while a search hides some. */}
+                <BusinessMenu business={business} canMoveUp={!query.trim() && place > 0} canMoveDown={!query.trim() && place < businesses.length - 1} />
               </div>
             </article>
             );

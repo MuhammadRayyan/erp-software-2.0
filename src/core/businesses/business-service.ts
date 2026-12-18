@@ -21,6 +21,8 @@ import {
   SALES_ALLOCATED_FOREIGN_EXPR,
 } from "@/modules/shared/list-query-helpers";
 import { getBusinessTodayIso } from "@/core/format";
+import { logger } from "@/core/logger";
+import { recordActivity } from "@/modules/activity-log/activity-log-service";
 
 export function listBusinessesForUser(
   userId: string,
@@ -488,13 +490,30 @@ export function archiveBusiness(businessId: string, userId: string) {
  */
 export function deleteBusiness(businessId: string, userId: string) {
   const { business, isSuperAdmin } = requireOwnerOrPlatformAdmin(businessId, userId, "delete");
+  // A restore brings a business back active, so a suspension must be lifted first, not lost.
+  if (business.status === "suspended") throw new Error("BUSINESS_SUSPENDED: Reactivate this business before deleting it.");
   const now = new Date().toISOString();
+  // Its own activity log says who deleted it, for whoever opens it after a restore.
+  try {
+    recordActivity(businessId, {
+      userId,
+      action: "deleted",
+      entityType: "business",
+      entityId: businessId,
+      summary: isSuperAdmin ? "Platform admin deleted this business" : "Business deleted",
+      sqlite: openBusinessDatabase(business.directoryKey).sqlite,
+      createdAt: now,
+    });
+  } catch (error) {
+    logger.error("[deleteBusiness] activity log entry not written", { businessId, userId, error });
+  }
   const db = getSystemDb();
   getSystemSqlite().transaction(() => {
-    db.update(businesses)
+    const marked = db.update(businesses)
       .set({ status: "trash", deletedAt: now, deletedByUserId: userId, updatedAt: now })
-      .where(eq(businesses.id, businessId))
+      .where(and(eq(businesses.id, businessId), eq(businesses.status, business.status)))
       .run();
+    if (marked.changes !== 1) throw new Error("This business changed meanwhile. Reload and try again.");
     // Pins and list positions belong to a list it is no longer in.
     db.delete(userBusinessPreferences)
       .where(and(eq(userBusinessPreferences.businessId, businessId), inArray(userBusinessPreferences.key, [...BUSINESS_LIST_PREFERENCE_KEYS])))
