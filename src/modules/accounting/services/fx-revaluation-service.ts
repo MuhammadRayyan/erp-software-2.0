@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { insertAccountRow } from "./account-group-service";
 import { addDaysIso } from "@/core/dates";
 import type Database from "better-sqlite3";
 import { z } from "zod";
@@ -94,10 +95,9 @@ function unrealizedFxAccount(sqlite: Sqlite, create: boolean) {
   if (!create) return { id: existing?.id ?? UNREALIZED_FX_ACCOUNT_ID, name: existing?.name ?? UNREALIZED_FX_ACCOUNT_NAME };
   const now = new Date().toISOString();
   if (!existing) {
-    sqlite.prepare(`
-      INSERT INTO accounts (id, name, type, subtype, is_system, is_active, created_at, updated_at)
-      VALUES (?, ?, 'income', 'other_income', 1, 1, ?, ?)
-    `).run(UNREALIZED_FX_ACCOUNT_ID, UNREALIZED_FX_ACCOUNT_NAME, now, now);
+    insertAccountRow(sqlite, {
+      id: UNREALIZED_FX_ACCOUNT_ID, name: UNREALIZED_FX_ACCOUNT_NAME, type: "income", subtype: "other_income", isSystem: true, now,
+    });
   } else if (!existing.is_active) {
     sqlite.prepare("UPDATE accounts SET is_active = 1, updated_at = ? WHERE id = ?").run(now, UNREALIZED_FX_ACCOUNT_ID);
   }

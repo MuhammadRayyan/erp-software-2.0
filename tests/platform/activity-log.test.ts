@@ -389,8 +389,7 @@ test("Activity & Audit Logging Suite", async (suite) => {
     // Create account
     createAccount(businessId, adminId, {
       name: "Special R&D Expense",
-      type: "expense",
-      subtype: "operating_expense",
+      groupId: "grp-operating-expenses",
       isActive: true,
     });
 

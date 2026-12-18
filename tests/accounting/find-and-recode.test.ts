@@ -39,23 +39,19 @@ test("Find & Recode / Bulk Transaction Editor Engine", async (t) => {
   // Create accounts
   createAccount(businessId, userId, {
     name: "Software Consulting Revenue",
-    type: "income",
-    subtype: "sales",
+    groupId: "grp-sales",
   });
   createAccount(businessId, userId, {
     name: "SaaS Subscription Revenue",
-    type: "income",
-    subtype: "sales",
+    groupId: "grp-sales",
   });
   createAccount(businessId, userId, {
     name: "Server Hosting Expenses",
-    type: "expense",
-    subtype: "operating_expense",
+    groupId: "grp-operating-expenses",
   });
   createAccount(businessId, userId, {
     name: "Cloud Storage Expenses",
-    type: "expense",
-    subtype: "operating_expense",
+    groupId: "grp-operating-expenses",
   });
 
   const salesAcctA = sqlite.prepare("SELECT id FROM accounts WHERE name = 'Software Consulting Revenue'").get() as { id: string };

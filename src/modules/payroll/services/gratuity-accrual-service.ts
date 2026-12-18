@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { insertAccountRow } from "@/modules/accounting/services/account-group-service";
 import type Database from "better-sqlite3";
 import { getBusinessDb } from "@/core/db/business";
 import { assertMutationPermission } from "@/core/permissions/mutation-permissions";
@@ -94,11 +95,7 @@ function ensureAccount(
   if (byName) return byName.id;
   // Never fall back to an arbitrary account: create the dedicated one, as
   // Payroll Payable is created on first use.
-  const now = new Date().toISOString();
-  sqlite.prepare(`
-    INSERT OR IGNORE INTO accounts (id, name, type, subtype, is_system, is_active, created_at, updated_at)
-    VALUES (?, ?, ?, ?, 1, 1, ?, ?)
-  `).run(id, name, type, subtype, now, now);
+  insertAccountRow(sqlite, { id, name, type, subtype, isSystem: true, orIgnore: true });
   return id;
 }
 
@@ -106,11 +103,11 @@ function resolveGratuityAccounts(sqlite: Database.Database) {
   return {
     expenseAccountId: ensureAccount(
       sqlite, GRATUITY_EXPENSE_ACCOUNT_ID, /gratuity|end[\s-]of[\s-]service|eosb/i,
-      "expense", "6150 - End of Service Gratuity Expense", "operating_expense",
+      "expense", "End of Service Gratuity Expense", "operating_expense",
     ),
     provisionAccountId: ensureAccount(
       sqlite, GRATUITY_PROVISION_ACCOUNT_ID, /gratuity|end[\s-]of[\s-]service|eosb/i,
-      "liability", "2250 - End of Service Benefits Provision", "current_liability",
+      "liability", "End of Service Benefits Provision", "current_liability",
     ),
   };
 }

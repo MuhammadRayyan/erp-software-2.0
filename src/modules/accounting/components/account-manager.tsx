@@ -19,39 +19,43 @@ import { isRowOpenClick } from "@/components/ui/data-table";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/core/format";
 import { accountTypes } from "../account-types";
-import { accountSubtypeLabels, accountSubtypesByType, accountTypeLabels, type AccountInput } from "../account-input";
+import { accountTypeLabels, type AccountInput } from "../account-input";
+import { accountSectionLabels, BANK_CASH_GROUP_ID, sectionOfAccount, type AccountSubtype, type AccountType, type ChartGroup } from "../chart-layout";
 import { deleteAccountAction, saveAccountAction } from "../actions";
 import { FormError } from "@/components/form-error";
 import { Select } from "@/components/ui/select";
 import { useActionPermission } from "@/components/permissions-provider";
 import { fieldErrorProps } from "@/lib/form-errors";
 
-const ACCOUNT_TYPE_OPTIONS = accountTypes.map((type) => ({ value: type, label: accountTypeLabels[type] }));
-
-type AccountRow = AccountInput & {
+type AccountRow = {
   id: string;
+  name: string;
+  type: AccountType;
+  subtype: AccountSubtype;
+  groupId: string | null;
   isSystem: boolean;
   isActive: boolean;
   balanceMinor?: number;
 };
 
 
-const emptyAccount: AccountInput = {
-  name: "",
-  type: "expense",
-  subtype: "operating_expense",
-  isActive: true,
-};
-
 export function AccountManager({
   businessId,
   accounts,
+  groups,
   currency = "AED",
 }: {
   businessId: string;
   accounts: AccountRow[];
+  groups: ChartGroup[];
   currency?: string;
 }) {
+  const emptyAccount: AccountInput = {
+    name: "",
+    groupId: (groups.find((group) => group.id === "grp-operating-expenses") ?? groups.find((group) => group.id !== BANK_CASH_GROUP_ID))?.id ?? "",
+    isActive: true,
+  };
+  const groupNames = useMemo(() => new Map(groups.map((group) => [group.id, group.name])), [groups]);
   const router = useRouter();
   const { density } = useTableDensity();
   const canEdit = useActionPermission("edit");
@@ -68,8 +72,7 @@ export function AccountManager({
     setEditing(account ?? null);
     setValues(account ? {
       name: account.name,
-      type: account.type,
-      subtype: account.subtype,
+      groupId: account.groupId ?? "",
       isActive: account.isActive,
     } : emptyAccount);
     setErrors({});
@@ -112,7 +115,7 @@ export function AccountManager({
           </>
         ),
       },
-      { id: "subtype", header: "Subtype", className: "text-muted-foreground", cell: (account) => accountSubtypeLabels[account.subtype] },
+      { id: "group", header: "Group", className: "text-muted-foreground", cell: (account) => (account.groupId && groupNames.get(account.groupId)) || "Other" },
       { id: "status", header: "Status", cell: (account) => <StatusBadge status={account.isActive ? "active" : "inactive"} /> },
       {
         id: "balance",
@@ -130,7 +133,7 @@ export function AccountManager({
         ),
       },
     ],
-    [businessId, canEdit, currency],
+    [businessId, canEdit, currency, groupNames],
   );
   const { dropdown, shownColumns } = useColumns({ storageKey: "chart-of-accounts", businessId, columns });
 
@@ -196,8 +199,7 @@ export function AccountManager({
           <DialogTitle>{editing ? "Edit account" : "New account"}</DialogTitle>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="account-name" required>Name</Label><Input id="account-name" value={values.name} onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))} {...fieldErrorProps("name", errors.name)} />{errors.name && <p className="field-error">{errors.name[0]}</p>}</div>
-            <div className="space-y-1.5"><Label htmlFor="account-type" required>Type</Label><Select id="account-type" ariaLabel="Type" value={values.type} disabled={!!editing?.isSystem} onValueChange={(value) => { const type = value as AccountInput["type"]; setValues((current) => ({ ...current, type, subtype: accountSubtypesByType[type][0] })); }} options={ACCOUNT_TYPE_OPTIONS} /></div>
-            <div className="space-y-1.5"><Label htmlFor="account-subtype" required>Subtype</Label><Select id="account-subtype" ariaLabel="Subtype" value={values.subtype} disabled={!!editing?.isSystem} onValueChange={(value) => setValues((current) => ({ ...current, subtype: value as AccountInput["subtype"] }))} options={accountSubtypesByType[values.type].map((subtype) => ({ value: subtype, label: accountSubtypeLabels[subtype] }))} /></div>
+            <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="account-group" required>Group</Label><Select id="account-group" ariaLabel="Group" value={values.groupId} onValueChange={(value) => setValues((current) => ({ ...current, groupId: value }))} options={groupOptions(groups, editing ?? null)} {...fieldErrorProps("groupId", errors.groupId)} />{errors.groupId && <p className="field-error">{errors.groupId[0]}</p>}</div>
             <CheckboxField
               className="min-h-9 items-center sm:col-span-2"
               checked={values.isActive}
@@ -223,4 +225,16 @@ export function AccountManager({
       </DialogRoot>
     </>
   );
+}
+
+/**
+ * The groups an account can be put in, under their section. A system account
+ * stays in its section; only bank and cash ledgers go in Bank & cash.
+ */
+function groupOptions(groups: ChartGroup[], account: AccountRow | null) {
+  const section = account?.isSystem ? sectionOfAccount(account) : null;
+  const bankOrCash = account?.subtype === "bank" || account?.subtype === "cash";
+  return groups
+    .filter((group) => (!section || group.section === section) && (group.id !== BANK_CASH_GROUP_ID || bankOrCash))
+    .map((group) => ({ value: group.id, label: group.name, group: accountSectionLabels[group.section] }));
 }

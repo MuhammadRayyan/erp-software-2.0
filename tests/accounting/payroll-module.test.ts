@@ -489,8 +489,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     // Create custom expense account
     createAccount(testBusinessId, testUserId, {
       name: "6150 - Technical Consulting Wages",
-      type: "expense",
-      subtype: "operating_expense",
+      groupId: "grp-operating-expenses",
     });
 
     const accts = context.sqlite
@@ -510,7 +509,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     // Attempting to delete this account must be blocked
     assert.throws(
       () => deleteAccount(testBusinessId, testUserId, accts.id),
-      /Cannot delete this account because it has transactions or is configured for accounting/
+      /Cannot delete this account because payslip items use it/
     );
   });
 
@@ -521,8 +520,7 @@ test("UAE HR & Payroll Module Test Suite (Manager.io-Inspired)", async (t) => {
     // Create dedicated account for housing allowance
     createAccount(testBusinessId, testUserId, {
       name: "6110 - Housing Allowance Expense",
-      type: "expense",
-      subtype: "operating_expense",
+      groupId: "grp-operating-expenses",
     });
     const housingAcct = context.sqlite
       .prepare("SELECT id FROM accounts WHERE name = '6110 - Housing Allowance Expense'")

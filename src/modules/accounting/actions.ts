@@ -5,13 +5,14 @@ import { isDateOnly } from "@/core/dates";
 import { z } from "zod";
 import { actionErrorMessage, type ActionResult } from "@/lib/action-result";
 import { requirePermission, requireSavePermission } from "@/core/permissions/require-module";
-import { accountInputSchema } from "./account-input";
+import { accountGroupInputSchema, accountGroupRenameSchema, accountInputSchema } from "./account-input";
 import { invoiceNumberingInputSchema } from "./numbering-input";
 import {
   createAccount,
   deleteAccount,
   updateAccount,
 } from "./services/account-service";
+import { createAccountGroup, deleteAccountGroup, renameAccountGroup, reorderChart } from "./services/account-group-service";
 import { updateInvoiceNumbering } from "./services/accounting-settings-service";
 import { createTaxCode, updateTaxCode } from "./services/tax-code-service";
 import { taxCodeInputSchema } from "./tax-code-input";
@@ -45,6 +46,62 @@ export async function deleteAccountAction(businessId: string, accountId: string)
     return {};
   } catch (error) {
     return { error: actionErrorMessage(error, "The account could not be deleted.") };
+  }
+}
+
+/** Creates a group (`groupId` null: name and section) or renames one (name). */
+export async function saveAccountGroupAction(
+  businessId: string,
+  groupId: string | null,
+  input: unknown,
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    if (groupId) {
+      const { user } = await requirePermission(businessId, "accounting", "edit");
+      const parsed = accountGroupRenameSchema.safeParse(input);
+      if (!parsed.success) return { error: "Check the group name.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
+      renameAccountGroup(businessId, user.id, groupId, parsed.data);
+      revalidatePath(`/b/${businessId}/accounting/chart-of-accounts`);
+      return { id: groupId };
+    }
+    const { user } = await requirePermission(businessId, "accounting", "create");
+    const parsed = accountGroupInputSchema.safeParse(input);
+    if (!parsed.success) return { error: "Check the group fields.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
+    const id = createAccountGroup(businessId, user.id, parsed.data);
+    revalidatePath(`/b/${businessId}/accounting/chart-of-accounts`);
+    return { id };
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The group could not be saved.") };
+  }
+}
+
+export async function deleteAccountGroupAction(businessId: string, groupId: string): Promise<ActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "accounting", "delete");
+    deleteAccountGroup(businessId, user.id, groupId);
+    revalidatePath(`/b/${businessId}/accounting/chart-of-accounts`);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The group could not be deleted.") };
+  }
+}
+
+const reorderChartSchema = z.object({
+  groups: z.array(z.string().min(1)).max(500).optional(),
+  accounts: z.object({ groupId: z.string().min(1), ids: z.array(z.string().min(1)).max(5000) }).optional(),
+});
+
+/** Saves a new order of one section's groups and/or one group's accounts. */
+export async function reorderChartAction(businessId: string, input: unknown): Promise<ActionResult> {
+  try {
+    const { user } = await requirePermission(businessId, "accounting", "edit");
+    const parsed = reorderChartSchema.safeParse(input);
+    if (!parsed.success) return { error: "The new order could not be read." };
+    reorderChart(businessId, user.id, parsed.data);
+    revalidatePath(`/b/${businessId}/accounting/chart-of-accounts`);
+    return {};
+  } catch (error) {
+    return { error: actionErrorMessage(error, "The new order could not be saved.") };
   }
 }
 

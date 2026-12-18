@@ -2,9 +2,9 @@ import "server-only";
 
 import { sql } from "drizzle-orm";
 import { check, index, integer, primaryKey, real, sqliteTable, text, unique, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
-import { accountSubtypes, accountTypes } from "./account-types";
+import { accountSections, accountSubtypes, accountTypes } from "./account-types";
 
-export { accountSubtypes, accountTypes };
+export { accountSections, accountSubtypes, accountTypes };
 
 /** Custom sections and terms & conditions sections (JSON; v58 quotes, v60 all documents). */
 const documentSectionColumns = () => ({
@@ -145,6 +145,26 @@ export const suppliers = sqliteTable("suppliers", {
   index("supplier_einvoice_endpoint_idx").on(table.electronicAddressScheme, table.electronicAddress).where(sql`${table.electronicAddress} IS NOT NULL`),
 ]);
 
+/**
+ * Groups of the chart of accounts (v82): headings accounts are arranged
+ * under, one level, each in one section (accountSections). Presentation only:
+ * posting, VAT and banking go by account type, subtype and settings.
+ */
+export const accountGroups = sqliteTable(
+  "account_groups",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    section: text("section", { enum: accountSections }).notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    check("account_groups_section_check", sql`${table.section} IN ('asset', 'liability', 'equity', 'income', 'cost_of_sales', 'expense')`),
+  ],
+);
+
 export const accounts = sqliteTable(
   "accounts",
   {
@@ -156,8 +176,12 @@ export const accounts = sqliteTable(
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    /** The group it is listed under (v82); null shows it under "Other" in its section. */
+    groupId: text("group_id").references(() => accountGroups.id),
+    /** Position within its group (v82), 1..n. */
+    sortOrder: integer("sort_order").notNull().default(0),
   },
-  () => [],
+  (table) => [index("accounts_group_idx").on(table.groupId)],
 );
 
 export const taxCodes = sqliteTable("tax_codes", {

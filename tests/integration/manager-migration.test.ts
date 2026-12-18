@@ -595,6 +595,12 @@ test("Manager.io import posts synthetic documents through the real posting servi
   // Bank: +150.00 receipt, -105.00 payment, -10.00 manual journal.
   assert.equal(balance(ids.bank), 3_500);
 
+  // Imported accounts get a valid subtype and land in the chart's groups.
+  const placed = (id: string) => sqlite.prepare("SELECT subtype, group_id AS groupId, sort_order > 0 AS ordered FROM accounts WHERE id = ?").get(id);
+  assert.deepEqual(placed(ids.salesAcct), { subtype: "sales", groupId: "grp-sales", ordered: 1 });
+  assert.deepEqual(placed(ids.expenseAcct), { subtype: "operating_expense", groupId: "grp-operating-expenses", ordered: 1 });
+  assert.deepEqual(placed(ids.bank), { subtype: "bank", groupId: "grp-bank-cash", ordered: 1 });
+
   assertImportedLedgerConsistent(sqlite);
 });
 

@@ -538,7 +538,7 @@ test("the quote page lists its orders with their invoicing, and invoices made st
   assert.ok(!all.some((i) => i.id === directVoid), "not the void one");
   const phase1Invoice = all.find((i) => i.order_id === phase1)!;
   assert.equal(phase1Invoice.order_number, order(phase1).order.orderNumber, "an order's invoice names its order");
-  assert.ok(all.filter((i) => [direct, directDraft, directCredited].includes(i.id)).every((i) => i.order_id === null && i.order_number === null), "direct invoices have no order");
+  assert.ok(all.filter((i) => ([direct, directDraft, directCredited] as string[]).includes(i.id)).every((i) => i.order_id === null && i.order_number === null), "direct invoices have no order");
   assert.deepEqual(quotes.listSalesQuoteInvoices(businessId, userId, "no-such-quote"), []);
 
   // A quote with no orders and no direct invoices has neither.

@@ -13,7 +13,6 @@ Object.assign(process.env, {
 const { seedDemoData } = await import("../../src/core/db/seed");
 const { getBusinessDb } = await import("../../src/core/db/business");
 const { saveExchangeRate } = await import("../../src/modules/currency/exchange-rate");
-const { createAccount } = await import("../../src/modules/accounting/services/account-service");
 const { saveBankAccount, getBankAccount } = await import("../../src/modules/banking/bank-account-service");
 const { createInvoice } = await import("../../src/modules/sales-invoices/invoice-service");
 const { createReceipt } = await import("../../src/modules/receipts/receipt-service");
@@ -55,12 +54,12 @@ for (const [currencyCode, rateDate, rateToBase] of [
 const usdRate = (date: string, rate: string) => ({ currencyCode: "USD", exchangeRateToBase: rate, exchangeRateDate: date, exchangeRateSource: "Manual" as const });
 
 function newBank(name: string, currencyCode: string) {
-  const ledgerAccountId = createAccount(businessId, adminId, { name: `${name} ledger`, type: "asset", subtype: "bank" });
+  // A foreign-currency account gets its own new ledger (bank ledgers are not made in the chart).
   const id = saveBankAccount(businessId, adminId, {
     name, accountCode: name.slice(0, 6), bankName: "Test Bank", accountNumberMasked: "", currencyCode,
-    ledgerAccountId, isCashAccount: false, isActive: true,
+    ledgerAccountId: "", isCashAccount: false, isActive: true,
   });
-  return { id, ledgerAccountId };
+  return { id, ledgerAccountId: (sqlite.prepare("SELECT ledger_account_id AS id FROM bank_accounts WHERE id = ?").get(id) as { id: string }).id };
 }
 const usdBank = newBank("USD Account", "USD");
 const eurBank = newBank("EUR Account", "EUR");
@@ -328,6 +327,8 @@ test("FX revaluation restates open AR, AP, advances and foreign bank balances, t
 
   const unrealized = sqlite.prepare("SELECT unrealized_fx_account_id AS id FROM business_accounting_settings WHERE id = 'default'").get() as { id: string };
   assert.ok(unrealized.id, "the Unrealized FX account is created on first use");
+  assert.deepEqual(sqlite.prepare("SELECT group_id AS groupId, sort_order = (SELECT MAX(sort_order) FROM accounts WHERE group_id = 'grp-other-income') AS last FROM accounts WHERE id = ?").get(unrealized.id),
+    { groupId: "grp-other-income", last: 1 }, "…last in Other income");
   const arAdjustment = preview.lines.filter((row) => row.accountId === settings.ar).reduce((sum, row) => sum + row.adjustmentMinor, 0);
   const apAdjustment = preview.lines.filter((row) => row.accountId === settings.ap).reduce((sum, row) => sum + row.adjustmentMinor, 0);
   assert.equal(glBalance(settings.ar, "2036-01-31") - arBefore, arAdjustment);

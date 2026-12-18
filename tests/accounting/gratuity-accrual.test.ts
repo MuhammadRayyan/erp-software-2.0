@@ -71,9 +71,15 @@ test("the monthly accrual books each employee's EOSB liability at month end from
 
   const run = postGratuityAccrual(businessId, adminId, "2035-01");
   assert.equal(run.totalAmountMinor, janAli + janChen);
-  const expense = sqlite.prepare("SELECT type FROM accounts WHERE id = ?").get(GRATUITY_EXPENSE_ACCOUNT_ID) as { type: string };
-  const provision = sqlite.prepare("SELECT type FROM accounts WHERE id = ?").get(GRATUITY_PROVISION_ACCOUNT_ID) as { type: string };
+  const expense = sqlite.prepare("SELECT type, name, group_id, sort_order FROM accounts WHERE id = ?").get(GRATUITY_EXPENSE_ACCOUNT_ID) as { type: string; name: string; group_id: string; sort_order: number };
+  const provision = sqlite.prepare("SELECT type, name, group_id, sort_order FROM accounts WHERE id = ?").get(GRATUITY_PROVISION_ACCOUNT_ID) as { type: string; name: string; group_id: string; sort_order: number };
   assert.deepEqual([expense.type, provision.type], ["expense", "liability"], "accounts are created on first use");
+  // Named without number codes, last in their chart group.
+  assert.deepEqual([expense.name, expense.group_id], ["End of Service Gratuity Expense", "grp-operating-expenses"]);
+  assert.deepEqual([provision.name, provision.group_id], ["End of Service Benefits Provision", "grp-current-liabilities"]);
+  const lastIn = (groupId: string) => (sqlite.prepare("SELECT MAX(sort_order) AS v FROM accounts WHERE group_id = ?").get(groupId) as { v: number }).v;
+  assert.equal(expense.sort_order, lastIn("grp-operating-expenses"));
+  assert.equal(provision.sort_order, lastIn("grp-current-liabilities"));
   assert.equal(glBalance(GRATUITY_EXPENSE_ACCOUNT_ID), janAli + janChen);
   assert.equal(provisionGl(), janAli + janChen);
   assertTiedAndBalanced();

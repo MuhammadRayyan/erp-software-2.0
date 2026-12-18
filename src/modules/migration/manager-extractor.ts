@@ -329,10 +329,10 @@ export function extractManagerData(sqliteDb: Database.Database): ManagerExtracte
     const groupGuid = extractGuid(d["3"]);
     const type = (groupGuid && groupMap.get(groupGuid)) || "expense";
     let subtype = "operating_expense";
-    if (type === "income") subtype = "operating_revenue";
+    if (type === "income") subtype = "sales";
     else if (type === "asset") subtype = "current_asset";
     else if (type === "liability") subtype = "current_liability";
-    else if (type === "equity") subtype = "equity_capital";
+    else if (type === "equity") subtype = "equity";
 
     accounts.push({
       id: a.Key.toLowerCase(),

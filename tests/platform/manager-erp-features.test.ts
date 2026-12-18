@@ -129,9 +129,9 @@ test("Manager.io & Modern ERP Feature Suite", async (suite) => {
     assert.ok(Array.isArray(ob.accounts));
     assert.ok(ob.accounts.length > 0);
 
-    // Pick two accounts to set opening balances
-    const assetAcc = ob.accounts.find((a) => a.type === "asset")!;
-    const liabilityAcc = ob.accounts.find((a) => a.type === "liability")!;
+    // Pick two accounts to set opening balances (not receivables or payables: those take invoices)
+    const assetAcc = ob.accounts.find((a) => a.type === "asset" && a.subtype !== "accounts_receivable")!;
+    const liabilityAcc = ob.accounts.find((a) => a.type === "liability" && a.subtype !== "accounts_payable")!;
 
     // Save balanced opening balances: Asset 50,000 debit, Liability 50,000 credit
     saveOpeningBalances(businessId, userId, "2026-01-01", [

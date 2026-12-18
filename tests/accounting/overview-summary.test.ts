@@ -93,9 +93,9 @@ test("a fresh business shows its whole chart at zero, feature accounts hidden, a
 });
 
 test("inactive accounts at zero drop out; new active accounts show at zero", () => {
-  const rentId = createAccount(businessId, userId, { name: "Office Rent", type: "expense", subtype: "operating_expense" });
+  const rentId = createAccount(businessId, userId, { name: "Office Rent", groupId: "grp-operating-expenses" });
   assert.ok(names(getOverviewSummary(businessId, userId, {}).expenses).includes("Office Rent"));
-  updateAccount(businessId, userId, rentId, { name: "Office Rent", type: "expense", subtype: "operating_expense", isActive: false });
+  updateAccount(businessId, userId, rentId, { name: "Office Rent", groupId: "grp-operating-expenses", isActive: false });
   assert.ok(!names(getOverviewSummary(businessId, userId, {}).expenses).includes("Office Rent"));
 });
 
@@ -213,7 +213,7 @@ test("feature accounts appear once the feature is set up", () => {
 
   const after = getOverviewSummary(businessId, userId, {});
   const shown = allLines(after).map((line) => line.name);
-  for (const name of ["2200 - Payroll Payable", "6100 - Salaries & Wages Expense", "1220 - Employee Advances & Loans", "Realized FX Gain", "Realized FX Loss"]) {
+  for (const name of ["Payroll Payable", "Salaries & Wages Expense", "Employee Advances & Loans", "Realized FX Gain", "Realized FX Loss"]) {
     assert.ok(shown.includes(name), `${name} shows once its feature is in use`);
   }
   assert.ok(!shown.some((name) => name.startsWith("Post-Dated")), "no cheques yet, so PDC accounts stay hidden");

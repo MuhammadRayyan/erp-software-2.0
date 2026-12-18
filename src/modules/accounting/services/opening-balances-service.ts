@@ -2,6 +2,7 @@ import { assertMutationPermission } from "@/core/permissions/mutation-permission
 import { getBusinessDb } from "@/core/db/business";
 import { randomUUID } from "node:crypto";
 import { listAccounts } from "./account-service";
+import { insertAccountRow, readAccountGroups } from "./account-group-service";
 import { assertDateNotLocked } from "./financial-lock-service";
 import { foreignBankLedgers } from "./posting-service";
 
@@ -10,6 +11,8 @@ type OpeningBalanceLine = {
   name: string;
   type: string;
   subtype: string;
+  /** The chart group it is listed under ("Other" when none). */
+  groupName: string;
   debitMinor: number;
   creditMinor: number;
 };
@@ -49,6 +52,7 @@ export function getOpeningBalances(businessId: string, userId: string): OpeningB
   }
 
   const allAccounts = listAccounts(businessId, userId).filter((a) => a.isActive);
+  const groupNames = new Map(readAccountGroups(sqlite).map((group) => [group.id, group.name]));
   let totalDebits = 0;
   let totalCredits = 0;
 
@@ -61,6 +65,7 @@ export function getOpeningBalances(businessId: string, userId: string): OpeningB
       name: a.name,
       type: a.type,
       subtype: a.subtype,
+      groupName: (a.groupId && groupNames.get(a.groupId)) || "Other",
       debitMinor: existing.debitMinor,
       creditMinor: existing.creditMinor,
     };
@@ -219,11 +224,9 @@ function assertNoControlAccountBalances(sqlite: ReturnType<typeof getBusinessDb>
 export const OPENING_BALANCE_EQUITY_ACCOUNT_ID = "acct-opening-balance-equity";
 
 function ensureOpeningBalanceEquityAccount(sqlite: ReturnType<typeof getBusinessDb>["sqlite"]) {
-  const now = new Date().toISOString();
-  sqlite.prepare(`
-    INSERT OR IGNORE INTO accounts (id, name, type, subtype, is_system, is_active, created_at, updated_at)
-    VALUES (?, 'Opening Balance Equity', 'equity', 'equity', 1, 1, ?, ?)
-  `).run(OPENING_BALANCE_EQUITY_ACCOUNT_ID, now, now);
+  insertAccountRow(sqlite, {
+    id: OPENING_BALANCE_EQUITY_ACCOUNT_ID, name: "Opening Balance Equity", type: "equity", subtype: "equity", isSystem: true, orIgnore: true,
+  });
   sqlite.prepare("UPDATE accounts SET is_active = 1 WHERE id = ?").run(OPENING_BALANCE_EQUITY_ACCOUNT_ID);
   return OPENING_BALANCE_EQUITY_ACCOUNT_ID;
 }
