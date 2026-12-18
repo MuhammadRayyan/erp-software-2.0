@@ -275,6 +275,7 @@ export function buildDocumentTemplateData(
     docNotes = (record.invoice as any).notes || undefined;
     docTerms = (record.invoice as any).terms || undefined;
     dateLabel = formatDate(record.invoice.invoiceDate);
+    if ((record.invoice as any).taxDate && (record.invoice as any).taxDate !== record.invoice.invoiceDate) supplyDate = formatDate((record.invoice as any).taxDate);
     dueLabel = "Due date";
     dueValue = formatDate(record.invoice.dueDate);
     // The supplier's numbers and our order, under the dates.
@@ -384,6 +385,7 @@ export function buildDocumentTemplateData(
     if (record.note.taxDate && record.note.taxDate !== record.note.date) supplyDate = formatDate(record.note.taxDate);
     dueLabel = "Invoice";
     dueValue = `${record.invoice.invoiceNumber} (${formatDate(record.invoice.invoiceDate)})`;
+    addReference("Reference", (record.note as any).reference);
     if ((record.note as any).reason) { docSubject = String((record.note as any).reason); subjectLabel = "Reason"; }
     if (currency !== baseCurrency) {
       foreignDetail = `Original Rate: 1 ${currency} = ${record.note.exchangeRateToBase} ${baseCurrency} (${record.note.exchangeRateSource}, ${record.note.exchangeRateDate}) • Base Carrying Reduction: ${formatMoney(record.note.baseTotalMinor, baseCurrency)} • Base VAT: ${formatMoney(record.note.baseTaxMinor, baseCurrency)}`;
@@ -430,6 +432,11 @@ export function buildDocumentTemplateData(
     docNotes = (record.note as any).notes || undefined;
     docTerms = (record.note as any).terms || undefined;
     dateLabel = formatDate(record.note.debitNoteDate);
+    if (record.note.taxDate && record.note.taxDate !== record.note.debitNoteDate) supplyDate = formatDate(record.note.taxDate);
+    addReference("Reference", record.note.reference);
+    if (currency !== baseCurrency) {
+      foreignDetail = `Rate: 1 ${currency} = ${record.note.exchangeRateToBase} ${baseCurrency} (${record.note.exchangeRateSource}, ${record.note.exchangeRateDate}) • Base Total: ${formatMoney(record.note.baseTotalMinor, baseCurrency)}`;
+    }
     if ((record.note as any).purchaseInvoiceNumber) {
       dueLabel = "Bill";
       dueValue = String((record.note as any).purchaseInvoiceNumber);
@@ -724,6 +731,7 @@ export function buildDocumentTemplateData(
     partyName = String(record.receipt.customer_name);
     partyHref = (record.receipt as any).customer_id ? `/b/${businessId}/customers/${(record.receipt as any).customer_id}` : undefined;
     dateLabel = formatDate(String(record.receipt.date));
+    addReference("Reference", record.receipt.reference);
     if (record.receipt.bank_account_name) {
       dueLabel = "Account";
       dueValue = String(record.receipt.bank_account_name);
@@ -770,6 +778,7 @@ export function buildDocumentTemplateData(
     partyName = String(record.payment.supplier_name);
     partyHref = (record.payment as any).supplier_id ? `/b/${businessId}/suppliers/${(record.payment as any).supplier_id}` : undefined;
     dateLabel = formatDate(String(record.payment.date));
+    addReference("Reference", record.payment.reference);
     if (record.payment.bank_account_name) {
       dueLabel = "Paid from";
       dueValue = String(record.payment.bank_account_name);

@@ -15,6 +15,7 @@ import {
 } from "@/modules/documents/engine/trade-document-engine";
 import {
   assertProformaLinks,
+  forgetInvoiceOfAnotherParty,
   currentProformaLinks,
   isLiveOrderStatus,
   linkProformaToInvoice,
@@ -132,7 +133,9 @@ export function saveSalesProforma(businessId: string, userId: string, input: Sal
   const data = salesProformaInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   assertProformaLinks(sqlite, SALES_PROFORMA_SIDE, { partyId: data.customerId, orderId: data.salesOrderId, quoteId: data.salesQuoteId, currencyCode: data.currencyCode }, currentProformaLinks(sqlite, SALES_PROFORMA_SIDE, proformaId));
-  return saveTradeDocument(salesProformaDocument, businessId, userId, input, intent, proformaId);
+  const savedId = saveTradeDocument(salesProformaDocument, businessId, userId, input, intent, proformaId);
+  forgetInvoiceOfAnotherParty(sqlite, SALES_PROFORMA_SIDE, savedId);
+  return savedId;
 }
 
 export function issueSalesProforma(businessId: string, userId: string, proformaId: string) {

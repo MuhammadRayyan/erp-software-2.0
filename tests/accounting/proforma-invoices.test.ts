@@ -344,3 +344,17 @@ test("v80: invoiced pro formas are issued again and keep their invoice link", ()
   assert.deepEqual([sP(draft).proforma.documentStatus, sP(cancelled).proforma.documentStatus], ["draft", "cancelled"]);
   assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM sales_proformas WHERE document_status = 'invoiced'").get() as { n: number }).n, 0);
 });
+
+test("a copied pro forma moved to another customer forgets the first customer's invoice", () => {
+  const proformaId = salesProforma({}, [sLine("Panels", "5000")]);
+  const invoiceId = spf.createInvoiceFromSalesProforma(b, u, proformaId, { mode: "remaining" });
+  assert.equal(sP(proformaId).proforma.salesInvoiceId, invoiceId);
+  // Re-saved for the same customer: the link stays.
+  salesProforma({}, [sLine("Panels, revised", "5000")], "issue", proformaId);
+  assert.equal(sP(proformaId).proforma.salesInvoiceId, invoiceId);
+  // Another customer: the invoice (still the first customer's) no longer lists it, nor it the invoice.
+  spf.saveSalesProforma(b, u, { customerId: otherCustomer, date: today, lines: [sLine("Panels", "5000")] } as never, "issue", proformaId);
+  assert.equal(sP(proformaId).proforma.salesInvoiceId, null);
+  assert.deepEqual(spf.listSalesProformasFor(b, u, "invoice", invoiceId), []);
+  assert.equal(sP(proformaId).proforma.documentStatus, "sent");
+});

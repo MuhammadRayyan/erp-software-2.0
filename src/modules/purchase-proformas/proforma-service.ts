@@ -14,6 +14,7 @@ import {
 } from "@/modules/documents/engine/trade-document-engine";
 import {
   assertProformaLinks,
+  forgetInvoiceOfAnotherParty,
   currentProformaLinks,
   isLiveOrderStatus,
   listProformasFor,
@@ -130,7 +131,9 @@ export function savePurchaseProforma(businessId: string, userId: string, input: 
   const data = purchaseProformaInputSchema.parse(input);
   const { sqlite } = getBusinessDb(businessId, userId);
   assertProformaLinks(sqlite, PURCHASE_PROFORMA_SIDE, { partyId: data.supplierId, orderId: data.purchaseOrderId, quoteId: data.purchaseQuoteId, currencyCode: data.currencyCode }, currentProformaLinks(sqlite, PURCHASE_PROFORMA_SIDE, proformaId));
-  return saveTradeDocument(purchaseProformaDocument, businessId, userId, input, intent, proformaId);
+  const savedId = saveTradeDocument(purchaseProformaDocument, businessId, userId, input, intent, proformaId);
+  forgetInvoiceOfAnotherParty(sqlite, PURCHASE_PROFORMA_SIDE, savedId);
+  return savedId;
 }
 
 export function issuePurchaseProforma(businessId: string, userId: string, proformaId: string) {

@@ -58,7 +58,7 @@ export function DocumentAttachmentsPanel({
   }
 
   return (
-    <section aria-label="Attachments" className="rounded-xl border border-border bg-surface-raised p-5">
+    <section aria-label="Attachments" className="rounded-lg border border-border bg-surface-raised p-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-sm font-semibold">Attachments</h2>
         {canAttach && (

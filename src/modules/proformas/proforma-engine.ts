@@ -193,6 +193,16 @@ export function listProformasFor(sqlite: Sqlite, side: ProformaSide, link: "orde
 }
 
 /**
+ * After a save: a pro forma moved to another customer (supplier) no longer
+ * names the invoice it was copied to, which is still the first party's.
+ */
+export function forgetInvoiceOfAnotherParty(sqlite: Sqlite, side: ProformaSide, proformaId: string) {
+  sqlite.prepare(`UPDATE ${side.table} SET ${side.invoice.column} = NULL
+      WHERE id = ? AND ${side.invoice.column} IS NOT NULL
+        AND ${side.party.column} IS NOT (SELECT i.${side.party.column} FROM ${side.invoice.table} i WHERE i.id = ${side.table}.${side.invoice.column})`).run(proformaId);
+}
+
+/**
  * A pro forma was copied to an invoice: it remembers that invoice ("copied
  * to", the last copy wins) and nothing else changes; it stays issued.
  */
