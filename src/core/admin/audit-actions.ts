@@ -31,8 +31,10 @@ export const AUDIT_ACTIONS = {
   "account.created": "Account created",
   "account.limits_changed": "Account limits changed",
   "account.modules_changed": "Account modules changed",
-  "account.plan_changed": "Account plan changed",
+  "account.type_changed": "Account type changed",
   "account.trial_changed": "Trial end changed",
+  /** Before 2026-12-18 (plans); kept so old entries read well. */
+  "account.plan_changed": "Account plan changed",
   "account.read_only": "Account made read-only",
   "account.writable": "Account made active",
   "account.suspended": "Account suspended",

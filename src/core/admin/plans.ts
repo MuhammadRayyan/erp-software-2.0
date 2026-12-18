@@ -2,18 +2,20 @@
  * Plans and account state (SaaS groundwork, system v12). Pure and client-safe:
  * the access checks and the business shell read the account state from here.
  *
- * Every account is on Custom for now (owner decision 2026-12-18, system v15):
- * the platform admin sets each account's limits and modules by hand and there
- * is no plan to choose. The other plans, trials and the trial's document cap
- * stay here as groundwork: nothing puts an account on them today.
+ * An account is Full or Trial (owner decisions 2026-12-18): Full is the Custom
+ * plan, Trial the trial plan with an end date. Either way the platform admin
+ * sets the limits, modules and features by hand; a trial adds only its end
+ * (then read-only), the bar in the app and the TRIAL watermark on PDFs. Solo,
+ * Business and Plus stay here as groundwork: nothing puts an account on them.
  *
  * An account is still the account holder's user row (`user.plan_key`,
  * `user.trial_ends_at`, `user.account_status`, next to `max_businesses`,
  * `max_users` and `allowed_modules_json`). The fields are named so they can
  * move to an `accounts` table later unchanged.
  */
+import { addDaysIso } from "@/core/dates";
 import { formatDate, getBusinessDateIso } from "@/core/format";
-import { moduleKeys, type ModuleKey } from "@/core/permissions/module-access";
+import type { ModuleKey } from "@/core/permissions/module-access";
 
 export const PLAN_KEYS = ["trial", "solo", "business", "plus", "custom"] as const;
 export type PlanKey = (typeof PLAN_KEYS)[number];
@@ -37,14 +39,8 @@ export type PlanDefinition = {
 const SOLO_MODULES = ["sales", "purchases", "banking", "accounting", "reports", "settings"] as const satisfies readonly ModuleKey[];
 
 export const PLANS: Record<PlanKey, PlanDefinition> = {
-  trial: {
-    key: "trial",
-    label: "Trial",
-    maxBusinesses: 1,
-    maxUsers: 2,
-    modules: moduleKeys.filter((m) => m !== "payroll"),
-    documentCapPerType: 50,
-  },
+  // A trial has the limits, modules and features the platform admin sets, and no document cap.
+  trial: { key: "trial", label: "Trial", maxBusinesses: null, maxUsers: null, modules: null, documentCapPerType: null },
   solo: { key: "solo", label: "Solo", maxBusinesses: 1, maxUsers: 2, modules: SOLO_MODULES, documentCapPerType: null },
   business: {
     key: "business",
@@ -68,7 +64,41 @@ export function planOf(key: string | null | undefined): PlanDefinition {
   return isPlanKey(key) ? PLANS[key] : PLANS.custom;
 }
 
+// ------------------------------------------------------------------ account type
+
+/** What the platform admin chooses: Full (the Custom plan) or Trial. */
+export const ACCOUNT_TYPES = ["full", "trial"] as const;
+export type AccountType = (typeof ACCOUNT_TYPES)[number];
+export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = { full: "Full", trial: "Trial" };
+
+export function accountTypeOf(planKey: string | null | undefined): AccountType {
+  return planKey === "trial" ? "trial" : "full";
+}
+
+/** The trial lengths the platform admin can pick, in days (today counts as day one). */
+export const TRIAL_LENGTHS = [2, 5, 10, 15, 30] as const;
+export type TrialLength = (typeof TRIAL_LENGTHS)[number];
+export const DEFAULT_TRIAL_DAYS: TrialLength = 15;
+
+export function isTrialLength(value: unknown): value is TrialLength {
+  return typeof value === "number" && (TRIAL_LENGTHS as readonly number[]).includes(value);
+}
+
 // ------------------------------------------------------------------ trial dates
+
+// The business day is Asia/Dubai (UTC+4 all year, no daylight saving).
+const DUBAI_OFFSET = "+04:00";
+
+/** Last day (YYYY-MM-DD, Dubai) of a trial of `days` days starting today: today counts as day one. */
+export function trialLastDayForLength(days: TrialLength, now: number | Date = Date.now()): string {
+  if (!isTrialLength(days)) throw new Error(`A trial lasts ${TRIAL_LENGTHS.join(", ")} days.`);
+  return addDaysIso(getBusinessDateIso(new Date(now)), days - 1);
+}
+
+/** `trial_ends_at` of a trial whose last day is `lastDay`: midnight after it in Dubai. */
+export function trialEndsAtForLastDay(lastDay: string): string {
+  return new Date(`${addDaysIso(lastDay, 1)}T00:00:00.000${DUBAI_OFFSET}`).toISOString();
+}
 
 /**
  * The last day (YYYY-MM-DD, Dubai) of a trial ending at `trialEndsAt`. A trial
@@ -151,17 +181,21 @@ export function accountReadOnlyMessage(state: Pick<AccountState, "readOnlyReason
   return "This account is read-only. Contact your platform administrator.";
 }
 
-/** Text of the slim bar in the business shell, or null when there is nothing to say. */
+/**
+ * Text of the slim bar at the top of the app, or null when there is nothing to
+ * say: "Trial account · ends 23 Dec 2026 · 5 days left" ("Last day" on the
+ * last day), "Trial ended 23 Dec 2026 · read-only", or "Read-only" when the
+ * platform admin switched the account to read-only.
+ */
 export function accountBannerText(state: AccountState): string | null {
   if (state.readOnlyReason === "trial_ended" && state.trialLastDay) {
-    return `Read-only · Trial ended ${formatDate(state.trialLastDay, "DD MMM YYYY")}`;
+    return `Trial ended ${formatDate(state.trialLastDay, "DD MMM YYYY")} · read-only`;
   }
   if (state.readOnlyReason === "read_only") return "Read-only";
-  if (state.isTrial && state.trialDaysLeft !== null) {
-    return `Trial · ${state.trialDaysLeft} ${state.trialDaysLeft === 1 ? "day" : "days"} left`;
-  }
-  if (state.isTrial) return "Trial";
-  return null;
+  if (!state.isTrial) return null;
+  if (!state.trialLastDay || state.trialDaysLeft === null) return "Trial account";
+  const left = state.trialDaysLeft <= 1 ? "Last day" : `${state.trialDaysLeft} days left`;
+  return `Trial account · ends ${formatDate(state.trialLastDay, "DD MMM YYYY")} · ${left}`;
 }
 
 /** Actions a read-only account keeps: reading and downloading (PDFs, exports, backups). */

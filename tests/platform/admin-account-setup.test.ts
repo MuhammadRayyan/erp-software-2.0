@@ -57,6 +57,7 @@ test("create: no password and no invite reads as Not invited; email normalised a
 
   const [event] = audits("account.created", created.id);
   assert.equal(event.metadata?.plan, undefined, "no plan any more");
+  assert.equal(event.metadata?.type, "full", "Full unless Trial is chosen");
   assert.equal(event.metadata?.invite, false);
 
   await assert.rejects(T.createTenantAccount({ name: "Dup", email: "MIXED.case@setup.test" }, sa.userId), /DUPLICATE_EMAIL/);

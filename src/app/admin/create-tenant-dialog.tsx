@@ -9,13 +9,19 @@ import { DialogContent, DialogRoot, DialogTitle, DialogTrigger } from "@/compone
 import { FormError } from "@/components/form-error";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPES, DEFAULT_TRIAL_DAYS, type AccountType, type TrialLength } from "@/core/admin/plans";
 import { createTenantAction } from "./actions";
+import { TRIAL_LENGTH_OPTIONS } from "./admin-ui";
 
 type Errors = Partial<Record<"name" | "email" | "maxBusinesses" | "maxUsers", string>>;
 
+const TYPE_OPTIONS = ACCOUNT_TYPES.map((type) => ({ value: type, label: ACCOUNT_TYPE_LABELS[type] }));
+
 /**
- * New account: owner and limits. No password and no email: the account page
- * sends the invite, and sets modules and features.
+ * New account: owner, type (Full or Trial, with its length) and limits. No
+ * password and no email: the account page sends the invite, and sets modules
+ * and features.
  */
 export function CreateTenantDialog() {
   const router = useRouter();
@@ -24,6 +30,8 @@ export function CreateTenantDialog() {
   const [email, setEmail] = useState("");
   const [maxBusinesses, setMaxBusinesses] = useState("3");
   const [maxUsers, setMaxUsers] = useState("5");
+  const [accountType, setAccountType] = useState<AccountType>("full");
+  const [trialDays, setTrialDays] = useState<TrialLength>(DEFAULT_TRIAL_DAYS);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState("");
   const [pending, setPending] = useState(false);
@@ -33,6 +41,8 @@ export function CreateTenantDialog() {
     setEmail("");
     setMaxBusinesses("3");
     setMaxUsers("5");
+    setAccountType("full");
+    setTrialDays(DEFAULT_TRIAL_DAYS);
     setErrors({});
     setFormError("");
   }
@@ -56,6 +66,8 @@ export function CreateTenantDialog() {
       email: email.trim().toLowerCase(),
       maxBusinesses: b,
       maxUsers: u,
+      accountType,
+      trialDays: accountType === "trial" ? trialDays : undefined,
     });
     setPending(false);
     if (result.error || !result.data) return setFormError(result.error ?? "Could not create the account.");
@@ -94,6 +106,23 @@ export function CreateTenantDialog() {
             <FormField label="Email" htmlFor="tenant-email" required error={errors.email}>
               <Input id="tenant-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             </FormField>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="Account type" htmlFor="tenant-type">
+              <Select id="tenant-type" ariaLabel="Account type" value={accountType} onValueChange={(v) => setAccountType(v as AccountType)} options={TYPE_OPTIONS} />
+            </FormField>
+            {accountType === "trial" && (
+              <FormField label="Trial length" htmlFor="tenant-trial-length">
+                <Select
+                  id="tenant-trial-length"
+                  ariaLabel="Trial length"
+                  value={String(trialDays)}
+                  onValueChange={(v) => setTrialDays(Number(v) as TrialLength)}
+                  options={TRIAL_LENGTH_OPTIONS}
+                />
+              </FormField>
+            )}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">

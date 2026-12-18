@@ -6,9 +6,9 @@ import { ListPagination, type PaginationInfo } from "@/components/list-paginatio
 import { ListTableCard } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
-import { formatDateTime } from "@/core/format";
+import { formatDate, formatDateTime } from "@/core/format";
 import { AUDIT_ACTIONS, type AuditEventRow } from "@/core/admin/audit-actions";
-import { planOf } from "@/core/admin/plans";
+import { ACCOUNT_TYPE_LABELS, planOf } from "@/core/admin/plans";
 import { ACCOUNT_FEATURES, type AccountFeatureDefinition } from "@/core/permissions/account-features";
 import { getModuleDefinition } from "@/core/permissions/module-access";
 
@@ -54,6 +54,13 @@ function ownerChanges(from: Record<string, unknown>, to: Record<string, unknown>
   return parts.join(", ") || null;
 }
 
+/** "Full" or "Trial · ends 23 Dec 2026", from an account type snapshot. */
+function accountTypeText(snapshot: Record<string, unknown>) {
+  const label = ACCOUNT_TYPE_LABELS[snapshot.type === "trial" ? "trial" : "full"];
+  const lastDay = text(snapshot.trialLastDay);
+  return lastDay ? `${label} · ends ${formatDate(lastDay, "DD MMM YYYY")}` : label;
+}
+
 /** One short line about what changed, from the event's details. */
 function describe(row: AuditEventRow): string | null {
   const m = row.metadata ?? {};
@@ -66,8 +73,14 @@ function describe(row: AuditEventRow): string | null {
       const below = m.belowUsage ? " · below what the account uses" : "";
       return `Businesses ${text(from.maxBusinesses)} → ${text(to.maxBusinesses)}, users ${text(from.maxUsers)} → ${text(to.maxUsers)}${below}`;
     }
-    case "account.created":
-      return [row.targetName, m.plan ? planOf(text(m.plan)).label : null].filter(Boolean).join(" · ") || null;
+    case "account.created": {
+      // Since 2026-12-18 `type` (Full or Trial); older entries carry `plan`.
+      const type = m.type === "trial" ? `Trial · ${text(m.trialDays)} days` : m.type ? null : m.plan ? planOf(text(m.plan)).label : null;
+      return [row.targetName, type].filter(Boolean).join(" · ") || null;
+    }
+    case "account.type_changed":
+    case "account.trial_changed":
+      return `${accountTypeText(from)} → ${accountTypeText(to)}`;
     case "account.features_changed":
       return Object.keys(to).map((key) => `${featureLabel(key)} ${onOff(from[key])} → ${onOff(to[key])}`).join(", ") || null;
     case "account.owner_updated":

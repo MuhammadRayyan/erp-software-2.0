@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demoBusinessId, login } from "./helpers/session";
+import { selectComboboxOption } from "./helpers/combobox";
 
 // Platform admin: a new account is created without a password or modules,
 // waits as "Not invited" until an invite is sent, and is edited and deleted
@@ -75,7 +76,7 @@ test.describe("Platform admin: accounts and features", () => {
     const email = `new-account-${stamp}@example.invalid`;
     const name = `New Account ${stamp}`;
 
-    // The New account dialog: owner and limits; nothing else (no plan to choose).
+    // The New account dialog: owner, account type (Full or Trial, with its length) and limits; nothing else.
     await page.goto("/admin");
     await expect(page.getByRole("heading", { name: "Accounts", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "New account" }).click();
@@ -87,6 +88,12 @@ test.describe("Platform admin: accounts and features", () => {
     await expect(dialog.getByLabel("Businesses")).toBeVisible();
     await expect(dialog.getByLabel("Users")).toBeVisible();
     await expect(dialog.getByLabel("Trial days")).toHaveCount(0);
+    await expect(dialog.getByLabel("Account type")).toContainText("Full");
+    await expect(dialog.getByLabel("Trial length")).toHaveCount(0);
+    await selectComboboxOption(page, dialog.getByLabel("Account type"), "Trial");
+    await expect(dialog.getByLabel("Trial length")).toContainText("15 days");
+    await selectComboboxOption(page, dialog.getByLabel("Account type"), "Full");
+    await expect(dialog.getByLabel("Trial length")).toHaveCount(0);
     await expect(dialog.getByRole("checkbox")).toHaveCount(0);
     await expect(dialog.getByText(/password/i)).toHaveCount(0);
     await expect(dialog.getByText(/modules/i)).toHaveCount(0);
@@ -118,6 +125,7 @@ test.describe("Platform admin: accounts and features", () => {
     await expect(tabs.getByRole("tab", { name: /^Team/ })).toBeVisible();
     await expect(page.getByRole("spinbutton", { name: "Businesses" })).toHaveValue("2");
     await expect(page.getByRole("spinbutton", { name: "Users" })).toHaveValue("4");
+    await expect(page.getByLabel("Account type")).toContainText("Full");
 
     // Actions menu.
     const actions = page.getByRole("button", { name: "Actions" });

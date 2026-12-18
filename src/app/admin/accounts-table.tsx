@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { moduleKeys } from "@/core/permissions/module-access";
 import type { TenantSummaryRow } from "@/core/admin/tenant-service";
 import { AccountActionsMenu } from "./account-actions";
-import { AccountStatusBadge, accountStatusOf } from "./admin-ui";
+import { AccountStatusBadge, accountStatusOf, trialSummary } from "./admin-ui";
 
 const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
@@ -79,8 +79,9 @@ export function AccountsTable({ rows }: { rows: TenantSummaryRow[] }) {
                       {row.isSuperAdmin && <Badge tone="info" className="ml-2">Platform admin</Badge>}
                       <p className="text-xs text-muted-foreground">{row.email}</p>
                     </td>
-                    <td>
+                    <td className="whitespace-nowrap">
                       <AccountStatusBadge status={accountStatusOf(row)} />
+                      {trialSummary(row.plan) && <span className="ml-2 text-xs text-muted-foreground">{trialSummary(row.plan)}</span>}
                     </td>
                     <td className="col-numeric">{usage(row.businessCount, row.isSuperAdmin ? null : row.maxBusinesses)}</td>
                     <td className="col-numeric">{usage(row.subUsersCount, row.isSuperAdmin ? null : row.maxUsers)}</td>

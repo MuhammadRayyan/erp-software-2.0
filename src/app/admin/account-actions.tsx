@@ -367,7 +367,9 @@ export function AccountActionsMenu({
     const result = await setAccountReadOnlyAction(account.id, makingReadOnly);
     setPending(false);
     if (result.error) return setError(result.error);
-    toast.success(makingReadOnly ? `${account.name} is read-only` : `${account.name} is active`);
+    if (makingReadOnly) toast.success(`${account.name} is read-only`);
+    else if (result.trialEnded) toast.warning("The trial has ended, so the account stays read-only. Extend the trial or make the account Full.");
+    else toast.success(`${account.name} is active`);
     setReadOnlyOpen(false);
     router.refresh();
   }

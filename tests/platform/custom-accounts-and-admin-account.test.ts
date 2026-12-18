@@ -83,18 +83,21 @@ test("v15: every account moves to Custom; limits and modules stay; only the read
   assert.ok((sys.prepare("SELECT MAX(version) AS v FROM schema_migrations").get() as { v: number }).v >= 15, "the live system database is on v15");
 });
 
-test("creating an account takes no plan: always Custom, with the limits given", async () => {
+test("creating an account takes no plan: Full (Custom) by default, with the limits given", async () => {
+  // Since 2026-12-18 the choice is the account type (Full or Trial); a stray `plan` is ignored.
   assert.equal("plan" in T.createTenantSchema.shape, false);
-  assert.equal("trialDays" in T.createTenantSchema.shape, false);
+  assert.equal("accountType" in T.createTenantSchema.shape, true);
   const created = await T.createTenantAccount(
-    { name: "No Plan Co", email: `noplan-${randomUUID().slice(0, 6)}@custom-accounts.test`, maxBusinesses: 7, maxUsers: 9, plan: "trial", trialDays: 3 } as never,
+    { name: "No Plan Co", email: `noplan-${randomUUID().slice(0, 6)}@custom-accounts.test`, maxBusinesses: 7, maxUsers: 9, plan: "solo" } as never,
     platformAdmin,
   );
   const row = getSystemDb().select().from(users).all().find((u) => u.id === created.id)!;
   assert.deepEqual([row.planKey, row.accountStatus, row.trialEndsAt, row.maxBusinesses, row.maxUsers], ["custom", "active", null, 7, 9]);
   assert.equal("plan" in created, false);
+  assert.equal(created.accountType, "full");
   const audit = sys.prepare("SELECT metadata_json FROM audit_events WHERE action = 'account.created' AND target_id = ?").get(created.id) as { metadata_json: string };
   assert.equal(JSON.parse(audit.metadata_json).plan, undefined);
+  assert.equal(JSON.parse(audit.metadata_json).type, "full");
   // Limits and modules are always editable by hand.
   T.updateTenantQuotas(created.id, { maxBusinesses: 2, maxUsers: 3 }, platformAdmin);
   T.updateTenantModules(created.id, ["sales", "reports"], platformAdmin);

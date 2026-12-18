@@ -3,7 +3,20 @@
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { getAllModuleDefinitions, type ModuleKey } from "@/core/permissions/module-access";
+import { TRIAL_LENGTHS, type AccountState } from "@/core/admin/plans";
+import { formatDate } from "@/core/format";
 import { cn } from "@/lib/cn";
+
+/** Trial lengths for the selects on New account and the account page. */
+export const TRIAL_LENGTH_OPTIONS = TRIAL_LENGTHS.map((days) => ({ value: String(days), label: `${days} days` }));
+
+/** "Trial · ends 23 Dec 2026" or "Trial ended 23 Dec 2026"; null for a Full account. */
+export function trialSummary(plan: Pick<AccountState, "isTrial" | "trialLastDay" | "trialDaysLeft">) {
+  if (!plan.isTrial) return null;
+  if (!plan.trialLastDay) return "Trial";
+  const day = formatDate(plan.trialLastDay, "DD MMM YYYY");
+  return plan.trialDaysLeft === 0 ? `Trial ended ${day}` : `Trial · ends ${day}`;
+}
 
 /** One quiet row of figures under a page title (instead of a grid of stat cards). */
 export function SummaryStrip({ items }: { items: { label: string; value: React.ReactNode }[] }) {

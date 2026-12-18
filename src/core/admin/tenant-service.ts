@@ -31,7 +31,20 @@ import { recordAdminViewIfDue, recordAuditEvent, recordAuditEventOrLog } from ".
 import { noteJobEnqueued } from "@/core/jobs/runner";
 import { logger } from "@/core/logger";
 import { holdWaitingEInvoices } from "@/modules/einvoicing/outbox/unsent";
-import { resolveAccountState, UNRESTRICTED_ACCOUNT, type AccountState } from "./plans";
+import {
+  ACCOUNT_TYPES,
+  accountTypeOf,
+  DEFAULT_TRIAL_DAYS,
+  isTrialLength,
+  resolveAccountState,
+  TRIAL_LENGTHS,
+  trialEndsAtForLastDay,
+  trialLastDayForLength,
+  UNRESTRICTED_ACCOUNT,
+  type AccountState,
+  type AccountType,
+  type TrialLength,
+} from "./plans";
 
 export function getBusinessStorageBytes(directoryKey: string): number {
   try {
@@ -60,6 +73,22 @@ export function isPlatformEmailLive() {
 }
 export { formatBytes };
 
+const trialDaysSchema = z
+  .number()
+  .int()
+  .refine((days) => isTrialLength(days), `A trial lasts ${TRIAL_LENGTHS.slice(0, -1).join(", ")} or ${TRIAL_LENGTHS.at(-1)} days.`);
+
+/** The user-row columns of an account of `type` (a trial runs `trialDays` from today). The read-only switch stays on. */
+function accountTypeFields(type: AccountType, trialDays: TrialLength | undefined, currentStatus: string | null, now: number) {
+  const readOnly = currentStatus === "read_only";
+  if (type === "full") return { planKey: "custom" as const, trialEndsAt: null, accountStatus: readOnly ? ("read_only" as const) : ("active" as const) };
+  return {
+    planKey: "trial" as const,
+    trialEndsAt: trialEndsAtForLastDay(trialLastDayForLength(trialDays ?? DEFAULT_TRIAL_DAYS, now)),
+    accountStatus: readOnly ? ("read_only" as const) : ("trialing" as const),
+  };
+}
+
 export const createTenantSchema = z
   .object({
     name: z.string().trim().min(2, "Name must be at least 2 characters."),
@@ -72,6 +101,10 @@ export const createTenantSchema = z
     maxUsers: z.coerce.number().int().min(1, "Max sub-users must be at least 1.").default(5),
     /** Omitted or every module = no limit. */
     modules: z.array(z.string()).optional(),
+    /** Full (default) or Trial; either way the limits and modules are the ones above. */
+    accountType: z.enum(ACCOUNT_TYPES).default("full"),
+    /** Trial only: its length in days, today (Asia/Dubai) being day one. Default 15. */
+    trialDays: trialDaysSchema.optional(),
   });
 
 export type CreateTenantInput = z.input<typeof createTenantSchema>;
@@ -607,7 +640,8 @@ export async function createTenantAccount(
   const userId = crypto.randomUUID();
   const now = Date.now();
   const isoNow = new Date().toISOString();
-  // Every account is on Custom (system v15): the limits and modules are the ones given here.
+  // Full or Trial: the limits and modules are the ones given here either way.
+  const type = accountTypeFields(input.accountType, input.trialDays, null, now);
   const requested = input.modules ? moduleKeys.filter((m) => m === "settings" || input.modules!.includes(m)) : [...moduleKeys];
   const allowedJson = requested.length === moduleKeys.length ? null : JSON.stringify(requested);
   const allowed = allowedJson ? parseAllowedModules(allowedJson) : [...moduleKeys];
@@ -620,9 +654,12 @@ export async function createTenantAccount(
           id, name, email, emailVerified, createdAt, updatedAt,
           is_super_admin, status, max_businesses, max_users, is_tenant_admin, created_by_user_id, allowed_modules_json,
           plan_key, trial_ends_at, account_status
-        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?, ?, 1, ?, ?, 'custom', NULL, 'active')
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?, ?, 1, ?, ?, ?, ?, ?)
       `)
-      .run(userId, input.name, input.email, hashedPassword ? 1 : 0, now, now, maxBusinesses, maxUsers, superAdminUserId, allowedJson);
+      .run(
+        userId, input.name, input.email, hashedPassword ? 1 : 0, now, now, maxBusinesses, maxUsers, superAdminUserId, allowedJson,
+        type.planKey, type.trialEndsAt, type.accountStatus,
+      );
 
     if (hashedPassword) {
       sqlite
@@ -651,6 +688,8 @@ export async function createTenantAccount(
         maxUsers,
         modules: allowedJson ? allowed : "all",
         invite: input.sendInvite,
+        type: input.accountType,
+        ...(type.trialEndsAt ? { trialDays: input.trialDays ?? DEFAULT_TRIAL_DAYS, trialEndsAt: type.trialEndsAt } : {}),
       },
     });
   })();
@@ -664,6 +703,8 @@ export async function createTenantAccount(
     email: input.email,
     maxBusinesses,
     maxUsers,
+    accountType: input.accountType,
+    trialEndsAt: type.trialEndsAt,
     status: "active" as const,
     invite,
   };
@@ -1212,6 +1253,68 @@ export function purgeDeletedBusiness(businessId: string, confirmName: string, su
 function wakeAccountJobs(ownerUserId: string) {
   const owned = getSystemDb().select({ id: businesses.id }).from(businesses).where(eq(businesses.ownerUserId, ownerUserId)).all();
   for (const business of owned) noteJobEnqueued(business.id);
+}
+
+export const accountTypeInputSchema = z.object({
+  accountType: z.enum(ACCOUNT_TYPES),
+  /** Trial only: a new length from today (Asia/Dubai), which also extends an ended trial. Default 15. */
+  trialDays: trialDaysSchema.optional(),
+});
+
+function accountTypeSnapshot(row: { planKey: string; trialEndsAt: string | null; accountStatus: string }) {
+  return {
+    type: accountTypeOf(row.planKey),
+    ...(row.planKey === "trial" && row.trialEndsAt ? { trialEndsAt: row.trialEndsAt, trialLastDay: resolveAccountState(row).trialLastDay } : {}),
+    accountStatus: row.accountStatus,
+  };
+}
+
+/**
+ * Makes an account Full or Trial, or sets a trial's length again from today
+ * (which extends it, an ended one included). Full clears the trial's end. An
+ * ended trial turned Full or extended is writable again, unless the platform
+ * admin's read-only switch is on: that stays as it is. Limits, modules and
+ * features are untouched. A platform admin's own account is never a trial.
+ * Recorded as `account.type_changed`, or `account.trial_changed` for a new
+ * length; nothing is written when nothing changes.
+ */
+export function setAccountType(
+  tenantUserId: string,
+  rawInput: z.input<typeof accountTypeInputSchema>,
+  superAdminUserId: string,
+  now: number = Date.now(),
+) {
+  requireActivePlatformAdmin(superAdminUserId, "change an account's type");
+  const input = accountTypeInputSchema.parse(rawInput);
+  const target = getSystemDb().select().from(users).where(eq(users.id, tenantUserId)).get();
+  if (target?.isSuperAdmin) throw new Error("A platform admin's own account can't be a trial.");
+  const tenant = requireAccountOwner(tenantUserId);
+  const fields = accountTypeFields(input.accountType, input.trialDays, tenant.accountStatus, now);
+  const changed = fields.planKey !== tenant.planKey || fields.trialEndsAt !== tenant.trialEndsAt || fields.accountStatus !== tenant.accountStatus;
+  if (!changed) return { changed: false, state: resolveAccountState(tenant, now) };
+
+  const iso = new Date(now).toISOString();
+  const state = getSystemSqlite().transaction(() => {
+    getSystemDb().update(users).set({ ...fields, updatedAt: new Date(now) }).where(eq(users.id, tenantUserId)).run();
+    const after = { ...tenant, ...fields };
+    recordAuditEvent({
+      action: accountTypeOf(tenant.planKey) === input.accountType ? "account.trial_changed" : "account.type_changed",
+      actorUserId: superAdminUserId,
+      actorKind: "platform_admin",
+      targetType: "user",
+      targetId: tenantUserId,
+      at: iso,
+      metadata: {
+        targetEmail: tenant.email,
+        from: accountTypeSnapshot(tenant),
+        to: accountTypeSnapshot(after),
+        ...(fields.planKey === "trial" ? { trialDays: input.trialDays ?? DEFAULT_TRIAL_DAYS } : {}),
+      },
+    });
+    return resolveAccountState(after, now);
+  }).immediate();
+  if (!state.readOnly) wakeAccountJobs(tenantUserId);
+  return { changed: true, state };
 }
 
 /**

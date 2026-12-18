@@ -9,7 +9,7 @@ import ts from "typescript";
 // Verification fixes after the SaaS groundwork: server actions return { error }
 // instead of crashing on a refusal (read-only account), taking access away on
 // a read-only account, suspension reaching archived businesses, cheque
-// clearing under the trial cap, route error codes, the plan's forbidden page,
+// clearing under a document cap, route error codes, the plan's forbidden page,
 // archive/delete on a read-only account, e-invoicing jobs on a read-only account.
 
 // Server actions read the session through next/headers: run them inside a
@@ -215,14 +215,19 @@ test("1c. no server action that returns { error } calls a refusing guard outside
   assert.deepEqual(problems, []);
 });
 
-// ---------------------------------------------------------------- 2. cheque clearing under the trial cap
+// ---------------------------------------------------------------- 2. cheque clearing under a document cap
 
-test("2. clearing a cheque creates a receipt that counts toward the trial cap", async () => {
+test("2. clearing a cheque creates a receipt that counts toward a document cap", async (t) => {
   const seeded = await seedDemoData();
   const owner = { id: seeded.admin.id };
   const business = seeded.business;
   const { sqlite } = DB.getBusinessDb(business.id, owner.id);
-  // No plan can be chosen (system v15): the dormant trial is set straight on the row.
+  // No plan caps documents any more (2026-12-18): the dormant cap is switched on for this test.
+  const trialPlan = Plans.PLANS.trial;
+  trialPlan.documentCapPerType = 50;
+  t.after(() => {
+    trialPlan.documentCapPerType = null;
+  });
   const trialEndsAt = new Date(`${addDaysIso(getBusinessTodayIso(), 11)}T00:00:00.000+04:00`).toISOString();
   getSystemSqlite().prepare(`UPDATE "user" SET plan_key = 'trial', account_status = 'trialing', trial_ends_at = ? WHERE id = ?`).run(trialEndsAt, owner.id);
   const cap = Plans.PLANS.trial.documentCapPerType!;
@@ -244,7 +249,7 @@ test("2. clearing a cheque creates a receipt that counts toward the trial cap", 
 
   pdcs.clearPdc(business.id, owner.id, fiftieth, today);
   assert.equal(count(), cap, "the 50th receipt comes from a cleared cheque");
-  assert.throws(() => pdcs.clearPdc(business.id, owner.id, fiftyFirst, today), /DOCUMENT_LIMIT: The trial includes up to 50 receipts\./);
+  assert.throws(() => pdcs.clearPdc(business.id, owner.id, fiftyFirst, today), /DOCUMENT_LIMIT: This account includes up to 50 receipts\./);
   assert.equal(count(), cap, "nothing half-written");
   const status = sqlite.prepare("SELECT status, receipt_id FROM post_dated_cheques WHERE id = ?").get(fiftyFirst) as { status: string; receipt_id: string | null };
   assert.deepEqual(status, { status: "deposited", receipt_id: null }, "the refused cheque stays deposited");

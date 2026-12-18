@@ -15,6 +15,7 @@ import {
   sendAccountPasswordReset,
   resetTenantPassword,
   setAccountReadOnly,
+  setAccountType,
   toggleTenantSuspension,
   updateAccountFeatures,
   updateAccountOwner,
@@ -104,13 +105,29 @@ export async function toggleBusinessSuspensionAction(
   }
 }
 
-export async function setAccountReadOnlyAction(tenantUserId: string, readOnly: boolean): Promise<ActionResult<{ readOnly: boolean }>> {
+export async function setAccountTypeAction(
+  tenantUserId: string,
+  input: { accountType: "full" | "trial"; trialDays?: number },
+): Promise<ActionResult<{ readOnly: boolean }>> {
+  try {
+    const superAdmin = await requireSuperAdminForAction();
+    const { state } = setAccountType(tenantUserId, input, superAdmin.id);
+    revalidatePath("/admin");
+    revalidatePath(`/admin/tenants/${tenantUserId}`);
+    return { readOnly: state.readOnly };
+  } catch (err) {
+    if (err instanceof z.ZodError) return zodActionError(err);
+    return { error: actionErrorMessage(err, "Could not change the account type.") };
+  }
+}
+
+export async function setAccountReadOnlyAction(tenantUserId: string, readOnly: boolean): Promise<ActionResult<{ readOnly: boolean; trialEnded: boolean }>> {
   try {
     const superAdmin = await requireSuperAdminForAction();
     const state = setAccountReadOnly(tenantUserId, readOnly, superAdmin.id);
     revalidatePath("/admin");
     revalidatePath(`/admin/tenants/${tenantUserId}`);
-    return { readOnly: state.readOnly };
+    return { readOnly: state.readOnly, trialEnded: state.readOnlyReason === "trial_ended" };
   } catch (err) {
     return { error: actionErrorMessage(err, "Could not change the account.") };
   }

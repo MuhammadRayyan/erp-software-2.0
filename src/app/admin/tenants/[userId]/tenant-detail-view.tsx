@@ -13,15 +13,26 @@ import { EmptyState } from "@/components/empty-state";
 import { ListTableCard } from "@/components/ui/data-table";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { formatDate } from "@/core/format";
+import {
+  ACCOUNT_TYPE_LABELS,
+  ACCOUNT_TYPES,
+  DEFAULT_TRIAL_DAYS,
+  trialLastDayForLength,
+  type AccountType,
+  type TrialLength,
+} from "@/core/admin/plans";
 import { getModuleDefinition, moduleKeys, type ModuleKey } from "@/core/permissions/module-access";
 import { ACCOUNT_FEATURES, type AccountFeatureDefinition, type AccountFeatureKey } from "@/core/permissions/account-features";
 import type { AdminBusinessSummaryRow, TenantDetails } from "@/core/admin/tenant-service";
 import { AccountActionsMenu } from "../../account-actions";
-import { AccountStatusBadge, AdminSection, ChecklistCard, ModuleChecklist, accountStatusOf } from "../../admin-ui";
+import { AccountStatusBadge, AdminSection, ChecklistCard, ModuleChecklist, TRIAL_LENGTH_OPTIONS, accountStatusOf } from "../../admin-ui";
 import { BusinessesTable } from "../../businesses-table";
 import { SettingsTabs } from "@/components/settings-tabs";
-import { updateAccountFeaturesAction, updateTenantModulesAction, updateTenantQuotasAction } from "../../actions";
+import { setAccountTypeAction, updateAccountFeaturesAction, updateTenantModulesAction, updateTenantQuotasAction } from "../../actions";
+
+const TYPE_OPTIONS = ACCOUNT_TYPES.map((type) => ({ value: type, label: ACCOUNT_TYPE_LABELS[type] }));
 
 /** Asked before e-invoicing is switched off for an account's modules. */
 function EinvoicingOffDialog({ open, onOpenChange, pending, onConfirm }: { open: boolean; onOpenChange: (open: boolean) => void; pending: boolean; onConfirm: () => Promise<unknown> }) {
@@ -38,6 +49,70 @@ function EinvoicingOffDialog({ open, onOpenChange, pending, onConfirm }: { open:
         await onConfirm();
       }}
     />
+  );
+}
+
+/**
+ * Full or Trial. Picking a trial length sets the trial again from today, which
+ * also extends an ended one; until one is picked an existing trial keeps its end.
+ */
+function AccountTypeSection({ details }: { details: TenantDetails }) {
+  const router = useRouter();
+  const plan = details.user.plan;
+  const currentType: AccountType = plan.isTrial ? "trial" : "full";
+  const [type, setType] = useState<AccountType>(currentType);
+  // null: an existing trial keeps its end.
+  const [days, setDays] = useState<TrialLength | null>(plan.isTrial ? null : DEFAULT_TRIAL_DAYS);
+  const [pending, setPending] = useState(false);
+  const isTrial = type === "trial";
+  const keepsEnd = isTrial && currentType === "trial" && days === null;
+  const dirty = type !== currentType || (isTrial && days !== null);
+  const currentEnd = plan.trialLastDay
+    ? `${plan.trialDaysLeft === 0 ? "Ended" : "Ends"} ${formatDate(plan.trialLastDay, "DD MMM YYYY")}`
+    : "";
+  const hint = !isTrial
+    ? undefined
+    : keepsEnd
+      ? plan.trialDaysLeft ? `${plan.trialDaysLeft} ${plan.trialDaysLeft === 1 ? "day" : "days"} left` : undefined
+      : `Ends ${formatDate(trialLastDayForLength(days ?? DEFAULT_TRIAL_DAYS), "DD MMM YYYY")}`;
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setPending(true);
+    const result = await setAccountTypeAction(details.user.id, { accountType: type, trialDays: isTrial ? days ?? DEFAULT_TRIAL_DAYS : undefined });
+    setPending(false);
+    if (result.error) return toast.error(result.error);
+    if (result.readOnly) toast.warning("Saved. The account stays read-only until it is made active in Actions.");
+    else toast.success("Account type saved");
+    router.refresh();
+  }
+
+  return (
+    <AdminSection title="Account type">
+      <form onSubmit={save} className="grid items-start gap-4 sm:grid-cols-[1fr_1fr_auto]">
+        <FormField label="Account type" htmlFor="account-type">
+          <Select id="account-type" ariaLabel="Account type" value={type} onValueChange={(v) => setType(v as AccountType)} options={TYPE_OPTIONS} />
+        </FormField>
+        {isTrial ? (
+          <FormField label="Trial length" htmlFor="trial-length" hint={hint}>
+            <Select
+              id="trial-length"
+              ariaLabel="Trial length"
+              value={days === null ? "" : String(days)}
+              onValueChange={(v) => setDays(v ? (Number(v) as TrialLength) : null)}
+              // An existing trial shows its end until a new length is picked.
+              options={currentType === "trial" ? [{ value: "", label: currentEnd }, ...TRIAL_LENGTH_OPTIONS] : TRIAL_LENGTH_OPTIONS}
+              allowClear={false}
+            />
+          </FormField>
+        ) : (
+          <div className="hidden sm:block" />
+        )}
+        <Button type="submit" className="sm:mt-[22px]" disabled={!dirty} loading={pending}>
+          Save
+        </Button>
+      </form>
+    </AdminSection>
   );
 }
 
@@ -275,6 +350,7 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
           <>
             <AccountStatusBadge status={accountStatusOf(user)} />
             {platformAdmin && <Badge tone="info">Platform admin</Badge>}
+            {user.plan.isTrial && <Badge tone="neutral">Trial</Badge>}
           </>
         }
         meta={
@@ -306,7 +382,11 @@ export function TenantDetailView({ details, businessRows }: { details: TenantDet
             content: platformAdmin ? (
               <NoLimitsSection title="Limits" />
             ) : (
-              <LimitsSection key={`${user.maxBusinesses}-${user.maxUsers}`} details={details} />
+              <div className="space-y-5">
+                {/* Keyed so a saved type or trial end shows the new values. */}
+                <AccountTypeSection key={`${user.plan.planKey}-${user.plan.trialEndsAt}`} details={details} />
+                <LimitsSection key={`${user.maxBusinesses}-${user.maxUsers}`} details={details} />
+              </div>
             ),
           },
           {

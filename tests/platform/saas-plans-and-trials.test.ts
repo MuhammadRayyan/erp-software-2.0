@@ -7,9 +7,10 @@ import Database from "better-sqlite3";
 import ts from "typescript";
 
 // SaaS groundwork (system v12): plans, trials, read-only accounts, document
-// caps and the TRIAL watermark. Since system v15 every account is on Custom and
-// no plan can be chosen; the trial machinery stays dormant, so these tests put
-// an account on a trial straight on its row. Runs on the isolated data
+// caps and the TRIAL watermark. Since 2026-12-18 an account is Full or Trial
+// (tests/platform/trial-accounts.test.ts covers choosing it); these tests put
+// an account on a trial straight on its row. No plan caps documents any more:
+// the cap tests switch a cap on for the duration. Runs on the isolated data
 // directory from scripts/test-isolation.mjs.
 const { getSystemDb, getSystemSqlite } = await import("../../src/core/db/system");
 const { authAccounts, users } = await import("../../src/core/db/system-schema");
@@ -192,8 +193,9 @@ test("trial end: before, at and after the exact instant; the business day is Asi
   assert.equal(at("2026-12-12T21:00:00.000Z").readOnly, true);
   assert.equal(at("2026-12-10T08:00:00.000Z").trialDaysLeft, 3);
   assert.equal(Plans.accountReadOnlyMessage(exactly), "This account is read-only. Your trial ended on 12 Dec 2026.");
-  assert.equal(Plans.accountBannerText(exactly), "Read-only · Trial ended 12 Dec 2026");
-  assert.equal(Plans.accountBannerText(at("2026-12-03T00:00:00.000Z")), "Trial · 10 days left");
+  assert.equal(Plans.accountBannerText(exactly), "Trial ended 12 Dec 2026 · read-only");
+  assert.equal(Plans.accountBannerText(at("2026-12-03T00:00:00.000Z")), "Trial account · ends 12 Dec 2026 · 10 days left");
+  assert.equal(Plans.accountBannerText(justBefore), "Trial account · ends 12 Dec 2026 · Last day");
 
   // Manual read-only wins over a running trial and over Custom.
   assert.equal(Plans.resolveAccountState({ ...fields, accountStatus: "read_only" }, Date.parse("2026-12-01T00:00:00Z")).readOnlyReason, "read_only");
@@ -354,7 +356,19 @@ test("audit events for the read-only switch", () => {
 
 // ------------------------------------------------------------------ document caps
 
-test("trial document caps: 49 → 50 allowed, 51 refused, per type; deleting a draft frees one, voiding does not", () => {
+/** Switches the (dormant) document cap on for the trial plan while `run` runs. */
+function withTrialCap(cap: number, run: () => void) {
+  const plan = Plans.PLANS.trial;
+  const before = plan.documentCapPerType;
+  plan.documentCapPerType = cap;
+  try {
+    run();
+  } finally {
+    plan.documentCapPerType = before;
+  }
+}
+
+test("document caps (dormant groundwork): 49 → 50 allowed, 51 refused, per type; deleting a draft frees one, voiding does not", () => withTrialCap(50, () => {
   putOnTrial(dubaiDayOffset(10));
   const cap = Plans.PLANS.trial.documentCapPerType!;
   assert.equal(cap, 50);
@@ -371,7 +385,7 @@ test("trial document caps: 49 → 50 allowed, 51 refused, per type; deleting a d
     const fiftieth = create();
     assert.ok(fiftieth, `${table}: the 50th is allowed`);
     assert.equal(count(table), 50);
-    assert.throws(create, new RegExp(`DOCUMENT_LIMIT: The trial includes up to 50 ${Caps.CAPPED_DOCUMENT_TABLES[table as keyof typeof Caps.CAPPED_DOCUMENT_TABLES]}\\.`), `${table}: the 51st is refused`);
+    assert.throws(create, new RegExp(`DOCUMENT_LIMIT: This account includes up to 50 ${Caps.CAPPED_DOCUMENT_TABLES[table as keyof typeof Caps.CAPPED_DOCUMENT_TABLES]}\\.`), `${table}: the 51st is refused`);
     assert.equal(count(table), 50, `${table}: nothing half-written`);
   }
   // Another type is not affected by a full one.
@@ -400,6 +414,17 @@ test("trial document caps: 49 → 50 allowed, 51 refused, per type; deleting a d
   assert.ok(newBankTransaction(), "51st bank transaction on Custom");
   assert.ok(Caps.isCappedDocumentTable("receipts"));
   assert.throws(() => Caps.assertDocumentCapacity(businessId, sqlite, "customers"), /Unknown document type/);
+}));
+
+test("a trial has no document cap", () => {
+  putOnTrial(dubaiDayOffset(10));
+  assert.equal(Plans.PLANS.trial.documentCapPerType, null);
+  assert.equal(AccountState.accountStateForBusiness(businessId).documentCap, null);
+  for (const plan of Object.values(Plans.PLANS)) assert.equal(plan.documentCapPerType, null, `${plan.key}: no cap`);
+  const count = () => (sqlite.prepare("SELECT COUNT(*) AS n FROM sales_invoices").get() as { n: number }).n;
+  while (count() < 51) newInvoice();
+  assert.ok(newInvoice(), "past 51 invoices on a trial");
+  assert.ok(newQuote() && newBankTransaction() && newBill(), "other types too");
 });
 
 test("every insert into a capped document table checks the cap first (source scan)", () => {
@@ -563,7 +588,7 @@ test("trial PDFs render through the real pipeline (React-PDF and the template pr
 
 test("business shell banner text: trial days left, read-only, nothing for active accounts", () => {
   putOnTrial(dubaiDayOffset(8));
-  assert.equal(Plans.accountBannerText(P.getBusinessAccess(businessId, owner)!.account), "Trial · 9 days left");
+  assert.match(Plans.accountBannerText(P.getBusinessAccess(businessId, owner)!.account) ?? "", /^Trial account · ends \d{2} \w{3} \d{4} · 9 days left$/);
   T.setAccountReadOnly(owner, true, platformAdmin);
   assert.equal(Plans.accountBannerText(P.getBusinessAccess(businessId, owner)!.account), "Read-only");
   T.setAccountReadOnly(owner, false, platformAdmin);
