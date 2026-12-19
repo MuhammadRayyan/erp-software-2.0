@@ -99,6 +99,12 @@ test("v83: receipts and supplier payments let go of their pro formas; ledger, ag
   assert.equal(BUSINESS_BASELINE_VERSION, 83);
 
   assert.deepEqual(tagged(), [], "no receipt or payment names a pro forma");
+  // Every dropped link is kept in data_migration_log.
+  const logged = sqlite.prepare("SELECT entity_type AS type, field, dropped_value AS proforma FROM data_migration_log WHERE migration_version = 83").all() as { type: string; field: string; proforma: string }[];
+  assert.ok(logged.length > 0 && logged.every((row) => row.proforma), "each cleared link is logged with its pro forma");
+  assert.ok(logged.some((row) => row.type === "receipt" && row.field === "sales_proforma_id"));
+  assert.ok(logged.some((row) => row.type === "supplier_payment" && row.field === "purchase_proforma_id"));
+  const loggedCount = logged.length;
   assert.deepEqual(payments(), paymentsBefore, "nothing else about them changed");
   assert.deepEqual(snapshot(), before, "trial balance, AR/AP ageing, invoices, credit notes, allocations, journals and pro formas unchanged");
   assert.ok((sqlite.prepare("SELECT id FROM receipts WHERE id = ?").get(untouched)), "an untagged receipt is still there");
@@ -114,4 +120,5 @@ test("v83: receipts and supplier payments let go of their pro formas; ledger, ag
   const again = { ...snapshot(), ...payments() };
   migrateProformasUnlinkedFromPayments(sqlite);
   assert.deepEqual({ ...snapshot(), ...payments() }, again);
+  assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM data_migration_log WHERE migration_version = 83").get() as { n: number }).n, loggedCount, "and logs nothing more");
 });

@@ -475,11 +475,24 @@ export function migrateAttachmentsToRevisionFamilies(sqlite: Database.Database) 
  * one let go of it; they stay as they are otherwise (amount, allocations,
  * postings), so no ledger figure changes. The columns stay, unused. Receipts
  * and supplier payments only: no invoice or credit note row is touched, so the
- * e-invoice locks do not apply. Runs again harmlessly.
+ * e-invoice locks do not apply. Each dropped link is logged in
+ * data_migration_log. Runs again harmlessly.
  */
 export function migrateProformasUnlinkedFromPayments(sqlite: Database.Database) {
-  sqlite.prepare("UPDATE receipts SET sales_proforma_id = NULL WHERE sales_proforma_id IS NOT NULL").run();
-  sqlite.prepare("UPDATE supplier_payments SET purchase_proforma_id = NULL WHERE purchase_proforma_id IS NOT NULL").run();
+  const now = new Date().toISOString();
+  // Each dropped link is kept in data_migration_log, as earlier data fixes do.
+  const log = sqlite.prepare(`
+    INSERT INTO data_migration_log (migration_version, entity_type, entity_id, field, kept_value, dropped_value, note, created_at)
+    VALUES (83, ?, ?, ?, NULL, ?, 'Pro formas are linked to nothing (owner rule 2026-12-19)', ?)
+  `);
+  for (const [table, column, entityType] of [
+    ["receipts", "sales_proforma_id", "receipt"],
+    ["supplier_payments", "purchase_proforma_id", "supplier_payment"],
+  ] as const) {
+    const rows = sqlite.prepare(`SELECT id, ${column} AS proforma FROM ${table} WHERE ${column} IS NOT NULL`).all() as { id: string; proforma: string }[];
+    for (const row of rows) log.run(entityType, row.id, column, row.proforma, now);
+    sqlite.prepare(`UPDATE ${table} SET ${column} = NULL WHERE ${column} IS NOT NULL`).run();
+  }
 }
 
 /** Seeded accounts whose names carried a number code before v82: [id, old name, new name]. */

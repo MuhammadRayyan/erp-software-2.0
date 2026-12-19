@@ -4,16 +4,12 @@ import * as React from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-/** Arrow clicks close together are saved once, when they stop. */
-const STEP_COMMIT_DELAY_MS = 400;
-
 /**
  * A whole number picked by dragging (spacing, sizes): a native range input
  * with up/down arrows (one step each) and its value beside it ("24 pt").
  * `onValueChange` follows the thumb and the arrows (a live preview);
  * `onValueCommit` fires once when the thumb is let go (pointer up, key up,
- * leaving it) or shortly after the last arrow click, with the final value,
- * when it changed. A new `value` from outside replaces what is shown.
+ * leaving it) and on each arrow click, with the value, when it changed. A new `value` from outside replaces what is shown.
  */
 export function Slider({
   value,
@@ -58,17 +54,12 @@ export function Slider({
     onValueCommit?.(next);
   };
   const commit = () => commitValue(draft);
-  const stepTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  React.useEffect(() => () => {
-    if (stepTimer.current) clearTimeout(stepTimer.current);
-  }, []);
   const stepBy = (direction: 1 | -1) => {
     const next = Math.min(max, Math.max(min, draft + direction * step));
     if (next === draft) return;
     setDraft(next);
     onValueChange?.(next);
-    if (stepTimer.current) clearTimeout(stepTimer.current);
-    stepTimer.current = setTimeout(() => commitValue(next), STEP_COMMIT_DELAY_MS);
+    commitValue(next);
   };
   const text = unit ? `${draft} ${unit}` : String(draft);
   const label = ariaLabel ?? "Value";
@@ -98,6 +89,7 @@ export function Slider({
         <button
           type="button"
           disabled={disabled || draft >= max}
+          tabIndex={-1}
           onClick={() => stepBy(1)}
           aria-label={`Increase ${label}`}
           className="flex h-3.5 w-5 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
@@ -107,6 +99,7 @@ export function Slider({
         <button
           type="button"
           disabled={disabled || draft <= min}
+          tabIndex={-1}
           onClick={() => stepBy(-1)}
           aria-label={`Decrease ${label}`}
           className="flex h-3.5 w-5 items-center justify-center border-t border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"

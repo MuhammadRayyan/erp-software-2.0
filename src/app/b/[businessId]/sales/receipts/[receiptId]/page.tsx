@@ -44,7 +44,6 @@ export default async function ReceiptViewPage({
   const canViewBanking = hasActionPermission(businessId, user.id, "banking", "view");
   const journals = canViewAccounting ? record.journals : [];
   const primaryJournal = journals.find((j) => j.source_type === "receipt") ?? journals[0];
-  // The pro forma this was paid against, if any: shown for reference only.
 
   const cheque = findChequeForSettlement(businessId, user.id, "receipt", receiptId);
   const flowSteps: FlowStep[] = [

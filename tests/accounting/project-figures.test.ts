@@ -198,9 +198,13 @@ test("deleting a project used only on a sales order or a pro forma gives the fri
   so.saveSalesOrder(b, u, { customerId, projectId: orderProject, date: "2034-06-01", lines: [line] } as never, "draft");
   assert.throws(() => projects.deleteProject(b, u, orderProject), /Cannot delete this project because it has related documents or activity\./);
 
+  // A pro forma names a project only as a label: the project can still be deleted, and the pro forma lets go of it.
   const proformaProject = newProject("Pro forma only", customerId);
-  spf.saveSalesProforma(b, u, { customerId, date: "2034-06-01", lines: [{ ...line, projectId: proformaProject }] } as never, "draft");
-  assert.throws(() => projects.deleteProject(b, u, proformaProject), /Cannot delete this project because it has related documents or activity\./);
+  const proformaId = spf.saveSalesProforma(b, u, { customerId, projectId: proformaProject, date: "2034-06-01", lines: [{ ...line, projectId: proformaProject }] } as never, "draft") as unknown as string;
+  projects.deleteProject(b, u, proformaProject);
+  assert.equal(sqlite.prepare("SELECT 1 FROM projects WHERE id = ?").get(proformaProject), undefined);
+  assert.deepEqual(sqlite.prepare("SELECT project_id FROM sales_proformas WHERE id = ?").get(proformaId), { project_id: null });
+  assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM sales_proforma_lines WHERE proforma_id = ? AND project_id IS NOT NULL").get(proformaId) as { n: number }).n, 0);
 
   const unused = newProject("Unused", customerId);
   projects.deleteProject(b, u, unused);
@@ -213,8 +217,8 @@ test("the delete guard covers every table that refers to a project", () => {
     .filter(({ name }) => (sqlite.prepare(`PRAGMA foreign_key_list("${name}")`).all() as { table: string }[]).some((fk) => fk.table === "projects"))
     .map(({ name }) => name)
     .filter((name) => name !== "project_customers");
-  const guarded = new Set<string>(projects.PROJECT_REFERENCE_TABLES);
-  assert.deepEqual(referencing.filter((name) => !guarded.has(name)), [], "every referencing table is checked before delete");
+  const guarded = new Set<string>([...projects.PROJECT_REFERENCE_TABLES, ...projects.PROJECT_LABEL_TABLES]);
+  assert.deepEqual(referencing.filter((name) => !guarded.has(name)), [], "every referencing table is checked (or cleared) before delete");
   for (const table of guarded) assert.ok(referencing.includes(table), `${table} refers to projects`);
 });
 
