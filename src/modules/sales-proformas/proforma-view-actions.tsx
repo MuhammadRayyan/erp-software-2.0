@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { ReceiptText, Send } from "lucide-react";
+import { Send } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
@@ -18,7 +18,7 @@ import {
 import type { SalesProformaStatus } from "./proforma-service";
 
 export function SalesProformaViewActions({
-  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, linkedInvoice, invoicing,
+  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, invoicing,
 }: {
   businessId: string;
   proformaId: string;
@@ -26,7 +26,6 @@ export function SalesProformaViewActions({
   documentStatus: SalesProformaStatus;
   emailDefaults: DocumentEmailDefaults;
   autoOpenEmail?: boolean;
-  linkedInvoice?: { id: string; number: string };
   invoicing: {
     noun: string;
     currencyCode: string;
@@ -89,7 +88,6 @@ export function SalesProformaViewActions({
           successMessage="Sales invoice created"
         />
       ) : undefined}
-      linked={linkedInvoice ? { href: `${b}/sales/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.number}`, icon: ReceiptText } : undefined}
     />
   );
 }

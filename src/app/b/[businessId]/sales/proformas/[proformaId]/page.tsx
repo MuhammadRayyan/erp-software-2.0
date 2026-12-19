@@ -78,7 +78,6 @@ export default async function SalesProformaViewPage({
           documentStatus={proforma.documentStatus}
           emailDefaults={emailDefaults}
           autoOpenEmail={composeEmail === "1"}
-          linkedInvoice={links.invoice ? { id: links.invoice.id, number: links.invoice.number } : undefined}
           invoicing={{
             noun: basis.noun,
             currencyCode: currency,

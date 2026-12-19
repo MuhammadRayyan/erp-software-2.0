@@ -93,9 +93,8 @@ export function PurchaseQuoteViewActions({
         success: "New purchase quote revision created",
       } : undefined}
       makeCurrent={status === "superseded" && canEdit && canApprove ? () => makePurchaseQuoteRevisionCurrentAction(businessId, quoteId) : undefined}
-      linked={linkedOrder ? { href: `${b}/purchases/orders/${linkedOrder.id}`, label: `Order: ${linkedOrder.order_number}`, icon: ShoppingCart } : undefined}
       // Also an accepted quote that has no order yet (accepted by hand).
-      convert={(status === "sent" || (status === "accepted" && !hasOrders)) && canCreate ? {
+      convert={(status === "sent" || (status === "accepted" && !hasOrders)) && !linkedOrder && canCreate ? {
         label: "Convert to order",
         run: async () => {
           const result = await convertPurchaseQuoteToOrderAction(businessId, quoteId);

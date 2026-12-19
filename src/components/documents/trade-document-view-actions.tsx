@@ -3,7 +3,6 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { GitBranch, RefreshCw, RotateCcw } from "lucide-react";
-import Link from "@/components/ui/link";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DocumentViewActions } from "@/components/document-view-actions";
@@ -49,7 +48,7 @@ export function deleteAction(status: string, noun: string, run: () => Promise<Re
  * the toast, refreshes other tabs and navigates.
  *
  * Primary buttons, left to right: issue, new revision, make current,
- * `extraButtons` (ship / receive goods), then the linked document or convert.
+ * `extraButtons` (ship / receive goods), then convert.
  */
 export function TradeDocumentViewActions({
   businessId,
@@ -71,7 +70,6 @@ export function TradeDocumentViewActions({
   revise,
   makeCurrent,
   extraButtons,
-  linked,
   convert,
 }: {
   businessId: string;
@@ -101,7 +99,6 @@ export function TradeDocumentViewActions({
   makeCurrent?: () => Promise<Result>;
   extraButtons?: ReactNode;
   /** A document already made from this one (shown instead of `convert`). */
-  linked?: { href: string; label: string; icon: Icon };
   /** Converts and resolves to the page to open (or just opens a prefilled form). */
   convert?: { label: string; run: () => Promise<Result & { href?: string }>; success?: string };
 }) {
@@ -149,9 +146,8 @@ export function TradeDocumentViewActions({
         }
       : undefined;
 
-  const hasExtraPrimary = Boolean(issue || revise || makeCurrent || extraButtons || linked || convert);
+  const hasExtraPrimary = Boolean(issue || revise || makeCurrent || extraButtons || convert);
   const IssueIcon = issue?.icon;
-  const LinkedIcon = linked?.icon;
 
   return (
     <>
@@ -226,13 +222,7 @@ export function TradeDocumentViewActions({
               )}
               {makeCurrent && <MakeRevisionCurrentButton documentNumber={documentNumber} action={makeCurrent} />}
               {extraButtons}
-              {linked && LinkedIcon ? (
-                <Button asChild variant="secondary" className="gap-1.5 text-primary hover:bg-primary/5">
-                  <Link href={linked.href}>
-                    <LinkedIcon className="size-4 text-primary" /> {linked.label}
-                  </Link>
-                </Button>
-              ) : convert ? (
+              {convert ? (
                 <Button
                   press
                   permission="create"

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { ReceiptText, Send } from "lucide-react";
+import { Send } from "lucide-react";
 import { useActionPermission } from "@/components/permissions-provider";
 import { deleteAction, TradeDocumentViewActions } from "@/components/documents/trade-document-view-actions";
 import type { DocumentEmailDefaults } from "@/modules/email/email-compose-dialog";
@@ -18,7 +18,7 @@ import {
 import type { PurchaseProformaStatus } from "./proforma-service";
 
 export function PurchaseProformaViewActions({
-  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, linkedInvoice, invoicing,
+  businessId, proformaId, proformaNumber, documentStatus, emailDefaults, autoOpenEmail, invoicing,
 }: {
   businessId: string;
   proformaId: string;
@@ -26,7 +26,6 @@ export function PurchaseProformaViewActions({
   documentStatus: PurchaseProformaStatus;
   emailDefaults: DocumentEmailDefaults;
   autoOpenEmail?: boolean;
-  linkedInvoice?: { id: string; number: string };
   invoicing: {
     noun: string;
     currencyCode: string;
@@ -39,7 +38,6 @@ export function PurchaseProformaViewActions({
   const canCreate = useActionPermission("create");
   const canApprove = useActionPermission("approve");
   const status = documentStatus;
-  const b = `/b/${businessId}`;
   const preview = useCallback(
     (choice: Parameters<typeof previewPurchaseProformaInvoiceAction>[2]) => previewPurchaseProformaInvoiceAction(businessId, proformaId, choice),
     [businessId, proformaId],
@@ -89,7 +87,6 @@ export function PurchaseProformaViewActions({
           submitLabel="Continue"
         />
       ) : undefined}
-      linked={linkedInvoice ? { href: `${b}/purchases/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.number}`, icon: ReceiptText } : undefined}
     />
   );
 }

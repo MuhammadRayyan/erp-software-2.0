@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { FileClock, PackagePlus, ReceiptText, Send } from "lucide-react";
+import { FileClock, PackagePlus, Send } from "lucide-react";
 import Link from "@/components/ui/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
@@ -24,14 +24,13 @@ import { ConvertOrderDialog } from "@/components/documents/convert-order-dialog"
 import type { AmountBreakdown } from "@/modules/documents/engine/order-invoicing-math";
 
 export function PurchaseOrderViewActions({
-  businessId, orderId, orderNumber, status, closedByHand, inventoryEnabled, hasReceivableItems, emailDefaults, linkedInvoice, invoicing,
+  businessId, orderId, orderNumber, status, closedByHand, inventoryEnabled, hasReceivableItems, emailDefaults, invoicing,
 }: {
   businessId: string; orderId: string; orderNumber: string; status: PurchaseOrderStatus;
   /** Closed by hand, not by its bills covering it: it can be reopened, or cancelled while nothing is made from it. */
   closedByHand: boolean;
   inventoryEnabled: boolean; hasReceivableItems: boolean; emailDefaults: DocumentEmailDefaults;
   /** Shown when the order has exactly one bill; with more, the flow strip lists them. */
-  linkedInvoice?: { id: string; invoice_number: string };
   invoicing: {
     currencyCode: string;
     minorUnit: number;
@@ -125,7 +124,6 @@ export function PurchaseOrderViewActions({
           {billable && <ConvertOrderDialog currencyCode={invoicing.currencyCode} minorUnit={invoicing.minorUnit} amountsIncludeTax={invoicing.amountsIncludeTax} amounts={invoicing.amounts} preview={previewBill} create={openBill} submitLabel="Continue" />}
         </>
       ) : undefined}
-      linked={linkedInvoice ? { href: `${b}/purchases/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.invoice_number}`, icon: ReceiptText } : undefined}
     />
   );
 }

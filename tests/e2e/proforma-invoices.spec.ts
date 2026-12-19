@@ -118,8 +118,11 @@ test.describe("Pro forma invoices", () => {
     await openDetails(page);
     await expect(page.locator('section[aria-label="Pro forma invoices"]')).toBeVisible();
     await page.goto(proformaUrl);
-    await expect(page.getByRole("link", { name: /^Invoice: / })).toBeVisible();
+    // The invoice is named on the Details tab only, not as a button beside Edit.
+    await expect(page.getByRole("link", { name: /^Invoice: / })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Copy to invoice" })).toBeVisible();
+    await openDetails(page);
+    await expect(page.locator('a[href*="/sales/invoices/"]').first()).toBeVisible();
   });
 
   test("purchases: a supplier's pro forma on a PO, then copied to their purchase invoice", async ({ page }) => {
@@ -167,7 +170,9 @@ test.describe("Pro forma invoices", () => {
     await openDetails(page);
     await expect(page.locator('section[aria-label="Supplier pro formas"]')).toBeVisible();
     await page.goto(proformaUrl);
-    await expect(page.getByRole("link", { name: /^Invoice: / })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Invoice: / })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Copy to purchase invoice" })).toBeVisible();
+    await openDetails(page);
+    await expect(page.locator('a[href*="/purchases/invoices/"]').first()).toBeVisible();
   });
 });

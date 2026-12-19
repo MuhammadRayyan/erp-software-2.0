@@ -131,7 +131,6 @@ export default async function OrderViewPage({ params, searchParams }: { params: 
           inventoryEnabled={access.modules.includes("inventory")}
           hasDeliverableItems={lines.some((line) => Boolean(line.itemId) && line.remainingMicros > 0)}
           emailDefaults={emailDefaults}
-          linkedInvoice={record.relatedInvoices.length === 1 ? { id: record.relatedInvoices[0].id, invoice_number: record.relatedInvoices[0].invoice_number } : undefined}
           invoicing={{ currencyCode: currency, minorUnit: record.currencyMinorUnit, amountsIncludeTax: Boolean(order.amountsIncludeTax), amounts: invoicing.amounts, hasInvoices: record.relatedInvoices.some((invoice) => invoice.payment_status !== "credited") }}
         />
       </PageHeader>

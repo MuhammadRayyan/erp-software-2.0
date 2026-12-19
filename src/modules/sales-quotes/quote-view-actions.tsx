@@ -101,13 +101,8 @@ export function SalesQuoteViewActions({
         success: "New quote revision created",
       } : undefined}
       makeCurrent={status === "superseded" && canEdit && canApprove ? () => makeSalesQuoteRevisionCurrentAction(businessId, quoteId) : undefined}
-      linked={
-        linkedOrder ? { href: `${b}/sales/orders/${linkedOrder.id}`, label: `Order: ${linkedOrder.order_number}`, icon: ShoppingCart }
-        : linkedInvoice ? { href: `${b}/sales/invoices/${linkedInvoice.id}`, label: `Invoice: ${linkedInvoice.invoice_number}`, icon: ReceiptText }
-        : undefined
-      }
       // Also an accepted quote that nothing was made from yet (accepted by hand).
-      convert={(status === "sent" || (status === "accepted" && !hasOrders && !linkedInvoice)) && canCreate ? {
+      convert={(status === "sent" || (status === "accepted" && !hasOrders && !linkedInvoice)) && !linkedOrder && !linkedInvoice && canCreate ? {
         label: "Convert to order",
         run: async () => {
           const result = await convertSalesQuoteToOrderAction(businessId, quoteId);
