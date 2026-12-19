@@ -1,14 +1,19 @@
 "use client";
 
 import * as React from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/cn";
+
+/** Arrow clicks close together are saved once, when they stop. */
+const STEP_COMMIT_DELAY_MS = 400;
 
 /**
  * A whole number picked by dragging (spacing, sizes): a native range input
- * with its value beside it ("24 pt"). `onValueChange` follows the thumb (a
- * live preview); `onValueCommit` fires once when it is let go (pointer up,
- * key up, leaving it) with the final value, when it changed. A new `value`
- * from outside replaces what is shown.
+ * with up/down arrows (one step each) and its value beside it ("24 pt").
+ * `onValueChange` follows the thumb and the arrows (a live preview);
+ * `onValueCommit` fires once when the thumb is let go (pointer up, key up,
+ * leaving it) or shortly after the last arrow click, with the final value,
+ * when it changed. A new `value` from outside replaces what is shown.
  */
 export function Slider({
   value,
@@ -47,14 +52,28 @@ export function Slider({
   React.useEffect(() => {
     committed.current = value;
   }, [value]);
-  const commit = () => {
-    if (draft === committed.current) return;
-    committed.current = draft;
-    onValueCommit?.(draft);
+  const commitValue = (next: number) => {
+    if (next === committed.current) return;
+    committed.current = next;
+    onValueCommit?.(next);
+  };
+  const commit = () => commitValue(draft);
+  const stepTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => {
+    if (stepTimer.current) clearTimeout(stepTimer.current);
+  }, []);
+  const stepBy = (direction: 1 | -1) => {
+    const next = Math.min(max, Math.max(min, draft + direction * step));
+    if (next === draft) return;
+    setDraft(next);
+    onValueChange?.(next);
+    if (stepTimer.current) clearTimeout(stepTimer.current);
+    stepTimer.current = setTimeout(() => commitValue(next), STEP_COMMIT_DELAY_MS);
   };
   const text = unit ? `${draft} ${unit}` : String(draft);
+  const label = ariaLabel ?? "Value";
   return (
-    <div className={cn("flex items-center gap-3", className)}>
+    <div className={cn("flex items-center gap-2", className)}>
       <input
         id={id}
         type="range"
@@ -75,6 +94,26 @@ export function Slider({
         onBlur={commit}
         className="h-5 min-w-0 flex-1 cursor-pointer rounded-full accent-primary outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-50"
       />
+      <div className="flex shrink-0 flex-col overflow-hidden rounded-sm border border-border">
+        <button
+          type="button"
+          disabled={disabled || draft >= max}
+          onClick={() => stepBy(1)}
+          aria-label={`Increase ${label}`}
+          className="flex h-3.5 w-5 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+        >
+          <ChevronUp className="size-3" aria-hidden />
+        </button>
+        <button
+          type="button"
+          disabled={disabled || draft <= min}
+          onClick={() => stepBy(-1)}
+          aria-label={`Decrease ${label}`}
+          className="flex h-3.5 w-5 items-center justify-center border-t border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+        >
+          <ChevronDown className="size-3" aria-hidden />
+        </button>
+      </div>
       <span className="w-12 shrink-0 text-right text-xs text-muted-foreground tabular-nums" aria-hidden>
         {text}
       </span>

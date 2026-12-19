@@ -1,5 +1,6 @@
 "use client";
 
+import { Slider } from "@/components/ui/slider";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { ActionBar, AutoField, FieldLabel, Puck, createUsePuck, type Config, type Data, type Field, type Fields, type UiState } from "@puckeditor/core";
@@ -87,13 +88,7 @@ const colorField = (label: string, reset = "", defaultLabel = "Main colour"): Fi
 function PointsSlider({ id, label, value, max, unset, onChange }: { id?: string; label: string; value: number; max: number; unset: number; onChange: (value: number | undefined) => void }) {
   return (
     <FieldLabel label={label} el="div">
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <input id={id} type="range" min={0} max={max} value={value} aria-label={label} onChange={(event) => {
-          const next = Number(event.target.value);
-          onChange(next === unset ? undefined : next);
-        }} style={{ flex: 1, accentColor: "#356fd0" }} />
-        <span style={{ minWidth: 44, textAlign: "right", fontSize: 12, color: "#6b7280", fontVariantNumeric: "tabular-nums" }}>{value} pt</span>
-      </div>
+      <Slider id={id} aria-label={label} value={value} max={max} unit="pt" onValueChange={(next) => onChange(next === unset ? undefined : next)} />
     </FieldLabel>
   );
 }
